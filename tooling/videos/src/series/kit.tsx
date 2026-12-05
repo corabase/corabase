@@ -3,6 +3,7 @@ import {
     AbsoluteFill,
     Easing,
     interpolate,
+    interpolateColors,
     OffthreadVideo,
     Sequence,
     staticFile,
@@ -204,7 +205,7 @@ export function checkFilm(spec: FilmSpec): FilmSpec {
 }
 
 export const SeriesContext = createContext<SeriesTimeline | null>(null);
-const SceneContext = createContext<{ start: number; next: number | null }>({ start: 0, next: null });
+const SceneContext = createContext<{ start: number; next: number | null; exitAt: number | null }>({ start: 0, next: null, exitAt: null });
 
 export function useSeries(): SeriesTimeline {
     const s = useContext(SeriesContext);
@@ -230,6 +231,14 @@ export function useCue(c: Cue): number | null {
 export function useSceneEnd(): number | null {
     const { start, next } = useContext(SceneContext);
     return next === null ? null : next - start;
+}
+
+/** Frames into the scene at which it starts to leave: the next scene's
+ *  start, or — for the scene before the end card — the close, when the
+ *  presenter starts back across the frame. Null while that is not known (the
+ *  last scene; a live read whose next word is unsaid). */
+export function useSceneExit(): number | null {
+    return useContext(SceneContext).exitAt;
 }
 
 /* ── the film ───────────────────────────────────────────────────────── */
@@ -429,7 +438,7 @@ export const Scenes: React.FC = () => {
                 const Render = s.render;
                 return (
                     <Sequence key={s.id} from={start} durationInFrames={Math.max(1, end - start + EXIT)} layout="none">
-                        <SceneContext.Provider value={{ start, next }}>
+                        <SceneContext.Provider value={{ start, next, exitAt: leave === null ? null : leave - start }}>
                             <Shell exitAt={leave === null ? null : leave - start}>
                                 <Render />
                             </Shell>
@@ -441,16 +450,26 @@ export const Scenes: React.FC = () => {
     );
 };
 
-/** How long a scene takes to leave once the next has begun: quicker than
- *  the next one's entrance, so two headlines never sit on top of each other. */
+/** How long a scene takes to leave: quicker than the next one's entrance. */
 const EXIT = 8;
+/** How many of those frames come before the cut. A scene that started to
+ *  leave on the cut was still at half strength four frames into the next,
+ *  and two bodies in the same place read as one garbled card. Leaving half
+ *  before the cut and half after, the old one is at half on the cut, where
+ *  the new one has not arrived, and gone four frames later: never bare, and
+ *  never two at strength. */
+const EXIT_LEAD = 4;
 
 /** A scene arrives on its cue — up a few pixels and in — and leaves as the
- *  next arrives: a dissolve with a slight shrink, never a slide across. */
+ *  next arrives: a dissolve with a slight shrink, never a slide across.
+ *  This is the scene's entrance, all of it: a body that also fades its own
+ *  frame in from 0 arrives twice, and the cut into it reads as bare ground
+ *  (audit:film). What a scene opens on is simply there at its first frame;
+ *  what it says later arrives on its word. */
 const Shell: React.FC<{ exitAt: number | null; children: React.ReactNode }> = ({ exitAt, children }) => {
     const frame = useCurrentFrame();
     const enter = ramp(frame, 0, 16, ENTER);
-    const exit = exitAt === null ? 0 : ramp(frame, exitAt, EXIT, SHIFT);
+    const exit = exitAt === null ? 0 : ramp(frame, exitAt - EXIT_LEAD, EXIT, SHIFT);
     const opacity = Math.min(enter, 1 - exit);
     if (opacity <= 0) return null;
     const moving = enter < 1 || exit > 0;
@@ -501,7 +520,7 @@ const Presenter: React.FC<{ take?: Take | null; clips?: Clip[] | null; live?: Li
         return <div style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, background: "#808080", opacity: opacity * large }} />;
     }
     return (
-        <AbsoluteFill style={{ pointerEvents: "none" }}>
+        <AbsoluteFill data-audit="skip" style={{ pointerEvents: "none" }}>
             <div
                 style={{
                     position: "absolute",
@@ -621,7 +640,7 @@ const OpenBadge: React.FC = () => {
                         border: "1px solid rgba(255,255,255,0.14)",
                         background: "rgba(9,10,12,0.72)",
                         fontFamily: FONT.mono,
-                        fontSize: tall ? 18 : 15,
+                        fontSize: tall ? 18 : 16,
                         letterSpacing: "0.2em",
                         textTransform: "uppercase",
                         color: INK.high,
@@ -634,7 +653,7 @@ const OpenBadge: React.FC = () => {
                     <span
                         style={{
                             fontFamily: FONT.mono,
-                            fontSize: 15,
+                            fontSize: 16,
                             letterSpacing: TRACKING.eyebrow,
                             textTransform: "uppercase",
                             color: TONE.base.eyebrow,
@@ -756,7 +775,7 @@ const EndCard: React.FC = () => {
                         border: "1px solid rgba(255,255,255,0.12)",
                         background: "rgba(17,19,22,0.85)",
                         fontFamily: FONT.mono,
-                        fontSize: tall ? 16 : 14,
+                        fontSize: tall ? 18 : 16,
                         letterSpacing: "0.2em",
                         textTransform: "uppercase",
                         color: INK.copy,
@@ -813,18 +832,40 @@ const EndCard: React.FC = () => {
 export const AUDIT_HEADLINE_MIN = 32;
 
 /**
+ * THE SMALLEST TYPE A SCENE MAY SET, in px, per shape.
+ *
+ * A short is watched on a phone. A 1920 frame across a phone held sideways
+ * is about 135 mm wide, so 14px type stands a millimetre tall; a 1080 frame
+ * down a phone held upright is about 65 mm wide, and 14px is under one.
+ * `content` is anything the viewer has to read to follow the scene: a
+ * command, a value, a row, a sentence. `chrome` is what frames it and may be
+ * skimmed: a tracked uppercase eyebrow, a window's title, a line number.
+ * Below `chrome` nothing is set at all: scripts/audit-film.ts fails the film.
+ * If a line does not fit at the floor, it loses words or the scene loses a
+ * row; the type does not get smaller.
+ */
+export const TYPE_FLOOR = {
+    wide: { content: 18, chrome: 16 },
+    tall: { content: 22, chrome: 18 },
+} as const;
+
+/**
  * Mounted only when the composition gets `audit` (scripts/audit-film.ts).
  * After each frame commits it logs, as one `[audit] {...}` console line, the
- * sizes of every run of display type on screen at headline size, and how
- * many lines the most-wrapped headline takes — outside the captions, the
- * marks and the end card (`data-audit="skip"`), which are the kit's own.
+ * sizes of every run of display type on screen at headline size, how many
+ * lines the most-wrapped headline takes, and every run of type set under the
+ * shape's content floor (TYPE_FLOOR) with its first words — outside the
+ * captions, the marks, the presenter and the end card (`data-audit="skip"`),
+ * which are the kit's own.
  * Line count reads `offsetTop`, which ignores transforms, so words still
  * rising into place count on their final line. Reads the DOM; changes nothing.
  */
 const AuditProbe: React.FC = () => {
     const frame = useCurrentFrame();
+    const floor = TYPE_FLOOR[useFormat()];
     React.useLayoutEffect(() => {
         const sizes = new Set<number>();
+        const small = new Map<string, number>();
         const lineTops = new Map<Element, Set<number>>();
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -832,8 +873,11 @@ const AuditProbe: React.FC = () => {
             if (!el || !n.textContent?.trim()) continue;
             if (el.closest("[data-audit=skip]")) continue;
             const cs = getComputedStyle(el);
-            if (!cs.fontFamily.includes("Instrument Sans") || cs.opacity === "0") continue;
+            if (cs.opacity === "0" || cs.visibility === "hidden" || cs.display === "none") continue;
             const px = Math.round(parseFloat(cs.fontSize));
+            /* Type under the shape's content floor, with what it says. */
+            if (px < floor.content) small.set(`${px}|${n.textContent.trim().slice(0, 32)}`, px);
+            if (!cs.fontFamily.includes("Instrument Sans")) continue;
             if (px < AUDIT_HEADLINE_MIN) continue;
             sizes.add(px);
             if (el instanceof HTMLElement && el.offsetParent) {
@@ -843,8 +887,9 @@ const AuditProbe: React.FC = () => {
             }
         }
         const headlineLines = Math.max(0, ...[...lineTops.values()].map((t) => t.size));
-        console.log(`[audit] ${JSON.stringify({ frame, headlineSizes: [...sizes].sort((a, b) => a - b), headlineLines })}`);
-    }, [frame]);
+        const smallType = [...small.entries()].map(([key, px]) => ({ px, text: key.slice(key.indexOf("|") + 1) }));
+        console.log(`[audit] ${JSON.stringify({ frame, headlineSizes: [...sizes].sort((a, b) => a - b), headlineLines, smallType })}`);
+    }, [frame, floor]);
     return null;
 };
 
@@ -858,6 +903,9 @@ export function useStage(): { x: number; y: number; w: number; h: number; format
     return format === "tall" ? { x: 72, y: 230, w: 888, h: 790, format } : { x: 120, y: 196, w: 1380, h: 714, format };
 }
 
+/** How long a headline's words take to leave (Words' `out`). */
+const OUT = 7;
+
 /** A headline set word by word into clip boxes, each word landing on its
  *  frame (local), as the brand's type always enters. */
 export const Words: React.FC<{
@@ -870,9 +918,13 @@ export const Words: React.FC<{
     style?: React.CSSProperties;
     /** Words to set in this colour. */
     mark?: { words: string[]; color: string };
-}> = ({ text, at, size, step = 3, color = INK.high, weight = 600, style, mark }) => {
+    /** The frame (local) at which the words leave: up and out of their clip
+     *  boxes together over OUT frames, the way they came. Never, if absent. */
+    out?: number | null;
+}> = ({ text, at, size, step = 3, color = INK.high, weight = 600, style, mark, out }) => {
     const frame = useCurrentFrame();
     const words = text.split(" ");
+    const gone = out === undefined || out === null ? 0 : ramp(frame, out, OUT, SHIFT);
     return (
         <div style={{ fontFamily: FONT.display, fontWeight: weight, fontSize: size, lineHeight: 1.04, letterSpacing: TRACKING.display, color, ...style }}>
             {words.map((w, i) => {
@@ -884,7 +936,7 @@ export const Words: React.FC<{
                         <span
                             style={{
                                 display: "inline-block",
-                                transform: t < 1 ? `translateY(${(1 - t) * 105}%)` : undefined,
+                                transform: t < 1 || gone > 0 ? `translateY(${(1 - t - gone) * 105}%)` : undefined,
                                 color: marked ? mark?.color : undefined,
                             }}
                         >
@@ -947,6 +999,11 @@ export const At: React.FC<{ x: number; y: number; w?: number; children: React.Re
  * up the frame a little with every one. So the body is rendered twice: once
  * invisibly, frozen on the scene's last frame, which is what sizes the box;
  * and once live, pinned to the top of that box.
+ *
+ * Two copies means an SVG `id` inside a body exists twice, and `url(#id)`
+ * finds the hidden one: a `<marker>` arrowhead or a gradient drawn that way
+ * does not show. Draw the arrowhead as a path, or take the id from
+ * `React.useId()`.
  *
  * Tall keeps the body under the headline: the frame is narrow, bodies stack
  * and fill it, and the feed's own overlays take the foot.
@@ -1069,6 +1126,13 @@ export const Headline: React.FC<{ text: string; at?: number; accent?: string; ma
     width,
 }) => {
     const { x, y, w, format } = useStage();
+    /* Gone by the time the scene hands over. The next headline rises in the
+       same place, and through the scene's dissolve two sets of words sat on
+       top of each other for a quarter of a second: one garbled line at every
+       cut. So this one's words leave, up and out of their clip boxes, over
+       the frames before the cut; the body still dissolves across it, so the
+       cut is never bare. */
+    const exit = useSceneExit();
     return (
         <At x={x} y={y} w={width ?? w}>
             <Words
@@ -1076,6 +1140,7 @@ export const Headline: React.FC<{ text: string; at?: number; accent?: string; ma
                 at={at}
                 size={HEADLINE[format]}
                 step={2}
+                out={exit === null ? null : exit - EXIT_LEAD - OUT + 2}
                 mark={accent && mark ? { words: mark, color: accent } : undefined}
                 /* Two lines share the words evenly: never one word left alone below. */
                 style={{ textWrap: "balance" }}
@@ -1183,6 +1248,7 @@ export const Window: React.FC<{
  *  lights — one 6px status dot, tracked mono title, 1px hairline). */
 const FrameBox: React.FC<{ title?: string; at: number; well: boolean; pad: string; accent?: string; children: React.ReactNode }> = ({ title, at, well, pad, accent, children }) => {
     const frame = useCurrentFrame();
+    const floor = TYPE_FLOOR[useFormat()];
     const o = ramp(frame, at, 12, ENTER);
     return (
         <div
@@ -1207,7 +1273,7 @@ const FrameBox: React.FC<{ title?: string; at: number; well: boolean; pad: strin
                     }}
                 >
                     <Dot color={accent ?? EYEBROW.dotColor} size={6} />
-                    <span style={{ fontFamily: FONT.mono, fontSize: 14, letterSpacing: "0.08em", color: INK.copy }}>{title}</span>
+                    <span style={{ fontFamily: FONT.mono, fontSize: floor.chrome, letterSpacing: "0.08em", color: INK.copy }}>{title}</span>
                 </div>
             )}
             <div style={{ padding: pad }}>{children}</div>
@@ -1231,16 +1297,19 @@ export const Log: React.FC<{ lines: { text: string; at: number; color?: string }
     );
 };
 
-/** A typed command line: prompt, then the command a character at a time. */
+/** A typed command line: prompt, then the command a character at a time.
+ *  The cursor is there while the command is typed and leaves once it is:
+ *  a cursor left blinking is a loop, and nothing on screen loops. */
 export const Prompt: React.FC<{ command: string; at: number; size: number; rate?: number }> = ({ command, at, size, rate = 0.55 }) => {
     const frame = useCurrentFrame();
     const n = Math.round(ramp(frame, at, command.length * rate, (t) => t) * command.length);
+    const cursor = 1 - ramp(frame, at + command.length * rate + 6, 8, SHIFT);
     if (frame < at) return null;
     return (
         <div style={{ fontFamily: FONT.mono, fontSize: size, lineHeight: 1.6, color: INK.high, whiteSpace: "pre-wrap" }}>
             <span style={{ color: INK.muted, marginRight: size * 0.5 }}>$</span>
             {command.slice(0, n)}
-            <span style={{ color: "#4E9BFF", opacity: n < command.length || Math.floor(frame / 16) % 2 === 0 ? 1 : 0 }}>▌</span>
+            <span style={{ color: "#4E9BFF", opacity: cursor }}>▌</span>
         </div>
     );
 };
@@ -1269,6 +1338,51 @@ export const Pill: React.FC<{ children: React.ReactNode; at: number; color?: str
     );
 };
 
+/* ── a state that changes on a word ─────────────────────────────────── */
+
+/**
+ * Two colours blended by `t` (0 is `from`, 1 is `to`), for a state that
+ * changes on a word: a border that turns green, a badge that fills, a value
+ * that goes grey. Drive it with the same `ramp` that times the change, so the
+ * colour eases over those frames instead of flipping when the ramp crosses a
+ * half. Takes hex and rgb()/rgba() strings.
+ */
+export function tint(t: number, from: string, to: string): string {
+    return interpolateColors(Math.min(1, Math.max(0, t)), [0, 1], [from, to]);
+}
+
+/**
+ * A label whose words change on a word of the script ("ACTIVE" becomes
+ * "REVOKED"): the old value leaves upward as the new one rises into its
+ * place, inside one clip box, the way the film's type always moves. The box
+ * is as wide as the wider of the two from the first frame, so nothing beside
+ * it shifts when the value changes. Inline: put it where the text was.
+ */
+export const Swap: React.FC<{
+    /** The frame (local) the change starts on. */
+    at: number;
+    from: React.ReactNode;
+    to: React.ReactNode;
+    duration?: number;
+    /** Where the narrower value sits in the box. */
+    align?: "start" | "center" | "end";
+    style?: React.CSSProperties;
+}> = ({ at, from, to, duration = 12, align = "start", style }) => {
+    const frame = useCurrentFrame();
+    const t = ramp(frame, at, duration, SHIFT);
+    const cell: React.CSSProperties = { gridArea: "1 / 1", whiteSpace: "nowrap" };
+    return (
+        <span style={{ display: "inline-grid", justifyItems: align, overflow: "hidden", verticalAlign: "bottom", paddingBottom: "0.16em", marginBottom: "-0.16em", ...style }}>
+            <span aria-hidden={t >= 1} style={{ ...cell, transform: t > 0 ? `translateY(${-t * 120}%)` : undefined, opacity: 1 - t }}>
+                {from}
+            </span>
+            <span aria-hidden={t <= 0} style={{ ...cell, transform: t < 1 ? `translateY(${(1 - t) * 120}%)` : undefined, opacity: t }}>
+                {to}
+            </span>
+        </span>
+    );
+};
+
 /* ── an editor ──────────────────────────────────────────────────────── */
 
 /** The editor window: a tab with the file's name, line numbers, the code. */
@@ -1283,12 +1397,13 @@ export const Editor: React.FC<{ file: string; code: string; size: number; at?: n
     children,
 }) => {
     const frame = useCurrentFrame();
+    const floor = TYPE_FLOOR[useFormat()];
     const n = code.split("\n").length;
     const o = ramp(frame, 0, 12, ENTER);
     return (
         <div style={{ borderRadius: 13, border: `1px solid ${SURFACE.hairline}`, background: SURFACE.well, overflow: "hidden", opacity: o, position: "relative" }}>
             <div style={{ display: "flex", background: SURFACE.sheet, borderBottom: `1px solid ${SURFACE.hairline}` }}>
-                <div style={{ padding: "12px 22px", fontFamily: FONT.mono, fontSize: size * 0.72, color: INK.high, borderBottom: `2px solid ${accent}` }}>{file}</div>
+                <div style={{ padding: "12px 22px", fontFamily: FONT.mono, fontSize: Math.max(floor.chrome, Math.round(size * 0.8)), color: INK.high, borderBottom: `2px solid ${accent}` }}>{file}</div>
             </div>
             <div style={{ display: "flex", padding: "18px 0" }}>
                 <div style={{ width: size * 2.4, flexShrink: 0, textAlign: "right", paddingRight: size * 0.8, fontFamily: FONT.mono, fontSize: size, lineHeight: 1.65, color: INK.muted, opacity: 0.6 }}>

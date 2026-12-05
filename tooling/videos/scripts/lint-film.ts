@@ -12,10 +12,13 @@
 //   repeat-run   the same three-word run said twice anywhere in the script
 //   same-start   two sentences opening on the same two words
 //   words        explainers: 200-280 words in all (90-120 s read aloud)
-//   corabase-last explainers: "Corabase" in no line but the last, and in that one
+//   named-last   explainers: "Corabase" in no line but the last, and in that one
 //   proof        explainers that declare a proof: every statement and result
 //                the film shows appears in the proof's expected output,
 //                whitespace aside
+//   docs         series films: every line, as the film says it, is in a
+//                VOICEOVER*.md beside this package (the page the owner reads
+//                his lines from follows the film, not the other way round)
 //
 // What it does NOT check, and a human still must: that every sentence has a
 // subject and a verb, that the tone is friendly and present tense, that a
@@ -23,7 +26,7 @@
 // faithfully — the proof script is what tests the claim), and repetition of
 // an idea in different words.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXPLAINERS, type ExplainerSpec } from "../src/explainers/index";
@@ -39,7 +42,7 @@ const STOP = new Set(
 );
 
 const BANNED_ALWAYS = ["this one", "game changer", "game-changer", "seamless", "seamlessly", "supercharge", "blazing", "revolutionary", "next-level", "unlock the power", "magic"];
-const BANNED_EXPLAINER = ["rls-check", "studio", "cora cloud"];
+const BANNED_EXPLAINER = ["rls-check", "studio", "corabase cloud", "cora cloud"];
 
 interface Problem {
     rule: string;
@@ -98,17 +101,25 @@ export function lintFilm(film: FilmSpec, explainer: ExplainerSpec | null): Probl
         else starts.set(key, s);
     }
 
+    /* docs */
+    if (!explainer) {
+        const docs = voiceoverDocs();
+        film.script.forEach((l, i) => {
+            if (!docs.includes(lineTexts[i])) add("docs", `[${l.id}] is in no VOICEOVER*.md as the film says it`);
+        });
+    }
+
     if (explainer) {
         /* words */
         const count = all.length;
         if (count < 200 || count > 280) add("words", `${count} words; an explainer runs 200-280`);
 
-        /* corabase-last */
+        /* named-last */
         const last = film.script.length - 1;
         film.script.forEach((l, i) => {
             const named = /\bcorabase\b/i.test(lineTexts[i]);
-            if (named && i !== last) add("corabase-last", `[${l.id}] names Corabase before the last line`);
-            if (!named && i === last) add("corabase-last", `the last line [${l.id}] does not say who made the film`);
+            if (named && i !== last) add("named-last", `[${l.id}] names Corabase before the last line`);
+            if (!named && i === last) add("named-last", `the last line [${l.id}] does not say who made the film`);
         });
 
         /* proof */
@@ -130,6 +141,16 @@ export function lintFilm(film: FilmSpec, explainer: ExplainerSpec | null): Probl
         }
     }
     return problems;
+}
+
+let docsText: string | null = null;
+/** Every voice-over doc of this package, as one string. */
+function voiceoverDocs(): string {
+    docsText ??= readdirSync(ROOT)
+        .filter((f) => /^VOICEOVER.*\.md$/.test(f))
+        .map((f) => readFileSync(path.join(ROOT, f), "utf8"))
+        .join("\n");
+    return docsText;
 }
 
 function main() {

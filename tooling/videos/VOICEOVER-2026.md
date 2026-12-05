@@ -44,15 +44,15 @@ Then inspect `tooling/videos/out/audit/<id>/wide/sheet.png`, `wide/cuts.png`, `t
 | # | `id` | Episode Title | Core Capability | Product Focus | `endCommand` |
 |---|---|---|---|---|---|
 | 01 | `claim` | Zero-Account Agent Provisioning | `cora cloud init --claim` + one-click claim & key rotation | Corabase Cloud | `"cora cloud init --claim"` |
-| 02 | `review-queue` | Agents Propose, Humans Approve | `@corabase/plugin-review` (`rebase.staged_changes` + cell diff) | Corabase + Cloud | `"pnpm add @corabase/plugin-review"` |
-| 03 | `claude-panel` | Your Admin Panel Inside Claude | `https://app.corabase.dev/mcp` + `@corabase/mcp-apps` (`show_collection`, `show_app`) | Cloud + OSS | `"cora cloud connect <url>"` |
+| 02 | `review-queue` | Agents Propose, Humans Approve | `@corabase/plugin-review` (`cora.staged_changes` + cell diff) | Corabase + Cloud | `"pnpm add @corabase/plugin-review"` |
+| 03 | `claude-panel` | Your Admin Panel Inside Claude | `https://app.corabase.dev/mcp` + `@corabase/mcp-apps` (`show_table`, `show_app`) | Cloud + OSS | `"cora cloud connect <url>"` |
 | 04 | `db-branch` | Sub-Second Database Branches | `cora db branch create`, `diff`, `merge` (`CREATE DATABASE … TEMPLATE`) | Corabase CLI | `"cora db branch create experiment"` |
-| 05 | `time-machine` | Built-In Row Undo | `history: true` + `cora data history` & `cora data revert` | Corabase + Cloud | `"cora data revert orders <id>"` |
+| 05 | `time-machine` | Built-In Row Undo | `history: true` + `cora data history` & `cora data revert` | Corabase + Cloud | `"cora data revert orders <id> <historyId>"` |
 | 06 | `rls-simulate` | Prove Permissions Before Prod | `cora rls simulate` + `<Corabase simulateAccess>` + `rls-policy-recursion` | Corabase Studio + CLI | `"cora rls simulate"` |
 | 07 | `leave-supabase` | One-Command Supabase Escape | `cora schema introspect --from supabase` + `cora cloud db query` | Corabase + Cloud | `"cora schema introspect --from supabase"` |
 | 08 | `safe-previews` | Agent Previews That Cannot Touch Prod | `cora cloud deploy --preview-name` (isolated pod + empty Postgres) | Corabase Cloud | `"cora cloud deploy --preview"` |
 | 09 | `one-cli` | One Agent-Safe CLI for Everything | `cora data/logs/cron/storage` + `--project` Studio proxy + `--can` tokens | Corabase CLI + Cloud | `"pnpm dlx @corabase/cli init"` |
-| 10 | `honest-cloud` | Billed for Physics, Fireable Before Lunch | Resource dials, dedicated Postgres, `Open CMS` SSO, region warning, `cora eject` | Corabase Cloud + OSS | `null` *(corabase.dev · Request beta access)* |
+| 10 | `honest-cloud` | Billed for Physics, Fireable Before Lunch | Resource dials, dedicated Postgres, `Open CMS` SSO, region warning, dump + `docker compose` exit | Corabase Cloud + OSS | `null` *(corabase.dev · Request beta access)* |
 
 ---
 
@@ -60,25 +60,25 @@ Then inspect `tooling/videos/out/audit/<id>/wide/sheet.png`, `wide/cuts.png`, `t
 
 - **Accent:** `CHROMA.cyan` (with `CHROMA.coral` on the revoked agent key)
 - **`endCommand`:** `"cora cloud init --claim"`
-- **`toCorner`:** `{ line: "run", word: "One" }`
-- **`close`:** `{ line: "close", word: "Let" }`
+- **`toCorner`:** `{ line: "hook", end: true, plus: 2 }`
+- **`close`:** `{ line: "close", plus: -2 }`
 
-### Spoken Script (112 words · lint-verified)
+### Spoken Script (104 words · lint-verified)
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "My coding agent just deployed a live production backend, and I haven't even created an account yet."],
+    ["hook", "My coding agent just deployed a live backend, and I haven't created an account yet."],
     ["run", "One Corabase Cloud command spins up Postgres, pushes the schema, and puts the API on a real public address."],
-    ["locked", "Until a human claims the project, mail ports remain shut, secrets stay hidden, and the whole stack self-destructs after seventy-two hours."],
-    ["handover", "When the app works, my agent hands me a single-use link. I click it, drop the backend into my org, and keep shipping."],
-    ["rotate", "Claiming revokes the agent's bootstrap token and rotates the service key behind its back with one clean restart."],
-    ["close", "Let agents build at full speed, then take the keys away on Corabase Cloud."],
+    ["locked", "Until a human claims the project, mail ports remain shut, secrets stay hidden, and the whole stack deletes itself after seventy-two hours."],
+    ["handover", "When the app works, my agent hands me a single-use link. I click it, and the backend moves into my org."],
+    ["rotate", "Claiming revokes the agent's bootstrap token and rotates the service key, with one restart."],
+    ["close", "Let agents build at full speed, then take the keys back. Corabase Cloud."],
 ]);
 ```
 
 ### Visual Device & Scenes
 
-- **`run`:** Terminal running `cora cloud init --claim` (or MCP `corabase_cloud_provision`). Prints the live `https://<slug>.rebase.website` URL, the admin panel URL, and the one-time **claim URL** + `72h` countdown badge.
+- **`run`:** Terminal running `cora cloud init --claim` (or MCP `corabase_cloud_provision`). Prints the live `https://<slug>.corabase.net` URL, the admin panel URL, and the one-time **claim URL** + `72h` countdown badge.
 - **`locked`:** Three security pills locking down the unclaimed sandbox: `SMTP 465 / 587 / 993 CLOSED`, `ENV & DB SECRETS REDACTED`, `EXPIRES IN 72:00:00`.
 - **`handover`:** Browser card clicking the claim URL → moves project from `unclaimed` into `Organization: Acme` (`billing: active`, expiry removed from `CORABASE_API_TOKEN`).
 - **`rotate`:** Key rotation diagram: agent's bootstrap control-plane token flashes `REVOKED`, `CORABASE_SERVICE_KEY` rotates to a fresh key, pod restarts cleanly (`1 restart · old agent key dead`).
@@ -96,26 +96,26 @@ const SCRIPT = lines([
 
 - **Accent:** `#F59E0B` (amber for staged proposals, `#34D399` emerald on approve)
 - **`endCommand`:** `"pnpm add @corabase/plugin-review"`
-- **`toCorner`:** `{ line: "stage", word: "With" }`
-- **`close`:** `{ line: "close", word: "Agents" }`
+- **`toCorner`:** `{ line: "hook", end: true, plus: 2 }`
+- **`close`:** `{ line: "close", plus: -2 }`
 
-### Spoken Script (103 words · lint-verified)
+### Spoken Script (111 words · lint-verified)
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "Giving a support agent direct write access to your orders table is how you wake up to four hundred accidental refunds."],
-    ["stage", "With the Corabase review plugin, agents never hold write scopes. Instead, their key can only propose changes."],
-    ["hold", "Every insert, update, or delete lands in a staged table that regular users cannot even see."],
-    ["diff", "Your ops team opens the admin panel, checks a cell-level diff of what the bot wants to edit, and clicks approve."],
-    ["apply", "Postgres runs that mutation inside one transaction under the human reviewer's own row-level security."],
-    ["close", "Agents do the legwork, people make the call, on self-hosted Corabase or Corabase Cloud."],
+    ["hook", "Give a support agent write access to your orders table, and one bad prompt means four hundred accidental refunds."],
+    ["stage", "With the Corabase review plugin, agents never hold write scopes. Their key can only propose changes."],
+    ["hold", "Every insert, update, or delete lands in a staged table that regular users can't see."],
+    ["diff", "Your ops team opens the admin panel, reads a cell-level diff of what the agent wants to change, and approves or rejects it. That step takes a signed-in person: an agent key gets a four-oh-three."],
+    ["apply", "Approved edits run in one Postgres transaction, under the reviewer's own row-level security."],
+    ["close", "Agents do the legwork, people make the call. Self-hosted Corabase or Corabase Cloud."],
 ]);
 ```
 
 ### Visual Device & Scenes
 
 - **`stage`:** Split credential card: `data:write:orders` crossed out in coral; `functions:invoke:review` lit up, alongside the 4-line `ReviewConfig` from `packages/plugin-review/README.md`.
-- **`hold`:** Flow diagram: `support-agent (rk_live_…)` sends an update (`status: "paid" → "refunded"`) → routed into `rebase.staged_changes` while live `public.orders` stays untouched.
+- **`hold`:** Flow diagram: `support-agent (rk_live_…)` sends an update (`status: "paid" → "refunded"`) → routed into `cora.staged_changes` while live `public.orders` stays untouched.
 - **`diff`:** Corabase CMS Review Queue row showing the actor badge, operation (`UPDATE`), struck-through old value vs. proposed value (`diffStagedChange`), and the **Approve** button.
 - **`apply`:** Single transaction box: `BEGIN → SET LOCAL role cora_user (ops reviewer) → UPDATE orders → mark staged_changes approved → COMMIT`.
 
@@ -123,7 +123,7 @@ const SCRIPT = lines([
 
 - Read `packages/plugin-review/README.md` and `packages/plugin-review/src/`:
   - Exports: `ReviewConfig`, `reviewRls()`, `diffStagedChange()` from `@corabase/plugin-review/config`; `reviewFunction()` from `@corabase/plugin-review/server`; `useReviewPlugin()` from `@corabase/plugin-review`.
-  - Modes: `mode: "staged-table"` (writes to `rebase.staged_changes`, out of end-user role's reach) and `mode: "state-field"`.
+  - Modes: `mode: "staged-table"` (writes to `cora.staged_changes`, out of end-user role's reach) and `mode: "state-field"`.
   - Key scope pattern: `functions:invoke:review` with **no** `data:write`.
 
 ---
@@ -132,26 +132,26 @@ const SCRIPT = lines([
 
 - **Accent:** `CHROMA.violet` (or `CHROMA.cyan` on dark ground)
 - **`endCommand`:** `"cora cloud connect <url>"`
-- **`toCorner`:** `{ line: "blind", word: "And" }`
-- **`close`:** `{ line: "close", word: "Use" }`
+- **`toCorner`:** `{ line: "hook", end: true, plus: 2 }`
+- **`close`:** `{ line: "close", plus: -2 }`
 
-### Spoken Script (110 words · lint-verified)
+### Spoken Script (120 words · lint-verified)
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "Stop vibe-coding fifty throwaway internal dashboards that break the next time somebody renames a column."],
-    ["blind", "And definitely stop letting Claude edit production database rows blind in plain text."],
-    ["open", "Connect Corabase to Claude, ask for your orders, and your real admin table opens inside the chat with live search, filters, and forms."],
-    ["app", "Need a custom view? Ask Claude to sketch an interactive app over those records and run it right there."],
-    ["confirm", "Every edit, deploy, rollback, or cron trigger shows the exact plan first and waits for your click, signed in as your own account."],
-    ["close", "Use it on Corabase Cloud from your laptop or phone, or link any self-hosted server in seconds."],
+    ["hook", "Internal dashboards: teams vibe-code dozens of them, and they break the next time somebody renames a column."],
+    ["blind", "Meanwhile, AI assistants edit production rows blind, in plain text."],
+    ["open", "Connect Corabase to Claude, ask for your data, and your real admin table opens inside the chat, with live search, filters, and forms."],
+    ["app", "Need a custom view? Ask Claude to build an interactive app over those records and run it right there."],
+    ["confirm", "Every edit, deploy, rollback, or cron trigger shows the exact plan first and waits for your click. And it all runs signed in as you, with only the access you already have."],
+    ["close", "Use it on Corabase Cloud from a laptop or a phone, or link any self-hosted server with one command."],
 ]);
 ```
 
 ### Visual Device & Scenes
 
 - **`blind`:** Left side shows raw JSON text mutation hazard vs. clean connector URL `https://app.corabase.dev/mcp` (`OAuth 2.1 · your Corabase account`).
-- **`open`:** Use the real screenshot assets in `docs/claude-directory/screenshots/1-table.png` (or faithfully render `show_collection` / `show_record` MCP App frame inside a conversation card, with search, filter chips, switches, and paging).
+- **`open`:** Use the real screenshot assets in `docs/claude-directory/screenshots/1-table.png` (or faithfully render `show_table` / `show_record` MCP App frame inside a conversation card, with search, filter chips, switches, and paging).
 - **`app`:** `show_app` tool badge rendering a live custom React micro-app preloaded with the table's first page.
 - **`confirm`:** Two-step confirmation card (`docs/claude-directory/screenshots/2-edit-plan.png` / `write`, `deploy`, `env`, `cron` annotated `destructiveHint: true` → Plan preview → **Confirm & Save** button, plus badge `Acts as you · RLS enforced · no service key`).
 
@@ -159,7 +159,7 @@ const SCRIPT = lines([
 
 - Read `docs/claude-directory/SUBMISSION.md`, `docs/hosted-mcp-connector.md`, `website/dist/ai.md`, and `packages/mcp-apps/`:
   - Connector URL: `https://app.corabase.dev/mcp`.
-  - Tools: `projects`, `project_status`, `logs`, `schema`, `query`, `show_collection` (or `show_table`), `show_record`, `show_app`, `write`, `deploy`, `env`, `cron`.
+  - Tools: `projects`, `project_status`, `logs`, `schema`, `query`, `show_table`, `show_record`, `show_app`, `write`, `deploy`, `env`, `cron`.
   - Self-hosted bridge command: `cora cloud connect <url>`.
 
 ---
@@ -168,27 +168,27 @@ const SCRIPT = lines([
 
 - **Accent:** `#34D399` (emerald branch line splitting and merging cleanly)
 - **`endCommand`:** `"cora db branch create experiment"`
-- **`toCorner`:** `{ line: "clone", word: "One" }`
-- **`close`:** `{ line: "close", word: "Instant" }`
+- **`toCorner`:** `{ line: "hook", end: true, plus: 2 }`
+- **`close`:** `{ line: "close", plus: -2 }`
 
-### Spoken Script (101 words · lint-verified)
+### Spoken Script (122 words · lint-verified)
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "Before you let an agent run a risky migration or backfill ten thousand rows, clone the database."],
-    ["clone", "One CLI command gives you a full copy in under a second, including every table, index, row, and security policy."],
-    ["how", "Postgres copies the underlying files straight on disk through native templates right after Corabase evicts idle connection pools."],
-    ["wild", "Point your coding agent at that isolated copy and let it go wild while production feels nothing."],
-    ["merge", "Inspect every changed record in the terminal diff, then merge back only the row updates that look right."],
-    ["close", "Instant database branches without moving your Postgres to a proprietary vendor."],
+    ["hook", "Before an agent runs a risky migration or backfills ten thousand rows, clone the database."],
+    ["clone", "One CLI command makes a full copy, with every table, index, row, and security policy. On a small database it takes under a second."],
+    ["how", "It doesn't copy records one by one. Corabase evicts its idle connections, and Postgres clones the files on disk through native templates."],
+    ["wild", "Point your coding agent at that copy and let it work. Production never sees it."],
+    ["merge", "Then read the diff in the terminal: every table, and how many rows the branch changed. Merge writes back exactly what you saw, and if production moved in the meantime, it refuses."],
+    ["close", "Database branches on the Postgres you already run, with no proprietary vendor in between."],
 ]);
 ```
 
 ### Visual Device & Scenes
 
-- **Persistent `layer` (git-style database graph):** Main trunk (`rebase`) splits into `rb_agent_backfill` and merges verified rows back at the end.
+- **Persistent `layer` (git-style database graph):** Main trunk (`shop`) splits into `rb_agent_backfill` and merges verified rows back at the end.
 - **`clone`:** Terminal running `cora db branch create agent_backfill` → `< 1s` clone with counts (`tables · indexes · rows · RLS policies`).
-- **`how`:** SQL callout `CREATE DATABASE "rb_agent_backfill" TEMPLATE "rebase";` + `DatabasePoolManager` evicting idle connections first.
+- **`how`:** SQL callout `CREATE DATABASE "rb_agent_backfill" TEMPLATE "shop";` + `DatabasePoolManager` evicting idle connections first.
 - **`wild`:** Agent terminal hammering mutations on `rb_agent_backfill` while `production` flatlines at `0 writes`.
 - **`merge`:** Terminal running `cora db branch diff agent_backfill` followed by `cora db branch merge agent_backfill` (matching diff fingerprint).
 
@@ -203,26 +203,26 @@ const SCRIPT = lines([
 ## 05 · Built-In Row Undo — `time-machine`
 
 - **Accent:** `CHROMA.cyan` (`CHROMA.coral` for the bad agent wipe, `#34D399` on revert)
-- **`endCommand`:** `"cora data revert orders <id>"`
-- **`toCorner`:** `{ line: "on", word: "In" }`
-- **`close`:** `{ line: "close", word: "Mistakes" }`
+- **`endCommand`:** `"cora data revert orders <id> <historyId>"`
+- **`toCorner`:** `{ line: "hook", end: true, plus: 2 }`
+- **`close`:** `{ line: "close", plus: -2 }`
 
-### Spoken Script (111 words · lint-verified)
+### Spoken Script (112 words · lint-verified)
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "Sooner or later, an agent script with a bad filter is going to wipe out the wrong customer records."],
-    ["on", "In Corabase, entity history is switched on out of the box. Every create, update, and delete snapshots what changed, who did it, and what sat there before."],
-    ["privacy", "Viewing an audit trail checks the exact policy protecting that record, and never leaks columns from related tables."],
-    ["cli", "Open your terminal, pull the timeline for that broken order, and compare every version in seconds."],
-    ["revert", "One revert command writes the previous values back through the API with all hooks and permissions intact."],
-    ["close", "Mistakes happen faster in twenty twenty-six, so ship a backend with undo built in."],
+    ["hook", "Sooner or later, an agent script with a bad filter overwrites the wrong customer records. What matters is whether you can undo it."],
+    ["on", "In Corabase, history is one flag on a table. From then on, every create, update, and delete records what changed, who did it, and what was there before."],
+    ["privacy", "Reading that audit trail runs the same policy that protects the row, and never leaks columns from related tables."],
+    ["cli", "Open a terminal, pull the timeline for the broken order, and compare every version."],
+    ["revert", "One revert command writes the earlier values back through the API, with hooks and permissions intact."],
+    ["close", "Mistakes happen faster with agents. Ship a backend with undo built in."],
 ]);
 ```
 
 ### Visual Device & Scenes
 
-- **`on`:** `defineTable("orders", { …, history: true })` (and badge `Managed runtime: CORABASE_HISTORY=true by default`) feeding `cora.entity_history` (`action`, `changed_fields`, `previous_values`, `values`, `user_id`).
+- **`on`:** `defineTable("orders", { …, history: true })` (and badge `Managed runtime: CORABASE_HISTORY=true by default`) feeding `cora.entity_history` (`action`, `changed_fields`, `previous_values`, `values`, `updated_by`).
 - **`privacy`:** Foreign-key shield: `customer_id` stored as plain key only — no embedded related row values leaked across policies.
 - **`cli`:** Terminal running `cora data history orders ord_8841` printing the timeline table (v3 `update` by `rk_live_agent` corrupting `total` vs. v2 clean state).
 - **`revert`:** Terminal running `cora data revert orders ord_8841 <entry-id>` → live record snaps back to v2 values through REST + RLS.
@@ -231,7 +231,7 @@ const SCRIPT = lines([
 
 - Read `website/src/content/docs/docs/backend/history.md` and `CHANGELOG.md` (`0.32.0` `cora data`):
   - Managed runtime default: `CORABASE_HISTORY=true` (90-day retention default).
-  - Table: `cora.entity_history` (`table_name`, `values`, `previous_values`, `changed_fields`, `action`, `user_id`, timestamp; `belongsTo` kept as FK only, never embedding related rows).
+  - Table: `cora.entity_history` (`table_name`, `values`, `previous_values`, `changed_fields`, `action`, `updated_by`, `updated_at`; `belongsTo` kept as FK only, never embedding related rows).
   - CLI commands: `cora data history` and `cora data revert` (`packages/cli`).
 
 ---
@@ -240,19 +240,19 @@ const SCRIPT = lines([
 
 - **Accent:** `CHROMA.cyan` (matrix cells in `#34D399` allowed / `CHROMA.coral` denied)
 - **`endCommand`:** `"cora rls simulate"`
-- **`toCorner`:** `{ line: "guess", word: "Teams" }`
-- **`close`:** `{ line: "close", word: "Quit" }`
+- **`toCorner`:** `{ line: "hook", end: true, plus: 2 }`
+- **`close`:** `{ line: "close", plus: -2 }`
 
-### Spoken Script (102 words · lint-verified)
+### Spoken Script (107 words · lint-verified)
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "Nobody actually tests row-level security across five roles and fifteen tables, because doing it by hand is miserable."],
-    ["guess", "Teams eyeball the SQL, push to production, and pray one buyer cannot read someone else's invoices."],
-    ["sim", "With Corabase, you run the simulator from your terminal or switch on Simulate Access inside Studio."],
-    ["matrix", "Pick any person, role, or scoped agent key, and see across every table what Postgres serves and what comes back forbidden."],
-    ["loop", "Before you even deploy, our verifier catches policies referencing each other in a loop, stopping infinite recursion crashes cold."],
-    ["close", "Quit guessing what your database rules allow, and prove them before launch."],
+    ["hook", "Almost nobody tests row-level security across five roles and fifteen tables, because doing it by hand takes days."],
+    ["guess", "So teams eyeball the SQL, push to production, and hope one buyer can't read someone else's invoices."],
+    ["sim", "With Corabase, run the simulator from the terminal, or switch on Simulate Access in the admin panel."],
+    ["matrix", "Pick any person, role, or scoped agent key, and see, across every table, what Postgres serves and what comes back forbidden."],
+    ["loop", "Before you deploy, the verifier also catches policies that reference each other in a loop. In production, that fails every query with infinite recursion."],
+    ["close", "Stop guessing what your rules allow. Prove it before launch."],
 ]);
 ```
 
@@ -273,19 +273,19 @@ const SCRIPT = lines([
 
 - **Accent:** `#34D399` (clean translation table from Supabase SQL → Corabase TypeScript)
 - **`endCommand`:** `"cora schema introspect --from supabase"`
-- **`toCorner`:** `{ line: "why", word: "Your" }`
-- **`close`:** `{ line: "close", word: "Preserve" }`
+- **`toCorner`:** `{ line: "hook", end: true, plus: 2 }`
+- **`close`:** `{ line: "close", plus: -2 }`
 
-### Spoken Script (103 words · lint-verified)
+### Spoken Script (109 words · lint-verified)
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "Try moving off Supabase by hand, and your first migration dies on proprietary auth functions before a single table loads."],
-    ["why", "Your schemas get tangled up with custom Postgres roles, UUID user links, and service-role shortcuts."],
-    ["cmd", "Point the Corabase schema introspector at your live Supabase connection string with one flag."],
-    ["translate", "It rewrites user defaults into server hooks, converts authenticated and anon rules into clean policies, and drops service-role backdoors."],
-    ["honest", "Anything outside your tables, like triggers, custom SQL functions, and check constraints, gets saved into a file you can run straight on Corabase Cloud."],
-    ["close", "Preserve every user ID, own your stack, and leave lock-in behind."],
+    ["hook", "Move off Supabase by hand, and the first migration fails on proprietary auth functions before a single table loads."],
+    ["why", "Your schema is tangled up with custom Postgres roles, UUID user links, and service-role shortcuts."],
+    ["cmd", "Point the Corabase schema introspector at your Supabase connection string. It takes one flag."],
+    ["translate", "It moves user defaults onto the server, turns authenticated and anon rules into clean policies, and drops the service-role backdoors."],
+    ["honest", "Here's the catch: triggers, custom SQL functions, and check constraints aren't translated. They're saved as a draft file: fix the auth references, then run it on Corabase Cloud."],
+    ["close", "Every user ID carries over, the stack is yours, and lock-in stays behind."],
 ]);
 ```
 
@@ -310,26 +310,26 @@ const SCRIPT = lines([
 
 - **Accent:** `CHROMA.cyan` (`#34D399` isolated pods, `CHROMA.coral` hard wall protecting production)
 - **`endCommand`:** `"cora cloud deploy --preview"`
-- **`toCorner`:** `{ line: "deploy", word: "On" }`
-- **`close`:** `{ line: "close", word: "Ship" }`
+- **`toCorner`:** `{ line: "hook", end: true, plus: 2 }`
+- **`close`:** `{ line: "close", plus: -2 }`
 
-### Spoken Script (111 words · lint-verified)
+### Spoken Script (122 words · lint-verified)
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "When four coding agents open backend pull requests before lunch, a shared staging server turns into a crime scene."],
-    ["deploy", "On Corabase Cloud, pass a preview name when you deploy, and that branch gets its own live address in seconds."],
-    ["isolated", "Every backend preview boots inside an isolated pod on a fresh, empty Postgres instance with a separate service key."],
-    ["why", "Production tables stay untouched, live security policies never get overwritten, and scheduled jobs cannot fire against real users."],
-    ["guard", "Even the upload route is fail-safe: hit an older control plane by mistake, and it returns four-oh-four rather than touching live traffic."],
-    ["close", "Ship ten agent branches at once with Corabase Cloud and stop sweating production."],
+    ["hook", "When three coding agents open backend pull requests before lunch, one shared staging server stops being safe."],
+    ["deploy", "On Corabase Cloud, pass a preview name when you deploy, and that build gets its own live address."],
+    ["isolated", "Each preview boots in an isolated pod, on an empty database, with a separate service key. Three run per project, and each expires a week after its last deploy."],
+    ["why", "Production tables stay untouched, live security policies never get overwritten, and scheduled jobs can't fire against real users."],
+    ["guard", "The preview call is its own route on purpose: an older control plane answers four-oh-four, instead of quietly deploying your build for real."],
+    ["close", "Every agent branch gets a backend of its own, and production stays out of it. Corabase Cloud."],
 ]);
 ```
 
 ### Visual Device & Scenes
 
-- **`deploy`:** Terminal running `cora cloud deploy --preview-name new-quiz` → live check green at `https://songbuzz--new-quiz.rebase.website` (`production: unchanged`).
-- **`isolated`:** Architecture split: `Production` (`songbuzz.rebase.website` + prod CNPG DB + prod `CORABASE_SERVICE_KEY`) separated by a solid wall from three live agent previews (`--new-quiz`, `--billing-v2`, `--rls-fix`), each with its own pod, empty DB, and preview key (`cora cloud service-key --preview new-quiz`).
+- **`deploy`:** Terminal running `cora cloud deploy --preview-name new-quiz` → live check green at `https://songbuzz--new-quiz.corabase.net` (`production: unchanged`).
+- **`isolated`:** Architecture split: `Production` (`songbuzz.corabase.net` + prod CNPG DB + prod `CORABASE_SERVICE_KEY`) separated by a solid wall from three live agent previews (`--new-quiz`, `--billing-v2`, `--rls-fix`), each with its own pod, empty DB, and preview key (`cora cloud service-key --preview new-quiz`).
 - **`why`:** Three hazard icons blocked at the wall: `CORABASE_MIGRATE_ON_BOOT`, `ensureCollectionPolicies`, `cron workers`.
 - **`guard`:** Route callout: `POST /api/functions/previews/<projectId>` → older server returns `404 previews_unavailable` ("deploys nothing") instead of ignoring an unknown flag on `/deploy` and overwriting prod.
 
@@ -343,19 +343,19 @@ const SCRIPT = lines([
 
 - **Accent:** `#F59E0B` (terminal amber / `CHROMA.coral` on `confirmation_required` guard)
 - **`endCommand`:** `"pnpm dlx @corabase/cli init"`
-- **`toCorner`:** `{ line: "reach", word: "The" }`
-- **`close`:** `{ line: "close", word: "One" }`
+- **`toCorner`:** `{ line: "hook", end: true, plus: 2 }`
+- **`close`:** `{ line: "close", plus: -2 }`
 
-### Spoken Script (119 words · lint-verified)
+### Spoken Script (121 words · lint-verified)
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "Agents are incredible in a terminal right up until a piped script misreads a flag and deletes production."],
-    ["reach", "The Corabase CLI drives your whole running app: query rows as JSON or CSV, tail logs, run crons, upload files, or run remote SQL directly."],
-    ["proxy", "Target any Cloud project by slug, and requests route through our Studio proxy so your live service key never enters local memory."],
-    ["guard", "Pipe a destructive command with no terminal attached, and it stops cold with confirmation-required unless you explicitly approve."],
-    ["token", "For CI and background bots, mint a ninety-day token narrowed to deploys and logs, unable to create new keys or overwrite live backups."],
-    ["close", "One CLI built for humans at a keyboard and agents in a shell."],
+    ["hook", "Agents are fast in a terminal, until a piped script misreads a flag and deletes production."],
+    ["reach", "The Corabase CLI drives your whole running app: query rows as JSON or CSV, tail logs, trigger crons, upload files, or run SQL."],
+    ["proxy", "Target a Cloud project by slug, and requests go through the console's proxy, so the service key never reaches your machine."],
+    ["guard", "Run a destructive command with no terminal attached, and it stops with confirmation required. A script has to pass yes on purpose."],
+    ["token", "For CI and background bots, mint a ninety-day token scoped to deploys and logs. It can't create other tokens, or restore a backup over a live database."],
+    ["close", "One CLI, for humans at a keyboard and agents in a shell."],
 ]);
 ```
 
@@ -378,21 +378,21 @@ const SCRIPT = lines([
 
 ## 10 · Billed for Physics, Fireable Before Lunch — `honest-cloud`
 
-- **Accent:** `CHROMA.coral` (`#34D399` on zero-seat CMS & same-day `cora eject`)
+- **Accent:** `CHROMA.coral` (`#34D399` on zero-seat CMS and the exit)
 - **`endCommand`:** `null` *(end card shows `corabase.dev` — Corabase Cloud is private beta by request)*
-- **`toCorner`:** `{ line: "physics", word: "Postgres" }`
-- **`close`:** `{ line: "close", word: "And" }`
+- **`toCorner`:** `{ line: "hook", end: true, plus: 2 }`
+- **`close`:** `{ line: "close", plus: -2 }`
 
-### Spoken Script (135 words · lint-verified)
+### Spoken Script (148 words · lint-verified)
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "Two habits in cloud pricing need to die: charging thirty dollars a seat for an admin panel, and selling fake reserved compute on pooled databases."],
-    ["physics", "Postgres has zero per-tenant CPU quotas, so multi-tenant clusters cannot reserve anything. On Corabase Cloud, every project gets a dedicated engine."],
-    ["dials", "Turn three dials for app, database, and storage, read the itemized price, and invite fifty teammates to Corabase CMS for nothing extra."],
-    ["signin", "Owners click Open CMS in the console and land inside their panel already signed in, with zero bootstrap passwords to wire up."],
-    ["region", "Place an app in Germany and an external Postgres in Belgium, and the form warns you up front about latency and double egress."],
-    ["close", "And because Cloud runs our exact MIT image, a standard dump plus eject moves everything onto your own box the same day."],
+    ["hook", "Two habits in cloud pricing need to end: charging per seat for an admin panel, and selling reserved compute on a database that can't reserve anything."],
+    ["physics", "Postgres has no per-database CPU quota, so a shared cluster can't guarantee you anything. On Corabase Cloud, every project gets a dedicated Postgres instance."],
+    ["dials", "Size the app, the database, and its disk with dials, read the itemized price, and invite fifty teammates to Corabase CMS at no extra cost."],
+    ["signin", "Owners click Open CMS in the console and land in their panel already signed in. No bootstrap password."],
+    ["region", "Put an app in Germany and an external Postgres in Belgium, and the form warns you up front: slower queries, and egress billed on both sides."],
+    ["close", "Cloud runs the same MIT image you can pull yourself, so leaving is a database dump and docker compose. It's in private beta: request access at corabase dot dev."],
 ]);
 ```
 
@@ -402,11 +402,11 @@ const SCRIPT = lines([
 - **`dials`:** The Corabase Cloud create-project resource dials (`App` · `Database (10 GiB+)` · `Storage`) with live itemized monthly figure + badge `50 CMS seats → +€0.00`.
 - **`signin`:** Corabase Cloud project header showing the **Open CMS** button → mints 1-minute single-use token → lands straight inside Corabase CMS signed in as `admin`.
 - **`region`:** Placement warning callout (`App: Falkenstein · DB: Belgium` → `crossBoundaryWarning`: *"Every query will cross the public internet… expect tens of milliseconds per round trip and egress billed on both sides"*).
-- **`close`:** presenter grows back beside `cora db backup` (`pg_dump`) + `cora eject` (`Dockerfile`, `docker-compose.yml`, `corabase/server` MIT image) + `Private beta · Request access at corabase.dev`.
+- **`close`:** presenter grows back beside `cora cloud db backup download` (a plain dump) + `docker compose` with the same MIT image, which the film does not name (`cora eject` is the managed-to-custom runtime switch, not how a project leaves Cloud) + `Private beta · Request access at corabase.dev`.
 
 ### Proof & Repo Sources
 
-- Read `saas/OFFERING.md` (lines 10–69), `saas` commit `2c1b0b3` (`the create form sizes a project with dials and itemises its price`) & `d913586` (`10 GiB` default), `CHANGELOG.md` (`0.34.0` line 44: `Open CMS` / `Continue with Corabase Cloud` via `POST /api/auth/platform-signin`), `website/src/i18n/en.ts` (`cloud.status`, `pricing.cloud.*`), and `packages/cli/src/commands/eject.ts`.
+- Read `saas/OFFERING.md` (lines 10–69), `saas` commit `2c1b0b3` (`the create form sizes a project with dials and itemises its price`) & `d913586` (`10 GiB` default), `CHANGELOG.md` (`0.34.0` line 44: `Open CMS` / `Continue with Corabase Cloud` via `POST /api/auth/platform-signin`), `website/src/i18n/en.ts` (`cloud.status`, `pricing.cloud.*`), and `website/src/content/docs/docs/deployment/cloud.md` ("Self-hosting instead").
 
 ---
 

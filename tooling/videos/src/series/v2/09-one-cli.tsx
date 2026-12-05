@@ -1,17 +1,24 @@
 import React from "react";
 import { useCurrentFrame } from "remotion";
-import { ENTER, ramp } from "../../components/motion";
+import { ENTER, SHIFT, ramp } from "../../components/motion";
 import { CHROMA, FONT, FRAME, GROUND, INK, PRIMARY_LIGHT, RADIUS, SURFACE, TRACKING } from "../../theme";
-import { Body, checkFilm, Headline, lines, useBodyFor, useCue, type FilmSpec } from "../kit";
+import { Body, checkFilm, Headline, lines, Swap, tint, TYPE_FLOOR, useBodyFor, useCue, type FilmSpec } from "../kit";
 
 /**
  * 09 — ONE AGENT-SAFE CLI FOR EVERYTHING.
  *
- * One CLI drives a running Corabase app (data, logs, storage, remote SQL),
- * routes Cloud project calls through the Console Studio Proxy so the service
- * key never enters local memory, stops non-interactive destructive commands
- * with `confirmation_required`, and mints 90-day capability-scoped tokens
- * whose ceiling keeps token management and DB restore with a signed-in human.
+ * One CLI drives a running Corabase app (data, logs, crons, storage, remote
+ * SQL), routes Cloud project calls through the console's Studio proxy so the
+ * service key never reaches your machine, stops non-interactive destructive
+ * commands with `confirmation_required` until `--yes`, and mints 90-day
+ * capability-scoped tokens that cannot manage tokens or restore a backup.
+ *
+ * Every command and output line on screen is from the repository:
+ * website/src/content/docs/docs/cli/project.md, cli/cloud.md,
+ * deployment/cloud-agents.md ("CI and agents"), and the CLI's own strings
+ * (packages/cli/src/commands: cron.ts `Ran …`, storage-objects.ts
+ * `Uploaded …`, logs.ts's line, cloud/db-query.ts, data.ts `Deleted …`,
+ * cloud/context.ts `confirmDestructive`).
  */
 
 const AMBER = "#F59E0B";
@@ -23,14 +30,37 @@ const VIOLET = "#A78BFA";
 
 const SCRIPT = lines([
     ["hook", "Agents are fast in a terminal, until a piped script misreads a flag and deletes production."],
-    ["reach", "The Corabase CLI drives your whole running app: query rows as JSON or CSV, tail logs, run crons, upload files, or run remote SQL."],
-    ["proxy", "Target any Cloud project by slug, and requests go through the Studio proxy, so the live service key never reaches local memory."],
-    ["guard", "Pipe a destructive command with no terminal attached, and it stops with confirmation required until you explicitly approve."],
-    ["token", "For CI and background bots, mint a ninety-day token scoped to deploys and logs. It can't create keys or overwrite live backups."],
+    ["reach", "The Corabase CLI drives your whole running app: query rows as JSON or CSV, tail logs, trigger crons, upload files, or run SQL."],
+    ["proxy", "Target a Cloud project by slug, and requests go through the console's proxy, so the service key never reaches your machine."],
+    ["guard", "Run a destructive command with no terminal attached, and it stops with confirmation required. A script has to pass yes on purpose."],
+    ["token", "For CI and background bots, mint a ninety-day token scoped to deploys and logs. It can't create other tokens, or restore a backup over a live database."],
     ["close", "One CLI, for humans at a keyboard and agents in a shell."],
 ]);
 
+/* ── shared motion ──────────────────────────────────────────────────── */
 
+/** Absent, then arriving: the house entrance for a block. */
+function arrive(frame: number, at: number, distance = 10, duration = 16): React.CSSProperties {
+    const t = ramp(frame, at, duration, ENTER);
+    return { opacity: t, transform: t < 1 ? `translateY(${(1 - t) * distance}px)` : undefined };
+}
+
+/** How much of a command is typed, starting on its cue. */
+function typedCount(frame: number, at: number, text: string, duration = 18): number {
+    return Math.round(ramp(frame, at, duration, (t) => t) * text.length);
+}
+
+/** Typed text that wraps only at spaces: a flag like `--expires-in` never splits at its hyphens. */
+const Unbroken: React.FC<{ text: string }> = ({ text }) => (
+    <>
+        {text.split(" ").map((word, i) => (
+            <React.Fragment key={i}>
+                {i > 0 && " "}
+                <span style={{ whiteSpace: "nowrap" }}>{word}</span>
+            </React.Fragment>
+        ))}
+    </>
+);
 
 /* ── shared inline icons (clean 1.5-stroke SVGs, zero emojis) ───────── */
 
@@ -82,45 +112,99 @@ const StopOctagonIcon: React.FC<{ color: string; size?: number }> = ({ color, si
     </svg>
 );
 
-/* ── scene 1: reach — multi-command terminal cascade ────────────────── */
+/** A terminal's title bar: one status dot, a tracked mono title, and what sits at the right. */
+const TitleBar: React.FC<{ title: string; dot: string; size: number; children?: React.ReactNode }> = ({ title, dot, size, children }) => (
+    <div
+        style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            padding: "12px 20px",
+            background: SURFACE.sheet,
+            borderBottom: `1px solid ${SURFACE.hairline}`,
+        }}
+    >
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span style={{ width: 6, height: 6, borderRadius: 99, background: dot, flexShrink: 0 }} />
+            <span style={{ fontFamily: FONT.mono, fontSize: size, letterSpacing: "0.08em", color: INK.copy, whiteSpace: "nowrap" }}>{title}</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>{children}</div>
+    </div>
+);
+
+/** A small mono tag in a title bar. */
+const BarTag: React.FC<{ color: string; size: number; style?: React.CSSProperties; children: React.ReactNode }> = ({ color, size, style, children }) => (
+    <span
+        style={{
+            fontFamily: FONT.mono,
+            fontSize: size,
+            color,
+            padding: "4px 12px",
+            borderRadius: RADIUS.md,
+            background: "rgba(255,255,255,0.05)",
+            border: `1px solid ${SURFACE.hairline}`,
+            whiteSpace: "nowrap",
+            ...style,
+        }}
+    >
+        {children}
+    </span>
+);
+
+/* ── scene 1: reach — one terminal, one command per thing the line names ─ */
 
 interface ReachCommand {
     tag: string;
     color: string;
+    /** The command as first typed. */
     cmd: string;
-    out: string;
+    /** A last word that changes in place on its own cue (`json` → `csv`). */
+    swap?: { from: string; to: string };
+    out: string[];
+    outColor: string;
 }
 
+/* cli/project.md for each command; the output lines are the CLI's own:
+   data.ts printRows (csv), logs.ts's line (clockTime + level + [source]),
+   cron.ts `Ran <id> in <duration>.`, storage-objects.ts `Uploaded …`,
+   cloud/db-query.ts (the statement's command tag). */
 const REACH_COMMANDS: readonly ReachCommand[] = [
     {
         tag: "DATA",
         color: AMBER,
-        cmd: "cora data query orders --format csv --cloud",
-        out: "id,status,total · 9412,paid,148.00",
+        cmd: "cora data query orders --format json",
+        swap: { from: "json", to: "csv" },
+        out: ["id,status,total", "9412,paid,148.00"],
+        outColor: INK.copy,
     },
     {
         tag: "LOGS",
         color: CYAN,
-        cmd: "cora logs -f --level error --project shop",
-        out: "14:02:11 ERROR [api] stripe webhook timed out",
+        cmd: "cora logs -f --level error",
+        out: ["14:02:11.482 ERROR [api] stripe webhook timed out"],
+        outColor: INK.copy,
     },
     {
         tag: "CRON",
         color: VIOLET,
-        cmd: "cora cron run nightly-digest --project shop",
-        out: "✓ Ran nightly-digest in 1.4s.",
+        cmd: "cora cron run cleanup-sessions --yes",
+        out: ["✓ Ran cleanup-sessions in 1.4s."],
+        outColor: EMERALD,
     },
     {
         tag: "STORAGE",
         color: EMERALD,
-        cmd: "cora storage cp ./banner.webp :media/banner.webp",
-        out: "✓ Uploaded ./banner.webp to :media/banner.webp (86016 bytes).",
+        cmd: "cora storage cp ./logo.png :logo.png",
+        out: ["✓ Uploaded ./logo.png to :logo.png (48213 bytes)."],
+        outColor: EMERALD,
     },
     {
         tag: "SQL",
         color: PRIMARY_LIGHT,
         cmd: 'cora cloud db query "select count(*) from orders"',
-        out: "SELECT 1 · count 48219",
+        out: ["SELECT 1"],
+        outColor: INK.copy,
     },
 ];
 
@@ -129,14 +213,21 @@ const Reach: React.FC = () => {
     const headline = "One CLI for the whole app.";
     const { x, y, w, format } = useBodyFor(headline);
     const tall = format === "tall";
+    const floor = TYPE_FLOOR[format];
 
+    const targetsAt = useCue({ line: "reach", word: "running", plus: -4 }) ?? 9999;
+    const queryAt = useCue({ line: "reach", word: "query", plus: -4 }) ?? 9999;
+    const csvAt = useCue({ line: "reach", word: "CSV", plus: -4 }) ?? 9999;
     const logsAt = useCue({ line: "reach", word: "tail", plus: -4 }) ?? 9999;
-    const cronAt = useCue({ line: "reach", word: "crons", plus: -4 }) ?? 9999;
+    const cronAt = useCue({ line: "reach", word: "trigger", plus: -4 }) ?? 9999;
     const storageAt = useCue({ line: "reach", word: "upload", plus: -4 }) ?? 9999;
     const sqlAt = useCue({ line: "reach", word: "SQL", plus: -6 }) ?? 9999;
-    const triggers = [2, logsAt, cronAt, storageAt, sqlAt];
+    const starts = [queryAt, logsAt, cronAt, storageAt, sqlAt];
+    /* When each row's output prints: the data row's waits for "CSV". */
+    const outs = [csvAt + 4, logsAt + 16, cronAt + 16, storageAt + 16, sqlAt + 16];
 
-    const shellIn = ramp(frame, 0, 10, ENTER);
+    const cmdSize = tall ? floor.content : 24;
+    const outSize = tall ? floor.content : 19;
 
     return (
         <>
@@ -148,51 +239,25 @@ const Reach: React.FC = () => {
                         border: `1px solid ${SURFACE.hairlineStrong}`,
                         background: SURFACE.well,
                         overflow: "hidden",
-                        opacity: shellIn,
-                        transform: shellIn < 1 ? `translateY(${(1 - shellIn) * 12}px)` : undefined,
                     }}
                 >
-                    {/* Drafted panel header */}
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            padding: tall ? "11px 18px" : "12px 22px",
-                            background: SURFACE.sheet,
-                            borderBottom: `1px solid ${SURFACE.hairline}`,
-                        }}
-                    >
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <span style={{ width: 6, height: 6, borderRadius: 99, background: AMBER, flexShrink: 0 }} />
-                            <span style={{ fontFamily: FONT.mono, fontSize: tall ? 14 : 15, letterSpacing: "0.08em", color: INK.copy }}>
-                                zsh · rebase-cli
-                            </span>
-                        </div>
-                        <div
-                            style={{
-                                fontFamily: FONT.mono,
-                                fontSize: tall ? 14 : 15,
-                                color: INK.copy,
-                                padding: "4px 12px",
-                                borderRadius: 99,
-                                background: "rgba(255,255,255,0.05)",
-                                border: `1px solid ${SURFACE.hairline}`,
-                            }}
-                        >
-                            local • --url • --project • --cloud
-                        </div>
-                    </div>
+                    <TitleBar title="zsh · cora" dot={AMBER} size={floor.chrome}>
+                        <span style={{ ...arrive(frame, targetsAt, 6, 14), display: "inline-block" }}>
+                            <BarTag color={INK.copy} size={floor.chrome}>
+                                --url · --project · --cloud
+                            </BarTag>
+                        </span>
+                    </TitleBar>
 
-                    {/* 4-command cascade */}
-                    <div style={{ padding: tall ? "16px 18px" : "18px 24px", display: "flex", flexDirection: "column", gap: tall ? 12 : 13 }}>
+                    <div style={{ padding: tall ? "14px 14px" : "16px 22px", display: "flex", flexDirection: "column", gap: tall ? 10 : 10 }}>
                         {REACH_COMMANDS.map((item, i) => {
-                            const startAt = triggers[i];
-                            const appear = ramp(frame, startAt, 12, ENTER);
-                            const nextStart = i < triggers.length - 1 ? triggers[i + 1] : Infinity;
-                            const isActive = frame >= startAt && frame < nextStart;
-                            const typed = Math.round(ramp(frame, startAt + 2, 18, (t) => t) * item.cmd.length);
-                            const outIn = ramp(frame, startAt + 14, 10, ENTER);
+                            const startAt = starts[i];
+                            const nextStart = i < starts.length - 1 ? starts[i + 1] : 99999;
+                            /* The row being spoken about keeps a lit border until the next one lands. */
+                            const lit = Math.min(ramp(frame, startAt, 12, ENTER), 1 - ramp(frame, nextStart, 12, SHIFT));
+                            const typed = typedCount(frame, startAt + 2, item.cmd);
+                            const done = typed >= item.cmd.length;
+                            const base = item.swap ? item.cmd.slice(0, item.cmd.length - item.swap.from.length) : item.cmd;
 
                             return (
                                 <div
@@ -200,27 +265,26 @@ const Reach: React.FC = () => {
                                     style={{
                                         display: "flex",
                                         alignItems: "flex-start",
-                                        gap: tall ? 14 : 18,
-                                        padding: tall ? "13px 16px" : "14px 20px",
+                                        gap: tall ? 12 : 18,
+                                        padding: tall ? "12px 14px" : "12px 18px",
                                         borderRadius: RADIUS.lg,
-                                        background: isActive ? "rgba(255,255,255,0.055)" : "rgba(255,255,255,0.02)",
-                                        border: `1px solid ${isActive ? `${item.color}66` : SURFACE.hairline}`,
-                                        borderLeft: `3px solid ${appear > 0.1 ? item.color : SURFACE.hairline}`,
-                                        opacity: 0.16 + 0.84 * appear,
-                                        transform: appear < 1 ? `translateY(${(1 - appear) * 8}px)` : undefined,
+                                        background: "rgba(255,255,255,0.03)",
+                                        border: `1px solid ${tint(lit, SURFACE.hairline, `${item.color}88`)}`,
+                                        borderLeft: `3px solid ${item.color}`,
+                                        ...arrive(frame, startAt, 8, 14),
                                     }}
                                 >
                                     <div
                                         style={{
-                                            width: tall ? 104 : 112,
+                                            width: tall ? 118 : 124,
                                             flexShrink: 0,
                                             boxSizing: "border-box",
                                             textAlign: "center",
-                                            padding: "5px 10px",
+                                            padding: "4px 8px",
                                             borderRadius: RADIUS.md,
                                             fontFamily: FONT.mono,
                                             fontWeight: 600,
-                                            fontSize: tall ? 14 : 15,
+                                            fontSize: floor.chrome,
                                             letterSpacing: "0.1em",
                                             color: item.color,
                                             background: `${item.color}18`,
@@ -231,33 +295,22 @@ const Reach: React.FC = () => {
                                         {item.tag}
                                     </div>
                                     <div style={{ flex: 1, minWidth: 0 }}>
-                                        <div
-                                            style={{
-                                                fontFamily: FONT.mono,
-                                                fontSize: tall ? 20 : 24,
-                                                lineHeight: 1.35,
-                                                color: INK.high,
-                                                whiteSpace: "nowrap",
-                                                overflow: "hidden",
-                                                textOverflow: "ellipsis",
-                                            }}
-                                        >
+                                        <div style={{ fontFamily: FONT.mono, fontSize: cmdSize, lineHeight: 1.35, color: INK.high, whiteSpace: "nowrap" }}>
                                             <span style={{ color: item.color, marginRight: 10 }}>$</span>
-                                            {frame >= startAt ? item.cmd.slice(0, typed) : item.cmd}
-                                            {isActive && typed < item.cmd.length && (
-                                                <span style={{ color: item.color, marginLeft: 2 }}>▌</span>
+                                            {done && item.swap ? (
+                                                <>
+                                                    {base}
+                                                    <Swap at={csvAt} from={item.swap.from} to={<span style={{ color: item.color }}>{item.swap.to}</span>} />
+                                                </>
+                                            ) : (
+                                                item.cmd.slice(0, typed)
                                             )}
+                                            {!done && frame >= startAt && <span style={{ color: item.color, marginLeft: 2 }}>▌</span>}
                                         </div>
-                                        <div
-                                            style={{
-                                                marginTop: 6,
-                                                fontFamily: FONT.mono,
-                                                fontSize: tall ? 16 : 18,
-                                                color: item.tag === "STORAGE" || item.tag === "CRON" ? EMERALD : INK.copy,
-                                                opacity: outIn,
-                                            }}
-                                        >
-                                            → {item.out}
+                                        <div style={{ marginTop: 4, fontFamily: FONT.mono, fontSize: outSize, lineHeight: 1.4, color: item.outColor, ...arrive(frame, outs[i], 4, 12) }}>
+                                            {item.out.map((o) => (
+                                                <div key={o}>{o}</div>
+                                            ))}
                                         </div>
                                     </div>
                                 </div>
@@ -270,309 +323,259 @@ const Reach: React.FC = () => {
     );
 };
 
-/* ── scene 2: proxy — Studio proxy security flow ────────────────────── */
+/* ── scene 2: proxy — your machine → the console's Studio proxy → the app ─ */
 
 interface ProxyNode {
-    step: string;
     title: string;
+    detail: React.ReactNode;
     pill: string;
-    detail: string;
     accent: string;
     icon: React.ReactNode;
 }
+
+/* cli/project.md, `--project <slug>`: "through the console's Studio proxy:
+   you sign in with `cora cloud login`, and the control plane attaches the
+   app's key on its side, so no key reaches your machine." */
+const PROXY_NODES: readonly ProxyNode[] = [
+    {
+        title: "Your machine",
+        detail: (
+            <>
+                Signed in with <span style={{ fontFamily: FONT.mono, color: INK.high }}>cora cloud login</span>
+            </>
+        ),
+        pill: "--project shop",
+        accent: CYAN,
+        icon: <TerminalIcon color={CYAN} size={22} />,
+    },
+    {
+        title: "Console's Studio proxy",
+        detail: "Attaches the app's key on its side",
+        pill: "holds the key",
+        accent: EMERALD,
+        icon: <LockIcon color={EMERALD} size={22} />,
+    },
+    {
+        title: "Your app",
+        detail: "Gets the request with the key",
+        pill: "shop.corabase.net",
+        accent: PRIMARY_LIGHT,
+        icon: <ServerIcon color={PRIMARY_LIGHT} size={22} />,
+    },
+];
 
 const Proxy: React.FC = () => {
     const frame = useCurrentFrame();
     const headline = "Service key stays in Cloud.";
     const { x, y, w, format } = useBodyFor(headline);
     const tall = format === "tall";
+    const floor = TYPE_FLOOR[format];
 
-    const proxyAt = useCue({ line: "proxy", word: "through", plus: -4 }) ?? 9999;
-    const runtimeAt = useCue({ line: "proxy", word: "proxy", plus: 2 }) ?? 9999;
-    const shieldAt = useCue({ line: "proxy", word: "never", plus: -6 }) ?? 9999;
+    const machineAt = useCue({ line: "proxy", word: "Target", plus: 2 }) ?? 9999;
+    const slugAt = useCue({ line: "proxy", word: "slug", plus: -4 }) ?? 9999;
+    const requestsAt = useCue({ line: "proxy", word: "requests", plus: -4 }) ?? 9999;
+    const proxyAt = useCue({ line: "proxy", word: "consoles", plus: -4 }) ?? 9999;
+    const keyAt = useCue({ line: "proxy", word: "service", plus: -4 }) ?? 9999;
+    const neverAt = useCue({ line: "proxy", word: "never", plus: -4 }) ?? 9999;
+    const noKeyAt = useCue({ line: "proxy", word: "machine", plus: -4 }) ?? 9999;
 
-    const nodes: readonly ProxyNode[] = [
-        {
-            step: "01",
-            title: "CLI (--project shop)",
-            pill: "user session · no key",
-            detail: "Presents your cloud login session",
-            accent: CYAN,
-            icon: <TerminalIcon color={CYAN} size={22} />,
-        },
-        {
-            step: "02",
-            title: "Console Studio Proxy",
-            pill: "control plane · holds key",
-            detail: "Checks org role & attaches service key",
-            accent: EMERALD,
-            icon: <LockIcon color={EMERALD} size={22} />,
-        },
-        {
-            step: "03",
-            title: "App Runtime",
-            pill: "shop.rebase.website",
-            detail: "Executes request under live policies",
-            accent: PRIMARY_LIGHT,
-            icon: <ServerIcon color={PRIMARY_LIGHT} size={22} />,
-        },
-    ];
+    const nodeAt = [machineAt, proxyAt, keyAt + 6];
+    const pillAt = [slugAt, proxyAt + 8, keyAt + 12];
+    const arrowAt = [requestsAt, keyAt];
+    const arrowLabel = ["request", "+ key"];
 
-    const nodeStarts = [0, proxyAt, runtimeAt];
-    const arrow1 = ramp(frame, proxyAt - 4, 14, ENTER);
-    const arrow2 = ramp(frame, runtimeAt - 4, 14, ENTER);
-    const shieldIn = ramp(frame, shieldAt, 14, ENTER);
+    const titleSize = tall ? 26 : 25;
+    const detailSize = floor.content;
+    const pillSize = floor.content;
+
+    /* "no key" joins the machine's card when the line ends on "your machine". */
+    const noKey = (
+        <span style={{ ...arrive(frame, noKeyAt, 6, 14), display: "inline-block" }}>
+            <span
+                style={{
+                    fontFamily: FONT.mono,
+                    fontSize: pillSize,
+                    color: EMERALD,
+                    padding: "4px 12px",
+                    borderRadius: RADIUS.md,
+                    border: `1px solid ${EMERALD}66`,
+                    background: "rgba(52,211,153,0.10)",
+                    whiteSpace: "nowrap",
+                }}
+            >
+                no key
+            </span>
+        </span>
+    );
+
+    const pill = (node: ProxyNode, i: number) => (
+        <span style={{ ...arrive(frame, pillAt[i], 6, 14), display: "inline-block" }}>
+            <span
+                style={{
+                    fontFamily: FONT.mono,
+                    fontSize: pillSize,
+                    color: node.accent,
+                    padding: "4px 12px",
+                    borderRadius: RADIUS.md,
+                    background: SURFACE.well,
+                    border: `1px solid ${node.accent}44`,
+                    whiteSpace: "nowrap",
+                }}
+            >
+                {node.pill}
+            </span>
+        </span>
+    );
+
+    const iconBox = (node: ProxyNode) => (
+        <div
+            style={{
+                width: 44,
+                height: 44,
+                flexShrink: 0,
+                borderRadius: RADIUS.lg,
+                background: SURFACE.well,
+                border: `1px solid ${node.accent}48`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+            }}
+        >
+            {node.icon}
+        </div>
+    );
 
     return (
         <>
             <Headline text={headline} at={0} accent={EMERALD} mark={["Cloud."]} />
             <Body x={x} y={y} w={w}>
                 {tall ? (
-                    /* Vertical 3-step pipeline for 9:16 */
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        {nodes.map((node, i) => {
-                            const o = ramp(frame, nodeStarts[i], 12, ENTER);
-                            const arrowProg = i === 0 ? arrow1 : arrow2;
-                            return (
-                                <React.Fragment key={node.step}>
+                    /* A vertical path for 9:16 */
+                    <div style={{ display: "flex", flexDirection: "column" }}>
+                        {PROXY_NODES.map((node, i) => (
+                            <React.Fragment key={node.title}>
+                                <div
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "flex-start",
+                                        gap: 16,
+                                        padding: "16px 20px",
+                                        borderRadius: FRAME.radius,
+                                        background: SURFACE.sheet,
+                                        border: `1px solid ${i === 1 ? "rgba(52,211,153,0.52)" : SURFACE.hairlineStrong}`,
+                                        ...arrive(frame, nodeAt[i], 10, 16),
+                                    }}
+                                >
+                                    {iconBox(node)}
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                        <div style={{ fontFamily: FONT.body, fontWeight: 600, fontSize: titleSize, color: INK.high, lineHeight: 1.2 }}>{node.title}</div>
+                                        <div style={{ fontFamily: FONT.body, fontSize: detailSize, color: INK.copy, marginTop: 4, lineHeight: 1.3 }}>{node.detail}</div>
+                                        <div style={{ display: "flex", gap: 10, marginTop: 10 }}>
+                                            {pill(node, i)}
+                                            {i === 0 && noKey}
+                                        </div>
+                                    </div>
+                                </div>
+                                {i < 2 && (
                                     <div
                                         style={{
                                             display: "flex",
                                             alignItems: "center",
-                                            justifyContent: "space-between",
-                                            gap: 16,
-                                            padding: "14px 20px",
-                                            borderRadius: FRAME.radius,
-                                            background: SURFACE.sheet,
-                                            border: `1px solid ${i === 1 ? "rgba(52,211,153,0.52)" : SURFACE.hairlineStrong}`,
-                                            opacity: 0.25 + 0.75 * o,
-                                            transform: o < 1 ? `translateY(${(1 - o) * 10}px)` : undefined,
+                                            gap: 12,
+                                            height: 46,
+                                            paddingLeft: 32,
+                                            ...arrive(frame, arrowAt[i], 6, 14),
                                         }}
                                     >
-                                        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                                            <div
-                                                style={{
-                                                    width: 42,
-                                                    height: 42,
-                                                    borderRadius: RADIUS.lg,
-                                                    background: SURFACE.well,
-                                                    border: `1px solid ${node.accent}48`,
-                                                    display: "flex",
-                                                    alignItems: "center",
-                                                    justifyContent: "center",
-                                                }}
-                                            >
-                                                {node.icon}
-                                            </div>
-                                            <div>
-                                                <div style={{ fontFamily: FONT.body, fontWeight: 600, fontSize: 22, color: INK.high }}>
-                                                    {node.title}
-                                                </div>
-                                                <div style={{ fontFamily: FONT.body, fontSize: 17, color: INK.copy, marginTop: 2 }}>
-                                                    {node.detail}
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div
-                                            style={{
-                                                fontFamily: FONT.mono,
-                                                fontSize: 14,
-                                                color: node.accent,
-                                                padding: "5px 11px",
-                                                borderRadius: RADIUS.md,
-                                                background: SURFACE.well,
-                                                border: `1px solid ${node.accent}44`,
-                                                whiteSpace: "nowrap",
-                                            }}
-                                        >
-                                            {node.pill}
-                                        </div>
+                                        <span style={{ fontFamily: FONT.mono, fontSize: floor.content, color: EMERALD }}>↓</span>
+                                        <span style={{ fontFamily: FONT.mono, fontSize: floor.content, color: INK.copy }}>{arrowLabel[i]}</span>
                                     </div>
-                                    {i < 2 && (
-                                        <div
-                                            style={{
-                                                display: "flex",
-                                                alignItems: "center",
-                                                justifyContent: "center",
-                                                gap: 10,
-                                                height: 24,
-                                                opacity: 0.25 + 0.75 * arrowProg,
-                                            }}
-                                        >
-                                            <span style={{ fontFamily: FONT.mono, fontSize: 17, color: EMERALD }}>↓</span>
-                                            <span style={{ fontFamily: FONT.mono, fontSize: 14, color: INK.muted, letterSpacing: "0.08em" }}>
-                                                {i === 0 ? "HTTPS · project slug only" : "internal · key injected on control plane"}
-                                            </span>
-                                        </div>
-                                    )}
-                                </React.Fragment>
-                            );
-                        })}
+                                )}
+                            </React.Fragment>
+                        ))}
                     </div>
                 ) : (
-                    /* Horizontal 3-node security flow for 16:9 */
-                    <div style={{ display: "flex", alignItems: "stretch", gap: 0 }}>
-                        {nodes.map((node, i) => {
-                            const o = ramp(frame, nodeStarts[i], 12, ENTER);
-                            const arrowProg = i === 0 ? arrow1 : arrow2;
-                            return (
-                                <React.Fragment key={node.step}>
+                    /* A horizontal path for 16:9 */
+                    <div style={{ display: "flex", alignItems: "stretch" }}>
+                        {PROXY_NODES.map((node, i) => (
+                            <React.Fragment key={node.title}>
+                                <div
+                                    style={{
+                                        flex: 1,
+                                        padding: "22px 24px",
+                                        borderRadius: FRAME.radius,
+                                        background: SURFACE.sheet,
+                                        border: `1px solid ${i === 1 ? "rgba(52,211,153,0.55)" : SURFACE.hairlineStrong}`,
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        minHeight: 230,
+                                        ...arrive(frame, nodeAt[i], 12, 16),
+                                    }}
+                                >
+                                    {iconBox(node)}
+                                    <div style={{ fontFamily: FONT.body, fontWeight: 600, fontSize: titleSize, color: INK.high, lineHeight: 1.2, marginTop: 16 }}>{node.title}</div>
+                                    <div style={{ fontFamily: FONT.body, fontSize: detailSize, color: INK.copy, marginTop: 8, lineHeight: 1.45 }}>{node.detail}</div>
+                                    <div style={{ flex: 1 }} />
+                                    <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
+                                        {pill(node, i)}
+                                        {i === 0 && noKey}
+                                    </div>
+                                </div>
+                                {i < 2 && (
                                     <div
                                         style={{
-                                            flex: 1,
-                                            padding: "22px 24px",
-                                            borderRadius: FRAME.radius,
-                                            background: SURFACE.sheet,
-                                            border: `1px solid ${i === 1 ? "rgba(52,211,153,0.55)" : SURFACE.hairlineStrong}`,
+                                            width: 104,
                                             display: "flex",
                                             flexDirection: "column",
-                                            justifyContent: "space-between",
-                                            minHeight: 236,
-                                            opacity: 0.25 + 0.75 * o,
-                                            transform: o < 1 ? `translateY(${(1 - o) * 12}px)` : undefined,
+                                            alignItems: "center",
+                                            justifyContent: "center",
+                                            gap: 8,
+                                            ...arrive(frame, arrowAt[i], 0, 14),
                                         }}
                                     >
-                                        <div>
-                                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-                                                <div
-                                                    style={{
-                                                        width: 44,
-                                                        height: 44,
-                                                        borderRadius: RADIUS.lg,
-                                                        background: SURFACE.well,
-                                                        border: `1px solid ${node.accent}48`,
-                                                        display: "flex",
-                                                        alignItems: "center",
-                                                        justifyContent: "center",
-                                                    }}
-                                                >
-                                                    {node.icon}
-                                                </div>
-                                                <span style={{ fontFamily: FONT.mono, fontSize: 14, color: INK.muted, letterSpacing: TRACKING.eyebrow }}>
-                                                    STEP {node.step}
-                                                </span>
-                                            </div>
-                                            <div style={{ fontFamily: FONT.body, fontWeight: 600, fontSize: 25, color: INK.high, lineHeight: 1.2 }}>
-                                                {node.title}
-                                            </div>
-                                            <div style={{ fontFamily: FONT.body, fontSize: 18, color: INK.copy, marginTop: 10, lineHeight: 1.45 }}>
-                                                {node.detail}
-                                            </div>
-                                        </div>
-                                        <div
-                                            style={{
-                                                marginTop: 16,
-                                                fontFamily: FONT.mono,
-                                                fontSize: 15,
-                                                color: node.accent,
-                                                padding: "6px 12px",
-                                                borderRadius: RADIUS.md,
-                                                background: SURFACE.well,
-                                                border: `1px solid ${node.accent}44`,
-                                                alignSelf: "flex-start",
-                                            }}
-                                        >
-                                            {node.pill}
-                                        </div>
+                                        <svg width="58" height="24" viewBox="0 0 58 24" fill="none">
+                                            <line x1="2" y1="12" x2="48" y2="12" stroke={EMERALD} strokeWidth="1.6" strokeDasharray="4 4" />
+                                            <path d="M44 6l8 6-8 6" stroke={EMERALD} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                                        </svg>
+                                        <span style={{ fontFamily: FONT.mono, fontSize: floor.content, color: INK.copy, whiteSpace: "nowrap" }}>{arrowLabel[i]}</span>
                                     </div>
-                                    {i < 2 && (
-                                        <div
-                                            style={{
-                                                width: 74,
-                                                display: "flex",
-                                                flexDirection: "column",
-                                                alignItems: "center",
-                                                justifyContent: "center",
-                                                gap: 8,
-                                                opacity: 0.2 + 0.8 * arrowProg,
-                                            }}
-                                        >
-                                            <svg width="58" height="24" viewBox="0 0 58 24" fill="none">
-                                                <line
-                                                    x1="2"
-                                                    y1="12"
-                                                    x2="48"
-                                                    y2="12"
-                                                    stroke={EMERALD}
-                                                    strokeWidth="1.6"
-                                                    strokeDasharray="4 4"
-                                                />
-                                                <path d="M44 6l8 6-8 6" stroke={EMERALD} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                                            </svg>
-                                            <span style={{ fontFamily: FONT.mono, fontSize: 15, color: INK.muted }}>
-                                                {i === 0 ? "slug" : "key"}
-                                            </span>
-                                        </div>
-                                    )}
-                                </React.Fragment>
-                            );
-                        })}
+                                )}
+                            </React.Fragment>
+                        ))}
                     </div>
                 )}
 
-                {/* Drafted zero-secret shield card */}
+                {/* The point of the path */}
                 <div
                     style={{
-                        marginTop: tall ? 16 : 24,
+                        marginTop: tall ? 20 : 24,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 16,
+                        padding: tall ? "16px 20px" : "18px 26px",
                         borderRadius: FRAME.radius,
                         background: SURFACE.sheet,
                         border: `1px solid rgba(52,211,153,0.48)`,
-                        overflow: "hidden",
-                        opacity: shieldIn,
-                        transform: shieldIn < 1 ? `translateY(${(1 - shieldIn) * 14}px)` : undefined,
+                        ...arrive(frame, neverAt, 12, 16),
                     }}
                 >
                     <div
                         style={{
-                            padding: tall ? "16px 20px" : "20px 26px",
+                            width: 44,
+                            height: 44,
+                            borderRadius: 99,
+                            background: SURFACE.well,
+                            border: `1px solid rgba(52,211,153,0.55)`,
                             display: "flex",
-                            flexDirection: tall ? "column" : "row",
-                            alignItems: tall ? "flex-start" : "center",
-                            justifyContent: "space-between",
-                            gap: tall ? 10 : 20,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
                         }}
                     >
-                        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-                            <div
-                                style={{
-                                    width: 44,
-                                    height: 44,
-                                    borderRadius: 99,
-                                    background: SURFACE.well,
-                                    border: `1px solid rgba(52,211,153,0.55)`,
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    flexShrink: 0,
-                                }}
-                            >
-                                <ShieldCheckIcon color={EMERALD} size={22} />
-                            </div>
-                            <div>
-                                <div style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 20 : 24, color: INK.high }}>
-                                    <span style={{ color: EMERALD }}>CORABASE_SERVICE_KEY</span> never enters local memory
-                                </div>
-                                <div style={{ fontFamily: FONT.body, fontSize: tall ? 16 : 18, color: INK.copy, marginTop: 3 }}>
-                                    Stays on the control plane · verified against your organization role on every call
-                                </div>
-                            </div>
-                        </div>
-                        <div
-                            style={{
-                                fontFamily: FONT.mono,
-                                fontWeight: 600,
-                                fontSize: tall ? 15 : 16,
-                                color: GROUND.base,
-                                background: EMERALD,
-                                padding: "7px 15px",
-                                borderRadius: 99,
-                                whiteSpace: "nowrap",
-                                /* Tall stacks the pill under the copy: start it on the copy's column. */
-                                marginLeft: tall ? 60 : 0,
-                            }}
-                        >
-                            0 secrets on disk
-                        </div>
+                        <ShieldCheckIcon color={EMERALD} size={22} />
+                    </div>
+                    <div style={{ fontFamily: FONT.body, fontWeight: 600, fontSize: tall ? 24 : 26, color: INK.high, lineHeight: 1.3 }}>
+                        The service key never reaches your machine.
                     </div>
                 </div>
             </Body>
@@ -580,110 +583,67 @@ const Proxy: React.FC = () => {
     );
 };
 
-/* ── scene 3: guard — piped destructive delete blocked ──────────────── */
+/* ── scene 3: guard — a destructive command with no terminal stops ───── */
 
 const Guard: React.FC = () => {
     const frame = useCurrentFrame();
     const headline = "Piped deletes stop cold.";
     const { x, y, w, format } = useBodyFor(headline);
     const tall = format === "tall";
+    const floor = TYPE_FLOOR[format];
 
+    /* Typed from the line's first word, "Run". */
+    const typeAt = useCue({ line: "guard", word: "Run", plus: 2 }) ?? 9999;
+    const ttyAt = useCue({ line: "guard", word: "terminal", plus: -4 }) ?? 9999;
     const slamAt = useCue({ line: "guard", word: "stops", plus: -4 }) ?? 9999;
-    const approveAt = useCue({ line: "guard", word: "approve", plus: -8 }) ?? 9999;
+    const codeAt = useCue({ line: "guard", word: "confirmation", plus: -2 }) ?? 9999;
+    const scriptAt = useCue({ line: "guard", word: "script", plus: -4 }) ?? 9999;
+    const passAt = useCue({ line: "guard", word: "yes", plus: -4 }) ?? 9999;
+    const yesAt = useCue({ line: "guard", word: "purpose", plus: -6 }) ?? 9999;
 
+    /* data.ts `data delete`: --where status=draft is a bare equality. */
     const cmd = "cora data delete orders --where status=draft --json";
-    const shellIn = ramp(frame, 0, 10, ENTER);
-    const typed = Math.round(ramp(frame, 2, 24, (t) => t) * cmd.length);
-    const slam = ramp(frame, slamAt, 10, ENTER);
-    const footerIn = ramp(frame, approveAt, 12, ENTER);
+    const retry = "cora data delete orders --where status=draft --yes";
+    const typed = typedCount(frame, typeAt, cmd, 22);
+    const retryTyped = typedCount(frame, scriptAt + 4, retry.slice(0, retry.length - 5), 18) + Math.round(ramp(frame, passAt, 6, (t) => t) * 5);
+    /* The refused code lights on "confirmation". */
+    const codeLit = ramp(frame, codeAt, 12, SHIFT);
+
+    const cmdSize = tall ? floor.content : 24;
+    const jsonSize = tall ? floor.content : 20;
 
     return (
         <>
             <Headline text={headline} at={0} accent={AMBER} mark={["stop", "cold."]} />
             <Body x={x} y={y} w={w}>
-                {/* Agent shell card */}
-                <div
-                    style={{
-                        borderRadius: FRAME.radius,
-                        border: `1px solid ${SURFACE.hairlineStrong}`,
-                        background: SURFACE.well,
-                        overflow: "hidden",
-                        opacity: shellIn,
-                    }}
-                >
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            padding: tall ? "12px 18px" : "13px 22px",
-                            background: SURFACE.sheet,
-                            borderBottom: `1px solid ${SURFACE.hairline}`,
-                        }}
-                    >
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <TerminalIcon color={AMBER} size={18} />
-                            <span style={{ fontFamily: FONT.mono, fontSize: tall ? 15 : 16, color: INK.high }}>
-                                agent-shell · non-interactive
-                            </span>
-                        </div>
-                        <div style={{ display: "flex", gap: 10 }}>
-                            <span
-                                style={{
-                                    fontFamily: FONT.mono,
-                                    fontSize: tall ? 14 : 15,
-                                    color: AMBER,
-                                    padding: "4px 10px",
-                                    borderRadius: RADIUS.md,
-                                    background: "rgba(245,158,11,0.14)",
-                                    border: "1px solid rgba(245,158,11,0.38)",
-                                }}
-                            >
-                                TTY: none (piped)
-                            </span>
-                            <span
-                                style={{
-                                    fontFamily: FONT.mono,
-                                    fontSize: tall ? 14 : 15,
-                                    color: INK.copy,
-                                    padding: "4px 10px",
-                                    borderRadius: RADIUS.md,
-                                    background: "rgba(255,255,255,0.05)",
-                                    border: `1px solid ${SURFACE.hairline}`,
-                                }}
-                            >
-                                --yes: absent
-                            </span>
-                        </div>
-                    </div>
-
-                    <div style={{ padding: tall ? "18px 20px" : "22px 26px" }}>
-                        <div
-                            style={{
-                                fontFamily: FONT.mono,
-                                fontSize: tall ? 21 : 26,
-                                lineHeight: 1.5,
-                                color: INK.high,
-                                wordBreak: "break-word",
-                            }}
-                        >
-                            <span style={{ color: AMBER, marginRight: 12 }}>$</span>
-                            {cmd.slice(0, typed)}
-                            {typed < cmd.length && <span style={{ color: AMBER, marginLeft: 2 }}>▌</span>}
-                        </div>
+                {/* The agent's shell: no terminal attached */}
+                <div style={{ borderRadius: FRAME.radius, border: `1px solid ${SURFACE.hairlineStrong}`, background: SURFACE.well, overflow: "hidden" }}>
+                    <TitleBar title="agent · piped" dot={AMBER} size={floor.chrome}>
+                        <span style={{ ...arrive(frame, ttyAt, 6, 14), display: "inline-flex", gap: 10 }}>
+                            <BarTag color={AMBER} size={floor.chrome} style={{ background: "rgba(245,158,11,0.14)", border: "1px solid rgba(245,158,11,0.38)" }}>
+                                no TTY
+                            </BarTag>
+                            <BarTag color={tint(ramp(frame, yesAt, 12, SHIFT), INK.copy, EMERALD)} size={floor.chrome}>
+                                <Swap at={yesAt} from="--yes: absent" to="--yes: passed" />
+                            </BarTag>
+                        </span>
+                    </TitleBar>
+                    <div style={{ padding: tall ? "16px 20px" : "18px 26px", fontFamily: FONT.mono, fontSize: cmdSize, lineHeight: 1.5, color: INK.high, wordBreak: "break-word" }}>
+                        <span style={{ color: AMBER, marginRight: 12 }}>$</span>
+                        {cmd.slice(0, typed)}
+                        {typed < cmd.length && frame >= typeAt && <span style={{ color: AMBER, marginLeft: 2 }}>▌</span>}
                     </div>
                 </div>
 
-                {/* Coral gate banner */}
+                {/* The refusal: fail() under --json in packages/cli/src/commands/cloud/context.ts */}
                 <div
                     style={{
-                        marginTop: tall ? 20 : 24,
+                        marginTop: tall ? 18 : 20,
                         borderRadius: FRAME.radius,
                         background: "rgba(38, 12, 18, 0.94)",
                         border: `2px solid ${CORAL}`,
                         overflow: "hidden",
-                        opacity: slam,
-                        transform: slam < 1 ? `translateY(${(1 - slam) * 20}px) scale(${0.98 + 0.02 * slam})` : undefined,
+                        ...arrive(frame, slamAt, 16, 14),
                     }}
                 >
                     <div
@@ -691,42 +651,21 @@ const Guard: React.FC = () => {
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "space-between",
-                            padding: tall ? "13px 18px" : "14px 24px",
+                            gap: 12,
+                            padding: tall ? "12px 18px" : "12px 24px",
                             background: "rgba(251, 80, 102, 0.16)",
                             borderBottom: `1px solid rgba(251, 80, 102, 0.35)`,
                         }}
                     >
                         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                             <StopOctagonIcon color={CORAL} size={22} />
-                            <span
-                                style={{
-                                    fontFamily: FONT.mono,
-                                    fontWeight: 600,
-                                    fontSize: tall ? 16 : 18,
-                                    letterSpacing: "0.1em",
-                                    color: CORAL,
-                                }}
-                            >
-                                REFUSED · EXIT CODE 1
-                            </span>
+                            <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: floor.content, letterSpacing: "0.1em", color: CORAL }}>REFUSED · EXIT 1</span>
                         </div>
-                        <div
-                            style={{
-                                fontFamily: FONT.mono,
-                                fontWeight: 600,
-                                fontSize: tall ? 16 : 18,
-                                color: GROUND.base,
-                                background: EMERALD,
-                                padding: "5px 14px",
-                                borderRadius: 99,
-                            }}
-                        >
+                        <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: floor.content, color: GROUND.base, background: EMERALD, padding: "4px 14px", borderRadius: 99, whiteSpace: "nowrap" }}>
                             0 rows deleted
-                        </div>
+                        </span>
                     </div>
-
-                    <div style={{ padding: tall ? "18px 20px" : "22px 26px", fontFamily: FONT.mono, fontSize: tall ? 18 : 23, lineHeight: 1.55 }}>
-                        {/* `fail()` in packages/cli/src/commands/cloud/context.ts, under --json */}
+                    <div style={{ padding: tall ? "14px 18px" : "16px 24px", fontFamily: FONT.mono, fontSize: jsonSize, lineHeight: 1.5 }}>
                         <div style={{ color: INK.copy }}>{"{"}</div>
                         <div style={{ paddingLeft: "2ch" }}>
                             <span style={{ color: CYAN }}>&quot;error&quot;</span>
@@ -741,7 +680,18 @@ const Guard: React.FC = () => {
                         <div style={{ paddingLeft: "4ch" }}>
                             <span style={{ color: CYAN }}>&quot;code&quot;</span>
                             <span style={{ color: INK.muted }}>: </span>
-                            <span style={{ color: CORAL, fontWeight: 600 }}>&quot;confirmation_required&quot;</span>
+                            <span
+                                style={{
+                                    color: tint(codeLit, INK.high, CORAL),
+                                    fontWeight: 600,
+                                    padding: "0 6px",
+                                    margin: "0 -6px",
+                                    borderRadius: 6,
+                                    background: `rgba(251, 80, 102, ${0.18 * codeLit})`,
+                                }}
+                            >
+                                &quot;confirmation_required&quot;
+                            </span>
                             <span style={{ color: INK.muted }}>,</span>
                         </div>
                         <div style={{ paddingLeft: "4ch" }}>
@@ -754,36 +704,32 @@ const Guard: React.FC = () => {
                     </div>
                 </div>
 
-                {/* Explicit approval footer */}
+                {/* The way through: --yes, typed on purpose */}
                 <div
                     style={{
                         marginTop: tall ? 18 : 20,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 14,
-                        padding: tall ? "13px 18px" : "14px 22px",
-                        borderRadius: RADIUS.lg,
-                        background: SURFACE.sheet,
-                        border: `1px solid ${SURFACE.hairline}`,
-                        opacity: footerIn,
-                        transform: footerIn < 1 ? `translateY(${(1 - footerIn) * 8}px)` : undefined,
+                        padding: tall ? "14px 20px" : "14px 26px",
+                        borderRadius: FRAME.radius,
+                        background: SURFACE.well,
+                        border: `1px solid ${SURFACE.hairlineStrong}`,
+                        fontFamily: FONT.mono,
+                        ...arrive(frame, scriptAt, 10, 14),
                     }}
                 >
-                    <span style={{ fontFamily: FONT.body, fontSize: tall ? 18 : 20, color: INK.copy }}>
-                        Destructive writes require an interactive prompt or explicit{" "}
-                        <span style={{ fontFamily: FONT.mono, color: INK.high, fontWeight: 600 }}>--yes</span>
-                    </span>
-                    <span style={{ fontFamily: FONT.mono, fontSize: tall ? 15 : 16, color: EMERALD, whiteSpace: "nowrap" }}>
-                        safe by default
-                    </span>
+                    <div style={{ fontSize: cmdSize, lineHeight: 1.5, color: INK.high, wordBreak: "break-word" }}>
+                        <span style={{ color: EMERALD, marginRight: 12 }}>$</span>
+                        {retry.slice(0, Math.min(retry.length - 5, retryTyped))}
+                        <span style={{ color: EMERALD, fontWeight: 600 }}>{retry.slice(retry.length - 5, retry.length - 5 + Math.max(0, retryTyped - (retry.length - 5)))}</span>
+                        {retryTyped < retry.length && frame >= scriptAt && <span style={{ color: EMERALD, marginLeft: 2 }}>▌</span>}
+                    </div>
+                    <div style={{ marginTop: 4, fontSize: tall ? floor.content : 19, color: EMERALD, ...arrive(frame, yesAt + 10, 4, 12) }}>✓ Deleted 12 row(s) of orders.</div>
                 </div>
             </Body>
         </>
     );
 };
 
-/* ── scene 4: token — scoped 90-day tokens + human-only ceiling ─────── */
+/* ── scene 4: token — a ninety-day token scoped to deploys and logs ──── */
 
 interface CapabilityChip {
     name: string;
@@ -791,11 +737,13 @@ interface CapabilityChip {
     detail: string;
 }
 
+/* deployment/cloud-agents.md, "CI and agents": the capability table, and
+   "Two things stay with a signed-in person". */
 const CAPABILITIES: readonly CapabilityChip[] = [
-    { name: "deploy", allowed: true, detail: "cloud deploy · --preview · previews" },
-    { name: "logs", allowed: true, detail: "cloud logs · metrics · cron" },
-    { name: "tokens create", allowed: false, detail: "cannot mint new tokens" },
-    { name: "db restore", allowed: false, detail: "cannot overwrite live database" },
+    { name: "deploy", allowed: true, detail: "deploy · deployments · previews" },
+    { name: "logs", allowed: true, detail: "logs · cron · metrics · usage" },
+    { name: "tokens create", allowed: false, detail: "No token manages tokens" },
+    { name: "backup restore", allowed: false, detail: "No capability grants it" },
 ];
 
 const Token: React.FC = () => {
@@ -803,127 +751,67 @@ const Token: React.FC = () => {
     const headline = "Scoped tokens. Hard cap.";
     const { x, y, w, format } = useBodyFor(headline);
     const tall = format === "tall";
+    const floor = TYPE_FLOOR[format];
 
+    const mintAt = useCue({ line: "token", word: "mint", plus: -6 }) ?? 9999;
+    const ttlAt = useCue({ line: "token", word: "ninetyday", plus: -4 }) ?? 9999;
     const deployAt = useCue({ line: "token", word: "deploys", plus: -4 }) ?? 9999;
-    const logsAt = useCue({ line: "token", word: "logs", plus: -2 }) ?? 9999;
-    const keysAt = useCue({ line: "token", word: "keys", plus: -6 }) ?? 9999;
-    const backupsAt = useCue({ line: "token", word: "backups", plus: -8 }) ?? 9999;
-    const ceilingAt = useCue({ line: "token", word: "overwrite", plus: -4 }) ?? 9999;
+    const logsAt = useCue({ line: "token", word: "logs", plus: -4 }) ?? 9999;
+    const tokensAt = useCue({ line: "token", word: "tokens", plus: -4 }) ?? 9999;
+    const restoreAt = useCue({ line: "token", word: "restore", plus: -4 }) ?? 9999;
+    const backupAt = useCue({ line: "token", word: "backup", plus: -2 }) ?? 9999;
 
-    const chipStarts = [deployAt, logsAt, keysAt, backupsAt];
+    const chipStarts = [deployAt, logsAt, tokensAt, restoreAt];
     const cmd = "cora cloud tokens create --project shop --can deploy,logs --expires-in 90";
-    const shellIn = ramp(frame, 0, 10, ENTER);
-    const typed = Math.round(ramp(frame, 2, 26, (t) => t) * cmd.length);
-    const exportIn = ramp(frame, 24, 10, ENTER);
-    const ceilingIn = ramp(frame, ceilingAt, 12, ENTER);
+    const typed = typedCount(frame, mintAt, cmd, 24);
+    const exportAt = Math.max(mintAt + 28, logsAt + 6);
+
+    const cmdSize = tall ? floor.content : 23;
 
     return (
         <>
             <Headline text={headline} at={0} accent={EMERALD} mark={["Scoped", "tokens."]} />
             <Body x={x} y={y} w={w}>
-                {/* Token creation terminal */}
-                <div
-                    style={{
-                        borderRadius: FRAME.radius,
-                        border: `1px solid ${SURFACE.hairlineStrong}`,
-                        background: SURFACE.well,
-                        overflow: "hidden",
-                        opacity: shellIn,
-                    }}
-                >
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            padding: tall ? "11px 18px" : "12px 22px",
-                            background: SURFACE.sheet,
-                            borderBottom: `1px solid ${SURFACE.hairline}`,
-                        }}
-                    >
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <span style={{ width: 6, height: 6, borderRadius: 99, background: EMERALD, flexShrink: 0 }} />
-                            <span style={{ fontFamily: FONT.mono, fontSize: tall ? 14 : 15, letterSpacing: "0.08em", color: INK.copy }}>
-                                zsh · ci / bot token
-                            </span>
-                        </div>
-                        <span
-                            style={{
-                                fontFamily: FONT.mono,
-                                fontSize: tall ? 14 : 15,
-                                color: AMBER,
-                                padding: "3px 10px",
-                                borderRadius: 99,
-                                background: "rgba(245,158,11,0.14)",
-                                border: "1px solid rgba(245,158,11,0.35)",
-                            }}
-                        >
-                            TTL: 90 days · project: shop
+                {/* A signed-in terminal mints the token */}
+                <div style={{ borderRadius: FRAME.radius, border: `1px solid ${SURFACE.hairlineStrong}`, background: SURFACE.well, overflow: "hidden" }}>
+                    <TitleBar title="zsh · signed in" dot={EMERALD} size={floor.chrome}>
+                        <span style={{ ...arrive(frame, ttlAt, 6, 14), display: "inline-block" }}>
+                            <BarTag color={AMBER} size={floor.chrome} style={{ background: "rgba(245,158,11,0.14)", border: "1px solid rgba(245,158,11,0.35)" }}>
+                                90 days · shop
+                            </BarTag>
                         </span>
-                    </div>
-                    <div style={{ padding: tall ? "16px 18px" : "18px 24px" }}>
-                        <div
-                            style={{
-                                fontFamily: FONT.mono,
-                                fontSize: tall ? 18 : 23,
-                                lineHeight: 1.45,
-                                color: INK.high,
-                                wordBreak: "break-word",
-                            }}
-                        >
+                    </TitleBar>
+                    <div style={{ padding: tall ? "14px 20px" : "16px 24px" }}>
+                        <div style={{ fontFamily: FONT.mono, fontSize: cmdSize, lineHeight: 1.45, color: INK.high, wordBreak: "break-word" }}>
                             <span style={{ color: EMERALD, marginRight: 10 }}>$</span>
-                            {cmd.slice(0, typed)}
-                            {typed < cmd.length && <span style={{ color: EMERALD, marginLeft: 2 }}>▌</span>}
+                            <Unbroken text={cmd.slice(0, typed)} />
+                            {typed < cmd.length && frame >= mintAt && <span style={{ color: EMERALD, marginLeft: 2 }}>▌</span>}
                         </div>
-                        <div
-                            style={{
-                                marginTop: 10,
-                                fontFamily: FONT.mono,
-                                fontSize: tall ? 16 : 18,
-                                color: EMERALD,
-                                opacity: exportIn,
-                            }}
-                        >
-                            export CORABASE_TOKEN=rk_live_••••••••••••
+                        {/* "The token is printed once, as an `export CORABASE_TOKEN=rk_live_…` line." */}
+                        <div style={{ marginTop: 8, fontFamily: FONT.mono, fontSize: tall ? floor.content : 19, color: EMERALD, ...arrive(frame, exportAt, 4, 12) }}>
+                            export CORABASE_TOKEN=rk_live_…
                         </div>
                     </div>
                 </div>
 
-                {/* 4 crisp capability chips */}
-                <div
-                    style={{
-                        marginTop: tall ? 18 : 22,
-                        display: "grid",
-                        gridTemplateColumns: "1fr 1fr",
-                        gap: tall ? 14 : 18,
-                    }}
-                >
+                {/* What the token may do, and what no token may */}
+                <div style={{ marginTop: tall ? 18 : 20, display: "grid", gridTemplateColumns: "1fr 1fr", gap: tall ? 14 : 18 }}>
                     {CAPABILITIES.map((cap, i) => {
-                        const o = ramp(frame, chipStarts[i], 12, ENTER);
                         const hue = cap.allowed ? EMERALD : CORAL;
                         return (
                             <div
                                 key={cap.name}
                                 style={{
-                                    padding: tall ? "16px 18px" : "18px 22px",
+                                    padding: tall ? "14px 16px" : "16px 22px",
                                     borderRadius: FRAME.radius,
                                     background: cap.allowed ? "rgba(12, 30, 24, 0.88)" : "rgba(34, 14, 18, 0.88)",
                                     border: `1.5px solid ${hue}`,
-                                    opacity: 0.2 + 0.8 * o,
-                                    transform: o < 1 ? `translateY(${(1 - o) * 10}px)` : undefined,
+                                    ...arrive(frame, chipStarts[i], 10, 16),
                                 }}
                             >
                                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                                    <div
-                                        style={{
-                                            fontFamily: FONT.mono,
-                                            fontWeight: 600,
-                                            fontSize: tall ? 22 : 26,
-                                            color: INK.high,
-                                        }}
-                                    >
-                                        {cap.name}{" "}
-                                        <span style={{ color: hue }}>{cap.allowed ? "✓" : "×"}</span>
+                                    <div style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? floor.content : 25, color: INK.high, whiteSpace: "nowrap" }}>
+                                        {cap.name}
                                     </div>
                                     <div
                                         style={{
@@ -932,27 +820,21 @@ const Token: React.FC = () => {
                                             gap: 6,
                                             fontFamily: FONT.mono,
                                             fontWeight: 600,
-                                            fontSize: tall ? 13 : 14,
+                                            fontSize: floor.chrome,
                                             letterSpacing: "0.08em",
                                             color: cap.allowed ? GROUND.base : hue,
                                             background: cap.allowed ? EMERALD : "rgba(251,80,102,0.16)",
                                             border: cap.allowed ? "none" : `1px solid ${CORAL}66`,
-                                            padding: "4px 10px",
+                                            padding: "3px 10px",
                                             borderRadius: 99,
+                                            flexShrink: 0,
                                         }}
                                     >
-                                        {!cap.allowed && <LockIcon color={CORAL} size={13} />}
-                                        {cap.allowed ? "ALLOWED" : "LOCKED"}
+                                        {!cap.allowed && <LockIcon color={CORAL} size={floor.chrome} />}
+                                        {cap.allowed ? "ALLOWED" : "NEVER"}
                                     </div>
                                 </div>
-                                <div
-                                    style={{
-                                        marginTop: 8,
-                                        fontFamily: FONT.body,
-                                        fontSize: tall ? 16 : 18,
-                                        color: INK.copy,
-                                    }}
-                                >
+                                <div style={{ marginTop: 6, fontFamily: tall || !cap.allowed ? FONT.body : FONT.mono, fontSize: floor.content, color: INK.copy }}>
                                     {cap.detail}
                                 </div>
                             </div>
@@ -960,31 +842,29 @@ const Token: React.FC = () => {
                     })}
                 </div>
 
-                {/* Human-only ceiling bar */}
+                {/* Who keeps them */}
                 <div
                     style={{
                         marginTop: tall ? 16 : 20,
-                        padding: tall ? "13px 18px" : "14px 22px",
+                        padding: tall ? "12px 18px" : "14px 22px",
                         borderRadius: RADIUS.lg,
                         background: SURFACE.sheet,
                         border: `1px solid rgba(251,80,102,0.4)`,
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
-                        gap: 14,
-                        opacity: ceilingIn,
-                        transform: ceilingIn < 1 ? `translateY(${(1 - ceilingIn) * 8}px)` : undefined,
+                        flexWrap: "wrap",
+                        gap: tall ? 8 : 14,
+                        ...arrive(frame, backupAt, 8, 14),
                     }}
                 >
                     <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                         <LockIcon color={CORAL} size={20} />
-                        <span style={{ fontFamily: FONT.body, fontWeight: 600, fontSize: tall ? 18 : 20, color: INK.high }}>
-                            Token minting &amp; database restores always stay with a signed-in human
+                        <span style={{ fontFamily: FONT.body, fontWeight: 600, fontSize: tall ? floor.content : 20, color: INK.high }}>
+                            Both stay with a signed-in person
                         </span>
                     </div>
-                    <span style={{ fontFamily: FONT.mono, fontSize: tall ? 14 : 15, color: CORAL, whiteSpace: "nowrap" }}>
-                        cora cloud login
-                    </span>
+                    <span style={{ fontFamily: FONT.mono, fontSize: floor.content, color: CORAL, whiteSpace: "nowrap" }}>cora cloud login</span>
                 </div>
             </Body>
         </>

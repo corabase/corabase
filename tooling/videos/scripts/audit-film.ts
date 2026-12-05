@@ -13,7 +13,14 @@
 //                 32px and up, outside the kit's captions, marks and end
 //                 card) appear across the film, per shape;
 //   wrap          a headline wraps to more than two lines (tall wraps at
-//                 ~30 characters).
+//                 ~30 characters);
+//   type          a scene sets type under the kit's hard floor for the shape
+//                 (TYPE_FLOOR[shape].chrome: 16px wide, 18px tall), read off
+//                 the frames the sheet and the cut strips render. Type between
+//                 that and the content floor (18px wide, 22px tall) is listed,
+//                 not failed: it is allowed for what frames a scene (an
+//                 eyebrow, a window title, a line number), and not for what
+//                 the viewer has to read — a human decides which it is.
 //
 // It also writes, per shape, a contact sheet of the whole film (a frame
 // every --every frames) and a strip across every cut (a row per cut, seven
@@ -44,7 +51,7 @@ import { fileURLToPath } from "node:url";
 import { deflateSync, inflateSync } from "node:zlib";
 import { EXPLAINERS, explainerCompositions } from "../src/explainers/index";
 import { SERIES } from "../src/series/index";
-import { buildSeries, type FilmSpec } from "../src/series/kit";
+import { buildSeries, TYPE_FLOOR, type FilmSpec } from "../src/series/kit";
 import { simulateRead } from "../src/live/simulate";
 import type { Timing } from "../src/spoken/narration";
 
@@ -239,6 +246,7 @@ interface Probe {
     frame: number;
     headlineSizes: number[];
     headlineLines: number;
+    smallType?: { px: number; text: string }[];
 }
 
 const OUT = path.join(ROOT, "out", "audit", film.spec.id);
@@ -346,8 +354,27 @@ async function main() {
                 for (const s of sizes) say(`       ${s}px first at frame ${probes.find((p) => p.headlineSizes.includes(s))?.frame}`);
             }
             say(`${wrapOk ? "ok  " : "FAIL"} headline lines: at most ${maxLines}${wrapOk ? "" : ` — at frame ${probes.find((p) => p.headlineLines === maxLines)?.frame}; keep headlines to ~30 characters`}`);
+            /* 5. type under the floors */
+            const floor = TYPE_FLOOR[shape];
+            const small = new Map<string, { px: number; text: string; frame: number }>();
+            for (const p of probes) {
+                for (const t of p.smallType ?? []) {
+                    const key = `${t.px}|${t.text}`;
+                    if (!small.has(key)) small.set(key, { ...t, frame: p.frame });
+                }
+            }
+            const runs = [...small.values()].sort((a, b) => a.px - b.px || a.frame - b.frame);
+            const under = runs.filter((r) => r.px < floor.chrome);
+            const between = runs.filter((r) => r.px >= floor.chrome);
+            const typeOk = under.length === 0;
+            say(`${typeOk ? "ok  " : "FAIL"} type: ${under.length} run(s) under ${floor.chrome}px${typeOk ? "" : ` — nothing is set smaller than ${floor.chrome}px in ${shape}; cut words or rows, do not shrink`}`);
+            for (const r of under.slice(0, 40)) say(`       ${String(r.px).padStart(2)}px  frame ${String(r.frame).padStart(5)}  "${r.text}"`);
+            if (under.length > 40) say(`       … and ${under.length - 40} more`);
+            say(`note type: ${between.length} run(s) at ${floor.chrome}-${floor.content - 1}px — fine for an eyebrow, a window title or a line number; anything the viewer must read goes to ${floor.content}px`);
+            for (const r of between.slice(0, 25)) say(`       ${String(r.px).padStart(2)}px  frame ${String(r.frame).padStart(5)}  "${r.text}"`);
+            if (between.length > 25) say(`       … and ${between.length - 25} more`);
             if (bare) say(`FAIL ${bare} cut(s) show bare ground`);
-            if (bare || !sizesOk || !wrapOk) failed = true;
+            if (bare || !sizesOk || !wrapOk || !typeOk) failed = true;
             writeFileSync(path.join(dir, "report.txt"), report.join("\n") + "\n");
         }
     } finally {

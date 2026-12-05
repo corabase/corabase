@@ -3,17 +3,19 @@ import { interpolate, useCurrentFrame } from "remotion";
 import { ENTER, ramp, SHIFT } from "../../components/motion";
 import { Dot } from "../../components/Type";
 import { CHROMA, FONT, GROUND, INK, PRIMARY, RADIUS, SURFACE, TRACKING } from "../../theme";
-import { Body, checkFilm, Editor, Headline, lines, useBodyFor, useCue, type FilmSpec } from "../kit";
+import { Body, checkFilm, Editor, Headline, lines, Swap, tint, TYPE_FLOOR, useBodyFor, useCue, type FilmSpec } from "../kit";
 
 /**
  * 02 — AGENTS PROPOSE, HUMANS APPROVE (`review-queue`).
  *
- * `@corabase/plugin-review` removes direct `data:write` scopes from runtime
- * agents. Agents only hold `functions:invoke:review`, routing proposals into
- * `rebase.staged_changes` where regular end-user roles cannot read them. Ops
- * inspects the cell-level diff (`diffStagedChange`) in the admin panel and
- * clicks Approve — applying the mutation inside a single Postgres transaction
- * under the human reviewer's own row-level security.
+ * `@corabase/plugin-review` (packages/plugin-review/README.md): an agent's key
+ * holds `functions:invoke:review` and no `data:write`, so it can only propose
+ * — `POST /api/functions/review/changes`. Proposals wait in
+ * `cora.staged_changes`, which the end-user role (`cora_user`) holds no grant
+ * on. A reviewer reads the cell-level diff in the admin panel's review queue
+ * and approves; a decision made with an API key answers
+ * `403 HUMAN_REVIEW_REQUIRED`. The approved change is applied in one
+ * transaction under the reviewer's own row-level security.
  */
 
 const ACCENT = "#F59E0B";
@@ -25,14 +27,14 @@ const SCRIPT = lines([
     ["hook", "Give a support agent write access to your orders table, and one bad prompt means four hundred accidental refunds."],
     ["stage", "With the Corabase review plugin, agents never hold write scopes. Their key can only propose changes."],
     ["hold", "Every insert, update, or delete lands in a staged table that regular users can't see."],
-    ["diff", "Your ops team opens the admin panel, reads a cell-level diff of what the agent wants to change, and approves or rejects it."],
+    ["diff", "Your ops team opens the admin panel, reads a cell-level diff of what the agent wants to change, and approves or rejects it. That step takes a signed-in person: an agent key gets a four-oh-three."],
     ["apply", "Approved edits run in one Postgres transaction, under the reviewer's own row-level security."],
     ["close", "Agents do the legwork, people make the call. Self-hosted Corabase or Corabase Cloud."],
 ]);
 
-const REVIEW_CONFIG_CODE = `import type { ReviewConfig } from "@corabase/plugin-review/config";
-
-export const review: ReviewConfig = {
+/* The README's configuration, the `orders` half of it. Tall drops the import:
+   its line is wider than the frame at the tall floor. */
+const REVIEW_BODY = `export const review: ReviewConfig = {
   collections: {
     orders: {
       mode: "staged-table",
@@ -41,6 +43,30 @@ export const review: ReviewConfig = {
     },
   },
 };`;
+const REVIEW_CONFIG_CODE = `import type { ReviewConfig } from "@corabase/plugin-review/config";
+
+${REVIEW_BODY}`;
+
+/** An API key's display prefix: `rk_live_` and the first twelve characters
+ *  (packages/server/src/auth/api-keys/api-key-store.ts). */
+const KEY = "rk_live_7c2a…";
+
+/** Colours with an alpha, for `tint` (it blends rgba, not "transparent"). */
+const CORAL_SOFT = "rgba(251,80,102,0.10)";
+const CORAL_EDGE = "rgba(251,80,102,0.55)";
+const CORAL_NONE = "rgba(251,80,102,0)";
+const GREEN_SOFT = "rgba(52,211,153,0.12)";
+const GREEN_EDGE = "rgba(52,211,153,0.55)";
+const GREEN_NONE = "rgba(52,211,153,0)";
+const AMBER_SOFT = "rgba(245,158,11,0.12)";
+const AMBER_EDGE = "rgba(245,158,11,0.45)";
+const AMBER_NONE = "rgba(245,158,11,0)";
+
+/** An arrival: absent, then in over ENTER. */
+function arrive(frame: number, at: number, distance = 12, duration = 18): React.CSSProperties {
+    const t = ramp(frame, at, duration, ENTER);
+    return { opacity: t, transform: t < 1 ? `translateY(${(1 - t) * distance}px)` : undefined };
+}
 
 /* ── inline icons ───────────────────────────────────────────────────── */
 
@@ -89,7 +115,34 @@ const PointerCursor: React.FC<{ size: number; pressed: number }> = ({ size, pres
     </svg>
 );
 
-/* ── scenes ─────────────────────────────────────────────────────────── */
+/** A small status chip, filled by `fill` (0 outlined → 1 solid). */
+const Chip: React.FC<{ color: string; none: string; fill: number; size: number; children: React.ReactNode; style?: React.CSSProperties }> = ({
+    color,
+    none,
+    fill,
+    size,
+    children,
+    style,
+}) => (
+    <span
+        style={{
+            fontFamily: FONT.mono,
+            fontWeight: 600,
+            fontSize: size,
+            padding: "4px 12px",
+            borderRadius: RADIUS.md,
+            border: `1px solid ${color}`,
+            background: tint(fill, none, color),
+            color: tint(fill, color, GROUND.base),
+            whiteSpace: "nowrap",
+            ...style,
+        }}
+    >
+        {children}
+    </span>
+);
+
+/* ── stage: the key's scopes ────────────────────────────────────────── */
 
 const STAGE_HEADLINE = "Agents propose, never write.";
 
@@ -97,12 +150,105 @@ const Stage: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(STAGE_HEADLINE);
     const tall = format === "tall";
-    const neverAt = useCue({ line: "stage", word: "never", plus: -4 }) ?? 9999;
+    const floor = TYPE_FLOOR[format];
+    const pluginAt = useCue({ line: "stage", word: "review", plus: -4 }) ?? 9999;
+    const agentsAt = useCue({ line: "stage", word: "agents", plus: -4 }) ?? 9999;
+    const writeAt = useCue({ line: "stage", word: "write", plus: -4 }) ?? 9999;
+    const keyAt = useCue({ line: "stage", word: "key", plus: -4 }) ?? 9999;
     const proposeAt = useCue({ line: "stage", word: "propose", plus: -4 }) ?? 9999;
 
-    const enterO = ramp(frame, 0, 10, ENTER);
-    const strike = ramp(frame, neverAt, 12, ENTER);
-    const allow = ramp(frame, proposeAt, 12, ENTER);
+    const strike = ramp(frame, writeAt, 12, SHIFT);
+    const allow = ramp(frame, proposeAt, 12, SHIFT);
+    const keyLit = ramp(frame, keyAt, 12, SHIFT);
+    const scope = tall ? 22 : 24;
+    const eyebrow = floor.chrome;
+
+    const scopeBox = (opts: { label: string; color: string; edge: string; soft: string; t: number; badge: string; children: React.ReactNode }) => (
+        <div
+            style={{
+                borderRadius: RADIUS.lg,
+                border: `1px solid ${tint(opts.t, SURFACE.hairline, opts.edge)}`,
+                background: tint(opts.t, SURFACE.well, opts.soft),
+                padding: tall ? "14px 16px" : "18px 20px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+            }}
+        >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ fontFamily: FONT.mono, fontSize: eyebrow, letterSpacing: "0.1em", color: tint(opts.t, INK.muted, opts.color) }}>{opts.label}</span>
+                <span style={{ opacity: opts.t, transform: opts.t < 1 ? `translateY(${(1 - opts.t) * 8}px)` : undefined }}>
+                    <Chip color={opts.color} none={opts.soft} fill={opts.t} size={eyebrow}>
+                        {opts.badge}
+                    </Chip>
+                </span>
+            </div>
+            {opts.children}
+        </div>
+    );
+
+    const card = (
+        <div
+            style={{
+                borderRadius: RADIUS.xl,
+                border: `1px solid ${SURFACE.hairlineStrong}`,
+                background: SURFACE.sheet,
+                padding: tall ? "18px 20px" : "24px",
+                display: "flex",
+                flexDirection: "column",
+                gap: tall ? 14 : 18,
+                ...arrive(frame, agentsAt),
+            }}
+        >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <KeyIcon size={22} color={ACCENT} />
+                    <span style={{ fontFamily: FONT.mono, fontSize: eyebrow, letterSpacing: TRACKING.eyebrow, color: INK.muted }}>AGENT KEY</span>
+                </div>
+                <span style={{ fontFamily: FONT.mono, fontSize: floor.content, color: tint(keyLit, INK.copy, ACCENT) }}>{KEY}</span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: tall ? "1fr 1fr" : "1fr", gap: tall ? 14 : 16 }}>
+                {scopeBox({
+                    label: "WRITE",
+                    color: CORAL,
+                    edge: CORAL_EDGE,
+                    soft: CORAL_SOFT,
+                    t: strike,
+                    badge: "× REMOVED",
+                    children: (
+                        <div style={{ position: "relative", alignSelf: "flex-start" }}>
+                            <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: scope, color: tint(strike, INK.high, INK.muted) }}>data:write:orders</span>
+                            <div style={{ position: "absolute", left: 0, top: "52%", height: 3, width: `${strike * 100}%`, background: CORAL, borderRadius: 2 }} />
+                        </div>
+                    ),
+                })}
+                {scopeBox({
+                    label: "PROPOSE",
+                    color: GREEN,
+                    edge: GREEN_EDGE,
+                    soft: GREEN_SOFT,
+                    t: allow,
+                    badge: "✓ KEPT",
+                    children: (
+                        <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: scope, color: tint(allow, INK.high, GREEN) }}>functions:invoke:review</span>
+                    ),
+                })}
+            </div>
+        </div>
+    );
+
+    const editor = (
+        <div style={arrive(frame, pluginAt, 14)}>
+            <Editor
+                file="backend/review.ts"
+                code={tall ? REVIEW_BODY : REVIEW_CONFIG_CODE}
+                size={floor.content}
+                at={pluginAt + 4}
+                step={1.2}
+                accent={ACCENT}
+            />
+        </div>
+    );
 
     return (
         <>
@@ -111,160 +257,20 @@ const Stage: React.FC = () => {
                 <div
                     style={{
                         display: "grid",
-                        gridTemplateColumns: tall ? "1fr" : "490px 1fr",
+                        gridTemplateColumns: tall ? "1fr" : "1fr 520px",
                         gap: tall ? 16 : 24,
-                        alignItems: "stretch",
-                        opacity: enterO,
-                        transform: enterO < 1 ? `translateY(${(1 - enterO) * 12}px)` : undefined,
+                        alignItems: "start",
                     }}
                 >
-                    {/* Split credential comparison card */}
-                    <div
-                        style={{
-                            borderRadius: RADIUS.xl,
-                            border: `1px solid ${SURFACE.hairlineStrong}`,
-                            background: SURFACE.sheet,
-                            padding: tall ? "18px 20px" : "24px 24px",
-                            display: "flex",
-                            flexDirection: "column",
-                            justifyContent: "space-between",
-                            gap: tall ? 14 : 18,
-                        }}
-                    >
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                <KeyIcon size={20} color={ACCENT} />
-                                <span style={{ fontFamily: FONT.mono, fontSize: tall ? 15 : 16, letterSpacing: TRACKING.eyebrow, color: INK.muted }}>
-                                    AGENT KEY SCOPES
-                                </span>
-                            </div>
-                            <span style={{ fontFamily: FONT.mono, fontSize: 15, color: INK.copy }}>rk_live_7c2…</span>
-                        </div>
-
-                        <div
-                            style={{
-                                display: "grid",
-                                gridTemplateColumns: tall ? "1fr 1fr" : "1fr",
-                                gap: tall ? 14 : 16,
-                                flex: 1,
-                            }}
-                        >
-                            {/* Forbidden write scope */}
-                            <div
-                                style={{
-                                    borderRadius: RADIUS.lg,
-                                    border: `1px solid ${strike > 0.4 ? "rgba(251,80,102,0.55)" : SURFACE.hairline}`,
-                                    background: strike > 0.4 ? "rgba(251,80,102,0.08)" : SURFACE.well,
-                                    padding: tall ? "14px 16px" : "18px 20px",
-                                    display: "flex",
-                                    flexDirection: "column",
-                                    justifyContent: "space-between",
-                                    gap: 10,
-                                }}
-                            >
-                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                                    <span style={{ fontFamily: FONT.mono, fontSize: 13, letterSpacing: "0.1em", color: CORAL }}>
-                                        DIRECT WRITE
-                                    </span>
-                                    <span
-                                        style={{
-                                            fontFamily: FONT.mono,
-                                            fontWeight: 600,
-                                            fontSize: 14,
-                                            padding: "3px 10px",
-                                            borderRadius: RADIUS.md,
-                                            background: strike > 0.4 ? CORAL : "transparent",
-                                            border: `1px solid ${CORAL}`,
-                                            color: strike > 0.4 ? GROUND.base : CORAL,
-                                        }}
-                                    >
-                                        × REMOVED
-                                    </span>
-                                </div>
-                                <div style={{ position: "relative", display: "inline-block", alignSelf: "flex-start" }}>
-                                    <span
-                                        style={{
-                                            fontFamily: FONT.mono,
-                                            fontWeight: 600,
-                                            fontSize: tall ? 20 : 24,
-                                            color: strike > 0.4 ? INK.muted : INK.high,
-                                        }}
-                                    >
-                                        data:write:orders
-                                    </span>
-                                    <div
-                                        style={{
-                                            position: "absolute",
-                                            left: 0,
-                                            top: "52%",
-                                            height: 3,
-                                            width: `${strike * 100}%`,
-                                            background: CORAL,
-                                            borderRadius: 2,
-                                        }}
-                                    />
-                                </div>
-                                <div style={{ fontFamily: FONT.body, fontSize: tall ? 15 : 17, color: INK.muted }}>
-                                    No direct table mutation allowed
-                                </div>
-                            </div>
-
-                            {/* Allowed review proposal scope */}
-                            <div
-                                style={{
-                                    borderRadius: RADIUS.lg,
-                                    border: `1px solid ${allow > 0.4 ? "rgba(52,211,153,0.55)" : SURFACE.hairline}`,
-                                    background: allow > 0.4 ? "rgba(52,211,153,0.08)" : SURFACE.well,
-                                    padding: tall ? "14px 16px" : "18px 20px",
-                                    display: "flex",
-                                    flexDirection: "column",
-                                    justifyContent: "space-between",
-                                    gap: 10,
-                                }}
-                            >
-                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                                    <span style={{ fontFamily: FONT.mono, fontSize: 13, letterSpacing: "0.1em", color: GREEN }}>
-                                        PROPOSE ONLY
-                                    </span>
-                                    <span
-                                        style={{
-                                            fontFamily: FONT.mono,
-                                            fontWeight: 600,
-                                            fontSize: 14,
-                                            padding: "3px 10px",
-                                            borderRadius: RADIUS.md,
-                                            background: allow > 0.4 ? GREEN : "transparent",
-                                            border: `1px solid ${GREEN}`,
-                                            color: allow > 0.4 ? GROUND.base : GREEN,
-                                        }}
-                                    >
-                                        ✓ GRANTED
-                                    </span>
-                                </div>
-                                <div style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 20 : 24, color: allow > 0.4 ? GREEN : INK.high }}>
-                                    functions:invoke:review
-                                </div>
-                                <div style={{ fontFamily: FONT.body, fontSize: tall ? 15 : 17, color: allow > 0.4 ? INK.copy : INK.muted }}>
-                                    Routes changes to review queue
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Real ReviewConfig editor */}
-                    <Editor
-                        file="backend/review.ts"
-                        code={REVIEW_CONFIG_CODE}
-                        size={18}
-                        at={2}
-                        step={1.5}
-                        accent={ACCENT}
-                    />
+                    {editor}
+                    {card}
                 </div>
             </Body>
         </>
     );
 };
+
+/* ── hold: the proposal waits in the staged table ───────────────────── */
 
 const HOLD_HEADLINE = "Staged out of reach of users.";
 
@@ -272,13 +278,22 @@ const Hold: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(HOLD_HEADLINE);
     const tall = format === "tall";
+    const floor = TYPE_FLOOR[format];
+    const opAt = [
+        useCue({ line: "hold", word: "insert", plus: -4 }) ?? 9999,
+        useCue({ line: "hold", word: "update", plus: -4 }) ?? 9999,
+        useCue({ line: "hold", word: "delete", plus: -4 }) ?? 9999,
+    ];
+    const landsAt = useCue({ line: "hold", word: "lands", plus: -4 }) ?? 9999;
     const stagedAt = useCue({ line: "hold", word: "staged", plus: -4 }) ?? 9999;
-    const hiddenAt = useCue({ line: "hold", word: "regular", plus: -4 }) ?? 9999;
+    const usersAt = useCue({ line: "hold", word: "regular", plus: -4 }) ?? 9999;
 
-    const enterO = ramp(frame, 0, 10, ENTER);
-    const staged = ramp(frame, stagedAt, 14, ENTER);
-    const hidden = ramp(frame, hiddenAt, 12, ENTER);
-    const travel = (frame % 48) / 48;
+    const draw = ramp(frame, landsAt, 14, SHIFT);
+    const travel = ramp(frame, landsAt + 4, 18, SHIFT);
+    const dotO = Math.min(ramp(frame, landsAt + 4, 4), 1 - ramp(frame, landsAt + 22, 8));
+    const pending = ramp(frame, stagedAt, 12, SHIFT);
+    const hidden = ramp(frame, usersAt, 12, SHIFT);
+    const mono = floor.content;
 
     const agentCard = (
         <div
@@ -286,69 +301,52 @@ const Hold: React.FC = () => {
                 borderRadius: RADIUS.xl,
                 border: `1px solid ${SURFACE.hairlineStrong}`,
                 background: SURFACE.sheet,
-                padding: tall ? "16px 20px" : "24px 24px",
+                padding: tall ? "16px 20px" : "22px 24px",
                 display: "flex",
                 flexDirection: "column",
-                justifyContent: "space-between",
-                gap: tall ? 10 : 16,
+                gap: tall ? 12 : 16,
             }}
         >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 20 : 22, color: INK.high }}>
-                    support-agent
-                </span>
-                <span
-                    style={{
-                        fontFamily: FONT.mono,
-                        fontSize: 15,
-                        padding: "4px 10px",
-                        borderRadius: RADIUS.md,
-                        background: SURFACE.well,
-                        border: `1px solid ${SURFACE.hairline}`,
-                        color: INK.copy,
-                    }}
-                >
-                    rk_live_7c2…
-                </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <KeyIcon size={22} color={ACCENT} />
+                <span style={{ fontFamily: FONT.mono, fontSize: mono, color: INK.high, fontWeight: 600 }}>support-agent</span>
+                <span style={{ fontFamily: FONT.mono, fontSize: mono, color: INK.copy }}>{KEY}</span>
             </div>
-
             <div
                 style={{
-                    padding: tall ? "10px 14px" : "14px 16px",
+                    padding: tall ? "12px 14px" : "14px 16px",
                     borderRadius: RADIUS.lg,
                     background: SURFACE.well,
                     border: `1px solid ${SURFACE.hairline}`,
                     fontFamily: FONT.mono,
-                    fontSize: tall ? 17 : 18,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 6,
+                    fontSize: mono,
+                    lineHeight: 1.45,
                 }}
             >
                 <div>
-                    <span style={{ color: ACCENT, fontWeight: 600 }}>PATCH</span>{" "}
-                    <span style={{ color: INK.high }}>/api/functions/review</span>
+                    <span style={{ color: ACCENT, fontWeight: 600 }}>POST</span> <span style={{ color: INK.high }}>{tall ? "/api/functions/review/changes" : "/api/functions/review"}</span>
                 </div>
-                <div style={{ color: INK.copy, fontSize: tall ? 15 : 16, whiteSpace: "pre" }}>
-                    {tall ? `{ collection: "orders", id: 1042, status: "refunded" }` : `{ collection: "orders",\n  id: 1042, status: "refunded" }`}
+                {!tall && <div style={{ color: INK.high }}>{"  /changes"}</div>}
+                <div style={{ color: INK.copy, whiteSpace: "pre" }}>
+                    {`{ collection: "orders",\n  operation: "update",\n  recordId: "1042",\n  data: { status: "refunded" } }`}
                 </div>
             </div>
-
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {(["INSERT", "UPDATE", "DELETE"] as const).map((op) => {
-                    const active = op === "UPDATE";
+            <div style={{ display: "flex", gap: 10 }}>
+                {(["insert", "update", "delete"] as const).map((op, i) => {
+                    const active = op === "update";
                     return (
                         <span
                             key={op}
                             style={{
                                 fontFamily: FONT.mono,
                                 fontWeight: 600,
-                                fontSize: 14,
-                                padding: "5px 11px",
+                                fontSize: mono,
+                                padding: "5px 12px",
                                 borderRadius: RADIUS.md,
-                                border: `1px solid ${active ? ACCENT : SURFACE.hairline}`,
-                                background: active ? "rgba(245,158,11,0.16)" : SURFACE.well,
-                                color: active ? ACCENT : INK.muted,
+                                border: `1px solid ${active ? ACCENT : SURFACE.hairlineStrong}`,
+                                background: active ? AMBER_SOFT : SURFACE.well,
+                                color: active ? ACCENT : INK.copy,
+                                ...arrive(frame, opAt[i], 8, 14),
                             }}
                         >
                             {op}
@@ -359,31 +357,46 @@ const Hold: React.FC = () => {
         </div>
     );
 
+    /* Wide: a fork — the proposal's route up to the staged table, drawn on
+       "lands"; the direct route down to the orders table, refused from the
+       start. Tall: one route down. */
+    const W = { x0: 4, mid: 66, x1: 140, up: 118, centre: 186, down: 300 };
+    const dot = (() => {
+        if (tall) return { cx: 12, cy: interpolate(travel, [0, 1], [6, 40]) };
+        const a = W.mid - W.x0;
+        const b = W.centre - W.up;
+        const c = W.x1 - 4 - W.mid;
+        const d = travel * (a + b + c);
+        if (d < a) return { cx: W.x0 + d, cy: W.centre };
+        if (d < a + b) return { cx: W.mid, cy: W.centre - (d - a) };
+        return { cx: W.mid + (d - a - b), cy: W.up };
+    })();
     const connector = tall ? (
-        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", height: 56 }}>
+        <div style={{ display: "flex", justifyContent: "center", height: 56 }}>
             <svg width={24} height={56} viewBox="0 0 24 56" fill="none">
-                {/* Every write routes down into staged_changes */}
-                <path d="M 12 4 L 12 44" stroke={ACCENT} strokeWidth="2.5" />
-                <polygon points="6,42 18,42 12,52" fill={ACCENT} />
-                <circle cx="12" cy={interpolate(travel, [0, 1], [6, 40])} r="5" fill={ACCENT} />
+                <path d="M 12 4 L 12 44" stroke={ACCENT} strokeWidth="2.5" pathLength={1} strokeDasharray="1" strokeDashoffset={1 - draw} />
+                <polygon points="6,42 18,42 12,52" fill={ACCENT} opacity={draw} />
+                <circle cx={dot.cx} cy={dot.cy} r="5" fill={ACCENT} opacity={dotO} />
             </svg>
         </div>
     ) : (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <svg width={150} height={360} viewBox="0 0 150 360" fill="none">
-                {/* Active route to staged_changes (top right) */}
-                <path d="M 4 180 L 66 180 L 66 92 L 140 92" stroke={ACCENT} strokeWidth="2.5" />
-                <polygon points="134,86 146,92 134,98" fill={ACCENT} />
-                <circle
-                    cx={travel < 0.35 ? interpolate(travel, [0, 0.35], [8, 66]) : travel < 0.65 ? 66 : interpolate(travel, [0.65, 1], [66, 136])}
-                    cy={travel < 0.35 ? 180 : travel < 0.65 ? interpolate(travel, [0.35, 0.65], [180, 92]) : 92}
-                    r="5.5"
-                    fill={ACCENT}
+            <svg width={150} height={372} viewBox="0 0 150 372" fill="none">
+                <path
+                    d={`M ${W.x0} ${W.centre} L ${W.mid} ${W.centre} L ${W.mid} ${W.up} L ${W.x1} ${W.up}`}
+                    stroke={ACCENT}
+                    strokeWidth="2.5"
+                    pathLength={1}
+                    strokeDasharray="1"
+                    strokeDashoffset={1 - draw}
                 />
-                {/* Blocked route to public.orders (bottom right) */}
-                <path d="M 66 180 L 66 272 L 138 272" stroke={CORAL} strokeWidth="2" strokeDasharray="6 6" opacity={0.75} />
-                <circle cx="96" cy="272" r="12" fill={GROUND.base} stroke={CORAL} strokeWidth="2" />
-                <path d="M 91 267 L 101 277 M 101 267 L 91 277" stroke={CORAL} strokeWidth="2" strokeLinecap="round" />
+                <polygon points={`${W.x1 - 6},${W.up - 6} ${W.x1 + 6},${W.up} ${W.x1 - 6},${W.up + 6}`} fill={ACCENT} opacity={draw} />
+                <circle cx={dot.cx} cy={dot.cy} r="5.5" fill={ACCENT} opacity={dotO} />
+                <g>
+                    <path d={`M ${W.x0} ${W.centre} L ${W.mid} ${W.centre} L ${W.mid} ${W.down} L ${W.x1 - 2} ${W.down}`} stroke={CORAL} strokeWidth="2" strokeDasharray="6 6" opacity={0.75} />
+                    <circle cx="100" cy={W.down} r="12" fill={GROUND.base} stroke={CORAL} strokeWidth="2" />
+                    <path d={`M 95 ${W.down - 5} L 105 ${W.down + 5} M 105 ${W.down - 5} L 95 ${W.down + 5}`} stroke={CORAL} strokeWidth="2" strokeLinecap="round" />
+                </g>
             </svg>
         </div>
     );
@@ -392,37 +405,24 @@ const Hold: React.FC = () => {
         <div
             style={{
                 borderRadius: RADIUS.xl,
-                border: `1px solid ${staged > 0.3 ? ACCENT : SURFACE.hairlineStrong}`,
+                border: `1px solid ${tint(pending, SURFACE.hairlineStrong, ACCENT)}`,
                 background: SURFACE.sheet,
-                padding: tall ? "16px 20px" : "22px 26px",
+                padding: tall ? "16px 20px" : "20px 24px",
                 display: "flex",
                 flexDirection: "column",
-                gap: tall ? 10 : 12,
+                gap: 12,
+                ...arrive(frame, landsAt + 10),
             }}
         >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <DatabaseIcon size={20} color={ACCENT} />
-                    <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 20 : 23, color: INK.high }}>
-                        rebase.staged_changes
-                    </span>
+                    <DatabaseIcon size={22} color={ACCENT} />
+                    <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 22 : 23, color: INK.high }}>cora.staged_changes</span>
                 </div>
-                <span
-                    style={{
-                        fontFamily: FONT.mono,
-                        fontWeight: 600,
-                        fontSize: 15,
-                        padding: "5px 12px",
-                        borderRadius: RADIUS.md,
-                        border: `1px solid ${ACCENT}`,
-                        background: staged > 0.3 ? ACCENT : "transparent",
-                        color: staged > 0.3 ? GROUND.base : ACCENT,
-                    }}
-                >
-                    PENDING · 1 ROW
-                </span>
+                <Chip color={ACCENT} none={AMBER_NONE} fill={pending} size={floor.chrome}>
+                    PENDING
+                </Chip>
             </div>
-
             <div
                 style={{
                     padding: tall ? "10px 14px" : "12px 16px",
@@ -430,7 +430,7 @@ const Hold: React.FC = () => {
                     background: SURFACE.well,
                     border: `1px solid ${SURFACE.hairline}`,
                     fontFamily: FONT.mono,
-                    fontSize: tall ? 16 : 18,
+                    fontSize: mono,
                     color: INK.copy,
                     display: "flex",
                     justifyContent: "space-between",
@@ -438,23 +438,13 @@ const Hold: React.FC = () => {
                 }}
             >
                 <span>
-                    <span style={{ color: ACCENT }}>UPDATE</span> orders #1042
+                    <span style={{ color: ACCENT }}>update</span> orders 1042
                 </span>
                 <span style={{ color: INK.high }}>status → "refunded"</span>
             </div>
-
-            <div
-                style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    fontFamily: FONT.mono,
-                    fontSize: tall ? 15 : 16,
-                    color: hidden > 0.4 ? CYAN : INK.muted,
-                }}
-            >
-                <EyeOffIcon size={18} color={hidden > 0.4 ? CYAN : INK.muted} />
-                <span>OWNER SCHEMA ONLY · END-USER ROLES CANNOT READ</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: FONT.mono, fontSize: mono, color: tint(hidden, INK.copy, CYAN), ...arrive(frame, usersAt, 8, 14) }}>
+                <EyeOffIcon size={20} color={CYAN} />
+                <span>cora_user cannot read it</span>
             </div>
         </div>
     );
@@ -463,56 +453,22 @@ const Hold: React.FC = () => {
         <div
             style={{
                 borderRadius: RADIUS.xl,
-                border: `1px solid rgba(52,211,153,0.45)`,
+                border: `1px solid ${SURFACE.hairlineStrong}`,
                 background: SURFACE.sheet,
-                padding: tall ? "16px 20px" : "22px 26px",
+                padding: "20px 24px",
                 display: "flex",
-                flexDirection: "column",
-                gap: tall ? 10 : 12,
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
             }}
         >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <ShieldCheckIcon size={21} color={GREEN} />
-                    <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 20 : 23, color: INK.high }}>
-                        public.orders
-                    </span>
-                </div>
-                <span
-                    style={{
-                        fontFamily: FONT.mono,
-                        fontWeight: 600,
-                        fontSize: 15,
-                        padding: "5px 12px",
-                        borderRadius: RADIUS.md,
-                        border: `1px solid ${GREEN}`,
-                        background: "rgba(52,211,153,0.12)",
-                        color: GREEN,
-                    }}
-                >
-                    ✓ UNTOUCHED · 0 ROWS MUTATED
-                </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <ShieldCheckIcon size={22} color={GREEN} />
+                <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: 23, color: INK.high }}>orders</span>
             </div>
-
-            <div
-                style={{
-                    padding: tall ? "10px 14px" : "12px 16px",
-                    borderRadius: RADIUS.lg,
-                    background: SURFACE.well,
-                    border: `1px solid ${SURFACE.hairline}`,
-                    fontFamily: FONT.mono,
-                    fontSize: tall ? 16 : 18,
-                    color: INK.copy,
-                    display: "flex",
-                    justifyContent: "space-between",
-                    gap: 12,
-                }}
-            >
-                <span>#1042 · acme_buyer</span>
-                <span>
-                    status: <span style={{ color: GREEN }}>"paid"</span> · refund: <span style={{ color: INK.high }}>€0.00</span>
-                </span>
-            </div>
+            <span style={{ fontFamily: FONT.mono, fontSize: mono, color: INK.copy }}>
+                1042 · status <span style={{ color: GREEN }}>"paid"</span>
+            </span>
         </div>
     );
 
@@ -520,348 +476,322 @@ const Hold: React.FC = () => {
         <>
             <Headline text={HOLD_HEADLINE} at={2} accent={ACCENT} mark={["Staged"]} />
             <Body x={x} y={y} w={w}>
-                <div
-                    style={{
-                        display: tall ? "flex" : "grid",
-                        flexDirection: tall ? "column" : undefined,
-                        gridTemplateColumns: tall ? undefined : "400px 150px 1fr",
-                        alignItems: tall ? "stretch" : "center",
-                        opacity: enterO,
-                        transform: enterO < 1 ? `translateY(${(1 - enterO) * 12}px)` : undefined,
-                    }}
-                >
-                    {agentCard}
-                    {connector}
-                    <div style={{ display: "flex", flexDirection: "column", gap: tall ? 14 : 20 }}>
+                {tall ? (
+                    <div style={{ display: "flex", flexDirection: "column" }}>
+                        {agentCard}
+                        {connector}
                         {stagedTable}
-                        {liveTable}
                     </div>
-                </div>
+                ) : (
+                    <div style={{ display: "grid", gridTemplateColumns: "470px 150px 1fr", alignItems: "center" }}>
+                        {agentCard}
+                        {connector}
+                        <div style={{ display: "flex", flexDirection: "column", gap: 60 }}>
+                            {stagedTable}
+                            {liveTable}
+                        </div>
+                    </div>
+                )}
             </Body>
         </>
     );
 };
+
+/* ── diff: a person reads it and approves ───────────────────────────── */
 
 const DIFF_HEADLINE = "Read the diff. Click approve.";
 
 interface DiffRow {
     field: string;
     before: string;
-    proposed: string;
+    after: string;
 }
 
 const DIFF_ROWS: readonly DiffRow[] = [
-    { field: "status", before: "paid", proposed: "refunded" },
-    { field: "refund_amount", before: "€0.00", proposed: "€149.00" },
+    { field: "status", before: "paid", after: "refunded" },
+    { field: "refund_amount", before: "0.00", after: "149.00" },
 ];
 
 const Diff: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(DIFF_HEADLINE);
     const tall = format === "tall";
+    const floor = TYPE_FLOOR[format];
+    /* Words of the diff line by index where a word comes twice ("agent"). */
     const diffAt = useCue({ line: "diff", word: "diff", plus: -4 }) ?? 9999;
+    const agentAt = useCue({ line: "diff", word: 14, plus: -4 }) ?? 9999;
     const approveAt = useCue({ line: "diff", word: "approves", plus: -4 }) ?? 9999;
+    const personAt = useCue({ line: "diff", word: "signed-in", plus: -4 }) ?? 9999;
+    const keyAt = useCue({ line: "diff", word: 30, plus: -4 }) ?? 9999;
+    const refusedAt = useCue({ line: "diff", word: "four-oh-three", plus: -4 }) ?? 9999;
 
-    const enterO = ramp(frame, 0, 10, ENTER);
-    const diffLit = ramp(frame, diffAt, 12, ENTER);
-    const cursorMove = ramp(frame, approveAt - 18, 18, ENTER);
-    const pressDown = ramp(frame, approveAt + 1, 4, ENTER) * (1 - ramp(frame, approveAt + 6, 5, SHIFT));
-    const approved = ramp(frame, approveAt + 4, 10, ENTER);
-    const cursorFade = 1 - ramp(frame, approveAt + 22, 10, SHIFT);
+    const cursorMove = ramp(frame, approveAt - 16, 16, SHIFT);
+    const pressDown = ramp(frame, approveAt, 4, SHIFT) * (1 - ramp(frame, approveAt + 5, 5, SHIFT));
+    const approved = ramp(frame, approveAt + 4, 12, SHIFT);
+    const cursorFade = 1 - ramp(frame, approveAt + 20, 10, SHIFT);
+    const cols = tall ? "1.15fr 1fr 34px 1fr" : "1.2fr 1fr 44px 1fr";
+    const rowSize = tall ? 22 : 23;
+
+    const queue = (
+        <div
+            style={{
+                borderRadius: RADIUS.xl,
+                border: `1px solid ${tint(approved, SURFACE.hairlineStrong, "rgba(52,211,153,0.45)")}`,
+                background: SURFACE.sheet,
+                overflow: "hidden",
+            }}
+        >
+            {/* Header: the queue, and how many wait */}
+            <div
+                style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: tall ? "12px 20px" : "13px 24px",
+                    borderBottom: `1px solid ${SURFACE.hairline}`,
+                }}
+            >
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <Dot color={tint(approved, ACCENT, GREEN)} size={6} />
+                    <span style={{ fontFamily: FONT.mono, fontSize: floor.chrome, letterSpacing: "0.06em", color: INK.copy }}>
+                        REVIEW QUEUE: <span style={{ color: INK.high, fontWeight: 600 }}>ORDERS</span>
+                    </span>
+                </div>
+                <Chip color={GREEN} none={GREEN_NONE} fill={0} size={floor.chrome} style={{ borderColor: tint(approved, SURFACE.hairlineStrong, GREEN_EDGE), color: tint(approved, INK.copy, GREEN) }}>
+                    <Swap at={approveAt + 4} from="1 PENDING" to="0 PENDING" align="end" />
+                </Chip>
+            </div>
+
+            {/* The change and who proposed it */}
+            <div
+                style={{
+                    padding: tall ? "14px 20px" : "16px 24px",
+                    borderBottom: `1px solid ${SURFACE.hairline}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 14,
+                }}
+            >
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: floor.chrome, padding: "4px 10px", borderRadius: RADIUS.md, border: `1px solid ${SURFACE.hairlineStrong}`, color: ACCENT }}>
+                        UPDATE
+                    </span>
+                    <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 22 : 24, color: INK.high }}>1042</span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: FONT.mono, fontSize: floor.content, color: INK.copy, ...arrive(frame, agentAt, 8, 14) }}>
+                    <KeyIcon size={20} color={ACCENT} />
+                    <span>
+                        {KEY} · <span style={{ color: INK.high }}>support-agent</span>
+                    </span>
+                </div>
+            </div>
+
+            {/* The cell-level diff */}
+            <div style={{ padding: tall ? "14px 20px" : "20px 24px" }}>
+                <div style={{ borderRadius: RADIUS.lg, border: `1px solid ${SURFACE.hairline}`, background: SURFACE.well, overflow: "hidden" }}>
+                    <div
+                        style={{
+                            display: "grid",
+                            gridTemplateColumns: cols,
+                            padding: tall ? "10px 16px" : "12px 20px",
+                            borderBottom: `1px solid ${SURFACE.hairline}`,
+                            fontFamily: FONT.mono,
+                            fontSize: floor.chrome,
+                            letterSpacing: TRACKING.eyebrow,
+                            color: INK.muted,
+                        }}
+                    >
+                        <span>FIELD</span>
+                        <span>BEFORE</span>
+                        <span />
+                        <span>AFTER</span>
+                    </div>
+                    {DIFF_ROWS.map((row, i) => (
+                        <div
+                            key={row.field}
+                            style={{
+                                display: "grid",
+                                gridTemplateColumns: cols,
+                                alignItems: "center",
+                                padding: tall ? "12px 16px" : "16px 20px",
+                                borderBottom: i === 0 ? `1px solid ${SURFACE.hairline}` : undefined,
+                                fontFamily: FONT.mono,
+                                fontSize: rowSize,
+                                ...arrive(frame, diffAt + 4 + i * 6, 8, 14),
+                            }}
+                        >
+                            <span style={{ color: INK.high }}>{row.field}</span>
+                            <span>
+                                <span style={{ display: "inline-block", padding: "3px 10px", borderRadius: RADIUS.md, background: CORAL_SOFT, color: CORAL, textDecoration: "line-through" }}>{row.before}</span>
+                            </span>
+                            <span style={{ color: INK.muted, textAlign: "center" }}>→</span>
+                            <span>
+                                <span
+                                    style={{
+                                        display: "inline-block",
+                                        padding: "3px 10px",
+                                        borderRadius: RADIUS.md,
+                                        background: tint(approved, AMBER_SOFT, GREEN_SOFT),
+                                        border: `1px solid ${tint(approved, AMBER_EDGE, GREEN_EDGE)}`,
+                                        color: tint(approved, ACCENT, GREEN),
+                                        fontWeight: 600,
+                                    }}
+                                >
+                                    {row.after}
+                                </span>
+                            </span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            {/* Actions */}
+            <div
+                style={{
+                    padding: tall ? "12px 20px 16px" : "14px 24px 20px",
+                    borderTop: `1px solid ${SURFACE.hairline}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: tall ? "flex-end" : "space-between",
+                    gap: 16,
+                }}
+            >
+                {!tall && <div style={{ fontFamily: FONT.mono, fontSize: floor.chrome, color: INK.muted }}>a to approve · r to reject</div>}
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div
+                        style={{
+                            padding: tall ? "10px 20px" : "11px 24px",
+                            borderRadius: RADIUS.lg,
+                            border: `1px solid ${SURFACE.hairlineStrong}`,
+                            background: SURFACE.well,
+                            fontFamily: FONT.body,
+                            fontWeight: 500,
+                            fontSize: tall ? 22 : 20,
+                            color: INK.copy,
+                            opacity: 1 - 0.55 * approved,
+                        }}
+                    >
+                        Reject
+                    </div>
+                    <div style={{ position: "relative" }}>
+                        <div
+                            style={{
+                                padding: tall ? "10px 24px" : "11px 28px",
+                                borderRadius: RADIUS.lg,
+                                background: tint(approved, PRIMARY, GREEN),
+                                color: tint(approved, "#FFFFFF", GROUND.base),
+                                fontFamily: FONT.body,
+                                fontWeight: 600,
+                                fontSize: tall ? 22 : 21,
+                                transform: `scale(${1 - pressDown * 0.05})`,
+                            }}
+                        >
+                            <Swap at={approveAt + 4} from="Approve" to="✓ Approved" align="center" />
+                        </div>
+                        {cursorMove > 0 && cursorFade > 0 && (
+                            <div
+                                style={{
+                                    position: "absolute",
+                                    left: interpolate(cursorMove, [0, 1], [150, 60]),
+                                    top: interpolate(cursorMove, [0, 1], [70, 22]),
+                                    opacity: Math.min(1, cursorMove * 3) * cursorFade,
+                                    pointerEvents: "none",
+                                }}
+                            >
+                                <PointerCursor size={30} pressed={pressDown} />
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+
+    /* Who may decide: the same approval, by a person and by an agent's key
+       (README: "A decision made with an API key answers
+       `403 HUMAN_REVIEW_REQUIRED`"). */
+    const refused = ramp(frame, refusedAt, 12, SHIFT);
+    const decide = (
+        <div
+            style={{
+                borderRadius: RADIUS.xl,
+                border: `1px solid ${tint(refused, SURFACE.hairlineStrong, CORAL_EDGE)}`,
+                background: SURFACE.sheet,
+                overflow: "hidden",
+                ...arrive(frame, personAt, 14),
+            }}
+        >
+            <div style={{ padding: tall ? "12px 20px" : "13px 22px", borderBottom: `1px solid ${SURFACE.hairline}`, fontFamily: FONT.mono, fontSize: floor.content, color: INK.copy, lineHeight: 1.4 }}>
+                <span style={{ color: INK.high, fontWeight: 600 }}>POST</span> /api/functions/review{tall ? "" : <br />}
+                {tall ? "" : "  "}/changes/:id/approve
+            </div>
+            <div style={{ padding: tall ? "12px 20px 16px" : "16px 22px 20px", display: "flex", flexDirection: "column", gap: tall ? 12 : 16 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                    <span style={{ fontFamily: FONT.body, fontSize: tall ? 22 : 21, color: INK.high }}>Signed-in reviewer</span>
+                    <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: floor.content + 2, color: GREEN }}>200 approved</span>
+                </div>
+                <div style={{ height: 1, background: SURFACE.hairline, ...arrive(frame, keyAt, 0, 10) }} />
+                <div style={{ display: "flex", flexDirection: tall ? "row" : "column", alignItems: tall ? "center" : "flex-start", justifyContent: "space-between", gap: tall ? 12 : 10, ...arrive(frame, keyAt, 10, 14) }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: FONT.mono, fontSize: floor.content, color: INK.copy }}>
+                        <KeyIcon size={20} color={ACCENT} />
+                        {KEY}
+                    </span>
+                    <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: floor.content + 2, color: CORAL, ...arrive(frame, refusedAt, 10, 14) }}>403 HUMAN_REVIEW_REQUIRED</span>
+                </div>
+            </div>
+        </div>
+    );
 
     return (
         <>
             <Headline text={DIFF_HEADLINE} at={2} accent={GREEN} mark={["approve"]} />
             <Body x={x} y={y} w={w}>
-                <div
-                    style={{
-                        borderRadius: RADIUS.xl,
-                        border: `1px solid ${approved > 0.5 ? "rgba(52,211,153,0.45)" : SURFACE.hairlineStrong}`,
-                        background: SURFACE.sheet,
-                        overflow: "hidden",
-                        opacity: enterO,
-                        transform: enterO < 1 ? `translateY(${(1 - enterO) * 14}px)` : undefined,
-                        position: "relative",
-                    }}
-                >
-                    {/* CMS drafted panel header */}
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            padding: tall ? "12px 20px" : "13px 26px",
-                            background: SURFACE.sheet,
-                            borderBottom: `1px solid ${SURFACE.hairline}`,
-                        }}
-                    >
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <Dot color={approved > 0.5 ? GREEN : ACCENT} size={6} />
-                            <span style={{ fontFamily: FONT.mono, fontSize: tall ? 15 : 16, letterSpacing: "0.06em", color: INK.muted }}>
-                                CORABASE CMS <span style={{ opacity: 0.55 }}>/</span>{" "}
-                                <span style={{ color: INK.high, fontWeight: 600 }}>REVIEW QUEUE</span>
-                            </span>
-                        </div>
-                        <span
-                            style={{
-                                fontFamily: FONT.mono,
-                                fontWeight: 600,
-                                fontSize: tall ? 14 : 15,
-                                padding: "5px 12px",
-                                borderRadius: RADIUS.md,
-                                border: `1px solid ${approved > 0.5 ? "rgba(52,211,153,0.5)" : SURFACE.hairlineStrong}`,
-                                background: approved > 0.5 ? "rgba(52,211,153,0.12)" : SURFACE.well,
-                                color: approved > 0.5 ? GREEN : INK.copy,
-                            }}
-                        >
-                            {approved > 0.5 ? "✓ 0 PENDING" : "1 PENDING"}
-                        </span>
-                    </div>
-
-                    {/* Proposal metadata strip */}
-                    <div
-                        style={{
-                            padding: tall ? "16px 20px" : "18px 26px",
-                            borderBottom: `1px solid ${SURFACE.hairline}`,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 14,
-                            flexWrap: "wrap",
-                        }}
-                    >
-                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                            <span
-                                style={{
-                                    fontFamily: FONT.mono,
-                                    fontWeight: 600,
-                                    fontSize: tall ? 14 : 15,
-                                    padding: "5px 11px",
-                                    borderRadius: RADIUS.md,
-                                    border: `1px solid ${SURFACE.hairlineStrong}`,
-                                    background: SURFACE.well,
-                                    color: ACCENT,
-                                }}
-                            >
-                                UPDATE
-                            </span>
-                            <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 22 : 25, color: INK.high }}>
-                                orders #1042
-                            </span>
-                        </div>
-
-                        <div
-                            style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 10,
-                                padding: "6px 14px",
-                                borderRadius: RADIUS.lg,
-                                background: SURFACE.well,
-                                border: `1px solid ${SURFACE.hairline}`,
-                                fontFamily: FONT.mono,
-                                fontSize: tall ? 16 : 17,
-                                color: INK.muted,
-                            }}
-                        >
-                            <KeyIcon size={16} color={INK.muted} />
-                            <span>
-                                <span style={{ color: INK.high }}>rk_live_7c2</span> · support-agent
-                            </span>
-                        </div>
-                    </div>
-
-                    {/* Cell-level diff table */}
-                    <div style={{ padding: tall ? "16px 20px" : "22px 26px" }}>
-                        <div
-                            style={{
-                                borderRadius: RADIUS.lg,
-                                border: `1px solid ${diffLit > 0.5 ? SURFACE.hairlineStrong : SURFACE.hairline}`,
-                                background: SURFACE.well,
-                                overflow: "hidden",
-                            }}
-                        >
-                            {/* Table header */}
-                            <div
-                                style={{
-                                    display: "grid",
-                                    gridTemplateColumns: tall ? "1.05fr 1fr 34px 1fr" : "1.1fr 1fr 44px 1fr",
-                                    padding: tall ? "10px 16px" : "12px 20px",
-                                    borderBottom: `1px solid ${SURFACE.hairline}`,
-                                    fontFamily: FONT.mono,
-                                    fontSize: 14,
-                                    letterSpacing: TRACKING.eyebrow,
-                                    color: INK.muted,
-                                }}
-                            >
-                                <span>FIELD</span>
-                                <span>BEFORE</span>
-                                <span />
-                                <span>PROPOSED</span>
-                            </div>
-
-                            {DIFF_ROWS.map((row, idx) => (
-                                <div
-                                    key={row.field}
-                                    style={{
-                                        display: "grid",
-                                        gridTemplateColumns: tall ? "1.05fr 1fr 34px 1fr" : "1.1fr 1fr 44px 1fr",
-                                        alignItems: "center",
-                                        padding: tall ? "14px 16px" : "18px 20px",
-                                        borderBottom: idx === 0 ? `1px solid ${SURFACE.hairline}` : undefined,
-                                        background: diffLit > 0.4 ? `rgba(255,255,255,${0.02 * diffLit})` : undefined,
-                                        fontFamily: FONT.mono,
-                                        fontSize: tall ? 20 : 23,
-                                    }}
-                                >
-                                    <span style={{ color: INK.high, fontWeight: 500 }}>{row.field}</span>
-                                    <span>
-                                        <span
-                                            style={{
-                                                display: "inline-block",
-                                                padding: "4px 12px",
-                                                borderRadius: RADIUS.md,
-                                                background: "rgba(251,80,102,0.12)",
-                                                color: CORAL,
-                                                textDecoration: "line-through",
-                                            }}
-                                        >
-                                            {row.before}
-                                        </span>
-                                    </span>
-                                    <span style={{ color: INK.muted, textAlign: "center" }}>→</span>
-                                    <span>
-                                        <span
-                                            style={{
-                                                display: "inline-block",
-                                                padding: "4px 12px",
-                                                borderRadius: RADIUS.md,
-                                                background: approved > 0.5 ? "rgba(52,211,153,0.14)" : "rgba(245,158,11,0.12)",
-                                                border: `1px solid ${approved > 0.5 ? "rgba(52,211,153,0.55)" : "rgba(245,158,11,0.45)"}`,
-                                                color: approved > 0.5 ? GREEN : ACCENT,
-                                                fontWeight: 600,
-                                            }}
-                                        >
-                                            {row.proposed}
-                                        </span>
-                                    </span>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* Footer actions */}
-                    <div
-                        style={{
-                            padding: tall ? "14px 20px 18px" : "16px 26px 22px",
-                            borderTop: `1px solid ${SURFACE.hairline}`,
-                            background: SURFACE.sheet,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 16,
-                            position: "relative",
-                        }}
-                    >
-                        <div style={{ fontFamily: FONT.mono, fontSize: tall ? 15 : 16, color: INK.muted }}>
-                            {tall ? "a approve · r reject" : "j / k move  •  a approve  •  r reject"}
-                        </div>
-
-                        <div style={{ display: "flex", alignItems: "center", gap: 12, position: "relative" }}>
-                            <div
-                                style={{
-                                    padding: tall ? "11px 20px" : "12px 24px",
-                                    borderRadius: RADIUS.lg,
-                                    border: `1px solid ${SURFACE.hairlineStrong}`,
-                                    background: SURFACE.well,
-                                    fontFamily: FONT.body,
-                                    fontWeight: 500,
-                                    fontSize: tall ? 19 : 20,
-                                    color: INK.copy,
-                                    opacity: approved > 0.5 ? 0.45 : 1,
-                                }}
-                            >
-                                Reject
-                            </div>
-                            <div
-                                style={{
-                                    padding: tall ? "11px 24px" : "12px 28px",
-                                    borderRadius: RADIUS.lg,
-                                    background: approved > 0.5 ? GREEN : PRIMARY,
-                                    color: approved > 0.5 ? GROUND.base : "#FFFFFF",
-                                    fontFamily: FONT.body,
-                                    fontWeight: 600,
-                                    fontSize: tall ? 19 : 21,
-                                    transform: `scale(${1 - pressDown * 0.05})`,
-                                }}
-                            >
-                                {approved > 0.5 ? "✓ Approved" : "Approve"}
-                            </div>
-
-                            {cursorMove > 0 && cursorFade > 0 && (
-                                <div
-                                    style={{
-                                        position: "absolute",
-                                        left: interpolate(cursorMove, [0, 1], [290, 178]),
-                                        top: interpolate(cursorMove, [0, 1], [76, 20]),
-                                        opacity: cursorMove * cursorFade,
-                                        pointerEvents: "none",
-                                    }}
-                                >
-                                    {pressDown > 0.1 && (
-                                        <div
-                                            style={{
-                                                position: "absolute",
-                                                left: -12,
-                                                top: -12,
-                                                width: 32,
-                                                height: 32,
-                                                borderRadius: 99,
-                                                border: `2px solid ${GREEN}`,
-                                                opacity: pressDown,
-                                            }}
-                                        />
-                                    )}
-                                    <PointerCursor size={28} pressed={pressDown} />
-                                </div>
-                            )}
-                        </div>
-                    </div>
+                <div style={{ display: "grid", gridTemplateColumns: tall ? "1fr" : "1fr 470px", gap: tall ? 14 : 24, alignItems: "start" }}>
+                    {queue}
+                    {decide}
                 </div>
             </Body>
         </>
     );
 };
 
+/* ── apply: one transaction, the reviewer's RLS ─────────────────────── */
+
 const APPLY_HEADLINE = "One transaction. Your RLS.";
 
 interface SqlStep {
-    num: string;
     sql: string;
+    /** Tall sets the long statement on two lines. */
+    tallSql?: string;
     tag: string;
     accent: string;
 }
 
 const SQL_STEPS: readonly SqlStep[] = [
-    { num: "01", sql: "BEGIN;", tag: "ATOMIC", accent: INK.high },
-    { num: "02", sql: "SET LOCAL ROLE cora_user;  -- ops reviewer", tag: "RLS ACTIVE", accent: CYAN },
-    { num: "03", sql: "UPDATE public.orders SET status = 'refunded', refund_amount = 14900 WHERE id = 1042;", tag: "1 ROW", accent: GREEN },
-    { num: "04", sql: "UPDATE rebase.staged_changes SET status = 'approved' WHERE id = $1;", tag: "LOGGED", accent: ACCENT },
-    { num: "05", sql: "COMMIT;", tag: "APPLIED", accent: GREEN },
+    { sql: "BEGIN;", tag: "ATOMIC", accent: INK.high },
+    { sql: "SET LOCAL ROLE cora_user;  -- the reviewer", tallSql: "SET LOCAL ROLE cora_user;", tag: "RLS ON", accent: CYAN },
+    {
+        sql: "UPDATE orders SET status = 'refunded',\n  refund_amount = 149.00 WHERE id = 1042;",
+        tallSql: "UPDATE orders\n  SET status = 'refunded',\n  refund_amount = 149.00\n  WHERE id = 1042;",
+        tag: "1 ROW",
+        accent: GREEN,
+    },
+    { sql: "COMMIT;", tag: "APPLIED", accent: GREEN },
 ];
 
 const Apply: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(APPLY_HEADLINE);
     const tall = format === "tall";
-    const txAt = useCue({ line: "apply", word: "transaction", plus: -6 }) ?? 9999;
-    const rlsAt = useCue({ line: "apply", word: "reviewer's", plus: -6 }) ?? 9999;
-    const secAt = useCue({ line: "apply", word: "security", plus: -4 }) ?? 9999;
-
-    const enterO = ramp(frame, 0, 10, ENTER);
-    const midAt = rlsAt < 9000 && secAt < 9000 ? Math.round((rlsAt + secAt) / 2) : 9999;
-    const stepTimes = [2, txAt, rlsAt, midAt, secAt];
-    const committed = ramp(frame, secAt, 10, ENTER);
+    const floor = TYPE_FLOOR[format];
+    const stepAt = [
+        useCue({ line: "apply", word: "transaction", plus: -4 }) ?? 9999,
+        useCue({ line: "apply", word: "reviewer's", plus: -4 }) ?? 9999,
+        useCue({ line: "apply", word: "row-level", plus: -4 }) ?? 9999,
+        useCue({ line: "apply", word: "security", plus: 2 }) ?? 9999,
+    ];
+    const committed = ramp(frame, stepAt[3] + 4, 12, SHIFT);
 
     return (
         <>
@@ -870,14 +800,11 @@ const Apply: React.FC = () => {
                 <div
                     style={{
                         borderRadius: RADIUS.xl,
-                        border: `1px solid ${committed > 0.5 ? "rgba(52,211,153,0.5)" : SURFACE.hairlineStrong}`,
+                        border: `1px solid ${tint(committed, SURFACE.hairlineStrong, GREEN_EDGE)}`,
                         background: SURFACE.well,
                         overflow: "hidden",
-                        opacity: enterO,
-                        transform: enterO < 1 ? `translateY(${(1 - enterO) * 12}px)` : undefined,
                     }}
                 >
-                    {/* Header */}
                     <div
                         style={{
                             display: "flex",
@@ -889,116 +816,55 @@ const Apply: React.FC = () => {
                         }}
                     >
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <Dot color={committed > 0.5 ? GREEN : CYAN} size={6} />
-                            <span style={{ fontFamily: FONT.mono, fontSize: tall ? 15 : 16, letterSpacing: TRACKING.eyebrow, color: INK.copy }}>
-                                POSTGRES · SINGLE TRANSACTION
-                            </span>
+                            <Dot color={tint(committed, CYAN, GREEN)} size={6} />
+                            <span style={{ fontFamily: FONT.mono, fontSize: floor.chrome, letterSpacing: TRACKING.eyebrow, color: INK.copy }}>POSTGRES</span>
                         </div>
-                        <span
-                            style={{
-                                fontFamily: FONT.mono,
-                                fontWeight: 600,
-                                fontSize: tall ? 14 : 15,
-                                padding: "4px 12px",
-                                borderRadius: RADIUS.md,
-                                border: `1px solid ${committed > 0.5 ? GREEN : ACCENT}`,
-                                background: committed > 0.5 ? GREEN : "rgba(245,158,11,0.12)",
-                                color: committed > 0.5 ? GROUND.base : ACCENT,
-                            }}
-                        >
-                            {committed > 0.5 ? "✓ COMMITTED" : "EXECUTING"}
+                        <span style={arrive(frame, stepAt[0], 8, 14)}>
+                            <Chip color={tint(committed, ACCENT, GREEN)} none={tint(committed, AMBER_SOFT, GREEN_NONE)} fill={committed} size={floor.chrome}>
+                                <Swap at={stepAt[3] + 4} from="IN TRANSACTION" to="✓ COMMITTED" align="end" />
+                            </Chip>
                         </span>
                     </div>
 
-                    {/* Statements */}
-                    <div style={{ padding: tall ? "12px 16px" : "18px 24px", display: "flex", flexDirection: "column", gap: tall ? 8 : 10 }}>
-                        {SQL_STEPS.map((step, i) => {
-                            const lit = ramp(frame, stepTimes[i], 10, ENTER);
-                            const active = lit > 0.35;
-                            const sqlText = tall && i === 2
-                                ? "UPDATE public.orders SET status='refunded',\nrefund_amount=14900 WHERE id=1042;"
-                                : tall && i === 3
-                                    ? "UPDATE rebase.staged_changes SET status='approved';"
-                                    : step.sql;
-
-                            return (
-                                <div
-                                    key={step.num}
-                                    style={{
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "space-between",
-                                        gap: 14,
-                                        padding: tall ? "10px 14px" : "13px 18px",
-                                        borderRadius: RADIUS.lg,
-                                        border: `1px solid ${active ? step.accent : SURFACE.hairline}`,
-                                        background: active ? "rgba(255,255,255,0.04)" : "transparent",
-                                        opacity: 0.36 + 0.64 * lit,
-                                    }}
-                                >
-                                    <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: 1 }}>
-                                        <span
-                                            style={{
-                                                fontFamily: FONT.mono,
-                                                fontWeight: 600,
-                                                fontSize: tall ? 15 : 16,
-                                                color: active ? step.accent : INK.muted,
-                                                flexShrink: 0,
-                                            }}
-                                        >
-                                            {active ? "✓" : step.num}
-                                        </span>
-                                        <span
-                                            style={{
-                                                fontFamily: FONT.mono,
-                                                fontSize: tall ? 16 : 20,
-                                                color: active ? INK.high : INK.copy,
-                                                lineHeight: 1.35,
-                                                wordBreak: "break-word",
-                                                whiteSpace: "pre-line",
-                                            }}
-                                        >
-                                            {sqlText}
-                                        </span>
-                                    </div>
-                                    <span
-                                        style={{
-                                            fontFamily: FONT.mono,
-                                            fontWeight: 600,
-                                            fontSize: tall ? 13 : 14,
-                                            padding: "4px 10px",
-                                            borderRadius: RADIUS.md,
-                                            border: `1px solid ${active ? step.accent : SURFACE.hairline}`,
-                                            color: active ? step.accent : INK.muted,
-                                            flexShrink: 0,
-                                        }}
-                                    >
-                                        {step.tag}
+                    <div style={{ padding: tall ? "14px 16px" : "20px 24px", display: "flex", flexDirection: "column", gap: tall ? 10 : 12 }}>
+                        {SQL_STEPS.map((step, i) => (
+                            <div
+                                key={step.tag}
+                                style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    gap: 14,
+                                    padding: tall ? "10px 14px" : "13px 18px",
+                                    borderRadius: RADIUS.lg,
+                                    border: `1px solid ${step.accent === INK.high ? SURFACE.hairlineStrong : step.accent}`,
+                                    background: "rgba(255,255,255,0.03)",
+                                    ...arrive(frame, stepAt[i], 10, 16),
+                                }}
+                            >
+                                <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: 1 }}>
+                                    <span style={{ fontFamily: FONT.mono, fontSize: floor.chrome, color: INK.muted, flexShrink: 0 }}>{String(i + 1).padStart(2, "0")}</span>
+                                    <span style={{ fontFamily: FONT.mono, fontSize: tall ? 22 : 22, color: INK.high, lineHeight: 1.4, whiteSpace: "pre" }}>
+                                        {tall && step.tallSql ? step.tallSql : step.sql}
                                     </span>
                                 </div>
-                            );
-                        })}
+                                <span
+                                    style={{
+                                        fontFamily: FONT.mono,
+                                        fontWeight: 600,
+                                        fontSize: floor.chrome,
+                                        padding: "4px 10px",
+                                        borderRadius: RADIUS.md,
+                                        border: `1px solid ${step.accent}`,
+                                        color: step.accent,
+                                        flexShrink: 0,
+                                    }}
+                                >
+                                    {step.tag}
+                                </span>
+                            </div>
+                        ))}
                     </div>
-                </div>
-
-                <div
-                    style={{
-                        marginTop: tall ? 12 : 16,
-                        padding: tall ? "10px 16px" : "12px 22px",
-                        borderRadius: RADIUS.lg,
-                        border: `1px solid ${SURFACE.hairline}`,
-                        background: SURFACE.sheet,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 12,
-                        fontFamily: FONT.body,
-                        fontSize: tall ? 17 : 19,
-                        color: INK.copy,
-                        opacity: enterO,
-                    }}
-                >
-                    <ShieldCheckIcon size={20} color={GREEN} />
-                    <span>If reviewer RLS rejects the write, Postgres rolls back and the proposal stays pending.</span>
                 </div>
             </Body>
         </>

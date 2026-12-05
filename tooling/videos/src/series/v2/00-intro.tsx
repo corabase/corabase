@@ -2,38 +2,53 @@ import React from "react";
 import { Img, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { ENTER, ramp, SHIFT } from "../../components/motion";
 import { CHROMA, FONT, GROUND, INK, RADIUS, SURFACE, TONE } from "../../theme";
-import { Body, checkFilm, Editor, Headline, Label, lines, Log, Prompt, useBodyFor, useCue, useStage, Window, type FilmSpec } from "../kit";
+import { Body, checkFilm, Editor, Headline, lines, Prompt, Swap, tint, TYPE_FLOOR, useBodyFor, useCue, Window, type FilmSpec, type Format } from "../kit";
 
 /**
  * 00 — CORABASE PRODUCT INTRODUCTION.
  *
- * The flagship ~75-second introduction to Corabase (MIT open source) and
- * Corabase Cloud (private beta). Replaces the old "desk film" with a crisp,
- * modern 2026 narrative:
- *   1. Real `rls-check 0.18.1` audit of an agent-built Postgres database.
- *   2. One `defineTable` file compiling into real Postgres RLS + clean scan.
- *   3. Real HD footage of Corabase CMS (`demo/panel.mp4`) and Corabase Studio
- *      (`demo/studio.mp4`) running under the same `cora_user` policies.
- *   4. Agents as first-class callers: scoped keys, staged review queue, and
- *      real Claude MCP App screenshots (`claude/1-table.png`, `2-edit-plan.png`).
- *   5. MIT self-hosting on any Postgres vs. Corabase Cloud (dedicated Postgres,
- *      hardware pricing, €0/seat CMS, same-day `pg_dump` + `cora eject`).
+ * The series opener. Every beat lands on the word that names it:
+ *   1. problem — `npx @corabase/rls-check` on an agent-built database: one
+ *      finding per word, then the summary and the exit code (report.ts).
+ *   2. schema — one `defineTable` file, the policy it compiles to (the
+ *      compiler's exact text, line-broken), and the scan going clean.
+ *   3. panel — the five surfaces one definition gives, item by item; then the
+ *      admin panel: CMS footage on "CMS", Studio footage on "Studio", the
+ *      row-level-security mark on "obeys".
+ *   4. agents — a scoped key, the review queue, the admin table inside Claude
+ *      and the plan that saves only on confirm.
+ *   5. cloud — self-host first, then Cloud's three promises, then the catch:
+ *      private beta, request access.
+ * The close is the kit's end card (corabase.dev).
+ *
+ * Baked footage carries the old name in places; it is cropped out here:
+ * the Claude screenshots' title bar ("Rebase") and Studio's toolbar
+ * ("rebase_demo") and schema tree (a "rebase" schema).
  */
 
 const CYAN = CHROMA.cyan;
 const CORAL = CHROMA.coral;
 const GREEN = "#34D399";
 const AMBER = "#F59E0B";
+const CORAL_SOFT = "rgba(251,80,102,0.45)";
+const GREEN_SOFT = "rgba(52,211,153,0.45)";
 
 const SCRIPT = lines([
     ["hook", "A coding agent builds your backend in twenty minutes, and it ships with every table wide open."],
-    ["problem", "That happens all the time now: writing the code got fast, and trusting it in production stayed hard."],
-    ["schema", "Corabase, an open source backend for Postgres, puts security inside the database, so there is nothing to forget."],
-    ["panel", "One definition gives you a typed REST API, realtime, auth, storage, functions, and an admin panel on day one, Corabase CMS for your team and Studio for developers, with every click obeying row-level security."],
+    ["problem", "That happens all the time now. Writing the code got fast; trusting it in production stayed hard."],
+    ["schema", "Corabase is an open source backend for Postgres, with security inside the database: every table has to say who can read it."],
+    ["panel", "One definition gives you a typed REST API, realtime, auth, storage, and functions. The admin panel is there on day one: Corabase CMS for your team, Studio for developers, and every click obeys row-level security."],
     ["agents", "Agents are first-class callers. They get scoped keys, their writes are staged for human approval, and the real admin table even opens inside Claude, where nothing saves until you confirm."],
-    ["cloud", "MIT licensed, it self-hosts on any Postgres you already have. But here's the catch: Corabase Cloud is in private beta, so you request access. We run the exact same image on dedicated hardware, no per-seat pricing, clean exit anytime."],
-    ["close", "Fast was solved; trust is the product. Start free, or request Cloud access, at rebase dot pro."],
+    ["cloud", "MIT licensed, it self-hosts on any Postgres you already have. Or we run the same image on Corabase Cloud: a dedicated database per project, no per-seat pricing, a clean exit. Here's the catch: Cloud is in private beta, so you request access."],
+    ["close", "Fast is solved. Trust is the product. Start free, or join the Cloud beta, at corabase dot dev."],
 ]);
+
+/** Type sizes: what the viewer reads, and what frames it. */
+const content = (f: Format) => (f === "tall" ? TYPE_FLOOR.tall.content : 20);
+const chrome = (f: Format) => TYPE_FLOOR[f].chrome;
+
+/** Arrives: rises a few pixels and fades in, on ENTER. */
+const arrive = (t: number, d = 10): React.CSSProperties => ({ opacity: t, transform: t < 1 ? `translateY(${(1 - t) * d}px)` : undefined });
 
 /* ── icons (inline SVG, zero emojis) ───────────────────────────────── */
 
@@ -52,127 +67,86 @@ const AlertIcon: React.FC<{ color: string; size?: number }> = ({ color, size = 1
     </svg>
 );
 
-/* ── Scene 1: problem — real rls-check audit ───────────────────────── */
+/* ── Scene 1: problem — a real rls-check run ───────────────────────── */
 
 const H_PROBLEM = "Fast code. Wide-open tables.";
 
-const OPEN_TABLES = [
-    { name: "public.orders", grants: "SELECT, INSERT, UPDATE, DELETE" },
-    { name: "public.customers", grants: "SELECT, INSERT, UPDATE, DELETE" },
-    { name: "public.authors", grants: "SELECT, INSERT, UPDATE, DELETE" },
-    { name: "public.order_items", grants: "SELECT, INSERT, UPDATE, DELETE" },
-];
+/* rls-check's own finding line: `[critical] rls-disabled  <schema.table>`. */
+const OPEN_TABLES = ["public.orders", "public.customers", "public.authors", "public.order_items"];
 
 const Problem: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(H_PROBLEM);
     const tall = format === "tall";
+    const size = content(format);
 
-    const atAudit = useCue({ line: "problem", word: "writing", plus: -4 }) ?? 18;
-    const atOpen = useCue({ line: "problem", word: "trusting", plus: -4 }) ?? 48;
+    /* One finding per word of "That happens all the time now." */
+    const rowAt = [
+        useCue({ line: "problem", word: "happens", plus: -4 }) ?? 9999,
+        useCue({ line: "problem", word: "all", plus: -4 }) ?? 9999,
+        useCue({ line: "problem", word: "time", plus: -4 }) ?? 9999,
+        useCue({ line: "problem", word: "now.", plus: -4 }) ?? 9999,
+    ];
+    const atSummary = useCue({ line: "problem", word: "writing", plus: -4 }) ?? 9999;
+    const atDisabled = useCue({ line: "problem", word: "trusting", plus: -4 }) ?? 9999;
+    const atExit = useCue({ line: "problem", word: "production", plus: -4 }) ?? 9999;
 
-    const termO = ramp(frame, 0, 10, ENTER);
-    const tallyO = ramp(frame, atAudit + 10, 12, ENTER);
-    const alertO = ramp(frame, atOpen, 12, ENTER);
+    const summaryT = ramp(frame, atSummary, 16, ENTER);
+    const disabledT = ramp(frame, atDisabled, 14, ENTER);
+    const exitT = ramp(frame, atExit, 14, ENTER);
+
+    const row = (text: React.ReactNode, at: number, color: string = INK.copy) => {
+        const t = ramp(frame, at, 8, ENTER);
+        if (frame < at) return null;
+        return <div style={{ color, opacity: t, whiteSpace: "pre" }}>{text}</div>;
+    };
 
     return (
         <>
             <Headline text={H_PROBLEM} at={2} accent={CYAN} mark={["Wide-open", "tables"]} />
-            <Body x={x} y={y} w={w} style={{ opacity: termO }}>
-                <Window title="zsh · rls-check 0.18.1" at={0} accent={CORAL} pad={tall ? "16px 20px" : "20px 26px"}>
-                    <Prompt command="npx @corabase/rls-check" at={2} size={tall ? 21 : 25} rate={0.45} />
-                    <div style={{ height: 10 }} />
-                    <Log
-                        size={tall ? 17 : 20}
-                        lines={[
-                            { text: "Database  localhost:5432/acme  ·  PostgreSQL 18.4", at: 18, color: INK.muted },
-                            { text: "Scanned   2 schemas · 9 tables · 0 policies · 15 checks", at: 24, color: INK.copy },
-                        ]}
-                    />
-
-                    {/* Critical tally bar */}
-                    <div
-                        style={{
-                            marginTop: tall ? 16 : 20,
-                            padding: tall ? "12px 16px" : "14px 20px",
-                            borderRadius: RADIUS.lg,
-                            border: `1.5px solid rgba(251,80,102,${0.3 + 0.5 * alertO})`,
-                            background: `rgba(251,80,102,${0.08 + 0.08 * alertO})`,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            opacity: tallyO,
-                            transform: `translateY(${(1 - tallyO) * 8}px)`,
-                        }}
-                    >
-                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                            <AlertIcon color={CORAL} size={tall ? 20 : 22} />
-                            <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 20 : 23, color: CORAL }}>
-                                CRITICAL · 9 findings
-                            </span>
-                        </div>
-                        <span style={{ fontFamily: FONT.mono, fontSize: tall ? 15 : 17, color: INK.high }}>
-                            0 tables protected
-                        </span>
+            <Body x={x} y={y} w={w}>
+                <Window title="zsh · rls-check" at={-4} accent={CORAL} pad={tall ? "16px 22px" : "20px 28px"}>
+                    <Prompt command="npx @corabase/rls-check" at={0} size={size} rate={0.4} />
+                    <div style={{ fontFamily: FONT.mono, fontSize: size, lineHeight: 1.6, marginTop: 6 }}>
+                        {row(<><span style={{ color: INK.muted }}>{"Database  "}</span>localhost:5432/acme</>, 12)}
+                        {row(<><span style={{ color: INK.muted }}>{"Scanned   "}</span>2 schemas · 9 tables · 0 policies · 15 checks</>, 16)}
                     </div>
 
-                    {/* Exposed table rows */}
-                    <div style={{ display: "flex", flexDirection: "column", gap: tall ? 8 : 10, marginTop: tall ? 14 : 16 }}>
+                    {/* Findings, one per word */}
+                    <div style={{ fontFamily: FONT.mono, fontSize: size, lineHeight: 1.75, marginTop: tall ? 12 : 16 }}>
                         {OPEN_TABLES.map((t, i) => {
-                            const o = ramp(frame, atAudit + 14 + i * 5, 10, ENTER);
+                            const o = ramp(frame, rowAt[i], 14, ENTER);
                             return (
-                                <div
-                                    key={t.name}
-                                    style={{
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "space-between",
-                                        padding: tall ? "10px 14px" : "11px 18px",
-                                        borderRadius: RADIUS.md,
-                                        background: SURFACE.sheet,
-                                        border: `1px solid ${SURFACE.hairline}`,
-                                        opacity: o,
-                                        transform: `translateY(${(1 - o) * 8}px)`,
-                                    }}
-                                >
-                                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                                        <span
-                                            style={{
-                                                fontFamily: FONT.mono,
-                                                fontSize: tall ? 13 : 14,
-                                                padding: "3px 8px",
-                                                borderRadius: 5,
-                                                background: "rgba(251,80,102,0.16)",
-                                                color: CORAL,
-                                            }}
-                                        >
-                                            rls-disabled
-                                        </span>
-                                        <span style={{ fontFamily: FONT.mono, fontWeight: 500, fontSize: tall ? 17 : 20, color: INK.high }}>
-                                            {t.name}
-                                        </span>
-                                    </div>
-                                    <span style={{ fontFamily: FONT.mono, fontSize: tall ? 13 : 15, color: INK.muted }}>
-                                        {tall ? "anon + authenticated" : `${t.grants} · anon`}
-                                    </span>
+                                <div key={t} style={{ ...arrive(o, 8), whiteSpace: "pre" }}>
+                                    <span style={{ color: CORAL }}>[critical]</span>
+                                    <span style={{ color: INK.high }}> rls-disabled  </span>
+                                    <span style={{ color: CYAN }}>{t}</span>
                                 </div>
                             );
                         })}
                     </div>
 
+                    {/* Summary */}
                     <div
                         style={{
-                            marginTop: tall ? 12 : 14,
-                            display: "flex",
-                            justifyContent: "space-between",
+                            marginTop: tall ? 14 : 18,
+                            padding: tall ? "12px 16px" : "14px 20px",
+                            borderRadius: RADIUS.lg,
+                            border: `1.5px solid ${CORAL_SOFT}`,
+                            background: "rgba(251,80,102,0.10)",
                             fontFamily: FONT.mono,
-                            fontSize: tall ? 14 : 16,
-                            color: INK.muted,
-                            opacity: alertO,
+                            fontSize: size,
+                            lineHeight: 1.6,
+                            ...arrive(summaryT, 8),
                         }}
                     >
-                        <span>+ 5 more tables granted to anon &amp; authenticated</span>
-                        <span style={{ color: CORAL }}>exit 1</span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 12, whiteSpace: "pre" }}>
+                            <AlertIcon color={CORAL} size={size} />
+                            <span style={{ color: CORAL, fontWeight: 600 }}>critical 9</span>
+                            <span style={{ color: INK.muted }}>{tall ? "  high 0   medium 0" : "  high 0   medium 0   low 0   info 0"}</span>
+                        </div>
+                        <div style={{ color: INK.copy, ...arrive(disabledT, 6) }}>9 of 9 tables have row-level security disabled</div>
+                        <div style={{ color: INK.high, fontWeight: 600, ...arrive(exitT, 6) }}>Exit code 1</div>
                     </div>
                 </Window>
             </Body>
@@ -180,16 +154,17 @@ const Problem: React.FC = () => {
     );
 };
 
-/* ── Scene 2: schema — defineTable -> real Postgres RLS + clean scan ─ */
+/* ── Scene 2: schema — defineTable -> the policy it compiles to ────── */
 
 const H_SCHEMA = "Security lives in Postgres.";
 
-const TABLE_CODE = `export const orders = defineTable("orders", {
+/* `col.*` as packages/types/src/schema spells it; `rls` is required (table.ts). */
+const TABLE_CODE_WIDE = `export const orders = defineTable("orders", {
   columns: {
-    id:          col.uuid().primaryKey().defaultRandom(),
+    id: col.uuid().primaryKey().defaultRandom(),
     customer_id: col.text().notNull(),
-    status:      col.enum(["open", "paid", "shipped"]),
-    total:       col.numeric({ precision: 10, scale: 2 }),
+    status: col.enum(["open", "paid", "shipped"]),
+    total: col.numeric({ precision: 10, scale: 2 }),
   },
   rls: [
     { name: "own_orders", operation: "select",
@@ -197,107 +172,104 @@ const TABLE_CODE = `export const orders = defineTable("orders", {
   ],
 });`;
 
-const POLICY_SQL = `ALTER TABLE "public"."orders"
-  ENABLE ROW LEVEL SECURITY;
+const TABLE_CODE_TALL = `export const orders = defineTable("orders", {
+  columns: {
+    id: col.uuid().primaryKey().defaultRandom(),
+    customer_id: col.text().notNull(),
+  },
+  rls: [{ name: "own_orders", operation: "select",
+          ownerField: "customer_id" }],
+});`;
+
+/* The compiler's text for that rule (policyToPostgres.ts + the DDL's
+   ENABLE line), broken across lines. */
+const POLICY_WIDE = `ALTER TABLE "public"."orders" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "own_orders" ON "public"."orders"
-  FOR SELECT TO cora_user
+  AS PERMISSIVE FOR SELECT TO "public"
+  USING ((customer_id)::text = (SELECT cora.uid()));`;
+
+const POLICY_TALL = `CREATE POLICY "own_orders" ON "public"."orders"
+  AS PERMISSIVE FOR SELECT TO "public"
   USING ((customer_id)::text = (SELECT cora.uid()));`;
 
 const Schema: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(H_SCHEMA);
     const tall = format === "tall";
+    const size = tall ? 22 : 18;
+    const code = tall ? TABLE_CODE_TALL : TABLE_CODE_WIDE;
+    const nLines = code.split("\n").length;
+    /* The rls block: the last lines but the closing one. */
+    const rlsFirst = tall ? 5 : 7;
+    const rlsCount = tall ? 2 : 4;
 
-    const atDeclare = useCue({ line: "schema", word: "Corabase,", plus: -4 }) ?? 18;
-    const atPush = useCue({ line: "schema", word: "security", plus: -4 }) ?? 55;
-    const atEnforces = useCue({ line: "schema", word: "database,", plus: -4 }) ?? 70;
+    const atSecurity = useCue({ line: "schema", word: "security", plus: -4 }) ?? 9999;
+    const atEvery = useCue({ line: "schema", word: "every", plus: -4 }) ?? 9999;
+    const atRead = useCue({ line: "schema", word: "read", plus: -4 }) ?? 9999;
 
-    const sqlO = ramp(frame, Math.min(atPush, 45), 14, ENTER);
-    const cleanO = ramp(frame, atEnforces, 14, ENTER);
+    /* The file types in across "Corabase is an open source backend for Postgres". */
+    const step = Math.round(66 / nLines);
+    const sqlT = ramp(frame, atSecurity, 16, ENTER);
+    const markT = ramp(frame, atEvery, 14, ENTER);
+    const cardT = ramp(frame, atEvery + 6, 16, ENTER);
+    const cleanT = ramp(frame, atRead, 12, SHIFT);
 
     return (
         <>
-            <Headline text={H_SCHEMA} at={2} accent={CYAN} mark={["Postgres"]} />
+            <Headline text={H_SCHEMA} at={-6} accent={CYAN} mark={["Postgres"]} />
             <Body x={x} y={y} w={w}>
-                <div style={{ display: "flex", flexDirection: tall ? "column" : "row", gap: tall ? 10 : 24, alignItems: "stretch" }}>
-                    {/* Left: TypeScript table definition */}
+                <div style={{ display: "flex", flexDirection: tall ? "column" : "row", gap: tall ? 8 : 24, alignItems: "stretch" }}>
                     <div style={{ flex: tall ? undefined : 1.05 }}>
-                        <Editor
-                            file="backend/schema/orders.ts"
-                            code={TABLE_CODE}
-                            size={tall ? 14 : 17}
-                            at={Math.min(4, atDeclare)}
-                            step={1.5}
-                            accent={CYAN}
-                        />
+                        <Editor file="backend/schema/orders.ts" code={code} size={size} at={-8} step={step} accent={CYAN}>
+                            {/* "every table has to say who can read it": the rls block */}
+                            <div
+                                style={{
+                                    position: "absolute",
+                                    left: -8,
+                                    right: 12,
+                                    top: rlsFirst * size * 1.65,
+                                    height: rlsCount * size * 1.65,
+                                    borderRadius: RADIUS.md,
+                                    borderLeft: `3px solid ${CYAN}`,
+                                    background: "rgba(54,204,214,0.10)",
+                                    opacity: markT,
+                                }}
+                            />
+                        </Editor>
                     </div>
 
-                    {/* Right: Compiled Postgres policy + clean scan */}
-                    <div style={{ flex: tall ? undefined : 1, display: "flex", flexDirection: "column", gap: tall ? 10 : 18 }}>
-                        <div style={{ opacity: sqlO, transform: `translateY(${(1 - sqlO) * 10}px)` }}>
-                            <Editor
-                                file="compiled · postgres policy"
-                                code={POLICY_SQL}
-                                size={tall ? 14 : 17}
-                                at={Math.min(atPush, 45) + 4}
-                                step={2}
-                                accent={GREEN}
-                                sql
-                            />
+                    <div style={{ flex: tall ? undefined : 1, display: "flex", flexDirection: "column", gap: tall ? 8 : 18 }}>
+                        <div style={arrive(sqlT, 10)}>
+                            <Editor file="compiled · Postgres policy" code={tall ? POLICY_TALL : POLICY_WIDE} size={size} at={atSecurity + 2} step={4} accent={GREEN} sql />
                         </div>
 
-                        {/* rls-check flip card */}
                         <div
                             style={{
                                 borderRadius: RADIUS.xl,
-                                border: `1.5px solid ${cleanO > 0.5 ? GREEN : TONE.claim.cardBorder}`,
-                                background: cleanO > 0.5 ? "rgba(8,9,10,0.86)" : "rgba(8,9,10,0.65)",
-                                padding: tall ? "10px 18px" : "20px 24px",
+                                border: `1.5px solid ${tint(cleanT, CORAL_SOFT, GREEN)}`,
+                                background: "rgba(8,9,10,0.86)",
+                                padding: tall ? "10px 18px" : "18px 24px",
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "space-between",
-                                opacity: ramp(frame, 8, 12, ENTER),
+                                ...arrive(cardT, 10),
                             }}
                         >
                             <div>
-                                <div style={{ fontFamily: FONT.mono, fontSize: tall ? 13 : 14, letterSpacing: "0.14em", color: INK.muted }}>
-                                    REBASE DB PUSH → RLS-CHECK
+                                <div style={{ fontFamily: FONT.mono, fontSize: chrome(format), letterSpacing: "0.08em", color: INK.muted }}>
+                                    cora db push → rls-check
                                 </div>
-                                <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 8 }}>
-                                    <span
-                                        style={{
-                                            fontFamily: FONT.mono,
-                                            fontSize: tall ? 17 : 20,
-                                            color: CORAL,
-                                            textDecoration: cleanO > 0.5 ? "line-through" : "none",
-                                            opacity: cleanO > 0.5 ? 0.55 : 1,
-                                        }}
-                                    >
-                                        9 critical
-                                    </span>
-                                    <span style={{ fontFamily: FONT.mono, fontSize: tall ? 18 : 20, color: INK.muted, opacity: cleanO }}>→</span>
-                                    <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 20 : 24, color: GREEN, opacity: cleanO }}>
-                                        0 critical · clean
-                                    </span>
+                                <div style={{ marginTop: 8, fontFamily: FONT.mono, fontWeight: 600, fontSize: 24 }}>
+                                    <Swap
+                                        at={atRead}
+                                        from={<span style={{ color: CORAL }}>critical 9 · Exit code 1</span>}
+                                        to={<span style={{ color: GREEN }}>critical 0 · Exit code 0</span>}
+                                    />
                                 </div>
                             </div>
-                            <div
-                                style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: 8,
-                                    padding: "8px 14px",
-                                    borderRadius: 99,
-                                    background: "rgba(52,211,153,0.16)",
-                                    border: `1px solid ${GREEN}`,
-                                    opacity: cleanO,
-                                }}
-                            >
-                                <ShieldIcon color={GREEN} size={18} />
-                                <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 14 : 16, color: GREEN }}>
-                                    ENFORCED
-                                </span>
+                            <div style={{ opacity: cleanT, transform: `scale(${0.9 + 0.1 * cleanT})` }}>
+                                <ShieldIcon color={GREEN} size={tall ? 34 : 36} />
                             </div>
                         </div>
                     </div>
@@ -307,55 +279,114 @@ const Schema: React.FC = () => {
     );
 };
 
-/* ── Scene 3: panel — real HD CMS + Studio video footage ───────────── */
+/* ── Scene 3: panel — five surfaces, then the admin panel ──────────── */
 
 const H_PANEL = "API and panel from one file.";
 
-const SURFACES = ["REST API", "Typed SDK", "Realtime", "Auth", "Storage", "Functions"] as const;
+const SURFACES: [label: string, word: string][] = [
+    ["Typed REST API", "typed"],
+    ["Realtime", "realtime,"],
+    ["Auth", "auth,"],
+    ["Storage", "storage,"],
+    ["Functions", "functions."],
+];
+
+/* studio.mp4 (2560×1600): the frame shows its editor and results only, from
+   x 640 and below the toolbar — the toolbar names the old demo database and
+   the schema tree an old schema. It starts at 12.5 s (the query half typed),
+   its results land 3.5 s in, and it ends before the record view opens at 18 s.
+   The results' columns start every 300px from x 736 and their rows end at
+   y 1485; the tall frame holds the first four columns and those rows, so the
+   type is read (at the footage's whole width it is a third the size). */
+const STUDIO = { srcW: 2560, srcH: 1600, cropX: 640, cropTop: 96, cropBottom: 1565, from: 375, resultsAt: 105, tall: { w: 1270, bottom: 1485 } };
 
 const Panel: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(H_PANEL);
     const tall = format === "tall";
+    const size = content(format);
 
-    const atStudio = useCue({ line: "panel", word: "Studio,", plus: -6 }) ?? 90;
-    const atRls = useCue({ line: "panel", word: "obeying", plus: -4 }) ?? 115;
+    const pillAt = SURFACES.map(([, word]) => useCue({ line: "panel", word, plus: -4 }) ?? 9999);
+    const atAdmin = useCue({ line: "panel", word: "admin", plus: -4 }) ?? 9999;
+    const atCms = useCue({ line: "panel", word: "CMS", plus: -4 }) ?? 9999;
+    const atStudio = useCue({ line: "panel", word: "Studio", plus: -6 }) ?? 9999;
+    const atRls = useCue({ line: "panel", word: "obeys", plus: -4 }) ?? 9999;
 
+    const windowT = ramp(frame, atAdmin, 18, ENTER);
+    const cmsTab = ramp(frame, atCms, 14, ENTER);
+    const studioTab = ramp(frame, atStudio, 14, ENTER);
     const studioBlend = ramp(frame, atStudio, 14, SHIFT);
-    const rlsO = ramp(frame, atRls, 12, ENTER);
-    const frameH = tall ? 520 : 480;
+    const rlsT = ramp(frame, atRls, 14, ENTER);
+
+    const frameH = tall ? 410 : 470;
+    const barH = tall ? 54 : 48;
+    const boxW = w - 3;
+    const videoH = frameH - barH - 3;
+    const s = boxW / (tall ? STUDIO.tall.w : STUDIO.srcW - STUDIO.cropX);
+    const studioStart = Math.max(0, atStudio - 4);
+    const pan = ramp(frame, studioStart + STUDIO.resultsAt, 14, SHIFT);
+    const panEnd = (tall ? STUDIO.tall.bottom : STUDIO.cropBottom) - videoH / s;
+    const top = STUDIO.cropTop + pan * (panEnd - STUDIO.cropTop);
+
+    const tab = (label: string, t: number, active: number) => (
+        <span
+            style={{
+                fontFamily: FONT.mono,
+                fontWeight: 600,
+                fontSize: size,
+                padding: "4px 12px",
+                borderRadius: 6,
+                background: tint(active, "rgba(54,204,214,0)", "rgba(54,204,214,0.16)"),
+                color: tint(active, INK.muted, CYAN),
+                ...arrive(t, 6),
+            }}
+        >
+            {label}
+        </span>
+    );
 
     return (
         <>
-            <Headline text={H_PANEL} at={2} accent={CYAN} mark={["one", "file"]} />
+            <Headline text={H_PANEL} at={-6} accent={CYAN} mark={["one", "file"]} />
             <Body x={x} y={y} w={w}>
-                {/* Backend surface pills */}
-                <div style={{ display: "flex", flexWrap: "wrap", gap: tall ? 8 : 12, marginBottom: tall ? 14 : 18 }}>
-                    {SURFACES.map((s, i) => {
-                        const o = ramp(frame, 2 + i * 3, 10, ENTER);
-                        return (
-                            <div
-                                key={s}
-                                style={{
-                                    padding: tall ? "7px 13px" : "8px 16px",
-                                    borderRadius: 99,
-                                    border: `1px solid ${SURFACE.hairlineStrong}`,
-                                    background: SURFACE.sheet,
-                                    fontFamily: FONT.mono,
-                                    fontSize: tall ? 15 : 17,
-                                    color: INK.high,
-                                    opacity: o,
-                                    transform: `translateY(${(1 - o) * 6}px)`,
-                                }}
-                            >
-                                <span style={{ color: CYAN, marginRight: 8 }}>•</span>
-                                {s}
-                            </div>
-                        );
-                    })}
+                {/* One definition → the surfaces it gives, item by item */}
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: tall ? 10 : 12, marginBottom: tall ? 16 : 20 }}>
+                    <div
+                        style={{
+                            padding: tall ? "8px 14px" : "8px 16px",
+                            borderRadius: RADIUS.lg,
+                            border: `1px solid ${SURFACE.hairlineStrong}`,
+                            background: SURFACE.well,
+                            fontFamily: FONT.mono,
+                            fontSize: size,
+                            color: INK.high,
+                            borderBottom: `2px solid ${CYAN}`,
+                        }}
+                    >
+                        backend/schema/orders.ts
+                    </div>
+                    <span style={{ fontFamily: FONT.mono, fontSize: size, color: INK.muted, opacity: ramp(frame, pillAt[0], 10, ENTER) }}>→</span>
+                    {SURFACES.map(([label], i) => (
+                        <div
+                            key={label}
+                            style={{
+                                padding: tall ? "7px 14px" : "8px 16px",
+                                borderRadius: 99,
+                                border: `1px solid ${SURFACE.hairlineStrong}`,
+                                background: SURFACE.sheet,
+                                fontFamily: FONT.mono,
+                                fontSize: size,
+                                color: INK.high,
+                                ...arrive(ramp(frame, pillAt[i], 14, ENTER), 8),
+                            }}
+                        >
+                            <span style={{ color: CYAN, marginRight: 8 }}>•</span>
+                            {label}
+                        </div>
+                    ))}
                 </div>
 
-                {/* Real 2x retina product footage: CMS -> Studio */}
+                {/* The admin panel: real footage, CMS then Studio */}
                 <div
                     style={{
                         position: "relative",
@@ -365,49 +396,26 @@ const Panel: React.FC = () => {
                         overflow: "hidden",
                         border: `1.5px solid ${SURFACE.hairlineStrong}`,
                         background: SURFACE.well,
-                        opacity: ramp(frame, 0, 10, ENTER),
+                        ...arrive(windowT, 14),
                     }}
                 >
-                    {/* Top browser/mode bar */}
                     <div
                         style={{
                             position: "relative",
                             zIndex: 3,
+                            height: barH,
+                            boxSizing: "border-box",
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "space-between",
-                            padding: "10px 18px",
+                            padding: "0 16px",
                             background: SURFACE.sheet,
                             borderBottom: `1px solid ${SURFACE.hairline}`,
                         }}
                     >
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <span
-                                style={{
-                                    fontFamily: FONT.mono,
-                                    fontWeight: 600,
-                                    fontSize: tall ? 14 : 16,
-                                    padding: "4px 12px",
-                                    borderRadius: 6,
-                                    background: studioBlend < 0.5 ? "rgba(54,204,214,0.16)" : "transparent",
-                                    color: studioBlend < 0.5 ? CYAN : INK.muted,
-                                }}
-                            >
-                                Corabase CMS
-                            </span>
-                            <span
-                                style={{
-                                    fontFamily: FONT.mono,
-                                    fontWeight: 600,
-                                    fontSize: tall ? 14 : 16,
-                                    padding: "4px 12px",
-                                    borderRadius: 6,
-                                    background: studioBlend >= 0.5 ? "rgba(54,204,214,0.16)" : "transparent",
-                                    color: studioBlend >= 0.5 ? CYAN : INK.muted,
-                                }}
-                            >
-                                Corabase Studio
-                            </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            {tab(tall ? "CMS" : "Corabase CMS", cmsTab, 1 - studioBlend)}
+                            {tab(tall ? "Studio" : "Corabase Studio", studioTab, studioBlend)}
                         </div>
                         <div
                             style={{
@@ -418,32 +426,41 @@ const Panel: React.FC = () => {
                                 borderRadius: 99,
                                 background: "rgba(52,211,153,0.14)",
                                 border: `1px solid ${GREEN}`,
-                                opacity: 0.4 + 0.6 * rlsO,
+                                ...arrive(rlsT, 6),
                             }}
                         >
-                            <ShieldIcon color={GREEN} size={15} />
-                            <span style={{ fontFamily: FONT.mono, fontSize: tall ? 13 : 14, color: GREEN }}>
-                                cora_user · RLS enforced
-                            </span>
+                            <ShieldIcon color={GREEN} size={size - 2} />
+                            <span style={{ fontFamily: FONT.mono, fontSize: size, color: GREEN }}>row-level security</span>
                         </div>
                     </div>
 
-                    {/* Video layer */}
-                    <div style={{ position: "relative", width: "100%", height: frameH - 46 }}>
-                        <div style={{ position: "absolute", inset: 0, opacity: 1 - studioBlend }}>
-                            <OffthreadVideo
-                                src={staticFile("demo/panel.mp4")}
-                                muted
-                                style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top left" }}
-                            />
-                        </div>
-                        {frame >= Math.max(0, atStudio - 4) && (
-                            <div style={{ position: "absolute", inset: 0, opacity: studioBlend }}>
-                                <Sequence from={Math.max(0, atStudio - 4)} layout="none">
+                    <div style={{ position: "relative", width: "100%", height: videoH, overflow: "hidden" }}>
+                        {frame >= atAdmin && (
+                            <div style={{ position: "absolute", inset: 0, opacity: 1 - studioBlend }}>
+                                <Sequence from={atAdmin} layout="none">
                                     <OffthreadVideo
-                                        src={staticFile("demo/studio.mp4")}
+                                        src={staticFile("demo/panel.mp4")}
                                         muted
                                         style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top left" }}
+                                    />
+                                </Sequence>
+                            </div>
+                        )}
+                        {frame >= studioStart && (
+                            <div style={{ position: "absolute", inset: 0, opacity: studioBlend }}>
+                                <Sequence from={studioStart} layout="none">
+                                    <OffthreadVideo
+                                        src={staticFile("demo/studio.mp4")}
+                                        startFrom={STUDIO.from}
+                                        muted
+                                        style={{
+                                            position: "absolute",
+                                            left: -STUDIO.cropX * s,
+                                            top: -top * s,
+                                            width: STUDIO.srcW * s,
+                                            height: STUDIO.srcH * s,
+                                            maxWidth: "none",
+                                        }}
                                     />
                                 </Sequence>
                             </div>
@@ -455,118 +472,136 @@ const Panel: React.FC = () => {
     );
 };
 
-/* ── Scene 4: agents — scoped keys, review queue & real Claude UI ──── */
+/* ── Scene 4: agents — scoped keys, the review queue, Claude ───────── */
 
 const H_AGENTS = "Agents play by your rules.";
+
+/* The Claude screenshots are 1568×680; their top 56px is the app's title
+   bar, which still reads the old name, so the frame starts under it. The
+   plan's Save button sits at (1484, 115) and is 53×32. The frame holds
+   `view` of its width, so the table is read rather than seen: its first six
+   columns, then, once the plan is up, it slides along the plan bar to that
+   Save. 896 puts both ends on a column's edge; `end` is the row line the
+   frame stops on. */
+const SHOT = { w: 1568, h: 680, cropTop: 56, save: { x: 1484, y: 115, w: 53, h: 32 }, view: 896, end: { wide: 490, tall: 435 } };
 
 const Agents: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(H_AGENTS);
     const tall = format === "tall";
+    const size = content(format);
+    const eyebrow = chrome(format);
 
-    const atKey = useCue({ line: "agents", word: "scoped", plus: -4 }) ?? 18;
-    const atStage = useCue({ line: "agents", word: "staged", plus: -4 }) ?? 40;
-    const atClaude = useCue({ line: "agents", word: "Claude", plus: -6 }) ?? 66;
-    const atConfirm = useCue({ line: "agents", word: "confirm.", plus: -4 }) ?? 84;
+    const atScoped = useCue({ line: "agents", word: "scoped", plus: -4 }) ?? 9999;
+    const atKeys = useCue({ line: "agents", word: "keys,", plus: -4 }) ?? 9999;
+    const atWrites = useCue({ line: "agents", word: "writes", plus: -4 }) ?? 9999;
+    const atStaged = useCue({ line: "agents", word: "staged", plus: -4 }) ?? 9999;
+    const atHuman = useCue({ line: "agents", word: "human", plus: -4 }) ?? 9999;
+    const atReal = useCue({ line: "agents", word: "real", plus: -4 }) ?? 9999;
+    const atClaude = useCue({ line: "agents", word: "Claude,", plus: -4 }) ?? 9999;
+    const atNothing = useCue({ line: "agents", word: "nothing", plus: -4 }) ?? 9999;
+    const atConfirm = useCue({ line: "agents", word: "confirm.", plus: -4 }) ?? 9999;
 
-    const keyO = ramp(frame, Math.min(4, atKey), 12, ENTER);
-    const stageO = ramp(frame, Math.min(atStage, 42), 12, ENTER);
-    const planBlend = ramp(frame, atConfirm, 12, SHIFT);
+    const leftW = tall ? w : 470;
+    const shotW = tall ? w - 3 : w - leftW - 22 - 3;
+    const s = shotW / SHOT.view;
+    const shotH = (SHOT.end[format] - SHOT.cropTop) * s;
+    const planBlend = ramp(frame, atNothing, 14, SHIFT);
+    const slide = ramp(frame, atNothing + 12, 20, SHIFT) * (SHOT.w - SHOT.view);
+    const ringT = ramp(frame, atConfirm, 14, ENTER);
+
+    const card = (children: React.ReactNode, t: number): React.ReactNode => (
+        <div
+            style={{
+                flex: 1,
+                borderRadius: RADIUS.xl,
+                border: `1px solid ${SURFACE.hairlineStrong}`,
+                background: SURFACE.sheet,
+                padding: tall ? "16px 18px" : "20px 22px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+                ...arrive(t, 10),
+            }}
+        >
+            {children}
+        </div>
+    );
+    const label = (text: string, color: string) => (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: FONT.mono, fontSize: eyebrow, letterSpacing: "0.14em", color: TONE.base.eyebrow }}>
+            <span style={{ width: 6, height: 6, borderRadius: 99, background: color }} />
+            {text}
+        </div>
+    );
 
     return (
         <>
-            <Headline text={H_AGENTS} at={2} accent={AMBER} mark={["your", "rules"]} />
+            <Headline text={H_AGENTS} at={-6} accent={AMBER} mark={["your", "rules"]} />
             <Body x={x} y={y} w={w}>
                 <div style={{ display: "flex", flexDirection: tall ? "column" : "row", gap: tall ? 14 : 22, alignItems: "stretch" }}>
-                    {/* Left: Scoped key + Review queue cards */}
-                    <div style={{ width: tall ? "100%" : 470, display: "flex", flexDirection: tall ? "row" : "column", gap: tall ? 12 : 16 }}>
-                        <div
-                            style={{
-                                flex: 1,
-                                borderRadius: RADIUS.xl,
-                                border: `1px solid ${SURFACE.hairlineStrong}`,
-                                background: SURFACE.sheet,
-                                padding: tall ? "14px 16px" : "20px 22px",
-                                display: "flex",
-                                flexDirection: "column",
-                                justifyContent: "space-between",
-                                opacity: keyO,
-                            }}
-                        >
-                            <div>
-                                <Label at={0} color={CYAN} size={tall ? 13 : 14}>SCOPED AGENT KEY</Label>
-                                <div style={{ marginTop: 12, fontFamily: FONT.mono, fontSize: tall ? 16 : 19, color: INK.high }}>
+                    <div style={{ width: leftW, display: "flex", flexDirection: tall ? "row" : "column", gap: tall ? 12 : 16 }}>
+                        {card(
+                            <>
+                                {label("AGENT KEY", CYAN)}
+                                <div style={{ fontFamily: FONT.mono, fontSize: size, color: INK.high, ...arrive(ramp(frame, atScoped, 14, ENTER), 6) }}>
                                     data:read:articles
                                 </div>
-                            </div>
-                            <div
-                                style={{
-                                    marginTop: 10,
-                                    padding: "8px 12px",
-                                    borderRadius: RADIUS.md,
-                                    background: "rgba(251,80,102,0.12)",
-                                    border: `1px solid rgba(251,80,102,0.35)`,
-                                    fontFamily: FONT.mono,
-                                    fontSize: tall ? 13 : 15,
-                                    color: CORAL,
-                                }}
-                            >
-                                WRITE → 403 SCOPE_MISSING
-                            </div>
-                        </div>
-
-                        <div
-                            style={{
-                                flex: 1,
-                                borderRadius: RADIUS.xl,
-                                border: `1px solid ${SURFACE.hairlineStrong}`,
-                                background: SURFACE.sheet,
-                                padding: tall ? "14px 16px" : "20px 22px",
-                                display: "flex",
-                                flexDirection: "column",
-                                justifyContent: "space-between",
-                                opacity: stageO,
-                                transform: `translateY(${(1 - stageO) * 8}px)`,
-                            }}
-                        >
-                            <div>
-                                <Label at={Math.min(atStage, 42)} color={AMBER} size={tall ? 13 : 14}>REVIEW QUEUE</Label>
-                                <div style={{ marginTop: 12, fontFamily: FONT.mono, fontSize: tall ? 16 : 19, color: INK.high }}>
-                                    status: <span style={{ color: CORAL, textDecoration: "line-through" }}>paid</span>{" "}
-                                    <span style={{ color: INK.muted }}>→</span> <span style={{ color: AMBER }}>refunded</span>
-                                </div>
-                            </div>
-                            <div style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "center" }}>
-                                <span
+                                <div
                                     style={{
-                                        padding: "4px 10px",
-                                        borderRadius: 6,
-                                        background: "rgba(245,158,11,0.16)",
-                                        color: AMBER,
+                                        padding: "8px 12px",
+                                        borderRadius: RADIUS.md,
+                                        background: "rgba(251,80,102,0.12)",
+                                        border: `1px solid rgba(251,80,102,0.35)`,
                                         fontFamily: FONT.mono,
-                                        fontSize: tall ? 12 : 14,
+                                        fontSize: size,
+                                        color: CORAL,
+                                        ...arrive(ramp(frame, atKeys, 14, ENTER), 6),
                                     }}
                                 >
-                                    staged_changes
-                                </span>
-                                <span style={{ fontFamily: FONT.mono, fontSize: tall ? 12 : 14, color: GREEN }}>
-                                    → Human approves
-                                </span>
-                            </div>
-                        </div>
+                                    write → 403 SCOPE_MISSING
+                                </div>
+                            </>,
+                            1,
+                        )}
+                        {card(
+                            <>
+                                {label("REVIEW QUEUE", AMBER)}
+                                <div style={{ fontFamily: FONT.mono, fontSize: size, color: INK.high }}>
+                                    status: <span style={{ color: INK.copy, textDecoration: "line-through" }}>paid</span>{" "}
+                                    <span style={{ color: INK.muted }}>→</span> <span style={{ color: AMBER }}>refunded</span>
+                                </div>
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+                                    <span
+                                        style={{
+                                            padding: "4px 10px",
+                                            borderRadius: 6,
+                                            background: "rgba(245,158,11,0.16)",
+                                            color: AMBER,
+                                            fontFamily: FONT.mono,
+                                            fontSize: size,
+                                            ...arrive(ramp(frame, atStaged, 14, ENTER), 6),
+                                        }}
+                                    >
+                                        cora.staged_changes
+                                    </span>
+                                    <span style={{ fontFamily: FONT.mono, fontSize: size, color: GREEN, ...arrive(ramp(frame, atHuman, 14, ENTER), 6) }}>
+                                        → a person approves
+                                    </span>
+                                </div>
+                            </>,
+                            ramp(frame, atWrites, 16, ENTER),
+                        )}
                     </div>
 
-                    {/* Right: Real Claude MCP App screenshot */}
+                    {/* The admin table inside Claude */}
                     <div
                         style={{
-                            flex: 1,
+                            flex: tall ? undefined : 1,
                             borderRadius: RADIUS.xl,
-                            border: `1.5px solid ${planBlend > 0.5 ? GREEN : SURFACE.hairlineStrong}`,
+                            border: `1.5px solid ${tint(planBlend, SURFACE.hairlineStrong, GREEN_SOFT)}`,
                             background: SURFACE.well,
                             overflow: "hidden",
-                            display: "flex",
-                            flexDirection: "column",
-                            opacity: ramp(frame, 4, 12, ENTER),
+                            ...arrive(ramp(frame, atReal, 18, ENTER), 14),
                         }}
                     >
                         <div
@@ -574,70 +609,54 @@ const Agents: React.FC = () => {
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "space-between",
+                                gap: 12,
                                 padding: "10px 16px",
                                 background: SURFACE.sheet,
                                 borderBottom: `1px solid ${SURFACE.hairline}`,
                             }}
                         >
-                            <span style={{ fontFamily: FONT.mono, fontSize: tall ? 14 : 15, color: INK.high }}>
+                            <span style={{ fontFamily: FONT.mono, fontSize: eyebrow, color: INK.copy, ...arrive(ramp(frame, atClaude, 14, ENTER), 4) }}>
                                 claude.ai · <span style={{ color: CYAN }}>app.corabase.dev/mcp</span>
                             </span>
                             <span
                                 style={{
                                     fontFamily: FONT.mono,
                                     fontWeight: 600,
-                                    fontSize: tall ? 12 : 14,
-                                    padding: "3px 10px",
+                                    fontSize: size,
+                                    padding: "3px 12px",
                                     borderRadius: 99,
-                                    background: planBlend > 0.5 ? "rgba(52,211,153,0.16)" : "rgba(54,204,214,0.14)",
-                                    color: planBlend > 0.5 ? GREEN : CYAN,
+                                    background: tint(planBlend, "rgba(54,204,214,0.14)", "rgba(52,211,153,0.16)"),
+                                    color: tint(planBlend, CYAN, GREEN),
                                 }}
                             >
-                                {planBlend > 0.5 ? "PLAN → CONFIRM TO SAVE" : "show_collection · LIVE"}
+                                <Swap at={atNothing} from="show_table" to="saves on confirm" align="end" />
                             </span>
                         </div>
-                        <div style={{ position: "relative", width: "100%", height: tall ? 400 : 410, background: "#0D0F12" }}>
-                            <Img
-                                src={staticFile("claude/1-table.png")}
-                                style={{
-                                    position: "absolute",
-                                    inset: 0,
-                                    width: "100%",
-                                    height: "100%",
-                                    objectFit: "cover",
-                                    objectPosition: "top left",
-                                    opacity: 1 - planBlend,
-                                }}
-                            />
-                            <Img
-                                src={staticFile("claude/2-edit-plan.png")}
-                                style={{
-                                    position: "absolute",
-                                    inset: 0,
-                                    width: "100%",
-                                    height: "100%",
-                                    objectFit: "cover",
-                                    objectPosition: "top left",
-                                    opacity: planBlend,
-                                }}
-                            />
+                        <div style={{ position: "relative", width: shotW, height: shotH, background: "#0D0F12", overflow: "hidden" }}>
+                            {[
+                                { src: "claude/1-table.png", o: 1 - planBlend },
+                                { src: "claude/2-edit-plan.png", o: planBlend },
+                            ].map((shot) => (
+                                <Img
+                                    key={shot.src}
+                                    src={staticFile(shot.src)}
+                                    style={{ position: "absolute", left: -slide * s, top: -SHOT.cropTop * s, width: SHOT.w * s, height: SHOT.h * s, maxWidth: "none", opacity: shot.o }}
+                                />
+                            ))}
+                            {/* "until you confirm": the Save the plan waits on */}
                             <div
                                 style={{
                                     position: "absolute",
-                                    left: 14,
-                                    bottom: 12,
-                                    padding: "6px 12px",
-                                    borderRadius: 8,
-                                    background: "rgba(9,10,12,0.86)",
-                                    border: `1px solid ${SURFACE.hairlineStrong}`,
-                                    fontFamily: FONT.mono,
-                                    fontSize: tall ? 12 : 14,
-                                    color: INK.copy,
-                                    opacity: ramp(frame, Math.min(atClaude, 50), 10, ENTER),
+                                    left: (SHOT.save.x - slide) * s - 6,
+                                    top: (SHOT.save.y - SHOT.cropTop) * s - 6,
+                                    width: SHOT.save.w * s + 12,
+                                    height: SHOT.save.h * s + 12,
+                                    borderRadius: 10,
+                                    border: `2px solid ${GREEN}`,
+                                    opacity: ringT,
+                                    transform: `scale(${1.15 - 0.15 * ringT})`,
                                 }}
-                            >
-                                OAuth 2.1 · acts as your account · no service key
-                            </div>
+                            />
                         </div>
                     </div>
                 </div>
@@ -646,7 +665,7 @@ const Agents: React.FC = () => {
     );
 };
 
-/* ── Scene 5: cloud — MIT self-host vs Corabase Cloud (bright payoff) ── */
+/* ── Scene 5: cloud — self-host first, then Cloud, then the catch ──── */
 
 const H_CLOUD = "Self-host MIT, or Cloud.";
 
@@ -654,114 +673,113 @@ const Cloud: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(H_CLOUD);
     const tall = format === "tall";
+    const size = content(format);
+    const eyebrow = chrome(format);
 
-    const atCloud = useCue({ line: "cloud", word: "Cloud", plus: -4 }) ?? 34;
-    const atExit = useCue({ line: "cloud", word: "exit", plus: -4 }) ?? 78;
+    const atLicensed = useCue({ line: "cloud", word: "licensed,", plus: -4 }) ?? 9999;
+    const atPostgres = useCue({ line: "cloud", word: "Postgres", plus: -4 }) ?? 9999;
+    const atSame = useCue({ line: "cloud", word: "same", plus: -4 }) ?? 9999;
+    const atDedicated = useCue({ line: "cloud", word: "dedicated", plus: -4 }) ?? 9999;
+    const atSeat = useCue({ line: "cloud", word: "per-seat", plus: -4 }) ?? 9999;
+    const atClean = useCue({ line: "cloud", word: "clean", plus: -4 }) ?? 9999;
+    const atCatch = useCue({ line: "cloud", word: "catch:", plus: -4 }) ?? 9999;
+    const atPrivate = useCue({ line: "cloud", word: "private", plus: -4 }) ?? 9999;
+    const atRequest = useCue({ line: "cloud", word: "request", plus: -4 }) ?? 9999;
 
-    const ossO = ramp(frame, 0, 12, ENTER);
-    const cloudO = ramp(frame, Math.min(atCloud, 38), 14, ENTER);
-    const exitO = ramp(frame, atExit, 12, ENTER);
+    const catchT = ramp(frame, atCatch, 14, SHIFT);
 
-    const bullet = (text: string, color: string) => (
-        <div key={text} style={{ display: "flex", alignItems: "baseline", gap: 10, fontFamily: FONT.body, fontSize: tall ? 20 : 21, color: INK.high }}>
-            <span style={{ fontFamily: FONT.mono, color, fontWeight: 600 }}>✓</span>
-            <span>{text}</span>
+    const bullet = (text: React.ReactNode, color: string, at: number, sub?: string) => (
+        <div style={{ ...arrive(ramp(frame, at, 14, ENTER), 8) }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 12, fontFamily: FONT.body, fontSize: tall ? 24 : 22, color: INK.high }}>
+                <span style={{ fontFamily: FONT.mono, color, fontWeight: 600 }}>✓</span>
+                <span>{text}</span>
+            </div>
+            {sub && <div style={{ marginTop: 4, marginLeft: tall ? 30 : 28, fontFamily: FONT.mono, fontSize: size, color: INK.copy }}>{sub}</div>}
         </div>
     );
+    const head = (dot: string, title: string, right: React.ReactNode) => (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingBottom: 14, borderBottom: `1px solid ${SURFACE.hairline}` }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ width: 7, height: 7, borderRadius: 99, background: dot }} />
+                <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: eyebrow + 2, letterSpacing: "0.14em", color: INK.high }}>{title}</span>
+            </div>
+            {right}
+        </div>
+    );
+    const cardStyle: React.CSSProperties = {
+        flex: 1,
+        borderRadius: RADIUS.xl,
+        background: "rgba(17,19,22,0.92)",
+        padding: tall ? "20px 22px" : "26px 30px",
+        display: "flex",
+        flexDirection: "column",
+    };
 
     return (
         <>
-            <Headline text={H_CLOUD} at={2} accent={GREEN} mark={["Cloud"]} />
+            <Headline text={H_CLOUD} at={-6} accent={GREEN} mark={["Cloud"]} />
             <Body x={x} y={y} w={w}>
-                <div style={{ display: "flex", flexDirection: tall ? "column" : "row", gap: tall ? 16 : 24 }}>
-                    {/* Left: MIT Self-Host */}
-                    <div
-                        style={{
-                            flex: 1,
-                            borderRadius: RADIUS.xl,
-                            border: `1px solid ${SURFACE.hairlineStrong}`,
-                            background: "rgba(17,19,22,0.88)",
-                            padding: tall ? "20px 22px" : "28px 30px",
-                            opacity: ossO,
-                        }}
-                    >
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingBottom: 14, borderBottom: `1px solid ${SURFACE.hairline}` }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                <span style={{ width: 6, height: 6, borderRadius: 99, background: CYAN }} />
-                                <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 15 : 17, letterSpacing: "0.14em", color: INK.high }}>
-                                    SELF-HOST · MIT
-                                </span>
-                            </div>
-                            <span style={{ fontFamily: FONT.mono, fontSize: tall ? 13 : 14, color: INK.muted }}>
-                                github.com/corabase
-                            </span>
-                        </div>
-                        <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: tall ? 10 : 14 }}>
-                            {bullet("Keep your Postgres · boot from DATABASE_URL", CYAN)}
-                            {bullet("Built-in PGlite locally & standalone Studio at /_studio", CYAN)}
-                            {bullet("Full backend, defineRpc, CMS, Studio & MCP — 100% MIT", CYAN)}
+                <div style={{ display: "flex", flexDirection: tall ? "column" : "row", gap: tall ? 16 : 24, alignItems: "stretch" }}>
+                    {/* Self-host, MIT */}
+                    <div style={{ ...cardStyle, border: `1px solid ${SURFACE.hairlineStrong}` }}>
+                        {head(CYAN, "SELF-HOST · MIT", <span style={{ fontFamily: FONT.mono, fontSize: size, color: INK.copy }}>github.com/corabase/corabase</span>)}
+                        <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: tall ? 12 : 16 }}>
+                            {bullet("Backend, CMS and Studio, all MIT", CYAN, atLicensed)}
+                            {bullet("Any Postgres you already have", CYAN, atPostgres, "DATABASE_URL=postgres://…")}
                         </div>
                     </div>
 
-                    {/* Right: Corabase Cloud */}
+                    {/* Corabase Cloud */}
                     <div
                         style={{
-                            flex: 1,
-                            borderRadius: RADIUS.xl,
-                            border: `1px solid ${cloudO > 0.5 ? "rgba(52,211,153,0.45)" : SURFACE.hairlineStrong}`,
-                            background: "rgba(17,19,22,0.92)",
-                            padding: tall ? "20px 22px" : "28px 30px",
-                            opacity: 0.35 + 0.65 * cloudO,
-                            transform: `translateY(${(1 - cloudO) * 10}px)`,
+                            ...cardStyle,
+                            border: `1px solid ${tint(catchT, GREEN_SOFT, AMBER)}`,
+                            ...arrive(ramp(frame, atSame, 18, ENTER), 12),
                         }}
                     >
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingBottom: 14, borderBottom: `1px solid ${SURFACE.hairline}` }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                <span style={{ width: 6, height: 6, borderRadius: 99, background: GREEN }} />
-                                <span style={{ fontFamily: FONT.mono, fontWeight: 600, fontSize: tall ? 15 : 17, letterSpacing: "0.14em", color: INK.high }}>
-                                    CORABASE CLOUD
-                                </span>
-                            </div>
+                        {head(
+                            GREEN,
+                            "CORABASE CLOUD",
                             <span
                                 style={{
                                     fontFamily: FONT.mono,
-                                    fontSize: tall ? 13 : 14,
-                                    padding: "3px 10px",
+                                    fontWeight: 600,
+                                    fontSize: size,
+                                    padding: "3px 12px",
                                     borderRadius: 99,
-                                    background: "rgba(52,211,153,0.14)",
-                                    color: GREEN,
+                                    background: "rgba(245,158,11,0.16)",
+                                    color: AMBER,
+                                    ...arrive(ramp(frame, atPrivate, 14, ENTER), 6),
                                 }}
                             >
                                 PRIVATE BETA
-                            </span>
+                            </span>,
+                        )}
+                        <div style={{ marginTop: 12, fontFamily: FONT.mono, fontSize: size, color: INK.copy }}>
+                            the same image, <span style={{ color: INK.high }}>run for you</span>
                         </div>
-                        <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: tall ? 10 : 14 }}>
-                            {bullet("Dedicated Postgres + automated backups", GREEN)}
-                            {bullet("Priced per resource · €0 per CMS seat", GREEN)}
-                            {bullet("Deploy from CLI, previews, or roll back in Claude", GREEN)}
+                        <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: tall ? 12 : 14 }}>
+                            {bullet("A dedicated database per project", GREEN, atDedicated)}
+                            {bullet("No per-seat pricing", GREEN, atSeat)}
+                            {bullet("A clean exit", GREEN, atClean, "cora cloud db backup download")}
+                        </div>
+                        <div style={{ marginTop: tall ? 16 : 20, display: "flex" }}>
+                            <div
+                                style={{
+                                    padding: tall ? "10px 20px" : "10px 22px",
+                                    borderRadius: RADIUS.lg,
+                                    background: INK.high,
+                                    color: GROUND.base,
+                                    fontFamily: FONT.body,
+                                    fontWeight: 600,
+                                    fontSize: tall ? 24 : 22,
+                                    ...arrive(ramp(frame, atRequest, 14, ENTER), 8),
+                                }}
+                            >
+                                Request access
+                            </div>
                         </div>
                     </div>
-                </div>
-
-                {/* Same-day exit strip */}
-                <div
-                    style={{
-                        marginTop: tall ? 16 : 22,
-                        padding: tall ? "14px 18px" : "16px 24px",
-                        borderRadius: RADIUS.xl,
-                        border: `1px solid ${exitO > 0.5 ? "rgba(52,211,153,0.4)" : SURFACE.hairlineStrong}`,
-                        background: "rgba(17,19,22,0.92)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        opacity: 0.4 + 0.6 * exitO,
-                    }}
-                >
-                    <span style={{ fontFamily: FONT.mono, fontSize: tall ? 15 : 18, color: INK.high }}>
-                        pg_dump <span style={{ color: INK.muted }}>+</span> cora eject{" "}
-                        <span style={{ color: GREEN }}>→ same MIT image on your own server</span>
-                    </span>
-                    <span style={{ fontFamily: FONT.mono, fontSize: tall ? 13 : 15, color: GREEN }}>ZERO LOCK-IN</span>
                 </div>
             </Body>
         </>

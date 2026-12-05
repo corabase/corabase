@@ -1,15 +1,18 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
+import { Code } from "../../components/Code";
 import { ENTER, ramp, SHIFT } from "../../components/motion";
-import { CHROMA, FONT, GROUND, INK, RADIUS, SURFACE } from "../../theme";
+import { CHROMA, FONT, INK, RADIUS, SURFACE } from "../../theme";
 import {
     Body,
     checkFilm,
-    Editor,
     Headline,
     lines,
     Log,
     Prompt,
+    Swap,
+    tint,
+    TYPE_FLOOR,
     useBodyFor,
     useCue,
     Window,
@@ -19,38 +22,57 @@ import {
 /**
  * 05 — BUILT-IN ROW UNDO (`time-machine`).
  *
- * When a runtime agent script with a bad filter corrupts customer records,
- * Corabase already has the full before/after timeline in `rebase.entity_history`
- * (`CORABASE_HISTORY=true` by default on managed runtime, `history: true` per
- * table), enforces the table's exact RLS policy without embedding related
- * rows, and lets you inspect and rewind via `cora data history` and
- * `cora data revert`.
+ * When an agent script with a bad filter breaks customer records, a table
+ * with `history: true` in its `defineTable` call already holds the timeline
+ * in `cora.entity_history` (website/src/content/docs/docs/backend/history.md):
+ * each entry's `action`, `changed_fields`, `values`, `previous_values` and
+ * `updated_by`. Reading it runs the row's own policy and keeps a `belongsTo`
+ * as its foreign key; `cora data history` lists it and `cora data revert`
+ * writes a version back through the normal save path
+ * (packages/cli/src/commands/data.ts).
  */
 
 const ACCENT = CHROMA.cyan;
 const CORAL = CHROMA.coral;
 const GREEN = "#34D399";
-const AMBER = "#F59E0B";
 
 const SCRIPT = lines([
-    ["hook", "Sooner or later, an agent script with a bad filter deletes the wrong customer records. What matters is whether you can undo it."],
-    ["on", "In Corabase, entity history is on out of the box. Every create, update, and delete records what changed, who did it, and what was there before."],
-    ["privacy", "Reading that audit trail checks the exact policy protecting the record, and never leaks columns from related tables."],
-    ["cli", "Open a terminal, pull the timeline for the broken order, and compare every version in seconds."],
-    ["revert", "One revert command writes the previous values back through the API, with hooks and permissions intact."],
+    ["hook", "Sooner or later, an agent script with a bad filter overwrites the wrong customer records. What matters is whether you can undo it."],
+    ["on", "In Corabase, history is one flag on a table. From then on, every create, update, and delete records what changed, who did it, and what was there before."],
+    ["privacy", "Reading that audit trail runs the same policy that protects the row, and never leaks columns from related tables."],
+    ["cli", "Open a terminal, pull the timeline for the broken order, and compare every version."],
+    ["revert", "One revert command writes the earlier values back through the API, with hooks and permissions intact."],
     ["close", "Mistakes happen faster with agents. Ship a backend with undo built in."],
 ]);
 
+/** A beat on a word: four frames before it is said, never before. */
+function useAt(line: string, word: string | number, plus = -4): number {
+    return useCue({ line, word, plus }) ?? 9999;
+}
+
+/** An arrival: opacity and a short rise, both from one ENTER ramp. */
+function arrive(t: number, distance = 10, axis: "X" | "Y" = "Y"): React.CSSProperties {
+    return { opacity: t, transform: t < 1 ? `translate${axis}(${(1 - t) * distance}px)` : undefined };
+}
+
+/* The example row. Its id is the history doc's own example (`"entity_id":
+   "123"` on `orders`); the uid is what the service key writes as `updated_by`
+   (SERVICE_IDENTITY, packages/server/src/auth/rls-scope.ts) — what an agent
+   script running on the service key leaves behind. */
+const ROW = "123";
+const BAD = `{ status: "cancelled", total: 0 }`;
+const GOOD = `{ status: "paid", total: 149 }`;
+
 /* ── inline icons (no emojis) ───────────────────────────────────────── */
 
-const HistoryIcon: React.FC<{ color: string; size?: number }> = ({ color, size = 18 }) => (
+const HistoryIcon: React.FC<{ color: string; size: number }> = ({ color, size }) => (
     <svg width={size} height={size} viewBox="0 0 20 20" fill="none" style={{ flexShrink: 0 }}>
         <circle cx="10" cy="10" r="7.5" stroke={color} strokeWidth="1.6" />
         <path d="M10 6V10L13 12" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
 );
 
-const ShieldCheckIcon: React.FC<{ color: string; size?: number }> = ({ color, size = 20 }) => (
+const ShieldCheckIcon: React.FC<{ color: string; size: number }> = ({ color, size }) => (
     <svg width={size} height={size} viewBox="0 0 20 20" fill="none" style={{ flexShrink: 0 }}>
         <path
             d="M10 2.5L16.5 5.2V9.8C16.5 13.7 13.7 16.6 10 17.8C6.3 16.6 3.5 13.7 3.5 9.8V5.2L10 2.5Z"
@@ -62,164 +84,180 @@ const ShieldCheckIcon: React.FC<{ color: string; size?: number }> = ({ color, si
     </svg>
 );
 
-const BlockIcon: React.FC<{ color: string; size?: number }> = ({ color, size = 22 }) => (
+const BlockIcon: React.FC<{ color: string; size: number }> = ({ color, size }) => (
     <svg width={size} height={size} viewBox="0 0 22 22" fill="none" style={{ flexShrink: 0 }}>
         <circle cx="11" cy="11" r="8.5" stroke={color} strokeWidth="1.8" />
         <path d="M7.8 7.8L14.2 14.2M14.2 7.8L7.8 14.2" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
     </svg>
 );
 
-const KeyBotIcon: React.FC<{ color: string; size?: number }> = ({ color, size = 16 }) => (
-    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" style={{ flexShrink: 0 }}>
-        <circle cx="6" cy="9" r="3.5" stroke={color} strokeWidth="1.5" />
-        <path d="M9.5 9H16M13.5 9V12M15.5 9V11.2" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-);
-
-const RewindIcon: React.FC<{ color: string; size?: number }> = ({ color, size = 18 }) => (
+const CheckIcon: React.FC<{ color: string; size: number }> = ({ color, size }) => (
     <svg width={size} height={size} viewBox="0 0 20 20" fill="none" style={{ flexShrink: 0 }}>
-        <path d="M10 15L4.5 10L10 5V15Z" stroke={color} strokeWidth="1.6" strokeLinejoin="round" />
-        <path d="M16 15L10.5 10L16 5V15Z" stroke={color} strokeWidth="1.6" strokeLinejoin="round" />
+        <path d="M5 10.5L8.5 14L15 6.5" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
 );
 
 /* ── scene 1: on ────────────────────────────────────────────────────── */
 
-const ORDERS_SCHEMA = `export const orders = defineTable("orders", {
-  columns: {
-    status: col.enum(["open", "paid", "cancelled"]),
-    total:  col.numeric({ precision: 10, scale: 2 }),
-  },
-  history: true,
-});`;
+/* The history doc's own per-table example, with this film's statuses and
+   without the `.notNull()`s so it sets at the floor in tall. */
+const ORDERS_SCHEMA = [
+    `export const orders = defineTable("orders", {`,
+    `  columns: {`,
+    `    id:     col.uuid().primaryKey().defaultRandom(),`,
+    `    status: col.enum(["open", "paid", "cancelled"]),`,
+    `    total:  col.numeric(),`,
+    `  },`,
+    `  history: true,`,
+    `  rls: "admin-only",`,
+    `});`,
+].join("\n");
+const FLAG_LINE = 6;
 
-const H_ON = "Entity history, on by default.";
+/** The schema file, with the flag typed in on its word and held lit. The
+ *  kit's Editor, plus one line that arrives late and a band behind it. */
+const SchemaEditor: React.FC<{ size: number; atFlag: number; tight?: boolean }> = ({ size, atFlag, tight = false }) => {
+    const frame = useCurrentFrame();
+    const n = ORDERS_SCHEMA.split("\n").length;
+    const lh = size * 1.65;
+    const o = ramp(frame, 0, 12, ENTER);
+    const band = ramp(frame, atFlag, 12, SHIFT);
+    const delays = Array.from({ length: n }, (_, i) => (i === FLAG_LINE ? atFlag : 4 + i * 2));
+    return (
+        <div style={{ borderRadius: 13, border: `1px solid ${SURFACE.hairline}`, background: SURFACE.well, overflow: "hidden", opacity: o }}>
+            <div style={{ display: "flex", background: SURFACE.sheet, borderBottom: `1px solid ${SURFACE.hairline}` }}>
+                <div style={{ padding: tight ? "8px 18px" : "12px 22px", fontFamily: FONT.mono, fontSize: size, color: INK.high, borderBottom: `2px solid ${ACCENT}` }}>
+                    backend/schema/orders.ts
+                </div>
+            </div>
+            <div style={{ display: "flex", padding: tight ? "8px 0" : "16px 0" }}>
+                <div style={{ width: size * 2.2, flexShrink: 0, textAlign: "right", paddingRight: size * 0.8, fontFamily: FONT.mono, fontSize: size, lineHeight: 1.65, color: INK.muted }}>
+                    {Array.from({ length: n }, (_, i) => (
+                        <div key={i}>{i + 1}</div>
+                    ))}
+                </div>
+                <div style={{ flex: 1, position: "relative" }}>
+                    <div
+                        style={{
+                            position: "absolute",
+                            left: -10,
+                            right: 12,
+                            top: FLAG_LINE * lh,
+                            height: lh,
+                            borderRadius: RADIUS.md,
+                            background: tint(band, "rgba(54,204,214,0)", "rgba(54,204,214,0.16)"),
+                            borderLeft: `3px solid ${tint(band, "rgba(54,204,214,0)", ACCENT)}`,
+                        }}
+                    />
+                    <Code code={ORDERS_SCHEMA} size={size} delays={delays} style={{ position: "relative" }} />
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const H_ON = "History is one flag.";
 
 const On: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(H_ON);
     const tall = format === "tall";
+    const F = TYPE_FLOOR[format];
 
-    const atCreate = useCue({ line: "on", word: "create", plus: -4 }) ?? 22;
-    const atWhat = useCue({ line: "on", word: "what", plus: -4 }) ?? 34;
-    const atWho = useCue({ line: "on", word: "who", plus: -4 }) ?? 48;
-    const atBefore = useCue({ line: "on", word: "before", plus: -6 }) ?? 62;
+    /* "In Corabase, history is one flag on a table." */
+    const atFlag = useAt("on", "flag");
+    /* "From then on," the table's entries start. */
+    const atFrom = useAt("on", "From");
+    /* "every create, update, and delete" — one action each. */
+    const atActions = [useAt("on", "create"), useAt("on", "update"), useAt("on", "delete")];
+    /* "records what changed, who did it, and what was there before." */
+    const atWhat = useAt("on", "what");
+    const atWho = useAt("on", "who");
+    const atBefore = useAt("on", 24); /* the second "what": what was there before */
 
-    const cardO = ramp(frame, 1, 10, ENTER);
-    const badgeO = ramp(frame, 4, 12, ENTER);
-    const rowAction = ramp(frame, Math.max(4, atCreate), 10, ENTER);
-    const rowFields = ramp(frame, Math.max(8, atWhat), 10, ENTER);
-    const rowPrev = ramp(frame, Math.max(12, atBefore), 10, ENTER);
-    const rowVals = ramp(frame, Math.max(10, atWhat + 6), 10, ENTER);
-    const rowUser = ramp(frame, Math.max(10, atWho), 10, ENTER);
+    const card = ramp(frame, atFrom, 16, ENTER);
+    const isUpdate = ramp(frame, atWhat, 12, SHIFT);
+    const size = tall ? F.content : 19;
+    const rowPad = tall ? "5px 14px" : "10px 16px";
 
-    const monoSm = tall ? 15 : 17;
-    const monoMd = tall ? 16 : 19;
+    const rows: { at: number; label: string; color: string; bg: string; border: string; value: React.ReactNode }[] = [
+        {
+            at: atWhat,
+            label: "changed_fields",
+            color: INK.copy,
+            bg: SURFACE.sheet,
+            border: SURFACE.hairline,
+            value: <span style={{ color: ACCENT }}>["status", "total"]</span>,
+        },
+        {
+            at: atWhat + 6,
+            label: "values",
+            color: CORAL,
+            bg: "rgba(251,80,102,0.09)",
+            border: "rgba(251,80,102,0.3)",
+            value: BAD,
+        },
+        {
+            at: atWho,
+            label: "updated_by",
+            color: INK.copy,
+            bg: SURFACE.sheet,
+            border: SURFACE.hairline,
+            value: <span style={{ color: "#F59E0B", fontWeight: 600 }}>"service"</span>,
+        },
+        {
+            at: atBefore,
+            label: "previous_values",
+            color: GREEN,
+            bg: "rgba(52,211,153,0.08)",
+            border: "rgba(52,211,153,0.3)",
+            value: GOOD,
+        },
+    ];
 
-    const editorPanel = (
-        <div style={{ width: tall ? w : 680, flexShrink: 0 }}>
-            <Editor
-                file="backend/schema/orders.ts"
-                code={ORDERS_SCHEMA}
-                size={tall ? 17 : 18}
-                at={0}
-                step={2}
-                accent={ACCENT}
-            />
-            <div
-                style={{
-                    marginTop: tall ? 12 : 18,
-                    padding: tall ? "11px 16px" : "14px 20px",
-                    borderRadius: RADIUS.lg,
-                    background: SURFACE.sheet,
-                    border: "1px solid rgba(54,204,214,0.34)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 12,
-                    opacity: badgeO,
-                    transform: badgeO < 1 ? `translateY(${(1 - badgeO) * 10}px)` : undefined,
-                }}
-            >
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span
-                        style={{
-                            width: 8,
-                            height: 8,
-                            borderRadius: 99,
-                            background: ACCENT,
-                            boxShadow: `0 0 10px ${ACCENT}`,
-                            flexShrink: 0,
-                        }}
-                    />
-                    <span style={{ fontFamily: FONT.mono, fontSize: tall ? 15 : 17, color: INK.high }}>
-                        <span style={{ color: ACCENT, fontWeight: 600 }}>CORABASE_HISTORY=true</span> by default
-                    </span>
-                </div>
-                {!tall && (
-                    <span
-                        style={{
-                            fontFamily: FONT.mono,
-                            fontSize: 13,
-                            color: INK.copy,
-                            padding: "4px 10px",
-                            borderRadius: RADIUS.md,
-                            background: SURFACE.card,
-                            border: `1px solid ${SURFACE.hairline}`,
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        90d retention
-                    </span>
-                )}
-            </div>
-        </div>
-    );
-
-    const snapshotCard = (
+    const entryCard = (
         <div
             style={{
                 flex: 1,
+                minWidth: 0,
                 borderRadius: RADIUS.xl,
                 border: "1px solid rgba(54,204,214,0.32)",
                 background: SURFACE.well,
                 overflow: "hidden",
-                opacity: cardO,
-                transform: cardO < 1 ? `translateY(${(1 - cardO) * 12}px)` : undefined,
+                ...arrive(card, 12),
             }}
         >
-            {/* header */}
             <div
                 style={{
-                    padding: tall ? "11px 18px" : "14px 22px",
+                    padding: tall ? "7px 14px" : "14px 20px",
                     background: SURFACE.sheet,
                     borderBottom: `1px solid ${SURFACE.hairline}`,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
+                    gap: 12,
                 }}
             >
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <HistoryIcon color={ACCENT} size={tall ? 16 : 18} />
-                    <span style={{ fontFamily: FONT.mono, fontSize: tall ? 15 : 17, color: INK.high, fontWeight: 600 }}>
-                        cora.entity_history
-                    </span>
+                    <HistoryIcon color={ACCENT} size={size} />
+                    <span style={{ fontFamily: FONT.mono, fontSize: size, color: INK.high, fontWeight: 600 }}>cora.entity_history</span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    {(["create", "update", "delete"] as const).map((act) => {
-                        const active = act === "update";
+                    {(["create", "update", "delete"] as const).map((act, i) => {
+                        const t = ramp(frame, atActions[i], 14, ENTER);
+                        const lit = act === "update" ? isUpdate : 0;
                         return (
                             <span
                                 key={act}
                                 style={{
                                     fontFamily: FONT.mono,
-                                    fontSize: tall ? 12 : 13,
-                                    padding: "3px 9px",
+                                    fontSize: size,
+                                    padding: "2px 10px",
                                     borderRadius: RADIUS.md,
-                                    background: active ? "rgba(251,80,102,0.18)" : SURFACE.card,
-                                    border: `1px solid ${active ? CORAL : SURFACE.hairline}`,
-                                    color: active ? CORAL : INK.muted,
-                                    fontWeight: active ? 600 : 400,
+                                    background: tint(lit, SURFACE.card, "rgba(251,80,102,0.18)"),
+                                    border: `1px solid ${tint(lit, SURFACE.hairlineStrong, CORAL)}`,
+                                    color: tint(lit, INK.copy, CORAL),
+                                    ...arrive(t, 8),
                                 }}
                             >
                                 {act}
@@ -228,152 +266,42 @@ const On: React.FC = () => {
                     })}
                 </div>
             </div>
-
-            {/* snapshot rows */}
-            <div style={{ padding: tall ? "12px 18px" : "18px 22px", display: "flex", flexDirection: "column", gap: tall ? 9 : 13 }}>
-                {/* row 1: action + entity */}
-                <div
-                    style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: tall ? "8px 12px" : "10px 14px",
-                        borderRadius: RADIUS.lg,
-                        background: SURFACE.sheet,
-                        border: `1px solid ${SURFACE.hairline}`,
-                        opacity: 0.35 + 0.65 * rowAction,
-                    }}
-                >
-                    <span style={{ fontFamily: FONT.mono, fontSize: monoSm, color: INK.muted }}>action</span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <span style={{ fontFamily: FONT.mono, fontSize: monoSm, color: INK.copy }}>orders / ord_8841</span>
-                        <span
-                            style={{
-                                fontFamily: FONT.mono,
-                                fontSize: monoSm,
-                                color: CORAL,
-                                fontWeight: 600,
-                                padding: "2px 10px",
-                                borderRadius: RADIUS.md,
-                                background: "rgba(251,80,102,0.15)",
-                            }}
-                        >
-                            &quot;update&quot;
-                        </span>
+            <div style={{ padding: tall ? "8px 12px" : "16px 20px", display: "flex", flexDirection: "column", gap: tall ? 6 : 12 }}>
+                {rows.map((r) => (
+                    <div
+                        key={r.label}
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 16,
+                            padding: rowPad,
+                            borderRadius: RADIUS.lg,
+                            background: r.bg,
+                            border: `1px solid ${r.border}`,
+                            fontFamily: FONT.mono,
+                            fontSize: size,
+                            whiteSpace: "nowrap",
+                            ...arrive(ramp(frame, r.at, 14, ENTER), 10),
+                        }}
+                    >
+                        <span style={{ color: r.color }}>{r.label}</span>
+                        <span style={{ color: INK.high }}>{r.value}</span>
                     </div>
-                </div>
-
-                {/* row 2: changed_fields */}
-                <div
-                    style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: tall ? "8px 12px" : "10px 14px",
-                        borderRadius: RADIUS.lg,
-                        background: SURFACE.sheet,
-                        border: `1px solid ${SURFACE.hairline}`,
-                        opacity: 0.35 + 0.65 * rowFields,
-                    }}
-                >
-                    <span style={{ fontFamily: FONT.mono, fontSize: monoSm, color: INK.muted }}>changed_fields</span>
-                    <div style={{ display: "flex", gap: 8 }}>
-                        {["status", "total"].map((f) => (
-                            <span
-                                key={f}
-                                style={{
-                                    fontFamily: FONT.mono,
-                                    fontSize: monoSm,
-                                    color: ACCENT,
-                                    padding: "2px 10px",
-                                    borderRadius: RADIUS.md,
-                                    background: "rgba(54,204,214,0.13)",
-                                    border: "1px solid rgba(54,204,214,0.3)",
-                                }}
-                            >
-                                &quot;{f}&quot;
-                            </span>
-                        ))}
-                    </div>
-                </div>
-
-                {/* row 3: previous_values */}
-                <div
-                    style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: tall ? "8px 12px" : "10px 14px",
-                        borderRadius: RADIUS.lg,
-                        background: "rgba(52,211,153,0.08)",
-                        border: "1px solid rgba(52,211,153,0.28)",
-                        opacity: 0.35 + 0.65 * rowPrev,
-                    }}
-                >
-                    <span style={{ fontFamily: FONT.mono, fontSize: monoSm, color: GREEN }}>previous_values</span>
-                    <span style={{ fontFamily: FONT.mono, fontSize: monoMd, color: INK.high }}>
-                        {`{ status: "paid", total: "149.00" }`}
-                    </span>
-                </div>
-
-                {/* row 4: values */}
-                <div
-                    style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: tall ? "8px 12px" : "10px 14px",
-                        borderRadius: RADIUS.lg,
-                        background: "rgba(251,80,102,0.09)",
-                        border: "1px solid rgba(251,80,102,0.3)",
-                        opacity: 0.35 + 0.65 * rowVals,
-                    }}
-                >
-                    <span style={{ fontFamily: FONT.mono, fontSize: monoSm, color: CORAL }}>values</span>
-                    <span style={{ fontFamily: FONT.mono, fontSize: monoMd, color: INK.high }}>
-                        {`{ status: "cancelled", total: "0.00" }`}
-                    </span>
-                </div>
-
-                {/* row 5: updated_by */}
-                <div
-                    style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: tall ? "8px 12px" : "10px 14px",
-                        borderRadius: RADIUS.lg,
-                        background: SURFACE.sheet,
-                        border: `1px solid ${SURFACE.hairline}`,
-                        opacity: 0.35 + 0.65 * rowUser,
-                    }}
-                >
-                    <span style={{ fontFamily: FONT.mono, fontSize: monoSm, color: INK.muted }}>updated_by</span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <KeyBotIcon color={AMBER} size={16} />
-                        <span style={{ fontFamily: FONT.mono, fontSize: monoMd, color: AMBER, fontWeight: 600 }}>
-                            &quot;rk_live_agent&quot;
-                        </span>
-                    </div>
-                </div>
+                ))}
             </div>
         </div>
     );
 
     return (
         <>
-            <Headline text={H_ON} at={0} accent={ACCENT} mark={["on", "by", "default."]} />
+            <Headline text={H_ON} at={0} accent={ACCENT} mark={["one", "flag."]} />
             <Body x={x} y={y} w={w}>
-                <div
-                    style={{
-                        display: "flex",
-                        flexDirection: tall ? "column" : "row",
-                        gap: tall ? 14 : 26,
-                        alignItems: tall ? "stretch" : "flex-start",
-                    }}
-                >
-                    {editorPanel}
-                    {snapshotCard}
+                <div style={{ display: "flex", flexDirection: tall ? "column" : "row", gap: tall ? 10 : 26, alignItems: tall ? "stretch" : "flex-start" }}>
+                    <div style={{ width: tall ? w : 660, flexShrink: 0 }}>
+                        <SchemaEditor size={tall ? F.content : 18} atFlag={atFlag} tight={tall} />
+                    </div>
+                    {entryCard}
                 </div>
             </Body>
         </>
@@ -388,23 +316,33 @@ const Privacy: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(H_PRIVACY);
     const tall = format === "tall";
+    const F = TYPE_FLOOR[format];
 
-    const atPolicy = useCue({ line: "privacy", word: "policy", plus: -4 }) ?? 18;
-    const atNever = useCue({ line: "privacy", word: "never", plus: -4 }) ?? 36;
+    /* "Reading that audit trail" — the request. */
+    const atRead = useAt("privacy", "Reading", -2);
+    /* "runs the same policy" — the check on it. */
+    const atSame = useAt("privacy", "same");
+    /* "that protects the row," — what it serves. */
+    const atRow = useAt("privacy", "row");
+    /* "and never leaks columns" — the wall. */
+    const atNever = useAt("privacy", "never");
+    /* "from related tables." — what stays behind it. */
+    const atRelated = useAt("privacy", "related");
 
-    const topO = ramp(frame, 0, 10, ENTER);
-    const leftO = ramp(frame, 2, 10, ENTER);
-    const policyPop = ramp(frame, Math.max(4, atPolicy), 10, ENTER);
-    const blockO = ramp(frame, Math.max(6, atNever), 12, ENTER);
+    const req = ramp(frame, atRead, 14, ENTER);
+    const policy = ramp(frame, atSame, 14, ENTER);
+    const entry = ramp(frame, atRow, 16, ENTER);
+    const wall = ramp(frame, atNever, 14, ENTER);
+    const related = ramp(frame, atRelated, 16, ENTER);
 
-    const rowFont = tall ? 17 : 21;
-    const labelFont = tall ? 13 : 14;
+    const size = tall ? F.content : 20;
+    const eyebrow = F.chrome;
 
     return (
         <>
             <Headline text={H_PRIVACY} at={0} accent={ACCENT} mark={["No", "leaked", "joins."]} />
             <Body x={x} y={y} w={w}>
-                {/* Policy check bar */}
+                {/* The request, and the policy it runs */}
                 <div
                     style={{
                         display: "flex",
@@ -412,48 +350,36 @@ const Privacy: React.FC = () => {
                         alignItems: tall ? "flex-start" : "center",
                         justifyContent: "space-between",
                         gap: tall ? 10 : 18,
-                        padding: tall ? "14px 18px" : "16px 24px",
+                        padding: tall ? "12px 16px" : "16px 24px",
                         borderRadius: RADIUS.xl,
                         background: SURFACE.well,
                         border: `1px solid ${SURFACE.hairlineStrong}`,
-                        marginBottom: tall ? 18 : 26,
-                        opacity: topO,
+                        marginBottom: tall ? 14 : 24,
+                        ...arrive(req, 10),
                     }}
                 >
-                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                        <ShieldCheckIcon color={GREEN} size={22} />
-                        <span style={{ fontFamily: FONT.mono, fontSize: tall ? 16 : 19, color: INK.high }}>
-                            GET /api/data/orders/ord_8841/history
-                        </span>
-                    </div>
+                    <span style={{ fontFamily: FONT.mono, fontSize: size, color: INK.high }}>
+                        GET /api/data/orders/{ROW}/history
+                    </span>
                     <div
                         style={{
                             display: "flex",
                             alignItems: "center",
                             gap: 10,
-                            padding: tall ? "6px 14px" : "7px 16px",
+                            padding: "6px 16px",
                             borderRadius: 99,
-                            background: "rgba(52,211,153,0.16)",
+                            background: "rgba(52,211,153,0.14)",
                             border: `1.5px solid ${GREEN}`,
-                            opacity: 0.45 + 0.55 * policyPop,
+                            ...arrive(policy, 8),
                         }}
                     >
-                        <span style={{ fontFamily: FONT.mono, fontSize: tall ? 14 : 16, color: GREEN, fontWeight: 600 }}>
-                            ✓ same RLS policy as orders
-                        </span>
+                        <ShieldCheckIcon color={GREEN} size={size} />
+                        <span style={{ fontFamily: FONT.mono, fontSize: size, color: GREEN, fontWeight: 600 }}>the policy on orders</span>
                     </div>
                 </div>
 
-                {/* Audit-trail shield diagram */}
-                <div
-                    style={{
-                        display: "flex",
-                        flexDirection: tall ? "column" : "row",
-                        alignItems: "stretch",
-                        gap: tall ? 14 : 20,
-                    }}
-                >
-                    {/* Left: orders.history entry */}
+                <div style={{ display: "flex", flexDirection: tall ? "column" : "row", alignItems: "stretch", gap: tall ? 10 : 20 }}>
+                    {/* The entry: the row's own columns, a belongsTo as its key */}
                     <div
                         style={{
                             flex: 1,
@@ -461,32 +387,19 @@ const Privacy: React.FC = () => {
                             background: SURFACE.well,
                             border: "1.5px solid rgba(54,204,214,0.55)",
                             overflow: "hidden",
-                            opacity: leftO,
+                            ...arrive(entry, 12),
                         }}
                     >
-                        <div
-                            style={{
-                                padding: tall ? "11px 18px" : "14px 22px",
-                                background: SURFACE.sheet,
-                                borderBottom: `1px solid ${SURFACE.hairline}`,
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                            }}
-                        >
-                            <span style={{ fontFamily: FONT.mono, fontSize: labelFont, letterSpacing: "0.14em", color: ACCENT, fontWeight: 600 }}>
-                                • ORDERS.HISTORY ENTRY
-                            </span>
-                            <span style={{ fontFamily: FONT.mono, fontSize: labelFont, color: GREEN }}>
-                                ✓ STORED
+                        <div style={{ padding: tall ? "10px 16px" : "13px 22px", background: SURFACE.sheet, borderBottom: `1px solid ${SURFACE.hairline}` }}>
+                            <span style={{ fontFamily: FONT.mono, fontSize: eyebrow, letterSpacing: "0.14em", color: ACCENT, fontWeight: 600 }}>
+                                HISTORY ENTRY · VALUES
                             </span>
                         </div>
-                        <div style={{ padding: tall ? "14px 18px" : "20px 22px", display: "flex", flexDirection: "column", gap: tall ? 8 : 12 }}>
+                        <div style={{ padding: tall ? "10px 16px" : "16px 22px", display: "flex", flexDirection: "column", gap: tall ? 4 : 8 }}>
                             {[
-                                { k: "id", v: '"ord_8841"', fk: false },
                                 { k: "status", v: '"paid"', fk: false },
-                                { k: "total", v: '"149.00"', fk: false },
-                                { k: "customer_id", v: '"cust_42"', fk: true },
+                                { k: "total", v: "149", fk: false },
+                                { k: "customerId", v: '"9f2c…"', fk: true },
                             ].map((r) => (
                                 <div
                                     key={r.k}
@@ -494,72 +407,37 @@ const Privacy: React.FC = () => {
                                         display: "flex",
                                         alignItems: "center",
                                         justifyContent: "space-between",
-                                        padding: r.fk ? (tall ? "9px 14px" : "12px 16px") : tall ? "4px 14px" : "6px 16px",
+                                        padding: tall ? "5px 12px" : "8px 14px",
                                         borderRadius: RADIUS.lg,
-                                        background: r.fk ? "rgba(54,204,214,0.14)" : "transparent",
-                                        border: r.fk ? `1.5px solid ${ACCENT}` : "1px solid transparent",
+                                        background: r.fk ? "rgba(54,204,214,0.12)" : "transparent",
+                                        border: r.fk ? `1.5px solid ${ACCENT}` : "1.5px solid transparent",
+                                        fontFamily: FONT.mono,
+                                        fontSize: size,
                                     }}
                                 >
-                                    <span style={{ fontFamily: FONT.mono, fontSize: rowFont, color: r.fk ? ACCENT : INK.muted }}>
-                                        {r.k}
-                                    </span>
-                                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                        <span style={{ fontFamily: FONT.mono, fontSize: rowFont, color: INK.high, fontWeight: r.fk ? 600 : 400 }}>
-                                            {r.v}
-                                        </span>
-                                        {r.fk && (
-                                            <span
-                                                style={{
-                                                    fontFamily: FONT.mono,
-                                                    fontSize: 12,
-                                                    color: GROUND.base,
-                                                    background: ACCENT,
-                                                    padding: "2px 8px",
-                                                    borderRadius: RADIUS.md,
-                                                    fontWeight: 600,
-                                                }}
-                                            >
-                                                FK ONLY
-                                            </span>
-                                        )}
-                                    </div>
+                                    <span style={{ color: r.fk ? ACCENT : INK.copy }}>{r.k}</span>
+                                    <span style={{ color: INK.high, fontWeight: r.fk ? 600 : 400 }}>{r.v}</span>
                                 </div>
                             ))}
                         </div>
                     </div>
 
-                    {/* Center barrier */}
+                    {/* The wall */}
                     <div
                         style={{
                             display: "flex",
                             flexDirection: tall ? "row" : "column",
                             alignItems: "center",
                             justifyContent: "center",
-                            gap: 8,
-                            padding: tall ? "4px 0" : "0 4px",
-                            opacity: 0.45 + 0.55 * blockO,
+                            gap: 10,
+                            ...arrive(wall, 8),
                         }}
                     >
-                        <div
-                            style={{
-                                width: tall ? 38 : 48,
-                                height: tall ? 38 : 48,
-                                borderRadius: 99,
-                                background: SURFACE.well,
-                                border: `2px solid ${CORAL}`,
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                            }}
-                        >
-                            <BlockIcon color={CORAL} size={tall ? 20 : 24} />
-                        </div>
-                        <span style={{ fontFamily: FONT.mono, fontSize: 13, letterSpacing: "0.14em", color: INK.high, fontWeight: 600 }}>
-                            NO JOIN
-                        </span>
+                        <BlockIcon color={CORAL} size={tall ? 34 : 44} />
+                        <span style={{ fontFamily: FONT.mono, fontSize: eyebrow, letterSpacing: "0.14em", color: INK.high, fontWeight: 600 }}>NO JOIN</span>
                     </div>
 
-                    {/* Right: blocked related table card */}
+                    {/* The related table, which the entry never carries */}
                     <div
                         style={{
                             flex: 1,
@@ -567,63 +445,31 @@ const Privacy: React.FC = () => {
                             background: SURFACE.well,
                             border: `1.5px solid ${CORAL}`,
                             overflow: "hidden",
-                            display: "flex",
-                            flexDirection: "column",
-                            opacity: 0.4 + 0.6 * blockO,
-                            transform: blockO < 1 ? `translate${tall ? "Y" : "X"}(${(1 - blockO) * 14}px)` : undefined,
+                            ...arrive(related, 14, tall ? "Y" : "X"),
                         }}
                     >
-                        <div
-                            style={{
-                                padding: tall ? "11px 18px" : "14px 22px",
-                                background: "rgba(251,80,102,0.16)",
-                                borderBottom: "1px solid rgba(251,80,102,0.35)",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                            }}
-                        >
-                            <span style={{ fontFamily: FONT.mono, fontSize: labelFont, letterSpacing: "0.12em", color: CORAL, fontWeight: 600 }}>
-                                × RELATED · CUSTOMERS
-                            </span>
-                            <span
-                                style={{
-                                    fontFamily: FONT.mono,
-                                    fontSize: 12,
-                                    color: GROUND.base,
-                                    background: CORAL,
-                                    padding: "3px 9px",
-                                    borderRadius: RADIUS.md,
-                                    fontWeight: 600,
-                                }}
-                            >
-                                NEVER EMBEDDED
+                        <div style={{ padding: tall ? "10px 16px" : "13px 22px", background: "rgba(251,80,102,0.14)", borderBottom: "1px solid rgba(251,80,102,0.35)" }}>
+                            <span style={{ fontFamily: FONT.mono, fontSize: eyebrow, letterSpacing: "0.14em", color: CORAL, fontWeight: 600 }}>
+                                CUSTOMERS · NEVER IN IT
                             </span>
                         </div>
-                        <div style={{ flex: 1, padding: tall ? "14px 18px" : "20px 22px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: tall ? 8 : 12 }}>
-                            {[
-                                { k: "customers.email", v: '"alice@acme.io"' },
-                                { k: "customers.billing_card", v: '"•••• 4242"' },
-                                { k: "customers.tax_id", v: '"EU-991827"' },
-                            ].map((r) => (
+                        <div style={{ padding: tall ? "10px 16px" : "16px 22px", display: "flex", flexDirection: "column", gap: tall ? 4 : 8 }}>
+                            {["email", "phone", "billing_address"].map((k) => (
                                 <div
-                                    key={r.k}
+                                    key={k}
                                     style={{
                                         display: "flex",
                                         alignItems: "center",
                                         justifyContent: "space-between",
-                                        padding: tall ? "7px 12px" : "10px 14px",
+                                        padding: tall ? "5px 12px" : "8px 14px",
                                         borderRadius: RADIUS.lg,
-                                        background: "rgba(251,80,102,0.07)",
-                                        border: "1px dashed rgba(251,80,102,0.4)",
+                                        border: "1.5px dashed rgba(251,80,102,0.4)",
+                                        fontFamily: FONT.mono,
+                                        fontSize: size,
                                     }}
                                 >
-                                    <span style={{ fontFamily: FONT.mono, fontSize: rowFont - 1, color: INK.muted, textDecoration: "line-through" }}>
-                                        {r.k}
-                                    </span>
-                                    <span style={{ fontFamily: FONT.mono, fontSize: rowFont - 1, color: CORAL, fontWeight: 600 }}>
-                                        ×
-                                    </span>
+                                    <span style={{ color: INK.copy, textDecoration: "line-through" }}>{k}</span>
+                                    <span style={{ color: CORAL, fontWeight: 600 }}>×</span>
                                 </div>
                             ))}
                         </div>
@@ -636,16 +482,12 @@ const Privacy: React.FC = () => {
 
 /* ── scene 3: cli ───────────────────────────────────────────────────── */
 
-interface HistoryLine {
-    id: string;
-    action: "create" | "update";
-    bad?: boolean;
-}
-
-/* `cora data history` prints one line an entry — its id (a uuid) and its
-   action — newest first, then how to put one back (packages/cli/src/commands/data.ts). */
+/* `cora data history` prints one line an entry, newest first — its id (a
+   uuid), the entry's `created_at` and its action — then how to put one back
+   (packages/cli/src/commands/data.ts, rowHistory). The API serves
+   `updated_at`, not `created_at`, so the middle column prints empty today. */
 const GOOD_ID = "7c1e4b20-5d3a-4f8e-9b61-2a0d7e93c4f5";
-const HISTORY_LINES: HistoryLine[] = [
+const HISTORY_LINES: { id: string; action: string; bad?: boolean }[] = [
     { id: "e3b4f1a2-9c07-4d5e-8a61-0f2c7d94b8e3", action: "update", bad: true },
     { id: GOOD_ID, action: "update" },
     { id: "1a9f0c3d-62b8-4e17-a4d0-5be81f2c9a76", action: "create" },
@@ -657,80 +499,88 @@ const Cli: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(H_CLI);
     const tall = format === "tall";
+    const F = TYPE_FLOOR[format];
 
-    const atCompare = useCue({ line: "cli", word: "compare", plus: -6 }) ?? 48;
-    const diffO = ramp(frame, Math.max(24, atCompare), 12, ENTER);
+    /* "pull the timeline" — the command, then its lines. */
+    const atPull = useAt("cli", "pull");
+    const atTimeline = useAt("cli", "timeline");
+    /* "for the broken order," — the bad entry turns red. */
+    const atBroken = useAt("cli", "broken");
+    /* "and compare every version." — the entry's before and after. */
+    const atCompare = useAt("cli", "compare");
+
+    const broken = ramp(frame, atBroken, 12, SHIFT);
+    const diff = ramp(frame, atCompare, 16, ENTER);
+    const size = tall ? F.content : 20;
+    const command = `cora data history orders ${ROW}`;
 
     return (
         <>
             <Headline text={H_CLI} at={0} accent={ACCENT} mark={["every", "version"]} />
             <Body x={x} y={y} w={w}>
-                <Window title="zsh — production" at={-2} pad={tall ? "16px 20px" : "20px 26px"}>
-                    <Prompt command="cora data history orders ord_8841" at={2} size={tall ? 20 : 24} rate={0.4} />
-                    <div style={{ marginTop: tall ? 10 : 14, display: "flex", flexDirection: "column", gap: tall ? 6 : 8 }}>
+                <Window title="zsh — production" at={-8} pad={tall ? "14px 18px" : "20px 26px"}>
+                    <Prompt command={command} at={atPull} size={tall ? F.content : 24} rate={0.4} />
+                    <div style={{ marginTop: tall ? 8 : 12, display: "flex", flexDirection: "column", gap: tall ? 6 : 8 }}>
                         {HISTORY_LINES.map((row, idx) => {
-                            const rowO = ramp(frame, 14 + idx * 8, 10, ENTER);
+                            const t = ramp(frame, atTimeline + idx * 4, 14, ENTER);
+                            const red = row.bad ? broken : 0;
                             return (
                                 <div
                                     key={row.id}
                                     style={{
                                         display: "flex",
                                         alignItems: "center",
-                                        gap: tall ? 14 : 20,
-                                        padding: tall ? "8px 12px" : "10px 16px",
+                                        gap: tall ? 28 : 40,
+                                        padding: tall ? "6px 12px" : "8px 16px",
                                         borderRadius: RADIUS.lg,
-                                        background: row.bad ? "rgba(251,80,102,0.14)" : SURFACE.sheet,
-                                        border: row.bad ? `1.5px solid ${CORAL}` : `1px solid ${SURFACE.hairline}`,
+                                        background: tint(red, "rgba(251,80,102,0)", "rgba(251,80,102,0.14)"),
+                                        border: `1.5px solid ${tint(red, "rgba(251,80,102,0)", CORAL)}`,
                                         fontFamily: FONT.mono,
-                                        fontSize: tall ? 16 : 20,
-                                        opacity: rowO,
-                                        transform: rowO < 1 ? `translateX(${(1 - rowO) * -14}px)` : undefined,
+                                        fontSize: size,
+                                        ...arrive(t, 14, "X"),
                                     }}
                                 >
-                                    <span style={{ color: row.bad ? CORAL : INK.high, fontWeight: 600 }}>{row.id}</span>
-                                    <span style={{ color: row.bad ? CORAL : INK.muted }}>{row.action}</span>
+                                    <span style={{ color: tint(red, INK.high, CORAL), fontWeight: 600 }}>{row.id}</span>
+                                    <span style={{ color: tint(red, INK.copy, CORAL) }}>{row.action}</span>
                                 </div>
                             );
                         })}
                     </div>
-                    <div style={{ marginTop: tall ? 10 : 12 }}>
-                        <Log
-                            size={tall ? 15 : 18}
-                            lines={[{ text: "  Put one back with: cora data revert orders ord_8841 <historyId>", at: 40, color: INK.muted }]}
-                        />
+                    <div style={{ marginTop: tall ? 6 : 10 }}>
+                        <Log size={size} lines={[{ text: `  Put one back with: cora data revert orders ${ROW} <historyId>`, at: atTimeline + 14, color: INK.copy }]} />
                     </div>
                 </Window>
 
-                {/* Side-by-side diff bar */}
+                {/* The broken entry, before and after */}
                 <div
                     style={{
-                        marginTop: tall ? 16 : 20,
-                        padding: tall ? "14px 18px" : "16px 24px",
+                        marginTop: tall ? 14 : 20,
+                        padding: tall ? "12px 16px" : "16px 24px",
                         borderRadius: RADIUS.xl,
                         background: SURFACE.sheet,
                         border: `1px solid ${SURFACE.hairlineStrong}`,
-                        opacity: diffO,
-                        transform: diffO < 1 ? `translateY(${(1 - diffO) * 12}px)` : undefined,
+                        ...arrive(diff, 12),
                     }}
                 >
                     <div
                         style={{
                             fontFamily: FONT.mono,
-                            fontSize: tall ? 13 : 14,
+                            fontSize: F.chrome,
                             letterSpacing: "0.14em",
-                            color: INK.muted,
-                            marginBottom: tall ? 10 : 12,
+                            color: INK.copy,
+                            marginBottom: tall ? 8 : 12,
                             display: "flex",
                             justifyContent: "space-between",
+                            gap: 16,
                         }}
                     >
                         <span>PREVIOUS_VALUES → VALUES</span>
-                        <span style={{ color: CORAL }}>UPDATED_BY rk_live_agent</span>
+                        <span style={{ color: CORAL }}>UPDATED_BY SERVICE</span>
                     </div>
-                    <div style={{ display: "flex", flexDirection: tall ? "column" : "row", gap: tall ? 10 : 20 }}>
+                    <div style={{ display: "flex", flexDirection: tall ? "column" : "row", gap: tall ? 8 : 20 }}>
                         {[
-                            { field: "total", before: "€149.00", after: "€0.00" },
-                            { field: "status", before: "paid", after: "cancelled" },
+                            { field: "status", before: '"paid"', after: '"cancelled"' },
+                            { field: "total", before: "149", after: "0" },
                         ].map((d) => (
                             <div
                                 key={d.field}
@@ -739,31 +589,19 @@ const Cli: React.FC = () => {
                                     display: "flex",
                                     alignItems: "center",
                                     justifyContent: "space-between",
-                                    padding: tall ? "9px 14px" : "11px 18px",
+                                    padding: tall ? "8px 14px" : "11px 18px",
                                     borderRadius: RADIUS.lg,
                                     background: SURFACE.well,
                                     border: `1px solid ${SURFACE.hairline}`,
+                                    fontFamily: FONT.mono,
+                                    fontSize: size,
                                 }}
                             >
-                                <span style={{ fontFamily: FONT.mono, fontSize: tall ? 16 : 18, color: INK.muted }}>
-                                    {d.field}
-                                </span>
-                                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                    <span style={{ fontFamily: FONT.mono, fontSize: tall ? 16 : 19, color: GREEN, fontWeight: 600 }}>
-                                        {d.before}
-                                    </span>
-                                    <span style={{ fontFamily: FONT.mono, fontSize: tall ? 16 : 18, color: INK.muted }}>→</span>
-                                    <span
-                                        style={{
-                                            fontFamily: FONT.mono,
-                                            fontSize: tall ? 16 : 19,
-                                            color: CORAL,
-                                            fontWeight: 600,
-                                            textDecoration: "line-through",
-                                        }}
-                                    >
-                                        {d.after}
-                                    </span>
+                                <span style={{ color: INK.copy }}>{d.field}</span>
+                                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                                    <span style={{ color: GREEN, fontWeight: 600 }}>{d.before}</span>
+                                    <span style={{ color: INK.muted }}>→</span>
+                                    <span style={{ color: CORAL, fontWeight: 600 }}>{d.after}</span>
                                 </div>
                             </div>
                         ))}
@@ -782,195 +620,132 @@ const Revert: React.FC = () => {
     const frame = useCurrentFrame();
     const { x, y, w, format } = useBodyFor(H_REVERT);
     const tall = format === "tall";
+    const F = TYPE_FLOOR[format];
 
-    const atWrites = useCue({ line: "revert", word: "writes", plus: -2 }) ?? 22;
-    const atHooks = useCue({ line: "revert", word: "hooks", plus: -4 }) ?? 48;
+    /* "writes" — the CLI's answer. */
+    const atWrites = useAt("revert", "writes");
+    /* "the earlier values back" — the row goes back a version. */
+    const atPrevious = useAt("revert", "earlier");
+    /* "through the API, with hooks and permissions intact." — one each. */
+    const atApi = useAt("revert", "API");
+    const atHooks = useAt("revert", "hooks");
+    const atPerms = useAt("revert", "permissions");
 
-    const rewindStart = Math.max(20, atWrites);
-    const rewind = ramp(frame, rewindStart, 22, SHIFT);
-    const settled = rewind >= 0.72;
-    const scrubberX = interpolate(rewind, [0, 1], [86, 50]);
-    const hooksO = ramp(frame, Math.max(rewindStart + 14, atHooks), 12, ENTER);
+    const rewind = ramp(frame, atPrevious, 22, SHIFT);
+    const head = interpolate(rewind, [0, 1], [86, 50]);
+    const headColor = tint(rewind, CORAL, GREEN);
+    const size = tall ? F.content : 20;
+    const command = `cora data revert orders ${ROW} ${GOOD_ID} --yes`;
+
+    const ticks = [
+        { label: "create", left: 14, color: INK.copy },
+        { label: '"paid"', left: 50, color: GREEN },
+        { label: '"cancelled"', left: 86, color: CORAL },
+    ];
 
     return (
         <>
             <Headline text={H_REVERT} at={0} accent={GREEN} mark={["rewinds"]} />
             <Body x={x} y={y} w={w}>
-                <Window title="zsh — production" at={-2} pad={tall ? "16px 20px" : "20px 26px"}>
-                    <Prompt command={`cora data revert orders ord_8841 ${GOOD_ID} --yes`} at={2} size={tall ? 17 : 22} rate={0.3} />
+                <Window title="zsh — production" at={-8} pad={tall ? "14px 18px" : "20px 26px"}>
+                    <Prompt command={command} at={0} size={tall ? F.content : 22} rate={0.25} />
                     <Log
-                        size={tall ? 15 : 19}
-                        lines={[
-                            { text: `  ✓ Reverted orders/ord_8841 to ${GOOD_ID}; the revert is a new history entry.`, at: rewindStart + 4, color: GREEN },
-                        ]}
+                        size={size}
+                        lines={[{ text: `✓ Reverted orders/${ROW} to ${GOOD_ID}; the revert is a new history entry.`, at: atWrites, color: GREEN }]}
                     />
                 </Window>
 
-                {/* Animated time-rewind scrubber + record badge */}
                 <div
                     style={{
-                        marginTop: tall ? 18 : 24,
-                        padding: tall ? "18px 20px" : "22px 28px",
+                        marginTop: tall ? 14 : 22,
+                        padding: tall ? "14px 18px" : "20px 28px",
                         borderRadius: RADIUS.xl,
                         background: SURFACE.well,
-                        border: `1.5px solid ${settled ? GREEN : "rgba(251,80,102,0.55)"}`,
+                        border: `1.5px solid ${tint(rewind, "rgba(251,80,102,0.55)", GREEN)}`,
                     }}
                 >
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            marginBottom: tall ? 14 : 18,
-                        }}
-                    >
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <RewindIcon color={settled ? GREEN : CORAL} size={20} />
-                            <span style={{ fontFamily: FONT.mono, fontSize: tall ? 14 : 16, letterSpacing: "0.14em", color: INK.copy }}>
-                                TIMELINE SCRUBBER · orders / ord_8841
-                            </span>
-                        </div>
-                        <span
-                            style={{
-                                fontFamily: FONT.mono,
-                                fontSize: tall ? 13 : 15,
-                                fontWeight: 600,
-                                color: settled ? GREEN : CORAL,
-                            }}
-                        >
-                            {settled ? "✓ RESTORED TO v2" : "REWINDING v3 → v2"}
-                        </span>
-                    </div>
-
-                    {/* Track */}
-                    <div style={{ position: "relative", height: 48, marginBottom: tall ? 14 : 18 }}>
-                        <div
-                            style={{
-                                position: "absolute",
-                                left: "14%",
-                                right: "14%",
-                                top: 18,
-                                height: 4,
-                                borderRadius: 99,
-                                background: SURFACE.raised,
-                            }}
-                        />
-                        {/* Active rewind arc between v2 and v3 */}
-                        <div
-                            style={{
-                                position: "absolute",
-                                left: `${scrubberX}%`,
-                                width: `${86 - scrubberX}%`,
-                                top: 18,
-                                height: 4,
-                                borderRadius: 99,
-                                background: settled ? GREEN : CORAL,
-                            }}
-                        />
-                        {[
-                            { label: "v1 · open", left: 14, color: INK.muted },
-                            { label: "v2 · €149.00 paid", left: 50, color: GREEN },
-                            { label: "v3 · €0.00 cancelled", left: 86, color: CORAL },
-                        ].map((tick) => (
+                    {/* The row's three entries; the playhead goes back one */}
+                    <div style={{ position: "relative", height: size * 2 + 34, marginBottom: tall ? 10 : 14 }}>
+                        <div style={{ position: "absolute", left: "14%", right: "14%", top: 9, height: 4, borderRadius: 99, background: SURFACE.raised }} />
+                        <div style={{ position: "absolute", left: `${head}%`, width: `${86 - head}%`, top: 9, height: 4, borderRadius: 99, background: headColor }} />
+                        {ticks.map((tick) => (
                             <div
                                 key={tick.label}
                                 style={{
                                     position: "absolute",
                                     left: `${tick.left}%`,
-                                    top: 12,
+                                    top: 4,
                                     transform: "translateX(-50%)",
                                     display: "flex",
                                     flexDirection: "column",
                                     alignItems: "center",
-                                    gap: 8,
+                                    gap: 10,
                                 }}
                             >
-                                <span
-                                    style={{
-                                        width: 14,
-                                        height: 14,
-                                        borderRadius: 99,
-                                        background: SURFACE.well,
-                                        border: `2.5px solid ${tick.color}`,
-                                    }}
-                                />
-                                <span style={{ fontFamily: FONT.mono, fontSize: tall ? 13 : 15, color: tick.color, whiteSpace: "nowrap" }}>
-                                    {tick.label}
-                                </span>
+                                <span style={{ width: 14, height: 14, borderRadius: 99, background: SURFACE.well, border: `2.5px solid ${tick.color}` }} />
+                                <span style={{ fontFamily: FONT.mono, fontSize: size, color: tick.color, whiteSpace: "nowrap" }}>{tick.label}</span>
                             </div>
                         ))}
-                        {/* Playhead */}
                         <div
                             style={{
                                 position: "absolute",
-                                left: `${scrubberX}%`,
-                                top: 8,
+                                left: `${head}%`,
+                                top: 0,
                                 transform: "translateX(-50%)",
                                 width: 22,
                                 height: 22,
                                 borderRadius: 99,
-                                background: settled ? GREEN : CORAL,
-                                boxShadow: `0 0 18px ${settled ? GREEN : CORAL}`,
+                                background: headColor,
                                 border: `3px solid ${SURFACE.well}`,
                             }}
                         />
                     </div>
 
-                    {/* Live record state transition */}
+                    {/* The row itself */}
                     <div
                         style={{
                             display: "flex",
-                            flexDirection: tall ? "column" : "row",
-                            alignItems: tall ? "stretch" : "center",
-                            justifyContent: "space-between",
-                            gap: tall ? 12 : 18,
-                            padding: tall ? "12px 14px" : "14px 18px",
+                            alignItems: "center",
+                            gap: 16,
+                            padding: tall ? "10px 14px" : "14px 18px",
                             borderRadius: RADIUS.lg,
-                            background: settled ? "rgba(52,211,153,0.12)" : "rgba(251,80,102,0.12)",
-                            border: `1.5px solid ${settled ? GREEN : CORAL}`,
+                            background: tint(rewind, "rgba(251,80,102,0.12)", "rgba(52,211,153,0.12)"),
+                            border: `1.5px solid ${tint(rewind, CORAL, GREEN)}`,
+                            fontFamily: FONT.mono,
+                            fontSize: tall ? F.content : 22,
                         }}
                     >
-                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                            <span
-                                style={{
-                                    fontFamily: FONT.mono,
-                                    fontSize: tall ? 15 : 17,
-                                    fontWeight: 600,
-                                    padding: "4px 10px",
-                                    borderRadius: RADIUS.md,
-                                    background: settled ? GREEN : CORAL,
-                                    color: GROUND.base,
-                                }}
-                            >
-                                {settled ? "v2" : "v3"}
-                            </span>
-                            <span style={{ fontFamily: FONT.mono, fontSize: tall ? 18 : 22, color: INK.high, fontWeight: 600 }}>
-                                {settled ? "€149.00 · paid" : "€0.00 · cancelled"}
-                            </span>
-                        </div>
+                        <span style={{ color: INK.copy }}>orders/{ROW}</span>
+                        <Swap at={atPrevious + 4} duration={14} from={<span style={{ color: INK.high }}>{BAD}</span>} to={<span style={{ color: INK.high, fontWeight: 600 }}>{GOOD}</span>} />
+                    </div>
 
-                        <div
-                            style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 10,
-                                opacity: 0.4 + 0.6 * hooksO,
-                            }}
-                        >
+                    {/* How it was written */}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: tall ? 12 : 16 }}>
+                        {[
+                            { label: "through the API", at: atApi },
+                            { label: "hooks run", at: atHooks },
+                            { label: "permissions hold", at: atPerms },
+                        ].map((p) => (
                             <span
+                                key={p.label}
                                 style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 8,
                                     fontFamily: FONT.mono,
-                                    fontSize: tall ? 14 : 16,
+                                    fontSize: size,
                                     color: ACCENT,
-                                    padding: "5px 12px",
+                                    padding: "6px 14px",
                                     borderRadius: 99,
                                     background: SURFACE.sheet,
-                                    border: "1px solid rgba(54,204,214,0.4)",
+                                    border: "1px solid rgba(54,204,214,0.45)",
+                                    ...arrive(ramp(frame, p.at, 14, ENTER), 8),
                                 }}
                             >
-                                REST API · hooks &amp; RLS intact
+                                <CheckIcon color={ACCENT} size={size} />
+                                {p.label}
                             </span>
-                        </div>
+                        ))}
                     </div>
                 </div>
             </Body>

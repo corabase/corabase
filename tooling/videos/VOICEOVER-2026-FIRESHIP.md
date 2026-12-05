@@ -1,16 +1,21 @@
-# The 2026 series, in a Fireship pace — proposed scripts
+# The 2026 series, in a Fireship pace — the scripts the films read
 
-The eleven films in `src/series/v2`, rewritten for pace and directness. **Not
-wired into the films yet**: each film still reads its own `SCRIPT`. To adopt one,
-paste its `lines([...])` over the film's `SCRIPT` and run `pnpm lint:film <id>`.
+The eleven films in `src/series/v2`, written for pace and directness. These are
+the scripts in the films' own `SCRIPT` blocks, word for word: the source is the
+film file, and this page follows it. "Use mine" in `pnpm live` changes a line in
+both; after a hand edit to a film, change the line here too
+(`pnpm lint:film --all` fails while a film says a line no voice-over doc has).
 
-What stays fixed:
+What stays fixed when a line is rewritten:
 
 - **Line ids.** Every film times its cues off the hook's end and the close line
   (`toCorner`, `close`), so a rewritten line with the same id drops straight in.
-- **Claims.** No new facts. Every claim is one the current script already makes,
-  and each film's `Proof & Repo Sources` in `VOICEOVER-2026.md` still apply.
-- **Length.** About the same word count as today.
+  A scene's own cues name words (`useCue({ line, word })`): a word that goes
+  takes its cue with it, in the same edit.
+- **Claims.** Every claim was checked against the repository on 2026-12-05
+  (each film's `Proof & Repo Sources` in `VOICEOVER-2026.md`). A new claim gets
+  the same check before it is said.
+- **Length.** 100 to 150 words a film; the intro runs 180.
 - **Lint.** Every script below passes the `lint:film` rules.
 
 ## What is taken from Fireship, and what is not
@@ -30,12 +35,12 @@ production data, so no gags, no sarcasm, no memes. A number beats an adjective.
 ```ts
 const SCRIPT = lines([
     ["hook", "A coding agent builds your backend in twenty minutes, and it ships with every table wide open."],
-    ["problem", "That happens all the time now: writing the code got fast, and trusting it in production stayed hard."],
-    ["schema", "Corabase, an open source backend for Postgres, puts security inside the database, so there is nothing to forget."],
-    ["panel", "One definition gives you a typed REST API, realtime, auth, storage, functions, and an admin panel on day one, Corabase CMS for your team and Studio for developers, with every click obeying row-level security."],
+    ["problem", "That happens all the time now. Writing the code got fast; trusting it in production stayed hard."],
+    ["schema", "Corabase is an open source backend for Postgres, with security inside the database: every table has to say who can read it."],
+    ["panel", "One definition gives you a typed REST API, realtime, auth, storage, and functions. The admin panel is there on day one: Corabase CMS for your team, Studio for developers, and every click obeys row-level security."],
     ["agents", "Agents are first-class callers. They get scoped keys, their writes are staged for human approval, and the real admin table even opens inside Claude, where nothing saves until you confirm."],
-    ["cloud", "MIT licensed, it self-hosts on any Postgres you already have. But here's the catch: Corabase Cloud is in private beta, so you request access. We run the exact same image on dedicated hardware, no per-seat pricing, clean exit anytime."],
-    ["close", "Fast was solved; trust is the product. Start free, or request Cloud access, at rebase dot pro."],
+    ["cloud", "MIT licensed, it self-hosts on any Postgres you already have. Or we run the same image on Corabase Cloud: a dedicated database per project, no per-seat pricing, a clean exit. Here's the catch: Cloud is in private beta, so you request access."],
+    ["close", "Fast is solved. Trust is the product. Start free, or join the Cloud beta, at corabase dot dev."],
 ]);
 ```
 
@@ -43,7 +48,7 @@ const SCRIPT = lines([
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "My coding agent just deployed a production backend, and I haven't created an account yet."],
+    ["hook", "My coding agent just deployed a live backend, and I haven't created an account yet."],
     ["run", "One Corabase Cloud command spins up Postgres, pushes the schema, and puts the API on a real public address."],
     ["locked", "Until a human claims the project, mail ports remain shut, secrets stay hidden, and the whole stack deletes itself after seventy-two hours."],
     ["handover", "When the app works, my agent hands me a single-use link. I click it, and the backend moves into my org."],
@@ -59,7 +64,7 @@ const SCRIPT = lines([
     ["hook", "Give a support agent write access to your orders table, and one bad prompt means four hundred accidental refunds."],
     ["stage", "With the Corabase review plugin, agents never hold write scopes. Their key can only propose changes."],
     ["hold", "Every insert, update, or delete lands in a staged table that regular users can't see."],
-    ["diff", "Your ops team opens the admin panel, reads a cell-level diff of what the agent wants to change, and approves or rejects it."],
+    ["diff", "Your ops team opens the admin panel, reads a cell-level diff of what the agent wants to change, and approves or rejects it. That step takes a signed-in person: an agent key gets a four-oh-three."],
     ["apply", "Approved edits run in one Postgres transaction, under the reviewer's own row-level security."],
     ["close", "Agents do the legwork, people make the call. Self-hosted Corabase or Corabase Cloud."],
 ]);
@@ -71,10 +76,10 @@ const SCRIPT = lines([
 const SCRIPT = lines([
     ["hook", "Internal dashboards: teams vibe-code dozens of them, and they break the next time somebody renames a column."],
     ["blind", "Meanwhile, AI assistants edit production rows blind, in plain text."],
-    ["open", "Connect Corabase to Claude, ask for your orders, and your real admin table opens inside the chat, with live search, filters, and forms."],
+    ["open", "Connect Corabase to Claude, ask for your data, and your real admin table opens inside the chat, with live search, filters, and forms."],
     ["app", "Need a custom view? Ask Claude to build an interactive app over those records and run it right there."],
-    ["confirm", "Every edit, deploy, rollback, or cron trigger shows the exact plan first and waits for your click, signed in as your own account."],
-    ["close", "Use it on Corabase Cloud from a laptop or a phone, or link any self-hosted server in seconds."],
+    ["confirm", "Every edit, deploy, rollback, or cron trigger shows the exact plan first and waits for your click. And it all runs signed in as you, with only the access you already have."],
+    ["close", "Use it on Corabase Cloud from a laptop or a phone, or link any self-hosted server with one command."],
 ]);
 ```
 
@@ -83,11 +88,11 @@ const SCRIPT = lines([
 ```ts
 const SCRIPT = lines([
     ["hook", "Before an agent runs a risky migration or backfills ten thousand rows, clone the database."],
-    ["clone", "One CLI command makes a full copy in under a second, with every table, index, row, and security policy."],
-    ["how", "It doesn't copy records one by one. Postgres clones the files on disk through native templates, right after Corabase evicts idle connection pools."],
+    ["clone", "One CLI command makes a full copy, with every table, index, row, and security policy. On a small database it takes under a second."],
+    ["how", "It doesn't copy records one by one. Corabase evicts its idle connections, and Postgres clones the files on disk through native templates."],
     ["wild", "Point your coding agent at that copy and let it work. Production never sees it."],
-    ["merge", "Then inspect every changed row in the terminal diff, and merge back only the updates that look right."],
-    ["close", "Instant database branches, without moving your Postgres to a proprietary vendor."],
+    ["merge", "Then read the diff in the terminal: every table, and how many rows the branch changed. Merge writes back exactly what you saw, and if production moved in the meantime, it refuses."],
+    ["close", "Database branches on the Postgres you already run, with no proprietary vendor in between."],
 ]);
 ```
 
@@ -95,11 +100,11 @@ const SCRIPT = lines([
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "Sooner or later, an agent script with a bad filter deletes the wrong customer records. What matters is whether you can undo it."],
-    ["on", "In Corabase, entity history is on out of the box. Every create, update, and delete records what changed, who did it, and what was there before."],
-    ["privacy", "Reading that audit trail checks the exact policy protecting the record, and never leaks columns from related tables."],
-    ["cli", "Open a terminal, pull the timeline for the broken order, and compare every version in seconds."],
-    ["revert", "One revert command writes the previous values back through the API, with hooks and permissions intact."],
+    ["hook", "Sooner or later, an agent script with a bad filter overwrites the wrong customer records. What matters is whether you can undo it."],
+    ["on", "In Corabase, history is one flag on a table. From then on, every create, update, and delete records what changed, who did it, and what was there before."],
+    ["privacy", "Reading that audit trail runs the same policy that protects the row, and never leaks columns from related tables."],
+    ["cli", "Open a terminal, pull the timeline for the broken order, and compare every version."],
+    ["revert", "One revert command writes the earlier values back through the API, with hooks and permissions intact."],
     ["close", "Mistakes happen faster with agents. Ship a backend with undo built in."],
 ]);
 ```
@@ -110,9 +115,9 @@ const SCRIPT = lines([
 const SCRIPT = lines([
     ["hook", "Almost nobody tests row-level security across five roles and fifteen tables, because doing it by hand takes days."],
     ["guess", "So teams eyeball the SQL, push to production, and hope one buyer can't read someone else's invoices."],
-    ["sim", "With Corabase, run the simulator from the terminal, or turn on Simulate Access inside Studio."],
+    ["sim", "With Corabase, run the simulator from the terminal, or switch on Simulate Access in the admin panel."],
     ["matrix", "Pick any person, role, or scoped agent key, and see, across every table, what Postgres serves and what comes back forbidden."],
-    ["loop", "Before you deploy, the verifier also catches policies that reference each other in a loop, which would otherwise crash with infinite recursion."],
+    ["loop", "Before you deploy, the verifier also catches policies that reference each other in a loop. In production, that fails every query with infinite recursion."],
     ["close", "Stop guessing what your rules allow. Prove it before launch."],
 ]);
 ```
@@ -123,9 +128,9 @@ const SCRIPT = lines([
 const SCRIPT = lines([
     ["hook", "Move off Supabase by hand, and the first migration fails on proprietary auth functions before a single table loads."],
     ["why", "Your schema is tangled up with custom Postgres roles, UUID user links, and service-role shortcuts."],
-    ["cmd", "Point the Corabase schema introspector at your live Supabase connection string. It takes one flag."],
-    ["translate", "It rewrites user defaults into server hooks, turns authenticated and anon rules into clean policies, and drops the service-role backdoors."],
-    ["honest", "Here's the catch: triggers, custom SQL functions, and check constraints aren't translated. They're saved to a file you can run directly on Corabase Cloud."],
+    ["cmd", "Point the Corabase schema introspector at your Supabase connection string. It takes one flag."],
+    ["translate", "It moves user defaults onto the server, turns authenticated and anon rules into clean policies, and drops the service-role backdoors."],
+    ["honest", "Here's the catch: triggers, custom SQL functions, and check constraints aren't translated. They're saved as a draft file: fix the auth references, then run it on Corabase Cloud."],
     ["close", "Every user ID carries over, the stack is yours, and lock-in stays behind."],
 ]);
 ```
@@ -134,12 +139,12 @@ const SCRIPT = lines([
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "When four coding agents open backend pull requests before lunch, a shared staging server stops being safe."],
-    ["deploy", "On Corabase Cloud, pass a preview name when you deploy, and that branch gets its own live address in seconds."],
-    ["isolated", "Each preview boots in an isolated pod on a fresh, empty Postgres, with a separate service key."],
+    ["hook", "When three coding agents open backend pull requests before lunch, one shared staging server stops being safe."],
+    ["deploy", "On Corabase Cloud, pass a preview name when you deploy, and that build gets its own live address."],
+    ["isolated", "Each preview boots in an isolated pod, on an empty database, with a separate service key. Three run per project, and each expires a week after its last deploy."],
     ["why", "Production tables stay untouched, live security policies never get overwritten, and scheduled jobs can't fire against real users."],
-    ["guard", "Even the upload route fails safe: hit an older control plane by mistake, and it returns four-oh-four instead of touching live traffic."],
-    ["close", "Ship ten agent branches at once, and keep production out of it. Corabase Cloud."],
+    ["guard", "The preview call is its own route on purpose: an older control plane answers four-oh-four, instead of quietly deploying your build for real."],
+    ["close", "Every agent branch gets a backend of its own, and production stays out of it. Corabase Cloud."],
 ]);
 ```
 
@@ -148,10 +153,10 @@ const SCRIPT = lines([
 ```ts
 const SCRIPT = lines([
     ["hook", "Agents are fast in a terminal, until a piped script misreads a flag and deletes production."],
-    ["reach", "The Corabase CLI drives your whole running app: query rows as JSON or CSV, tail logs, run crons, upload files, or run remote SQL."],
-    ["proxy", "Target any Cloud project by slug, and requests go through the Studio proxy, so the live service key never reaches local memory."],
-    ["guard", "Pipe a destructive command with no terminal attached, and it stops with confirmation required until you explicitly approve."],
-    ["token", "For CI and background bots, mint a ninety-day token scoped to deploys and logs. It can't create keys or overwrite live backups."],
+    ["reach", "The Corabase CLI drives your whole running app: query rows as JSON or CSV, tail logs, trigger crons, upload files, or run SQL."],
+    ["proxy", "Target a Cloud project by slug, and requests go through the console's proxy, so the service key never reaches your machine."],
+    ["guard", "Run a destructive command with no terminal attached, and it stops with confirmation required. A script has to pass yes on purpose."],
+    ["token", "For CI and background bots, mint a ninety-day token scoped to deploys and logs. It can't create other tokens, or restore a backup over a live database."],
     ["close", "One CLI, for humans at a keyboard and agents in a shell."],
 ]);
 ```
@@ -160,11 +165,11 @@ const SCRIPT = lines([
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "Two habits in cloud pricing need to end: thirty dollars a seat for an admin panel, and reserved compute on databases that can't reserve anything."],
-    ["physics", "Postgres has no per-tenant CPU quotas, so a shared cluster can't guarantee you anything. On Corabase Cloud, every project gets a dedicated engine."],
-    ["dials", "Set three dials for app, database, and storage, read the itemized price, and invite fifty teammates to Corabase CMS at no extra cost."],
-    ["signin", "Owners click Open CMS in the console and land in their panel already signed in, with no bootstrap passwords to set up."],
-    ["region", "Put an app in Germany and an external Postgres in Belgium, and the form warns you about latency and double egress up front."],
-    ["close", "Because Cloud runs our exact MIT image, a standard dump plus eject moves everything onto your own server the same day."],
+    ["hook", "Two habits in cloud pricing need to end: charging per seat for an admin panel, and selling reserved compute on a database that can't reserve anything."],
+    ["physics", "Postgres has no per-database CPU quota, so a shared cluster can't guarantee you anything. On Corabase Cloud, every project gets a dedicated Postgres instance."],
+    ["dials", "Size the app, the database, and its disk with dials, read the itemized price, and invite fifty teammates to Corabase CMS at no extra cost."],
+    ["signin", "Owners click Open CMS in the console and land in their panel already signed in. No bootstrap password."],
+    ["region", "Put an app in Germany and an external Postgres in Belgium, and the form warns you up front: slower queries, and egress billed on both sides."],
+    ["close", "Cloud runs the same MIT image you can pull yourself, so leaving is a database dump and docker compose. It's in private beta: request access at corabase dot dev."],
 ]);
 ```
