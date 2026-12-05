@@ -347,6 +347,25 @@ describe("readEnvFile", () => {
     it("returns an empty object when there is no env file", () => {
         expect(readEnvFile(fs.mkdtempSync(path.join(os.tmpdir(), "corabase-env-")))).toEqual({});
     });
+
+    /**
+     * A project scaffolded before the rename to Corabase (2026-11-30) has a
+     * `.env` that says `REBASE_SERVICE_KEY`. The server it runs under `cora
+     * dev` reads that as `CORABASE_SERVICE_KEY` (legacy-env.ts), but the CLI's
+     * own reads of the file did not: `cora data`, `cora api` and `cora users`
+     * sent no service key to a server that had one, and `cora auth
+     * reset-password` fell through to the direct-database path.
+     */
+    it("reads a pre-rename REBASE_* variable under its CORABASE_* name", () => {
+        const env = readEnvFile(writeEnv("REBASE_SERVICE_KEY=sk_old\n"));
+        expect(env.CORABASE_SERVICE_KEY).toBe("sk_old");
+        expect(env.REBASE_SERVICE_KEY).toBe("sk_old");
+    });
+
+    it("lets the CORABASE_* spelling win when the file has both", () => {
+        const env = readEnvFile(writeEnv("CORABASE_SERVICE_KEY=sk_new\nREBASE_SERVICE_KEY=sk_old\n"));
+        expect(env.CORABASE_SERVICE_KEY).toBe("sk_new");
+    });
 });
 
 describe("dependenciesNotInstalled", () => {
