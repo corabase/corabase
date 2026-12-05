@@ -260,7 +260,7 @@ describe("UsageError", () => {
     it("marks every shape parseCommandArgs refuses", () => {
         const refuse = (rawArgs: string[], maxPositionals?: number) => {
             try {
-                parseCommandArgs({ spec: { "--json": Boolean }, rawArgs, commandWords: 1, command: "status", maxPositionals });
+                parseCommandArgs({ spec: { "--json": Boolean, "--output": String }, rawArgs, commandWords: 1, command: "status", maxPositionals });
                 throw new Error("expected a refusal");
             } catch (err) {
                 return err as { isUsageError?: boolean; name?: string };
@@ -269,11 +269,36 @@ describe("UsageError", () => {
 
         for (const err of [
             refuse(["node", "cora", "status", "--jsn"]),
+            refuse(["node", "cora", "status", "--json", "--output"]),
             refuse(["node", "cora", "status", "--", "-x"]),
             refuse(["node", "cora", "status", "extra"], 0)
         ]) {
             expect(err.isUsageError).toBe(true);
             expect(err.name).toBe("UsageError");
         }
+    });
+});
+
+describe("a flag given no value", () => {
+    /**
+     * `cora init my-app --template` (the value forgotten, or eaten by the
+     * shell) came out as arg's own `option requires argument: --template`,
+     * unmarked, so it was printed as a crash: no command named, no pointer to
+     * its help, and "Re-run with --debug for the stack trace" after it.
+     */
+    it("names the flag and the command's help, as a usage error", () => {
+        let caught: unknown;
+        try {
+            parseCommandArgs({
+                spec: { "--template": String, "-t": "--template" },
+                rawArgs: argv("init", "my-app", "--template"),
+                commandWords: 1,
+                command: "init"
+            });
+        } catch (err) {
+            caught = err;
+        }
+        expect(caught).toMatchObject({ isUsageError: true, name: "UsageError" });
+        expect((caught as Error).message).toBe("--template needs a value: `cora init --template <value>`. See `cora init --help`.");
     });
 });
