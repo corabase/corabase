@@ -234,7 +234,7 @@ describe("generated schema modules typecheck", () => {
     jest.setTimeout(180_000);
 
     it("for every real schema, against the workspace builders", () => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-introspect-tc-"));
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-introspect-tc-"));
         try {
             const entryFiles: string[] = [];
             for (const name of REAL_SCHEMAS) {

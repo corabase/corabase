@@ -262,7 +262,7 @@ describe("knownBuckets", () => {
     });
 
     it("local reports `default` before anything has been written", () => {
-        const controller = new LocalStorageController({ type: "local", basePath: path.join(os.tmpdir(), "rebase-nothing-here") });
+        const controller = new LocalStorageController({ type: "local", basePath: path.join(os.tmpdir(), "corabase-nothing-here") });
         expect(controller.knownBuckets()).toEqual(["default"]);
     });
 

@@ -22,7 +22,7 @@ describe("the dependency box's DROP TYPE command", () => {
     let project: string;
 
     beforeEach(() => {
-        project = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-drop-type-"));
+        project = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-drop-type-"));
         fs.mkdirSync(path.join(project, "backend"));
         fs.writeFileSync(path.join(project, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
         process.chdir(path.join(project, "backend"));

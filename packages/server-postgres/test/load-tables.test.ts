@@ -52,7 +52,7 @@ const SPECIFIER = "@corabase/types";
 
 const scratch: string[] = [];
 const makeProject = (): string => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-load-tables-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-load-tables-"));
     scratch.push(root);
     const dir = path.join(root, "backend", "schema");
     fs.mkdirSync(dir, { recursive: true });
@@ -160,7 +160,7 @@ describe("a schema the loader refuses", () => {
 
 describe("a schema directory that is not there", () => {
     it("declares no tables — the headless layout — and says so once", async () => {
-        const missing = path.join(os.tmpdir(), "rebase-load-tables-nowhere", "backend", "schema");
+        const missing = path.join(os.tmpdir(), "corabase-load-tables-nowhere", "backend", "schema");
         const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
         try {
             expect(await loadTables(missing)).toEqual([]);

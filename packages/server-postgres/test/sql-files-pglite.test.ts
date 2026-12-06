@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 function project(files: Record<string, string>): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-sql-pglite-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-sql-pglite-"));
     for (const [name, sql] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), sql, "utf8");
     return dir;
 }

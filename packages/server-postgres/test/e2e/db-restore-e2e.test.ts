@@ -95,7 +95,7 @@ describe("cora db restore", () => {
         await admin.connect();
         await admin.query(SEED_SQL);
 
-        const base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-restore-e2e-"));
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-restore-e2e-"));
         backend = path.join(base, "backend");
         fs.mkdirSync(backend, { recursive: true });
         fs.writeFileSync(path.join(backend, "package.json"), JSON.stringify({ name: "restore-e2e-backend", type: "module" }));
@@ -153,7 +153,7 @@ describe("cora db restore", () => {
     // server and not in JavaScript, so the check before connecting lets them
     // through and the server's answer has to stop them.
     it.each(["[[:alpha:]]+", "\\mcora"])("refuses a backup whose --exclude-schema %s leaves out cora on the server's reading", async (pattern) => {
-        const out = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-exclude-e2e-"));
+        const out = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-exclude-e2e-"));
 
         const backup = await cli(["db", "backup", "--out", out, "--exclude-schema", pattern]);
         const said = backup.all ?? "";
@@ -241,7 +241,7 @@ describe("cora db restore", () => {
             CREATE TABLE public.posts (id serial PRIMARY KEY, title text NOT NULL, mood public.mood);
             INSERT INTO public.posts (title) VALUES ('one'), ('two');
         `);
-        const backupDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-restore-moods-"));
+        const backupDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-restore-moods-"));
         const backedUp = await cliOn("moods", ["db", "backup", "--out", backupDir]);
         expect(backedUp.exitCode, backedUp.all).toBe(0);
         const moodsDump = path.join(backupDir, fs.readdirSync(backupDir).find(name => name.endsWith(".dump"))!);

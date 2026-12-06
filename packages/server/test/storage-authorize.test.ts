@@ -50,7 +50,7 @@ describe("storage per-object authorization", () => {
     beforeEach(async () => {
         configureJwt({ secret: "test-secret-key-for-jwt-testing-1234567890" });
         calls = [];
-        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rebase-storage-authz-"));
+        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-storage-authz-"));
         controller = new LocalStorageController({ type: "local", basePath: tempDir });
 
         for (const owner of ["alice", "bob"]) {

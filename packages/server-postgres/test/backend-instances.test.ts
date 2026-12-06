@@ -199,7 +199,7 @@ async function database(name: string): Promise<PGlite> {
     return db;
 }
 
-const storageDir = mkdtempSync(path.join(tmpdir(), "rebase-instances-"));
+const storageDir = mkdtempSync(path.join(tmpdir(), "corabase-instances-"));
 
 async function instance(name: "A" | "B", collections: LegacyCollectionConfig[], userLimit = 1000): Promise<Instance> {
     const db = await database(name);

@@ -40,7 +40,7 @@ describe("storage rules from STORAGE_POLICIES, on the routes", () => {
         process.env.NODE_ENV = "production";
         // The file routes verify download tokens with it, whoever signs callers in.
         configureJwt({ secret: "test-secret-key-for-jwt-testing-1234567890" });
-        root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rebase-storage-rules-"));
+        root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-storage-rules-"));
         const storage = new LocalStorageController({ type: "local", basePath: root });
         for (const key of ["public/logo.txt", "users/ada/notes.txt", "users/grace/notes.txt", "reports/q3.txt"]) {
             await storage.putObject({ file: new File([Buffer.from(key)], path.basename(key), { type: "text/plain" }), key });

@@ -70,7 +70,7 @@ describe("db commands with the database down", () => {
         port = await closedPort();
         process.env.DATABASE_URL = `postgresql://app:app@127.0.0.1:${port}/app?sslmode=disable`;
         // A directory with no .env, so the URL above is the one read.
-        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-db-down-"));
+        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-db-down-"));
         process.chdir(workDir);
         stderr = [];
         const capture = (...parts: unknown[]) => { stderr.push(parts.map(String).join(" ")); };

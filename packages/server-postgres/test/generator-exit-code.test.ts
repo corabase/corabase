@@ -70,7 +70,7 @@ describe.each([
     let outputDir: string;
 
     beforeEach(() => {
-        outputDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-generator-"));
+        outputDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-generator-"));
     });
 
     afterEach(() => {

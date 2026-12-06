@@ -76,7 +76,7 @@ describe("the cora.users auth created, and the tools that declare it", () => {
 
     beforeAll(async () => {
         container = await startPgContainer();
-        base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-builtin-users-"));
+        base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-builtin-users-"));
     }, 90_000);
 
     afterAll(async () => {

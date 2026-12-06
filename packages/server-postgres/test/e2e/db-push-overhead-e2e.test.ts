@@ -96,7 +96,7 @@ describe("db push overhead E2E", () => {
         await admin.query("ALTER SYSTEM SET log_connections = 'on'");
         await admin.query("SELECT pg_reload_conf()");
 
-        base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-push-overhead-"));
+        base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-push-overhead-"));
         workDir = path.join(base, "backend");
         schemaDir = path.join(workDir, "schema");
         fs.mkdirSync(schemaDir, { recursive: true });

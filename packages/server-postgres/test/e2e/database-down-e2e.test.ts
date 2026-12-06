@@ -66,7 +66,7 @@ describe("the database is down (E2E)", () => {
     const originalNodeEnv = process.env.NODE_ENV;
     let userToken = "";
     let adminToken = "";
-    const storageDir = mkdtempSync(path.join(tmpdir(), "rebase-database-down-storage-"));
+    const storageDir = mkdtempSync(path.join(tmpdir(), "corabase-database-down-storage-"));
 
     async function call(path: string, headers: Record<string, string>, init: { method?: string; body?: unknown } = {}): Promise<Answer> {
         const response = await app.request(path, {

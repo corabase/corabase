@@ -10,7 +10,7 @@ describe("LocalStorageController", () => {
 
     beforeEach(async () => {
         // Create a temporary directory for tests
-        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rebase-storage-test-"));
+        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-storage-test-"));
         controller = new LocalStorageController({ type: "local",
             basePath: tempDir
         });

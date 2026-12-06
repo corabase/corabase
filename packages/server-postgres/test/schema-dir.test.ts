@@ -115,7 +115,7 @@ describe("assertSchemaDirExists", () => {
     });
 
     it("accepts a directory that exists", () => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-schema-dir-"));
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-schema-dir-"));
         try {
             expect(() => assertSchemaDirExists(dir)).not.toThrow();
             expect(printed).toHaveLength(0);

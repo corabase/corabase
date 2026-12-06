@@ -16,7 +16,7 @@ import { detectCmsDir, findProjectRoot } from "../src/schema/introspect-db-proje
 let root: string;
 
 beforeEach(() => {
-    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "rebase-cms-detect-")));
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "corabase-cms-detect-")));
 });
 
 afterEach(() => {

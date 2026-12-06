@@ -86,7 +86,7 @@ describe("createBackupCron with its default configuration", () => {
             await pool.end();
         }
 
-        outDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-scheduled-backup-"));
+        outDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-scheduled-backup-"));
 
         // No `excludeSchemas`: the configuration `docs/backups.md` tells people
         // to write, and the one the old default broke.

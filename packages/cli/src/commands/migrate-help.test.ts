@@ -49,7 +49,7 @@ describe("cora migrate: discoverability", () => {
         expect(out).toContain("migrate sdk-calls");
     });
 
-    it.each([["migrate"], ["migrate", "--help"], ["migrate", "help"]])("rebase %s explains both subcommands, the flags and manual steps", async (...words) => {
+    it.each([["migrate"], ["migrate", "--help"], ["migrate", "help"]])("cora %s explains both subcommands, the flags and manual steps", async (...words) => {
         await entry(["node", "cora", ...words]);
         const out = printed(log);
         for (const subcommand of MIGRATE_SUBCOMMANDS) expect(out).toContain(subcommand);

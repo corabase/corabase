@@ -87,7 +87,7 @@ describe("the direct-database reset", () => {
     let savedServiceKey: string | undefined;
 
     beforeEach(() => {
-        state.root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-auth-direct-"));
+        state.root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-auth-direct-"));
         fs.mkdirSync(path.join(state.root, "backend"));
         state.spawned.length = 0;
         state.connectError = null;
@@ -252,7 +252,7 @@ describe("the direct-database reset", () => {
      * `statements.json`, and answers each query with `answer(text)`.
      */
     function runResetScript(clientSource: string): { status: number | null; stderr: string; statements: { text: string; values?: unknown[] }[] } {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-auth-script-"));
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-auth-script-"));
         try {
             const stub = (name: string, files: Record<string, string>, exports?: Record<string, string>) => {
                 const pkg = path.join(dir, "node_modules", name);

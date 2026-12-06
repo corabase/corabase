@@ -144,7 +144,7 @@ describe("every command the dispatch answers appears in a help page", () => {
         ["api-keys", "api-keys.ts", "apiKeysCommand", apiKeysCommand],
         ["storage", "storage.ts", "storageCommand", storageCommand],
         ["generate", "generate-view.ts", "generateCommand", generateCommand]
-    ] as const)("rebase %s --help lists every subcommand", async (family, file, fn, command) => {
+    ] as const)("cora %s --help lists every subcommand", async (family, file, fn, command) => {
         const names = dispatchedNames(file, fn);
         expect(names.length, `no subcommands found in ${fn}`).toBeGreaterThan(0);
 
@@ -297,7 +297,7 @@ describe("every flag a parser reads appears in its command's help", () => {
         expect(calls.find(c => c.command === "build")?.flags).toContain("--skip-static-build");
     });
 
-    it.each(calls.map(c => [c.command, c.flags] as const))("rebase %s --help", async (command, flags) => {
+    it.each(calls.map(c => [c.command, c.flags] as const))("cora %s --help", async (command, flags) => {
         await entry(["node", "cora", ...command.split(" "), "--help"]);
         const help = helpText();
         expect(help.length, `cora ${command} --help printed nothing`).toBeGreaterThan(0);
@@ -325,7 +325,7 @@ describe("a mistyped subcommand", () => {
         ["api-keys", apiKeysCommand]
     ] as const;
 
-    it.each(FAMILIES)("in `rebase %s` is one stderr line and an empty stdout", async (family, command) => {
+    it.each(FAMILIES)("in `cora %s` is one stderr line and an empty stdout", async (family, command) => {
         const errors: string[] = [];
         const consoleError = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
             errors.push(args.map(String).join(" "));

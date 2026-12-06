@@ -116,7 +116,7 @@ describe("introspect, then push: a database's own policies survive", () => {
         await admin.query(SHOP_SQL);
         before = await handWritten();
 
-        const base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-introspect-policies-"));
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-introspect-policies-"));
         backend = path.join(base, "backend");
         schemaDir = path.join(backend, "schema");
         fs.writeFileSync(path.join(base, "corabase.json"), JSON.stringify({ corabase: "^1" }));

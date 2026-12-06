@@ -44,7 +44,7 @@ afterAll(() => {
 
 /** A backend with `posts` on the default database and `events` on `analytics`. Returns its schema directory. */
 function twoDatabaseProject(): string {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-database-target-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-database-target-"));
     scratch.push(root);
     const dir = path.join(root, "backend", "schema");
     fs.mkdirSync(dir, { recursive: true });

@@ -69,7 +69,7 @@ async function world() {
         }
     );
 
-    const basePath = mkdtempSync(path.join(tmpdir(), "rebase-storage-db-down-"));
+    const basePath = mkdtempSync(path.join(tmpdir(), "corabase-storage-db-down-"));
     dirs.push(basePath);
     const backend = await createCorabaseBackend({
         ...tablesFrom([widgets]),

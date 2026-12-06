@@ -294,7 +294,7 @@ describe("describeFailure", () => {
     it("names the port `cora dev` used, not only the PORT in .env", () => {
         // The tester's case: dev had served the project on 3732 and stopped,
         // and the hint sent them to 3001.
-        const project = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-api-keys-hint-"));
+        const project = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-api-keys-hint-"));
         const cwd = process.cwd();
         try {
             fs.writeFileSync(path.join(project, "corabase.json"), "{}");
@@ -560,7 +560,7 @@ describe("resolveBackendAddress", () => {
     const originalBaseUrl = process.env.CORABASE_BASE_URL;
 
     beforeEach(() => {
-        root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-api-keys-address-"));
+        root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-api-keys-address-"));
         delete process.env.CORABASE_BASE_URL;
     });
     afterEach(() => {
@@ -651,7 +651,7 @@ describe("a command with no server to reach", () => {
     const saved = { ...project };
 
     beforeEach(() => {
-        root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-api-keys-stopped-"));
+        root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-api-keys-stopped-"));
         project.root = root;
         // The scaffold's `.env`: a service key and PORT=3001, no CORABASE_BASE_URL.
         project.env = { CORABASE_SERVICE_KEY: "svc_this_project", PORT: "3001" };

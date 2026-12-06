@@ -109,7 +109,7 @@ describe("db branch with other clients connected, and from a switched checkout",
     beforeEach(() => {
         process.env.DATABASE_URL = container.connectionString;
         delete process.env.CORABASE_ACTIVE_BRANCH_DATABASE;
-        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-branch-force-"));
+        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-branch-force-"));
         process.chdir(workDir);
         stdout = [];
         stderr = [];

@@ -62,7 +62,7 @@ describe("storageAuthorize's data reader on an owner-only table (E2E)", () => {
                 await new Promise(r => setTimeout(r, 1000));
             }
         }
-        storageDir = mkdtempSync(join(tmpdir(), "rebase-storage-authorize-data-"));
+        storageDir = mkdtempSync(join(tmpdir(), "corabase-storage-authorize-data-"));
         connection = createPostgresDatabaseConnection(container.connectionString);
         backend = await initializeCorabaseBackend({
             app,

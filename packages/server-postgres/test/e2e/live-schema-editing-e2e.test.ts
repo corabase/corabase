@@ -78,7 +78,7 @@ describe("live schema editing, end to end", () => {
         driver = new PostgresBackendDriver(db, realtime, registry);
         realtime.setDataDriver(driver);
 
-        repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-live-schema-e2e-"));
+        repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-live-schema-e2e-"));
         execFileSync("git", ["init", "-q"], { cwd: repoRoot });
         execFileSync("git", ["symbolic-ref", "HEAD", "refs/heads/main"], { cwd: repoRoot });
         execFileSync("git", ["config", "user.name", "Fixture"], { cwd: repoRoot });

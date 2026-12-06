@@ -61,7 +61,7 @@ describe("a script that builds a backend and never mounts it (E2E)", () => {
 
     beforeAll(async () => {
         container = await startPgContainer();
-        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-backend-script-"));
+        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-backend-script-"));
     }, 180_000);
 
     afterAll(async () => {

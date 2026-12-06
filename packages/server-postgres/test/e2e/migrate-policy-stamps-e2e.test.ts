@@ -86,7 +86,7 @@ describe("db migrate stamps the policies it applies", () => {
 
     beforeAll(async () => {
         container = await startPgContainer();
-        const base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-migrate-stamps-"));
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-migrate-stamps-"));
         backend = path.join(base, "backend");
         // backend/schema: the directory `db generate` and `db migrate` read by default.
         schemaDir = path.join(backend, "schema");

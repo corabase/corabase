@@ -52,7 +52,7 @@ describe("db branch list and info on a database with no branches", () => {
 
     beforeEach(() => {
         process.env.DATABASE_URL = container.connectionString;
-        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-branch-read-"));
+        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-branch-read-"));
         process.chdir(workDir);
         stdout = [];
         stderr = [];
@@ -153,7 +153,7 @@ describe("db branch create after the connectivity probe", () => {
 
     beforeEach(() => {
         process.env.DATABASE_URL = container.connectionString;
-        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-branch-create-"));
+        workDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-branch-create-"));
         process.chdir(workDir);
         vi.spyOn(console, "log").mockImplementation(() => {});
         vi.spyOn(console, "error").mockImplementation(() => {});

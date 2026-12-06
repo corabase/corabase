@@ -112,7 +112,7 @@ describe("db push with a role that may not create databases", () => {
         await asAdmin(client => client.query(coraRolesSetupSql(ROLE)), DATABASE);
         appUrl = withDatabase(server, DATABASE, { user: ROLE, password: "app" });
 
-        const base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-push-nocreatedb-"));
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-push-nocreatedb-"));
         workDir = path.join(base, "backend");
         schemaDir = path.join(workDir, "schema");
         fs.mkdirSync(schemaDir, { recursive: true });

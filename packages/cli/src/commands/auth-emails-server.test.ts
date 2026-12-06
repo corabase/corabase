@@ -23,7 +23,7 @@ describe("cora auth emails", () => {
     let asked: string[];
 
     beforeEach(() => {
-        root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-auth-emails-"));
+        root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-auth-emails-"));
         fs.writeFileSync(path.join(root, "corabase.json"), "{}");
         fs.writeFileSync(path.join(root, ".env"), "CORABASE_SERVICE_KEY=svc\n");
         fs.mkdirSync(path.join(root, ".corabase"));

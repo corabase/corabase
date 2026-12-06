@@ -70,7 +70,7 @@ describe("entry", () => {
         ["api-keys --name ci create", apiKeysCommand, "create"],
         ["skills --agent claude install", skillsCommand, "install"],
         ["db --collections ./config/collections push", dbCommand, "push"]
-    ] as const)("hands `rebase %s` to its group with the subcommand", async (line, handler, subcommand) => {
+    ] as const)("hands `cora %s` to its group with the subcommand", async (line, handler, subcommand) => {
         await entry(["node", "cora", ...line.split(" ")]);
         expect(handler).toHaveBeenCalledTimes(1);
         expect(vi.mocked(handler).mock.calls[0][0]).toBe(subcommand);

@@ -45,7 +45,7 @@ describe("cora api", () => {
     it("stays a GET with fields alone: a write is named, or carries --input", () => {
         // `gh api` posts as soon as a field is added; here that would create a row.
         expect(resolveApiRequest(argv("api", "data/posts", "-f", "limit=5")).plan).toMatchObject({ method: "GET", query: { limit: ["5"] } });
-        const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "rebase-api-input-")), "row.json");
+        const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "corabase-api-input-")), "row.json");
         fs.writeFileSync(file, "{\"title\":\"Hi\"}");
         expect(resolveApiRequest(argv("api", "data/posts", "--input", file)).plan).toMatchObject({ method: "POST", contentType: "application/json" });
     });

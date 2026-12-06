@@ -132,7 +132,7 @@ describe("db push destructive-change gate E2E", () => {
             }
         }
 
-        const base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-push-safety-"));
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-push-safety-"));
         workDir = path.join(base, "backend");
         schemaDir = path.join(workDir, "schema");
         fs.mkdirSync(schemaDir, { recursive: true });

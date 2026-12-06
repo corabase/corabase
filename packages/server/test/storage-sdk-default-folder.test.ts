@@ -47,7 +47,7 @@ describe("a key under a folder named `default`, through the SDK", () => {
 
     beforeEach(async () => {
         configureJwt({ secret: "test-secret-key-for-jwt-testing-1234567890" });
-        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rebase-storage-default-folder-"));
+        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-storage-default-folder-"));
         controller = new LocalStorageController({ type: "local", basePath: tempDir });
 
         const app = new Hono<HonoEnv>();

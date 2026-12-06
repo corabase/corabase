@@ -56,7 +56,7 @@ let spawnLog: string;
 let preload: string;
 
 beforeEach(() => {
-    work = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-inproc-gen-"));
+    work = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-inproc-gen-"));
     spawnLog = path.join(work, "spawns.log");
     preload = path.join(work, "record-spawns.cjs");
     fs.writeFileSync(preload, RECORD_SPAWNS);

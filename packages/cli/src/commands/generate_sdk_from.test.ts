@@ -68,7 +68,7 @@ describe("generate-sdk --from", () => {
         Object.fromEntries(new Headers(fetchMock.mock.calls[call]?.[1]?.headers).entries());
 
     beforeEach(() => {
-        tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "rebase-sdk-from-")));
+        tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "corabase-sdk-from-")));
         fetchMock = vi.fn<typeof fetch>(async () => contractResponse());
         vi.stubGlobal("fetch", fetchMock);
         vi.spyOn(console, "log").mockImplementation(() => {});

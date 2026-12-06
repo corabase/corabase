@@ -30,7 +30,7 @@ describe("detectProjectPackageManager", () => {
     let root: string;
 
     beforeEach(() => {
-        root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-pm-detect-"));
+        root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-pm-detect-"));
     });
 
     afterEach(() => {
@@ -126,7 +126,7 @@ describe("workspaceMemberDir", () => {
     let root: string;
 
     beforeEach(() => {
-        root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-ws-member-"));
+        root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-ws-member-"));
         fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "app", private: true }));
         fs.mkdirSync(path.join(root, "backend", "src"), { recursive: true });
         fs.writeFileSync(path.join(root, "backend", "package.json"), JSON.stringify({ name: "backend" }));
@@ -169,7 +169,7 @@ describe("declaredBinaries", () => {
     let root: string;
 
     beforeEach(() => {
-        root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-bins-"));
+        root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-bins-"));
     });
 
     afterEach(() => {
@@ -223,7 +223,7 @@ describe("diagnoseMissingBin", () => {
 
     beforeEach(() => {
         previousCwd = process.cwd();
-        root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "rebase-diagnose-")));
+        root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "corabase-diagnose-")));
         fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "consumer" }));
         process.chdir(root);
     });

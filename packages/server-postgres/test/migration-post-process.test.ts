@@ -17,7 +17,7 @@ describe("finishNewMigration", () => {
     let file: string;
 
     beforeEach(() => {
-        dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-migration-"));
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-migration-"));
         file = path.join(dir, "20261013000000_init.sql");
         fs.writeFileSync(file, "CREATE TABLE \"public\".\"secrets\" (\"id\" uuid);\n");
     });

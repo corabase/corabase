@@ -42,7 +42,7 @@ function respond(method: string, url: URL): Response {
 }
 
 beforeEach(() => {
-    home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "rebase-storage-home-")));
+    home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "corabase-storage-home-")));
     cwd = process.cwd();
     process.chdir(home);
     savedEnv = { HOME: process.env.HOME, CORABASE_TOKEN: process.env.CORABASE_TOKEN, CORABASE_JSON: process.env.CORABASE_JSON };

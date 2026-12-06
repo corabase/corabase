@@ -12,7 +12,7 @@ import { projectEnvNames } from "../src/schema/introspect-db-project";
 const SOURCE = "postgresql://postgres:pw@localhost:5544/supabase";
 
 function envFile(text: string): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-introspect-env-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-introspect-env-"));
     const file = path.join(dir, ".env");
     fs.writeFileSync(file, text);
     return file;

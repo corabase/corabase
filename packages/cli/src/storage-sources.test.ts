@@ -8,7 +8,7 @@ import { detectStorageAuthorize } from "./bundle";
 let scratch: string;
 
 beforeEach(() => {
-    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-storage-sources-"));
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-storage-sources-"));
 });
 
 afterEach(() => {

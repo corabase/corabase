@@ -129,7 +129,7 @@ describe("storage routes: the authorize hook and the object agree", () => {
     beforeEach(async () => {
         configureJwt({ secret: "test-secret-key-for-jwt-testing-1234567890" });
         seen = [];
-        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rebase-storage-keys-"));
+        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-storage-keys-"));
         controller = new LocalStorageController({ type: "local", basePath: tempDir });
 
         await controller.putObject({

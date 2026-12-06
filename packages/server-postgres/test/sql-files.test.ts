@@ -9,7 +9,7 @@ import { planSqlFiles, readSqlFiles, sqlFilesDir } from "../src/schema/sql-files
 
 describe("backend/sql files", () => {
     it("reads .sql files in name order, hashing each", () => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-sql-files-"));
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-sql-files-"));
         fs.writeFileSync(path.join(dir, "020-b.sql"), "select 2;");
         fs.writeFileSync(path.join(dir, "010-a.sql"), "select 1;");
         fs.writeFileSync(path.join(dir, "notes.md"), "not sql");

@@ -72,7 +72,7 @@ function diagnosticsOf(source: string): string[] {
     });
     if (!parsed) throw new Error("could not read tsconfig.typecheck.json");
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-open-rebase-types-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-open-rebase-types-"));
     try {
         const file = path.join(dir, "script.ts");
         fs.writeFileSync(file, source);

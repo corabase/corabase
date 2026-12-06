@@ -20,7 +20,7 @@ import { rawTable } from "./helpers/tables";
  * reason nobody thought of in advance.
  */
 function compile(source: string): string[] {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-codegen-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-codegen-"));
     const file = path.join(dir, "database.types.ts");
     try {
         fs.writeFileSync(file, source, "utf-8");
@@ -258,7 +258,7 @@ describe("schemas that cannot be generated are rejected, not emitted", () => {
 
 /** Compile the generated file together with a snippet that uses it. */
 function compileWithConsumer(source: string, consumer: string): string[] {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-codegen-include-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-codegen-include-"));
     const dbFile = path.join(dir, "database.types.ts");
     const useFile = path.join(dir, "use.ts");
     try {

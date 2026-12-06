@@ -33,7 +33,7 @@ function generate(spec: SchemaSpec, extra: Partial<SchemaGenerationInput> = {}):
 
 /** Compile generated schema modules together, as a project would. */
 function diagnostics(generation: SchemaGeneration): string[] {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-hostile-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-hostile-"));
     try {
         const entryFiles: string[] = [];
         for (const table of generation.tables) {

@@ -19,7 +19,7 @@ const made: string[] = [];
 
 /** A directory tree, with `corabase.json` wherever `marker` says. */
 function tree(layout: string[], marker?: string): string {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "rebase-project-root-")));
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "corabase-project-root-")));
     made.push(root);
     for (const dir of layout) fs.mkdirSync(path.join(root, dir), { recursive: true });
     if (marker !== undefined) {

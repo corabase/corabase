@@ -16,7 +16,7 @@ import { warnOnUnusableBundleShape } from "../src/boot/boot";
 let scratch: string;
 
 beforeEach(() => {
-    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-bundle-"));
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-bundle-"));
 });
 
 afterEach(() => {

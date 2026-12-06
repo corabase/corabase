@@ -41,7 +41,7 @@ const runtime = {
 };
 
 beforeEach(() => {
-    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-bundle-compat-"));
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-bundle-compat-"));
 });
 
 afterEach(() => {

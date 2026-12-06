@@ -33,7 +33,7 @@ jest.mock("../src/backup/backup-service", () => {
     );
     return {
         createDump: async (opts: { outDir?: string; dbName: string }) => {
-            const dir = opts.outDir ?? realFs.mkdtempSync(realPath.join(realOs.tmpdir(), "rebase-cron-dump-"));
+            const dir = opts.outDir ?? realFs.mkdtempSync(realPath.join(realOs.tmpdir(), "corabase-cron-dump-"));
             const fileName = `${opts.dbName}-2026-09-23T03-00-00-000Z.dump`;
             const localFile = realPath.join(dir, fileName);
             const globalsFile = localFile.replace(/\.dump$/, ".globals.sql");
@@ -61,7 +61,7 @@ describe("a scheduled backup whose dump fails validation", () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
-        backupDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-cron-backups-"));
+        backupDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-cron-backups-"));
         mockValidateDump.mockResolvedValue({ ok: false, reason: "pg_restore --list failed" });
     });
 

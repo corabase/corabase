@@ -29,7 +29,7 @@ describe("generateSdkCommand", () => {
     let processExitSpy: MockInstance<typeof process.exit>;
 
     beforeEach(() => {
-        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-sdk-test-"));
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-sdk-test-"));
         vi.mocked(sdkGen.generateSDK).mockClear();
         consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => {});
         processExitSpy = vi.spyOn(process, "exit").mockImplementation((code) => {

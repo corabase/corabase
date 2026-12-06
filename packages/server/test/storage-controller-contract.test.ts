@@ -80,7 +80,7 @@ interface Harness {
 
 async function harness(kind: Kind): Promise<Harness> {
     if (kind === "local") {
-        const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rebase-storage-contract-"));
+        const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-storage-contract-"));
         return {
             controller: new LocalStorageController({ type: "local", basePath: dir }),
             cleanup: () => fs.promises.rm(dir, { recursive: true, force: true })
@@ -518,7 +518,7 @@ describe.each<Kind>(["local", "s3", "gcs", "platform"])("storage controller uplo
     beforeEach(async () => {
         const limits = { maxFileSize: 8, allowedMimeTypes: ["image/png"] };
         if (kind === "local") {
-            const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rebase-storage-limits-"));
+            const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-storage-limits-"));
             controller = new LocalStorageController({ type: "local", basePath: dir, ...limits });
             cleanup = () => fs.promises.rm(dir, { recursive: true, force: true });
         } else if (kind === "s3") {

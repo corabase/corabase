@@ -54,7 +54,7 @@ let work: string;
 let spawnLog: string;
 
 beforeEach(() => {
-    work = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-child-interp-"));
+    work = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-child-interp-"));
     spawnLog = path.join(work, "spawns.log");
     fs.writeFileSync(path.join(work, "record-spawns.cjs"), RECORD_SPAWNS);
     fs.writeFileSync(spawnLog, "");

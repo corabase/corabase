@@ -192,7 +192,7 @@ beforeAll(async () => {
     // A copy of the split-roles fixture whose one collection anyone may write:
     // this suite is about which statements reach the database, not who may
     // insert a row, and the role it serves as is filtered by RLS natively.
-    workDir = await fs.mkdtemp(path.join(os.tmpdir(), "rebase-provision-off-"));
+    workDir = await fs.mkdtemp(path.join(os.tmpdir(), "corabase-provision-off-"));
     projectDir = path.join(workDir, "project");
     await fs.cp(FIXTURE, projectDir, { recursive: true, filter: source => !source.includes(`${path.sep}node_modules`) });
     // Outside the repository nothing resolves by walking up, so the copy gets

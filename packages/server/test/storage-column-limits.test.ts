@@ -126,7 +126,7 @@ describe("POST /upload enforces the destination column's limits", () => {
     };
 
     beforeEach(() => {
-        tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-storage-limits-"));
+        tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-storage-limits-"));
         app = new Hono<HonoEnv>();
         app.onError(errorHandler);
         app.route("/api/storage", createStorageRoutes({

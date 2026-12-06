@@ -477,7 +477,7 @@ describe("detecting a server entrypoint the bundle ignores", () => {
 describe("storage access-control detection", () => {
     /** A compiled `backend/storage.js`; returns the module the manifest records. */
     const write = (contents: string): string => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-storage-detect-"));
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-storage-detect-"));
         fs.writeFileSync(path.join(dir, "storage.js"), contents);
         return path.join(dir, "storage");
     };

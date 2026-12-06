@@ -81,7 +81,7 @@ describe("db push and databaseDefault: true", () => {
         db = new pg.Client({ connectionString });
         await db.connect();
 
-        const base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-push-dbdefault-"));
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-push-dbdefault-"));
         workDir = path.join(base, "backend");
         schemaDir = path.join(workDir, "schema");
         fs.mkdirSync(schemaDir, { recursive: true });

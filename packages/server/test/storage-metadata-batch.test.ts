@@ -70,7 +70,7 @@ describe("POST /api/storage/metadata", () => {
     beforeEach(async () => {
         configureJwt({ secret: "test-secret-key-for-jwt-testing-1234567890" });
         calls = [];
-        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rebase-storage-batch-"));
+        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-storage-batch-"));
         controller = new LocalStorageController({ type: "local", basePath: tempDir });
         for (const key of ["alice/a.txt", "alice/b.png", "bob/secret.txt", "public/logo.png"]) {
             await controller.putObject({

@@ -119,7 +119,7 @@ describe("Database migration E2E", () => {
         // 3. Create temp working directory structure:
         //      workDir/          ← acts like app/backend
         //      workDir/schema/   ← the table definitions (backend/schema)
-        const base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-db-e2e-"));
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-db-e2e-"));
         workDir = path.join(base, "backend");
         schemaDir = path.join(workDir, "schema");
         fs.mkdirSync(schemaDir, { recursive: true });
@@ -388,7 +388,7 @@ describe("Database migration E2E", () => {
         const booted = new pg.Client({ connectionString: bootedUrl });
         await booted.connect();
         try {
-            const base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-db-e2e-booted-"));
+            const base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-db-e2e-booted-"));
             const backend = path.join(base, "backend");
             const tables = path.join(backend, "schema");
             fs.mkdirSync(tables, { recursive: true });

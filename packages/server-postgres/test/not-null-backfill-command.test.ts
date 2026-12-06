@@ -49,7 +49,7 @@ describe("the NOT NULL box's backfill command", () => {
         let project: string;
 
         beforeEach(() => {
-            project = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-not-null-"));
+            project = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-not-null-"));
             fs.mkdirSync(path.join(project, "backend"));
             fs.writeFileSync(path.join(project, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
         });
@@ -84,7 +84,7 @@ describe("the backfill line, with a value typed in", () => {
     let bin: string;
 
     beforeAll(() => {
-        bin = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-backfill-sh-"));
+        bin = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-backfill-sh-"));
         fs.writeFileSync(path.join(bin, "psql"), "#!/bin/sh\nfor word in \"$@\"; do printf '%s\\n' \"$word\"; done\n", { mode: 0o755 });
         fs.writeFileSync(path.join(bin, "pnpm"), "#!/bin/sh\nprintf '%s\\n' 'postgresql://app:pw@127.0.0.1:5461/rebase'\n", { mode: 0o755 });
     });

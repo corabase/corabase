@@ -77,7 +77,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-    sqlDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-sql-files-boot-"));
+    sqlDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-sql-files-boot-"));
 });
 
 describe("several instances booting at once", () => {
@@ -209,7 +209,7 @@ describe("several instances booting at once", () => {
         write("010_runs.sql", `${RUN_LOG}INSERT INTO public.sql_runs (file) VALUES ('010');`);
 
         expect(await instance(url, null).ensureSqlFiles!(undefined)).toEqual({ applied: [], unchanged: [], removed: [] });
-        const empty = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-sql-files-empty-"));
+        const empty = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-sql-files-empty-"));
         expect((await instance(url, empty).ensureSqlFiles!(sqlDir)).applied).toEqual(["010_runs.sql"]);
     }, 60_000);
 });

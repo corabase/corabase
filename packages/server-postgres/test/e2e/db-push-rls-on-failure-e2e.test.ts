@@ -107,7 +107,7 @@ describe("db push that fails after Atlas leaves every managed table RLS-on", () 
         dbClient = new pg.Client({ connectionString: container.connectionString });
         await dbClient.connect();
 
-        const base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-push-rls-"));
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-push-rls-"));
         workDir = path.join(base, "backend");
         schemaDir = path.join(workDir, "schema");
         fs.mkdirSync(schemaDir, { recursive: true });

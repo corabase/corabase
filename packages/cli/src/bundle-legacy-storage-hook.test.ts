@@ -31,7 +31,7 @@ const NOTES = "import { defineTable, col } from \"@corabase/server/schema\";\n" 
     "columns: { id: col.text().primaryKey(), body: col.text().notNull() }, rls: \"admin-only\" });\n";
 
 beforeEach(() => {
-    scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "rebase-bundle-legacy-hook-")));
+    scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "corabase-bundle-legacy-hook-")));
     write("backend/schema/index.js", "export { notes } from \"./notes.js\";\n");
     write("backend/schema/notes.js", NOTES);
     // This repository's TypeScript, not whatever `tsc` is on the PATH.

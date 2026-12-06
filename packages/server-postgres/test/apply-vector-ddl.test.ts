@@ -29,7 +29,7 @@ let drizzleDir: string;
 
 beforeEach(() => {
     jest.clearAllMocks();
-    drizzleDir = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-vector-"));
+    drizzleDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-vector-"));
 });
 
 afterEach(async () => {

@@ -56,7 +56,7 @@ describe("schema introspect with data inference", () => {
         } finally {
             await client.end();
         }
-        base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-introspect-inference-"));
+        base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-introspect-inference-"));
         fs.mkdirSync(path.join(base, "backend"));
         fs.writeFileSync(path.join(base, "backend", "package.json"), JSON.stringify({ name: "backend", type: "module" }));
     }, 120_000);

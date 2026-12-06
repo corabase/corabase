@@ -104,9 +104,9 @@ describe("a typed --collections", () => {
         ["schema generate", () => schemaCommand("generate", ["node", "cora", "schema", "generate", "--collections", "x"])],
         ["doctor", () => doctorCommand(["node", "cora", "doctor", "-c", "x"])],
         ["console", () => consoleCommand(["node", "cora", "console", "--collections", "x"])]
-    ])("stops rebase %s before anything starts", async (_name, run) => {
+    ])("stops cora %s before anything starts", async (_name, run) => {
         const cwd = process.cwd();
-        const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-collections-flag-"));
+        const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-collections-flag-"));
         fs.mkdirSync(path.join(scratch, "backend"), { recursive: true });
         fs.writeFileSync(path.join(scratch, "corabase.json"), JSON.stringify({ corabase: "^1", apps: {} }));
         process.chdir(scratch);
@@ -190,7 +190,7 @@ describe("every help page states the rule in the same words", () => {
         ["db push", () => dbCommand("push", ["node", "cora", "db", "push", "--help"])],
         ["db generate", () => dbCommand("generate", ["node", "cora", "db", "generate", "--help"])],
         ["generate-sdk", async () => (await import("../cli")).entry(["node", "cora", "generate-sdk", "--help"])]
-    ])("rebase %s --help", async (_name, run) => {
+    ])("cora %s --help", async (_name, run) => {
         await run();
         const text = printed.join("\n").replace(ANSI, "");
         expect(linesNaming("--schema-dir").length, "the page does not mention --schema-dir").toBeGreaterThan(0);

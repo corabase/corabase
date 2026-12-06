@@ -28,7 +28,7 @@ import { createCorabaseBackend } from "@corabase/server";
 import { defaultDatabaseSchemaVersion, loadTableSchema } from "../src/schema/load-tables";
 import { readTablesSchemaVersion, SCHEMA_META_SCHEMA, stampTablesSchemaVersion } from "../src/schema/tables-schema-version";
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-schema-stamp-"));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-schema-stamp-"));
 const schemaDir = path.join(root, "backend", "schema");
 fs.mkdirSync(schemaDir, { recursive: true });
 fs.writeFileSync(path.join(schemaDir, "authors.ts"), `import { col, defineTable } from "@corabase/types";

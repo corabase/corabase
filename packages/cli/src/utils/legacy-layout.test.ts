@@ -7,7 +7,7 @@ import { legacyCollectionsDir, legacyLayoutRefusal } from "./legacy-layout";
 let root: string;
 
 beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-legacy-layout-"));
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-legacy-layout-"));
 });
 
 afterEach(() => {

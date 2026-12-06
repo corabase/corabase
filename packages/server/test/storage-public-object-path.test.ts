@@ -56,7 +56,7 @@ describe("a public read is decided on the key the route serves", () => {
     beforeEach(async () => {
         configureJwt({ secret: "test-secret-key-for-jwt-testing-1234567890" });
         asked = [];
-        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rebase-storage-public-path-"));
+        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-storage-public-path-"));
         controller = new LocalStorageController({ type: "local", basePath: tempDir });
         await store("notes:/public/secret.txt", "TOP SECRET");
         await store("public/logo.txt", "open to all");

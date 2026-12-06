@@ -84,7 +84,7 @@ describe("db push keeps objects it does not own, whatever their names hold", () 
             }
         }
 
-        const base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-exclude-odd-names-"));
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-exclude-odd-names-"));
         backend = path.join(base, "backend");
         // The driver's default schema directory: `schema`, from backend/.
         const schema = path.join(backend, "schema");

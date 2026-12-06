@@ -92,7 +92,7 @@ describe("every upload door holds a file to the rule of the path it lands in", (
     let root: string;
 
     beforeEach(() => {
-        root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-storage-path-limits-"));
+        root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-storage-path-limits-"));
         app = new Hono<HonoEnv>();
         app.onError(errorHandler);
         app.route("/api/storage", createStorageRoutes({
@@ -174,7 +174,7 @@ describe("every upload door holds a file to the rule of the path it lands in", (
 describe("a booted backend", () => {
     it("holds uploads to the storage paths of the collections it serves", async () => {
         const { initializeCorabaseBackend } = await import("../src/init");
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-storage-path-limits-boot-"));
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-storage-path-limits-boot-"));
         const originalNodeEnv = process.env.NODE_ENV;
         process.env.NODE_ENV = "development";
         try {

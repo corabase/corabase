@@ -105,7 +105,7 @@ describe("the public decision is the served key's", () => {
     beforeAll(async () => {
         quiet = jest.spyOn(console, "warn").mockImplementation(() => undefined);
         configureJwt({ secret: "test-secret-key-for-jwt-testing-1234567890" });
-        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "rebase-storage-public-decision-"));
+        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-storage-public-decision-"));
         controller = new LocalStorageController({ type: "local", basePath: tempDir });
         app = new Hono<HonoEnv>();
         app.onError(errorHandler);

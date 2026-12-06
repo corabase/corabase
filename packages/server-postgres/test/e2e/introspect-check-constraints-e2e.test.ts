@@ -117,7 +117,7 @@ describe("introspect, then push: CHECK and EXCLUDE constraints, triggers and fun
         before = await constraints();
         expect(before.map(c => c.conname)).toEqual(["orders.cap [v1]*", "orders_no_overlap", "orders_total_check", "orders_window_check"]);
 
-        const base = fs.mkdtempSync(path.join(os.tmpdir(), "rebase-introspect-checks-"));
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-introspect-checks-"));
         backend = path.join(base, "backend");
         schemaDir = path.join(backend, "schema");
         fs.writeFileSync(path.join(base, "corabase.json"), JSON.stringify({ corabase: "^1" }));
