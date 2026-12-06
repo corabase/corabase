@@ -1,5 +1,5 @@
 import type { DataDriver } from "@corabase/types";
-import { frameworkTableSchema, isSQLAdmin } from "@corabase/types";
+import { isSQLAdmin } from "@corabase/types";
 import { grantExecuteToRequestRolesSql, revokeInternalTableSql, sqlRows, firstSqlRow } from "@corabase/common";
 import { logger } from "../utils/logger.js";
 import { createDdlBootstrapper, hasInCauseChain, provisioningExec, type SqlExec } from "../boot/ddl-bootstrap.js";
@@ -7,7 +7,7 @@ import { currentAmbientTransaction } from "../db/ambient-transaction.js";
 import type { JobRecord } from "./types.js";
 
 /**
- * The queue's storage, as SQL against `corabase.jobs`.
+ * The queue's storage, as SQL against `cora.jobs`.
  *
  * Split from the worker for the same reason `cron-store` is split from
  * `cron-scheduler`: the interesting parts here are three statements that have
@@ -15,7 +15,7 @@ import type { JobRecord } from "./types.js";
  * about — and to test — away from a polling loop.
  */
 
-const table = (): string => `${frameworkTableSchema()}.jobs`;
+const TABLE = "cora.jobs";
 
 /** How long finished jobs are kept before the retention sweep removes them. */
 const SUCCEEDED_RETENTION_DAYS = 3;
@@ -69,12 +69,12 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 /**
- * How a job gets into `corabase.jobs` from inside somebody else's transaction.
+ * How a job gets into `cora.jobs` from inside somebody else's transaction.
  *
  * An enqueue from a collection callback has to ride the write's transaction —
  * committed with it, discarded with it, invisible to workers until then — and
  * that transaction runs as the request's restricted role, which has no access
- * to `corabase.jobs` at all (see the revoke in `ensureTable`). This function is
+ * to `cora.jobs` at all (see the revoke in `ensureTable`). This function is
  * the one door: `SECURITY DEFINER`, so the insert runs with the owner's rights
  * for that one statement and the transaction's role never changes. Switching
  * the role for the insert instead would elevate the whole connection for as
@@ -234,12 +234,10 @@ export function createJobStore(
 
     return {
         async ensureTable(): Promise<void> {
-            await ddl.ensureObject(`Creating schema ${frameworkTableSchema()}`, `CREATE SCHEMA IF NOT EXISTS ${frameworkTableSchema()}`);
-            // `cora.enqueue_job` lives beside the other SQL functions.
             await ddl.ensureObject("Creating schema cora", "CREATE SCHEMA IF NOT EXISTS cora");
 
-            await ddl.ensureObject(`Creating ${table()}`, `
-                CREATE TABLE IF NOT EXISTS ${table()} (
+            await ddl.ensureObject(`Creating ${TABLE}`, `
+                CREATE TABLE IF NOT EXISTS ${TABLE} (
                     id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
                     task TEXT NOT NULL,
                     payload JSONB,
@@ -261,14 +259,14 @@ export function createJobStore(
             // success and every dead letter.
             await ddl.ensureObject("Creating idx_jobs_runnable", `
                 CREATE INDEX IF NOT EXISTS idx_jobs_runnable
-                ON ${table()}(run_at, created_at)
+                ON ${TABLE}(run_at, created_at)
                 WHERE status = 'pending'
             `);
 
             // Finds jobs stranded by a dead worker.
             await ddl.ensureObject("Creating idx_jobs_running", `
                 CREATE INDEX IF NOT EXISTS idx_jobs_running
-                ON ${table()}(locked_at)
+                ON ${TABLE}(locked_at)
                 WHERE status = 'running'
             `);
 
@@ -279,7 +277,7 @@ export function createJobStore(
             // reusable once its job is done.
             await ddl.ensureObject("Creating idx_jobs_idempotency", `
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_idempotency
-                ON ${table()}(idempotency_key)
+                ON ${TABLE}(idempotency_key)
                 WHERE idempotency_key IS NOT NULL AND status IN ('pending', 'running')
             `);
 
@@ -289,11 +287,11 @@ export function createJobStore(
             // six seconds over two million rows.
             await ddl.ensureObject("Creating idx_jobs_finished", `
                 CREATE INDEX IF NOT EXISTS idx_jobs_finished
-                ON ${table()}(status, updated_at)
+                ON ${TABLE}(status, updated_at)
                 WHERE status IN ('succeeded', 'failed')
             `);
 
-            const ready = await ddl.isReadable(table());
+            const ready = await ddl.isReadable(TABLE);
 
             if (ready) {
                 // No retention sweep here. It used to run at boot and only at
@@ -309,7 +307,7 @@ export function createJobStore(
                 // server's own authority. Same reasoning, and the same
                 // unconditional re-application, as `cron_claims`.
                 await ddl.step("Revoking end-user access to jobs", () =>
-                    exec(revokeInternalTableSql(frameworkTableSchema(), "jobs")));
+                    exec(revokeInternalTableSql("cora", "jobs")));
 
                 await ddl.ensureObject(`Creating ${ENQUEUE_FUNCTION}`, `
                     CREATE OR REPLACE FUNCTION ${ENQUEUE_FUNCTION}(
@@ -322,7 +320,7 @@ export function createJobStore(
                     AS $fn$
                         SELECT pg_notify('${JOBS_NOTIFY_CHANNEL}', ${NOTIFY_PAYLOAD("p_run_at")}),
                                pg_notify('${LEGACY_JOBS_NOTIFY_CHANNEL}', ${NOTIFY_PAYLOAD("p_run_at")});
-                        INSERT INTO ${table()} (task, payload, run_at, max_attempts, idempotency_key)
+                        INSERT INTO ${TABLE} (task, payload, run_at, max_attempts, idempotency_key)
                         VALUES (p_task, p_payload, p_run_at, p_max_attempts, p_idempotency_key)
                         ON CONFLICT DO NOTHING
                         RETURNING id
@@ -348,7 +346,7 @@ export function createJobStore(
                 logger.info("✅ Job queue table ready");
             } else {
                 logger.error(
-                    `❌ [jobs] ${table()} is unavailable — nothing can be queued and nothing queued earlier ` +
+                    `❌ [jobs] ${TABLE} is unavailable — nothing can be queued and nothing queued earlier ` +
                     "will run. Callers fall back to running the work inline."
                 );
             }
@@ -378,7 +376,7 @@ export function createJobStore(
                 // is sent exactly when the row commits.
                 const rows = await exec(
                     `WITH inserted AS (
-                         INSERT INTO ${table()} (task, payload, run_at, max_attempts, idempotency_key)
+                         INSERT INTO ${TABLE} (task, payload, run_at, max_attempts, idempotency_key)
                          VALUES ($1, $2::jsonb, $3, $4, $5)
                          RETURNING id, run_at
                      )
@@ -416,14 +414,14 @@ export function createJobStore(
             // retried forever, once per restart, taking the process down each
             // time.
             const rows = await exec(
-                `UPDATE ${table()} SET
+                `UPDATE ${TABLE} SET
                     status = 'running',
                     attempts = attempts + 1,
                     locked_at = now(),
                     locked_by = $2,
                     updated_at = now()
                  WHERE id IN (
-                     SELECT id FROM ${table()}
+                     SELECT id FROM ${TABLE}
                      WHERE status = 'pending' AND run_at <= now() ${taskFilter}
                      ORDER BY run_at, created_at
                      LIMIT $1
@@ -437,7 +435,7 @@ export function createJobStore(
 
         async complete(id: string, claim: JobClaim): Promise<void> {
             const rows = await exec(
-                `UPDATE ${table()} SET status = 'succeeded', locked_at = NULL, locked_by = NULL,
+                `UPDATE ${TABLE} SET status = 'succeeded', locked_at = NULL, locked_by = NULL,
                         last_error = NULL, updated_at = now()
                  WHERE ${HELD_BY_CLAIM}
                  RETURNING id`,
@@ -449,14 +447,14 @@ export function createJobStore(
         async fail(id: string, error: string, retryAt: Date | null, claim: JobClaim): Promise<void> {
             const rows = retryAt
                 ? await exec(
-                    `UPDATE ${table()} SET status = 'pending', run_at = $4, locked_at = NULL,
+                    `UPDATE ${TABLE} SET status = 'pending', run_at = $4, locked_at = NULL,
                             locked_by = NULL, last_error = $5, updated_at = now()
                      WHERE ${HELD_BY_CLAIM}
                      RETURNING id`,
                     [id, claim.workerId, claim.attempt, retryAt.toISOString(), error]
                 )
                 : await exec(
-                    `UPDATE ${table()} SET status = 'failed', locked_at = NULL, locked_by = NULL,
+                    `UPDATE ${TABLE} SET status = 'failed', locked_at = NULL, locked_by = NULL,
                             last_error = $4, updated_at = now()
                      WHERE ${HELD_BY_CLAIM}
                      RETURNING id`,
@@ -467,7 +465,7 @@ export function createJobStore(
 
         async heartbeat(id: string, claim: JobClaim): Promise<boolean> {
             const rows = await exec(
-                `UPDATE ${table()} SET locked_at = now()
+                `UPDATE ${TABLE} SET locked_at = now()
                  WHERE ${HELD_BY_CLAIM}
                  RETURNING id`,
                 [id, claim.workerId, claim.attempt]
@@ -484,7 +482,7 @@ export function createJobStore(
             const seconds = Math.max(1, Math.round(visibilityTimeoutMs / 1000));
 
             const revived = await exec(
-                `UPDATE ${table()} SET status = 'pending', locked_at = NULL, locked_by = NULL,
+                `UPDATE ${TABLE} SET status = 'pending', locked_at = NULL, locked_by = NULL,
                         last_error = 'Worker stopped responding; the job was reclaimed', updated_at = now()
                  WHERE status = 'running'
                    AND locked_at < now() - make_interval(secs => $1)
@@ -494,7 +492,7 @@ export function createJobStore(
             );
 
             const buried = await exec(
-                `UPDATE ${table()} SET status = 'failed', locked_at = NULL, locked_by = NULL,
+                `UPDATE ${TABLE} SET status = 'failed', locked_at = NULL, locked_by = NULL,
                         last_error = 'Worker stopped responding on the final attempt', updated_at = now()
                  WHERE status = 'running'
                    AND locked_at < now() - make_interval(secs => $1)
@@ -521,9 +519,9 @@ export function createJobStore(
             for (;;) {
                 const rows = await exec(
                     `WITH swept AS (
-                         DELETE FROM ${table()}
+                         DELETE FROM ${TABLE}
                          WHERE id IN (
-                             SELECT id FROM ${table()}
+                             SELECT id FROM ${TABLE}
                              WHERE (status = 'succeeded' AND updated_at < now() - make_interval(days => $1))
                                 OR (status = 'failed'    AND updated_at < now() - make_interval(days => $2))
                              LIMIT $3
@@ -551,7 +549,7 @@ export function createJobStore(
         },
 
         async fetch(id: string): Promise<JobRecord | null> {
-            const rows = await exec(`SELECT * FROM ${table()} WHERE id = $1`, [id]);
+            const rows = await exec(`SELECT * FROM ${TABLE} WHERE id = $1`, [id]);
             const row = firstSqlRow<JobRow>(rows);
             return row ? toRecord(row) : null;
         }

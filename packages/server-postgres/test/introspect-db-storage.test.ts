@@ -21,7 +21,7 @@ describe("against a real catalogue", () => {
     beforeEach(async () => {
         db = new PGlite();
         await db.waitReady;
-        await db.exec('CREATE SCHEMA IF NOT EXISTS "cora"; CREATE SCHEMA IF NOT EXISTS "corabase";');
+        await db.exec('CREATE SCHEMA IF NOT EXISTS "cora";');
     });
     afterEach(async () => {
         await db.close();

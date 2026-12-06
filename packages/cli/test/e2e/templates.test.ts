@@ -109,7 +109,7 @@ const CMS_CASES: CmsCase[] = [
         // `false`, because the check was skipped for auth collections wholesale
         // and an undeclared field was silently dropped with a 201.
         rejectsUnknownFields: true,
-        table: "corabase.users",
+        table: "cora.users",
         column: "email",
         expected: "second@example.com",
         expectedTotal: 2

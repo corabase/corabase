@@ -4,7 +4,7 @@
  *
  * The lowered auth collection carried no `schema` for a public users table,
  * and the step defaulted it to "rebase": change capture was attached to
- * `corabase.users` — a table that does not exist, so the trigger never landed —
+ * `cora.users` — a table that does not exist, so the trigger never landed —
  * while auth's own tables (refresh tokens, identities, …) were read from
  * "rebase", where `ensureAuthTablesExist` creates them. The descriptor says
  * "public": capture now goes on the real users table, and auth's own tables
@@ -61,12 +61,12 @@ describe("the auth step reads the auth table's descriptor", () => {
         authSchemas.length = 0;
     });
 
-    it("captures changes on the public users table and keeps auth's own tables in corabase", async () => {
+    it("captures changes on the public users table and keeps auth's own tables in rebase", async () => {
         const { bootstrapper, driverResult, captured } = bootWith();
         // No `collection` in the config: the registry names the auth table.
         await bootstrapper.initializeAuth!({}, driverResult);
         expect(captured).toEqual([{ schema: "public", table: "users", identityColumns: ["id"] }]);
-        expect(authSchemas).toEqual(["corabase"]);
+        expect(authSchemas).toEqual(["cora"]);
         expect(ensured).toHaveLength(1);
     });
 

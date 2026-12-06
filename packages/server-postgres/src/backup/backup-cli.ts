@@ -251,7 +251,7 @@ export function schemaPatternRegex(pattern: string): string {
 }
 
 /**
- * Whether a `pg_dump --exclude-schema` pattern matches one of Corabase's schemas, by
+ * Whether a `pg_dump --exclude-schema` pattern matches the `cora` schema, by
  * pg_dump's own rules (see {@link schemaPatternRegex}).
  *
  * Evaluated here with JavaScript's regular expressions, which read the syntax
@@ -277,12 +277,11 @@ export function excludesCorabaseSchema(pattern: string): boolean {
 export const excludesRebaseSchema = excludesCorabaseSchema;
 
 /**
- * The schemas a backup cannot leave out: `corabase` (the tables), `cora`
- * (the SQL helper functions, and the views that keep `cora.<table>`
- * answering), and `rebase`, the compatibility schema holding the pre-0.40
- * names (wrappers your own SQL and functions may still call).
+ * The schemas a backup cannot leave out: `cora`, and `rebase`, the
+ * compatibility schema holding the pre-0.40 names (wrappers your own SQL
+ * and functions may still call).
  */
-const FRAMEWORK_BACKUP_SCHEMAS = ["corabase", "cora", "rebase"] as const;
+const FRAMEWORK_BACKUP_SCHEMAS = ["cora", "rebase"] as const;
 
 /**
  * Whether the server's regular-expression engine matches `name` with `regex`,
@@ -562,8 +561,7 @@ async function readTargetCorabaseSchemas(connectionString: string): Promise<Targ
         if (err instanceof Error && "code" in err && err.code === "3D000") {
             return {
                 cora: false,
-                legacySchema: false,
-                corabase: false
+                legacySchema: false
             };
         }
         throw err;
@@ -572,13 +570,10 @@ async function readTargetCorabaseSchemas(connectionString: string): Promise<Targ
         // Loaded here, not at the top: it imports the server's logger, which
         // no other path through this module needs (see cli-import-graph.test).
         const { readCoraSchemaState } = await import("../schema/legacy-schema");
-        const run = async (text: string) => (await client.query<Record<string, unknown>>(text)).rows;
-        const { state } = await readCoraSchemaState(run);
-        const [tables] = await run("SELECT to_regnamespace('corabase') IS NOT NULL AS present");
+        const { state } = await readCoraSchemaState(async (text) => (await client.query<Record<string, unknown>>(text)).rows);
         return {
             cora: state === "current" || state === "conflict",
-            legacySchema: state === "legacy" || state === "conflict",
-            corabase: tables?.present === true
+            legacySchema: state === "legacy" || state === "conflict"
         };
     } finally {
         await client.end();
@@ -586,9 +581,8 @@ async function readTargetCorabaseSchemas(connectionString: string): Promise<Targ
 }
 
 /**
- * What `db restore` says of a backup and a target on opposite sides of a
- * move — `rebase` to `cora` (0.40), or the tables from `cora` to `corabase` —
- * (see `findCorabaseSchemaMove`).
+ * What `db restore` says of a backup and a target on opposite sides of the
+ * 0.40 move from `rebase` to `cora` (see `findCorabaseSchemaMove`).
  *
  * - `refusal`: without `--clean`, before anything runs. Restored beside the
  *   target's schema, the backup's would leave both, which the next boot
@@ -613,31 +607,26 @@ export function describeCorabaseSchemaMove(
     const clean = `cora db restore ${backupArg}${sameTarget} --clean${carried}`;
     const unchanged = "Nothing was restored or changed.";
     const situation = move.backup === "pre-0.40"
-        ? `This backup was taken before 0.40: it holds Corabase's schema as "rebase", and "${target}" has been moved since.`
-        : move.backup === "0.41"
-            ? `This backup was taken by 0.40 or 0.41: it holds Corabase's tables in "cora", and "${target}" keeps them in "corabase" now.`
-            : `This backup was taken by 0.40 or later: it holds Corabase's schema as "cora", and "${target}" still has its pre-0.40 "rebase" schema.`;
-    const beside = move.backup === "pre-0.40"
-        ? `the backup's "rebase" beside ${move.drop.map((schema) => `"${schema}"`).join(" and ")}`
-        : move.backup === "0.41" ? "the backup's tables in \"cora\" beside the target's in \"corabase\"" : "the backup's \"cora\" beside \"rebase\"";
-    const afterwards = move.backup === "0.40"
-        ? `so "${target}" holds exactly what the backup holds`
-        : `so "${target}" holds exactly what the backup holds, and the next boot moves it forward again`;
-    const dropped = move.drop.map((schema) => `"${schema}"`).join(" and ");
+        ? `This backup was taken before 0.40: it holds Corabase's schema as "rebase", and "${target}" has been moved to "cora" since.`
+        : `This backup was taken by 0.40 or later: it holds Corabase's schema as "cora", and "${target}" still has its pre-0.40 "rebase" schema.`;
+    const beside = move.backup === "pre-0.40" ? "the backup's \"rebase\" beside \"cora\"" : "the backup's \"cora\" beside \"rebase\"";
+    const afterwards = move.backup === "pre-0.40"
+        ? `so "${target}" holds exactly what the backup holds, and the next boot moves it to "cora" again`
+        : `so "${target}" holds exactly what the backup holds`;
     return {
         refusal: {
             message: `${situation} Restored as it is, it would leave ${beside}: a database the next boot refuses. ${unchanged}`,
             hint: [
-                `To replace it with the backup — --clean drops ${dropped} too, ${afterwards}:  ${clean}`,
+                `To replace it with the backup — --clean drops "${move.drop}" too, ${afterwards}:  ${clean}`,
                 `To restore beside it, in a new database:  cora db restore ${backupArg} --create-db --target-db <new name>${carried}`
             ].join("\n    ")
         },
         continueOnError: {
             message: `${situation} --continue-on-error restores with pg_restore's own --clean, which drops only what the backup ` +
                 `holds, and would leave ${beside}: a database the next boot refuses. ${unchanged}`,
-            hint: `Run it without --continue-on-error, as one transaction that drops ${dropped} too:  ${clean}`
+            hint: `Run it without --continue-on-error, as one transaction that drops "${move.drop}" too:  ${clean}`
         },
-        warning: `${situation} --clean also drops ${dropped}, ${afterwards}.`
+        warning: `${situation} --clean also drops "${move.drop}", ${afterwards}.`
     };
 }
 
@@ -773,10 +762,9 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
                 ...(args["--yes"] ? ["--yes"] : [])
             ]
         };
-        // A backup from the other side of a move (`rebase` to `cora`, the
-        // tables from `cora` to `corabase`): restored as it is, it leaves the
-        // same tables in two schemas, and the next boot refuses the database.
-        // `--clean` replaces the target's schemas too.
+        // A backup from the other side of the 0.40 move, from `rebase` to
+        // `cora`: restored as it is, it leaves both schemas, and the next boot
+        // refuses the database. `--clean` replaces the target's schema too.
         const move = findCorabaseSchemaMove(dumped, await readTargetCorabaseSchemas(targetConnection));
         const moveSays = move && describeCorabaseSchemaMove(targetDb ?? "the target database", backupArg, move, line);
         if (moveSays && !args["--clean"]) {

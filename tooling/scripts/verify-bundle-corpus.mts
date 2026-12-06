@@ -252,18 +252,11 @@ const staged: string[] = [];
  * reason: 0.31.0 through 0.39.x build contract-2 bundles, which this runtime
  * refuses at manifest read (`format3-tables` asserts it), so no accepted bundle
  * carries one. Run here they would provision an empty `cora.users` beside a
- * database's real `rebase.users` — the reason for the refusal.
- *
- * The 0.40 and 0.41 drivers keep the tables in `cora` and never move them to
- * `corabase`: this runtime serves them there (`frameworkTableSchema`, set when
- * it loads the driver), so each run here proves the old driver boots on a
- * database of its own making, signs a user in and reads rows it wrote before —
- * and that nothing appears in `corabase` beside them.
+ * database's real `rebase.users` — the reason for the refusal. 0.40.0 is the
+ * first published driver that builds an accepted bundle: it calls the contract
+ * 3, which this runtime reads as 1 (Corabase's line restarted at 1 with 0.41.0).
  */
-const DRIVER_SKEW: string[] = ["0.40.0", "0.41.0"];
-
-/** Drivers that keep the tables in `cora`: every published one before `DRIVER_TABLE_SCHEMA`. */
-const keepsTablesInCora = (driverVersion: string): boolean => !gte(driverVersion, "0.42.0");
+const DRIVER_SKEW: string[] = ["0.40.0"];
 
 /**
  * The fixture the skew pass exercises — current format, real tables, real
@@ -412,16 +405,20 @@ const RUNTIME_PROVIDED = [
 ];
 
 /**
- * A connected `pg` client. Resolved from a package that actually depends on
- * `pg`, rather than from `tooling/scripts/` which does not — same reason the
- * runtime imports above go by path. `createRequire` rather than a directory
- * import, because `pg` is CJS and ESM will not read `main` out of a directory.
+ * An empty database for one skew run, dropped and recreated so a rerun starts
+ * where a fresh deployment starts: with nothing, and a driver that has to build
+ * its own tables or fail trying.
  */
-async function skewClient(connectionString: string): Promise<any> {
+async function freshDatabase(baseUrl: string, driverVersion: string): Promise<string> {
+    // Resolved from a package that actually depends on `pg`, rather than from
+    // `tooling/scripts/` which does not — same reason the runtime imports above go by
+    // path. `createRequire` rather than a directory import, because `pg` is CJS
+    // and ESM will not read `main` out of a directory.
     const anchors = [
         path.join(ROOT, "packages", "server-postgres", "package.json"),
         path.join(ROOT, "app", "backend", "package.json")
     ].filter(p => fs.existsSync(p));
+
     let pg: any;
     for (const anchor of anchors) {
         try {
@@ -430,20 +427,11 @@ async function skewClient(connectionString: string): Promise<any> {
         } catch { /* try the next anchor */ }
     }
     if (!pg) throw new Error("No `pg` package found to create the skew database with — run an install first.");
-    const client = new pg.Client({ connectionString });
-    await client.connect();
-    return client;
-}
 
-/**
- * An empty database for one skew run, dropped and recreated so a rerun starts
- * where a fresh deployment starts: with nothing, and a driver that has to build
- * its own tables or fail trying.
- */
-async function freshDatabase(baseUrl: string, driverVersion: string): Promise<string> {
     const name = `corabase_corpus_skew_${driverVersion.replace(/[^a-zA-Z0-9]/g, "_")}`;
 
-    const admin = await skewClient(baseUrl);
+    const admin = new pg.Client({ connectionString: baseUrl });
+    await admin.connect();
     try {
         // Identifiers cannot be bind parameters; the name is built from a
         // version string this file pins, and non-alphanumerics are stripped above.
@@ -481,84 +469,6 @@ async function provisionsFromEmpty(bundleDir: string, table: string): Promise<bo
     }
 }
 
-/** A user and a row a bundle's own driver wrote, before the runs that must read them back. */
-interface Seeded {
-    email: string;
-    password: string;
-    rowIds: string[];
-}
-
-/**
- * As the project would have had it before the image moved under it: a user
- * created and a row written through the bundle's own (old) driver.
- */
-async function seedThroughDriver(bundleDir: string, entry: CorpusEntry): Promise<Seeded | undefined> {
-    if (!entry.probe) return undefined;
-    const seeded: Seeded = { email: `skew-${randomUUID().slice(0, 8)}@corpus.test`, password: "Corpus-Password-123!", rowIds: [] };
-    const booted = await bootFromBundle({ bundleDir, listen: false, handleSignals: false });
-    try {
-        const user = await booted.app.fetch(new Request("http://localhost/api/admin/users", {
-            method: "POST",
-            headers: { ...asService, "content-type": "application/json" },
-            body: JSON.stringify({ email: seeded.email, password: seeded.password, roles: ["admin"] })
-        }));
-        check("creates a user through the old driver", user.status === 200 || user.status === 201, String(user.status));
-        const row = await booted.app.fetch(new Request(`http://localhost/api/data/${entry.probe.table}`, {
-            method: "POST",
-            headers: { ...asService, "content-type": "application/json" },
-            body: JSON.stringify(entry.probe.insert())
-        }));
-        const body: unknown = await row.json().catch(() => undefined);
-        const id = typeof body === "object" && body !== null && "id" in body ? String(body.id) : undefined;
-        check("writes a row through the old driver", (row.status === 200 || row.status === 201) && id !== undefined, String(row.status));
-        if (id !== undefined) seeded.rowIds.push(id);
-    } finally {
-        await booted.shutdown?.().catch(() => {});
-    }
-    return seeded;
-}
-
-/**
- * The old driver, booted again on this runtime, serves what it wrote: the user
- * signs in, and reads the row back — and nothing was created in `corabase`
- * beside its tables (no move, no second, empty set).
- */
-async function verifyServesExisting(bundleDir: string, entry: CorpusEntry, seeded: Seeded): Promise<void> {
-    if (!entry.probe) return;
-    const booted = await bootFromBundle({ bundleDir, listen: false, handleSignals: false });
-    try {
-        const login = await booted.app.fetch(new Request("http://localhost/api/auth/login", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ email: seeded.email, password: seeded.password })
-        }));
-        const session: unknown = await login.json().catch(() => undefined);
-        const tokens = typeof session === "object" && session !== null && "tokens" in session ? session.tokens : undefined;
-        const token = typeof tokens === "object" && tokens !== null && "accessToken" in tokens && typeof tokens.accessToken === "string"
-            ? tokens.accessToken
-            : undefined;
-        check("signs in a user the old driver created", login.status === 200 && token !== undefined, String(login.status));
-        for (const id of seeded.rowIds) {
-            const read = await booted.app.fetch(new Request(`http://localhost/api/data/${entry.probe.table}/${id}`, {
-                headers: { authorization: `Bearer ${token ?? ""}` }
-            }));
-            check(`reads a ${entry.probe.table} row written before, as that user`, read.status === 200, String(read.status));
-        }
-    } finally {
-        await booted.shutdown?.().catch(() => {});
-    }
-    const client = await skewClient(process.env.DATABASE_URL!);
-    try {
-        const { rows } = await client.query(
-            "SELECT to_regnamespace('corabase') IS NULL AS no_corabase, (SELECT count(*)::int FROM pg_class WHERE relnamespace = to_regnamespace('cora') AND relkind IN ('r', 'p')) AS cora_tables"
-        );
-        check("its tables stay in cora, and nothing is made in corabase", rows[0]?.no_corabase === true && rows[0]?.cora_tables > 0,
-            JSON.stringify(rows[0]));
-    } finally {
-        await client.end();
-    }
-}
-
 /**
  * Boot the representative fixture once per historical driver.
  *
@@ -592,8 +502,8 @@ async function runSkewPass(): Promise<void> {
     if (DRIVER_SKEW.length === 0) {
         // Announced, never silent: see DRIVER_SKEW for why the list is empty.
         console.log(
-            `\n\x1b[33m▸ version skew: no driver version listed\x1b[0m \x1b[2m— ` +
-            `add the published drivers a deployed bundle may still carry to DRIVER_SKEW\x1b[0m`
+            `\n\x1b[33m▸ version skew: no published driver builds a runtime-contract-${RUNTIME_CONTRACT_VERSION} bundle yet\x1b[0m \x1b[2m— ` +
+            `the bundles older drivers live in are refused above; add 0.40.0 to DRIVER_SKEW when it is published\x1b[0m`
         );
         return;
     }
@@ -675,25 +585,17 @@ async function runSkewPass(): Promise<void> {
             // driver of this era does neither, and one before the floor cannot
             // rewrite them either, so its admins would be refused by policies no
             // project of its era ever had.
-            // A driver that keeps the tables in `cora` built them itself above,
-            // as its project did: booting today's driver over the database
-            // would move them to `corabase` — a database no such project has.
-            const oldLayout = keepsTablesInCora(driverVersion) && canProvision;
-            if (!oldLayout) {
-                const adminPolicies = process.env.CORABASE_RLS_ADMIN_POLICIES;
-                process.env.CORABASE_RLS_ADMIN_POLICIES = "public";
-                try {
-                    const seed = await bootFromBundle({ bundleDir: seedDir, listen: false, handleSignals: false });
-                    await seed.shutdown?.().catch(() => {});
-                } finally {
-                    if (adminPolicies === undefined) delete process.env.CORABASE_RLS_ADMIN_POLICIES;
-                    else process.env.CORABASE_RLS_ADMIN_POLICIES = adminPolicies;
-                }
+            const adminPolicies = process.env.CORABASE_RLS_ADMIN_POLICIES;
+            process.env.CORABASE_RLS_ADMIN_POLICIES = "public";
+            try {
+                const seed = await bootFromBundle({ bundleDir: seedDir, listen: false, handleSignals: false });
+                await seed.shutdown?.().catch(() => {});
+            } finally {
+                if (adminPolicies === undefined) delete process.env.CORABASE_RLS_ADMIN_POLICIES;
+                else process.env.CORABASE_RLS_ADMIN_POLICIES = adminPolicies;
             }
 
-            const seeded = oldLayout ? await seedThroughDriver(bundleDir, entry) : undefined;
             await verifyBundle(entry, bundleDir);
-            if (seeded) await verifyServesExisting(bundleDir, entry, seeded);
         } catch (err) {
             check(`seeds a database for driver ${driverVersion}`, false,
                 err instanceof Error ? err.message : String(err));

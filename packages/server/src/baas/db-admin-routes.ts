@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { frameworkTableSchema, policy as policyExpr, type SQLAdmin, type TableDescriptor } from "@corabase/types";
+import { policy as policyExpr, type SQLAdmin, type TableDescriptor } from "@corabase/types";
 import { compilePolicyExpression } from "@corabase/common";
 import { ApiError, errorHandler } from "../api/errors";
 import type { HonoEnv } from "../api/types";
@@ -179,11 +179,11 @@ export interface DbAdminRoutesOptions {
 }
 
 /**
- * Direct PostgreSQL DDL + `corabase.table_meta` + RLS policy admin API (`/api/admin/db`).
+ * Direct PostgreSQL DDL + `cora.table_meta` + RLS policy admin API (`/api/admin/db`).
  *
  * Designed for zero-code BaaS mode: every mutation previews SQL with
  * `dryRun: true`, runs DDL directly against PostgreSQL, persists optional
- * `corabase.table_meta`, broadcasts `NOTIFY cora_schema_changed`, and
+ * `cora.table_meta`, broadcasts `NOTIFY cora_schema_changed`, and
  * hot-reloads the running server without restarting.
  */
 export function createDbAdminRoutes({ admin, getServedTables, reloadSchema }: DbAdminRoutesOptions): Hono<HonoEnv> {
@@ -305,7 +305,7 @@ export function createDbAdminRoutes({ admin, getServedTables, reloadSchema }: Db
         let metaRows: Record<string, unknown>[] = [];
         try {
             metaRows = await admin.executeSql(
-                `SELECT * FROM "${frameworkTableSchema()}"."table_meta" WHERE schema_name = $1`,
+                `SELECT * FROM "cora"."table_meta" WHERE schema_name = $1`,
                 { params: [schema] }
             );
         } catch {
@@ -492,7 +492,7 @@ export function createDbAdminRoutes({ admin, getServedTables, reloadSchema }: Db
         return c.json({ table: `${schema}.${table}`, ...result }, dryRun ? 200 : 201);
     });
 
-    // ── Update table RLS status, rename, or corabase.table_meta ──
+    // ── Update table RLS status, rename, or cora.table_meta ──
     router.patch("/tables/:table", async (c) => {
         const table = assertIdent(c.req.param("table"), "Table name");
         const body: unknown = await c.req.json().catch(() => undefined);
@@ -523,7 +523,7 @@ export function createDbAdminRoutes({ admin, getServedTables, reloadSchema }: Db
 
         if (!dryRun && renamed) {
             await admin.executeSql(
-                `UPDATE "${frameworkTableSchema()}"."table_meta" SET table_name = $3, updated_at = NOW() WHERE schema_name = $1 AND table_name = $2`,
+                `UPDATE "cora"."table_meta" SET table_name = $3, updated_at = NOW() WHERE schema_name = $1 AND table_name = $2`,
                 { params: [schema, table, activeTable] }
             ).catch(() => undefined);
         }
@@ -563,7 +563,7 @@ export function createDbAdminRoutes({ admin, getServedTables, reloadSchema }: Db
         const result = await runStatements(statements, dryRun, `drop_table:${schema}.${table}`);
         if (!dryRun) {
             await admin.executeSql(
-                `DELETE FROM "${frameworkTableSchema()}"."table_meta" WHERE schema_name = $1 AND table_name = $2`,
+                `DELETE FROM "cora"."table_meta" WHERE schema_name = $1 AND table_name = $2`,
                 { params: [schema, table] }
             ).catch(() => undefined);
         }
@@ -743,7 +743,7 @@ export function createDbAdminRoutes({ admin, getServedTables, reloadSchema }: Db
 }
 
 /**
- * The `corabase.table_meta` columns `upsertTableMeta` writes, in INSERT order,
+ * The `cora.table_meta` columns `upsertTableMeta` writes, in INSERT order,
  * each with the `meta` key it is read from.
  */
 const TABLE_META_FIELDS = [
@@ -820,7 +820,7 @@ async function upsertTableMeta(
         .map(field => `${field.column} = EXCLUDED.${field.column}`);
 
     await admin.executeSql(
-        `INSERT INTO "${frameworkTableSchema()}"."table_meta" (
+        `INSERT INTO "cora"."table_meta" (
             schema_name, table_name, ${TABLE_META_FIELDS.map(field => field.column).join(", ")}, updated_at
         ) VALUES (
             $1, $2, ${TABLE_META_FIELDS.map((field, i) => `$${i + 3}${field.cast}`).join(", ")}, NOW()

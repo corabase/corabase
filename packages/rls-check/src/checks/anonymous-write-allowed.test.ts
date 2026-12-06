@@ -295,7 +295,7 @@ describe("anonymous-write-allowed", () => {
 
         // A project on a shared cluster runs as a role of its own
         // (`rls.requestRole`); the scan resolves it from `--request-role` or
-        // `corabase.schema_meta`, and the check must follow it.
+        // `cora.schema_meta`, and the check must follow it.
         it("follows the request role the scan resolved, in place of cora_user", () => {
             const snap = snapshot({
                 platform: "corabase",

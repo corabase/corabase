@@ -1,7 +1,6 @@
 {
   "schemas": [
-    "cora",
-    "corabase"
+    "cora"
   ],
   "declaredSchemas": [],
   "enums": [

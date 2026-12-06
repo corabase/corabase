@@ -1,4 +1,4 @@
-import { frameworkTableSchema, type SQLAdmin } from "@corabase/types";
+import type { SQLAdmin } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
 import { logger } from "../utils/logger";
 
@@ -22,19 +22,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * Provision the `corabase.*` BaaS system catalog tables in PostgreSQL.
+ * Provision the `cora.*` BaaS system catalog tables in PostgreSQL.
  *
  * Idempotent (`CREATE TABLE IF NOT EXISTS`): safe to run on every boot when
  * `provision` is enabled, and never alters or drops existing data.
  */
-/** The zero-code catalog's tables, all in `corabase`. */
+/** The zero-code catalog's tables, all in `cora`. */
 const BAAS_CATALOG_TABLES = ["table_meta", "storage_policies", "webhooks", "cron_jobs", "roles"] as const;
 
 export async function ensureBaasCatalogTables(admin: SQLAdmin): Promise<void> {
-    await admin.executeSql(`CREATE SCHEMA IF NOT EXISTS "${frameworkTableSchema()}"`);
+    await admin.executeSql(`CREATE SCHEMA IF NOT EXISTS "cora"`);
 
     await admin.executeSql(`
-        CREATE TABLE IF NOT EXISTS "${frameworkTableSchema()}"."table_meta" (
+        CREATE TABLE IF NOT EXISTS "cora"."table_meta" (
             "schema_name" TEXT NOT NULL DEFAULT 'public',
             "table_name" TEXT NOT NULL,
             "slug" TEXT,
@@ -56,7 +56,7 @@ export async function ensureBaasCatalogTables(admin: SQLAdmin): Promise<void> {
     `);
 
     await admin.executeSql(`
-        CREATE TABLE IF NOT EXISTS "${frameworkTableSchema()}"."storage_policies" (
+        CREATE TABLE IF NOT EXISTS "cora"."storage_policies" (
             "id" TEXT PRIMARY KEY,
             "bucket" TEXT NOT NULL DEFAULT 'default',
             "name" TEXT NOT NULL,
@@ -71,7 +71,7 @@ export async function ensureBaasCatalogTables(admin: SQLAdmin): Promise<void> {
     `);
 
     await admin.executeSql(`
-        CREATE TABLE IF NOT EXISTS "${frameworkTableSchema()}"."webhooks" (
+        CREATE TABLE IF NOT EXISTS "cora"."webhooks" (
             "id" TEXT PRIMARY KEY,
             "name" TEXT NOT NULL,
             "table_slug" TEXT NOT NULL,
@@ -86,7 +86,7 @@ export async function ensureBaasCatalogTables(admin: SQLAdmin): Promise<void> {
     `);
 
     await admin.executeSql(`
-        CREATE TABLE IF NOT EXISTS "${frameworkTableSchema()}"."cron_jobs" (
+        CREATE TABLE IF NOT EXISTS "cora"."cron_jobs" (
             "id" TEXT PRIMARY KEY,
             "name" TEXT NOT NULL UNIQUE,
             "schedule" TEXT NOT NULL,
@@ -100,7 +100,7 @@ export async function ensureBaasCatalogTables(admin: SQLAdmin): Promise<void> {
     `);
 
     await admin.executeSql(`
-        CREATE TABLE IF NOT EXISTS "${frameworkTableSchema()}"."roles" (
+        CREATE TABLE IF NOT EXISTS "cora"."roles" (
             "name" TEXT PRIMARY KEY,
             "description" TEXT,
             "scopes" TEXT[] NOT NULL DEFAULT ARRAY[]::text[],
@@ -112,7 +112,7 @@ export async function ensureBaasCatalogTables(admin: SQLAdmin): Promise<void> {
     `);
 
     // The catalog is the server's, read and written on the owner connection on
-    // an admin's behalf. The driver grants `cora_user` DML across `corabase`
+    // an admin's behalf. The driver grants `cora_user` DML across `cora`
     // (and default privileges hand it tables created later, as these are), so
     // without this any signed-in caller's SQL (`getSql`) could read the
     // webhooks and rewrite the roles and storage policies: `rls:check` called
@@ -121,7 +121,7 @@ export async function ensureBaasCatalogTables(admin: SQLAdmin): Promise<void> {
     // Not added to CORABASE_INTERNAL_TABLES: those names are unqualified, and
     // `roles` or `webhooks` in a project's own schema are its data.
     for (const table of BAAS_CATALOG_TABLES) {
-        await admin.executeSql(revokeInternalTableSql(frameworkTableSchema(), table));
+        await admin.executeSql(revokeInternalTableSql("cora", table));
     }
 }
 

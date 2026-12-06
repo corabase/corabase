@@ -30,16 +30,13 @@
  * The bootstrapper's own `SqlExec` takes an options object; each store wraps it
  * once and reads better for it. Same two shapes, same reason, as `job-store`.
  */
-import { frameworkTableSchema } from "@corabase/types";
 import { revokeInternalTableSql, sqlRows } from "@corabase/common";
 
 
 export type Exec = (sql: string, params?: unknown[]) => Promise<unknown>;
 
-/** Where the samples live. Framework-owned, like `corabase.jobs`. */
-export function metricsHistoryTable(): string {
-    return `${frameworkTableSchema()}.metric_samples`;
-}
+/** Where the samples live. Framework-owned, like `cora.jobs`. */
+export const METRICS_HISTORY_TABLE = "cora.metric_samples";
 
 /**
  * How long a sample is kept.
@@ -159,7 +156,7 @@ export interface MetricSample {
  */
 export async function ensureMetricsHistory(exec: Exec): Promise<void> {
     await exec(`
-        CREATE TABLE IF NOT EXISTS ${metricsHistoryTable()} (
+        CREATE TABLE IF NOT EXISTS ${METRICS_HISTORY_TABLE} (
             at        timestamptz      NOT NULL,
             series    text             NOT NULL,
             instance  text             NOT NULL,
@@ -173,7 +170,7 @@ export async function ensureMetricsHistory(exec: Exec): Promise<void> {
     // instance, which is the wrong first column for that scan.
     await exec(`
         CREATE INDEX IF NOT EXISTS metric_samples_series_recent
-            ON ${metricsHistoryTable()} (series, at DESC)
+            ON ${METRICS_HISTORY_TABLE} (series, at DESC)
     `, []);
 
     // Framework-internal, so the end-user role must not be able to address it.
@@ -191,7 +188,7 @@ export async function ensureMetricsHistory(exec: Exec): Promise<void> {
     // reopens it. There is no row here any end user should reach, so "this role
     // has no privilege at all" is the honest encoding. The owner connection the
     // recorder runs on is unaffected.
-    await exec(revokeInternalTableSql(frameworkTableSchema(), "metric_samples"), []);
+    await exec(revokeInternalTableSql("cora", "metric_samples"), []);
 
     await sweepMetricsHistory(exec);
 }
@@ -205,10 +202,10 @@ export async function ensureMetricsHistory(exec: Exec): Promise<void> {
  */
 export async function adoptExistingMetricsHistory(exec: Exec): Promise<void> {
     try {
-        await exec(`SELECT at, series, instance, value FROM ${metricsHistoryTable()} WHERE false`, []);
+        await exec(`SELECT at, series, instance, value FROM ${METRICS_HISTORY_TABLE} WHERE false`, []);
     } catch (error) {
         throw new Error(
-            `${metricsHistoryTable()} is missing or out of date, and this backend changes nothing in its database`,
+            `${METRICS_HISTORY_TABLE} is missing or out of date, and this backend changes nothing in its database`,
             { cause: error }
         );
     }
@@ -223,7 +220,7 @@ export async function adoptExistingMetricsHistory(exec: Exec): Promise<void> {
  */
 async function sweepMetricsHistory(exec: Exec): Promise<void> {
     await exec(
-        `DELETE FROM ${metricsHistoryTable()} WHERE at < now() - make_interval(days => $1)`,
+        `DELETE FROM ${METRICS_HISTORY_TABLE} WHERE at < now() - make_interval(days => $1)`,
         [RETENTION_DAYS]
     );
 }
@@ -301,7 +298,7 @@ export async function recordSamples(
     for (const s of samples) {
         if (!Number.isFinite(s.value)) continue;
         await exec(
-            `INSERT INTO ${metricsHistoryTable()} (at, series, instance, value)
+            `INSERT INTO ${METRICS_HISTORY_TABLE} (at, series, instance, value)
              VALUES ($1, $2, $3, $4)
              ON CONFLICT (series, instance, at) DO UPDATE SET value = EXCLUDED.value`,
             [bucket, s.series, instance, s.value]
@@ -391,7 +388,7 @@ export async function readSeries(
     // timezone-independent on a timestamptz.
     const result = await exec(
         `SELECT at, ${combine}(value) AS value, count(*) AS instances
-           FROM ${metricsHistoryTable()}
+           FROM ${METRICS_HISTORY_TABLE}
           WHERE series = $1
             AND at >= now() - make_interval(mins => $2)
             AND at < date_trunc('minute', now())
@@ -471,9 +468,9 @@ export async function recordRequestDeltas(
     for (const { series, value, cumulative } of requestDeltas(totals, cursor)) {
         try {
             await exec(
-                `INSERT INTO ${metricsHistoryTable()} (at, series, instance, value)
+                `INSERT INTO ${METRICS_HISTORY_TABLE} (at, series, instance, value)
                  VALUES ($1, $2, $3, $4)
-                 ON CONFLICT (series, instance, at) DO UPDATE SET value = ${metricsHistoryTable()}.value + EXCLUDED.value`,
+                 ON CONFLICT (series, instance, at) DO UPDATE SET value = ${METRICS_HISTORY_TABLE}.value + EXCLUDED.value`,
                 [bucket, series, instance, value]
             );
             next[series] = cumulative;
@@ -546,13 +543,13 @@ export async function readSeriesBatch(
          ),
          live AS (
              SELECT s.at, count(*) AS instances
-               FROM ${metricsHistoryTable()} s, win
+               FROM ${METRICS_HISTORY_TABLE} s, win
               WHERE s.series = '${LIVENESS_SERIES}' AND s.at >= win.lo AND s.at < win.hi
               GROUP BY s.at
          ),
          per_minute AS (
              SELECT s.series, s.at, sum(s.value) AS total, avg(s.value) AS mean, count(*) AS instances
-               FROM ${metricsHistoryTable()} s, win
+               FROM ${METRICS_HISTORY_TABLE} s, win
               WHERE s.series = ANY($1::text[]) AND s.at >= win.lo AND s.at < win.hi
               GROUP BY s.series, s.at
          ),

@@ -1,5 +1,5 @@
 /**
- * Where proposed changes wait: `corabase.staged_changes`.
+ * Where proposed changes wait: `cora.staged_changes`.
  *
  * Every statement runs on the owner connection (`corabase.sql`), because the
  * table is not a collection: it has no RLS, the end-user role holds nothing on
@@ -10,14 +10,13 @@
  * @module
  */
 
-import { frameworkTableSchema } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
 import type { StagedChange, StagedChangeOperation, StagedChangeStatus } from "../config/types";
 
 /** Runs one parameterised statement on the owner connection and returns its rows. @group Review */
 export type SqlExecutor = (query: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
 
-const table = (): string => `${frameworkTableSchema()}.staged_changes`;
+const TABLE = "cora.staged_changes";
 
 /** The columns a staged change is returned with, in `StagedChange` order. */
 const COLUMNS = [
@@ -59,7 +58,7 @@ export interface StagedChangeFilter {
 
 /** @group Review */
 export interface StagedChangeStore {
-    /** Create `corabase.staged_changes` if it is missing. Idempotent; called before first use. */
+    /** Create `cora.staged_changes` if it is missing. Idempotent; called before first use. */
     ensureTable(): Promise<void>;
     insert(change: NewStagedChange): Promise<StagedChange>;
     /** The changes with these ids, in the order asked; an unknown id is left out. */
@@ -124,9 +123,9 @@ export function createStagedChangeStore(sql: SqlExecutor): StagedChangeStore {
     return {
         ensureTable(): Promise<void> {
             ensured ??= (async () => {
-                await sql(`CREATE SCHEMA IF NOT EXISTS ${frameworkTableSchema()}`);
+                await sql("CREATE SCHEMA IF NOT EXISTS cora");
                 await sql(`
-                    CREATE TABLE IF NOT EXISTS ${table()} (
+                    CREATE TABLE IF NOT EXISTS ${TABLE} (
                         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                         collection_slug TEXT NOT NULL,
                         operation TEXT NOT NULL CHECK (operation IN ('insert', 'update', 'delete')),
@@ -146,12 +145,12 @@ export function createStagedChangeStore(sql: SqlExecutor): StagedChangeStore {
                 // The queue's one question: this collection's changes in this
                 // state, newest first.
                 await sql(`CREATE INDEX IF NOT EXISTS idx_staged_changes_lookup
-                           ON ${table()} (collection_slug, status, created_at DESC)`);
+                           ON ${TABLE} (collection_slug, status, created_at DESC)`);
                 // Proposals and their snapshots are the server's alone: the
                 // end-user role must not read another caller's proposal, nor
                 // approve its own by updating the status. The Postgres driver's
-                // blanket grant on `corabase` reaches tables made after it.
-                await sql(revokeInternalTableSql(frameworkTableSchema(), "staged_changes"));
+                // blanket grant on `cora` reaches tables made after it.
+                await sql(revokeInternalTableSql("cora", "staged_changes"));
             })().catch((error: unknown) => {
                 ensured = undefined;
                 throw error;
@@ -161,7 +160,7 @@ export function createStagedChangeStore(sql: SqlExecutor): StagedChangeStore {
 
         async insert(change: NewStagedChange): Promise<StagedChange> {
             const rows = await sql(
-                `INSERT INTO ${table()} (collection_slug, operation, target_record_id, before_data, proposed_data,
+                `INSERT INTO ${TABLE} (collection_slug, operation, target_record_id, before_data, proposed_data,
                                        actor_type, actor_id, actor_label, reason)
                  VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, $9)
                  RETURNING ${COLUMNS}`,
@@ -183,7 +182,7 @@ export function createStagedChangeStore(sql: SqlExecutor): StagedChangeStore {
         async getMany(ids: readonly string[]): Promise<StagedChange[]> {
             const valid = ids.filter(isStagedChangeId).map(id => id.toLowerCase());
             if (valid.length === 0) return [];
-            const rows = await sql(`SELECT ${COLUMNS} FROM ${table()} WHERE id = ANY($1::uuid[])`, [valid]);
+            const rows = await sql(`SELECT ${COLUMNS} FROM ${TABLE} WHERE id = ANY($1::uuid[])`, [valid]);
             const byId = new Map(rows.map(row => [String(row.id), rowToStagedChange(row)]));
             return valid.flatMap(id => byId.get(id) ?? []);
         },
@@ -199,9 +198,9 @@ export function createStagedChangeStore(sql: SqlExecutor): StagedChangeStore {
                 params.push(filter.status);
                 where.push(`status = $${params.length}`);
             }
-            const counted = await sql(`SELECT count(*) AS total FROM ${table()} WHERE ${where.join(" AND ")}`, params);
+            const counted = await sql(`SELECT count(*) AS total FROM ${TABLE} WHERE ${where.join(" AND ")}`, params);
             const rows = await sql(
-                `SELECT ${COLUMNS} FROM ${table()}
+                `SELECT ${COLUMNS} FROM ${TABLE}
                  WHERE ${where.join(" AND ")}
                  ORDER BY created_at DESC, id
                  LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -215,7 +214,7 @@ total: Number(counted[0]?.total ?? 0) };
             const valid = ids.filter(isStagedChangeId);
             if (valid.length === 0) return [];
             const rows = await sql(
-                `UPDATE ${table()}
+                `UPDATE ${TABLE}
                  SET status = $2, reviewed_by = $3, reviewed_at = NOW(), review_note = $4
                  WHERE id = ANY($1::uuid[]) AND status = 'pending'
                  RETURNING ${COLUMNS}`,
@@ -228,7 +227,7 @@ total: Number(counted[0]?.total ?? 0) };
             const valid = ids.filter(isStagedChangeId);
             if (valid.length === 0) return;
             await sql(
-                `UPDATE ${table()}
+                `UPDATE ${TABLE}
                  SET status = 'pending', reviewed_by = NULL, reviewed_at = NULL, review_note = NULL
                  WHERE id = ANY($1::uuid[])`,
                 [valid]

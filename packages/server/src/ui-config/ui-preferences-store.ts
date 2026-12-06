@@ -1,6 +1,6 @@
 /**
  * Persistence for UI preferences: how the panel presents each table, for the
- * whole workspace or for one user (`corabase.ui_preferences`).
+ * whole workspace or for one user (`cora.ui_preferences`).
  *
  * A row is one table's {@link UiTablePreferences} delta — labels, column
  * order and widths, hidden columns, view modes, enum labels — for one scope:
@@ -9,7 +9,7 @@
  * a column or switches a view. The schema is not here: column types, rules
  * and the rest live in `backend/schema/*.ts`.
  *
- * One table in the `corabase` schema, revoked from `cora_user` like every
+ * One table in the `cora` schema, revoked from `cora_user` like every
  * other internal table: the server reads and writes it on the caller's
  * behalf, after checking who they are; the role RLS scopes never touches it.
  *
@@ -20,14 +20,14 @@
  * @module
  */
 import type { DataDriver, UiPreferenceScope, UiPreferences, UiTablePreferences } from "@corabase/types";
-import { frameworkTableSchema, isSQLAdmin, isUiTablePreferences, mergeUiTablePreferences } from "@corabase/types";
+import { isSQLAdmin, isUiTablePreferences, mergeUiTablePreferences } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
 import { createDdlBootstrapper, provisioningExec, type SqlExec } from "../boot/ddl-bootstrap";
 import { logger } from "../utils/logger";
 import { ApiError } from "../api/errors";
 import { UI_PREFERENCES_MAX_BYTES } from "./ui-config-bounds";
 
-const table = (): string => `${frameworkTableSchema()}.ui_preferences`;
+const TABLE = "cora.ui_preferences";
 
 /** Whose preferences: the workspace's, or one user's. */
 export interface UiPreferenceOwner {
@@ -105,7 +105,7 @@ export function createUiPreferencesStore(
 
     const read = async (owner: string, scope: UiPreferenceScope, slug: string): Promise<UiTablePreferences> => {
         const rows = await exec(
-            `SELECT preferences FROM ${table()} WHERE scope = $1 AND owner = $2 AND table_slug = $3`,
+            `SELECT preferences FROM ${TABLE} WHERE scope = $1 AND owner = $2 AND table_slug = $3`,
             [scope, owner, slug]
         );
         return rows.length > 0 ? storedPreferences(rows[0].preferences, `${scope} ${slug}`) ?? {} : {};
@@ -113,8 +113,8 @@ export function createUiPreferencesStore(
 
     return {
         async ensureTables() {
-            await ddl.ensureObject(table(), `
-                CREATE TABLE IF NOT EXISTS ${table()} (
+            await ddl.ensureObject(TABLE, `
+                CREATE TABLE IF NOT EXISTS ${TABLE} (
                     scope        text NOT NULL CHECK (scope IN ('workspace', 'user')),
                     owner        text NOT NULL DEFAULT '',
                     table_slug   text NOT NULL,
@@ -124,24 +124,24 @@ export function createUiPreferencesStore(
                     PRIMARY KEY (scope, owner, table_slug)
                 )
             `);
-            const [schema, name] = table().split(".");
-            await ddl.step(`revoke ${table()}`, () => exec(revokeInternalTableSql(schema, name)));
+            const [schema, name] = TABLE.split(".");
+            await ddl.step(`revoke ${TABLE}`, () => exec(revokeInternalTableSql(schema, name)));
 
             // The bootstrapper logs a failed statement rather than throwing;
             // routes over a missing table would fail every request, so ask.
-            const rows = await exec(`SELECT to_regclass($1) AS present`, [table()]);
+            const rows = await exec(`SELECT to_regclass($1) AS present`, [TABLE]);
             if (rows[0]?.present == null) {
                 throw new Error(options.provision === false
-                    ? `The UI preferences table ${table()} does not exist, and this backend changes nothing in its database. `
+                    ? `The UI preferences table ${TABLE} does not exist, and this backend changes nothing in its database. `
                       + "A provisioning run creates it."
-                    : `The UI preferences table ${table()} was not created. Check the boot log above for the statement `
-                      + `that failed, which is usually a permissions problem on the \`${frameworkTableSchema()}\` schema.`);
+                    : `The UI preferences table ${TABLE} was not created. Check the boot log above for the statement `
+                      + "that failed, which is usually a permissions problem on the `cora` schema.");
             }
         },
 
         async list(owner) {
             const rows = await exec(
-                `SELECT table_slug, preferences FROM ${table()} WHERE scope = $1 AND owner = $2 ORDER BY table_slug`,
+                `SELECT table_slug, preferences FROM ${TABLE} WHERE scope = $1 AND owner = $2 ORDER BY table_slug`,
                 [owner.scope, ownerKey(owner)]
             );
             // A Map, not assignment into `{}`: a stored slug of `__proto__`
@@ -166,7 +166,7 @@ export function createUiPreferencesStore(
                     `"${slug}"'s preferences would take more than ${UI_PREFERENCES_MAX_BYTES / 1024} KB. Reset them, or save fewer.`);
             }
             await exec(
-                `INSERT INTO ${table()} (scope, owner, table_slug, preferences, updated_by, updated_at)
+                `INSERT INTO ${TABLE} (scope, owner, table_slug, preferences, updated_by, updated_at)
                  VALUES ($1, $2, $3, $4::jsonb, $5, now())
                  ON CONFLICT (scope, owner, table_slug)
                  DO UPDATE SET preferences = EXCLUDED.preferences, updated_by = EXCLUDED.updated_by, updated_at = now()`,
@@ -176,7 +176,7 @@ export function createUiPreferencesStore(
         },
 
         async remove(owner, slug) {
-            await exec(`DELETE FROM ${table()} WHERE scope = $1 AND owner = $2 AND table_slug = $3`, [owner.scope, ownerKey(owner), slug]);
+            await exec(`DELETE FROM ${TABLE} WHERE scope = $1 AND owner = $2 AND table_slug = $3`, [owner.scope, ownerKey(owner), slug]);
         }
     };
 }

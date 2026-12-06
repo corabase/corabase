@@ -5,7 +5,7 @@ import {
     sampleSelf,
     requestDeltas,
     RETENTION_DAYS,
-    metricsHistoryTable,
+    METRICS_HISTORY_TABLE,
     METRIC_SERIES
 } from "../src/metrics/history-store";
 
@@ -24,7 +24,7 @@ describe("metrics history — the table", () => {
         const { exec, calls } = fakeExec();
         await ensureMetricsHistory(exec);
         const sql = calls.map(c => c.sql).join("\n");
-        expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${metricsHistoryTable()}`);
+        expect(sql).toContain(`CREATE TABLE IF NOT EXISTS ${METRICS_HISTORY_TABLE}`);
         // Descending, because every read is "this series, bounded by time,
         // newest end first". The primary key's ascending order makes that a
         // backwards scan.
@@ -273,7 +273,7 @@ describe("metrics history — the end-user role cannot address it", () => {
         await ensureMetricsHistory(exec);
         const revoke = calls.find(c => c.sql.includes("REVOKE ALL"));
         expect(revoke).toBeDefined();
-        expect(revoke!.sql).toContain('"corabase"."metric_samples"');
+        expect(revoke!.sql).toContain('"cora"."metric_samples"');
         expect(revoke!.sql).toContain("cora_user");
     });
 
