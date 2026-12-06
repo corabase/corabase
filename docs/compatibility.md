@@ -258,7 +258,7 @@ Two more identifying signals, neither of which gates anything on its own:
   project's `schemaVersion` *and* its `runtime` (`version` and `contract`). A
   CI job comparing its generated SDK against a live project needs no
   credentials, and neither does a client asking which runtime it is talking to.
-- **`User-Agent: rebase-cli/<version>`** goes on every `cora cloud` request.
+- **`User-Agent: corabase-cli/<version> rebase-cli/<version>`** goes on every `cora cloud` request.
   The control plane's wire format runs ahead of what is published to npm, so it
   needs to be able to answer an old client with `CLI_TOO_OLD` and the minimum
   version — which it can only do for a caller that says who it is.

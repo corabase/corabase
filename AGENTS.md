@@ -6,7 +6,7 @@ task before you start:
 
 - [`coding-standards.md`](.agent/workflows/coding-standards.md) covers the TypeScript
   rules (no `any`, no structural casts, `isSQLAdmin`), i18n, and the auth helpers.
-- [`rebase-architecture.md`](.agent/workflows/rebase-architecture.md) covers package
+- [`corabase-architecture.md`](.agent/workflows/corabase-architecture.md) covers package
   entry points, CMS vs. Studio mode, and where code belongs.
 - [`schema-migration.md`](.agent/workflows/schema-migration.md) covers changing a
   table and applying the migration, including every relation kind.

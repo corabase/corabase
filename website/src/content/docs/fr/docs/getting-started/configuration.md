@@ -1,5 +1,5 @@
 ---
-sourceHash: 2cacb152c4e032c3
+sourceHash: 571ec86d35d8ced4
 title: Environnement & Configuration
 sidebar_label: Configuration
 description: Toutes les variables d'environnement et options de configuration pour les projets Corabase.
@@ -247,7 +247,7 @@ Un projet éjecté prend ces décisions dans son propre code.
 | `CORABASE_RLS_POLICY_TARGET` | `requestRole` restreint les politiques permissives de Corabase au(x) rôle(s) de requête, de sorte que les autres rôles lisant les mêmes tables ne reçoivent rien de celles-ci. | `public` |
 | `CORABASE_RLS_ADMIN_POLICIES` | `public` écrit les politiques que seul le contexte serveur ou un administrateur peut franchir sous la forme `TO public`, et exécute les admins sous le rôle de requête. Par défaut, elles sont configurées sur `TO cora_admin`, afin que les lectures des utilisateurs connectés limitées au propriétaire puissent utiliser l'index de propriétaire. Voir [Requêtes d'administration et `cora_admin`](/docs/deployment/existing-database/#admin-requests-and-cora_admin). | `adminRole` |
 | `CORABASE_RLS_DEFAULT_POLICIES` | `false` supprime la politique de base serveur-ou-admin de chaque table. | `true` |
-| `CORABASE_RLS_IDENTITY` | `supabase` définit également `request.jwt.claims` et `request.jwt.claim.*`, de sorte que les politiques écrites avec `auth.uid()` voient l'appelant. | `rebase` |
+| `CORABASE_RLS_IDENTITY` | `supabase` définit également `request.jwt.claims` et `request.jwt.claim.*`, de sorte que les politiques écrites avec `auth.uid()` voient l'appelant. | `corabase` |
 | `CORABASE_RLS_SHARED_ROLE` | Comportement au démarrage lorsqu'un autre identifiant peut basculer vers le rôle de requête : `warn`, `refuse` ou `ignore`. | `warn` |
 | `CORABASE_BASE_PATH` | Chemin de base pour chaque route d'API. Le client doit être informé de la même valeur — voir [Modification de `basePath`](#modification-de-basepath). | `/api` |
 | `CORABASE_SERVE_STATIC` | Sert les assets statiques/d'administration du bundle depuis ce processus. Désactivez-le lorsqu'un CDN est placé devant. | `true` |

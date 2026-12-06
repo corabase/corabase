@@ -1,5 +1,5 @@
 ---
-sourceHash: 5cffa0a3a1178e3e
+sourceHash: e92338e553f8e55a
 title: Agent Skills
 sidebar_label: Agent Skills
 description: cora skills install schreibt 24 Corabase-Referenz-Skills in Ihr Repository, genau in dem Layout, das Ihr KI-Assistent erwartet – Cursor, Claude Code, Windsurf, Gemini CLI und Antigravity.
@@ -66,18 +66,18 @@ Es werden sieben Ziele unterstützt – eines für jede Verweisdatei, die `cora 
 
 | `--agent` | Assistent | Geschrieben nach |
 |---|---|---|
-| `cursor` | Cursor | `.cursor/rules/rebase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
+| `cursor` | Cursor | `.cursor/rules/corabase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
 | `claude` | Claude Code | `.claude/skills/<skill>/SKILL.md` |
-| `windsurf` | Windsurf | `.windsurf/rules/rebase.md` + `.windsurf/rules/<skill>/SKILL.md` |
+| `windsurf` | Windsurf | `.windsurf/rules/corabase.md` + `.windsurf/rules/<skill>/SKILL.md` |
 | `gemini` | Gemini CLI / Antigravity | `.agents/skills/<skill>/SKILL.md` |
 | `codex` | Codex CLI | `.agents/skills/<skill>/SKILL.md` |
-| `kiro` | Kiro | `.kiro/steering/rebase.md` + `.kiro/steering/<skill>/SKILL.md` |
-| `copilot` | GitHub Copilot | `.github/instructions/rebase.instructions.md` + `<skill>/SKILL.md` |
+| `kiro` | Kiro | `.kiro/steering/corabase.md` + `.kiro/steering/<skill>/SKILL.md` |
+| `copilot` | GitHub Copilot | `.github/instructions/corabase.instructions.md` + `<skill>/SKILL.md` |
 
 :::note[Cursor, Windsurf, Kiro und Copilot erhalten eine dauerhaft aktive Datei]
 Diese vier laden ihr gesamtes Regelverzeichnis in jede Anfrage. Eine Regeldatei pro Skill bedeutete etwa **84.000 Zeichen** an Corabase-Referenz vor jeder gestellten Frage, egal ob es um Corabase ging oder nicht – und eine Anweisung, die ein Assistent nur überfliegt, befolgt er meist nicht.
 
-Stattdessen erhalten sie `rebase.mdc` (oder `rebase.md`): einen ~3 KB großen Index mit `alwaysApply: true`, der auflistet, was jeder Skill abdeckt und welche Datei zu lesen ist. Die Inhalte liegen in Unterverzeichnissen pro Skill und werden bei Bedarf geladen.
+Stattdessen erhalten sie `corabase.mdc` (oder `corabase.md`): einen ~3 KB großen Index mit `alwaysApply: true`, der auflistet, was jeder Skill abdeckt und welche Datei zu lesen ist. Die Inhalte liegen in Unterverzeichnissen pro Skill und werden bei Bedarf geladen.
 :::
 
 `gemini` deckt **sowohl** Gemini CLI als auch Antigravity ab – beide lesen dasselbe `.agents/`-Verzeichnis, daher gibt es keinen separaten `antigravity`-Wert. Codex liest es ebenfalls; die Angabe von sowohl `gemini` als auch `codex` schreibt das Verzeichnis einmalig.

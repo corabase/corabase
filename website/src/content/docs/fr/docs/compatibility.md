@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d103ff60e2b3504
+sourceHash: b26e4f253444229c
 slug: fr/docs/compatibility
 title: Compatibilité
 description: Ce que Corabase garantit d'une version à l'autre et ce qu'il ne garantit pas — les six contrats versionnés, la façon dont chacun échoue et ce qui peut encore changer dans une version mineure.
@@ -286,7 +286,7 @@ soit à lui seul :
   le `schemaVersion` du projet *ainsi que* son `runtime` (`version` et `contract`).
   Un job de CI comparant son SDK généré avec un projet en production n'a pas besoin
   d'identifiants, tout comme un client souhaitant savoir à quel runtime il s'adresse.
-- **`User-Agent: rebase-cli/<version>`** accompagne chaque requête `cora cloud`.
+- **`User-Agent: corabase-cli/<version> rebase-cli/<version>`** accompagne chaque requête `cora cloud`.
   Le format réseau du plan de contrôle évolue plus vite que ce qui est publié sur
   npm, il doit donc pouvoir répondre `CLI_TOO_OLD` avec la version minimale requise
   à un client trop ancien — ce qu'il ne peut faire que pour un appelant qui

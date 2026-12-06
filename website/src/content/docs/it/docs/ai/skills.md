@@ -1,5 +1,5 @@
 ---
-sourceHash: 5cffa0a3a1178e3e
+sourceHash: e92338e553f8e55a
 title: Agent Skills
 sidebar_label: Agent Skills
 description: cora skills install scrive 24 skill di riferimento di Corabase nel tuo repository, nel layout previsto dal tuo assistente IA — Cursor, Claude Code, Windsurf, Gemini CLI e Antigravity.
@@ -87,13 +87,13 @@ Sono supportati sette target — uno per ogni file puntatore scritto da `cora in
 
 | `--agent` | Assistente | Scritto in |
 |---|---|---|
-| `cursor` | Cursor | `.cursor/rules/rebase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
+| `cursor` | Cursor | `.cursor/rules/corabase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
 | `claude` | Claude Code | `.claude/skills/<skill>/SKILL.md` |
-| `windsurf` | Windsurf | `.windsurf/rules/rebase.md` + `.windsurf/rules/<skill>/SKILL.md` |
+| `windsurf` | Windsurf | `.windsurf/rules/corabase.md` + `.windsurf/rules/<skill>/SKILL.md` |
 | `gemini` | Gemini CLI / Antigravity | `.agents/skills/<skill>/SKILL.md` |
 | `codex` | Codex CLI | `.agents/skills/<skill>/SKILL.md` |
-| `kiro` | Kiro | `.kiro/steering/rebase.md` + `.kiro/steering/<skill>/SKILL.md` |
-| `copilot` | GitHub Copilot | `.github/instructions/rebase.instructions.md` + `<skill>/SKILL.md` |
+| `kiro` | Kiro | `.kiro/steering/corabase.md` + `.kiro/steering/<skill>/SKILL.md` |
+| `copilot` | GitHub Copilot | `.github/instructions/corabase.instructions.md` + `<skill>/SKILL.md` |
 
 :::note[Cursor, Windsurf, Kiro e Copilot ottengono un unico file sempre attivo]
 Questi quattro caricano l'intera directory delle regole in ogni richiesta. Avere un file di regole per
@@ -101,7 +101,7 @@ ogni skill avrebbe significato circa **84.000 caratteri** di documentazione Cora
 domanda posta dall'utente, a prescindere dal fatto che riguardasse Corabase o meno — e
 un'istruzione letta superficialmente da un assistente è un'istruzione che non verrà seguita.
 
-Ricevono invece `rebase.mdc` (o `rebase.md`): un indice di ~3 KB con
+Ricevono invece `corabase.mdc` (o `corabase.md`): un indice di ~3 KB con
 `alwaysApply: true`, che elenca gli argomenti trattati da ogni skill e il relativo file da leggere. I
 contenuti risiedono in sottodirectory per singola skill e vengono aperti su richiesta.
 :::

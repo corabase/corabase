@@ -86,13 +86,13 @@ Seven targets are supported — one for every pointer file `cora init` writes:
 
 | `--agent` | Assistant | Written to |
 |---|---|---|
-| `cursor` | Cursor | `.cursor/rules/rebase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
+| `cursor` | Cursor | `.cursor/rules/corabase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
 | `claude` | Claude Code | `.claude/skills/<skill>/SKILL.md` |
-| `windsurf` | Windsurf | `.windsurf/rules/rebase.md` + `.windsurf/rules/<skill>/SKILL.md` |
+| `windsurf` | Windsurf | `.windsurf/rules/corabase.md` + `.windsurf/rules/<skill>/SKILL.md` |
 | `gemini` | Gemini CLI / Antigravity | `.agents/skills/<skill>/SKILL.md` |
 | `codex` | Codex CLI | `.agents/skills/<skill>/SKILL.md` |
-| `kiro` | Kiro | `.kiro/steering/rebase.md` + `.kiro/steering/<skill>/SKILL.md` |
-| `copilot` | GitHub Copilot | `.github/instructions/rebase.instructions.md` + `<skill>/SKILL.md` |
+| `kiro` | Kiro | `.kiro/steering/corabase.md` + `.kiro/steering/<skill>/SKILL.md` |
+| `copilot` | GitHub Copilot | `.github/instructions/corabase.instructions.md` + `<skill>/SKILL.md` |
 
 :::note[Cursor, Windsurf, Kiro and Copilot get one always-on file]
 Those four load their whole rules directory into every request. A rule file per
@@ -100,7 +100,7 @@ skill meant about **84,000 characters** of Corabase reference in front of every
 question a person asked, whether or not it was about Corabase — and an
 instruction an assistant skims is one it does not follow.
 
-They get `rebase.mdc` (or `rebase.md`) instead: a ~3 KB index with
+They get `corabase.mdc` (or `corabase.md`) instead: a ~3 KB index with
 `alwaysApply: true`, listing what each skill covers and the file to read. The
 bodies sit in per-skill subdirectories and are opened on demand.
 :::

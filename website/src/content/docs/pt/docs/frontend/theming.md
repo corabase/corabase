@@ -1,5 +1,5 @@
 ---
-sourceHash: 4204d90b80310569
+sourceHash: 5fc8a2ff07f92831
 title: Temas e Marca
 sidebar_label: Temas e Marca
 description: Aplique a sua marca no admin — cores, fontes, cantos, superfícies, modo claro e escuro, logotipo e tela de login — substituindo alguns tokens de CSS, sem precisar reescrever componentes.
@@ -71,7 +71,7 @@ Em vez disso, o `<Corabase>` pode derivar a cor da marca, a escala de neutros, a
 | `background` | Uma cor base cujo matiz e luminosidade tingem a escala de neutros e as superfícies. Opcional. |
 | `contrast` | `"normal"` (o padrão) ou `"high"`, para linhas finas e degraus de texto mais fortes. |
 
-Cada valor é calculado em OKLCH e mantido dentro do sRGB, e o `--color-on-primary` é escolhido para ser legível sobre a cor de destaque. O resultado é um elemento `<style data-rebase-theme>` com os tokens claros e escuros, adicionado ao head do documento enquanto o `<Corabase>` estiver montado. `deriveCorabaseTheme` e `buildThemeStyleSheet`, de `@corabase/ui`, fornecem os mesmos tokens e a mesma folha de estilo fora do `<Corabase>`.
+Cada valor é calculado em OKLCH e mantido dentro do sRGB, e o `--color-on-primary` é escolhido para ser legível sobre a cor de destaque. O resultado é um elemento `<style data-corabase-theme>` com os tokens claros e escuros, adicionado ao head do documento enquanto o `<Corabase>` estiver montado. `deriveCorabaseTheme` e `buildThemeStyleSheet`, de `@corabase/ui`, fornecem os mesmos tokens e a mesma folha de estilo fora do `<Corabase>`.
 
 ## Fontes
 

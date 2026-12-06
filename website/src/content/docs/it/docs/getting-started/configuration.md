@@ -1,5 +1,5 @@
 ---
-sourceHash: 2cacb152c4e032c3
+sourceHash: 571ec86d35d8ced4
 title: Ambiente e configurazione
 sidebar_label: Configurazione
 description: Tutte le variabili d'ambiente e le opzioni di configurazione per i progetti Corabase.
@@ -243,7 +243,7 @@ Un progetto che ha eseguito l'eject gestisce invece queste decisioni direttament
 | `CORABASE_RLS_POLICY_TARGET` | `requestRole` restringe i criteri permissivi di Corabase al/ai ruolo/i di richiesta, impedendo ad altri ruoli che leggono le stesse tabelle di beneficiarne. | `public` |
 | `CORABASE_RLS_ADMIN_POLICIES` | `public` applica i criteri che solo il contesto del server o un amministratore possono soddisfare `TO public`, ed esegue gli amministratori come ruolo di richiesta. Di default sono impostati `TO cora_admin`, così che le letture circoscritte al proprietario per utenti autenticati possano sfruttare l'indice owner. Vedere [Richieste admin e `cora_admin`](/docs/deployment/existing-database/#admin-requests-and-cora_admin). | `adminRole` |
 | `CORABASE_RLS_DEFAULT_POLICIES` | `false` rimuove la policy di base per server o admin da ogni tabella. | `true` |
-| `CORABASE_RLS_IDENTITY` | `supabase` imposta anche `request.jwt.claims` e `request.jwt.claim.*`, consentendo ai criteri scritti con `auth.uid()` di identificare il chiamante. | `rebase` |
+| `CORABASE_RLS_IDENTITY` | `supabase` imposta anche `request.jwt.claims` e `request.jwt.claim.*`, consentendo ai criteri scritti con `auth.uid()` di identificare il chiamante. | `corabase` |
 | `CORABASE_RLS_SHARED_ROLE` | Comportamento all'avvio se un altro login può assumere il ruolo di richiesta: `warn`, `refuse` o `ignore`. | `warn` |
 | `CORABASE_BASE_PATH` | Percorso di base per tutte le route API. Il client deve essere configurato in modo conforme — vedere [Modifica di `basePath`](#modifica-di-basepath). | `/api` |
 | `CORABASE_SERVE_STATIC` | Serve le risorse statiche e di amministrazione del bundle da questo processo. Disabilitare in presenza di un CDN a monte. | `true` |

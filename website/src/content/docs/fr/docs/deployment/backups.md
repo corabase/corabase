@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a03080282c7230d
+sourceHash: 320e902410f3e236
 title: Sauvegardes et restauration
 sidebar_label: Sauvegardes
 description: Effectuez, planifiez, listez et restaurez des sauvegardes de base de données avec pg_dump — ce qu'une sauvegarde contient, le fichier de rôles associé, et le seul élément non couvert, vos fichiers téléversés.
@@ -33,7 +33,7 @@ cora db backup --out s3://my-private-bucket/backups
 cora db backups list
 
 # Restaurer dans une NOUVELLE base de données (ne touche pas à celle en production)
-cora db restore ./backups/rebase-app-20260714T030000Z.dump \
+cora db restore ./backups/corabase-app-20260714T030000Z.dump \
   --create-db --target-db app_restored
 ```
 
@@ -57,13 +57,13 @@ ligne de commande, afin qu'aucun message d'erreur ou liste de processus ne l'aff
 
 `cora db backup` exécute `pg_dump` au format personnalisé (`-Fc`), qui est compressé
 et peut être restauré de manière sélective. Les fichiers sont nommés
-`rebase-<db>-<YYYYMMDD>T<HHMMSS>Z.dump` ; l'horodatage UTC présent dans le nom sert
+`corabase-<db>-<YYYYMMDD>T<HHMMSS>Z.dump` ; l'horodatage UTC présent dans le nom sert
 au tri pour la rétention et le listage.
 
 | Option | Description |
 | --- | --- |
 | `--out`, `-o` | Un chemin local, ou une URL `s3://bucket/prefix` / `gs://bucket/prefix`. Valeur par défaut : `$BACKUP_DESTINATION`, puis `./backups` dans le répertoire d'exécution de `cora`. |
-| `--exclude-schema <s>` | Exclure un schéma du dump (répétable). Tout motif correspondant à `rebase` est refusé — voir ci-dessous. |
+| `--exclude-schema <s>` | Exclure un schéma du dump (répétable). Tout motif correspondant à `cora` est refusé — voir ci-dessous. |
 | `--no-owner` | Omettre les commandes de propriété, pour restaurer sous un rôle différent. |
 | `--enable-row-security` | Effectuer le dump en tant que sujet administrateur au lieu d'échouer sur la sécurité au niveau des lignes (RLS). **Peut générer un dump partiel** — voir [Sécurité au niveau des lignes](#sécurité-au-niveau-des-lignes-et-le-dump-silencieusement-incomplet). |
 | `--row-security-role <r>` | Le rôle à utiliser pour la lecture avec le flag ci-dessus. Valeur par défaut : `admin`. |
@@ -78,7 +78,7 @@ variables `S3_*` que votre backend (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`,
 ### Le fichier de rôles
 
 Chaque sauvegarde écrit un second fichier à côté du dump :
-`rebase-<db>-<…>Z.globals.sql`, généré par
+`corabase-<db>-<…>Z.globals.sql`, généré par
 `pg_dumpall --globals-only --no-role-passwords`. Un `pg_dump` exécuté au niveau d'une base de données
 ne peut pas inclure les rôles globaux du cluster, et les privilèges ainsi que les politiques de sécurité
 au niveau des lignes du dump en mentionnent un : `cora_user`. Restauré dans un nouveau Postgres sans ce rôle, le
@@ -100,10 +100,10 @@ vide : les tables qu'il contient comportent des politiques appelant des fonction
 qui en sont absentes.
 
 Ainsi,
-`cora db backup` refuse un `--exclude-schema` correspondant à `rebase`, selon les
-règles de motifs propres à pg_dump (`reb*` et `*` inclus), avant même d'exécuter quoi que ce soit.
+`cora db backup` refuse un `--exclude-schema` correspondant à `cora`, selon les
+règles de motifs propres à pg_dump (`cor*` et `*` inclus), avant même d'exécuter quoi que ce soit.
 Ces règles interprètent la syntaxe des expressions régulières hors des guillemets doubles, donc
-`[r]ebase` et `audit|rebase` sont également refusés, et le serveur est interrogé sur
+`[c]ora` et `audit|cora` sont également refusés, et le serveur est interrogé sur
 chaque motif avant l'exécution de `pg_dump`, avec le même moteur d'expressions régulières
 que celui utilisé par la requête interne de `pg_dump`.
 
@@ -239,7 +239,7 @@ plutôt dans Postgres sous Docker avec `--docker`.
 
 Avec `--clean`,
 la restauration remplace ce que contient la sauvegarde au sein d'une transaction unique. Elle supprime chaque
-schéma intégralement créé par la sauvegarde (comme `rebase`), ainsi que chaque table créée par la sauvegarde dans un schéma
+schéma intégralement créé par la sauvegarde (comme `cora`), ainsi que chaque table créée par la sauvegarde dans un schéma
 qu'elle ne crée pas elle-même (`public`), avec `CASCADE`, puis restaure le
 dump dans cette même transaction. Avant confirmation, elle liste les éléments supprimés qui ne sont
 pas contenus dans la sauvegarde, tels que `cora.atlas_schema_revisions` issu de

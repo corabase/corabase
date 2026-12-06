@@ -1,5 +1,5 @@
 ---
-sourceHash: a8616cf359e8bd07
+sourceHash: c12eece4f159c48d
 title: Autenticación
 sidebar_label: Autenticación
 description: Configura autenticación JWT, proveedores OAuth, correo SMTP, protección contra bots y la tabla de usuarios en el backend de Corabase.
@@ -113,7 +113,7 @@ const backend = await initializeCorabaseBackend({
 auth: { cookieAuth: { sameSite: "Lax" } }
 ```
 
-El token de actualización es la credencial de larga duración, y en el cuerpo cualquier vulnerabilidad XSS en la página puede leerlo. `cookieAuth` lo guarda en una cookie que los scripts de la página no pueden tocar: está activo a menos que se configure lo contrario, siempre en el runtime y desde la versión 0.30 en `initializeCorabaseBackend`. El token de **acceso** permanece en el cuerpo, para la cabecera `Authorization`. Una solicitud con `x-rebase-auth-flow: json` recibe el token de actualización en el cuerpo; con `cookieAuth: false` lo hacen todas las solicitudes, y un cliente de navegador necesita `authFlowMode: "json"`.
+El token de actualización es la credencial de larga duración, y en el cuerpo cualquier vulnerabilidad XSS en la página puede leerlo. `cookieAuth` lo guarda en una cookie que los scripts de la página no pueden tocar: está activo a menos que se configure lo contrario, siempre en el runtime y desde la versión 0.30 en `initializeCorabaseBackend`. El token de **acceso** permanece en el cuerpo, para la cabecera `Authorization`. Una solicitud con `x-corabase-auth-flow: json` recibe el token de actualización en el cuerpo; con `cookieAuth: false` lo hacen todas las solicitudes, y un cliente de navegador necesita `authFlowMode: "json"`.
 
 Se deben cumplir dos condiciones para evitar que el inicio de sesión falle por completo en lugar de degradarse: las peticiones del cliente (fetches) a los endpoints de autenticación necesitan `credentials: "include"`, y CORS debe permitir credenciales — lo que significa una lista explícita de orígenes, nunca `origin: "*"`. `AUTH_COOKIE_SAME_SITE` es la variable de entorno correspondiente a `sameSite`, y `AUTH_COOKIE_SECURE` a `secure`.
 
@@ -366,7 +366,7 @@ En producción esa ventana está cerrada, ya que un host con un nombre público 
 
 En un entorno local (laptop), esto significa que siempre puedes inicializar una base de datos nueva sin tener que poblarla manualmente. Para evitar ejecuciones concurrentes y condiciones de carrera en la generación del esquema durante la recarga en caliente (HMR) o el inicio, las operaciones de inicialización se sincronizan mediante un bloqueo consultivo (advisory lock) de Postgres:
 ```sql
-SELECT pg_advisory_xact_lock(hashtext('rebase_auth_functions_init'));
+SELECT pg_advisory_xact_lock(hashtext('cora_auth_functions_init'));
 ```
 
 ## La tabla de usuarios

@@ -430,7 +430,7 @@ prima `corabase_project_current`.
 
 ### Su quale progetto agisce una chiamata
 
-`activeProject` è a livello di intera macchina, e un server viene spesso installato una sola volta per l'intera macchina. Pertanto, ogni tool che agisce su un progetto (tutti tranne i tool di registro `corabase_project_*`, `corabase_cloud_projects_list`, `corabase_cloud_provision` e `corabase_dev_logs`) risolve il proprio progetto **per singola chiamata**, e accetta un parametro opzionale `project`: il nome di un progetto registrato, oppure uno slug o id di Corabase Cloud. La chiamata viene verificata a fronte del collegamento Cloud (`.rebase/cloud.json`) della directory in cui opera la sessione: la prima [root](https://modelcontextprotocol.io/specification/latest/client/roots) del client, altrimenti la directory di lavoro del server.
+`activeProject` è a livello di intera macchina, e un server viene spesso installato una sola volta per l'intera macchina. Pertanto, ogni tool che agisce su un progetto (tutti tranne i tool di registro `corabase_project_*`, `corabase_cloud_projects_list`, `corabase_cloud_provision` e `corabase_dev_logs`) risolve il proprio progetto **per singola chiamata**, e accetta un parametro opzionale `project`: il nome di un progetto registrato, oppure uno slug o id di Corabase Cloud. La chiamata viene verificata a fronte del collegamento Cloud (`.corabase/cloud.json`) della directory in cui opera la sessione: la prima [root](https://modelcontextprotocol.io/specification/latest/client/roots) del client, altrimenti la directory di lavoro del server.
 
 | La chiamata | La directory della sessione | Risultato |
 |---|---|---|

@@ -336,11 +336,11 @@ needs the rows.
 
 A scaffolded project leaves `DATABASE_URL` unset on purpose: `cora dev` and
 the `cora db` commands find the managed development database (PGlite, under
-`.rebase/`) themselves, and `cora db url` prints the one in use. Set it only
+`.corabase/`) themselves, and `cora db url` prints the one in use. Set it only
 for a PostgreSQL of your own — in the project root's `.env`:
 
 ```env
-DATABASE_URL=postgresql://user:password@localhost:5432/rebase
+DATABASE_URL=postgresql://user:password@localhost:5432/myapp
 ```
 
 ### Migration Already Applied

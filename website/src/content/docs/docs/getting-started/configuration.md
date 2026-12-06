@@ -246,7 +246,7 @@ image. A project that has ejected owns these decisions in its own code instead.
 | `CORABASE_RLS_POLICY_TARGET` | `requestRole` narrows Corabase's permissive policies to the request role(s), so other roles reading the same tables get nothing from them. | `public` |
 | `CORABASE_RLS_ADMIN_POLICIES` | `public` writes the policies only the server context or an admin can pass `TO public`, and runs admins as the request role. By default they are `TO cora_admin`, so signed-in users' owner-scoped reads can use the owner index. See [Admin requests and `cora_admin`](/docs/deployment/existing-database/#admin-requests-and-cora_admin). | `adminRole` |
 | `CORABASE_RLS_DEFAULT_POLICIES` | `false` drops the server-or-admin baseline policy from every table. | `true` |
-| `CORABASE_RLS_IDENTITY` | `supabase` also sets `request.jwt.claims` and `request.jwt.claim.*`, so policies written with `auth.uid()` see the caller. | `rebase` |
+| `CORABASE_RLS_IDENTITY` | `supabase` also sets `request.jwt.claims` and `request.jwt.claim.*`, so policies written with `auth.uid()` see the caller. | `corabase` |
 | `CORABASE_RLS_SHARED_ROLE` | What a boot does when another login can switch into the request role: `warn`, `refuse` or `ignore`. | `warn` |
 | `CORABASE_BASE_PATH` | Base path for every API route. The client must be told the same thing — see [Changing `basePath`](#changing-basepath). | `/api` |
 | `CORABASE_SERVE_STATIC` | Serve the bundle's static/admin assets from this process. Turn it off when a CDN sits in front. | `true` |

@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a03080282c7230d
+sourceHash: 320e902410f3e236
 title: Copias de seguridad y restauración
 sidebar_label: Copias de seguridad
 description: "Realice, programe, liste y restaure copias de seguridad de la base de datos con pg_dump — qué contiene una copia de seguridad, el archivo de roles que la acompaña y lo único que no cubre: sus archivos subidos."
@@ -33,7 +33,7 @@ cora db backup --out s3://my-private-bucket/backups
 cora db backups list
 
 # Restore into a FRESH database (does not touch the live one)
-cora db restore ./backups/rebase-app-20260714T030000Z.dump \
+cora db restore ./backups/corabase-app-20260714T030000Z.dump \
   --create-db --target-db app_restored
 ```
 
@@ -57,13 +57,13 @@ por lo que ningún mensaje de error ni lista de procesos la mostrará.
 
 `cora db backup` ejecuta `pg_dump` en formato personalizado (`-Fc`), que está comprimido
 y puede restaurarse selectivamente. Los archivos se nombran
-`rebase-<db>-<YYYYMMDD>T<HHMMSS>Z.dump`; la marca de tiempo UTC en el nombre es por lo que
+`corabase-<db>-<YYYYMMDD>T<HHMMSS>Z.dump`; la marca de tiempo UTC en el nombre es por lo que
 se ordenan la retención y el listado.
 
 | Opción | Descripción |
 | --- | --- |
 | `--out`, `-o` | Una ruta local o una URL `s3://bucket/prefix` / `gs://bucket/prefix`. Por defecto toma `$BACKUP_DESTINATION`, luego `./backups` en el directorio desde donde ejecuta `cora`. |
-| `--exclude-schema <s>` | Excluir un esquema del dump (repetible). Se rechazará cualquier patrón que coincida con `rebase` — consulte más abajo. |
+| `--exclude-schema <s>` | Excluir un esquema del dump (repetible). Se rechazará cualquier patrón que coincida con `cora` — consulte más abajo. |
 | `--no-owner` | Omitir comandos de propiedad, para restaurar como un rol diferente. |
 | `--enable-row-security` | Realizar el dump como un sujeto administrador en lugar de fallar por seguridad a nivel de fila. **Puede generar un dump parcial** — consulte [Seguridad a nivel de fila](#seguridad-a-nivel-de-fila-y-el-dump-que-queda-silenciosamente-incompleto). |
 | `--row-security-role <r>` | El rol con el que se leerá usando el flag anterior. El valor predeterminado es `admin`. |
@@ -78,7 +78,7 @@ variables `S3_*` que utiliza su backend (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_K
 ### El archivo de roles
 
 Cada copia de seguridad escribe un segundo archivo junto al dump:
-`rebase-<db>-<…>Z.globals.sql`, generado por
+`corabase-<db>-<…>Z.globals.sql`, generado por
 `pg_dumpall --globals-only --no-role-passwords`. Un `pg_dump` por base de datos
 no puede incluir roles de todo el clúster, y los permisos y políticas de seguridad
 a nivel de fila del dump mencionan uno: `cora_user`. Si se restaura en un nuevo Postgres sin él, el
@@ -100,10 +100,10 @@ de ninguna manera: las tablas que contiene tienen políticas que llaman a funcio
 que no están presentes.
 
 Por lo tanto,
-`cora db backup` rechaza un `--exclude-schema` que coincida con `rebase`, según
-las propias reglas de patrones de pg_dump (incluidos `reb*` y `*`), antes de ejecutar nada.
+`cora db backup` rechaza un `--exclude-schema` que coincida con `cora`, según
+las propias reglas de patrones de pg_dump (incluidos `cor*` y `*`), antes de ejecutar nada.
 Esas reglas procesan la sintaxis de expresiones regulares fuera de las comillas dobles, por lo que
-`[r]ebase` y `audit|rebase` también se rechazan, y se consulta al servidor sobre
+`[c]ora` y `audit|cora` también se rechazan, y se consulta al servidor sobre
 cada patrón antes de que `pg_dump` se ejecute, en el mismo motor de expresiones regulares
 que utiliza la propia consulta de `pg_dump`.
 
@@ -239,7 +239,7 @@ restaure en Postgres en Docker con `--docker`.
 
 Con `--clean`,
 la restauración reemplaza lo que contiene la copia de seguridad en una sola transacción. Elimina cada
-esquema que la copia crea por completo (por ejemplo, `rebase`), y cada tabla que la copia
+esquema que la copia crea por completo (por ejemplo, `cora`), y cada tabla que la copia
 crea en un esquema que no le pertenece (`public`), con `CASCADE`, y luego restaura el
 dump dentro de la misma transacción. Antes de pedir confirmación, enumera qué elementos se eliminarán que la
 copia de seguridad no contiene, como `cora.atlas_schema_revisions` de

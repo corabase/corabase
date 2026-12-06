@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a03080282c7230d
+sourceHash: 320e902410f3e236
 title: Backups und Wiederherstellung
 sidebar_label: Backups
 description: "Erstellen, planen, auflisten und wiederherstellen von Datenbank-Backups mit pg_dump – was ein Backup enthält, die begleitende Rollendatei und das Einzige, was nicht abgedeckt ist: Ihre hochgeladenen Dateien."
@@ -34,7 +34,7 @@ cora db backup --out s3://my-private-bucket/backups
 cora db backups list
 
 # Restore into a FRESH database (does not touch the live one)
-cora db restore ./backups/rebase-app-20260714T030000Z.dump \
+cora db restore ./backups/corabase-app-20260714T030000Z.dump \
   --create-db --target-db app_restored
 ```
 
@@ -58,13 +58,13 @@ Befehlszeile, sodass es in keiner Fehlermeldung oder Prozessliste sichtbar ist.
 
 `cora db backup` führt `pg_dump` im benutzerdefinierten Format (`-Fc`) aus, das komprimiert
 ist und selektiv wiederhergestellt werden kann. Dateien werden nach dem Schema
-`rebase-<db>-<YYYYMMDD>T<HHMMSS>Z.dump` benannt; der UTC-Zeitstempel im Namen dient der
+`corabase-<db>-<YYYYMMDD>T<HHMMSS>Z.dump` benannt; der UTC-Zeitstempel im Namen dient der
 Sortierung bei der Aufbewahrung (Retention) und Auflistung.
 
 | Option | Beschreibung |
 | --- | --- |
 | `--out`, `-o` | Ein lokaler Pfad oder eine `s3://bucket/prefix`- / `gs://bucket/prefix`-URL. Standardmäßig `$BACKUP_DESTINATION`, danach `./backups` in dem Verzeichnis, aus dem Sie `cora` ausführen. |
-| `--exclude-schema <s>` | Ein Schema aus dem Dump ausschließen (wiederholbar). Ein Muster, das auf `rebase` zutrifft, wird abgelehnt – siehe unten. |
+| `--exclude-schema <s>` | Ein Schema aus dem Dump ausschließen (wiederholbar). Ein Muster, das auf `cora` zutrifft, wird abgelehnt – siehe unten. |
 | `--no-owner` | Befehle zur Eigentümerschaft weglassen, um als eine andere Rolle wiederherzustellen. |
 | `--enable-row-security` | Als Administrator-Subjekt sichern, anstatt an Row-Level Security zu scheitern. **Kann zu einem unvollständigen Dump führen** – siehe [Row-Level Security](#row-level-security-und-der-dump-der-unbemerkt-unvollständig-ist-row-level-security-and-the-dump-that-is-silently-short). |
 | `--row-security-role <r>` | Die Rolle, als die mit dem obigen Flag gelesen werden soll. Standardmäßig `admin`. |
@@ -79,7 +79,7 @@ Für `s3://`-Ziele erstellt das CLI seinen Storage-Client aus denselben
 ### Die Rollendatei
 
 Jedes Backup schreibt eine zweite Datei neben den Dump:
-`rebase-<db>-<…>Z.globals.sql`, erzeugt durch
+`corabase-<db>-<…>Z.globals.sql`, erzeugt durch
 `pg_dumpall --globals-only --no-role-passwords`. Ein datenbankspezifisches `pg_dump`
 kann keine clusterweiten Rollen enthalten, und die Berechtigungen (Grants) und Row-Level-Security-Richtlinien
 des Dumps benennen eine solche – `cora_user`. Wird dies in ein neues Postgres ohne diese Rolle
@@ -102,9 +102,9 @@ die nicht vorhanden sind.
 
 Daher
 lehnt `cora db backup` ein `--exclude-schema`, das gemäß den pg_dump-eigenen Mustervorschriften
-auf `rebase` zutrifft (einschließlich `reb*` und `*`), ab, bevor irgendetwas ausgeführt wird.
+auf `cora` zutrifft (einschließlich `cor*` und `*`), ab, bevor irgendetwas ausgeführt wird.
 Diese Regeln leiten reguläre Ausdrücke außerhalb von doppelten Anführungszeichen weiter, sodass
-auch `[r]ebase` und `audit|rebase` abgelehnt werden; der Server wird vor der Ausführung von `pg_dump`
+auch `[c]ora` und `audit|cora` abgelehnt werden; der Server wird vor der Ausführung von `pg_dump`
 über jedes Muster mit derselben Regex-Engine abgefragt, die auch die interne Abfrage von `pg_dump`
 verwendet.
 
@@ -240,7 +240,7 @@ stattdessen mit `--docker` in Postgres in Docker wieder her.
 
 Mit `--clean`
 ersetzt die Wiederherstellung die im Backup enthaltenen Objekte in einer einzigen Transaktion. Es löscht jedes
-vom Backup erstellte Schema vollständig (z. B. `rebase`) sowie jede vom Backup erstellte
+vom Backup erstellte Schema vollständig (z. B. `cora`) sowie jede vom Backup erstellte
 Tabelle in einem fremden Schema (`public`) mit `CASCADE` und stellt den Dump dann
 in derselben Transaktion wieder her. Vor der Bestätigungsabfrage wird aufgelistet, was gelöscht wird, das nicht im
 Backup enthalten ist – wie etwa `cora.atlas_schema_revisions` aus

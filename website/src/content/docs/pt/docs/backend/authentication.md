@@ -1,5 +1,5 @@
 ---
-sourceHash: a8616cf359e8bd07
+sourceHash: c12eece4f159c48d
 title: Autenticação
 sidebar_label: Autenticação
 description: Configure a autenticação JWT, provedores OAuth, e-mail SMTP, proteção contra bots e a tabela de usuários no backend do Corabase.
@@ -113,7 +113,7 @@ const backend = await initializeCorabaseBackend({
 auth: { cookieAuth: { sameSite: "Lax" } }
 ```
 
-O refresh token é a credencial de longa duração e, no corpo da resposta, qualquer XSS na página pode lê-lo. `cookieAuth` o mantém em um cookie que os scripts da página não podem acessar: ativado a menos que você o desative, sempre no runtime e, desde a versão 0.30, no `initializeCorabaseBackend`. O token de **acesso** permanece no corpo, para o cabeçalho `Authorization`. Uma requisição com `x-rebase-auth-flow: json` recebe o refresh token no corpo; com `cookieAuth: false`, todas as requisições o recebem, e um cliente no navegador precisa de `authFlowMode: "json"`.
+O refresh token é a credencial de longa duração e, no corpo da resposta, qualquer XSS na página pode lê-lo. `cookieAuth` o mantém em um cookie que os scripts da página não podem acessar: ativado a menos que você o desative, sempre no runtime e, desde a versão 0.30, no `initializeCorabaseBackend`. O token de **acesso** permanece no corpo, para o cabeçalho `Authorization`. Uma requisição com `x-corabase-auth-flow: json` recebe o refresh token no corpo; com `cookieAuth: false`, todas as requisições o recebem, e um cliente no navegador precisa de `authFlowMode: "json"`.
 
 Duas coisas devem ser seguidas, caso contrário o login falha em vez de degradar graciosamente: as requisições fetch do cliente para os endpoints de autenticação precisam de `credentials: "include"`, e o CORS precisa permitir credenciais — o que significa uma lista explícita de origens, nunca `origin: "*"`. `AUTH_COOKIE_SAME_SITE` é a variável de ambiente correspondente a `sameSite`, e `AUTH_COOKIE_SECURE` a `secure`.
 
@@ -366,7 +366,7 @@ Em produção essa janela fica fechada, porque um host com nome público fica ac
 
 Em um laptop, isso significa que você sempre pode inicializar um banco de dados limpo sem precisar alimentá-lo (seed) manualmente. Para evitar execuções concorrentes e condições de corrida na geração do schema durante hot reloading (HMR) ou na inicialização, as operações de bootstrap são sincronizadas usando um advisory lock do Postgres:
 ```sql
-SELECT pg_advisory_xact_lock(hashtext('rebase_auth_functions_init'));
+SELECT pg_advisory_xact_lock(hashtext('cora_auth_functions_init'));
 ```
 
 ## A tabela de usuários

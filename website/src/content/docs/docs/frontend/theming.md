@@ -70,7 +70,7 @@ Everything that says "primary" moves with it: filled buttons, links, checked che
 | `background` | A base colour whose hue and lightness tint the neutral ramp and the surfaces. Optional. |
 | `contrast` | `"normal"` (the default) or `"high"`, for stronger hairlines and text steps. |
 
-Every value is worked out in OKLCH and kept inside sRGB, and `--color-on-primary` is chosen to read on the accent. The result is a `<style data-rebase-theme>` element with the light and dark tokens, added to the document head while `<Corabase>` is mounted. `deriveCorabaseTheme` and `buildThemeStyleSheet` from `@corabase/ui` give you the same tokens and stylesheet outside `<Corabase>`.
+Every value is worked out in OKLCH and kept inside sRGB, and `--color-on-primary` is chosen to read on the accent. The result is a `<style data-corabase-theme>` element with the light and dark tokens, added to the document head while `<Corabase>` is mounted. `deriveCorabaseTheme` and `buildThemeStyleSheet` from `@corabase/ui` give you the same tokens and stylesheet outside `<Corabase>`.
 
 ## Fonts
 

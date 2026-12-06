@@ -1,5 +1,5 @@
 ---
-sourceHash: 5309a0d3b40be161
+sourceHash: 649846b8840909db
 title: Feldzugriff
 sidebar_label: Feldzugriff
 description: "Lese- und Schreibberechtigungen pro Spalte nach Rolle mit .access(), Spalten, die den Server nie verlassen mit .private(), und Spalten, die Clients nicht schreiben können mit .readOnly(). Ein Aufrufer, den die Richtlinien der Zeile durchlassen, erhält dennoch keine Spalte, die seine Rollen nicht lesen dürfen."
@@ -258,13 +258,13 @@ in allen dreien, und eine `.readOnly()`-Spalte in `Insert` und `Update`. Die
 [abgeleiteten Typen](/docs/schema/types/) folgen derselben Regel.
 
 Das OpenAPI-Dokument gibt die Regel an, anstatt vorzugeben, pro Aufrufer spezifisch zu sein.
-Jede eingeschränkte Spalte trägt `x-rebase-access`:
+Jede eingeschränkte Spalte trägt `x-corabase-access`:
 
 ```json
 "salary": {
   "type": "number",
   "description": "Salary — Field access: readable by `hr` (and `admin`); writable by nobody through the API. A caller without the role does not receive the field at all — it is absent, not null.",
-  "x-rebase-access": { "read": ["hr"], "write": [] }
+  "x-corabase-access": { "read": ["hr"], "write": [] }
 }
 ```
 

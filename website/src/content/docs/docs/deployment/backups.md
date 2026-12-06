@@ -32,7 +32,7 @@ cora db backup --out s3://my-private-bucket/backups
 cora db backups list
 
 # Restore into a FRESH database (does not touch the live one)
-cora db restore ./backups/rebase-app-20260714T030000Z.dump \
+cora db restore ./backups/corabase-app-20260714T030000Z.dump \
   --create-db --target-db app_restored
 ```
 
@@ -56,13 +56,13 @@ command line, so no error message or process list shows it.
 
 `cora db backup` runs `pg_dump` in custom format (`-Fc`), which is compressed
 and can be restored selectively. Files are named
-`rebase-<db>-<YYYYMMDD>T<HHMMSS>Z.dump`; the UTC timestamp in the name is what
+`corabase-<db>-<YYYYMMDD>T<HHMMSS>Z.dump`; the UTC timestamp in the name is what
 retention and listing sort by.
 
 | Option | Description |
 | --- | --- |
 | `--out`, `-o` | A local path, or an `s3://bucket/prefix` / `gs://bucket/prefix` URL. Defaults to `$BACKUP_DESTINATION`, then `./backups` in the directory you run `cora` from. |
-| `--exclude-schema <s>` | Leave a schema out of the dump (repeatable). A pattern that matches `rebase` is refused — see below. |
+| `--exclude-schema <s>` | Leave a schema out of the dump (repeatable). A pattern that matches `cora` is refused — see below. |
 | `--no-owner` | Omit ownership commands, for restoring as a different role. |
 | `--enable-row-security` | Dump as an admin subject instead of failing on row-level security. **May produce a partial dump** — see [Row-level security](#row-level-security-and-the-dump-that-is-silently-short). |
 | `--row-security-role <r>` | The role to read as with the flag above. Defaults to `admin`. |
@@ -77,7 +77,7 @@ For `s3://` destinations the CLI builds its storage client from the same
 ### The roles file
 
 Every backup writes a second file beside the dump:
-`rebase-<db>-<…>Z.globals.sql`, produced by
+`corabase-<db>-<…>Z.globals.sql`, produced by
 `pg_dumpall --globals-only --no-role-passwords`. A per-database `pg_dump`
 cannot include cluster-wide roles, and the dump's grants and row-level-security
 policies name one — `cora_user`. Restored into a new Postgres without it, the
@@ -99,10 +99,10 @@ database at all: the tables it does contain have policies that call functions
 it does not.
 
 So
-`cora db backup` refuses an `--exclude-schema` that matches `rebase`, by
-pg_dump's own pattern rules (`reb*` and `*` included), before it runs anything.
+`cora db backup` refuses an `--exclude-schema` that matches `cora`, by
+pg_dump's own pattern rules (`cor*` and `*` included), before it runs anything.
 Those rules pass regular-expression syntax through outside double quotes, so
-`[r]ebase` and `audit|rebase` are refused too, and the server is asked about
+`[c]ora` and `audit|cora` are refused too, and the server is asked about
 each pattern before `pg_dump` runs, in the same regular-expression engine
 `pg_dump`'s own query uses.
 
@@ -238,7 +238,7 @@ into Postgres in Docker with `--docker` instead.
 
 With `--clean`,
 the restore replaces what the backup holds as one transaction. It drops each
-schema the backup creates whole (`rebase`, say), and each table the backup
+schema the backup creates whole (`cora`, say), and each table the backup
 creates in a schema it does not (`public`), with `CASCADE`, then restores the
 dump in the same transaction. Before it asks, it names what that drops that the
 backup does not hold, such as `cora.atlas_schema_revisions` from

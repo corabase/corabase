@@ -69,7 +69,7 @@ When contributing to the Corabase monorepo, you MUST adhere strictly to the foll
 
 ## 11. NO POLLING FOR DATA SYNC (Use Realtime Sync)
 - **Zero Tolerance for REST Polling**: Never use `setInterval` or background polling loops (`setInterval(fetchProjects, 5000)`) in React components to get live database updates. Corabase is built around a WebSocket real-time sync engine.
-- **Use Subscriptions**: Always use `rebaseClient.data.<slug>.listen()` — or `.listenById()` to track one row — for live data. Use `rebaseClient.data.table("<slug>")` when the slug is dynamic. It streams inserts, updates and deletes, respecting Postgres RLS rules.
+- **Use Subscriptions**: Always use `corabaseClient.data.<slug>.listen()` — or `.listenById()` to track one row — for live data. Use `corabaseClient.data.table("<slug>")` when the slug is dynamic. It streams inserts, updates and deletes, respecting Postgres RLS rules.
 - **Graceful Fallback**: Wrap subscription calls in support checks (e.g., `if (posts.listen)`) to handle environments where WebSockets are unavailable and fallback gracefully to one-time REST requests.
 - **RPC Telemetry Polling**: Telemetry or metrics endpoints (which run custom server-side RPC functions) can be polled, but only when their respective tab/component is actively visible in the UI to minimize server overhead.
 

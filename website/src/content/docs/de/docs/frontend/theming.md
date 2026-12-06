@@ -1,5 +1,5 @@
 ---
-sourceHash: 4204d90b80310569
+sourceHash: 5fc8a2ff07f92831
 title: Theming & Branding
 sidebar_label: Theming & Branding
 description: Verleihen Sie dem Admin-Bereich Ihre Markenidentität – Farben, Schriftarten, Ecken, Oberflächen, Hell- und Dunkelmodus, Logo und Anmeldebildschirm –, indem Sie eine Handvoll CSS-Tokens überschreiben, anstatt Komponenten neu zu schreiben.
@@ -71,7 +71,7 @@ Alles, was „primary“ verwendet, ändert sich entsprechend: ausgefüllte Butt
 | `background` | Eine Grundfarbe, deren Farbton und Helligkeit die neutrale Farbskala und die Oberflächen tönen. Optional. |
 | `contrast` | `"normal"` (der Standard) oder `"high"`, für kräftigere Haarlinien und Textabstufungen. |
 
-Jeder Wert wird in OKLCH berechnet und innerhalb von sRGB gehalten, und `--color-on-primary` wird so gewählt, dass es auf der Akzentfarbe lesbar ist. Das Ergebnis ist ein `<style data-rebase-theme>`-Element mit den hellen und dunklen Tokens, das dem Head des Dokuments hinzugefügt wird, solange `<Corabase>` eingehängt ist. `deriveCorabaseTheme` und `buildThemeStyleSheet` aus `@corabase/ui` liefern Ihnen dieselben Tokens und dasselbe Stylesheet außerhalb von `<Corabase>`.
+Jeder Wert wird in OKLCH berechnet und innerhalb von sRGB gehalten, und `--color-on-primary` wird so gewählt, dass es auf der Akzentfarbe lesbar ist. Das Ergebnis ist ein `<style data-corabase-theme>`-Element mit den hellen und dunklen Tokens, das dem Head des Dokuments hinzugefügt wird, solange `<Corabase>` eingehängt ist. `deriveCorabaseTheme` und `buildThemeStyleSheet` aus `@corabase/ui` liefern Ihnen dieselben Tokens und dasselbe Stylesheet außerhalb von `<Corabase>`.
 
 ## Schriftarten
 

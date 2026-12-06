@@ -155,7 +155,7 @@ scalars beside their hydrated relation, and comments that describe what the code
 is rather than what it used to be. It lives under `.agent/` because agents read
 it too; it is not a document written *for* agents and optional for people.
 
-`.agent/workflows/` has four more: `rebase-architecture.md`,
+`.agent/workflows/` has four more: `corabase-architecture.md`,
 `schema-migration.md`, `ui-components.md` and `deployment.md`.
 
 ## Commits and the Changelog

@@ -525,7 +525,7 @@ In production that window is closed, because a host with a public name is reacha
 
 On a laptop this means you can always bootstrap a fresh database without seeding it manually. To prevent concurrent runs and schema generation race conditions on hot reloading (HMR) or startup, bootstrapping operations are synchronized using a Postgres advisory lock:
 ```sql
-SELECT pg_advisory_xact_lock(hashtext('rebase_auth_functions_init'));
+SELECT pg_advisory_xact_lock(hashtext('cora_auth_functions_init'));
 ```
 
 ## The users table

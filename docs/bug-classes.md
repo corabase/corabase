@@ -3907,7 +3907,7 @@ the attribute on its own line, and four of the five were on their own line.
 | lucide icons sized by a variable or ternary (`Alert`, `Checkbox`, `Select`, `MultiSelect`, `SearchBar`, `SortButton`, `RelationSelector`, `UserSelector`, `property_utils`) | clean. Each resolves to a number. |
 | `IconForView`, `AIIcon`, `GitHubIcon`, `LucideIconByName` | clean. The first three map the keyword to pixels; the last takes `number` only. |
 
-Gate: `rebase/lucide-icon-numeric-size` in `eslint.config.mjs`, an error under
+Gate: `corabase/lucide-icon-numeric-size` in `eslint.config.mjs`, an error under
 `check:lint`. It reads the lucide re-exports from `packages/ui/src/icons/index.ts`,
 so a new icon is covered without editing the rule. Each of the five files as they were
 before the fix fails it, as do a direct `lucide-react` import and a relative

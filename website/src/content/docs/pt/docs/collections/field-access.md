@@ -1,5 +1,5 @@
 ---
-sourceHash: 5309a0d3b40be161
+sourceHash: 649846b8840909db
 title: Acesso a campos
 sidebar_label: Acesso a campos
 description: "Permissões de leitura e gravação por coluna por função com .access(), colunas que nunca saem do servidor com .private() e colunas que clientes não podem gravar com .readOnly(). Um chamador liberado pelas políticas da linha ainda assim não recebe uma coluna que suas funções não possam ler."
@@ -247,13 +247,13 @@ e uma coluna `.readOnly()` fica ausente de `Insert` e `Update`. Os [tipos inferi
 seguem a mesma regra.
 
 O documento OpenAPI declara a regra em vez de fingir ser personalizado por chamador. Cada coluna com restrição
-carrega o atributo `x-rebase-access`:
+carrega o atributo `x-corabase-access`:
 
 ```json
 "salary": {
   "type": "number",
   "description": "Salary — Field access: readable by `hr` (and `admin`); writable by nobody through the API. A caller without the role does not receive the field at all — it is absent, not null.",
-  "x-rebase-access": { "read": ["hr"], "write": [] }
+  "x-corabase-access": { "read": ["hr"], "write": [] }
 }
 ```
 

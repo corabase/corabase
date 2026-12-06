@@ -1,5 +1,5 @@
 ---
-sourceHash: 5309a0d3b40be161
+sourceHash: 649846b8840909db
 title: Acceso a campos
 sidebar_label: Acceso a campos
 description: "Permisos de lectura y escritura por columna según el rol con .access(), columnas que nunca salen del servidor con .private() y columnas que los clientes no pueden escribir con .readOnly(). Un emisor de llamada al que las políticas de fila le permiten el paso sigue sin recibir una columna que sus roles no pueden leer."
@@ -261,13 +261,13 @@ en los tres, y una columna `.readOnly()` no aparece en `Insert` ni `Update`. Los
 [tipos inferidos](/docs/schema/types/) siguen la misma regla.
 
 El documento OpenAPI refleja la regla directamente en lugar de fingir que varía según el emisor de llamada.
-Cada columna restringida incluye `x-rebase-access`:
+Cada columna restringida incluye `x-corabase-access`:
 
 ```json
 "salary": {
   "type": "number",
   "description": "Salary — Field access: readable by `hr` (and `admin`); writable by nobody through the API. A caller without the role does not receive the field at all — it is absent, not null.",
-  "x-rebase-access": { "read": ["hr"], "write": [] }
+  "x-corabase-access": { "read": ["hr"], "write": [] }
 }
 ```
 

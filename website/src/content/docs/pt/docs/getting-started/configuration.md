@@ -1,5 +1,5 @@
 ---
-sourceHash: 2cacb152c4e032c3
+sourceHash: 571ec86d35d8ced4
 title: Ambiente & Configuração
 sidebar_label: Configuração
 description: Todas as variáveis de ambiente e opções de configuração para projetos Corabase.
@@ -247,7 +247,7 @@ Um projeto que passou por eject gerencia essas decisões diretamente em seu pró
 | `CORABASE_RLS_POLICY_TARGET` | `requestRole` restringe as políticas permissivas do Corabase ao(s) papel(is) de requisição, evitando que outros papéis que leem as mesmas tabelas obtenham acesso através delas. | `public` |
 | `CORABASE_RLS_ADMIN_POLICIES` | `public` escreve as políticas que apenas o contexto do servidor ou um administrador podem satisfazer `TO public`, e executa administradores sob o papel de requisição. Por padrão são definidas `TO cora_admin`, permitindo que leituras com escopo de proprietário feitas por usuários autenticados aproveitem o índice de proprietário. Consulte [Requisições de administração e `cora_admin`](/docs/deployment/existing-database/#admin-requests-and-cora_admin). | `adminRole` |
 | `CORABASE_RLS_DEFAULT_POLICIES` | `false` remove a política padrão de baseline do servidor-ou-administrador de todas as tabelas. | `true` |
-| `CORABASE_RLS_IDENTITY` | `supabase` também define `request.jwt.claims` e `request.jwt.claim.*`, de modo que políticas escritas com `auth.uid()` consigam identificar o chamador. | `rebase` |
+| `CORABASE_RLS_IDENTITY` | `supabase` também define `request.jwt.claims` e `request.jwt.claim.*`, de modo que políticas escritas com `auth.uid()` consigam identificar o chamador. | `corabase` |
 | `CORABASE_RLS_SHARED_ROLE` | Comportamento da inicialização quando outro usuário do banco puder alternar para o papel de requisição: `warn`, `refuse` ou `ignore`. | `warn` |
 | `CORABASE_BASE_PATH` | Caminho base para todas as rotas da API. O cliente deve ser configurado com o mesmo valor — veja [Alterando `basePath`](#alterando-o-basepath). | `/api` |
 | `CORABASE_SERVE_STATIC` | Serve os assets estáticos/administrativos do bundle a partir deste processo. Desative se houver uma CDN à frente. | `true` |

@@ -1,5 +1,5 @@
 ---
-sourceHash: a8616cf359e8bd07
+sourceHash: c12eece4f159c48d
 title: Autenticazione
 sidebar_label: Autenticazione
 description: Configura l'autenticazione JWT, i provider OAuth, le email SMTP, la protezione dai bot e la tabella degli utenti sul backend di Corabase.
@@ -523,7 +523,7 @@ che chiunque vi acceda per primo ne assuma il controllo. Nei deployment in produ
 
 In locale su computer di sviluppo questo comportamento consente di inizializzare database vergini senza ricorrere a seeding manuale. Per scongiurare esecuzioni concorrenti e race condition nella generazione dello schema durante il riavvio a caldo (HMR) o l'inizializzazione, le operazioni di bootstrap vengono sincronizzate mediante un lock consultivo Postgres:
 ```sql
-SELECT pg_advisory_xact_lock(hashtext('rebase_auth_functions_init'));
+SELECT pg_advisory_xact_lock(hashtext('cora_auth_functions_init'));
 ```
 
 ## La tabella degli utenti

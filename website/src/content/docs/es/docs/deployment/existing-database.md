@@ -1,5 +1,5 @@
 ---
-sourceHash: 18a642ed9601b7a6
+sourceHash: a49096e677886d0a
 title: Ejecución en una base de datos existente o compartida
 sidebar_label: Base de datos existente o compartida
 description: Ejecuta Corabase en una base de datos PostgreSQL que no le pertenece — un clúster compartido con otras aplicaciones, un segundo proyecto de Corabase, Supabase o una base de datos restringida por un DBA — con la configuración de rls, cora doctor --database y cora db request-role migrate.
@@ -107,7 +107,7 @@ el nombre del rol cuando staging y producción comparten un clúster.
 | `defaultPolicies` | `CORABASE_RLS_DEFAULT_POLICIES` | `true` | `false`: ninguna tabla recibe la base de servidor o admin. El propio `defaultPolicies: false` de una tabla sigue decidiendo por ella. |
 | `required` | ninguno | `true`: una tabla declarada que la base de datos no protege (seguridad a nivel de fila desactivada, faltan sus políticas declaradas) no se sirve cuando el arranque no aprovisiona nada | `false`: sirve las tablas de esta base de datos de todos modos e indícalas en el arranque. Para un esquema propiedad de otra herramienta y una aplicación que aplica el control de acceso por sí misma; consulta "Otra herramienta es propietaria del esquema" a continuación. El propio `rlsRequired` de una tabla decide por ella. |
 | `inheritRoles` | ninguno | `[]` | Roles otorgados al rol de solicitud `WITH INHERIT TRUE`, de modo que se apliquen las políticas escritas `TO` ellos. Con un rol de solicitud `{ anonymous, signedIn }`, solo el rol autenticado los obtiene; con una función, la configuración se rechaza. PostgreSQL 16 y posteriores; rechazado en 15 y anteriores. |
-| `identity` | `CORABASE_RLS_IDENTITY` (formas con nombre) | `"rebase"`: `app.uid`, `app.user_roles`, `app.is_anonymous`, `app.jwt` | `"supabase"`: también `request.jwt.claims`, `request.jwt.claim.sub` y `request.jwt.claim.role`, para que `auth.uid()` y `auth.jwt()` vean al emisor. En el código del driver, una función que devuelve configuraciones adicionales. Los ajustes `app.*` siempre se establecen. |
+| `identity` | `CORABASE_RLS_IDENTITY` (formas con nombre) | `"corabase"`: `app.uid`, `app.user_roles`, `app.is_anonymous`, `app.jwt` | `"supabase"`: también `request.jwt.claims`, `request.jwt.claim.sub` y `request.jwt.claim.role`, para que `auth.uid()` y `auth.jwt()` vean al emisor. En el código del driver, una función que devuelve configuraciones adicionales. Los ajustes `app.*` siempre se establecen. |
 | `sharedRole` | `CORABASE_RLS_SHARED_ROLE` | `"warn"` cuando otro inicio de sesión puede cambiar al rol de solicitud | `"refuse"`: falla el arranque. `"ignore"`: no muestra nada. |
 
 Las formas de función de `requestRole` e `identity` solo se aceptan en el

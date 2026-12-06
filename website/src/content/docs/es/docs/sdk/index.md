@@ -1,5 +1,5 @@
 ---
-sourceHash: 9767f1ce19e63443
+sourceHash: 8081b7a5956221ea
 title: SDK tipado — Primeros pasos
 sidebar_label: Primeros pasos
 description: Instala y configura el SDK tipado de Corabase para interactuar con tu backend desde cualquier aplicación JavaScript o TypeScript.
@@ -68,10 +68,10 @@ const client = createCorabaseClient({
 El cliente no imprime nada sobre su conexión en tiempo real de forma predeterminada, por lo que una página pública no muestra nada sobre su backend en la consola de un visitante. Las advertencias y errores siempre se imprimen. Para ver la conexión abrirse, iniciar sesión, caerse y reconectarse, pasa `debug: true`, o actívalo en un navegador sin modificar el sitio ejecutando esto en su consola:
 
 ```js
-localStorage.setItem("rebase_debug", "1"); // localStorage.removeItem("rebase_debug") to stop
+localStorage.setItem("corabase_debug", "1"); // localStorage.removeItem("corabase_debug") to stop
 ```
 
-Se aplica a partir de la siguiente línea que el cliente registre, por lo que una página que ya esté conectada no necesita recargarse. Fuera del navegador, define `globalThis.__REBASE_DEBUG__ = true`. Los navegadores solo muestran `console.debug` en el nivel Detallado (Verbose).
+Se aplica a partir de la siguiente línea que el cliente registre, por lo que una página que ya esté conectada no necesita recargarse. Fuera del navegador, define `globalThis.__CORABASE_DEBUG__ = true`. Los navegadores solo muestran `console.debug` en el nivel Detallado (Verbose).
 
 ## Generación del SDK tipado
 

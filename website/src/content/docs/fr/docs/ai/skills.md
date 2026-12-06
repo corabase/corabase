@@ -1,5 +1,5 @@
 ---
-sourceHash: 5cffa0a3a1178e3e
+sourceHash: e92338e553f8e55a
 title: Compétences d'agent
 sidebar_label: Compétences d'agent
 description: cora skills install écrit 24 compétences de référence Corabase dans votre dépôt, selon la structure attendue par votre assistant IA — Cursor, Claude Code, Windsurf, Gemini CLI et Antigravity.
@@ -87,13 +87,13 @@ Sept cibles sont prises en charge — une pour chaque fichier de référence éc
 
 | `--agent` | Assistant | Écrit dans |
 |---|---|---|
-| `cursor` | Cursor | `.cursor/rules/rebase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
+| `cursor` | Cursor | `.cursor/rules/corabase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
 | `claude` | Claude Code | `.claude/skills/<skill>/SKILL.md` |
-| `windsurf` | Windsurf | `.windsurf/rules/rebase.md` + `.windsurf/rules/<skill>/SKILL.md` |
+| `windsurf` | Windsurf | `.windsurf/rules/corabase.md` + `.windsurf/rules/<skill>/SKILL.md` |
 | `gemini` | Gemini CLI / Antigravity | `.agents/skills/<skill>/SKILL.md` |
 | `codex` | Codex CLI | `.agents/skills/<skill>/SKILL.md` |
-| `kiro` | Kiro | `.kiro/steering/rebase.md` + `.kiro/steering/<skill>/SKILL.md` |
-| `copilot` | GitHub Copilot | `.github/instructions/rebase.instructions.md` + `<skill>/SKILL.md` |
+| `kiro` | Kiro | `.kiro/steering/corabase.md` + `.kiro/steering/<skill>/SKILL.md` |
+| `copilot` | GitHub Copilot | `.github/instructions/corabase.instructions.md` + `<skill>/SKILL.md` |
 
 :::note[Cursor, Windsurf, Kiro et Copilot reçoivent un fichier actif en permanence]
 Ces quatre assistants chargent l'intégralité de leur répertoire de règles à chaque requête. Un fichier de règle par
@@ -101,7 +101,7 @@ compétence représentait environ **84 000 caractères** de référence Corabase
 question posée par un utilisateur, qu'elle concerne Corabase ou non — et une
 instruction qu'un assistant survole est une instruction qu'il ne suit pas.
 
-Ils reçoivent à la place `rebase.mdc` (ou `rebase.md`) : un index d'environ 3 Ko avec
+Ils reçoivent à la place `corabase.mdc` (ou `corabase.md`) : un index d'environ 3 Ko avec
 `alwaysApply: true`, listant ce que chaque compétence couvre ainsi que le fichier à lire. Les
 contenus se trouvent dans des sous-répertoires par compétence et sont ouverts à la demande.
 :::

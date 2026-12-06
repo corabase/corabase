@@ -1,5 +1,5 @@
 ---
-sourceHash: a8616cf359e8bd07
+sourceHash: c12eece4f159c48d
 title: Authentification
 sidebar_label: Authentification
 description: Configurez l'authentification JWT, les fournisseurs OAuth, l'e-mail SMTP, la protection contre les bots et la table des utilisateurs sur le backend Corabase.
@@ -367,7 +367,7 @@ En production, cette fenêtre est fermée, car un hôte doté d'un nom public es
 
 Sur une machine locale, cela signifie que vous pouvez toujours amorcer une nouvelle base de données sans la remplir manuellement au préalable. Pour éviter les exécutions concurrentes et les conditions de concurrence lors de la génération de schéma au rechargement à chaud (HMR) ou au démarrage, les opérations d'amorçage sont synchronisées à l'aide d'un verrou consultatif (advisory lock) Postgres :
 ```sql
-SELECT pg_advisory_xact_lock(hashtext('rebase_auth_functions_init'));
+SELECT pg_advisory_xact_lock(hashtext('cora_auth_functions_init'));
 ```
 
 ## La table des utilisateurs

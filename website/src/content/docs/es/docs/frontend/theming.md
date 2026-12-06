@@ -1,5 +1,5 @@
 ---
-sourceHash: 4204d90b80310569
+sourceHash: 5fc8a2ff07f92831
 title: Theming y personalización de marca
 sidebar_label: Theming y personalización de marca
 description: Aplica tu marca en el panel de administración — color, fuentes, esquinas, superficies, modo claro y oscuro, logotipo y pantalla de inicio de sesión — sobrescribiendo un puñado de tokens de CSS, sin tener que reescribir componentes.
@@ -71,7 +71,7 @@ Todo lo que use "primary" cambiará con él: botones sólidos, enlaces, casillas
 | `background` | Un color base cuyo tono y luminosidad tiñen la escala de neutros y las superficies. Opcional. |
 | `contrast` | `"normal"` (el valor predeterminado) o `"high"`, para líneas finas y escalones de texto más marcados. |
 
-Cada valor se calcula en OKLCH y se mantiene dentro de sRGB, y `--color-on-primary` se elige para que sea legible sobre el acento. El resultado es un elemento `<style data-rebase-theme>` con los tokens claros y oscuros, que se añade al head del documento mientras `<Corabase>` está montado. `deriveCorabaseTheme` y `buildThemeStyleSheet` de `@corabase/ui` te dan los mismos tokens y la misma hoja de estilos fuera de `<Corabase>`.
+Cada valor se calcula en OKLCH y se mantiene dentro de sRGB, y `--color-on-primary` se elige para que sea legible sobre el acento. El resultado es un elemento `<style data-corabase-theme>` con los tokens claros y oscuros, que se añade al head del documento mientras `<Corabase>` está montado. `deriveCorabaseTheme` y `buildThemeStyleSheet` de `@corabase/ui` te dan los mismos tokens y la misma hoja de estilos fuera de `<Corabase>`.
 
 ## Fuentes
 

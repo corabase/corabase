@@ -1,5 +1,5 @@
 ---
-sourceHash: 2cacb152c4e032c3
+sourceHash: 571ec86d35d8ced4
 title: Umgebung & Konfiguration
 sidebar_label: Konfiguration
 description: Alle Umgebungsvariablen und Konfigurationsoptionen für Corabase-Projekte.
@@ -246,7 +246,7 @@ Server-Image. Ein Projekt, bei dem ein Eject durchgeführt wurde, steuert diese 
 | `CORABASE_RLS_POLICY_TARGET` | `requestRole` beschränkt die permissiven Policies von Corabase auf die Request-Rolle(n), sodass andere Rollen, die dieselben Tabellen lesen, keine Berechtigungen daraus erhalten. | `public` |
 | `CORABASE_RLS_ADMIN_POLICIES` | `public` schreibt die Policies, die nur der Serverkontext oder ein Administrator passieren kann, mit `TO public` und führt Administratoren als Request-Rolle aus. Standardmäßig lauten sie `TO cora_admin`, sodass eigentümerbezogene Lesezugriffe angemeldeter Benutzer den Eigentümer-Index nutzen können. Siehe [Admin-Anfragen und `cora_admin`](/docs/deployment/existing-database/#admin-requests-and-cora_admin). | `adminRole` |
 | `CORABASE_RLS_DEFAULT_POLICIES` | `false` entfernt die Server-oder-Admin-Basis-Policy von jeder Tabelle. | `true` |
-| `CORABASE_RLS_IDENTITY` | `supabase` setzt zusätzlich `request.jwt.claims` und `request.jwt.claim.*`, sodass mit `auth.uid()` geschriebene Policies den Aufrufer sehen. | `rebase` |
+| `CORABASE_RLS_IDENTITY` | `supabase` setzt zusätzlich `request.jwt.claims` und `request.jwt.claim.*`, sodass mit `auth.uid()` geschriebene Policies den Aufrufer sehen. | `corabase` |
 | `CORABASE_RLS_SHARED_ROLE` | Was beim Start geschieht, wenn ein anderes Login in die Request-Rolle wechseln kann: `warn`, `refuse` oder `ignore`. | `warn` |
 | `CORABASE_BASE_PATH` | Basispfad für jede API-Route. Dem Client muss dasselbe mitgeteilt werden — siehe [Ändern von `basePath`](#ändern-von-basepath). | `/api` |
 | `CORABASE_SERVE_STATIC` | Statische/Admin-Assets des Bundles von diesem Prozess aus ausliefern. Deaktivieren, wenn ein CDN davor geschaltet ist. | `true` |

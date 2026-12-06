@@ -1,5 +1,5 @@
 ---
-sourceHash: 4204d90b80310569
+sourceHash: 5fc8a2ff07f92831
 title: Theming e branding
 sidebar_label: Theming e branding
 description: Applica il tuo brand al pannello di amministrazione — colori, font, angoli, superfici, modalità chiara e scura, logo e schermata di accesso — sovrascrivendo una manciata di token CSS, senza dover riscrivere i componenti.
@@ -71,7 +71,7 @@ In alternativa, `<Corabase>` può ricavare il colore del brand, la scala dei neu
 | `background` | Un colore di base la cui tonalità e luminosità tingono la scala dei neutri e le superfici. Facoltativo. |
 | `contrast` | `"normal"` (il valore predefinito) o `"high"`, per linee sottili e gradini di testo più marcati. |
 
-Ogni valore viene calcolato in OKLCH e mantenuto entro lo spazio sRGB, e `--color-on-primary` viene scelto in modo da essere leggibile sull'accento. Il risultato è un elemento `<style data-rebase-theme>` con i token chiari e scuri, aggiunto all'head del documento finché `<Corabase>` è montato. `deriveCorabaseTheme` e `buildThemeStyleSheet` di `@corabase/ui` forniscono gli stessi token e lo stesso foglio di stile al di fuori di `<Corabase>`.
+Ogni valore viene calcolato in OKLCH e mantenuto entro lo spazio sRGB, e `--color-on-primary` viene scelto in modo da essere leggibile sull'accento. Il risultato è un elemento `<style data-corabase-theme>` con i token chiari e scuri, aggiunto all'head del documento finché `<Corabase>` è montato. `deriveCorabaseTheme` e `buildThemeStyleSheet` di `@corabase/ui` forniscono gli stessi token e lo stesso foglio di stile al di fuori di `<Corabase>`.
 
 ## Font
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5309a0d3b40be161
+sourceHash: 649846b8840909db
 title: Accès aux champs
 sidebar_label: Accès aux champs
 description: "Permissions de lecture et d'écriture par colonne selon le rôle avec .access(), colonnes qui ne quittent jamais le serveur avec .private(), et colonnes non modifiables par les clients avec .readOnly(). Un appelant autorisé par les stratégies de la ligne ne reçoit tout de même pas une colonne que ses rôles ne lui permettent pas de lire."
@@ -154,13 +154,13 @@ Rien à configurer. Le CMS lit les données via la même API, de sorte qu'une co
 
 Les types `Row`, `Insert` et `Update` du SDK ont une structure unique pour chaque appelant — il n'existe pas de type `Row` adapté à la fois à un lecteur disposant du rôle `hr` et à un lecteur ne le possédant pas — une règle de **rôle** ne les modifie donc pas. Une colonne `.private()` est absente des trois types, et une colonne `.readOnly()` est absente de `Insert` et `Update`. Les [types inférés](/docs/schema/types/) suivent la même règle.
 
-Le document OpenAPI énonce la règle plutôt que de prétendre s'adapter à chaque appelant. Chaque colonne restreinte comporte `x-rebase-access` :
+Le document OpenAPI énonce la règle plutôt que de prétendre s'adapter à chaque appelant. Chaque colonne restreinte comporte `x-corabase-access` :
 
 ```json
 "salary": {
   "type": "number",
   "description": "Salary — Field access: readable by `hr` (and `admin`); writable by nobody through the API. A caller without the role does not receive the field at all — it is absent, not null.",
-  "x-rebase-access": { "read": ["hr"], "write": [] }
+  "x-corabase-access": { "read": ["hr"], "write": [] }
 }
 ```
 

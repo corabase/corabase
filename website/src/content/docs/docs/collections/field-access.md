@@ -259,13 +259,13 @@ from all three, and a `.readOnly()` one from `Insert` and `Update`. The
 [inferred types](/docs/schema/types/) follow the same rule.
 
 The OpenAPI document states the rule rather than pretending to be per-caller.
-Each restricted column carries `x-rebase-access`:
+Each restricted column carries `x-corabase-access`:
 
 ```json
 "salary": {
   "type": "number",
   "description": "Salary — Field access: readable by `hr` (and `admin`); writable by nobody through the API. A caller without the role does not receive the field at all — it is absent, not null.",
-  "x-rebase-access": { "read": ["hr"], "write": [] }
+  "x-corabase-access": { "read": ["hr"], "write": [] }
 }
 ```
 

@@ -123,12 +123,12 @@ Install: `@corabase/server` + a driver (`@corabase/server-postgres`) +
 The SDK needs nothing generated or declared:
 
 ```ts
-const rebase = createCorabaseClient({ baseUrl, token });
-await rebase.data.table("posts").find({ limit: 5 });   // just a table name
-await rebase.data.table("authors").create({ name: "Ada" });
+const corabase = createCorabaseClient({ baseUrl, token });
+await corabase.data.table("posts").find({ limit: 5 });   // just a table name
+await corabase.data.table("authors").create({ name: "Ada" });
 ```
 
-Typed accessors (`rebase.data.posts`) work the same way; the optional `tables`
+Typed accessors (`corabase.data.posts`) work the same way; the optional `tables`
 map only exists to pin non-obvious slugs. `cora generate-sdk` adds types if you
 want them, and a project that declares its tables can type data with no codegen at
 all by registering `Register.tables`.

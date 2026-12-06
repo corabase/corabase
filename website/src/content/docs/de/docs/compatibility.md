@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d103ff60e2b3504
+sourceHash: b26e4f253444229c
 slug: de/docs/compatibility
 title: Kompatibilität
 description: Was Corabase über Versionen hinweg verspricht und was nicht – die sechs versionierten Verträge, wie jeder einzelne fehlschlägt und was sich in einem Minor-Release noch ändern kann.
@@ -286,7 +286,7 @@ beschränkt:
   Ein CI-Job, der sein generiertes SDK mit einem Live-Projekt vergleicht, benötigt
   keine Zugangsdaten, ebenso wenig wie ein Client, der wissen möchte, mit welcher
   Runtime er kommuniziert.
-- **`User-Agent: rebase-cli/<version>`** wird bei jedem `cora cloud`-Request
+- **`User-Agent: corabase-cli/<version> rebase-cli/<version>`** wird bei jedem `cora cloud`-Request
   mitgesendet. Das Wire-Format der Control Plane entwickelt sich schneller als das,
   was auf npm veröffentlicht wird. Sie muss daher in der Lage sein, einem alten
   Client mit `CLI_TOO_OLD` und der Mindestversion zu antworten – was sie nur für

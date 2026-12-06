@@ -1,5 +1,5 @@
 ---
-sourceHash: 2cacb152c4e032c3
+sourceHash: 571ec86d35d8ced4
 title: Entorno y Configuración
 sidebar_label: Configuración
 description: Todas las variables de entorno y opciones de configuración para proyectos de Corabase.
@@ -245,7 +245,7 @@ publicada. Un proyecto que ha hecho eject gestiona estas decisiones directamente
 | `CORABASE_RLS_POLICY_TARGET` | `requestRole` restringe las políticas permisivas de Corabase al rol o roles de petición, de modo que otros roles que lean las mismas tablas no obtengan nada de ellas. | `public` |
 | `CORABASE_RLS_ADMIN_POLICIES` | `public` escribe las políticas que solo el contexto del servidor o un administrador pueden superar `TO public`, y ejecuta a los administradores como el rol de petición. Por defecto son `TO cora_admin`, permitiendo que las lecturas acotadas al propietario de los usuarios autenticados utilicen el índice de propietarios. Consulta [Peticiones de administrador y `cora_admin`](/docs/deployment/existing-database/#admin-requests-and-cora_admin). | `adminRole` |
 | `CORABASE_RLS_DEFAULT_POLICIES` | `false` elimina la política base de servidor o administrador de todas las tablas. | `true` |
-| `CORABASE_RLS_IDENTITY` | `supabase` también establece `request.jwt.claims` y `request.jwt.claim.*`, de modo que las políticas escritas con `auth.uid()` reconozcan al emisor. | `rebase` |
+| `CORABASE_RLS_IDENTITY` | `supabase` también establece `request.jwt.claims` y `request.jwt.claim.*`, de modo que las políticas escritas con `auth.uid()` reconozcan al emisor. | `corabase` |
 | `CORABASE_RLS_SHARED_ROLE` | Acción a tomar al arrancar cuando otro inicio de sesión puede cambiar al rol de petición: `warn`, `refuse` o `ignore`. | `warn` |
 | `CORABASE_BASE_PATH` | Ruta base para todas las rutas de la API. El cliente debe configurarse en consecuencia —consulta [Cambiar `basePath`](#cambiar-basepath). | `/api` |
 | `CORABASE_SERVE_STATIC` | Servir los recursos estáticos/de administración del bundle desde este proceso. Desactívalo cuando haya una CDN delante. | `true` |

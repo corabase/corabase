@@ -71,7 +71,7 @@ its policies in its own database, and routes every request — REST, realtime,
 
 ```tsx
 <Corabase
-  client={rebaseClient}                       // every served table
+  client={corabaseClient}                       // every served table
   dataSources={[
     { key: "firestore", engine: "firestore", transport: "direct", driver: firestoreDriver }
   ]}

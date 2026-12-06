@@ -1,5 +1,5 @@
 ---
-sourceHash: 4204d90b80310569
+sourceHash: 5fc8a2ff07f92831
 title: Thèmes et image de marque
 sidebar_label: Thèmes et image de marque
 description: Appliquez votre image de marque à l'interface d'administration — couleur, polices, arrondis, surfaces, modes clair et sombre, logo et écran de connexion — en surchargeant simplement quelques tokens CSS, sans réécrire de composants.
@@ -71,7 +71,7 @@ Tout ce qui utilise « primary » s'adapte en conséquence : boutons pleins, lie
 | `background` | Une couleur de base dont la teinte et la luminosité colorent la gamme de neutres et les surfaces. Facultatif. |
 | `contrast` | `"normal"` (par défaut) ou `"high"`, pour des filets et des paliers de texte plus marqués. |
 
-Chaque valeur est calculée en OKLCH et maintenue dans sRGB, et `--color-on-primary` est choisi pour être lisible sur l'accent. Le résultat est un élément `<style data-rebase-theme>` contenant les tokens clairs et sombres, ajouté à l'en-tête du document tant que `<Corabase>` est monté. `deriveCorabaseTheme` et `buildThemeStyleSheet` de `@corabase/ui` vous donnent les mêmes tokens et la même feuille de style en dehors de `<Corabase>`.
+Chaque valeur est calculée en OKLCH et maintenue dans sRGB, et `--color-on-primary` est choisi pour être lisible sur l'accent. Le résultat est un élément `<style data-corabase-theme>` contenant les tokens clairs et sombres, ajouté à l'en-tête du document tant que `<Corabase>` est monté. `deriveCorabaseTheme` et `buildThemeStyleSheet` de `@corabase/ui` vous donnent les mêmes tokens et la même feuille de style en dehors de `<Corabase>`.
 
 ## Polices
 

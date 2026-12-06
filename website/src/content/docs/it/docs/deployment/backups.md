@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a03080282c7230d
+sourceHash: 320e902410f3e236
 title: Backup e ripristino
 sidebar_label: Backup
 description: Esegui, pianifica, elenca e ripristina i backup del database con pg_dump — cosa contiene un backup, il file dei ruoli associato e l'unico elemento non coperto, ovvero i file caricati.
@@ -33,7 +33,7 @@ cora db backup --out s3://my-private-bucket/backups
 cora db backups list
 
 # Restore into a FRESH database (does not touch the live one)
-cora db restore ./backups/rebase-app-20260714T030000Z.dump \
+cora db restore ./backups/corabase-app-20260714T030000Z.dump \
   --create-db --target-db app_restored
 ```
 
@@ -57,13 +57,13 @@ in modo da non comparire in alcun messaggio di errore o elenco dei processi.
 
 `cora db backup` esegue `pg_dump` nel formato personalizzato (`-Fc`), che è compresso
 e può essere ripristinato in modo selettivo. I file vengono denominati
-`rebase-<db>-<YYYYMMDD>T<HHMMSS>Z.dump`; il timestamp UTC nel nome è ciò in base al quale
+`corabase-<db>-<YYYYMMDD>T<HHMMSS>Z.dump`; il timestamp UTC nel nome è ciò in base al quale
 vengono ordinati i backup per l'elenco e la retention.
 
 | Opzione | Descrizione |
 | --- | --- |
 | `--out`, `-o` | Un percorso locale o un URL `s3://bucket/prefix` / `gs://bucket/prefix`. Il valore predefinito è `$BACKUP_DESTINATION`, quindi `./backups` nella directory da cui viene eseguito `cora`. |
-| `--exclude-schema <s>` | Esclude uno schema dal dump (ripetibile). Un pattern che corrisponde a `rebase` viene rifiutato — vedi sotto. |
+| `--exclude-schema <s>` | Esclude uno schema dal dump (ripetibile). Un pattern che corrisponde a `cora` viene rifiutato — vedi sotto. |
 | `--no-owner` | Omette i comandi di assegnazione della proprietà (ownership), utile per il ripristino con un ruolo differente. |
 | `--enable-row-security` | Esegue il dump impersonando un soggetto admin invece di fallire a causa della row-level security. **Può produrre un dump parziale** — vedi [Row-level security](#row-level-security-e-il-dump-parziale-non-segnalato-row-level-security-and-the-dump-that-is-silently-short). |
 | `--row-security-role <r>` | Il ruolo da utilizzare per la lettura con il flag precedente. Il valore predefinito è `admin`. |
@@ -78,7 +78,7 @@ variabili `S3_*` utilizzate dal backend (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_K
 ### Il file dei ruoli
 
 Ogni backup genera un secondo file accanto al dump:
-`rebase-<db>-<…>Z.globals.sql`, prodotto da
+`corabase-<db>-<…>Z.globals.sql`, prodotto da
 `pg_dumpall --globals-only --no-role-passwords`. Un'esecuzione di `pg_dump` specifica per database
 non può includere i ruoli a livello di cluster, e i permessi (grants) e le policy di row-level security
 del dump ne menzionano uno: `cora_user`. Se ripristinato in un nuovo Postgres privo di questo ruolo,
@@ -100,10 +100,10 @@ database vuoto: le tabelle che contiene hanno infatti policy che richiamano funz
 non presenti.
 
 Pertanto,
-`cora db backup` rifiuta un'opzione `--exclude-schema` corrispondente a `rebase`, in base alle
-regole di pattern matching di pg_dump (inclusi `reb*` e `*`), prima di eseguire qualsiasi operazione.
+`cora db backup` rifiuta un'opzione `--exclude-schema` corrispondente a `cora`, in base alle
+regole di pattern matching di pg_dump (inclusi `cor*` e `*`), prima di eseguire qualsiasi operazione.
 Queste regole interpretano la sintassi delle espressioni regolari al di fuori dei doppi apici, quindi
-vengono rifiutati anche pattern come `[r]ebase` e `audit|rebase`, e il server viene interrogato su
+vengono rifiutati anche pattern come `[c]ora` e `audit|cora`, e il server viene interrogato su
 ciascun pattern prima dell'esecuzione di `pg_dump`, sfruttando lo stesso motore di espressioni regolari
 usato dalla query interna di `pg_dump`.
 
@@ -239,7 +239,7 @@ su Postgres in Docker con `--docker`.
 
 Con `--clean`,
 il ripristino sostituisce ciò che è contenuto nel backup all'interno di una singola transazione. Rimuove con `CASCADE`
-ciascuno schema creato integralmente dal backup (ad esempio `rebase`), e ogni tabella creata dal backup
+ciascuno schema creato integralmente dal backup (ad esempio `cora`), e ogni tabella creata dal backup
 in uno schema non gestito interamente (come `public`), per poi ripristinare il
 dump nella stessa transazione. Prima di chiedere conferma, segnala tutto ciò che verrà eliminato e che non
 è contenuto nel backup, come ad esempio `cora.atlas_schema_revisions` generato da

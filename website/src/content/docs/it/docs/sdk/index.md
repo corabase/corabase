@@ -1,5 +1,5 @@
 ---
-sourceHash: 9767f1ce19e63443
+sourceHash: 8081b7a5956221ea
 title: Typed SDK — Per iniziare
 sidebar_label: Per iniziare
 description: Installa e configura l'SDK tipizzato di Corabase per interagire con il tuo backend da qualsiasi applicazione JavaScript o TypeScript.
@@ -65,10 +65,10 @@ const client = createCorabaseClient({
 Per impostazione predefinita, il client non stampa nulla sulla sua connessione realtime, quindi una pagina pubblica non mostra alcuna informazione sul suo backend nella console di un visitatore. Avvisi ed errori vengono sempre stampati. Per vedere la connessione aprirsi, autenticarsi, cadere e riconnettersi, passa `debug: true`, oppure attivalo in un browser senza modificare il sito eseguendo questo comando nella sua console:
 
 ```js
-localStorage.setItem("rebase_debug", "1"); // localStorage.removeItem("rebase_debug") to stop
+localStorage.setItem("corabase_debug", "1"); // localStorage.removeItem("corabase_debug") to stop
 ```
 
-Si applica a partire dalla riga successiva registrata dal client, quindi una pagina già connessa non necessita di essere ricaricata. Al di fuori del browser, imposta `globalThis.__REBASE_DEBUG__ = true`. I browser mostrano `console.debug` solo al livello Dettagliato (Verbose).
+Si applica a partire dalla riga successiva registrata dal client, quindi una pagina già connessa non necessita di essere ricaricata. Al di fuori del browser, imposta `globalThis.__CORABASE_DEBUG__ = true`. I browser mostrano `console.debug` solo al livello Dettagliato (Verbose).
 
 ## Generazione dell'SDK tipizzato
 

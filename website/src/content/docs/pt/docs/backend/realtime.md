@@ -23,7 +23,7 @@ O pipeline de tempo real possui três estágios:
 └──────────────┘      └────────────────────┘      └──────────────┘
 ```
 
-Para implantações multi-instância, o Corabase usa o `LISTEN/NOTIFY` do PostgreSQL para propagar alterações entre instâncias do servidor. Isso é gerenciado automaticamente. Com a [captura de alterações no nível do banco de dados (CDC)](/docs/backend/realtime-cdc/) ativada (o padrão onde a role do banco de dados puder criar triggers), cada instância escuta no canal `rebase_cdc` em que os triggers de captura publicam, de modo que uma gravação é ouvida independentemente do processo ou ferramenta que a realizou. Sem a captura, cada instância anuncia suas próprias gravações no canal `rebase_entity_changes`, e uma conexão dedicada em todas as outras instâncias as retransmite para seus assinantes locais.
+Para implantações multi-instância, o Corabase usa o `LISTEN/NOTIFY` do PostgreSQL para propagar alterações entre instâncias do servidor. Isso é gerenciado automaticamente. Com a [captura de alterações no nível do banco de dados (CDC)](/docs/backend/realtime-cdc/) ativada (o padrão onde a role do banco de dados puder criar triggers), cada instância escuta no canal `cora_cdc` em que os triggers de captura publicam, de modo que uma gravação é ouvida independentemente do processo ou ferramenta que a realizou. Sem a captura, cada instância anuncia suas próprias gravações no canal `cora_entity_changes`, e uma conexão dedicada em todas as outras instâncias as retransmite para seus assinantes locais.
 
 ### Configuração Zero
 

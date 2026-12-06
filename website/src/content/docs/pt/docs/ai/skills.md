@@ -1,5 +1,5 @@
 ---
-sourceHash: 5cffa0a3a1178e3e
+sourceHash: e92338e553f8e55a
 title: Agent Skills
 sidebar_label: Agent Skills
 description: cora skills install grava 24 habilidades de referência do Corabase em seu repositório, no formato esperado pelo seu assistente de IA — Cursor, Claude Code, Windsurf, Gemini CLI e Antigravity.
@@ -87,13 +87,13 @@ Sete destinos são suportados — um para cada arquivo de referência que o `cor
 
 | `--agent` | Assistente | Gravado em |
 |---|---|---|
-| `cursor` | Cursor | `.cursor/rules/rebase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
+| `cursor` | Cursor | `.cursor/rules/corabase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
 | `claude` | Claude Code | `.claude/skills/<skill>/SKILL.md` |
-| `windsurf` | Windsurf | `.windsurf/rules/rebase.md` + `.windsurf/rules/<skill>/SKILL.md` |
+| `windsurf` | Windsurf | `.windsurf/rules/corabase.md` + `.windsurf/rules/<skill>/SKILL.md` |
 | `gemini` | Gemini CLI / Antigravity | `.agents/skills/<skill>/SKILL.md` |
 | `codex` | Codex CLI | `.agents/skills/<skill>/SKILL.md` |
-| `kiro` | Kiro | `.kiro/steering/rebase.md` + `.kiro/steering/<skill>/SKILL.md` |
-| `copilot` | GitHub Copilot | `.github/instructions/rebase.instructions.md` + `<skill>/SKILL.md` |
+| `kiro` | Kiro | `.kiro/steering/corabase.md` + `.kiro/steering/<skill>/SKILL.md` |
+| `copilot` | GitHub Copilot | `.github/instructions/corabase.instructions.md` + `<skill>/SKILL.md` |
 
 :::note[Cursor, Windsurf, Kiro e Copilot recebem um arquivo sempre ativo]
 Esses quatro carregam todo o seu diretório de regras em cada requisição. Um arquivo de regra por
@@ -101,7 +101,7 @@ habilidade significaria cerca de **84.000 caracteres** de referência do Corabas
 pergunta feita por uma pessoa, tendo ou não relação com o Corabase — e uma
 instrução que o assistente apenas lê superficialmente é uma instrução que ele não segue.
 
-Em vez disso, eles recebem `rebase.mdc` (ou `rebase.md`): um índice de ~3 KB com
+Em vez disso, eles recebem `corabase.mdc` (ou `corabase.md`): um índice de ~3 KB com
 `alwaysApply: true`, listando o que cada habilidade abrange e o arquivo a ser lido. Os
 conteúdos ficam em subdiretórios individuais por habilidade e são abertos sob demanda.
 :::

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5cffa0a3a1178e3e
+sourceHash: e92338e553f8e55a
 title: Habilidades de agente
 sidebar_label: Habilidades de agente
 description: cora skills install escribe 24 habilidades de referencia de Corabase en tu repositorio, en la estructura que espera tu asistente de IA — Cursor, Claude Code, Windsurf, Gemini CLI y Antigravity.
@@ -87,13 +87,13 @@ Se admiten siete destinos, uno por cada archivo puntero que escribe `cora init`:
 
 | `--agent` | Asistente | Escrito en |
 |---|---|---|
-| `cursor` | Cursor | `.cursor/rules/rebase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
+| `cursor` | Cursor | `.cursor/rules/corabase.mdc` + `.cursor/rules/<skill>/SKILL.md` |
 | `claude` | Claude Code | `.claude/skills/<skill>/SKILL.md` |
-| `windsurf` | Windsurf | `.windsurf/rules/rebase.md` + `.windsurf/rules/<skill>/SKILL.md` |
+| `windsurf` | Windsurf | `.windsurf/rules/corabase.md` + `.windsurf/rules/<skill>/SKILL.md` |
 | `gemini` | Gemini CLI / Antigravity | `.agents/skills/<skill>/SKILL.md` |
 | `codex` | Codex CLI | `.agents/skills/<skill>/SKILL.md` |
-| `kiro` | Kiro | `.kiro/steering/rebase.md` + `.kiro/steering/<skill>/SKILL.md` |
-| `copilot` | GitHub Copilot | `.github/instructions/rebase.instructions.md` + `<skill>/SKILL.md` |
+| `kiro` | Kiro | `.kiro/steering/corabase.md` + `.kiro/steering/<skill>/SKILL.md` |
+| `copilot` | GitHub Copilot | `.github/instructions/corabase.instructions.md` + `<skill>/SKILL.md` |
 
 :::note[Cursor, Windsurf, Kiro y Copilot obtienen un archivo siempre activo]
 Esos cuatro cargan todo su directorio de reglas en cada solicitud. Un archivo de reglas por
@@ -101,7 +101,7 @@ habilidad significaba unos **84.000 caracteres** de referencia de Corabase antes
 pregunta que hacía una persona, tuviera o no que ver con Corabase; y una
 instrucción que un asistente lee por encima es una instrucción que no sigue.
 
-En su lugar, obtienen `rebase.mdc` (o `rebase.md`): un índice de ~3 KB con
+En su lugar, obtienen `corabase.mdc` (o `corabase.md`): un índice de ~3 KB con
 `alwaysApply: true`, que enumera lo que cubre cada habilidad y el archivo que se debe leer. Los
 cuerpos se encuentran en subdirectorios por habilidad y se abren bajo demanda.
 :::

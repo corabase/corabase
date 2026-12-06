@@ -1,5 +1,5 @@
 ---
-sourceHash: 18a642ed9601b7a6
+sourceHash: a49096e677886d0a
 title: Betrieb auf einer bestehenden oder geteilten Datenbank
 sidebar_label: Bestehende oder geteilte Datenbank
 description: Führen Sie Corabase auf einer PostgreSQL-Datenbank aus, die es nicht selbst besitzt – ein mit anderen Apps geteilter Cluster, ein zweites Corabase-Projekt, Supabase oder eine von einem DBA abgesicherte Datenbank – mit den rls-Einstellungen, cora doctor --database und cora db request-role migrate.
@@ -103,7 +103,7 @@ unterscheiden, wie etwa der Rollenname, wenn Staging und Produktion sich einen C
 | `defaultPolicies` | `CORABASE_RLS_DEFAULT_POLICIES` | `true` | `false`: Keine Tabelle erhält die Server-oder-Admin-Basis. Ein tabelleneigenes `defaultPolicies: false` entscheidet weiterhin individuell. |
 | `required` | keine | `true`: Eine deklarierte Tabelle, die die Datenbank nicht schützt (Row-Level Security deaktiviert, deklarierte Policies fehlen), wird nicht bedient, wenn der Start nichts bereitstellt | `false`: Die Tabellen dieser Datenbank trotzdem bedienen und sie beim Start auflisten. Für ein Schema, das einem anderen Tool gehört, und eine App, die den Zugriff selbst durchsetzt; siehe unten „Ein anderes Tool besitzt das Schema“. Ein tabelleneigenes `rlsRequired` entscheidet individuell. |
 | `inheritRoles` | keine | `[]` | Rollen, die der Request-Rolle `WITH INHERIT TRUE` gewährt werden, sodass für sie geschriebene `TO`-Policies gelten. Bei einer `{ anonymous, signedIn }`-Request-Rolle erhält nur die angemeldete Rolle diese; bei einer Funktion wird die Einstellung abgelehnt. PostgreSQL 16 und neuer; wird auf 15 und älter abgelehnt. |
-| `identity` | `CORABASE_RLS_IDENTITY` (benannte Formen) | `"rebase"`: `app.uid`, `app.user_roles`, `app.is_anonymous`, `app.jwt` | `"supabase"`: Zusätzlich `request.jwt.claims`, `request.jwt.claim.sub` und `request.jwt.claim.role`, damit `auth.uid()` und `auth.jwt()` den Aufrufer sehen. Im Code des Treibers eine Funktion, die zusätzliche Einstellungen zurückgibt. Die `app.*`-Einstellungen werden immer gesetzt. |
+| `identity` | `CORABASE_RLS_IDENTITY` (benannte Formen) | `"corabase"`: `app.uid`, `app.user_roles`, `app.is_anonymous`, `app.jwt` | `"supabase"`: Zusätzlich `request.jwt.claims`, `request.jwt.claim.sub` und `request.jwt.claim.role`, damit `auth.uid()` und `auth.jwt()` den Aufrufer sehen. Im Code des Treibers eine Funktion, die zusätzliche Einstellungen zurückgibt. Die `app.*`-Einstellungen werden immer gesetzt. |
 | `sharedRole` | `CORABASE_RLS_SHARED_ROLE` | `"warn"`, wenn ein anderes Login in die Request-Rolle wechseln kann | `"refuse"`: Den Start abbrechen. `"ignore"`: Nichts ausgeben. |
 
 Die Funktionsformen von `requestRole` und `identity` werden nur im treibereigenen `rls`-Block
