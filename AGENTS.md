@@ -37,6 +37,14 @@ task before you start:
   `packages/types/src/schema/` (`columns.ts`, `relations.ts`, `table.ts`) before
   writing anything unusual; `app/backend/schema/` and `app/frontend/src/cms/`
   are the worked examples.
+- **`cora` inside the database and at the terminal, `corabase` in code and config.**
+  Everything Corabase puts in Postgres is named `cora`: the schema (tables and
+  functions alike, `cora.users`, `cora.uid()`), the roles (`cora_user`,
+  `cora_admin`) and the triggers. So is the CLI command. Everything else is
+  `corabase`: the `@corabase/*` packages, the `corabase` import, `corabase.json`,
+  `CORABASE_*`. `corabase` is never a Postgres schema;
+  `packages/common/test/one-schema-name.test.ts` fails the build when it is
+  written as one.
 - **Never convert to `any`**, and never cast structurally around a type (for
   example `driver as { executeSql?: … }`). To run raw SQL, narrow `driver.admin`
   with `isSQLAdmin` from `@corabase/types`.

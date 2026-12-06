@@ -101,7 +101,7 @@ export const COMPAT_VIEWS_KEY = "compat_views";
  * process committed the rename and then made to wait for the lock would still
  * see `rebase` — and rename it again ("schema cora already exists").
  */
-async function underLock<T>(session: RawSqlRunner, work: () => Promise<T>): Promise<T> {
+export async function underLock<T>(session: RawSqlRunner, work: () => Promise<T>): Promise<T> {
     await session(`SELECT pg_advisory_lock(${LOCK_KEY})`);
     try {
         return await work();
@@ -111,7 +111,7 @@ async function underLock<T>(session: RawSqlRunner, work: () => Promise<T>): Prom
 }
 
 /** `work` in one transaction: committed when it returns, rolled back when it throws. */
-async function inTransaction<T>(session: RawSqlRunner, work: () => Promise<T>): Promise<T> {
+export async function inTransaction<T>(session: RawSqlRunner, work: () => Promise<T>): Promise<T> {
     await session("BEGIN");
     try {
         const result = await work();
@@ -950,5 +950,5 @@ export async function revertCoraSchema(session: RawSqlRunner): Promise<RevertRes
     }));
 }
 
-const ident = (name: string): string => (/^[a-z_][a-z0-9_$]*$/.test(name) ? name : `"${name.replace(/"/g, "\"\"")}"`);
-const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
+export const ident = (name: string): string => (/^[a-z_][a-z0-9_$]*$/.test(name) ? name : `"${name.replace(/"/g, "\"\"")}"`);
+export const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;

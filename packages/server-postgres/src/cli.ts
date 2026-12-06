@@ -594,6 +594,12 @@ async function moveToCoraSchemaForCli(databaseUrl: string, options: { dryRun: bo
                     out("");
                     return true;
                 }
+                const { tablesAreInAbandonedSchema } = await import("./schema/tables-back-to-cora");
+                if (await tablesAreInAbandonedSchema(async (text) => (await client.query(text)).rows as Record<string, unknown>[])) {
+                    out(chalk.yellow("  This database's tables are in the corabase schema, where an unreleased build put them: the real push moves them back to cora first."));
+                    out("");
+                    return true;
+                }
                 return false;
             }
             // The declared and environment settings only: what the database

@@ -11,6 +11,7 @@ import {
     syncCompatSchema
 } from "./legacy-schema";
 import { openSqlFilesSession } from "./sql-files-apply";
+import { moveTablesBackToCora, TablesInAbandonedSchemaError, tablesAreInAbandonedSchema } from "./tables-back-to-cora";
 
 /**
  * Run `fn` on ONE connection of `client` — a `pg.Pool` (one is checked out and
@@ -36,6 +37,9 @@ export async function onOneConnection<T>(client: unknown, fn: (session: RawSqlRu
  * database that still has to move; a database holding both schemas is refused
  * either way. Before the rename, the request role the moved database will need
  * is checked to be reachable, so a refusal changes nothing.
+ *
+ * Also, for now: a database an unreleased build left with its tables in a
+ * `corabase` schema gets them back in `cora` (see `tables-back-to-cora.ts`).
  */
 export async function prepareCoraSchema(
     client: unknown,
@@ -44,6 +48,11 @@ export async function prepareCoraSchema(
     await onOneConnection(client, async (session) => {
         const facts = await readCoraSchemaState(session);
         if (facts.state === "conflict") throw new CoraSchemaConflictError();
+        if (facts.state === "current" && await tablesAreInAbandonedSchema(session)) {
+            if (!options.provision) throw new TablesInAbandonedSchemaError();
+            await moveTablesBackToCora(session);
+            return;
+        }
         if (facts.state !== "legacy") return;
         if (!options.provision) throw new LegacySchemaNotMovedError();
         await assertLegacySchemaMovable(session);

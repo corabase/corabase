@@ -1,5 +1,6 @@
 import { CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA, type ColumnDef, type ColumnType, type JoinStep } from "@corabase/types";
 import { generateForeignKeyName, toSnakeCase, toWireKey } from "@corabase/utils";
+import { warnDeprecated } from "../util/deprecation";
 
 /**
  * Every name the schema compiler derives, in one place.
@@ -44,12 +45,27 @@ export function deriveSlug(name: string, slug: string | undefined): string {
  * 0.40 — is the framework's schema under its old name, and reads as `cora`:
  * the database it describes was moved there in place, and the table with it.
  *
+ * `schema: "corabase"` — what scaffolds of unreleased builds between 0.41 and
+ * the release after it declared — reads as `cora` too, and says so once:
+ * everything Corabase puts in a database is named `cora`.
+ *
  * @group Schema
  */
 export function deriveSchemaName(schema: string | undefined): string {
     if (schema === LEGACY_CORABASE_SCHEMA) return CORABASE_SCHEMA;
+    if (schema === UNRELEASED_TABLE_SCHEMA) {
+        warnDeprecated(
+            "schema.corabase",
+            `a table declares \`schema: "${UNRELEASED_TABLE_SCHEMA}"\`, which no release uses; it is read as ` +
+            `"${CORABASE_SCHEMA}", where the framework's tables are. Write \`schema: "${CORABASE_SCHEMA}"\`.`
+        );
+        return CORABASE_SCHEMA;
+    }
     return schema ?? DEFAULT_TABLE_SCHEMA;
 }
+
+/** The schema unreleased builds between 0.41 and the release after it kept the framework's tables in. */
+const UNRELEASED_TABLE_SCHEMA = "corabase";
 
 /**
  * The SQL column of a `columns` entry: `.column(name)` when given, else the

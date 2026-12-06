@@ -1,8 +1,9 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import { col, defineAuthTable, defineTable, defineView, json, rel, sql } from "@corabase/types";
 import type { TableDescriptor } from "@corabase/types";
 
 import { compileTable, compileTables, describeColumn } from "../../src/schema/compile-tables";
+import { resetDeprecationWarningsForTests } from "../../src/util/deprecation";
 
 /**
  * `compileTables`: what a `defineTable` becomes. Every default applied, every
@@ -99,6 +100,24 @@ describe("compileTables — names", () => {
         expect([u.name, u.slug, u.table, u.schema]).toEqual(["users", "users", "users", "cora"]);
         expect([t.name, t.slug, t.table, t.schema]).toEqual(["tags", "tags", "tags", "public"]);
         expect([p.name, p.slug, p.table, p.schema]).toEqual(["posts", "posts", "posts", "public"]);
+    });
+
+    it("reads `schema: \"corabase\"`, which only unreleased builds declared, as `cora`, and says so once", () => {
+        resetDeprecationWarningsForTests();
+        const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+        try {
+            const declare = (name: string) => defineTable(name, {
+                schema: "corabase",
+                columns: { id: col.uuid().primaryKey() },
+                rls: "admin-only"
+            });
+            const [notes, memos] = compileTables([declare("notes"), declare("memos")]);
+            expect([notes.schema, memos.schema]).toEqual(["cora", "cora"]);
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(String(warn.mock.calls[0][0])).toContain("schema: \"cora\"");
+        } finally {
+            warn.mockRestore();
+        }
     });
 
     it("keeps `table` and `slug` overrides apart from the name", () => {
