@@ -739,7 +739,7 @@ async function rowHistory(rawArgs: string[]): Promise<void> {
     emit(() => {
         if (entries.length === 0) return note("No history is recorded for this row (is history on for the table?).");
         for (const entry of entries) {
-            console.log(`  ${chalk.bold(stringOf(entry.id) ?? "?")}  ${chalk.gray(stringOf(entry.created_at ?? entry.createdAt) ?? "")}  ${stringOf(entry.action ?? entry.operation) ?? ""}`);
+            console.log(`  ${chalk.bold(stringOf(entry.id) ?? "?")}  ${chalk.gray(stringOf(entry.updated_at) ?? "")}  ${stringOf(entry.action ?? entry.operation) ?? ""}`);
         }
         note(chalk.gray(`Put one back with: cora data revert ${table} ${id} <historyId>`));
     }, body);

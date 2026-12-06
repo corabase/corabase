@@ -261,3 +261,40 @@ describe("cora data delete", () => {
         ]);
     });
 });
+
+describe("cora data history", () => {
+    const saved = process.cwd();
+    let root: string;
+    let printed: string[];
+    beforeEach(() => {
+        root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-data-history-"));
+        fs.writeFileSync(path.join(root, "corabase.json"), "{}");
+        fs.writeFileSync(path.join(root, ".env"), "CORABASE_SERVICE_KEY=svc\nCORABASE_BASE_URL=http://api.test\n");
+        process.chdir(root);
+        // The human lines are the subject: off a TTY the command would answer in JSON.
+        vi.stubEnv("CORABASE_JSON", "0");
+        printed = [];
+        vi.spyOn(console, "log").mockImplementation((...parts: unknown[]) => { printed.push(parts.map(String).join(" ")); });
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+        process.chdir(saved);
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+    });
+
+    it("prints each entry's updated_at, the timestamp the history route sends", async () => {
+        const entry = {
+            id: "h1", table_name: "posts", entity_id: "p1", action: "update", changed_fields: ["title"],
+            values: { title: "B" }, previous_values: { title: "A" }, updated_by: "u1", updated_at: "2026-12-05T10:00:00.000Z"
+        };
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [entry], meta: { total: 1 } }), { status: 200 })));
+
+        await dataCommand("history", argv("data", "history", "posts", "p1"));
+
+        const line = printed.find(text => text.includes("h1"));
+        expect(line).toContain("2026-12-05T10:00:00.000Z");
+        expect(line).toContain("update");
+    });
+});
