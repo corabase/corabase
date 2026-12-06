@@ -2072,8 +2072,10 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             apps: loadMcpApps,
             appCompiler: loadAppCompiler,
             // An app's own tools and scopes, when it brings them; the data
-            // tools under `data:*` otherwise.
+            // tools under `data:*` otherwise. Its added tools sit beside
+            // whichever of the two is served.
             tools: config.mcp?.tools,
+            extraTools: config.mcp?.extraTools,
             instructions: config.mcp?.instructions,
             vocabulary: config.mcp?.scopes,
             // The skills it serves, read from their folder on the first

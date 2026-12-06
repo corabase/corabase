@@ -1013,7 +1013,8 @@ export interface CorabaseBackendOptions {
      * and `CORABASE_PUBLIC_URL`; this only decides what is on it. Omitted,
      * `/mcp` serves the data tools under `data:*` scopes and no skills.
      *
-     * A backend may bring its own tools instead of the data tools — the
+     * A backend may add tools of its own beside the data tools
+     * (`extraTools`), or bring its own instead of them (`tools`) — the
      * Corabase Cloud control plane serves its projects and their operations
      * this way — and may serve skills with either. The OAuth server, its
      * consent screen and its token checks are the same in every case: a tool
@@ -1023,9 +1024,43 @@ export interface CorabaseBackendOptions {
     mcp?: {
         /**
          * The tools, in place of the data tools. Each is offered to a grant
-         * holding its `requiredScope`. Omitted, the data tools.
+         * holding its `requiredScope`. Omitted, the data tools. To keep the
+         * data tools and add to them, use {@link extraTools} instead.
          */
         tools?: readonly McpToolDefinition[];
+        /**
+         * Tools of your own, served beside the data tools (or beside
+         * {@link tools}, when given). Each `run` gets the caller — uid, roles
+         * and granted scopes — and the data driver, and is offered only to a
+         * grant holding its `requiredScope`, which must be a scope of
+         * {@link scopes} (the `data:*` scopes when omitted). A name another
+         * served tool already has stops the backend from booting.
+         *
+         * `ctx.driver` is the backend's own driver, which no row-level
+         * security limits. Read and write through
+         * `await mcpCallerDriver(ctx)` (from `@corabase/server`), the driver
+         * the data tools use, which runs every query as the caller under
+         * their policies — or check `ctx.caller.roles` yourself before using
+         * `ctx.driver`.
+         *
+         * @example
+         * ```ts
+         * mcp: {
+         *     extraTools: [{
+         *         name: "open_orders",
+         *         description: "Orders not yet shipped, oldest first.",
+         *         inputSchema: { type: "object", properties: {}, additionalProperties: false },
+         *         requiredScope: "data:read",
+         *         annotations: { readOnlyHint: true },
+         *         async run(_args, ctx) {
+         *             const db = await mcpCallerDriver(ctx); // as the caller, under RLS
+         *             return db.fetchCollection({ path: "orders", filter: { status: ["==", "open"] }, orderBy: "created_at", order: "asc", limit: 50 });
+         *         }
+         *     }]
+         * }
+         * ```
+         */
+        extraTools?: readonly McpToolDefinition[];
         /** The scopes a grant may hold, with the consent screen's wording for each. The `data:*` scopes when omitted. */
         scopes?: McpScopeVocabulary;
         /** What `initialize` and `server/discover` tell the client about the tools. */

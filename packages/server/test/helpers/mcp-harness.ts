@@ -245,6 +245,8 @@ export interface HarnessOptions {
     apps?: McpRoutesConfig["apps"];
     /** An app's own tools, scopes and instructions, in place of the data tools. */
     tools?: McpRoutesConfig["tools"];
+    /** Tools served beside the data tools (or beside `tools`). */
+    extraTools?: McpRoutesConfig["extraTools"];
     vocabulary?: McpRoutesConfig["vocabulary"];
     instructions?: McpRoutesConfig["instructions"];
     /** Where confirmed calls are spent. This process's memory when absent. */
@@ -277,6 +279,7 @@ export function buildApp(options: HarnessOptions = {}) {
         apps: options.apps,
         appCompiler: options.appCompiler,
         tools: options.tools,
+        extraTools: options.extraTools,
         vocabulary: options.vocabulary,
         instructions: options.instructions,
         confirmations: options.confirmations,

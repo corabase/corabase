@@ -267,6 +267,7 @@ function loadFunctionsFromDirectory
 function loadFunctionsWithDiagnostics
 function matchUptimeMonitor
 function mcpAppBaseUri
+function mcpCallerDriver
 function mcpViewToolInputSchema
 function oauthCodeFlowSchema
 function overridableSecurityHeaders

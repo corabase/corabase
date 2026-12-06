@@ -37,6 +37,7 @@ import type { Context, HonoRequest } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import type { AuthAdapter, DataDriver, TableDescriptor } from "@corabase/types";
+import { scopeGrantsAny } from "@corabase/types";
 import { untrustedEnvelope } from "@corabase/common";
 import type { HonoEnv } from "../api/types.js";
 import { declaredErrorAnswer } from "../api/errors.js";
@@ -54,6 +55,7 @@ import {
     scopeList,
     upgradeStoredMcpScope,
     DATA_SCOPE_VOCABULARY,
+    supportedScopes,
     type McpScopeVocabulary
 } from "./oauth-metadata.js";
 import { toolsForScopes, declaredArgumentsOnly, McpToolError, MCP_TOOLS, type McpCaller, type McpToolDefinition } from "./mcp-tools.js";
@@ -145,6 +147,23 @@ const RESOURCE_NOT_FOUND = -32002;
 const HEADER_MISMATCH = -32020;
 /** 2026-07-28: the envelope names a revision this server does not serve. */
 const UNSUPPORTED_PROTOCOL_VERSION = -32022;
+
+/**
+ * Refuse a tool list in which two tools share a name. `tools/call` finds a
+ * tool by name, so the second would never run, and which one a client sees
+ * would depend on the order the lists were joined in: an added tool named
+ * `query_table` would silently replace, or lose to, the data tool.
+ */
+function assertDistinctToolNames(tools: readonly McpToolDefinition[]): void {
+    const seen = new Set<string>();
+    for (const tool of tools) {
+        if (seen.has(tool.name)) {
+            throw new Error(`[mcp] Two tools are named "${tool.name}". Every tool /mcp serves needs its own name: ` +
+                "rename the one in `mcp.extraTools` (or `mcp.tools`).");
+        }
+        seen.add(tool.name);
+    }
+}
 
 /** What `initialize` tells a client about the default data tools. */
 export const DEFAULT_MCP_INSTRUCTIONS =
@@ -284,6 +303,16 @@ export interface McpRoutesConfig {
      * is offered only to a grant holding its `requiredScope`.
      */
     tools?: readonly McpToolDefinition[];
+    /**
+     * Tools served beside the others: after the data tools, or after
+     * {@link tools} when those are given. Each is wrapped as an app's own
+     * tools are — it refuses an argument it does not declare, and one that
+     * declares `confirm` takes two calls — and is offered only to a grant
+     * holding its `requiredScope`. A name another served tool already has is
+     * refused when the routes are built, so a backend never boots with one
+     * tool shadowing another.
+     */
+    extraTools?: readonly McpToolDefinition[];
     /** What `initialize` tells the client. {@link DEFAULT_MCP_INSTRUCTIONS} when omitted. */
     instructions?: string;
     /** The scopes a grant may hold. The data vocabulary when omitted. */
@@ -369,9 +398,21 @@ export function createMcpRoutes(config: McpRoutesConfig): Hono<HonoEnv> {
     // one that declares `confirm` takes two calls. Confirmation wraps first,
     // so the argument it adds is one the declared-arguments check knows.
     const confirmations = { jwt, store: config.confirmations ?? memoryConfirmationStore(), get audience() { return canonicalResource(); } };
-    const allTools: readonly McpToolDefinition[] = config.tools
-        ? config.tools.map(tool => declaredArgumentsOnly(withConfirmation(tool, confirmations)))
-        : MCP_TOOLS;
+    const ownTool = (tool: McpToolDefinition) => declaredArgumentsOnly(withConfirmation(tool, confirmations));
+    const extraTools = (config.extraTools ?? []).map(ownTool);
+    const allTools: readonly McpToolDefinition[] = [
+        ...(config.tools ? config.tools.map(ownTool) : MCP_TOOLS),
+        ...extraTools
+    ];
+    assertDistinctToolNames(allTools);
+    // An added tool whose scope the vocabulary cannot issue is never offered
+    // to anyone. That is a configuration mistake, not a policy: say so once.
+    for (const tool of extraTools) {
+        if (!scopeGrantsAny(supportedScopes(vocabulary), tool.requiredScope)) {
+            logger.warn(`[mcp] Tool "${tool.name}" needs the scope "${tool.requiredScope}", which this endpoint's ` +
+                `scopes (${supportedScopes(vocabulary).join(", ")}) never grant — it will not be offered.`);
+        }
+    }
 
     const maxBodySize = config.maxBodySize ?? RUNTIME_DEFAULT_MAX_BODY_SIZE;
     if (maxBodySize > 0) {

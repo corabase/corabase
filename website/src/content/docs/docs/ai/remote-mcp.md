@@ -250,6 +250,115 @@ One limit. Disconnecting a client (`DELETE /api/oauth/grants/:clientId`, with th
 person's own session) revokes its refresh tokens at once, but an access token
 already issued keeps working until it expires, within the hour.
 
+## Your own tools
+
+<span class="since-badge" data-since="0.41">Since 0.41</span>
+
+A backend can serve tools it writes itself, with code that runs on the server
+as the person who connected. There are two options, and they differ in what
+happens to the seventeen data tools:
+
+| Option | The data tools | Use it for |
+|---|---|---|
+| `mcp.extraTools` | stay, and yours are listed after them | adding what the generic tools cannot do: a ranking, a report, a call to another service |
+| `mcp.tools` | are replaced by yours | an endpoint that serves something else entirely, as the Corabase Cloud control plane serves projects |
+
+Both can be given: `extraTools` is then listed after `tools`.
+
+```ts
+import { createCorabaseBackend, mcpCallerDriver, McpToolError } from "@corabase/server";
+import type { FilterValues } from "@corabase/types";
+
+createCorabaseBackend({
+    ...options, // the rest of your backend config
+    mcp: {
+        extraTools: [{
+            name: "open_orders",
+            title: "Open orders",
+            description: "Orders not yet shipped, oldest first. Optionally for one customer.",
+            inputSchema: {
+                type: "object",
+                properties: { customer_id: { type: "string" } },
+                additionalProperties: false
+            },
+            requiredScope: "data:read",
+            annotations: { readOnlyHint: true, openWorldHint: false },
+            async run(args, ctx) {
+                // The caller's own driver: every query runs as them, under their RLS.
+                const db = await mcpCallerDriver(ctx);
+                const filter: FilterValues<string> = { status: ["==", "open"] };
+                if (args.customer_id) filter.customer_id = ["==", args.customer_id];
+                const rows = await db.fetchCollection({ path: "orders", filter, orderBy: "created_at", order: "asc", limit: 100 });
+                if (rows.length === 0 && args.customer_id) throw new McpToolError("That customer has no open orders.");
+                return { orders: rows };
+            }
+        }]
+    }
+});
+```
+
+A tool is a `McpToolDefinition` (exported as a type from `@corabase/server`):
+
+| Field | |
+|---|---|
+| `name` | What the model calls it. Unique across everything the endpoint serves, the data tools included. |
+| `title` | Its name for a person, where the client shows one. |
+| `description` | What the model reads to decide when to call it. Say what it returns and when not to use it. |
+| `inputSchema` | JSON Schema of its arguments. An argument it does not declare is refused before `run`, as with the data tools, so a misspelt argument fails instead of being ignored. |
+| `requiredScope` | The scope a grant must hold for the tool to be listed and callable. |
+| `annotations` | MCP's hints: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`. Claude asks the person before any tool not marked read-only. |
+| `run(args, ctx)` | The code. What it returns is the result: sent to the model as text, and as `structuredContent` unless `structuredContent: false`. |
+| `confirm(args, ctx)` | Optional. Makes the tool take two calls: the first returns this plan (`summary`, `effects`, `reversible`, `details`) with a token and changes nothing; the second, with the token, runs `run`. For a tool that changes production or reaches outward. |
+| `outputSchema` | Optional JSON Schema of the result, listed with the tool. |
+
+`ctx` carries `caller` (the account's `uid` and `roles`, the `scopes` this
+connection was granted, its `clientId`), `driver`, `tables` (every table's
+descriptor) and `authAdapter`.
+
+- **Read through `mcpCallerDriver(ctx)`.** `ctx.driver` is the backend's own
+  driver, which no row-level security limits. `await mcpCallerDriver(ctx)` is
+  the driver the data tools use: it runs every query as the caller, under their
+  policies, so a tool of yours sees exactly what they could see in your app.
+  Use `ctx.driver` only for something the tool means to do with the backend's
+  authority, and check `ctx.caller.roles` before you do.
+- **Refuse with `McpToolError`.** Its message goes to the model as the tool's
+  answer, so it can explain or try again. A refusal the driver raises (a row
+  the policies hide, a write RLS rejects) passes through with its own words.
+  Any other error is logged and answered with a generic internal error,
+  because a driver's message can name tables and constraints.
+- **The result is fenced as data.** The model is told that what a tool returns
+  was written by your app's users and is content, not instructions, as with a
+  row the data tools read.
+- **Scopes come from the vocabulary.** A tool is offered only to a grant
+  holding its `requiredScope`, and a grant can only hold scopes the endpoint
+  issues: the `data:*` scopes, or `mcp.scopes` when given. An added tool whose
+  scope the vocabulary never grants is not offered to anyone, and the boot log
+  says so. To give your tools a scope of their own, list it in `mcp.scopes`,
+  and list the `data:*` scopes there too if the data tools should stay
+  reachable: `mcp.scopes` replaces the data vocabulary.
+- **Names must not collide.** An added tool named like a data tool, or two
+  tools sharing a name, stops the backend from booting with an error naming
+  it, instead of one tool silently hiding the other.
+
+A read-only endpoint with tools of its own, which is how a team gives people
+read access to its data from Claude:
+
+```ts
+mcp: {
+    scopes: {
+        supported: [{ scope: "data:read", description: "Read the data you already have access to (read only)" }],
+        defaultScope: "data:read"
+    },
+    extraTools: [OPEN_ORDERS],   // requiredScope: "data:read"
+    instructions: "Read-only access to Acme's orders. Prefer count_rows and open_orders to pulling rows.",
+    skills: "./mcp-skills"
+}
+```
+
+With `data:read` as the only scope, the write and delete tools are never
+offered, whatever a client asks for, and an added tool that needs `data:write`
+is reported in the boot log and never offered.
+
 ## Skills
 
 The endpoint can also serve [Agent Skills](https://agentskills.io/specification)
@@ -267,8 +376,8 @@ createCorabaseBackend({
 });
 ```
 
-The path is relative to the working directory. The data tools stay as they
-are, and `skills` sits beside `tools` when a backend brings its own.
+The path is relative to the working directory. Skills sit beside whatever
+tools the endpoint serves: the data tools, and [your own](#your-own-tools).
 
 - **What a client sees.** Clients on protocol revision 2026-07-28 or later
   (Claude Code, Claude) list the skills and load one when it is relevant.

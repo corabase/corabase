@@ -50,7 +50,7 @@ export const PLATFORM_MCP_PATH = "/admin/mcp";
 /** The role a platform data call runs with: the platform Studio's. */
 const PLATFORM_DATA_ROLES = ["admin"];
 
-export type PlatformMcpConfig = Omit<McpRoutesConfig, "authenticate" | "resolveApiKey" | "identity" | "jwt" | "tools" | "vocabulary"> & {
+export type PlatformMcpConfig = Omit<McpRoutesConfig, "authenticate" | "resolveApiKey" | "identity" | "jwt" | "tools" | "extraTools" | "vocabulary"> & {
     platformTokens: PlatformTokenConfig;
 };
 
