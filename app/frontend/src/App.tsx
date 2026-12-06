@@ -35,7 +35,7 @@ const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 // One client for the page, created when this module loads. Inside a component,
 // even in a `useMemo`, `<React.StrictMode>` builds a second one in development,
 // and both restore the session and open their own connections.
-const rebaseClient = createCorabaseClient({
+const corabaseClient = createCorabaseClient({
     baseUrl: API_URL,
     // Local-first: reads populate an IndexedDB row database and fall back
     // to it when the network is gone, and writes made offline apply
@@ -53,7 +53,7 @@ export function App() {
     }, []);
 
     const authController = useCorabaseAuthController({
-        client: rebaseClient,
+        client: corabaseClient,
         googleClientId: GOOGLE_CLIENT_ID
     });
 
@@ -104,7 +104,7 @@ export function App() {
 
     return (
         <Corabase
-            client={rebaseClient}
+            client={corabaseClient}
             authController={authController}
             plugins={plugins}
             slots={insightSlots}

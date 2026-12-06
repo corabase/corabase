@@ -29,14 +29,14 @@ const WINDOW_REQUIRED = {
  * charts draw, aggregated in SQL.
  *
  * Authored with `defineFunction`, which provides a typed `Hono<HonoEnv>`
- * app (so `c.var.user` / `c.var.driver` are typed) and the `rebase`
+ * app (so `c.var.user` / `c.var.driver` are typed) and the `corabase`
  * singleton via the injected context — no global import needed.
  *
  * A figure route answers with one record: a windowed figure comes with its
  * `previous*` twin over the window before it, and the tile works out the
  * change. A series route answers with the rows a chart draws.
  */
-export default defineFunction((app, { rebase }) => {
+export default defineFunction((app, { corabase }) => {
     app.use("/*", requireAuth);
 
     /**
@@ -46,11 +46,11 @@ export default defineFunction((app, { rebase }) => {
      * one query, so the two places cannot disagree.
      */
     app.get("/orders", async (c) => {
-        if (!rebase.sql) return c.json({ error: "SQL not available" }, 501);
+        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
         const range = readWindow((name) => c.req.query(name));
         if (!range) return c.json(WINDOW_REQUIRED, 400);
 
-        const [stats] = await rebase.sql(`
+        const [stats] = await corabase.sql(`
             SELECT
                 COALESCE(SUM(total) FILTER (WHERE current_period),     0) AS revenue,
                 COALESCE(SUM(total) FILTER (WHERE NOT current_period), 0) AS previous_revenue,
@@ -89,11 +89,11 @@ export default defineFunction((app, { rebase }) => {
 
     /** GET /api/functions/insights/customers?previousFrom=…&from=…&to=… */
     app.get("/customers", async (c) => {
-        if (!rebase.sql) return c.json({ error: "SQL not available" }, 501);
+        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
         const range = readWindow((name) => c.req.query(name));
         if (!range) return c.json(WINDOW_REQUIRED, 400);
 
-        const [stats] = await rebase.sql(`
+        const [stats] = await corabase.sql(`
             SELECT
                 COUNT(*) FILTER (WHERE created_at >= $2::timestamptz) AS new_customers,
                 COUNT(*) FILTER (WHERE created_at <  $2::timestamptz) AS previous_new_customers
@@ -115,11 +115,11 @@ export default defineFunction((app, { rebase }) => {
      * the window, so the days add up to the window's totals above.
      */
     app.get("/orders/daily", async (c) => {
-        if (!rebase.sql) return c.json({ error: "SQL not available" }, 501);
+        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
         const range = readWindow((name) => c.req.query(name));
         if (!range) return c.json(WINDOW_REQUIRED, 400);
 
-        const rows = await rebase.sql(`
+        const rows = await corabase.sql(`
             SELECT
                 to_char(days.day, 'YYYY-MM-DD') AS day,
                 COALESCE(SUM(o.total), 0)       AS revenue,
@@ -145,11 +145,11 @@ export default defineFunction((app, { rebase }) => {
 
     /** GET /api/functions/insights/orders/status?previousFrom=…&from=…&to=… — orders of the current window per status. */
     app.get("/orders/status", async (c) => {
-        if (!rebase.sql) return c.json({ error: "SQL not available" }, 501);
+        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
         const range = readWindow((name) => c.req.query(name));
         if (!range) return c.json(WINDOW_REQUIRED, 400);
 
-        const rows = await rebase.sql(`
+        const rows = await corabase.sql(`
             SELECT status, COUNT(*) AS orders
             FROM orders
             WHERE order_date >= $1::timestamptz AND order_date < $2::timestamptz
@@ -166,11 +166,11 @@ export default defineFunction((app, { rebase }) => {
      * orders. A line whose product was deleted is grouped under its name.
      */
     app.get("/products/top", async (c) => {
-        if (!rebase.sql) return c.json({ error: "SQL not available" }, 501);
+        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
         const range = readWindow((name) => c.req.query(name));
         if (!range) return c.json(WINDOW_REQUIRED, 400);
 
-        const rows = await rebase.sql(`
+        const rows = await corabase.sql(`
             SELECT
                 p.id                               AS id,
                 COALESCE(p.name, oi.product_name)  AS name,
@@ -196,22 +196,22 @@ export default defineFunction((app, { rebase }) => {
 
     /** GET /api/functions/insights/products */
     app.get("/products", async (c) => {
-        if (!rebase.sql) return c.json({ error: "SQL not available" }, 501);
-        const [stats] = await rebase.sql("SELECT COUNT(*) AS total FROM products");
+        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
+        const [stats] = await corabase.sql("SELECT COUNT(*) AS total FROM products");
         return c.json({ total: Number(stats.total) });
     });
 
     /** GET /api/functions/insights/tickets */
     app.get("/tickets", async (c) => {
-        if (!rebase.sql) return c.json({ error: "SQL not available" }, 501);
-        const [stats] = await rebase.sql("SELECT COUNT(*) FILTER (WHERE status = 'open') AS open FROM tickets");
+        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
+        const [stats] = await corabase.sql("SELECT COUNT(*) FILTER (WHERE status = 'open') AS open FROM tickets");
         return c.json({ open: Number(stats.open) });
     });
 
     /** GET /api/functions/insights/tickets/priority — open tickets per priority. */
     app.get("/tickets/priority", async (c) => {
-        if (!rebase.sql) return c.json({ error: "SQL not available" }, 501);
-        const rows = await rebase.sql("SELECT priority, COUNT(*) AS open FROM tickets WHERE status = 'open' GROUP BY priority");
+        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
+        const rows = await corabase.sql("SELECT priority, COUNT(*) AS open FROM tickets WHERE status = 'open' GROUP BY priority");
         return c.json(Object.fromEntries(rows.map((row) => [String(row.priority), Number(row.open)])));
     });
 });

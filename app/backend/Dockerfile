@@ -1,7 +1,7 @@
 # ─── Multi-stage production Dockerfile for the Corabase backend ─────────
 # Build context: the monorepo root (where pnpm-workspace.yaml lives)
 # Usage:
-#   docker build -t rebase-backend -f app/backend/Dockerfile .
+#   docker build -t corabase-backend -f app/backend/Dockerfile .
 
 # ── Stage 1: Install + Build ─────────────────────────────────────────
 FROM node:22-alpine AS builder
@@ -76,7 +76,7 @@ ENV NODE_ENV=production
 RUN corepack enable
 
 # Security: run as non-root
-RUN addgroup -g 1001 rebase && adduser -u 1001 -G rebase -s /bin/sh -D rebase
+RUN addgroup -g 1001 corabase && adduser -u 1001 -G corabase -s /bin/sh -D corabase
 
 WORKDIR /app
 
@@ -89,11 +89,11 @@ COPY --from=builder /app/app ./app
 # Uploads arrive from the builder, mirrored there from the tracked seed-assets
 # (not inherited from the host — app/uploads is dockerignored).
 # Set STORAGE_PATH so the app resolves to the correct location at runtime
-RUN mkdir -p /app/app/uploads && chown -R rebase:rebase /app
+RUN mkdir -p /app/app/uploads && chown -R corabase:corabase /app
 
 ENV STORAGE_PATH=/app/app/uploads
 
-USER rebase
+USER corabase
 
 WORKDIR /app/app/backend
 EXPOSE 3001

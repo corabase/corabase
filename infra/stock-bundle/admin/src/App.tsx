@@ -18,17 +18,17 @@ import { createCorabaseClient } from "@corabase/client";
 // Served from the same origin as the API, so the client needs no base URL. The
 // console signs the project's owner in by handing a one-time token in the URL
 // fragment, which `useCorabaseAuthController` spends.
-const rebaseClient = createCorabaseClient({
+const corabaseClient = createCorabaseClient({
     baseUrl: import.meta.env.VITE_API_URL,
     auth: { authFlowMode: "cookie" }
 });
 
 export function App() {
-    const authController = useCorabaseAuthController({ client: rebaseClient });
+    const authController = useCorabaseAuthController({ client: corabaseClient });
 
     return (
         <ErrorBoundary fullPage>
-            <Corabase client={rebaseClient} authController={authController}>
+            <Corabase client={corabaseClient} authController={authController}>
                 <CorabaseAuth />
                 <CorabaseCMS />
                 <CorabaseStudio />

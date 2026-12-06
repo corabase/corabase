@@ -5,8 +5,8 @@ export default defineCron({
     schedule: "*/30 * * * *",
     description: "Counts active products and logs the total — demo/dogfood job.",
 
-    async handler({ rebase, log }) {
-        const { meta } = await rebase.dataAsAdmin.table("products").find({ limit: 1 });
+    async handler({ corabase, log }) {
+        const { meta } = await corabase.dataAsAdmin.table("products").find({ limit: 1 });
         log(`products total: ${meta.total}`);
         return { total: meta.total };
     },

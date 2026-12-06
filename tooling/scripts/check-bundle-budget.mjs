@@ -54,7 +54,7 @@
  *      measuring anything.
  *   5. A module that is meant to load on demand sits in the eager set — see
  *      FORBIDDEN_IN_EAGER below. Bytes alone cannot say this: the lucide map,
- *      six translations and the /debug/ui reference all rode in `rebase-core`
+ *      six translations and the /debug/ui reference all rode in `corabase-core`
  *      for months, banked as its baseline, because a budget only knows sizes.
  *      This reads the eager chunks' sourcemaps and names the module.
  *

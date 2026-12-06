@@ -2,7 +2,7 @@
  * PII masking helpers shared by tables' `afterRead` hooks.
  *
  * Masking lives in a table's `hooks.afterRead`, which runs on **every** read
- * path — REST, realtime/WebSocket, MCP and server-side `rebase.data`. See
+ * path — REST, realtime/WebSocket, MCP and server-side `corabase.data`. See
  * `backend/schema/users.ts` for how these are applied.
  */
 

@@ -86,12 +86,12 @@ export default defineConfig({
                         // design reference, six of seven translations, the icon map)
                         // stay out, because they are not `$initial`.
                         {
-                            name: "rebase-ui",
+                            name: "corabase-ui",
                             test: /[\\/]packages[\\/]ui[\\/]src[\\/]/,
                             tags: ["$initial"]
                         },
                         {
-                            name: "rebase-core",
+                            name: "corabase-core",
                             test: /[\\/]packages[\\/]app[\\/]src[\\/]/,
                             tags: ["$initial"]
                         },
@@ -101,7 +101,7 @@ export default defineConfig({
                         // stay out, and the ones it shares with lazy chunks would
                         // otherwise land in a chunk named after whichever sorted first.
                         {
-                            name: "rebase-common",
+                            name: "corabase-common",
                             test: /[\\/]packages[\\/](common|utils|types)[\\/]src[\\/]/,
                             tags: ["$initial"]
                         },
@@ -112,7 +112,7 @@ export default defineConfig({
                         // client, query builder) come out as an eager chunk named
                         // after whichever of them sorts first.
                         {
-                            name: "rebase-client",
+                            name: "corabase-client",
                             test: /[\\/]packages[\\/]client[\\/]src[\\/]/,
                             tags: ["$initial"]
                         },
@@ -181,8 +181,8 @@ export default defineConfig({
                                 // under size limits", `rebase-admin-editor` came out at
                                 // 506 kB eagerly preloaded, where an installed project
                                 // fetches 53 kB of it on demand. `packages/ui` and
-                                // `packages/app` followed: `rebase-ui` pulled the lucide map
-                                // back in until it was exempted, and `rebase-core` carried
+                                // `packages/app` followed: `corabase-ui` pulled the lucide map
+                                // back in until it was exempted, and `corabase-core` carried
                                 // the /debug/ui design reference (`App.tsx` lazy-loads it)
                                 // and six translations `CorabaseI18nProvider` fetches on
                                 // demand — 760 kB the login screen never used. That made

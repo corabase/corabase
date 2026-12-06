@@ -9,7 +9,7 @@
  * module that is statically imported already sits in a static chunk, so a
  * dynamic import of it cannot move it anywhere: the bundler keeps the module
  * where it is and materialises its whole namespace, `icons` included, right
- * there. The example app's entry-preloaded `rebase-core` chunk carried 1,757
+ * there. The example app's entry-preloaded `corabase-core` chunk carried 1,757
  * icon modules (1.0 MB rendered) before the login form painted. Rollup and
  * rolldown say so — `INEFFECTIVE_DYNAMIC_IMPORT` — and both this package's and
  * the example app's Vite configs were silencing that warning.

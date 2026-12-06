@@ -2,14 +2,14 @@
     "targets": {
         "app/frontend/dist": {
             "chunks": {
-                "rebase-core": 560285,
-                "rebase-ui": 329016,
+                "corabase-core": 560285,
+                "corabase-ui": 329016,
                 "index": 246134,
                 "vendor-react-dom": 178416,
-                "rebase-client": 119247,
+                "corabase-client": 119247,
                 "vendor-dnd": 49885,
                 "vendor-lucide": 19083,
-                "rebase-common": 2584,
+                "corabase-common": 2584,
                 "rolldown-runtime": 1084,
                 "useSidePanel": 664,
                 "vendor-react-router": 359,

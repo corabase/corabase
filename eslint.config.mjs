@@ -278,7 +278,7 @@ export default [
 
         plugins: {
             "react-hooks": pluginReactHooks,
-            rebase: {
+            corabase: {
                 rules: {
                     "lucide-icon-numeric-size": lucideIconNumericSize,
                     "global-key-handler-yields": globalKeyHandlerYields
@@ -370,7 +370,7 @@ export default [
             "react-hooks/rules-of-hooks": "error",
             "react-hooks/exhaustive-deps": "warn",
             // See `lucideIconNumericSize` at the top of this file.
-            "rebase/lucide-icon-numeric-size": "error",
+            "corabase/lucide-icon-numeric-size": "error",
             "@typescript-eslint/no-unused-vars": ["warn", {
                 "argsIgnorePattern": "^_",
                 "varsIgnorePattern": "^_",
@@ -388,7 +388,7 @@ export default [
         // an independent screen with no layers above it.
         files: ["packages/{ui,cms,studio,app,forms,plugin-ai,plugin-insights,plugin-review}/src/**/*.{ts,tsx}"],
         rules: {
-            "rebase/global-key-handler-yields": "error"
+            "corabase/global-key-handler-yields": "error"
         }
     },
     {
