@@ -225,7 +225,7 @@ export function assertNoUndefinedFilterValues(where: Record<string, unknown>): v
         if (!Array.isArray(condition)) continue;
 
         // Either one `[op, value]` tuple or an array of them.
-        const tuples = Array.isArray(condition[0]) ? condition as unknown[][] : [condition as unknown[]];
+        const tuples: readonly unknown[] = Array.isArray(condition[0]) ? condition : [condition];
         for (const tuple of tuples) {
             if (!Array.isArray(tuple) || tuple.length !== 2) continue;
             const [op, value] = tuple;

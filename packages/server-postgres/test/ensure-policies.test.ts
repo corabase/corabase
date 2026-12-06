@@ -80,7 +80,7 @@ function fakeDb(present: string[], failOn?: RegExp): { queryable: Queryable; ran
                     return { table_schema, table_name, column_name: "id" };
                 });
                 // `Queryable.query<T>` lets its caller name the row type, which only a real database can honour; this fake answers the one catalogue shape the read asks for.
-                return { rows: rows as unknown as T[] };
+                return { rows: rows as T[] };
             }
             if (/pg_type/i.test(text)) return { rows: [] };
             if (/pg_constraint/i.test(text)) return { rows: [] };
@@ -252,10 +252,10 @@ describe("a table whose RLS is already on", () => {
                         return { table_schema, table_name, rls };
                     });
                     // `Queryable.query<T>` lets its caller name the row type, which only a real database can honour; this fake answers the one catalogue shape the read asks for.
-                    return { rows: rows as unknown as T[] };
+                    return { rows: rows as T[] };
                 }
                 // `Queryable.query<T>` lets its caller name the row type, which only a real database can honour; this fake answers the one catalogue shape the read asks for.
-                if (/relrowsecurity/i.test(text)) return { rows: [{ rls: options.recheck === true }] as unknown as T[] };
+                if (/relrowsecurity/i.test(text)) return { rows: [{ rls: options.recheck === true }] as T[] };
                 if (/^\s*SELECT\b[\s\S]*\bFROM pg_polic(?:y|ies)\b/i.test(text)) return { rows: [] };
                 ran.push(text);
                 if (options.enableError && /ENABLE ROW LEVEL SECURITY/.test(text)) throw options.enableError;
@@ -390,10 +390,10 @@ describe("one transaction per table", () => {
                         return { table_schema, table_name, rls: !rlsOff.includes(t) };
                     });
                     // `Queryable.query<T>` lets its caller name the row type, which only a real database can honour; this fake answers the one catalogue shape the read asks for.
-                    return { rows: rows as unknown as T[] };
+                    return { rows: rows as T[] };
                 }
                 // `Queryable.query<T>` lets its caller name the row type, which only a real database can honour; this fake answers the one catalogue shape the read asks for.
-                if (/relrowsecurity/i.test(text)) return { rows: [{ rls: false }] as unknown as T[] };
+                if (/relrowsecurity/i.test(text)) return { rows: [{ rls: false }] as T[] };
                 if (/^\s*SELECT\b[\s\S]*\bFROM pg_polic(?:y|ies)\b/i.test(text)) return { rows: [] };
                 // The role the server-or-admin policies are written TO exists.
                 if (/FROM pg_roles WHERE rolname = 'cora_admin'/.test(text)) {

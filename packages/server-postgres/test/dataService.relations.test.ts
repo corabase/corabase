@@ -1,5 +1,7 @@
 import { DataService } from "../src/services/dataService";
+import { integer, pgTable, text } from "drizzle-orm/pg-core";
 import { drizzleChainMock, type DrizzleChainMock } from "./helpers/drizzle-chain-mock";
+import { addressedTableName, pgTablesByName } from "./helpers/data-service-fakes";
 import { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
 import { FixtureTableRegistry } from "./helpers/tables";
@@ -30,8 +32,8 @@ function resolvesTo(rows: unknown[]) {
  * The db here is a mock: it answers with whatever rows a test hands it, so
  * asserting on the rows proves nothing about the query. What the source
  * actually controls is the expression it hands the query builder, and this is
- * how a test reads it. `PgDialect.sqlToQuery` is the real renderer but needs
- * real `Column` instances, and the tables in this file are plain objects — so
+ * how a test reads it. `PgDialect.sqlToQuery` is the real renderer, but its
+ * quoted identifiers and `$n` placeholders bury the shape under syntax — so
  * this walks `queryChunks` directly: columns render as their name, string
  * chunks verbatim, and bound values as themselves.
  */
@@ -49,8 +51,8 @@ function compiled(node: unknown): string {
 }
 
 /** The table a `db.insert(t)` / `db.update(t)` / `db.delete(t)` call addressed. */
-function tableNames(mock: jest.Mock): string[] {
-    return mock.mock.calls.map(([table]) => (table as { _def: { tableName: string } })._def.tableName);
+function tableNames(mock: jest.Mock): (string | undefined)[] {
+    return mock.mock.calls.map(([table]: unknown[]) => addressedTableName(table));
 }
 
 /** The payloads handed to `.set(...)`, in call order. */
@@ -64,43 +66,38 @@ describe("DataService - Relation Types Tests", () => {
     let dataService: DataService;
     let db: DrizzleChainMock;
 
-    // Mock tables for different relation scenarios
-    const mockOrdersTable = {
-        id: { name: "id" },
-        customerId: { name: "customer_id" },
-        total: { name: "total" },
-        _def: { tableName: "orders" }
-    };
+    // Tables for different relation scenarios
+    const mockOrdersTable = pgTable("orders", {
+        id: integer("id"),
+        customerId: integer("customer_id"),
+        total: integer("total")
+    });
 
-    const mockCustomersTable = {
-        id: { name: "id" },
-        name: { name: "name" },
-        email: { name: "email" },
-        customerId: { name: "customer_id" }, // Add for relations
-        _def: { tableName: "customers" }
-    };
+    const mockCustomersTable = pgTable("customers", {
+        id: integer("id"),
+        name: text("name"),
+        email: text("email"),
+        customerId: integer("customer_id") // Add for relations
+    });
 
-    const mockProductsTable = {
-        id: { name: "id" },
-        name: { name: "name" },
-        price: { name: "price" },
-        customerId: { name: "customer_id" }, // Add for relations
-        _def: { tableName: "products" }
-    };
+    const mockProductsTable = pgTable("products", {
+        id: integer("id"),
+        name: text("name"),
+        price: integer("price"),
+        customerId: integer("customer_id") // Add for relations
+    });
 
-    const mockOrderItemsTable = {
-        order_id: { name: "order_id" },
-        product_id: { name: "product_id" },
-        quantity: { name: "quantity" },
-        _def: { tableName: "order_items" }
-    };
+    const mockOrderItemsTable = pgTable("order_items", {
+        order_id: integer("order_id"),
+        product_id: integer("product_id"),
+        quantity: integer("quantity")
+    });
 
-    const mockUserProfilesTable = {
-        id: { name: "id" },
-        userId: { name: "user_id" },
-        bio: { name: "bio" },
-        _def: { tableName: "user_profiles" }
-    };
+    const mockUserProfilesTable = pgTable("user_profiles", {
+        id: integer("id"),
+        userId: integer("user_id"),
+        bio: text("bio")
+    });
 
     // Collection definitions for testing different relation types
     const customersCollection: LegacyCollectionConfig = {
@@ -201,14 +198,7 @@ describe("DataService - Relation Types Tests", () => {
             return undefined;
         });
 
-        jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName => {
-            if (tableName === "customers") return mockCustomersTable as any;
-            if (tableName === "orders") return mockOrdersTable as any;
-            if (tableName === "products") return mockProductsTable as any;
-            if (tableName === "user_profiles") return mockUserProfilesTable as any;
-            if (tableName === "order_items") return mockOrderItemsTable as any;
-            return undefined;
-        });
+        jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(pgTablesByName(mockCustomersTable, mockOrdersTable, mockProductsTable, mockUserProfilesTable, mockOrderItemsTable));
 
         // Create a mock query object that can be awaited
         const mockQuery = {
@@ -258,12 +248,16 @@ customerId: 1 }
                 customer: "1"
             };
 
-            db.returning.mockResolvedValue([{ id: 3 }]);
-            db.limit.mockResolvedValue([{
+            const storedRow = {
                 id: 3,
                 total: 150,
                 customerId: 1
-            }]);
+            };
+            // The INSERT's RETURNING hands the stored row back (these are real
+            // drizzle tables, so the save answers from it), and the fetch-back
+            // read sees the same row.
+            db.returning.mockResolvedValue([storedRow]);
+            db.limit.mockResolvedValue([storedRow]);
 
             const entity = await dataService.save("orders", newOrder);
 
@@ -393,16 +387,18 @@ userId: 1 }
                 total: 150
             };
 
-            db.returning.mockResolvedValue([{ id: 5 }]);
-            // This mock is used by fetchOne after save which chains .where().limit()
-            // NOTE: The mock returns customerId: null, but due to how the DataService
+            // The stored row, answered by the INSERT's RETURNING and by the
+            // fetch-back read alike.
+            // NOTE: The row has customerId: null, but due to how the DataService
             // deserializes owning relations from saved entities, it may still create a relation
             // object. This test verifies that save works without providing a customer relation.
-            db.limit.mockResolvedValue([{
+            const storedRow = {
                 id: 5,
                 total: 150,
                 customerId: null
-            }]);
+            };
+            db.returning.mockResolvedValue([storedRow]);
+            db.limit.mockResolvedValue([storedRow]);
 
             const entity = await dataService.save("orders", orderWithoutCustomer);
 
@@ -547,38 +543,33 @@ customerId: 1 }
     });
 
     describe("Advanced Relation Types - Complete Coverage", () => {
-        // Additional mock tables for joinPath scenarios
-        const mockAuthorsTable = {
-            id: { name: "id" },
-            name: { name: "name" },
-            _def: { tableName: "authors" }
-        };
+        // Additional tables for joinPath scenarios
+        const mockAuthorsTable = pgTable("authors", {
+            id: integer("id"),
+            name: text("name")
+        });
 
-        const mockPostsTable = {
-            id: { name: "id" },
-            title: { name: "title" },
-            authorId: { name: "author_id" },
-            _def: { tableName: "posts" }
-        };
+        const mockPostsTable = pgTable("posts", {
+            id: integer("id"),
+            title: text("title"),
+            authorId: integer("author_id")
+        });
 
-        const mockCommentsTable = {
-            id: { name: "id" },
-            content: { name: "content" },
-            postId: { name: "post_id" },
-            _def: { tableName: "comments" }
-        };
+        const mockCommentsTable = pgTable("comments", {
+            id: integer("id"),
+            content: text("content"),
+            postId: integer("post_id")
+        });
 
-        const mockTagsTable = {
-            id: { name: "id" },
-            name: { name: "name" },
-            _def: { tableName: "tags" }
-        };
+        const mockTagsTable = pgTable("tags", {
+            id: integer("id"),
+            name: text("name")
+        });
 
-        const mockPostTagsTable = {
-            post_id: { name: "post_id" },
-            tag_id: { name: "tag_id" },
-            _def: { tableName: "post_tags" }
-        };
+        const mockPostTagsTable = pgTable("post_tags", {
+            post_id: integer("post_id"),
+            tag_id: integer("tag_id")
+        });
 
         // Test Case 1: ONE + owning + localKey (already covered in "Many-to-One Relations")
         // This is the Post -> Author relationship
@@ -613,12 +604,7 @@ to: "user_profiles.user_id" } }
             it("should handle one-to-one owning relation via joinPath on write", async () => {
                 jest.spyOn(collectionRegistry, "getCollectionByPath").mockImplementation(path =>
                     path.startsWith("user_profiles") ? userProfilesCollection : postsWithAuthorViaJoinPath);
-                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName => {
-                    if (tableName === "posts") return mockPostsTable as any;
-                    if (tableName === "authors") return mockAuthorsTable as any;
-                    if (tableName === "user_profiles") return mockUserProfilesTable as any;
-                    return undefined;
-                });
+                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(pgTablesByName(mockPostsTable, mockAuthorsTable, mockUserProfilesTable));
 
                 const newPost = {
                     title: "Test Post",
@@ -668,12 +654,7 @@ authorId: 7 }]);
             it("applies joinPath updates BEFORE main UPDATE on existing entities to prevent stale data corruption", async () => {
                 jest.spyOn(collectionRegistry, "getCollectionByPath").mockImplementation(path =>
                     path.startsWith("user_profiles") ? userProfilesCollection : postsWithAuthorViaJoinPath);
-                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName => {
-                    if (tableName === "posts") return mockPostsTable as any;
-                    if (tableName === "authors") return mockAuthorsTable as any;
-                    if (tableName === "user_profiles") return mockUserProfilesTable as any;
-                    return undefined;
-                });
+                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(pgTablesByName(mockPostsTable, mockAuthorsTable, mockUserProfilesTable));
 
                 const postUpdate = {
                     title: "Test Post Updated",
@@ -689,25 +670,24 @@ authorId: 7 }]);
                 });
 
                 // Track main entity update
-                const originalUpdate = db.update;
-                db.update = jest.fn(function(this: any, table) {
-                    if (table && (table as any)._def?.tableName === "posts") {
+                db.update.mockImplementation((table: unknown) => {
+                    if (addressedTableName(table) === "posts") {
                         expectedOps.push("mainUpdate");
                     }
-                    return originalUpdate.call(this, table);
-                }) as any;
+                    return db;
+                });
 
                 db.limit.mockResolvedValue([{ id: 1,
 title: "Test Post Updated",
 authorId: 1 }]);
                 // The main UPDATE's RETURNING: the row it matched.
-                (db as unknown as { returning: jest.Mock }).returning.mockResolvedValue([{ id: 1 }]);
+                db.returning.mockResolvedValue([{ id: 1 }]);
 
                 try {
                     await dataService.save("posts_jp", postUpdate, 1);
                     expect(expectedOps).toEqual(["joinPathUpdate", "mainUpdate"]);
                 } finally {
-                    db.update = originalUpdate;
+                    db.update.mockReturnThis();
                     spyJoinPath.mockRestore();
                 }
             });
@@ -767,12 +747,7 @@ to: "user_profiles.user_id" } }
             it("should handle one-to-one inverse relation via joinPath on write", async () => {
                 jest.spyOn(collectionRegistry, "getCollectionByPath").mockImplementation(path =>
                     path.startsWith("user_profiles") ? userProfilesCollection : authorsWithProfileViaJoinPath);
-                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName => {
-                    if (tableName === "authors") return mockAuthorsTable as any;
-                    if (tableName === "customers") return mockCustomersTable as any;
-                    if (tableName === "user_profiles") return mockUserProfilesTable as any;
-                    return undefined;
-                });
+                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(pgTablesByName(mockAuthorsTable, mockCustomersTable, mockUserProfilesTable));
 
                 const newAuthor = {
                     name: "Jane Author",
@@ -925,12 +900,7 @@ to: "tags.id" } }
                     if (path.startsWith("tags")) return postsWithTagsViaJoinPath.relations![0].target();
                     return undefined;
                 });
-                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName => {
-                    if (tableName === "posts") return mockPostsTable as any;
-                    if (tableName === "post_tags") return mockPostTagsTable as any;
-                    if (tableName === "tags") return mockTagsTable as any;
-                    return undefined;
-                });
+                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(pgTablesByName(mockPostsTable, mockPostTagsTable, mockTagsTable));
 
                 const postWithTags = {
                     title: "Tagged Post",
@@ -1022,12 +992,7 @@ to: "orders.id" } }
                     if (path.startsWith("orders")) return ordersCollection;
                     return undefined;
                 });
-                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName => {
-                    if (tableName === "products") return mockProductsTable as any;
-                    if (tableName === "orders") return mockOrdersTable as any;
-                    if (tableName === "order_items") return mockOrderItemsTable as any;
-                    return undefined;
-                });
+                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(pgTablesByName(mockProductsTable, mockOrdersTable, mockOrderItemsTable));
 
                 const productWithOrders = {
                     name: "Popular Product",
@@ -1091,12 +1056,7 @@ to: "posts.id" } }
                     if (path.startsWith("posts")) return tagsWithPostsViaJoinPath.relations![0].target();
                     return undefined;
                 });
-                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName => {
-                    if (tableName === "tags") return mockTagsTable as any;
-                    if (tableName === "post_tags") return mockPostTagsTable as any;
-                    if (tableName === "posts") return mockPostsTable as any;
-                    return undefined;
-                });
+                jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(pgTablesByName(mockTagsTable, mockPostTagsTable, mockPostsTable));
 
                 const tagWithPosts = {
                     name: "Popular Tag",

@@ -42,6 +42,7 @@ import {
     stopPgContainer,
     rootDir,
     cliBin,
+    type ExecaProcess,
     type PgContainer
 } from "./cli-init-e2e";
 
@@ -165,7 +166,7 @@ interface Identity {
 
 async function run(): Promise<void> {
     let container: PgContainer | undefined;
-    let backend: { pid?: number; kill(signal?: string): void } | undefined;
+    let backend: ExecaProcess | undefined;
     /** Settles when the backend process is actually gone. See the `finally`. */
     let backendExit: Promise<unknown> = Promise.resolve();
 
@@ -203,7 +204,7 @@ DATABASE_URL: databaseUrl },
             detached: true // so killTree reaps anything it spawns
         });
 
-        backend = backendProcess as unknown as { pid?: number; kill(signal?: string): void };
+        backend = backendProcess;
 
         // `execa` here is this suite's own helper, and it REJECTS on a non-zero
         // exit. We are going to terminate this process on purpose, and a server
@@ -211,7 +212,7 @@ DATABASE_URL: databaseUrl },
         // rejection at the point the decision is made, it surfaces later as an
         // unhandled rejection that kills the script with status 1 *after* the
         // report has already printed. A green suite would read as a red run.
-        backendExit = (backendProcess as unknown as Promise<unknown>).catch(() => undefined);
+        backendExit = backendProcess.catch(() => undefined);
 
         const up = await waitForApi(`${base}/health`);
         check("backend boots and /health round-trips the database", up);

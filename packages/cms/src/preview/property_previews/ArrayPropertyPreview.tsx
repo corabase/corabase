@@ -36,9 +36,8 @@ export function ArrayPropertyPreview({
         authController
     });
 
-    const values = value as unknown[];
-
-    if (!values) return null;
+    if (!Array.isArray(value)) return null;
+    const values: readonly unknown[] = value;
 
     // Each entry is a block of its own — a bordered row, sometimes a whole
     // sub-table. Stating how many there are is the only honest one-liner.

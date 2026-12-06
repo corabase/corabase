@@ -19,7 +19,7 @@
  * answered; the database driver is not what this file is about.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "@jest/globals";
-import { createServer, type Server } from "node:http";
+import { createServer, Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,8 +28,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { Hono } from "hono";
 import { WebSocket } from "ws";
 import { CORABASE_USER_ROLE } from "@corabase/common";
-import type { AccessModel, BackendBootstrapper, DataDriver, InitializedDriver } from "@corabase/types";
-import type { LegacyCollectionConfig } from "@corabase/common/migrate";
+import type { AccessModel, AuthAdapter, BackendBootstrapper, DataDriver, InitializedDriver, RealtimeProvider, RealtimeSocketOptions, SQLAdmin } from "@corabase/types";
+import type { LegacyCollectionConfig, LegacyPostgresCollectionConfig } from "@corabase/common/migrate";
 import {
     configureAccess,
     configureJwt,
@@ -46,9 +46,7 @@ import {
 import { generateAccessToken, generateMcpAccessToken, verifyAccessToken } from "../../server/src/auth/jwt";
 import { MemoryRateLimitStore } from "../../server/src/auth/rate-limit-store";
 import { _resetCorabaseMock } from "../../server/src/singleton";
-import { createPostgresWebSocket } from "../src/websocket";
-import type { RealtimeService } from "../src/services/realtimeService";
-import type { PostgresBackendDriver } from "../src/PostgresBackendDriver";
+import { createPostgresWebSocket, isSocketRealtimeService, socketRealtimeMissing, type SocketRealtimeService } from "../src/websocket";
 import { tablesFrom } from "./helpers/tables";
 
 const SECRET = {
@@ -66,14 +64,14 @@ const ACCOUNTS: Record<string, string[]> = {
     "user-1": []
 };
 
-function collection(slug: string, extra: Record<string, unknown> = {}): LegacyCollectionConfig {
+function collection(slug: string, extra: Partial<LegacyPostgresCollectionConfig> = {}): LegacyCollectionConfig {
     return {
         name: slug,
         slug,
         table: slug,
         properties: { id: { name: "ID", type: "string", isId: "uuid" } },
         ...extra
-    } as unknown as LegacyCollectionConfig;
+    };
 }
 
 /** The users collection, declaring the app's roles: A's grants `ops` the log reader, B's declares no role at all. */
@@ -83,25 +81,27 @@ function users(roles: AccessModel["roles"]): LegacyCollectionConfig {
 
 type Identity = { uid: string; roles?: string[] };
 
+/** A driver the server can scope to a caller, as `PostgresBackendDriver` is. */
+type ScopableDriver = DataDriver & { withAuth(user: Identity): Promise<DataDriver> };
+
 /** A driver that answers as `name`, its SQL admin a PGlite database of that backend's own. */
-function driverFor(name: string, db: PGlite): DataDriver {
-    const executeSql = async (text: string, options?: { params?: unknown[] }) =>
+function driverFor(name: string, db: PGlite): ScopableDriver {
+    const executeSql: SQLAdmin["executeSql"] = async (text, options) =>
         (await db.query<Record<string, unknown>>(text, options?.params)).rows;
-    const scoped = (user: Identity | null) => ({
-        backend: name,
+    const scoped = (user: Identity | null): DataDriver => ({
         // `imported`: what a hook importing `rebase` reaches from inside this
         // read — the backend whose database answers, or why none does.
         fetchCollection: async () => [{ id: "1", backend: name, as: user?.uid ?? null, imported: await importedCorabase() }],
         fetchOne: async () => undefined,
         save: async () => ({}),
         delete: async () => undefined,
-        countCollection: async () => 1,
+        checkUniqueField: async () => true,
         admin: { executeSql }
     });
     return {
         ...scoped(null),
-        withAuth: async (user: Identity) => scoped(user) as unknown as DataDriver
-    } as unknown as DataDriver;
+        withAuth: async (user: Identity) => scoped(user)
+    };
 }
 
 /** The `whoami` row of the database the imported `rebase` reaches, or the error it throws. */
@@ -115,23 +115,40 @@ async function importedCorabase(): Promise<unknown> {
 }
 
 /** What the Postgres socket needs of a realtime service to authenticate a client. */
-function realtimeStub(): RealtimeService {
+class RealtimeStub implements RealtimeProvider, SocketRealtimeService {
+    /**
+     * What the backend hands its realtime provider to run background
+     * refetches in — kept, so a test can run something through it.
+     */
+    scopeRunner?: <T>(fn: () => T) => T;
+
+    setScopeRunner(run: <T>(fn: () => T) => T): void {
+        this.scopeRunner = run;
+    }
+
+    subscribeToCollection(): void { /* no subscriptions served */ }
+    subscribeToOne(): void { /* no subscriptions served */ }
+    unsubscribe(): void { /* no subscriptions served */ }
+    async notifyUpdate(): Promise<void> { /* nobody to notify */ }
+    addClient(): void { /* a client is accepted and kept nowhere */ }
+    removeClient(): void { /* nothing kept */ }
+    async handleClientMessage(): Promise<void> { /* frames past authentication are not this file's subject */ }
+    async rescopeClient(): Promise<void> { /* nothing kept */ }
+}
+
+/** The socket's auth settings, read off the server's auth config. */
+function socketAuthConfig(config: unknown): { requireAuth?: boolean; jwtSecret?: string; serviceKey?: string } | undefined {
+    if (typeof config !== "object" || config === null) return undefined;
     return {
-        // What the backend hands its realtime provider to run background
-        // refetches in — kept, so a test can run something through it.
-        setScopeRunner(run: <T>(fn: () => T) => T) {
-            (this as { scopeRunner?: unknown }).scopeRunner = run;
-        },
-        addClient: () => undefined,
-        removeClient: () => undefined,
-        handleClientMessage: async () => undefined,
-        rescopeClient: async () => undefined
-    } as unknown as RealtimeService;
+        ...("requireAuth" in config && typeof config.requireAuth === "boolean" ? { requireAuth: config.requireAuth } : {}),
+        ...("jwtSecret" in config && typeof config.jwtSecret === "string" ? { jwtSecret: config.jwtSecret } : {}),
+        ...("serviceKey" in config && typeof config.serviceKey === "string" ? { serviceKey: config.serviceKey } : {})
+    };
 }
 
 function bootstrapper(name: string, db: PGlite): BackendBootstrapper {
     const driver = driverFor(name, db);
-    const realtime = realtimeStub();
+    const realtime = new RealtimeStub();
     const repo = {
         getUserRoleIds: async (uid: string) => ACCOUNTS[uid] ?? [],
         getUserById: async (uid: string) => (uid in ACCOUNTS ? { id: uid, email: `${uid}@example.com`, disabled: false } : null),
@@ -144,7 +161,7 @@ function bootstrapper(name: string, db: PGlite): BackendBootstrapper {
         type: "postgres",
         isDefault: true,
         async initializeDriver(): Promise<InitializedDriver> {
-            return { driver, tables: undefined, internals: {}, realtimeProvider: realtime } as unknown as InitializedDriver;
+            return { driver, tables: undefined, internals: {}, realtimeProvider: realtime };
         },
         async initializeAuth() {
             return { userService: repo, authRepository: repo };
@@ -156,17 +173,12 @@ function bootstrapper(name: string, db: PGlite): BackendBootstrapper {
             return { applied: 0 };
         },
         getAdmin: () => driver.admin,
-        async initializeWebsockets(server: unknown, rt: unknown, socketDriver: unknown, config: unknown, adapter: unknown, limits?: unknown) {
-            createPostgresWebSocket(
-                server as Server,
-                rt as RealtimeService,
-                socketDriver as PostgresBackendDriver,
-                config as never,
-                adapter as never,
-                limits as never
-            );
+        async initializeWebsockets(server: unknown, rt: RealtimeProvider, socketDriver: DataDriver, config?: unknown, adapter?: AuthAdapter, limits?: RealtimeSocketOptions) {
+            if (!(server instanceof Server)) throw new Error("the realtime socket needs a node:http server");
+            if (!isSocketRealtimeService(rt)) throw new Error(`the realtime provider cannot serve the socket: ${socketRealtimeMissing(rt).join(", ")}`);
+            createPostgresWebSocket(server, rt, socketDriver, socketAuthConfig(config), adapter, limits);
         }
-    } as unknown as BackendBootstrapper;
+    };
 }
 
 /**
@@ -455,7 +467,8 @@ describe("a read reached over any door sees its backend as rebase", () => {
         // A refetch runs on a timer armed by whatever announced the change —
         // change capture's LISTEN connection among them, which is no
         // backend's. The provider runs it through the runner its backend gave.
-        const provider = B.backend.realtimeService as unknown as { scopeRunner?: <T>(fn: () => T) => T };
+        const provider = B.backend.realtimeService;
+        if (!(provider instanceof RealtimeStub)) throw new Error("B serves a realtime provider its bootstrapper did not give it");
         expect(provider.scopeRunner).toBeDefined();
         expect(await provider.scopeRunner!(() => importedCorabase())).toBe("B");
     });

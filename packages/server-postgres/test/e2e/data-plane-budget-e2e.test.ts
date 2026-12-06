@@ -344,8 +344,8 @@ describe("data-plane cost budget (E2E)", () => {
             if (isControl(statement.text)) continue;
             await observer.query("BEGIN");
             try {
-                if (context) await observer.query(context.text, context.values as unknown[]);
-                const result = await observer.query<{ "QUERY PLAN": string }>(`EXPLAIN ${statement.text}`, statement.values as unknown[]);
+                if (context) await observer.query(context.text, context.values);
+                const result = await observer.query<{ "QUERY PLAN": string }>(`EXPLAIN ${statement.text}`, statement.values);
                 plans.push({ statement: flat(statement.text), plan: result.rows.map(r => r["QUERY PLAN"]).join("\n") });
             } finally {
                 await observer.query("ROLLBACK");

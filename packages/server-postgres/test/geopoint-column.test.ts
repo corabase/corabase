@@ -1,5 +1,6 @@
 import { col } from "@corabase/types";
-import { LegacyCollectionConfig, LegacyPostgresProperty } from "@corabase/common/migrate";
+import { LegacyCollectionConfig } from "@corabase/common/migrate";
+import { malformed } from "./helpers/malformed";
 import { generateSchema } from "../src/schema/generate-drizzle-schema-logic";
 import { generatePostgresDdl } from "../src/schema/generate-postgres-ddl-logic";
 import { planSchema } from "../src/schema/plan/plan-schema";
@@ -81,7 +82,8 @@ lng: 2.17 }, location, "location"))
             table: "odd",
             name: "Odd",
             // Deliberately invalid: a property type no engine maps, which the planner must refuse.
-            properties: { thing: { type: "quaternion" } as unknown as LegacyPostgresProperty }
+            // Simulates malformed input: built as a string property, rewritten at runtime.
+            properties: { thing: malformed({ type: "string" }, { type: "quaternion" }) }
         };
 
         // Once, in the planner, before any renderer is reached.

@@ -231,7 +231,8 @@ describe("JSON-RPC framing", () => {
         const batch = Array.from({ length: 20 }, (_, i) => ({ jsonrpc: "2.0", id: i, method: "ping" }));
         const res = await rpc(app, accessToken, batch);
         expect(res.status).toBe(200);
-        expect((await res.json() as unknown[]).length).toBe(20);
+        const answers: unknown = await res.json();
+        expect(answers).toHaveLength(20);
     });
 
     it("refuses a batch over the cap before running any of it", async () => {

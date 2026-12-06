@@ -23,7 +23,7 @@ import { RealtimeService } from "../src/services/realtimeService";
 import { HistoryService } from "../src/history/HistoryService";
 import { findOrphans } from "../../server/src/storage/maintenance";
 import type { StorageController } from "../../server/src/storage/types";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { pgliteNodePg } from "./helpers/spg-b-pglite-node-pg";
 
 const docsTable = pgTable("docs", {
     id: serial("id").primaryKey(),
@@ -127,9 +127,7 @@ describe("storage orphans over a collection with read hooks", () => {
         registry.registerMultiple([docs, tags]);
         registry.registerPgTable(docsTable, "docs");
         registry.registerPgTable(tagsTable, "tags");
-        // PGlite's drizzle database stands in for node-postgres's: the driver names NodePgDatabase, whose
-        // `$client` is a pg pool, and no typed bridge between the two exists.
-        const orm = drizzle(db, { schema: { docs: docsTable, tags: tagsTable } }) as unknown as NodePgDatabase;
+        const orm = drizzle(db, { schema: { docs: docsTable, tags: tagsTable } });
         // The unscoped default driver the maintenance route reads through.
         driver = new PostgresBackendDriver(orm, new RealtimeService(orm, registry), registry);
     });
@@ -164,9 +162,8 @@ describe("storage orphans over a collection with read hooks", () => {
                 ('b', 'docs', '1', 'update', '{"file":"docs/u1-contract.pdf"}', '{"file":"docs/u1-contract.pdf"}'),
                 ('c', 'docs', '2', 'update', null, '{"gallery":["docs/u2-old-scan.jpg"]}');
         `);
-        // PGlite's drizzle database stands in for node-postgres's: the driver names NodePgDatabase, whose
-        // `$client` is a pg pool, and no typed bridge between the two exists.
-        const orm = drizzle(db) as unknown as NodePgDatabase;
+        // The history service runs on node-postgres: a node-postgres drizzle database over this PGlite.
+        const orm = pgliteNodePg(db);
         const history = new HistoryService(orm);
         const report = await findOrphans({
             controller: sourceHolding(["docs/u1-draft.pdf", "docs/u2-old-scan.jpg", "docs/unused.pdf"]),

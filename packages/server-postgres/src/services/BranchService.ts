@@ -470,7 +470,7 @@ export class BranchService {
         ).catch((err: unknown) => {
             throw missingRegistryError(err, table) ?? err;
         });
-        if ((existing.rows as unknown[]).length > 0) {
+        if (existing.rows.length > 0) {
             throw new Error(`Branch "${name}" already exists.`);
         }
 
@@ -862,7 +862,7 @@ export class BranchService {
                AND pid <> pg_backend_pid()
         `);
 
-        return (result.rows as unknown[]).length;
+        return result.rows.length;
     }
 
     /**

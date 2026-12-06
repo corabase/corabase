@@ -1,49 +1,23 @@
 {
   "packages/app (tests)": {
-    "as never": 2,
-    "as unknown as": 4
+    "as never": 2
   },
   "packages/client (tests)": {
     "as never": 13
   },
-  "packages/cms": {
-    "as unknown as": 3
-  },
   "packages/cms (tests)": {
-    "as never": 5,
-    "as unknown as": 1
-  },
-  "packages/cms-types": {
-    "as unknown as": 1
+    "as never": 5
   },
   "packages/common (tests)": {
     "as never": 4
   },
-  "packages/firebase": {
-    "as unknown as": 2
-  },
-  "packages/inference (tests)": {
-    "as unknown as": 1
-  },
   "packages/rls-check (tests)": {
     "as never": 2
   },
-  "packages/server": {
-    "as unknown as": 1
-  },
   "packages/server (tests)": {
-    "as never": 5,
-    "as unknown as": 1
-  },
-  "packages/server-postgres": {
-    "as unknown as": 1
+    "as never": 5
   },
   "packages/server-postgres (tests)": {
-    "as any": 36,
-    "as never": 22,
-    "as unknown as": 79
-  },
-  "packages/studio": {
-    "as unknown as": 1
+    "as never": 17
   }
 }

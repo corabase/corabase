@@ -552,7 +552,8 @@ value: "Hi" }] });
 
         expect(Object.keys(out)).toContain("content.0.type");
         expect(typeof out["content.0.type"]).toBe("string");
-        expect(out["content.0.type"] as unknown).toBe("text");
+        const blockType: unknown = out["content.0.type"];
+        expect(blockType).toBe("text");
         // The entry that carries real schema is the value one, and it is correct.
         expect(out["content.0.value"]).toMatchObject({ name: "Text",
 type: "string" });

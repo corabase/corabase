@@ -1,6 +1,6 @@
 import type { LogicalCondition } from "@corabase/types";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { sql, type SQL } from "drizzle-orm";
 import { PgDialect, integer, pgTable, text, vector } from "drizzle-orm/pg-core";
 import { FetchService } from "../src/services/FetchService";
@@ -90,10 +90,10 @@ describe("the read query language", () => {
         };
         const select = jest.fn((fields?: Record<string, unknown>) => { void fields; return chain; });
         const selectDistinct = jest.fn((fields?: Record<string, unknown>) => { void fields; return chain; });
-        // A chainable stand-in for drizzle's builder, so a test can read the
-        // projection and conditions each call was handed. Drizzle's builders
-        // have no seam for that; this is where it is asserted to be a database.
-        const fetchService = new FetchService({ select, selectDistinct } as unknown as NodePgDatabase, registry);
+        // A real drizzle database (no client) whose builder is a chainable
+        // stand-in, so a test can read the projection and conditions each call
+        // was handed.
+        const fetchService = new FetchService(Object.assign(drizzle.mock(), { select, selectDistinct }), registry);
         // The relation service is private: read by name and narrowed.
         const relations: unknown = Reflect.get(fetchService, "relationService");
         if (!(relations instanceof RelationService)) throw new Error("FetchService holds no RelationService");

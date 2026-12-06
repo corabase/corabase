@@ -1,5 +1,5 @@
 import { DataService } from "../src/services/dataService";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { integer, PgDialect, pgTable, text } from "drizzle-orm/pg-core";
 import { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
@@ -127,20 +127,15 @@ function createMockDb() {
         then: (resolve: (v: unknown[]) => void) => resolve(answer),
         answerWith(rows: unknown[]) { answer = rows; }
     };
-    chain.transaction.mockImplementation((callback: (tx: NodePgDatabase) => unknown) => callback(asDrizzle(chain)));
-    return chain;
+    // A real drizzle database (no client) whose builder methods are the chain
+    // above, so the tests can inspect each call; `mockReturnThis` hands back
+    // the database itself.
+    const db = Object.assign(drizzle.mock(), chain);
+    chain.transaction.mockImplementation((callback: (tx: typeof db) => unknown) => callback(db));
+    return db;
 }
 
 type ChainDb = ReturnType<typeof createMockDb>;
-
-/**
- * The chain as the service's database. It is a stand-in for drizzle's query
- * builder whose calls the tests inspect one by one; drizzle's builders have no
- * seam for that, so this is the one place it is asserted to be a database.
- */
-function asDrizzle(chain: ChainDb): NodePgDatabase {
-    return chain as unknown as NodePgDatabase;
-}
 
 function setupRegistryMocks() {
     jest.spyOn(collectionRegistry, "getCollectionByPath").mockImplementation(path => {
@@ -172,7 +167,7 @@ describe("PersistService – composite key delete bug", () => {
     beforeEach(() => {
         db = createMockDb();
         setupRegistryMocks();
-        dataService = new DataService(asDrizzle(db), collectionRegistry);
+        dataService = new DataService(db, collectionRegistry);
     });
 
     afterEach(() => {
@@ -296,7 +291,7 @@ describe("FetchService – cursor pagination combined with filters", () => {
     beforeEach(() => {
         db = createMockDb();
         setupRegistryMocks();
-        dataService = new DataService(asDrizzle(db), collectionRegistry);
+        dataService = new DataService(db, collectionRegistry);
     });
 
     afterEach(() => {
@@ -423,7 +418,7 @@ describe("FetchService – count", () => {
     beforeEach(() => {
         db = createMockDb();
         setupRegistryMocks();
-        dataService = new DataService(asDrizzle(db), collectionRegistry);
+        dataService = new DataService(db, collectionRegistry);
     });
 
     afterEach(() => {
@@ -513,7 +508,7 @@ describe("PersistService – deleteAll", () => {
     beforeEach(() => {
         db = createMockDb();
         setupRegistryMocks();
-        dataService = new DataService(asDrizzle(db), collectionRegistry);
+        dataService = new DataService(db, collectionRegistry);
     });
 
     afterEach(() => {

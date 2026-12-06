@@ -11,7 +11,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
-import { drizzle } from "drizzle-orm/pglite";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { pgTable, serial, varchar } from "drizzle-orm/pg-core";
 import type { User } from "@corabase/types";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
@@ -23,7 +23,6 @@ import { RealtimeService } from "../src/services/realtimeService";
 import { ReadRouter } from "../src/read-routing";
 import { testUser } from "./helpers/spg-c-user";
 import { runInWriteScope, WriteTransactionScope } from "../src/services/write-transaction-scope";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 const notesTable = pgTable("notes", {
     id: serial("id").primaryKey(),
@@ -47,7 +46,7 @@ const SERVICE: User = testUser("service", ["admin"]);
 let primary: PGlite;
 let replica: PGlite;
 let driver: PostgresBackendDriver;
-let router: ReadRouter<NodePgDatabase>;
+let router: ReadRouter<PgliteDatabase<{ notes: typeof notesTable }>>;
 let lag = 0;
 
 async function seeded(title: string): Promise<PGlite> {
@@ -65,13 +64,9 @@ beforeEach(async () => {
     registry.registerPgTable(notesTable, "notes");
     const primaryDb = drizzle(primary, { schema: { notes: notesTable } });
     const replicaDb = drizzle(replica, { schema: { notes: notesTable } });
-    // PGlite's drizzle databases stand in for node-postgres's: the driver and its read router name
-    // NodePgDatabase, whose `$client` is a pg pool, and no typed bridge between the two exists.
-    const primaryNodePg = primaryDb as unknown as NodePgDatabase;
-    driver = new PostgresBackendDriver(primaryNodePg, new RealtimeService(primaryNodePg, registry), registry);
+    driver = new PostgresBackendDriver(primaryDb, new RealtimeService(primaryDb, registry), registry);
     lag = 0;
-    // The replica, as the primary above.
-    const replicaRouter = new ReadRouter(replicaDb as unknown as NodePgDatabase, async () => lag, { stickyMs: 60_000, maxLagMs: 1000 });
+    const replicaRouter = new ReadRouter(replicaDb, async () => lag, { stickyMs: 60_000, maxLagMs: 1000 });
     router = replicaRouter;
     await router.sample();
     driver.readRouter = replicaRouter;
@@ -107,8 +102,7 @@ describe("authenticated reads with a read replica", () => {
     it("keep a read inside a write's transaction on the primary", async () => {
         // A scope is a write's once it is bound to the write's transaction.
         const scope = new WriteTransactionScope();
-        // PGlite again, standing in for the node-postgres database the scope names.
-        scope.bind(drizzle(primary) as unknown as NodePgDatabase, async () => []);
+        scope.bind(drizzle(primary), async () => []);
         const inWrite = await runInWriteScope(scope, () => titles(BOB));
         expect(inWrite).toEqual(["from-primary"]);
     });

@@ -173,7 +173,8 @@ function normalizeIncludeAt(spec: IncludeSpec, depth: number): NormalizedInclude
         // arrived as JSON off a query string, where they are exactly what a
         // caller writes to turn one relation off in a tree they built by
         // spreading another. Skipping is what they mean.
-        if ((value as unknown) === false || value === undefined || value === null) continue;
+        const asParsed: unknown = value;
+        if (asParsed === false || asParsed === undefined || asParsed === null) continue;
         if (typeof value !== "object" || Array.isArray(value)) {
             throw new IncludeSpecError(`"${key}" must be \`true\` or an options object`);
         }

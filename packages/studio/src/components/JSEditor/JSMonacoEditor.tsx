@@ -31,19 +31,8 @@ export function tableTypings(tables: readonly TableInfo[]): string {
     return lines.join("\n");
 }
 
-/**
- * Shape of `monaco.languages.typescript` at runtime.
- * The bundled type stubs mark this API as deprecated, but it is fully functional.
- */
-interface MonacoTypeScriptApi {
-    typescriptDefaults: {
-        setCompilerOptions(options: Record<string, unknown>): void;
-        setDiagnosticsOptions(options: Record<string, unknown>): void;
-        addExtraLib(content: string, filePath: string): { dispose(): void };
-    };
-    ScriptTarget: Record<string, number>;
-    ModuleKind: Record<string, number>;
-}
+/** Monaco's TypeScript language service API: the top-level `monaco.typescript` namespace. */
+type MonacoTypeScriptApi = Monaco["typescript"];
 
 /**
  * Ambient type definitions for the Corabase client SDK injected into Monaco.
@@ -377,10 +366,7 @@ export const JSMonacoEditor = ({
             typesRegisteredRef.current = true;
 
             // Configure TS compiler for modern JS with top-level await
-            // The bundled type stubs declare `monaco.languages.typescript` as
-            // `{ deprecated: true }` while the runtime API is fully functional,
-            // so no declared type describes it.
-            const ts = (monaco.languages as unknown as { typescript: MonacoTypeScriptApi }).typescript;
+            const ts = monaco.typescript;
             ts.typescriptDefaults.setCompilerOptions({
                 target: ts.ScriptTarget.ESNext,
                 module: ts.ModuleKind.ESNext,

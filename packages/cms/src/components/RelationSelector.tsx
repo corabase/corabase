@@ -31,10 +31,34 @@ import { EntityPreviewBindingData } from "./EntityPreviewBinding";
 import { PropertyPreview } from "../preview";
 import { PickerTrigger } from "./PickerTrigger";
 import { getEntityImagePreviewPropertyKey, getTitlePropertyKey, useData, usePermissions, useRelationSelector, useTranslation } from "@corabase/app";
-import { getValueInPath } from "@corabase/utils";
+import { getValueInPath, isObject } from "@corabase/utils";
 import { useSidePanel } from "../hooks/useSidePanel";
 import { findEntitiesByIds } from "../util/find_entities_by_ids";
 import { entityOfRow } from "@corabase/app";
+
+/** An entity, as a relation embeds one: `{ id, path, values }`. */
+function isEntity(value: unknown): value is Entity {
+    if (!isObject(value)) return false;
+    const { id, path, values } = value;
+    return (typeof id === "string" || typeof id === "number")
+        && typeof path === "string"
+        && isObject(values);
+}
+
+/**
+ * The entity a relation carries in `data`. The wire embeds it as
+ * `{ id, path, values }`, and `EntityRelation.data` types it as the open record
+ * the wire sends. A payload without that shape is read as the relation's own
+ * id and path, with whatever values it holds.
+ */
+function embeddedEntityOf(relation: EntityRelation, data: Record<string, unknown>): Entity {
+    if (isEntity(data)) return data;
+    return {
+        id: relation.id,
+        path: relation.path,
+        values: isObject(data.values) ? data.values : {}
+    };
+}
 
 /** Whether an authored relation yields many rows. Derived from its kind. */
 function relationCardinality(relation: { kind?: string; cardinality?: string } | undefined): "one" | "many" | undefined {
@@ -356,13 +380,11 @@ export const RelationSelector = React.forwardRef<
             for (const rel of currentRelationsArray) {
                 const isPrimitive = typeof rel === "string" || typeof rel === "number";
                 const relId = String(isPrimitive ? rel : (rel as EntityRelation).id);
-                const hasEmbeddedData = !isPrimitive && !!(rel as EntityRelation).data;
+                const embedded = isPrimitive ? undefined : (rel as EntityRelation).data;
 
-                if (hasEmbeddedData) {
+                if (embedded) {
                     const r = rel as EntityRelation;
-                    // admin wire format embeds relation data as { id, path, values };
-                    // `EntityRelation.data` is typed as the open record the wire sends.
-                    newResolvedItems.push(toRelationItem(r.data as unknown as Entity, r));
+                    newResolvedItems.push(toRelationItem(embeddedEntityOf(r, embedded), r));
                 } else if (currentSelectedMap.has(relId)) {
                     // We already have it in currentSelected
                     const existingItem = currentSelectedMap.get(relId)!;
@@ -419,10 +441,9 @@ export const RelationSelector = React.forwardRef<
                     const path = isPrimitive ? slug : (rel as EntityRelation).path;
                     const relation = isPrimitive ? new EntityRelation(relId, path) : rel as EntityRelation;
 
-                    if (!isPrimitive && (rel as EntityRelation).data) {
-                        // admin wire format embeds relation data as { id, path, values };
-                        // `EntityRelation.data` is typed as the open record the wire sends.
-                        return toRelationItem((rel as EntityRelation).data as unknown as Entity, relation);
+                    const embedded = isPrimitive ? undefined : (rel as EntityRelation).data;
+                    if (embedded) {
+                        return toRelationItem(embeddedEntityOf(relation, embedded), relation);
                     }
                     if (currentSelectedMap.has(String(relId))) {
                         return currentSelectedMap.get(String(relId))!;

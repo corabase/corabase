@@ -18,7 +18,11 @@ export interface Role {
     isAdmin?: boolean;
 }
 
-type UserWithRoleIds<USER extends User = User> = Omit<USER, "roles"> & { roles: string[] };
+/**
+ * A user as the users collection stores it: the role ids, not the roles. A
+ * user saved before any role was assigned has none.
+ */
+type UserWithRoleIds<USER extends User = User> = Omit<USER, "roles"> & { roles?: string[] };
 
 export interface UserManagementDelegateParams<CONTROLLER extends AuthController<User> = AuthController<User>> {
 
@@ -408,22 +412,28 @@ export function useBuildUserManagement<CONTROLLER extends AuthController<User> =
     }
 }
 
-const rowsToUsers = (rows: Record<string, unknown>[]): (UserWithRoleIds)[] => {
+const stringOrNull = (value: unknown): string | null => typeof value === "string" ? value : null;
+
+/**
+ * Rows out of the users collection, read as users. Every column the row holds
+ * is kept; the fields `User` requires are read from it, and one the row does
+ * not hold is the value `User` gives for "none" (`null`, `false`, `""`).
+ */
+const rowsToUsers = (rows: Record<string, unknown>[]): UserWithRoleIds[] => {
     return rows.map((row) => {
         const { id, ...data } = row;
-        const newVar = {
+        return {
             ...data,
-            uid: id,
-            created_on: data.created_on as Date | undefined,
-            updated_on: data.updated_on as Date | undefined
+            uid: String(id),
+            displayName: stringOrNull(data.displayName),
+            email: stringOrNull(data.email),
+            photoURL: stringOrNull(data.photoURL),
+            providerId: typeof data.providerId === "string" ? data.providerId : "",
+            isAnonymous: data.isAnonymous === true,
+            roles: Array.isArray(data.roles)
+                ? data.roles.filter((role): role is string => typeof role === "string")
+                : undefined
         };
-        // A row out of the users collection, read as the shape this hook
-        // serves. `USER` is the app's own user type — anything a project
-        // declares — so nothing here can check that the row carries its fields:
-        // the row is whatever is in the database, and `USER` is whatever the
-        // project said. The two fields this hook does know about (`uid` from
-        // the row id, and the two timestamps) are set above.
-        return newVar as unknown as UserWithRoleIds;
     });
 }
 

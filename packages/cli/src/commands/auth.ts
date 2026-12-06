@@ -304,7 +304,7 @@ async function resetPassword(rawArgs: string[]): Promise<void> {
             if (!searchRes.ok) {
                 throw new ApiAnswered(`Failed to list users: ${searchRes.status} ${searchRes.statusText}`);
             }
-            const searchData = await searchRes.json() as unknown;
+            const searchData: unknown = await searchRes.json();
             if (!searchData || typeof searchData !== "object") {
                 throw new Error("Invalid response format from user search API.");
             }

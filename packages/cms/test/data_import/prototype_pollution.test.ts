@@ -38,7 +38,8 @@ describe("import refuses header keys that reach the prototype chain", () => {
     test("unflattenObject does not write through an indexed __proto__ header", () => {
         const result = unflattenObject({ "__proto__[0]": "pwned" }) as Record<string, unknown>;
 
-        expect(([] as unknown[])[0]).toBeUndefined();
+        const emptyArray: unknown[] = [];
+        expect(emptyArray[0]).toBeUndefined();
         expect(({} as Record<string, unknown>)[0]).toBeUndefined();
         expect(result[0]).toBeUndefined();
     });

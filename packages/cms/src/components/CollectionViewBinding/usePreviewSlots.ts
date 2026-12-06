@@ -319,8 +319,8 @@ function resolveImageSlot(
         : imageProperty;
 
     const rawValue = getValueInPath(entity.values, imageKey);
-    const resolvedValue = ofProp
-        ? (((rawValue as unknown[]) ?? []).length > 0 ? (rawValue as unknown[])[0] : undefined)
+    const resolvedValue: unknown = ofProp
+        ? (Array.isArray(rawValue) ? rawValue[0] : undefined)
         : rawValue;
 
     if (resolvedValue === undefined || resolvedValue === null) return undefined;

@@ -10,7 +10,7 @@
 
 import { resourceKeyOf } from "@corabase/types";
 import { serializeRegExp } from "@corabase/utils";
-import { isRelationalCollectionConfig, type Relation, type ArrayProperty, type BinaryProperty, type BooleanProperty, type DateProperty, type GeopointProperty, type MapProperty, type NumberProperty, type Properties, type Property, type ReferenceProperty, type RelationProperty, type StorageConfig, type StringProperty, type VectorProperty } from "@corabase/cms-types";
+import { isRelationalCollectionConfig, type Relation, type ArrayProperty, type BinaryProperty, type BooleanProperty, type DateProperty, type DatePropertyValidationSchema, type GeopointProperty, type MapProperty, type NumberProperty, type Properties, type Property, type ReferenceProperty, type RelationProperty, type StorageConfig, type StringProperty, type VectorProperty } from "@corabase/cms-types";
 import type { AdminPropertyOptions } from "@corabase/cms-types";
 import type { AdminCollection } from "@corabase/cms-types";
 
@@ -591,26 +591,27 @@ export function fromSerializableProperty(
     switch (serialized.type) {
         case "date": {
             const sp = serialized as SerializableDateProperty;
-            const { validation: dateValidation, ...dateRest } = sp;
-            const result: Record<string, unknown> = { ...dateRest,
+            const { validation: dateValidation, defaultValue, ...dateRest } = sp;
+            const result: DateProperty = { ...dateRest,
 type: "date" };
             // Convert ISO string dates back to Date objects
+            if (defaultValue instanceof Date) {
+                result.defaultValue = defaultValue;
+            } else if (typeof defaultValue === "string") {
+                result.defaultValue = new Date(defaultValue);
+            }
             if (dateValidation) {
-                const convertedValidation: Record<string, unknown> = { ...dateValidation };
-                if (typeof dateValidation.min === "string") {
-                    convertedValidation.min = new Date(dateValidation.min);
+                const { min, max, ...validationRest } = dateValidation;
+                const convertedValidation: DatePropertyValidationSchema = { ...validationRest };
+                if ("min" in dateValidation) {
+                    convertedValidation.min = typeof min === "string" ? new Date(min) : min;
                 }
-                if (typeof dateValidation.max === "string") {
-                    convertedValidation.max = new Date(dateValidation.max);
+                if ("max" in dateValidation) {
+                    convertedValidation.max = typeof max === "string" ? new Date(max) : max;
                 }
                 result.validation = convertedValidation;
             }
-            // `result` is assembled as an open record because `validation` is
-            // rebuilt key by key — the ISO strings this deserializes come back
-            // as `Date`s, and a partially-converted validation object is not a
-            // `DateValidation` at any point in the loop above. The claim is
-            // that it is one by the time we get here.
-            return result as unknown as DateProperty;
+            return result;
         }
 
         case "array": {

@@ -57,12 +57,17 @@ const DELAY_MS = Number(args["delay-ms"]);
 let roundTrips = 0;
 let statements = 0;
 let traced: string[] | undefined;
+/** The statement texts of a pipelined batch — a query object carrying `statements` — or undefined. */
+function batchTexts(q: unknown): string[] | undefined {
+    if (typeof q !== "object" || q === null || !("statements" in q) || !Array.isArray(q.statements)) return undefined;
+    return q.statements.map((s: unknown) => typeof s === "object" && s !== null && "text" in s && typeof s.text === "string" ? s.text : "?");
+}
 const originalQuery = pg.Client.prototype.query;
 pg.Client.prototype.query = function countedQuery(this: unknown, ...rest: unknown[]) {
     const q = rest[0] as { text?: string; statementCount?: number } | string;
     roundTrips += 1;
     if (traced) {
-        const batch = typeof q === "object" && q && "statements" in q ? (q as unknown as { statements: { text: string }[] }).statements.map(s => s.text) : [typeof q === "string" ? q : q?.text ?? "?"];
+        const batch = batchTexts(q) ?? [typeof q === "string" ? q : q?.text ?? "?"];
         traced.push(batch.map(t => t.replace(/\s+/g, " ").slice(0, 140)).join("\n        + "));
     }
     statements += typeof q === "object" && q && typeof q.statementCount === "number"
@@ -75,7 +80,7 @@ const { createPostgresBootstrapper, createPostgresDatabaseConnection, openCoraba
     await import("../../packages/server-postgres/src/index.ts");
 const { logger, compileSchemaDefs } = await import("../../packages/server/src/index.ts");
 const { collectionsToTableDefs } = await import("../../packages/common/src/migrate/index.ts");
-for (const level of ["info", "debug", "warn"] as const) (logger as unknown as Record<string, () => void>)[level] = () => undefined;
+for (const level of ["info", "debug", "warn"] as const) logger[level] = () => undefined;
 
 // ── Collections ────────────────────────────────────────────────────────────
 const adminOnly = [
@@ -220,19 +225,10 @@ if (DELAY_MS > 0) {
     port = listen;
 }
 
-const rb = await openCorabase({ databaseUrl: urlFor(benchUrl, DB_NAME, port), collections, tables, pool: { max: 4 } });
-type Sql = (q: string, o?: { params?: unknown[] }) => Promise<Record<string, unknown>[]>;
-const sql = rb.sql as unknown as Sql;
-// The accessors are typed from a registered Database this script has none of.
-const data = rb.dataAsAdmin as unknown as Record<string, {
-    findById(id: unknown): Promise<unknown>;
-    find(o: unknown): Promise<unknown>;
-    count(o: unknown): Promise<unknown>;
-    createMany(rows: unknown[], o?: unknown): Promise<unknown>;
-    update(id: unknown, values: unknown): Promise<unknown>;
-    updateMany(updates: { id: unknown; data: unknown }[]): Promise<unknown>;
-    aggregate(params: unknown): Promise<unknown>;
-}>;
+// No registered `Database` here: `unknown` gives the untyped accessors, any slug as a property.
+const rb = await openCorabase<unknown>({ databaseUrl: urlFor(benchUrl, DB_NAME, port), collections, tables, pool: { max: 4 } });
+const sql = rb.sql;
+const data = rb.dataAsAdmin;
 
 const LANGS = ["es", "en", "pt", "it", "fr"];
 const songRow = (k: number) => ({

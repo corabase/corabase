@@ -15,7 +15,8 @@
  * omission — they compare what ensure plans against what the generator writes.
  */
 import { PGlite } from "@electric-sql/pglite";
-import { LegacyCollectionConfig, LegacyPostgresProperty, LegacyProperties } from "@corabase/common/migrate";
+import { LegacyCollectionConfig, LegacyProperties } from "@corabase/common/migrate";
+import { malformed } from "./helpers/malformed";
 import { generatePostgresDdl } from "../src/schema/generate-postgres-ddl-logic";
 import {
     planTableSchemaEnsure,
@@ -109,7 +110,8 @@ const profiles: LegacyCollectionConfig = {
         },
         // The other spelling of a foreign key, on the same terms.
         // Outside the type on purpose: Postgres properties are typed without `reference`, yet the planner still reads one as a foreign key.
-        primaryTag: { type: "reference", path: "tags", validation: { required: true } } as unknown as LegacyPostgresProperty
+        // Simulates malformed input: built as a string property, rewritten at runtime.
+        primaryTag: malformed({ type: "string", validation: { required: true } }, { type: "reference", path: "tags" })
     }
 };
 
@@ -492,7 +494,7 @@ describe("boot-ensure agrees with db push", () => {
 
         const asQueryable = (db: PGlite) => ({
             query: <R,>(text: string, values?: unknown[]) =>
-                db.query<R>(text, values as unknown[]) as Promise<{ rows: R[] }>
+                db.query<R>(text, values)
         });
 
         it("ends up with the same columns whichever path created the table", async () => {

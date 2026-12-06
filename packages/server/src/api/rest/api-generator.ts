@@ -1659,12 +1659,15 @@ export class RestApiGenerator {
          * holds its locks for its whole duration, so an unbounded one is a
          * self-inflicted outage — and the message names both the limit and the
          * actual count so the caller can chunk to it rather than guess.
+         *
+         * Returns the array it checked, so a caller reads the entries off the
+         * proof rather than re-asserting the shape.
          */
         const assertBulkShape = (
             items: unknown,
             field: string,
             requireObjects: boolean
-        ): void => {
+        ): unknown[] => {
             if (!Array.isArray(items)) {
                 throw ApiError.badRequest(
                     `Expected a JSON body of { ${field}: [...] }.`,
@@ -1684,6 +1687,7 @@ export class RestApiGenerator {
                     "BULK_TOO_LARGE"
                 );
             }
+            return items;
         };
 
         // POST /collection/bulk - Write many rows as one transaction.
@@ -1916,8 +1920,7 @@ export class RestApiGenerator {
                 }, (result) => this.respondBulk(c, result, table));
             }
 
-            assertBulkShape(body?.ids, "ids", false);
-            const ids = body.ids as unknown[];
+            const ids = assertBulkShape(body?.ids, "ids", false);
             if (ids.length === 0) {
                 return c.json({ meta: { deleted: 0 } });
             }

@@ -63,7 +63,7 @@ describe("readStoredJson", () => {
         // `accept` is opt-in, so this documents that omitting it means trusting
         // whatever is there — which is why the array callers all pass it.
         const storage = fakeStorage({ tabs: JSON.stringify({ id: "1" }) });
-        expect(readStoredJson("tabs", { fallback: [] as unknown, storage })).toEqual({ id: "1" });
+        expect(readStoredJson<unknown>("tabs", { fallback: [], storage })).toEqual({ id: "1" });
     });
 
     it("falls back when storage is absent", () => {

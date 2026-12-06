@@ -55,12 +55,12 @@ export interface DeploymentRow {
 }
 
 function str(dep: DeploymentRow, camel: keyof DeploymentRow, snake: keyof DeploymentRow): string | null {
-    const raw = (dep[camel] ?? dep[snake]) as unknown;
+    const raw: unknown = dep[camel] ?? dep[snake];
     return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : null;
 }
 
 function isoOf(dep: DeploymentRow, camel: keyof DeploymentRow, snake: keyof DeploymentRow): string | null {
-    const raw = (dep[camel] ?? dep[snake]) as unknown;
+    const raw: unknown = dep[camel] ?? dep[snake];
     if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw.toISOString();
     return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : null;
 }
@@ -128,8 +128,8 @@ const TRIGGERED_BY = ["user", "automation", "unknown"] as const;
 const TRIGGER_SOURCES = ["console", "cli", "webhook", "unknown"] as const;
 
 export function triggerInfo(dep: DeploymentRow): { by: string; source: string; userId: string } {
-    const byRaw = (dep.triggeredBy ?? dep.triggered_by) as unknown;
-    const srcRaw = (dep.triggerSource ?? dep.trigger_source) as unknown;
+    const byRaw: unknown = dep.triggeredBy ?? dep.triggered_by;
+    const srcRaw: unknown = dep.triggerSource ?? dep.trigger_source;
     const by = typeof byRaw === "string" && (TRIGGERED_BY as readonly string[]).includes(byRaw) ? byRaw : "unknown";
     const source =
         typeof srcRaw === "string" && (TRIGGER_SOURCES as readonly string[]).includes(srcRaw) ? srcRaw : "unknown";

@@ -34,7 +34,8 @@ export function ArrayOfRelationsPreview({
 
     // See ArrayOfReferencesPreview: nested lists stay on one wrapping line.
     if (nested || textOnly || size === "small") {
-        const relations = ((value ?? []) as unknown[])
+        const items: readonly unknown[] = Array.isArray(value) ? value : [];
+        const relations = items
             .map(relation => normalizeToEntityRelation(relation, "relation", relationTargetPath))
             .filter((relation): relation is EntityRelation => Boolean(relation));
         return <InlineEntityListPreview
@@ -53,8 +54,8 @@ export function ArrayOfRelationsPreview({
 
     return (
         <div className="flex flex-col w-full gap-0.5">
-            {value ?
-                (value as unknown[]).map((relation: unknown, index: number) => {
+            {Array.isArray(value) ?
+                value.map((relation: unknown, index: number) => {
                     const entityRelation = normalizeToEntityRelation(relation, "relation", relationTargetPath);
 
                     if (!entityRelation) return null;

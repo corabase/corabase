@@ -1,6 +1,7 @@
 import { DataService } from "../src/services/dataService";
-import { PgDialect } from "drizzle-orm/pg-core";
+import { PgDialect, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { drizzleChainMock, type DrizzleChainMock } from "./helpers/drizzle-chain-mock";
+import { pgTablesByName } from "./helpers/data-service-fakes";
 import { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
 import { FixtureTableRegistry } from "./helpers/tables";
@@ -27,39 +28,29 @@ function resolvesTo(rows: unknown[]) {
 
 const collectionRegistry = new FixtureTableRegistry();
 
-// --- Mock Drizzle ORM table definitions ---
-const mockAuthorsTable = {
-    id: { name: "id" },
-    name: { name: "name" },
-    _def: { tableName: "authors" }
-};
-const mockPostsTable = {
-    id: { name: "id",
-dataType: "number" },
-    title: { name: "title" },
-    authorId: { name: "author_id",
-dataType: "number" },
-    _def: { tableName: "posts" }
-};
-const mockTagsTable = {
-    id: { name: "id",
-dataType: "number" },
-    name: { name: "name" },
-    _def: { tableName: "tags" }
-};
-const mockPostsTagsTable = {
-    post_id: { name: "post_id",
-dataType: "number" },
-    tag_id: { name: "tag_id",
-dataType: "number" },
-    _def: { tableName: "posts_tags" }
-};
-const mockProjectUsersTable = {
-    project_id: { name: "project_id" },
-    id: { name: "id" },
-    email: { name: "email" },
-    _def: { tableName: "project_users" }
-};
+// --- Drizzle table definitions ---
+const mockAuthorsTable = pgTable("authors", {
+    id: integer("id"),
+    name: text("name")
+});
+const mockPostsTable = pgTable("posts", {
+    id: integer("id"),
+    title: text("title"),
+    authorId: integer("author_id")
+});
+const mockTagsTable = pgTable("tags", {
+    id: integer("id"),
+    name: text("name")
+});
+const mockPostsTagsTable = pgTable("posts_tags", {
+    post_id: integer("post_id"),
+    tag_id: integer("tag_id")
+});
+const mockProjectUsersTable = pgTable("project_users", {
+    project_id: text("project_id"),
+    id: text("id"),
+    email: text("email")
+});
 
 // --- Correctly typed Mock Entity Collections ---
 let authorsCollection: LegacyCollectionConfig;
@@ -152,14 +143,9 @@ describe("DataService", () => {
             if (path.startsWith("project_users")) return projectUsersCollection;
             return undefined;
         });
-        jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName => {
-            if (tableName === "authors") return mockAuthorsTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            if (tableName === "posts") return mockPostsTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            if (tableName === "tags") return mockTagsTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            if (tableName === "posts_tags") return mockPostsTagsTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            if (tableName === "project_users") return mockProjectUsersTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            return undefined;
-        });
+        jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(
+            pgTablesByName(mockAuthorsTable, mockPostsTable, mockTagsTable, mockPostsTagsTable, mockProjectUsersTable)
+        );
         jest.spyOn(collectionRegistry, "getCollections").mockReturnValue([authorsCollection, postsCollection, tagsCollection, projectUsersCollection]);
 
         db = drizzleChainMock({ awaitable: false });
@@ -193,7 +179,7 @@ describe("DataService", () => {
                 id: "user1",
                 email: "test@test.com"
             };
-            db.limit.mockResolvedValue([mockUser] as unknown as never);
+            db.limit.mockResolvedValue([mockUser]);
 
             const entity = await dataService.fetchOne("project_users", "proj1:::user1");
 
@@ -217,13 +203,16 @@ describe("DataService", () => {
                 title: "Post by Jane",
                 author: "3"
             };
-            db.returning.mockResolvedValue([{ id: 4 }]);
-            // Mock the fetch-back call after the save
-            db.limit.mockResolvedValue([{
+            const storedRow = {
                 id: 4,
                 title: "Post by Jane",
                 authorId: "3" // Database stores the foreign key
-            }]);
+            };
+            // The INSERT's RETURNING hands the stored row back (these are real
+            // drizzle tables, so the save answers from it), and the fetch-back
+            // read sees the same row.
+            db.returning.mockResolvedValue([storedRow]);
+            db.limit.mockResolvedValue([storedRow]);
 
             const entity = await dataService.save("posts", newPost);
 
@@ -253,7 +242,8 @@ describe("DataService", () => {
                 title: "Same shape",
                 authorId: "3"
             };
-            db.returning.mockResolvedValue([{ id: 7 }]);
+            // RETURNING answers the save, the read answers the GET: one row.
+            db.returning.mockResolvedValue([dbRow]);
             db.limit.mockResolvedValue([dbRow]);
 
             const saved = await dataService.save("posts", { title: "Same shape" });
@@ -284,10 +274,10 @@ describe("DataService", () => {
             // Intercept update chain
             db.update.mockReturnValue({
                 set: mockSet
-            } as unknown as ReturnType<typeof db.update>);
+            });
 
             // Mock fetch back (the final step of save)
-            db.limit.mockResolvedValue([returnedSaved] as unknown as never);
+            db.limit.mockResolvedValue([returnedSaved]);
 
             const savedEntity = await dataService.save("project_users", valuesToSave, "proj1:::user1");
 
@@ -383,70 +373,58 @@ describe("DataService - Comprehensive Tests", () => {
     let dataService: DataService;
     let db: DrizzleChainMock;
 
-    // Extended mock tables for more complex scenarios
-    const mockUsersTable = {
-        id: { name: "id",
-dataType: "number" },
-        email: { name: "email" },
-        name: { name: "name" },
-        created_at: { name: "created_at" },
-        projectId: { name: "project_id" }, // Add for relations
-        assigneeId: { name: "assignee_id" }, // Add for relations
-        _def: { tableName: "users" }
-    };
+    // Extended tables for more complex scenarios
+    const mockUsersTable = pgTable("users", {
+        id: integer("id"),
+        email: text("email"),
+        name: text("name"),
+        created_at: timestamp("created_at", { withTimezone: true }),
+        projectId: integer("project_id"), // Add for relations
+        assigneeId: integer("assignee_id") // Add for relations
+    });
 
-    const mockCompaniesTable = {
-        id: { name: "id" },
-        name: { name: "name" },
-        userId: { name: "user_id" },
-        companyId: { name: "company_id" }, // Add for relations
-        _def: { tableName: "companies" }
-    };
+    const mockCompaniesTable = pgTable("companies", {
+        id: integer("id"),
+        name: text("name"),
+        userId: integer("user_id"),
+        companyId: integer("company_id") // Add for relations
+    });
 
-    const mockProjectsTable = {
-        id: { name: "id" },
-        // `getSQLType` is what the search builder asks a column about itself —
-        // a stub without one is not searchable, which is the correct answer for
-        // a column whose type is unknowable.
-        title: { name: "title",
-getSQLType: () => "text" },
-        description: { name: "description",
-getSQLType: () => "text" },
-        companyId: { name: "company_id" },
-        status: { name: "status" },
-        priority: { name: "priority" },
-        projectId: { name: "project_id" }, // Add for relations
-        assigneeId: { name: "assignee_id" }, // Add for relations
-        _def: { tableName: "projects" }
-    };
+    // The search builder asks each column for its SQL type (`getSQLType`):
+    // `title` and `description` are text, so they are the searchable ones.
+    const mockProjectsTable = pgTable("projects", {
+        id: integer("id"),
+        title: text("title"),
+        description: text("description"),
+        companyId: integer("company_id"),
+        status: text("status"),
+        priority: integer("priority"),
+        projectId: integer("project_id"), // Add for relations
+        assigneeId: integer("assignee_id") // Add for relations
+    });
 
-    const mockTasksTable = {
-        id: { name: "id" },
-        title: { name: "title" },
-        projectId: { name: "project_id" },
-        assigneeId: { name: "assignee_id" },
-        _def: { tableName: "tasks" }
-    };
+    const mockTasksTable = pgTable("tasks", {
+        id: integer("id"),
+        title: text("title"),
+        projectId: integer("project_id"),
+        assigneeId: integer("assignee_id")
+    });
 
-    const mockCategoriesTable = {
-        id: { name: "id" },
-        name: { name: "name" },
-        parentId: { name: "parent_id" },
-        _def: { tableName: "categories" }
-    };
+    const mockCategoriesTable = pgTable("categories", {
+        id: integer("id"),
+        name: text("name"),
+        parentId: integer("parent_id")
+    });
 
-    const mockProjectTagsTable = {
-        project_id: { name: "project_id" },
-        tag_id: { name: "tag_id" },
-        _def: { tableName: "project_tags" }
-    };
+    const mockProjectTagsTable = pgTable("project_tags", {
+        project_id: integer("project_id"),
+        tag_id: integer("tag_id")
+    });
 
-    const mockTagsTable = {
-        id: { name: "id",
-dataType: "number" },
-        name: { name: "name" },
-        _def: { tableName: "tags" }
-    };
+    const mockTagsTable = pgTable("tags", {
+        id: integer("id"),
+        name: text("name")
+    });
 
     // Complex collection definitions
     const usersCollection: LegacyCollectionConfig = {
@@ -609,16 +587,10 @@ dataType: "number" },
             return undefined;
         });
 
-        jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName => {
-            if (tableName === "users") return mockUsersTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            if (tableName === "companies") return mockCompaniesTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            if (tableName === "projects") return mockProjectsTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            if (tableName === "tasks") return mockTasksTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            if (tableName === "tags") return mockTagsTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            if (tableName === "categories") return mockCategoriesTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            if (tableName === "project_tags") return mockProjectTagsTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-            return undefined;
-        });
+        jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(pgTablesByName(
+            mockUsersTable, mockCompaniesTable, mockProjectsTable, mockTasksTable,
+            mockTagsTable, mockCategoriesTable, mockProjectTagsTable
+        ));
 
         db = drizzleChainMock();
 
@@ -654,22 +626,15 @@ name: "Test User" };
                 }
             };
             jest.spyOn(collectionRegistry, "getCollectionByPath").mockReturnValue(stringIdCollection);
-            jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName => {
-                if (tableName === "users") return {
-                    id: { name: "id",
-dataType: "string" },
-                    email: { name: "email" },
-                    name: { name: "name" },
-                    _def: { tableName: "users" }
-                } as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-                if (tableName === "companies") return mockCompaniesTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-                if (tableName === "projects") return mockProjectsTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-                if (tableName === "tasks") return mockTasksTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-                if (tableName === "tags") return mockTagsTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-                if (tableName === "categories") return mockCategoriesTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-                if (tableName === "project_tags") return mockProjectTagsTable as unknown as ReturnType<typeof collectionRegistry.getPgTable>;
-                return undefined;
+            const stringIdUsersTable = pgTable("users", {
+                id: text("id"),
+                email: text("email"),
+                name: text("name")
             });
+            jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(pgTablesByName(
+                stringIdUsersTable, mockCompaniesTable, mockProjectsTable, mockTasksTable,
+                mockTagsTable, mockCategoriesTable, mockProjectTagsTable
+            ));
 
             const mockUser = { id: "uuid-123",
 email: "test@example.com",
@@ -765,7 +730,7 @@ title: "Project 1" },
 title: "Project 2" }
             ];
             // Override the then method to return our mock data for this specific test
-            (db as unknown as Record<string, jest.Mock>).then = jest.fn((resolve) => resolve(mockProjects));
+            db.then = jest.fn((resolve: (rows: unknown[]) => unknown) => resolve(mockProjects));
 
             await dataService.fetchCollection("projects", {
                 limit: 10
@@ -905,7 +870,7 @@ parent_id: 1 }
             // A DELETE filtered to zero rows, and the row is not readable either:
             // nothing exists here for this caller, so it is a 404. Reporting
             // success is what let a denied write look identical to a real one.
-            (db as unknown as Record<string, unknown>).then = jest.fn((resolve: (v: unknown) => void) =>
+            db.then = jest.fn((resolve: (rows: unknown[]) => unknown) =>
                 resolve(Object.assign([], { rowCount: 0 })));
 
             await expect(dataService.delete("users", 999)).rejects.toMatchObject({
@@ -916,7 +881,7 @@ parent_id: 1 }
         it("reports a delete the database rejected as denied, not as missing", async () => {
             // Zero rows deleted, but the row is still readable: only a policy can
             // produce that, so the caller gets 403 rather than a misleading 404.
-            (db as unknown as Record<string, unknown>).then = jest.fn((resolve: (v: unknown) => void) =>
+            db.then = jest.fn((resolve: (rows: unknown[]) => unknown) =>
                 resolve(Object.assign([{ present: 1 }], { rowCount: 0 })));
 
             await expect(dataService.delete("users", 1)).rejects.toMatchObject({
@@ -934,7 +899,7 @@ title: "Searchable Project",
 description: "Test description" }
             ];
             // Override the then method to return our mock data for this specific test
-            (db as unknown as Record<string, jest.Mock>).then = jest.fn((resolve) => resolve(mockResults));
+            db.then = jest.fn((resolve: (rows: unknown[]) => unknown) => resolve(mockResults));
 
             const entities = await dataService.searchRows("projects", "Searchable", {});
 
@@ -949,7 +914,7 @@ title: "Active Project",
 status: "active" }
             ];
             // Override the then method to return our mock data for this specific test
-            (db as unknown as Record<string, jest.Mock>).then = jest.fn((resolve) => resolve(mockResults));
+            db.then = jest.fn((resolve: (rows: unknown[]) => unknown) => resolve(mockResults));
 
             const entities = await dataService.searchRows("projects", "Active", {
                 filter: { status: ["==", "active"] }

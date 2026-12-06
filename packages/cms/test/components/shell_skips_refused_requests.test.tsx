@@ -5,14 +5,15 @@ import React from "react";
 import { describe, expect, it, afterEach } from "@jest/globals";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import type { AuthChangeEvent, CorabaseClient, CorabaseSession, StorageSourceDefinition } from "@corabase/types";
-import { col, defineTable } from "@corabase/types";
+import type { AuthChangeEvent, CorabaseClient, CorabaseSession, ScopeSummary, StorageSourceDefinition } from "@corabase/types";
+import { col, defineTable, unsupportedMethod } from "@corabase/types";
 import { compileTables } from "@corabase/common";
-import { Corabase, useAuthController, useCorabaseAuthController } from "@corabase/app";
+import { Corabase, useAuthController, useCorabaseAuthController, type CorabaseAuthControllerProps } from "@corabase/app";
 
 import { CorabaseCMS } from "../../src/components/CorabaseCMS";
 import { CorabaseNavigation } from "../../src/components/CorabaseNavigation";
 import { fakeFetch, jsonResponse } from "../helpers/http";
+import { fakeSdkData } from "../helpers/fakes";
 
 /**
  * What the panel asks the backend when it loads, for a user who is not an
@@ -100,11 +101,22 @@ const session: CorabaseSession = {
 };
 
 /**
+ * The client `useCorabaseAuthController` reads, which `<Corabase>` takes too:
+ * the SDK client, with an auth that can sign in, as the real one's can.
+ */
+type ShellClient = CorabaseClient & NonNullable<CorabaseAuthControllerProps["client"]>;
+
+/** A member the shell does not call: calling it fails the test loudly, saying which. */
+function notUsed<F>(member: string): F {
+    return unsupportedMethod<F>(`the shell called ${member}, which this test does not serve`);
+}
+
+/**
  * The SDK client as the shell uses it. Each call goes through `fetch` to the
  * route the real client calls, so the request log above sees everything the
- * shell causes.
+ * shell causes; every other member throws, naming itself.
  */
-function client(): CorabaseClient {
+function client(): ShellClient {
     const get = async <T,>(path: string): Promise<T> => {
         const res = await fetch(`${API}${path}`);
         return await res.json() as T;
@@ -112,8 +124,14 @@ function client(): CorabaseClient {
     return {
         baseUrl: "https://api.example.com",
         apiPath: "/api",
-        data: { table: () => ({}) },
-        storage: {},
+        data: fakeSdkData(),
+        storage: {
+            putObject: notUsed("storage.putObject"),
+            getSignedUrl: notUsed("storage.getSignedUrl"),
+            getObject: notUsed("storage.getObject"),
+            deleteObject: notUsed("storage.deleteObject"),
+            listObjects: notUsed("storage.listObjects")
+        },
         resolveToken: async () => session.accessToken,
         auth: {
             getSession: () => session,
@@ -121,13 +139,29 @@ function client(): CorabaseClient {
             isInitialized: async () => undefined,
             canRestoreSession: () => true,
             getUser: async () => session.user,
-            getAuthConfig: () => get("/auth/config")
+            getAuthConfig: () => get("/auth/config"),
+            signInWithEmail: notUsed("auth.signInWithEmail"),
+            signOut: notUsed("auth.signOut"),
+            refreshSession: notUsed("auth.refreshSession"),
+            signUp: notUsed("auth.signUp"),
+            signInWithGoogle: notUsed("auth.signInWithGoogle"),
+            signInWithOAuth: notUsed("auth.signInWithOAuth"),
+            resetPasswordForEmail: notUsed("auth.resetPasswordForEmail"),
+            resetPassword: notUsed("auth.resetPassword"),
+            changePassword: notUsed("auth.changePassword"),
+            updateUser: notUsed("auth.updateUser"),
+            getSessions: notUsed("auth.getSessions"),
+            revokeSession: notUsed("auth.revokeSession"),
+            revokeAllSessions: notUsed("auth.revokeAllSessions")
         },
-        personalKeys: { listScopes: () => get("/auth/scopes") },
+        personalKeys: {
+            listScopes: () => get<{ scopes: ScopeSummary[]; held: string[] }>("/auth/scopes"),
+            listKeys: notUsed("personalKeys.listKeys"),
+            createKey: notUsed("personalKeys.createKey"),
+            revokeKey: notUsed("personalKeys.revokeKey")
+        },
         fetchStorageSources: async () => (await get<{ data: StorageSourceDefinition[] }>("/storage/sources")).data
-    // Kept: `CorabaseClient` is the whole SDK; this serves the calls the shell makes, each
-    // through `fetch`, and leaves the rest absent so a new call fails loudly here.
-    } as unknown as CorabaseClient;
+    };
 }
 
 /**
@@ -140,7 +174,7 @@ function Settled() {
     return known ? <span data-testid="settled"/> : null;
 }
 
-function Shell({ corabaseClient }: { corabaseClient: CorabaseClient }) {
+function Shell({ corabaseClient }: { corabaseClient: ShellClient }) {
     const authController = useCorabaseAuthController({ client: corabaseClient });
     return (
         <Corabase client={corabaseClient} authController={authController}>

@@ -247,7 +247,8 @@ export const PropertyPreview = React.memo(function PropertyPreview<P extends Pro
             content = <EmptyValue/>;
         } else if (Array.isArray(value)) {
             // Many-cardinality relation: value is an array of EntityRelation (or plain objects)
-            const relations = (value as unknown[])
+            const items: readonly unknown[] = value;
+            const relations = items
                 .map(item => normalizeToEntityRelation(item, "relation", relationTargetPath))
                 .filter(Boolean) as EntityRelation[];
             const renderRelation = (entityRelation: EntityRelation, index: number) => <RelationPreview

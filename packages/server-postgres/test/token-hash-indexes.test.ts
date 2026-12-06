@@ -11,8 +11,7 @@
  * to serve the lookups.
  */
 import { PGlite } from "@electric-sql/pglite";
-import { drizzle } from "drizzle-orm/pglite";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import type { DataDriver } from "@corabase/types";
 import { ensureAuthTablesExist } from "../src/auth/ensure-tables";
 import { createApiKeyStore } from "../../server/src/auth/api-keys/api-key-store";
@@ -24,16 +23,14 @@ const DUPLICATES = Object.keys(TOKEN_TABLES).map(table => `idx_${table}_hash`);
 describe("the token tables carry one index on their hash", () => {
     let pglite: PGlite;
     let statements: string[];
-    let db: NodePgDatabase;
+    let db: PgliteDatabase;
     let driver: DataDriver;
 
     beforeEach(async () => {
         pglite = new PGlite();
         await pglite.waitReady;
         statements = [];
-        // PGlite's drizzle database stands in for node-postgres's: the code under test names NodePgDatabase,
-        // whose `$client` is a pg pool, and no typed bridge between the two exists.
-        db = drizzle(pglite, { logger: { logQuery: (query: string) => { statements.push(query.trim()); } } }) as unknown as NodePgDatabase;
+        db = drizzle(pglite, { logger: { logQuery: (query: string) => { statements.push(query.trim()); } } });
         driver = {
             ...fakeDataDriver(),
             admin: {

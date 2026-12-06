@@ -56,7 +56,7 @@ const addColumnSql = (existing: ExistingSchema, collection: LegacyCollectionConf
 
 const asQueryable = (db: PGlite) => ({
     query: <R,>(text: string, values?: unknown[]) =>
-        db.query<R>(text, values as unknown[]) as Promise<{ rows: R[] }>
+        db.query<R>(text, values)
 });
 
 describe("a unique column added to a table that already exists", () => {

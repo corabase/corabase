@@ -1,4 +1,5 @@
-import { LegacyCollectionConfig, LegacyPostgresCollectionConfig, LegacyPostgresProperty } from "@corabase/common/migrate";
+import { LegacyCollectionConfig, LegacyPostgresCollectionConfig } from "@corabase/common/migrate";
+import { malformed } from "./helpers/malformed";
 import { generatePostgresDdl, generatePostgresPoliciesDdl, planRelationalColumns } from "../src/schema/generate-postgres-ddl-logic";
 import { compileSet } from "./helpers/plan-tables";
 
@@ -194,9 +195,10 @@ describe("generatePostgresDdl", () => {
             properties: {
                 title: { type: "string" },
                 // Outside the type on purpose: Postgres properties are typed without `reference`, yet the planner still reads one as a foreign key.
-                author: { type: "reference", path: "users", validation: { required: true } } as unknown as LegacyPostgresProperty,
+                // Simulates malformed input: built as string properties, rewritten at runtime.
+                author: malformed({ type: "string", validation: { required: true } }, { type: "reference", path: "users" }),
                 // As above.
-                editor: { type: "reference", path: "users" } as unknown as LegacyPostgresProperty
+                editor: malformed({ type: "string" }, { type: "reference", path: "users" })
             }
         };
 

@@ -101,8 +101,8 @@ color: "red" }
 
     it("returns undefined for primitive values", () => {
         for (const primitive of ["string", 42]) {
-            // Deliberately invalid: no enum is a bare string or number, and the resolver must answer undefined.
-            expect(resolveEnumValues(primitive as unknown as EnumValues)).toBeUndefined();
+            // No enum is a bare string or number, and the resolver must answer undefined.
+            expect(resolveEnumValues(primitive)).toBeUndefined();
         }
     });
 

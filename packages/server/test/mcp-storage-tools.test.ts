@@ -167,11 +167,11 @@ describe("storage_list", () => {
 
     it("pages with limit and cursor", async () => {
         const first = await call("storage_list", { source: "media", prefix: "songs/2026/", limit: 1 });
-        expect((first.files as unknown[]).length).toBe(1);
+        expect(first.files).toHaveLength(1);
         expect(first.nextCursor).toBe("1");
 
         const second = await call("storage_list", { source: "media", prefix: "songs/2026/", limit: 1, cursor: first.nextCursor });
-        expect((second.files as unknown[]).length).toBe(1);
+        expect(second.files).toHaveLength(1);
         expect(second.nextCursor).toBeNull();
     });
 

@@ -60,7 +60,6 @@ jest.mock("../src/services/dataService", () => ({
     }))
 }));
 
-import { WebSocket } from "ws";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { PgNotifyListener } from "../src/services/pg-notify-listener";
 import { RealtimeService } from "../src/services/realtimeService";
@@ -68,6 +67,7 @@ import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
 import { FixtureTableRegistry } from "./helpers/tables";
 import { PostgresBackendDriver } from "../src/PostgresBackendDriver";
 import { recordingDb } from "./helpers/spg-b-recording-db";
+import { fakeRealtimeSocket, type FakeRealtimeSocket } from "./helpers/spg-c-socket";
 
 const posts: LegacyCollectionConfig = {
     slug: "posts",
@@ -128,7 +128,7 @@ describe("PgNotifyListener", () => {
 
 describe("RealtimeService after its LISTEN connection comes back", () => {
     let service: RealtimeService;
-    let ws: { readyState: number; send: jest.Mock; on: jest.Mock };
+    let ws: FakeRealtimeSocket;
 
     beforeEach(async () => {
         // On a real pg client, not the listener's stand-in above, so the listener's clients are the only ones counted.
@@ -141,11 +141,8 @@ describe("RealtimeService after its LISTEN connection comes back", () => {
         jest.spyOn(driver, "fetchOne").mockImplementation(mockFetchEntity);
         service.setDataDriver(driver);
 
-        ws = { readyState: WebSocket.OPEN, send: jest.fn(), on: jest.fn() };
-        // A server-side `ws` socket comes only out of WebSocketServer's upgrade:
-        // `new WebSocket(null)`, the constructor @types/ws declares for one,
-        // throws at runtime without the options it does not declare.
-        service.addClient("c1", ws as unknown as WebSocket);
+        ws = fakeRealtimeSocket();
+        service.addClient("c1", ws);
     });
 
     async function subscribe() {

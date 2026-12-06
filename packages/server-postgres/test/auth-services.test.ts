@@ -1,4 +1,4 @@
-import { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { UserService, RefreshTokenService, PasswordResetTokenService } from "../src/auth/services";
 import { users, refreshTokens, passwordResetTokens, userIdentities } from "../src/schema/auth-schema";
 import { UserData } from "@corabase/server";
@@ -82,7 +82,7 @@ function mockUserData(overrides: Partial<UserData>): UserData {
 }
 
 describe("Auth Services", () => {
-    let db: jest.Mocked<NodePgDatabase<Record<string, unknown>>>;
+    let db: ReturnType<typeof drizzle.mock> & Record<"insert" | "select" | "update" | "delete" | "execute" | "transaction", jest.Mock>;
     let mockInsertValues: jest.Mock;
     let mockInsertReturning: jest.Mock;
     let mockSelectFrom: jest.Mock;
@@ -147,16 +147,19 @@ describe("Auth Services", () => {
             return onFulfilled(val || []);
         });
 
-        db = {
+        const builders = {
             insert: jest.fn().mockReturnValue({ values: mockInsertValues }),
             select: jest.fn().mockReturnValue(mockChain),
             update: jest.fn().mockReturnValue({ set: mockUpdateSet }),
             delete: jest.fn().mockReturnValue({ where: mockDeleteWhere }),
             execute: mockExecute,
-            // Privileged writes run through withServerContext → db.transaction;
-            // hand the callback the same mock so the builder assertions still apply.
-            transaction: jest.fn().mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(db))
-        } as unknown as jest.Mocked<NodePgDatabase<Record<string, unknown>>>;
+            transaction: jest.fn()
+        };
+        // A real drizzle database (no client) with the builder methods replaced.
+        db = Object.assign(drizzle.mock(), builders);
+        // Privileged writes run through withServerContext → db.transaction;
+        // hand the callback the same mock so the builder assertions still apply.
+        builders.transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(db));
 
         // Set default return value for mockSelectFrom to return mockChain (chainable)
         mockSelectFrom.mockReturnValue(mockChain);

@@ -34,9 +34,10 @@ describe("assertWritableColumns", () => {
         // `update "posts" set  where …` — SQLSTATE 42601, which is neither
         // class 22 nor 23, so the driver's error mapping calls it a 500. A
         // caller's typo reported as a server fault.
-        // Deliberately invalid: a set with no key in common with the table is
-        // refused by drizzle's types; what drizzle builds from one is the point.
-        const { sql } = db.update(posts).set({ titel: "typo" } as unknown as Partial<typeof posts.$inferInsert>).toSQL();
+        // Typed as a request body arrives, not as a literal drizzle would refuse
+        // for sharing no key with the table: what drizzle builds from one is the point.
+        const body: Record<string, unknown> = { titel: "typo" };
+        const { sql } = db.update(posts).set(body).toSQL();
         expect(sql.trim()).toBe("update \"posts\" set");
     });
 
@@ -68,8 +69,11 @@ viwes: 2 }, posts, "posts"))
         // Test doubles and hand-built registry entries carry no column list.
         // Judging a write by the double's own keys would reject it over the
         // shape of the stand-in rather than the shape of the table.
-        // Deliberately not a table: the guard's answer for a stand-in is the case under test.
-        const notATable = { id: { name: "id" } } as unknown as typeof posts;
+        // Simulates a stand-in with no column list: a real table whose columns
+        // (under drizzle's `Table.Symbol.Columns`) are removed at runtime.
+        const notATable = pgTable("posts", { id: text("id") });
+        Reflect.deleteProperty(notATable, Symbol.for("drizzle:Columns"));
+        if (Object.getOwnPropertySymbols(notATable).includes(Symbol.for("drizzle:Columns"))) throw new Error("the table still carries its columns");
         expect(() => assertWritableColumns({ anything: 1 }, notATable, "posts")).not.toThrow();
     });
 

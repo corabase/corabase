@@ -22,8 +22,9 @@ function deepEqual(a: unknown, b: unknown): boolean {
     if (typeof a !== "object") return false;
 
     if (Array.isArray(a)) {
-        if (!Array.isArray(b) || a.length !== (b as unknown[]).length) return false;
-        return a.every((item, i) => deepEqual(item, (b as unknown[])[i]));
+        if (!Array.isArray(b) || a.length !== b.length) return false;
+        const bItems: readonly unknown[] = b;
+        return a.every((item, i) => deepEqual(item, bItems[i]));
     }
 
     if (Array.isArray(b)) return false;

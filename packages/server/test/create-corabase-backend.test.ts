@@ -341,6 +341,16 @@ describe("building a backend does nothing on its own", () => {
         const invoked = await backend.corabase.functions?.invoke<{ user: string | null }>("whoami", undefined, { method: "GET" });
         expect(invoked).toMatchObject({ user: "service" });
     });
+
+    it("gives a driver that cannot run SQL a `sql` that refuses by name, never an undefined one", async () => {
+        // `CorabaseServerClient.sql` is declared present, as `email` and `push`
+        // are. It used to be left off the object here, so the type promised a
+        // function that was `undefined` at the call.
+        const backend = await create({ bootstrappers: [{ ...bootstrapper(recorder()), getAdmin: () => ({}) }] });
+
+        expect(typeof backend.corabase.sql).toBe("function");
+        await expect(backend.corabase.sql("select 1")).rejects.toThrow(/not a SQL database, so it cannot run raw SQL/);
+    });
 });
 
 describe("mount", () => {

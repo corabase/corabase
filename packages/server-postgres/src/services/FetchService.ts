@@ -1494,10 +1494,13 @@ target });
         let after: unknown[] | undefined;
         for (;;) {
             // (k1 > v1) OR (k1 = v1 AND k2 > v2) OR … — the row after `after`.
-            const past = after
+            // A const, so the narrowing below holds inside the callbacks; `after`
+            // itself is reassigned each page.
+            const cursor = after;
+            const past = cursor
                 ? or(...keys.map((column, i) => and(
-                    ...keys.slice(0, i).map((earlier, j) => eq(earlier, (after as unknown[])[j])),
-                    gt(column, (after as unknown[])[i])
+                    ...keys.slice(0, i).map((earlier, j) => eq(earlier, cursor[j])),
+                    gt(column, cursor[i])
                 )))
                 : undefined;
             const query = this.db.select().from(table);

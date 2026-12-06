@@ -35,6 +35,13 @@
  */
 import type { Page } from "@playwright/test";
 
+declare global {
+    interface Window {
+        /** The control `findInvisibleFocus` blurred, so it can focus it again. */
+        __focusProbe?: HTMLElement | null;
+    }
+}
+
 /** One control whose focus ring is painted outside its box and then cut off. */
 export type ClippedFocusRing = {
     /** The focused control, as tag + a few classes. */
@@ -315,14 +322,14 @@ export async function findInvisibleFocus(
         const focused = await page.screenshot({ clip });
         await page.evaluate(() => {
             const el = document.activeElement as HTMLElement | null;
-            (window as unknown as { __focusProbe?: HTMLElement | null }).__focusProbe = el;
+            window.__focusProbe = el;
             el?.blur();
         });
         await page.waitForTimeout(SETTLE_MS);
         const blurred = await page.screenshot({ clip });
         // Back onto the same control, so the next Tab continues from it. A
         // script focus right after a key press still matches :focus-visible.
-        await page.evaluate(() => (window as unknown as { __focusProbe?: HTMLElement | null }).__focusProbe?.focus());
+        await page.evaluate(() => window.__focusProbe?.focus());
 
         const changedPx = await changedPixels(page, focused, blurred);
         const neededPx = Math.round((stop.width + stop.height) * 2 / 4);

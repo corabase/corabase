@@ -354,7 +354,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                                         value={arrayValue[index]}
                                         disabled={disabled || !fieldKey}
                                         setValue={(newValue) => {
-                                            const newArrayValue = [...arrayValue] as unknown[];
+                                            const newArrayValue: unknown[] = [...arrayValue];
                                             newArrayValue[index] = newValue;
                                             setValue({
                                                 ...value,

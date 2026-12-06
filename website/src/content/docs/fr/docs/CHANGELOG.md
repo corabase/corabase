@@ -14,6 +14,9 @@ La traduction est à venir. Le contenu ci-dessous est en anglais.
 ### Fixed
 
 - **A filter set right after switching the view mode stays set.** react-router can commit the view mode's navigation seconds after the click on a busy page, and the table applied the filters that late location carried, which were from before the click. So a filter preset clicked in that window switched itself off, and the next click on it switched it back on. The same went for a sort, a search or a cleared filter. The table now ignores a location older than the address bar. Back, Forward and links still apply theirs.
+- **The server singleton's raw SQL is always a function.** `CorabaseServerClient` declares `sql` as always present, but on a data source that is not a SQL database it was left off the object, so `corabase.sql(...)` failed with "is not a function". It is now there on every backend and, where the source cannot run SQL, rejects with a message naming the source and pointing to `corabase.dataAsAdmin`, the way `email`, `push` and `bucket` already refuse.
+- **A date property's default value survives the collection editor.** Saved and read back, it came back as an ISO string where the property expects a `Date`; it is a `Date` again.
+- **Array previews and fields read a value that is not a list as empty.** A single string on an array-of-images property previewed its first character as a broken image, a repeat field holding a non-list split it into characters on the next add, and the array previews could fail on a non-list value. All of them now treat it as an empty list.
 
 ### Security
 

@@ -27,52 +27,35 @@ import { FixtureTableRegistry } from "./helpers/tables";
 import type { RelationDescriptor } from "@corabase/types";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { relationOfTable } from "./helpers/relation-descriptors";
-import { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { getTableName, is } from "drizzle-orm";
+import { integer, PgTable, pgTable, text } from "drizzle-orm/pg-core";
 
-// ─── Mock Tables ──────────────────────────────────────────────────────
-// Each carries its column map under Drizzle's own symbol (`Symbol.for("drizzle:Columns")`,
-// `Table.Symbol.Columns`, which drizzle's typings keep internal) as well, which
-// `getTableColumns` reads — a join step's columns are resolved through it.
-const withColumns = <T extends Record<string, unknown>>(table: T): T => {
-    const columns = Object.fromEntries(Object.entries(table).filter(([key]) => key !== "_def"));
-    return Object.assign(table, { [Symbol.for("drizzle:Columns")]: columns });
-};
+// ─── Tables ───────────────────────────────────────────────────────────
 
-const mockPostsTable = withColumns({
-    id: { name: "id",
-dataType: "number" },
-    title: { name: "title" },
-    _def: { tableName: "posts" }
+const mockPostsTable = pgTable("posts", {
+    id: integer("id"),
+    title: text("title")
 });
 
-const mockTagsTable = withColumns({
-    id: { name: "id",
-dataType: "number" },
-    name: { name: "name" },
-    _def: { tableName: "tags" }
+const mockTagsTable = pgTable("tags", {
+    id: integer("id"),
+    name: text("name")
 });
 
-const mockPostsTagsTable = withColumns({
-    post_id: { name: "post_id",
-dataType: "number" },
-    tag_id: { name: "tag_id",
-dataType: "number" },
-    _def: { tableName: "posts_tags" }
+const mockPostsTagsTable = pgTable("posts_tags", {
+    post_id: integer("post_id"),
+    tag_id: integer("tag_id")
 });
 
-const mockAuthorsTable = withColumns({
-    id: { name: "id",
-dataType: "number" },
-    name: { name: "name" },
-    _def: { tableName: "authors" }
+const mockAuthorsTable = pgTable("authors", {
+    id: integer("id"),
+    name: text("name")
 });
 
-const mockAuthorPostsTable = withColumns({
-    author_id: { name: "author_id",
-dataType: "number" },
-    post_id: { name: "post_id",
-dataType: "number" },
-    _def: { tableName: "author_posts" }
+const mockAuthorPostsTable = pgTable("author_posts", {
+    author_id: integer("author_id"),
+    post_id: integer("post_id")
 });
 
 // ─── Mock Collections ─────────────────────────────────────────────────
@@ -232,9 +215,8 @@ describe("batchFetchRelatedEntitiesMany: M2M through junction table regression",
                     queryRecorder.selectCount++;
                     return chain;
                 }),
-                from: jest.fn((table: Record<string, unknown>) => {
-                    const tableDef = table._def as { tableName: string } | undefined;
-                    queryRecorder.fromTable = tableDef?.tableName ?? "unknown";
+                from: jest.fn((table: unknown) => {
+                    queryRecorder.fromTable = is(table, PgTable) ? getTableName(table) : "unknown";
                     return chain;
                 }),
                 where: jest.fn(() => chain),
@@ -254,7 +236,8 @@ describe("batchFetchRelatedEntitiesMany: M2M through junction table regression",
         }
 
         return {
-            db: makeChainable() as unknown as jest.Mocked<NodePgDatabase>,
+            // A real drizzle database (no client) whose builder is the chain above.
+            db: Object.assign(drizzle.mock(), makeChainable()),
             recorder: queryRecorder
         };
     }
@@ -272,11 +255,11 @@ describe("batchFetchRelatedEntitiesMany: M2M through junction table regression",
         });
 
         jest.spyOn(registry, "getPgTable").mockImplementation(tableName => {
-            if (tableName === "posts") return mockPostsTable as any;
-            if (tableName === "tags") return mockTagsTable as any;
-            if (tableName === "posts_tags") return mockPostsTagsTable as any;
-            if (tableName === "authors") return mockAuthorsTable as any;
-            if (tableName === "author_posts") return mockAuthorPostsTable as any;
+            if (tableName === "posts") return mockPostsTable;
+            if (tableName === "tags") return mockTagsTable;
+            if (tableName === "posts_tags") return mockPostsTagsTable;
+            if (tableName === "authors") return mockAuthorsTable;
+            if (tableName === "author_posts") return mockAuthorPostsTable;
             return undefined;
         });
 
@@ -554,8 +537,8 @@ title: "Post Z" } }
             // saying so beats inventing an emptiness.
             jest.spyOn(registry, "getPgTable").mockImplementation(tableName => {
                 if (tableName === "posts_tags") return undefined;
-                if (tableName === "posts") return mockPostsTable as any;
-                if (tableName === "tags") return mockTagsTable as any;
+                if (tableName === "posts") return mockPostsTable;
+                if (tableName === "tags") return mockTagsTable;
                 return undefined;
             });
 

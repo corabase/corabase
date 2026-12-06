@@ -149,7 +149,7 @@ beforeEach(() => {
         throw new Error(`exit ${exitCode}`);
     }) as typeof process.exit);
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const body = typeof init?.body === "string" ? JSON.parse(init.body) as unknown : undefined;
+        const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
         return respond(init?.method ?? "GET", new URL(String(input)), body);
     }));
 });
