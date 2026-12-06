@@ -68,7 +68,7 @@ test("a sibling directory whose name starts like the backend's is not the backen
 function project(files) {
     const all = {
         "/p/corabase.json": "{}",
-        "/p/backend/package.json": JSON.stringify({ name: "rebase-app-backend" }),
+        "/p/backend/package.json": JSON.stringify({ name: "corabase-app-backend" }),
         "/p/backend/schema/posts.ts": "export const posts = {};",
         "/p/shared/reexports-backend.ts": "export { posts } from \"../backend/schema/posts\";",
         "/p/shared/clean.ts": "export const label = \"posts\";",
@@ -86,7 +86,7 @@ const REVIEW_FORMS = {
     "import.meta.glob": { text: "const m = import.meta.glob(\"../../backend/schema/*.ts\", { eager: true });", caught: true },
     "package.json imports": { text: "import { posts } from \"#backend/schema/posts\";", caught: true },
     "tsconfig paths": { text: "import { posts } from \"@backend/schema/posts\";", caught: true },
-    "the backend's package name": { text: "import { posts } from \"rebase-app-backend/schema/posts\";", caught: true },
+    "the backend's package name": { text: "import { posts } from \"corabase-app-backend/schema/posts\";", caught: true },
     "aliased require": { text: "const r = require; const m = r('../../backend/schema/posts');", caught: true },
     "createRequire": { text: "import { createRequire } from \"module\"; createRequire(import.meta.url)(\"../../backend/x\");", caught: true },
     "import() of a const": { text: "const p = '../../backend/schema/posts'; import(p);", caught: true },

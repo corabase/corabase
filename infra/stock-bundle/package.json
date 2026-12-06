@@ -1,5 +1,5 @@
 {
-    "name": "rebase-stock-bundle",
+    "name": "corabase-stock-bundle",
     "version": "1.0.0",
     "private": true,
     "description": "The bundle every new Corabase Cloud project runs until its first deploy: an introspected backend and the admin panel, with no project code.",

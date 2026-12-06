@@ -1,5 +1,5 @@
 {
-    "name": "rebase-stock-bundle-backend",
+    "name": "corabase-stock-bundle-backend",
     "version": "1.0.0",
     "private": true,
     "description": "No schema on purpose: the runtime introspects the project's database and serves every table with row-level security on.",

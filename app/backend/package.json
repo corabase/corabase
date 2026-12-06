@@ -1,5 +1,5 @@
 {
-  "name": "rebase-app-backend",
+  "name": "corabase-app-backend",
   "version": "0.8.0",
   "description": "Custom PostgreSQL backend for Corabase with real-time sync",
   "main": "src/index.ts",

@@ -21,7 +21,7 @@
  *   nearest `tsconfig.json`;
  * - package.json subpath `imports` (`#backend/*`), from the nearest
  *   `package.json`;
- * - the backend's package name (`rebase-app-backend/...`), and any bare
+ * - the backend's package name (`corabase-app-backend/...`), and any bare
  *   specifier whose `node_modules` entry is a link into the backend;
  * - `import.meta.glob` patterns (eager or lazy, a string or an array) whose
  *   matches may lie under the backend;

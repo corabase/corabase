@@ -133,7 +133,7 @@ if (declaredRange !== CURRENT_RUNTIME_RANGE) {
 console.log(`Building the stock bundle for @corabase ${version}`);
 
 // ── 1. The admin panel ───────────────────────────────────────────────────────
-run("pnpm", ["--filter", "rebase-stock-bundle-admin", "run", "build"], repoRoot, { CORABASE_APP_BASE: "/" });
+run("pnpm", ["--filter", "corabase-stock-bundle-admin", "run", "build"], repoRoot, { CORABASE_APP_BASE: "/" });
 
 // ── 2. The bundle, with the real CLI ─────────────────────────────────────────
 //

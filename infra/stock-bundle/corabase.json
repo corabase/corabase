@@ -9,7 +9,7 @@
         "admin": {
             "type": "static",
             "root": "admin",
-            "build": "pnpm --filter rebase-stock-bundle-admin run build",
+            "build": "pnpm --filter corabase-stock-bundle-admin run build",
             "output": "admin/dist",
             "path": "/",
             "cms": "/"
