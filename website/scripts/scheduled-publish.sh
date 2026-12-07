@@ -15,7 +15,7 @@
 # Run it by hand any time:  website/scripts/scheduled-publish.sh
 # Dry run (build, no deploy):  DRY_RUN=1 website/scripts/scheduled-publish.sh
 # Logs:  ~/.rebase-publish/publish.log
-# Disable:  launchctl unload ~/Library/LaunchAgents/pro.rebase.website-publish.plist
+# Disable:  launchctl unload ~/Library/LaunchAgents/dev.corabase.website-publish.plist
 #
 # ON FAILURE it notifies three ways, because a job nobody watches that fails
 # quietly is the same as no job at all: a desktop notification, a marker file on
@@ -30,7 +30,7 @@ set -euo pipefail
 # interactive shell's profile.
 export PATH="/Users/francesco/.nvm/versions/node/v22.23.2/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-REPO="/Users/francesco/rebase"
+REPO="/Users/francesco/corabase"
 PUBLISH_ROOT="$HOME/.rebase-publish"
 WT="$PUBLISH_ROOT/worktree"
 LOG="$PUBLISH_ROOT/publish.log"
@@ -68,7 +68,7 @@ notify() {
 		echo "$msg"
 		echo
 		echo "Full log: $LOG"
-		echo "Re-run by hand: /Users/francesco/rebase/website/scripts/scheduled-publish.sh"
+		echo "Re-run by hand: /Users/francesco/corabase/website/scripts/scheduled-publish.sh"
 		echo "This file is deleted automatically by the next successful run."
 	} > "$MARKER" 2>/dev/null || true
 	NOTIFIED=1

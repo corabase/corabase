@@ -5,7 +5,7 @@ const { chromium } = require("@playwright/test");
 
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader"] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-await page.goto(pathToFileURL("/Users/francesco/rebase/website/dist/index.html").href, { waitUntil: "load" });
+await page.goto(pathToFileURL("/Users/francesco/corabase/website/dist/index.html").href, { waitUntil: "load" });
 await page.addStyleTag({ content: ".animate-on-scroll{opacity:1!important;transform:none!important}" });
 await page.waitForTimeout(600);
 const boxes = await page.evaluate(() => {
