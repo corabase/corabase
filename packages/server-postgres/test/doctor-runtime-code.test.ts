@@ -6,6 +6,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
+import { stripVTControlCharacters } from "node:util";
 import { describe, it, expect, afterAll } from "@jest/globals";
 import { compileSchema, describeProjectCode, listProjectCode } from "@corabase/common";
 import type { AnyTableDef, AnyViewDef } from "@corabase/types";
@@ -17,7 +18,7 @@ import { TABLE_FEATURES } from "./fixtures/table-features";
 const APP_SCHEMA_DIR = path.resolve(__dirname, "..", "..", "..", "app", "backend", "schema");
 
 /** Lines without chalk's colour codes (the mock passes text through, a real chalk would not). */
-const plain = (lines: string[]): string[] => lines.map(line => line.replace(/\u001b\[[0-9;]*m/g, ""));
+const plain = (lines: string[]): string[] => lines.map(line => stripVTControlCharacters(line));
 
 const scratch: string[] = [];
 afterAll(() => {

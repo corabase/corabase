@@ -1,1 +1,6 @@
-{}
+{
+    "afterSave": "A table hook since hooks shipped; the entry corrects its doc comment (it runs inside the write's transaction) and names it as the place to enqueue durable work.",
+    "afterDelete": "A table hook since hooks shipped; the entry corrects its doc comment (it runs inside the delete's transaction).",
+    "FIELD_NOT_WRITABLE": "An error code since column access shipped; the entry says a write to a rollup column answers it too.",
+    "VALIDATION_CONSTRAINT": "An error code since write validation shipped; the entry says a broken CHECK constraint answers it too."
+}
