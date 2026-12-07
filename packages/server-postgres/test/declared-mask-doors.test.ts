@@ -18,7 +18,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { Hono } from "hono";
 import { col, defineTable, rel, type DataDriver, type User } from "@corabase/types";
 import { compileSchema, maskValue } from "@corabase/common";
-import { createHistoryRoutes, type HonoEnv } from "@corabase/server";
+import { assertWriteRequestValid, createHistoryRoutes, type HonoEnv } from "@corabase/server";
 
 import { planSchema } from "../src/schema/plan/plan-schema";
 import { renderPostgresDdl } from "../src/schema/plan/render-ddl";
@@ -261,6 +261,28 @@ describe("probing a masked column", () => {
         expect(await (await scoped(PLAIN)).fetchCollection({ path: "customers", searchString: "1843" })).toEqual([]);
         const found = await (await scoped(SUPPORT)).fetchCollection({ path: "customers", searchString: "lovelace" });
         expect(found.map(row => row.name)).toEqual(["Ada"]);
+    });
+});
+
+describe("writing a masked column", () => {
+    // The one check every API door runs on a caller's payload: REST, the
+    // socket's SAVE and MCP's write tools (`assertWriteRequestValid`).
+    const descriptor = COMPILED.find(table => table.descriptor.slug === "customers")!.descriptor;
+    const write = (values: Row, roles: string[]): void =>
+        assertWriteRequestValid(values, descriptor, { status: "existing", viewer: { roles } });
+
+    it("refuses a caller who is served the mask, so the mask is never saved over the value", () => {
+        expect(() => write({ card: MASKED.card }, ["user"])).toThrow(expect.objectContaining({ code: "FIELD_NOT_WRITABLE" }));
+        expect(() => write({ name: "Ada", email: MASKED.email }, ["user"])).toThrow(expect.objectContaining({ code: "FIELD_NOT_WRITABLE" }));
+        // `support` reads the email and the note, not the card.
+        expect(() => write({ card: MASKED.card }, ["support"])).toThrow(expect.objectContaining({ code: "FIELD_NOT_WRITABLE" }));
+    });
+
+    it("lets a caller in `read` write it, and leaves the other columns to everyone", () => {
+        expect(() => write({ email: "ada@new.example" }, ["support"])).not.toThrow();
+        expect(() => write({ card: "4000000000000002" }, ["billing"])).not.toThrow();
+        expect(() => write({ card: "4000000000000002" }, ["admin"])).not.toThrow();
+        expect(() => write({ name: "Ada L." }, ["user"])).not.toThrow();
     });
 });
 

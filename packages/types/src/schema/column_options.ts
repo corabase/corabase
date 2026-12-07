@@ -19,7 +19,9 @@ export interface ColumnAccess {
     /**
      * What a caller outside `read` receives instead of the value. Absent, the
      * column is left out of the row. Needs `read`; a column only.
-     * See {@link ColumnMask}.
+     * With no `write` list, a masked column is written only by the roles in
+     * `read`, so a caller served the mask cannot save it back over the value;
+     * name a `write` list to admit others. See {@link ColumnMask}.
      */
     mask?: ColumnMask;
 }
