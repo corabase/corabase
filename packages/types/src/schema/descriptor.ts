@@ -362,14 +362,30 @@ export interface AuthTableDescriptor {
 /**
  * Which hooks a table declares.
  *
+ * Each flag's tier is fixed by its name (`TABLE_HOOK_TIERS` in `./hooks`):
+ * `"read"` hooks run around a read, `"in-transaction"` hooks inside the
+ * write's transaction (a throw undoes the write, so they need the process
+ * that holds it), `"after-write"` once a failed write's transaction ended,
+ * and `"after-commit"` hooks after the commit, on JSON props and a context
+ * rebuilt from the caller (so they could run elsewhere).
+ *
  * @group Schema
  */
 export interface TableHookFlags {
+    /** Tier `"read"`. */
     beforeQuery?: true;
+    /** Tier `"read"`. */
     afterRead?: true;
+    /** Tier `"in-transaction"`. */
     beforeSave?: true;
+    /** Tier `"in-transaction"`. */
     afterSave?: true;
+    /** Tier `"after-write"`: runs once a failed save's transaction has ended. */
     afterSaveError?: true;
+    /** Tier `"in-transaction"`. */
     beforeDelete?: true;
+    /** Tier `"in-transaction"`. */
     afterDelete?: true;
+    /** Tier `"after-commit"`. */
+    afterCommit?: true;
 }

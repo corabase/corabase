@@ -59,6 +59,7 @@ import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSeg
 import { resolveSoftDelete, rowInTrashError } from "./services/soft-delete";
 import type { RuntimeTable } from "./model/runtime-table";
 import { currentWriteScope, runInWriteScope, WriteTransactionScope } from "./services/write-transaction-scope";
+import { AfterCommitQueue, afterCommitTask, deferAfterCommit, hasAfterCommit, runAfterCommitTasks } from "./services/after-commit-hooks";
 import { currentWriteDepth, inWriteFrame, type WriteFrame } from "./services/write-depth";
 import { afterDelete, afterReadOnRow, afterReadOnRows, afterSave, afterSaveError, beforeDeleteVetoes, beforeSave, declaresAnyHook, hasAfterRead, hasBeforeQueryHook, hasBeforeSave, hasRowHook, requireHookTable, resolveTableHooks, type TableHookSet } from "./services/table-hooks";
 import { stripUnreadable } from "./services/row-pipeline";
@@ -555,6 +556,13 @@ export class PostgresBackendDriver implements DataDriver {
      * have committed.
      */
     _commitsWithLastWrite = false;
+    /**
+     * Where this driver's writes queue their `afterCommit` hooks while the
+     * batch transaction it is bound to is open (`inBatchTransaction`). Unset
+     * otherwise: a request's writes queue on its write scope, and a write on
+     * the pool has committed by the time its hooks are queued.
+     */
+    _afterCommit?: AfterCommitQueue;
     _pendingNotifications: Array<{
         path: string;
         id: string;
@@ -1414,6 +1422,7 @@ export class PostgresBackendDriver implements DataDriver {
             hasBeforeSave(hooks)
             || hasRowHook(hooks, "afterSave")
             || hasRowHook(hooks, "afterSaveError")
+            || hasAfterCommit(hooks)
             || hasBeforeQueryHook(hooks)
             || table.descriptor.history
             || tenantOf(table.descriptor)
@@ -1752,6 +1761,26 @@ export class PostgresBackendDriver implements DataDriver {
             // because it was the synthesized address rather than the column it now is.
             const savedValues = storedRow;
 
+            // `afterCommit` is queued as soon as the row is written, so a
+            // transaction's hooks run in the order its rows were written —
+            // a write a hook below starts lands after this one. It runs once
+            // the transaction holding the write commits, never on a rollback;
+            // `runAfterCommit` is set only when no open transaction holds the
+            // write, which then has committed already. See `after-commit-hooks.ts`.
+            const runAfterCommit = deferAfterCommit(
+                afterCommitTask(hooks, {
+                    path,
+                    operation: status === "existing" ? "update" : "create",
+                    id: savedId,
+                    values: savedValues as Record<string, unknown>,
+                    ...(status === "existing" && previousValuesForHistory !== undefined
+                        ? { previousValues: previousValuesForHistory as Record<string, unknown> }
+                        : {})
+                }, frame),
+                this._afterCommit,
+                "rollback" in this.db
+            );
+
             // `afterSave` runs INSIDE the write's transaction and is awaited, so a
             // throw here rolls the row back — the write and its consequences
             // commit together or not at all. That is the contract the docs state,
@@ -1828,6 +1857,12 @@ export class PostgresBackendDriver implements DataDriver {
                 }
             }
 
+            // Guarded inside: never throws, so never reaches `afterSaveError`.
+            if (runAfterCommit) {
+                frame.stage = "afterCommit";
+                await runAfterCommit(contextForCallback);
+            }
+
             return savedRow;
         } catch (error) {
             if (hasRowHook(hooks, "afterSaveError")) {
@@ -1888,12 +1923,21 @@ export class PostgresBackendDriver implements DataDriver {
     private async inBatchTransaction<T>(run: (txDriver: PostgresBackendDriver) => Promise<T>): Promise<T> {
         const ownNotifications = !this._deferNotifications;
         const pending: PostgresBackendDriver["_pendingNotifications"] = ownNotifications ? [] : this._pendingNotifications;
+        // The batch's `afterCommit` hooks, held until its transaction ends:
+        // a savepoint that rolls back (a hook caught the batch failing) takes
+        // its rows' hooks with it, and one that is released hands them to
+        // the transaction around it.
+        const afterCommit = new AfterCommitQueue();
         const result = await this.db.transaction(async (tx) => {
             const txDriver = this.bindToTransaction(tx);
             txDriver._deferNotifications = true;
             txDriver._pendingNotifications = pending;
+            txDriver._afterCommit = afterCommit;
             return run(txDriver);
         });
+        const runNow = afterCommit.drain()
+            .map(task => deferAfterCommit(task, this._afterCommit, "rollback" in this.db))
+            .filter(task => task !== undefined);
         if (ownNotifications) {
             for (const notification of pending) {
                 try {
@@ -1905,6 +1949,8 @@ export class PostgresBackendDriver implements DataDriver {
                 }
             }
         }
+        // The batch was its own transaction, and it has committed.
+        if (runNow.length > 0) await runAfterCommitTasks(runNow, this.buildCallContext());
         return result;
     }
 
@@ -1924,6 +1970,7 @@ export class PostgresBackendDriver implements DataDriver {
         // nested in an outer transaction still holds its events until commit.
         txDriver._deferNotifications = this._deferNotifications;
         txDriver._pendingNotifications = this._pendingNotifications;
+        txDriver._afterCommit = this._afterCommit;
         return txDriver;
     }
 
@@ -2055,7 +2102,8 @@ export class PostgresBackendDriver implements DataDriver {
         const resolved = this.tableAt(path);
         if (!resolved || isNestedPath(path) || resolved.descriptor.history || tenantOf(resolved.descriptor)) return false;
         const hooks = this.hooksAt(path);
-        return !hasBeforeSave(hooks) && !hasRowHook(hooks, "afterSave") && !hasRowHook(hooks, "afterSaveError");
+        return !hasBeforeSave(hooks) && !hasRowHook(hooks, "afterSave") && !hasRowHook(hooks, "afterSaveError")
+            && !hasAfterCommit(hooks);
     }
 
     /**
@@ -2696,6 +2744,15 @@ export class PostgresBackendDriver implements DataDriver {
             );
         }
 
+        // Queued as the row goes, like a save's: see the `afterCommit` note
+        // in `saveInFrame`. An unlink removes a link, not the target row, so
+        // it is no delete of that row to react to.
+        const runAfterCommit = unlinking ? undefined : deferAfterCommit(
+            afterCommitTask(hooks, { path: targetPath, operation: "delete", id: address, values: targetRow }, frame),
+            this._afterCommit,
+            "rollback" in this.db
+        );
+
         // Same contract as `afterSave`: inside the transaction, awaited, and a
         // throw undoes the delete rather than leaving the row gone and the
         // cleanup half-done. See the comment on the `afterSave` block.
@@ -2740,6 +2797,11 @@ export class PostgresBackendDriver implements DataDriver {
             );
         }
 
+        // Guarded inside: never throws.
+        if (runAfterCommit) {
+            frame.stage = "afterCommit";
+            await runAfterCommit(contextForCallback);
+        }
     }
 
     /**
@@ -3887,6 +3949,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 }, config);
             }).finally(() => writeScope?.close())
         ).catch(async (error: unknown) => {
+            writeScope?.discardCommitted();
             await writeScope?.settled();
             throw error;
         });
@@ -3909,6 +3972,11 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 logger.error("[DataDriver] Error flushing deferred notification", { error: e });
             }
         }
+
+        // Last: the tables' `afterCommit` hooks, in write order, as the
+        // caller on a fresh connection scope. Each is guarded, so none can
+        // turn this committed write into a failed answer.
+        await writeScope?.runCommitted();
 
         return result;
     }
