@@ -5,7 +5,7 @@ import { resolveListLimitParam } from "../api/rest/query-parser";
 import { DataDriver, scopeGrants, type EntityHistoryEntry, type TableDescriptor } from "@corabase/types";
 import { httpMethodToOperation } from "../auth/api-keys/http-operation";
 import { refuseSimulatedWrite } from "../auth/simulation-read-only";
-import { type FieldViewer, restrictedKeys } from "@corabase/common";
+import { type FieldViewer, maskedColumns, restrictedKeys } from "@corabase/common";
 import { requestViewer } from "../api/rest/field-access-query";
 import { assertNoClosedFields } from "../api/rest/write-validation";
 import type { RestTables, ServedTable } from "../api/rest/served-table";
@@ -64,8 +64,11 @@ async function servedHistoryEntries(
             "and afterRead hooks over stored rows (`serveStoredRows`), and history is not served unmasked.");
     }
     const { refused } = restrictedKeys(table, viewer, "read");
+    // A masked column is kept: the caller's driver serves it masked
+    // (`serveStoredRows` runs the read strip under the caller), as a read does.
+    const masked = new Set(maskedColumns(table, viewer).map(column => column.key));
     const known = new Set<string>([...table.columns.map(column => column.key), ...table.relations.map(relation => relation.name)]);
-    const readable = (key: string): boolean => known.has(key) && !refused.has(key);
+    const readable = (key: string): boolean => known.has(key) && (!refused.has(key) || masked.has(key));
     const narrow = (snapshot: unknown): Record<string, unknown> | undefined => {
         if (!isPlainValues(snapshot)) return undefined;
         const kept: Record<string, unknown> = {};

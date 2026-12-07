@@ -8,3 +8,4 @@ export * from "./compose-hooks";
 export * from "./compile-schema";
 export * from "./compile-descriptors";
 export * from "./project-code";
+export * from "./compile-checks";

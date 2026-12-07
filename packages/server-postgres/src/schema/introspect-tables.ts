@@ -680,6 +680,10 @@ function applyGeneratedFacts(out: ColumnDescriptor, col: TableColumn, meta: Tabl
         if (checks.lengthMin !== undefined) validate.min = checks.lengthMin;
         if (checks.lengthMax !== undefined) validate.max = checks.lengthMax;
     }
+    if (out.type.kind === "array") {
+        if (checks.itemsMin !== undefined) validate.minItems = checks.itemsMin;
+        if (checks.itemsMax !== undefined) validate.maxItems = checks.itemsMax;
+    }
     if (Object.keys(validate).length > 0) out.validate = validate;
     if (checks.enumValues && text) {
         context.note(meta.name, `"${col.column_name}" accepts only ${checks.enumValues.map(v => `'${v}'`).join(", ")} (a CHECK the database enforces); ` +

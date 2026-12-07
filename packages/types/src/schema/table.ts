@@ -13,6 +13,7 @@ import type { BelongsToDef, RelationsShape } from "./relations";
 import { isRelationDef } from "./relations";
 import type { TableHooks } from "./hooks";
 import type { RlsPosture, TableIndex, TableTenant } from "./table_options";
+import type { TableCheck } from "./table_checks";
 import type { InsertOfColumns, RowOfColumns } from "./infer";
 
 /**
@@ -104,6 +105,11 @@ export interface TableConfig<
      * of that name instead of refusing it.
      */
     indexes?: readonly TableIndex<NoInfer<Extract<keyof C, string> | Extract<keyof R, string>>>[];
+    /**
+     * Rules across a row's columns, enforced by Postgres as `CHECK`
+     * constraints. See {@link TableCheck}.
+     */
+    checks?: readonly TableCheck[];
     /** Server-side lifecycle hooks. */
     hooks?: TableHooks<RowOfColumns<C>, InsertOfColumns<C>, USER>;
     /** `false` accepts writes naming columns the table does not declare. */

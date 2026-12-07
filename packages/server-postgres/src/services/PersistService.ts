@@ -36,6 +36,7 @@ import {
 import { ApiError, logger, splitFieldOps } from "@corabase/server";
 import { brokenFieldOpBounds, compileFieldOpBounds, compileFieldOps, fieldOpBoundsError } from "./field-op-sql";
 import { extractPgError, extractCauseMessage, pgErrorToFriendlyMessage, isRowLevelSecurityDenial } from "../utils/pg-error-utils";
+import { declaredCheckViolation } from "../utils/check-violation";
 import { explainZeroRowWrite } from "./write-denial";
 import { currentWriteDepth } from "./write-depth";
 import { currentWriteScope } from "./write-transaction-scope";
@@ -1369,6 +1370,9 @@ export class PersistService {
         const pgError = extractPgError(error);
 
         if (pgError) {
+            // A declared rule the database refused answers as the API's own check of it does.
+            const declared = declaredCheckViolation(pgError, runtime?.descriptor);
+            if (declared) return declared;
             const { message, code, violations } = pgErrorToFriendlyMessage(pgError, collectionSlug, { table: runtime?.descriptor });
             /** `details` for a 4xx, carrying the field(s) — never the values. */
             const details = violations.length > 0

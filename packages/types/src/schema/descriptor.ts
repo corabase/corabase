@@ -16,6 +16,7 @@ import type {
 import type { JsonShape } from "./json";
 import type { RollupDescriptor } from "./rollup";
 import type { TableIndex } from "./table_options";
+import type { TableCheck } from "./table_checks";
 
 /**
  * A table as the backend knows it and as `GET /api/schema/tables` serves it.
@@ -61,6 +62,8 @@ export interface TableDescriptor {
     search?: SearchConfig;
     /** Declared indexes. */
     indexes?: TableIndex[];
+    /** Rules across a row's columns, enforced as Postgres `CHECK` constraints. */
+    checks?: TableCheck[];
     /** Present on a view. */
     view?: ViewDescriptor;
     /** Present on the auth table. */
