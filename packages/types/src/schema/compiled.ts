@@ -87,21 +87,29 @@ export interface CompiledAuthHooks {
  *
  * The {@link TableDescriptor} is the wire-safe half — plain JSON, the only
  * thing a client ever sees, and every fact about columns, relations and table
- * options. Beside it, the server-only half the descriptor cannot carry: the
- * table's hooks, its columns' field-level hooks, the auth table's lifecycle
- * hooks, and the definition it was compiled from (for the planner, which reads
- * relation thunks and index predicates).
+ * options. The planner plans from it and the data path serves from it, and
+ * from nothing else. Beside it, the server-only half the descriptor cannot
+ * carry: the table's hooks, its columns' field-level hooks and the auth
+ * table's lifecycle hooks — code — and the definition it was compiled from.
  *
- * Produced by `compileSchema` (`@corabase/common`) and handed by server boot
- * to the data driver, which wraps each in its own runtime record. Nothing here
- * is ever serialized: serve `descriptor`, never the compiled table.
+ * Produced by `compileSchema` (`@corabase/common`) from definitions, or by
+ * `compileTableDescriptors` from descriptors alone (no code, and a stand-in
+ * `def` lowered from the descriptor), and handed by server boot to the data
+ * driver, which wraps each in its own runtime record. Nothing here is ever
+ * serialized: serve `descriptor`, never the compiled table.
  *
  * @group Schema
  */
 export interface CompiledTable {
     /** The table as the backend and the wire know it. */
     descriptor: TableDescriptor;
-    /** The definition it was compiled from: `defineTable`, `defineAuthTable` or `defineView`. */
+    /**
+     * The definition it was compiled from: `defineTable`, `defineAuthTable` or
+     * `defineView`. For a table compiled from its descriptor, a stand-in that
+     * states the same data. Nothing that plans or serves a table reads it:
+     * only tooling about the source does (the printer, the schema editor, a
+     * boot warning about what the source left unsaid).
+     */
     def: AnyTableDef | AnyViewDef;
     /** The table's own lifecycle hooks, when it declares any. A view declares read hooks only. */
     hooks?: TableHooks;

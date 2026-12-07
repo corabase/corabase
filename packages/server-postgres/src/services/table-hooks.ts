@@ -20,8 +20,6 @@
  */
 import {
     CorabaseApiError,
-    isColumnBuilder,
-    type ColumnDef,
     type ColumnTransform,
     type EntityStatus,
     type JsonShape,
@@ -163,16 +161,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The shape a column's value has, as its definition declares it: the JSON
- * shape of a `jsonb` column, or an array of its element for a native array
- * column. Read from the definition, which — unlike the descriptor — carries a
- * native array element's own JSON shape.
+ * The shape a column's value has, read from its descriptor: the JSON shape of
+ * a `json`/`jsonb` column, or an array of unknown items for a native array
+ * column (an array's item takes no JSON shape: the compiler refuses one).
  */
 function columnShape(table: RuntimeTable, key: string): JsonShape | undefined {
-    const builder: unknown = table.compiled.def.config.columns[key];
-    const def: ColumnDef | undefined = isColumnBuilder(builder) ? builder.def : undefined;
-    if (def?.element) return { kind: "array", of: def.element.json ?? { kind: "unknown" } };
-    return def?.json ?? table.columnsByKey.get(key)?.json;
+    const column = table.columnsByKey.get(key);
+    if (column?.type.kind === "array") return { kind: "array", of: { kind: "unknown" } };
+    return column?.json;
 }
 
 /**
