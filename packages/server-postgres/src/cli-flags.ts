@@ -83,6 +83,9 @@ export const DRIVER_FLAG_SPECS: Record<string, arg.Spec> = {
         // Drop the policies on declared tables that no table declares
         // (`schema/prune-policies.ts`), gated like a destructive statement.
         "--prune-policies": Boolean,
+        // Validate the declared CHECK constraints added NOT VALID, once no
+        // row breaks them (`cli-checks.ts`).
+        "--validate-checks": Boolean,
         "--yes": Boolean,
         "-y": "--yes"
     },

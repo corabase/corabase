@@ -29,6 +29,7 @@ export type {
 export { COLUMN_BRAND, ColumnBuilder, col, isColumnBuilder, isSqlTemplate, pgEnum, sql } from "./columns";
 export * from "./relations";
 export * from "./table_options";
+export * from "./table_checks";
 export * from "./table";
 export * from "./rpc";
 export * from "./descriptor";

@@ -55,6 +55,7 @@ import {
 } from "./derive-names";
 import { resolveRls, ruleShapeProblems } from "./resolve-rls";
 import { checkColumnDef, checkRuleFields, sameColumnType } from "./validate-tables";
+import { checkColumnMask, compileTableChecks } from "./compile-checks";
 
 /**
  * Options of {@link compileTables}.
@@ -396,6 +397,7 @@ function compileOne(
         // declaration says: a redeclared users table is where the flag goes
         // missing unnoticed.
         if (secrets.has(column.key)) described.private = true;
+        problems.push(...checkColumnMask(name, described));
         columns.push(described);
     }
     const primaryKey = entry.columns.filter(c => c.def.primaryKey).map(c => c.key);
@@ -817,6 +819,10 @@ function compileOne(
     const hooks = hookFlags(tableConfig.hooks, TABLE_HOOKS);
     if (hooks) descriptor.hooks = hooks;
     if (tableConfig.strictWrites === false) descriptor.strictWrites = false;
+
+    const checks = compileTableChecks(name, tableConfig.checks, columnOf);
+    problems.push(...checks.problems);
+    if (checks.checks !== undefined && checks.checks.length > 0) descriptor.checks = checks.checks;
 
     return { descriptor, problems };
 }

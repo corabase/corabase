@@ -29,6 +29,7 @@ export {
     type RelatedTables
 } from "./access";
 export * from "./relations";
+export * from "./column-mask";
 export * from "./table-options";
 // Only the path printer crosses the package boundary; the walkers are internal.
 export { formatJsonPath } from "./json-shape";

@@ -451,10 +451,12 @@ export class ColumnBuilder<TData, TKind extends BuilderKind = BuilderKind, F ext
     /**
      * Who may read and who may write the column, by role. Enforced on every
      * door into the table, not only in the panel. `read` and `write` are lists
-     * of role names; anything else throws.
+     * of role names; anything else throws. `mask` serves callers outside
+     * `read` a masked value instead of leaving the column out
+     * (`.access({ read: ["support"], mask: { kind: "last", keep: 4 } })`).
      */
     access(access: ColumnAccess): ColumnBuilder<TData, TKind, F> {
-        return this.with<TData, TKind, F>({ access: normalizeColumnAccess(access, "a column (`.access()`)") });
+        return this.with<TData, TKind, F>({ access: normalizeColumnAccess(access, "a column (`.access()`)", { mask: true }) });
     }
 
     /** What the column holds, for OpenAPI and MCP tool descriptions. */

@@ -1,5 +1,6 @@
 import { INCLUDE_COUNT_KEY, JUNCTION_PIVOT_KEY, type ColumnDescriptor } from "@corabase/types";
 import { arrayElementType, canReadRelation as canReadRelationFor, hasColumnAccessRules, restrictedKeys, restCodecOf, type RelatedTables, type RestCodec } from "@corabase/common";
+import { masksOf, putBackMasked } from "./column-masks";
 import type { RelationDescriptor, TableDescriptor } from "@corabase/types";
 import { currentFieldViewer } from "./field-viewer";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
@@ -271,9 +272,14 @@ export function stripUnreadable(
 ): Record<string, unknown> {
     if (!restrictsAnything(table)) return row;
 
-    const { refused: hidden } = restrictedKeys(table, currentFieldViewer(), "read");
+    const viewer = currentFieldViewer();
+    const { refused: hidden } = restrictedKeys(table, viewer, "read");
     if (hidden.size === 0) return row;
+    // A column with `access.mask` is withheld like any other, then served
+    // masked under the name it arrived under.
+    const masked = masksOf(row, table, viewer);
     for (const name of hidden) delete row[name];
+    putBackMasked(row, masked);
 
     // A relation withheld from this viewer is withheld whole: its total under
     // `_count` says as much about it as its rows would.

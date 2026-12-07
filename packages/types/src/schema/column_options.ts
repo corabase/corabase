@@ -16,6 +16,78 @@ export interface ColumnAccess {
     read?: readonly string[];
     /** Roles that may write the column. */
     write?: readonly string[];
+    /**
+     * What a caller outside `read` receives instead of the value. Absent, the
+     * column is left out of the row. Needs `read`; a column only.
+     * See {@link ColumnMask}.
+     */
+    mask?: ColumnMask;
+}
+
+/**
+ * What a caller who may not read a column receives in its place, when the
+ * column states `access: { read, mask }`.
+ *
+ * - `redact` — the fixed text `value` (`"[hidden]"`), for any non-null value.
+ * - `last` / `first` — the last (first) `keep` characters of a text value,
+ *   after `fill` (before it). `fill` is `"****"` unless given; it never
+ *   depends on the value's length. A value no longer than `keep` is `fill`
+ *   alone.
+ * - `email-domain` — `"***@"` and the part after the last `@`; a text value
+ *   with no `@` is `"***"`.
+ *
+ * A stored `null` is served as `null`. The masked column is still a column the
+ * caller may not read: a filter, a sort, a search or an aggregate on it is
+ * refused exactly as without a mask, so the value cannot be recovered by
+ * probing. Applied by the server to every row it serves; SQL run directly
+ * against the database is not masked.
+ *
+ * @group Schema
+ */
+export type ColumnMask =
+    | { kind: "redact"; value: string }
+    | { kind: "last"; keep: number; fill?: string }
+    | { kind: "first"; keep: number; fill?: string }
+    | { kind: "email-domain" };
+
+/**
+ * A mask in its stored form, checked: a plain object of one of the
+ * {@link ColumnMask} kinds and nothing else.
+ *
+ * @group Schema
+ */
+export function normalizeColumnMask(mask: unknown, where: string): ColumnMask {
+    const expected = "Write `{ kind: \"redact\", value }`, `{ kind: \"last\" | \"first\", keep, fill? }` or `{ kind: \"email-domain\" }`.";
+    const refuse = (why: string): never => {
+        throw new Error(`The mask of ${where} ${why}, got ${JSON.stringify(mask)}. ${expected}`);
+    };
+    if (typeof mask !== "object" || mask === null || Array.isArray(mask)) return refuse("must be an object");
+    const entries = Object.fromEntries(Object.entries(mask).filter(([, value]) => value !== undefined));
+    const only = (...keys: string[]): void => {
+        const extra = Object.keys(entries).find(key => !keys.includes(key));
+        if (extra !== undefined) refuse(`has an unknown key "${extra}"`);
+    };
+    switch (entries.kind) {
+        case "redact":
+            only("kind", "value");
+            if (typeof entries.value !== "string") return refuse("needs `value`, the text served instead");
+            return { kind: "redact", value: entries.value };
+        case "last":
+        case "first": {
+            only("kind", "keep", "fill");
+            const keep = entries.keep;
+            if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 1) return refuse("needs `keep`, a whole number of characters above zero");
+            if (entries.fill !== undefined && (typeof entries.fill !== "string" || entries.fill.length === 0)) return refuse("has a `fill` that is not non-empty text");
+            const stored: ColumnMask = { kind: entries.kind, keep };
+            if (typeof entries.fill === "string") stored.fill = entries.fill;
+            return stored;
+        }
+        case "email-domain":
+            only("kind");
+            return { kind: "email-domain" };
+        default:
+            return refuse("has no known `kind`");
+    }
 }
 
 /**
@@ -27,16 +99,24 @@ export interface ColumnAccess {
  * one role per character, silently.
  *
  * @param where What is being configured, for the error: `column "title"`.
+ * @param options `mask: true` where a mask may be given (a column).
  *
  * @group Schema
  */
-export function normalizeColumnAccess(access: unknown, where: string): ColumnAccess {
-    const expected = "Write `{ read?: [\"role\", …], write?: [\"role\", …] }`.";
+export function normalizeColumnAccess(access: unknown, where: string, options?: { mask?: boolean }): ColumnAccess {
+    const expected = options?.mask
+        ? "Write `{ read?: [\"role\", …], write?: [\"role\", …], mask? }`."
+        : "Write `{ read?: [\"role\", …], write?: [\"role\", …] }`.";
     if (typeof access !== "object" || access === null || Array.isArray(access)) {
         throw new Error(`The access of ${where} must be an object of role lists, got ${JSON.stringify(access)}. ${expected}`);
     }
     const stored: ColumnAccess = {};
     for (const [key, value] of Object.entries(access)) {
+        if (key === "mask" && options?.mask) {
+            if (value === undefined) continue;
+            stored.mask = normalizeColumnMask(value, where);
+            continue;
+        }
         if (key !== "read" && key !== "write") {
             throw new Error(`The access of ${where} has an unknown key "${key}". ${expected}`);
         }
@@ -46,6 +126,9 @@ export function normalizeColumnAccess(access: unknown, where: string): ColumnAcc
         }
         const roles: string[] = value.filter((role): role is string => typeof role === "string");
         stored[key] = roles;
+    }
+    if (stored.mask !== undefined && stored.read === undefined) {
+        throw new Error(`The access of ${where} has a \`mask\` and no \`read\`: a mask is what a caller outside \`read\` receives. ${expected}`);
     }
     return stored;
 }

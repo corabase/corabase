@@ -39,13 +39,21 @@ export interface ColumnCheckFacts {
     lengthMin?: number;
     /** `length(x) <= n` */
     lengthMax?: number;
+    /** `coalesce(array_length(x, 1), cardinality(x)) >= n`: the fewest items an array holds. */
+    itemsMin?: number;
+    /** `coalesce(array_length(x, 1), cardinality(x)) <= n` */
+    itemsMax?: number;
 }
 
 /** Per-table, per-column facts. */
 export type CheckFactsByTable = Map<string, Map<string, ColumnCheckFacts>>;
 
-/** The length functions whose argument is the column being constrained. */
-const LENGTH_FUNCTIONS = new Set(["length", "char_length", "character_length", "octet_length"]);
+/**
+ * The length functions whose argument is the column being constrained.
+ * `cora.utf16_length` is the one a declared `.validate({ min, max, length })`
+ * on a text column is written with (`plan/check-constraints.ts`).
+ */
+const LENGTH_FUNCTIONS = new Set(["length", "char_length", "character_length", "octet_length", "cora.utf16_length"]);
 
 /**
  * Splits on a separator that appears at paren depth 0 and outside string
@@ -164,9 +172,24 @@ function asColumnName(input: string): string | null {
 /** `length(col)` and friends → the column they measure. */
 function asLengthOfColumn(input: string): string | null {
     const s = stripCasts(input);
-    const match = s.match(/^([a-z_]+)\s*\((.*)\)$/is);
+    const match = s.match(/^([a-z_]+(?:\.[a-z_0-9]+)?)\s*\((.*)\)$/is);
     if (!match || !LENGTH_FUNCTIONS.has(match[1].toLowerCase())) return null;
     return asColumnName(match[2]);
+}
+
+/**
+ * `COALESCE(array_length(col, 1), cardinality(col))` → the column whose items
+ * it counts: the expression a declared `.validate({ minItems, maxItems })` is
+ * written with.
+ */
+function asItemCountOfColumn(input: string): string | null {
+    const s = stripCasts(input);
+    const match = s.match(/^coalesce\s*\(\s*array_length\s*\((.*)\)\s*,\s*cardinality\s*\((.*)\)\s*\)$/is);
+    if (!match) return null;
+    const args = splitTopLevel(match[1], ",");
+    if (args.length !== 2 || asNumber(args[1]) !== 1) return null;
+    const column = asColumnName(args[0]);
+    return column !== null && column === asColumnName(match[2]) ? column : null;
 }
 
 /** A numeric literal, after casts are removed. Rejects anything else. */
@@ -250,6 +273,17 @@ function parseTerm(rawTerm: string): CheckTerm | null {
         const parts = splitTopLevel(term, operator);
         if (parts.length !== 2) continue;
         const [rawLeft, rawRight] = parts;
+
+        const itemsColumn = asItemCountOfColumn(rawLeft);
+        if (itemsColumn) {
+            const bound = asNumber(rawRight);
+            if (bound === null) return null;
+            switch (operator) {
+                case ">=": return { column: itemsColumn, apply: (f) => { f.itemsMin = Math.max(f.itemsMin ?? bound, bound); } };
+                case "<=": return { column: itemsColumn, apply: (f) => { f.itemsMax = Math.min(f.itemsMax ?? bound, bound); } };
+                default: return null;
+            }
+        }
 
         const lengthColumn = asLengthOfColumn(rawLeft);
         if (lengthColumn) {
@@ -378,6 +412,8 @@ export function parseCheckConstraints(rows: CheckConstraintRow[]): CheckFactsByT
             if (facts.lessThan !== undefined) existing.lessThan = Math.min(existing.lessThan ?? facts.lessThan, facts.lessThan);
             if (facts.lengthMin !== undefined) existing.lengthMin = Math.max(existing.lengthMin ?? facts.lengthMin, facts.lengthMin);
             if (facts.lengthMax !== undefined) existing.lengthMax = Math.min(existing.lengthMax ?? facts.lengthMax, facts.lengthMax);
+            if (facts.itemsMin !== undefined) existing.itemsMin = Math.max(existing.itemsMin ?? facts.itemsMin, facts.itemsMin);
+            if (facts.itemsMax !== undefined) existing.itemsMax = Math.min(existing.itemsMax ?? facts.itemsMax, facts.itemsMax);
         }
     }
 
