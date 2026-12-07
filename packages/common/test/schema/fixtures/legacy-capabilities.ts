@@ -1,6 +1,6 @@
 /**
  * Hand-written legacy collections covering every row of the Property → plan
- * table (`.rebase-audits` `pg-schema.md` §3.2) and every collection-level
+ * table (`.corabase-audits` `pg-schema.md` §3.2) and every collection-level
  * field the planner reads (§3.1), for the lift suite (`bridge-roundtrip.test.ts`).
  *
  * Written in the *canonical* legacy form — the one the lowering produced when

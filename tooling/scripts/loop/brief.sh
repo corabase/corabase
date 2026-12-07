@@ -4,7 +4,7 @@
 set -u
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
 SAAS="$REPO/saas"
-REPORTS="$HOME/.rebase-audits/loop"
+REPORTS="$HOME/.corabase-audits/loop"
 
 section() { printf '\n## %s\n' "$1"; }
 

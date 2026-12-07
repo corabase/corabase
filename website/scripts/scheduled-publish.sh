@@ -14,7 +14,7 @@
 #
 # Run it by hand any time:  website/scripts/scheduled-publish.sh
 # Dry run (build, no deploy):  DRY_RUN=1 website/scripts/scheduled-publish.sh
-# Logs:  ~/.rebase-publish/publish.log
+# Logs:  ~/.corabase-publish/publish.log
 # Disable:  launchctl unload ~/Library/LaunchAgents/dev.corabase.website-publish.plist
 #
 # ON FAILURE it notifies three ways, because a job nobody watches that fails
@@ -31,7 +31,7 @@ set -euo pipefail
 export PATH="/Users/francesco/.nvm/versions/node/v22.23.2/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 REPO="/Users/francesco/corabase"
-PUBLISH_ROOT="$HOME/.rebase-publish"
+PUBLISH_ROOT="$HOME/.corabase-publish"
 WT="$PUBLISH_ROOT/worktree"
 LOG="$PUBLISH_ROOT/publish.log"
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # The one place the loop's heavy, throwaway files live, and the only thing that
-# deletes them. Reports and state stay in ~/.rebase-audits/loop (kilobytes);
+# deletes them. Reports and state stay in ~/.corabase-audits/loop (kilobytes);
 # scaffolds, installs, Verdaccio storage and gate logs go here, so clearing disk
 # never has to touch the reports.
 #
 #   tooling/scripts/loop/loop-scratch.sh new <job>      reap, check free disk, print a fresh run dir
 #   tooling/scripts/loop/loop-scratch.sh done <dir>     delete one run dir (keeps nothing)
 #   tooling/scripts/loop/loop-scratch.sh keep-log <file> <name>
-#                                                  gzip one log into ~/.rebase-audits/loop/logs/
+#                                                  gzip one log into ~/.corabase-audits/loop/logs/
 #   tooling/scripts/loop/loop-scratch.sh reap           apply every limit below now
 #   tooling/scripts/loop/loop-scratch.sh du             what the loop holds on disk
 #
@@ -27,7 +27,7 @@ set -uo pipefail
 ROOT="${CORABASE_LOOP_SCRATCH:-$HOME/Library/Caches/corabase-loop}"
 RUNS="$ROOT/runs"
 CACHE="$ROOT/cache"
-REPORTS="$HOME/.rebase-audits/loop"
+REPORTS="$HOME/.corabase-audits/loop"
 LOGS="$REPORTS/logs"
 SCRATCH_CAP_GB="${CORABASE_LOOP_SCRATCH_CAP_GB:-8}"
 CACHE_CAP_GB="${CORABASE_LOOP_CACHE_CAP_GB:-4}"

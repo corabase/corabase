@@ -25,7 +25,7 @@
  * reaches). A backend TEST importer pins a symbol like a source
  * one: a backend test cannot import an admin package either.
  *
- * Output: a markdown report (default `~/.rebase-audits/pgfirst/kernel-usage.md`) and,
+ * Output: a markdown report (default `~/.corabase-audits/pgfirst/kernel-usage.md`) and,
  * with `--json <file>`, the raw table (the input for move-kernel-symbols.mts maps).
  *
  * Run: node --import tsx tooling/scripts/kernel-usage.mts [--out <md>] [--json <file>]
@@ -44,7 +44,7 @@ function flag(name: string): string | undefined {
     const at = args.indexOf(name);
     return at >= 0 ? args[at + 1] : undefined;
 }
-const outMd = flag("--out") ?? path.join(os.homedir(), ".rebase-audits", "pgfirst", "kernel-usage.md");
+const outMd = flag("--out") ?? path.join(os.homedir(), ".corabase-audits", "pgfirst", "kernel-usage.md");
 const outJson = flag("--json");
 
 const KERNEL_PACKAGES = ["types", "common"] as const;
