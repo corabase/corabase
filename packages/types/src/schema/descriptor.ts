@@ -14,6 +14,7 @@ import type {
     VectorIndexOptions
 } from "./column_options";
 import type { JsonShape } from "./json";
+import type { RollupDescriptor } from "./rollup";
 import type { TableIndex } from "./table_options";
 
 /**
@@ -94,6 +95,8 @@ export interface ColumnDescriptor {
     default?: ColumnDefault;
     /** `GENERATED ALWAYS AS (…) STORED`. Never writable. */
     generated?: { expression: string };
+    /** An aggregate of a `hasMany` relation that Postgres keeps current (`.rollup()`). Never writable. */
+    rollup?: RollupDescriptor;
     /** Client writes are refused; the database or the server fills it. */
     readOnly?: true;
     /** Never on the wire, in the SDK or in OpenAPI. Only server code sees it. */

@@ -565,7 +565,7 @@ export class PersistService {
             // Everything below builds SQL from the table's own column list, so
             // a key that is not a column is silently left out rather than
             // refused. Say so here, while the key is still in hand.
-            assertWritableColumns(entityData as Record<string, unknown>, table, effectiveCollectionPath);
+            assertWritableColumns(entityData as Record<string, unknown>, table, effectiveCollectionPath, runtime.descriptor);
             // The same check for the operated columns. They never reach
             // `entityData` — they are SQL, not values — so without this a
             // `$inc` on a property with no column would be dropped from the
@@ -575,7 +575,8 @@ export class PersistService {
                 assertWritableColumns(
                     Object.fromEntries(fieldOpKeys.map(key => [key, null])),
                     table,
-                    effectiveCollectionPath
+                    effectiveCollectionPath,
+                    runtime.descriptor
                 );
             }
 
@@ -936,7 +937,7 @@ export class PersistService {
             const serialized = serializeDataToServer(plainValues, runtime);
             if (serialized.inverseRelationUpdates.length > 0 || serialized.joinPathRelationUpdates.length > 0) return undefined;
             const data = { ...(sanitizeAndConvertDates(serialized.scalarData) as Record<string, unknown>) };
-            assertWritableColumns(data, table, collectionPath);
+            assertWritableColumns(data, table, collectionPath, runtime.descriptor);
             for (const info of idInfoArray) {
                 if (data[info.fieldName] === "" || data[info.fieldName] === null || data[info.fieldName] === undefined) {
                     delete data[info.fieldName];
@@ -1101,7 +1102,7 @@ export class PersistService {
             const serialized = serializeDataToServer(plainValues, runtime);
             if (serialized.inverseRelationUpdates.length > 0 || serialized.joinPathRelationUpdates.length > 0) return undefined;
             const data = { ...(sanitizeAndConvertDates(serialized.scalarData) as Record<string, unknown>) };
-            assertWritableColumns(data, table, collectionPath);
+            assertWritableColumns(data, table, collectionPath, runtime.descriptor);
             for (const info of idInfoArray) delete data[info.fieldName];
             if (Object.keys(data).length === 0) return undefined;
             if (!idCanAddressTable(id, table, idInfoArray)) return undefined;
@@ -1204,10 +1205,10 @@ export class PersistService {
         const serialized = serializeDataToServer(plainValues, runtime);
         if (serialized.inverseRelationUpdates.length > 0 || serialized.joinPathRelationUpdates.length > 0) return undefined;
         const data = { ...(sanitizeAndConvertDates(serialized.scalarData) as Record<string, unknown>) };
-        assertWritableColumns(data, table, collectionPath);
+        assertWritableColumns(data, table, collectionPath, runtime.descriptor);
         const fieldOpKeys = Object.keys(fieldOps);
         if (fieldOpKeys.length > 0) {
-            assertWritableColumns(Object.fromEntries(fieldOpKeys.map(key => [key, null])), table, collectionPath);
+            assertWritableColumns(Object.fromEntries(fieldOpKeys.map(key => [key, null])), table, collectionPath, runtime.descriptor);
         }
         if (Object.keys(data).length === 0 && fieldOpKeys.length === 0) {
             throw ApiError.badRequest(

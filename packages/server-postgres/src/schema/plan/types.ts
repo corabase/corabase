@@ -33,6 +33,7 @@
 import type { TableIndexSpec } from "../table-index";
 import type { SearchColumnSpec } from "../search-column";
 import type { VectorColumnSpec, VectorIndexPlan } from "../vector-index";
+import type { RollupPlan } from "./rollup-trigger";
 
 /**
  * A Postgres column type, tagged.
@@ -478,5 +479,11 @@ export interface SchemaPlan {
     extensions: string[];
     /** `CREATE OR REPLACE FUNCTION …` bodies, deduplicated, in apply order. */
     functions: string[];
+    /**
+     * The `.rollup()` columns, each with the function and the triggers on its
+     * child table that keep it current (`rollup-trigger.ts`). Absent on a plan
+     * built by hand, which is read as none.
+     */
+    rollups?: RollupPlan[];
     options: PlanOptions;
 }

@@ -1,9 +1,8 @@
-// Mutually recursive by design; the reference is only dereferenced inside the
-// `target: () =>` thunk below, so module init order never matters.
-// fallow-ignore-next-line circular-dependency
-
-import { defineTable, col, rel } from "@corabase/server/schema";
+import { defineTable, col, rel, policy, sql } from "@corabase/server/schema";
 import { orders } from "./orders";
+
+/** An order that counts: anything but a cancelled one. */
+const notCancelled = policy.compare(policy.field("status"), "neq", policy.literal("cancelled"));
 
 export const customers = defineTable("customers", {
     columns: {
@@ -14,9 +13,25 @@ export const customers = defineTable("customers", {
         phone: col.text(),
         avatar: col.storage({ path: "customer_avatars/" }).describe("Customer profile picture"),
         company: col.text(),
-        is_vip: col.boolean().describe("Whether this customer has VIP status (spent >= $1000)"),
-        lifetime_value: col.numeric().describe("Total amount spent across all orders"),
-        total_orders: col.numeric().describe("Number of orders placed"),
+        // Kept by Postgres: triggers on `orders` recompute both rollups on
+        // every insert, update, delete or change of customer, and `is_vip`
+        // follows `lifetime_value`. None of the three can be written.
+        is_vip: col.boolean()
+            .generatedAlwaysAs(sql`COALESCE(lifetime_value, 0) >= 1000`)
+            .describe("Whether this customer has VIP status (spent >= $1000)"),
+        lifetime_value: col.numeric()
+            .rollup("orders", {
+                sum: "total",
+                // Paid or delivered, and not cancelled.
+                where: policy.and(notCancelled, policy.or(
+                    policy.compare(policy.field("payment_status"), "eq", policy.literal("paid")),
+                    policy.compare(policy.field("status"), "eq", policy.literal("delivered"))
+                ))
+            })
+            .describe("Total amount spent across all orders"),
+        total_orders: col.numeric()
+            .rollup("orders", { count: true, where: notCancelled })
+            .describe("Number of orders placed"),
         shipping_address: col.text(),
         billing_address: col.text(),
         notes: col.text().describe("Internal notes about this customer"),

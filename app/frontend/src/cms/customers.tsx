@@ -1,4 +1,4 @@
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable } from "@corabase/cms";
 import type { customers } from "../../../backend/schema/customers";
 import { text, openInNewTab, copyToClipboard } from "./lib/actions";
 import { fullName, joinParts, money } from "./lib/display";
@@ -7,18 +7,6 @@ export const customersCms = customizeTable<typeof customers>("customers", {
     icon: "Users",
     group: "E-Commerce",
     entityActions: [
-        {
-            key: "recalculate_vip",
-            name: "Recalculate VIP",
-            icon: "Crown",
-            collapsed: false,
-            onClick: ({ row, id, path, context, collection }) => {
-                if (!row) return;
-                const isVip = Number(row.lifetime_value ?? 0) >= 1000;
-                return updateRecord(context, collection?.slug ?? path, id, { is_vip: isVip },
-                    isVip ? "VIP: spent $1,000 or more" : "Not VIP: spent under $1,000");
-            }
-        },
         {
             key: "email",
             name: "Email customer",

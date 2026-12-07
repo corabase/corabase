@@ -792,9 +792,9 @@ tag_id: tagIds[t] });
             const avatarPool = womenFirstNames.has(fn) ? "women" : "men";
             const avatarNumber = avatarsDrawn[avatarPool]++ % CUSTOMER_AVATARS_PER_POOL + 1;
             const addr = `${pick(streets)}\n${pick(cities)}`;
+            // `is_vip`, `lifetime_value` and `total_orders` are kept by the
+            // database from the orders inserted below; this only flavours the notes.
             const isVip = random() > 0.8;
-            const ltv = isVip ? Math.floor(2000 + random() * 8000) : Math.floor(50 + random() * 1500);
-            const totalOrd = isVip ? Math.floor(5 + random() * 20) : Math.floor(1 + random() * 6);
             customerValues.push({
                 id: customerIds[i - 1],
                 first_name: fn,
@@ -803,9 +803,6 @@ tag_id: tagIds[t] });
                 avatar: `customer_avatars/${avatarPool}-${String(avatarNumber).padStart(2, "0")}.jpg`,
                 phone: `+1-${String(Math.floor(random() * 900) + 100)}-${String(Math.floor(random() * 900) + 100)}-${String(Math.floor(random() * 9000) + 1000)}`,
                 company: pick(companies),
-                is_vip: isVip,
-                lifetime_value: String(ltv),
-                total_orders: String(totalOrd),
                 shipping_address: addr,
                 billing_address: random() > 0.3 ? addr : `${pick(streets)}\n${pick(cities)}`,
                 notes: isVip ? pick(["VIP customer — priority support", "Wholesale buyer", "Enterprise account"]) : (random() > 0.7 ? pick(["Preferred shipping: FedEx", "Tax exempt", ""]) : null),
@@ -963,7 +960,6 @@ tag_id: tagIds[t] });
             const taxAmount = subtotal * taxRate;
             const shippingCost = subtotal > 100 ? 0 : 9.99 + random() * 10;
             const discountAmount = random() > 0.7 ? subtotal * (0.05 + random() * 0.15) : 0;
-            const total = subtotal + taxAmount + shippingCost - discountAmount;
 
             const orderDate = recentBiasedDate(90);
             const shippedDate = isShipped ? new Date(new Date(orderDate).getTime() + (1 + random() * 3) * 86400000).toISOString() : null;
@@ -980,7 +976,6 @@ tag_id: tagIds[t] });
                 tax_amount: taxAmount.toFixed(2),
                 shipping_cost: shippingCost.toFixed(2),
                 discount_amount: discountAmount > 0 ? discountAmount.toFixed(2) : "0",
-                total: total.toFixed(2),
                 currency: pick([...currencies]),
                 shipping_address: customerValues[(custId - 1)].shipping_address,
                 tracking_number: isShipped ? `${pick(carriers)}-${String(Math.floor(random() * 9000000000) + 1000000000)}` : null,

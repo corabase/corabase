@@ -1,41 +1,6 @@
-import { defineTable, col, rel } from "@corabase/server/schema";
+import { defineTable, col, rel, sql } from "@corabase/server/schema";
 import { orderItems } from "./order_items";
 import { customers } from "./customers";
-import type { TableHookProps } from "@corabase/server/schema";
-
-/** What a table hook is handed as `context`: the caller, and `context.data` as them. */
-type HookContext = TableHookProps["context"];
-
-const getRelationId = (val: unknown): string | number | undefined => {
-    if (!val) return undefined;
-    if (typeof val === "object" && val !== null && "id" in val) return getRelationId(val.id);
-    if (typeof val === "string" || typeof val === "number") return val;
-    return undefined;
-};
-
-async function updateCustomerMetrics(customerId: string | number, context: HookContext) {
-    const { data: customerOrders } = await context.data.table("orders").find({
-        where: {
-            customer: ["==", customerId],
-            status: ["!=", "cancelled"] // Ignore cancelled orders
-        }
-    });
-
-    const totalOrders = customerOrders.length;
-    const lifetimeValue = customerOrders.reduce((sum: number, order) => {
-        // Sum only paid or delivered orders
-        if (order.payment_status === "paid" || order.status === "delivered") {
-            return sum + Number(order.total ?? 0);
-        }
-        return sum;
-    }, 0);
-
-    await context.data.table("customers").update(customerId, {
-        total_orders: totalOrders,
-        lifetime_value: lifetimeValue,
-        is_vip: lifetimeValue >= 1000 // VIP threshold
-    });
-}
 
 export const orders = defineTable("orders", {
     columns: {
@@ -48,7 +13,11 @@ export const orders = defineTable("orders", {
         tax_amount: col.numeric().default(0).describe("Tax amount"),
         shipping_cost: col.numeric().default(0).describe("Shipping cost"),
         discount_amount: col.numeric().default(0).describe("Total discount applied"),
-        total: col.numeric().describe("Final order total (subtotal + tax + shipping - discount)"),
+        // Computed by Postgres on every write, so a raw UPDATE, a seed or psql
+        // keeps it right too. The API refuses a value for it.
+        total: col.numeric()
+            .generatedAlwaysAs(sql`COALESCE(subtotal, 0) + COALESCE(tax_amount, 0) + COALESCE(shipping_cost, 0) - COALESCE(discount_amount, 0)`)
+            .describe("Final order total (subtotal + tax + shipping - discount)"),
         currency: col.enum(["USD", "EUR", "GBP", "CAD", "AUD"]).default("USD"),
         shipping_address: col.text().describe("Delivery address for this order"),
         tracking_number: col.text().describe("Shipping carrier tracking number"),
@@ -65,33 +34,8 @@ export const orders = defineTable("orders", {
         customer: rel.belongsTo(() => customers)
     },
     rls: "inherit",
-    history: true,
-    hooks: {
-        beforeSave: ({ values, previousValues }) => {
-            // Ensure total is kept in sync if tax, shipping or discount changes.
-            // An update sends only the fields that changed, so the rest are
-            // read from the row as it was.
-            const row = { ...previousValues, ...values };
-            const subtotal = Number(row.subtotal ?? 0);
-            const tax = Number(row.tax_amount ?? 0);
-            const shipping = Number(row.shipping_cost ?? 0);
-            const discount = Number(row.discount_amount ?? 0);
-            values.total = subtotal + tax + shipping - discount;
-            return values;
-        },
-        afterSave: async ({ values, previousValues, context }) => {
-            // A callback gets the row as REST serves it: a belongsTo is its
-            // foreign-key column, `customerId`, not the relation's name.
-            const customerId = getRelationId(values.customerId) ?? getRelationId(previousValues?.customerId);
-            if (customerId) {
-                await updateCustomerMetrics(customerId, context);
-            }
-        },
-        afterDelete: async ({ values: row, context }) => {
-            const customerId = getRelationId(row.customerId);
-            if (customerId) {
-                await updateCustomerMetrics(customerId, context);
-            }
-        }
-    }
+    history: true
 });
+// Mutually recursive by design; the reference is only dereferenced inside the
+// `target: () =>` thunk below, so module init order never matters.
+// fallow-ignore-next-line circular-dependency

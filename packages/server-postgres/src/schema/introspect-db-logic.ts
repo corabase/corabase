@@ -208,6 +208,12 @@ export interface SchemaMetadata {
     /** Functions, triggers and extensions: what a table definition does not carry, for the report. */
     objects?: DatabaseObjectRow[];
     /**
+     * The comments of the `.rollup()` functions in `cora` (`cora:rollup:{…}`),
+     * so a rollup column introspects as the rollup rather than as a plain
+     * column beside a trigger. Absent when not read.
+     */
+    rollups?: string[];
+    /**
      * Row counts for the tables that needed one, capped — see `countRowsUpTo`.
      * Absent for every table introspection never had a reason to count.
      */

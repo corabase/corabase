@@ -87,6 +87,7 @@ import { createHash } from "node:crypto";
 import { servedKeyOf, tableRelationName } from "../relation-names";
 import { SET_UPDATED_AT_FN, setUpdatedAtFunction } from "./updated-at-trigger";
 import { keepTenantFunction, keepTenantTriggerName } from "./tenant-keep-trigger";
+import { planRollups } from "./rollup-trigger";
 import { DEFAULT_VIEW_ROLES, viewRowsName } from "./view-names";
 import {
     IMPLICIT_ID_DEFAULT,
@@ -787,6 +788,7 @@ export function planSchema(compiledTables: readonly CompiledTable[], options: Pl
     if (triggerFunctionNeeded.value) add(functions, setUpdatedAtFunction());
     if (tables.some(t => t.triggers.some(trigger => trigger.kind === "keep-tenant"))) add(functions, keepTenantFunction());
 
+    const rollups = planRollups(tableDescriptors, tables, resolvePolicyTable);
     return {
         schemas,
         declaredSchemas,
@@ -796,6 +798,7 @@ export function planSchema(compiledTables: readonly CompiledTable[], options: Pl
         relations: planRelations(tableDescriptors, tableEntries, targetOf),
         extensions,
         functions,
+        ...(rollups.length > 0 ? { rollups } : {}),
         options
     };
 }

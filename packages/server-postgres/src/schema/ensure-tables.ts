@@ -34,6 +34,7 @@ import { planJunctionTables, quoteSqlLiteral } from "./generate-postgres-ddl-log
 import { quoteRelation } from "./introspect-db-queries";
 import { planSchema } from "./plan/plan-schema";
 import { renderViewsDdl } from "./plan/render-ddl";
+import { readRollupCatalogue } from "./plan/rollup-trigger";
 import type { SchemaPlan } from "./plan/types";
 import {
     assertSafeIdentifier,
@@ -61,7 +62,7 @@ import {
     type DeferredIndexOutcome,
     type OpenIndexBuildSession
 } from "./deferred-index-build";
-import { columnTypeDriftMessage, type ColumnTypeDrift } from "./column-type-drift";
+import { columnTypeDriftMessage, generatedColumnDriftMessage, type ColumnTypeDrift } from "./column-type-drift";
 import { readIndexShapes } from "./index-adoption";
 
 export type {
@@ -235,6 +236,10 @@ export async function readExistingSchema(
     // — otherwise every `created_at DEFAULT now()` on a table whose collection
     // does not declare it would be reported as a blocker.
     const columnDefaults = new Set<string>();
+    // `is_generated = 'ALWAYS'`: a `GENERATED ALWAYS AS … STORED` column, so a
+    // stored column later declared generated (or the reverse) is reported
+    // rather than ignored by `ADD COLUMN IF NOT EXISTS`.
+    const generatedColumns = new Set<string>();
     const { rows: columns } = await client.query<{
         table_schema: string;
         table_name: string;
@@ -245,6 +250,7 @@ export async function readExistingSchema(
         numeric_precision: number | null;
         numeric_scale: number | null;
         formatted_type?: string | null;
+        is_generated?: string | null;
     }>(
         // `numeric_precision`/`numeric_scale` because `udt_name` is `numeric`
         // for both `NUMERIC` and `NUMERIC(10, 2)`, and a property that declares
@@ -253,7 +259,7 @@ export async function readExistingSchema(
         // `numeric`, where the modifier changes what a value *is*; a `varchar`
         // width is a limit on the same family and `typesAgree` ignores it.
         `SELECT table_schema, table_name, column_name, is_nullable, udt_name, column_default,
-                numeric_precision, numeric_scale,
+                numeric_precision, numeric_scale, is_generated,
                 (SELECT format_type(a.atttypid, a.atttypmod)
                  FROM pg_catalog.pg_attribute a
                  JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
@@ -275,6 +281,7 @@ export async function readExistingSchema(
         }
         if (row.formatted_type) columnFormats.set(`${key}.${row.column_name}`, row.formatted_type);
         if (row.column_default !== null) columnDefaults.add(`${key}.${row.column_name}`);
+        if (row.is_generated === "ALWAYS") generatedColumns.add(`${key}.${row.column_name}`);
     }
 
     // Trigger names, so `autoValue: "on_update"` is installed once rather than
@@ -494,9 +501,12 @@ export async function readExistingSchema(
     const { rows: extensionRows } = await client.query<{ name: string }>("SELECT extname AS name FROM pg_extension");
     for (const row of extensionRows) extensions.add(row.name);
 
+    // `.rollup()`'s functions in `cora` and the triggers bound to them.
+    const rollups = await readRollupCatalogue(client);
+
     return {
-        tables, enums, constraints, columnComments, enumValues, notNullColumns, populatedTables, columnTypes, columnFormats,
-        columnDefaults, triggers, indexes, invalidIndexes, indexShapes, extensions, functions
+        tables, enums, constraints, columnComments, enumValues, notNullColumns, generatedColumns, populatedTables, columnTypes, columnFormats,
+        columnDefaults, triggers, indexes, invalidIndexes, indexShapes, extensions, functions, rollups
     };
 }
 
@@ -613,7 +623,7 @@ export async function ensureTables(
     // exist already" is not a thing to rely on. Only when something needs it,
     // so a project with no trigger issues no statement — and not added to the
     // read set: what is *in* `cora` is auth's business, not this planner's.
-    if (schema.tables.some(table => table.triggers.length > 0)) {
+    if (schema.tables.some(table => table.triggers.length > 0) || (schema.rollups ?? []).length > 0) {
         await client.query(`CREATE SCHEMA IF NOT EXISTS "${CORABASE_SCHEMA}";`);
     }
 
@@ -692,6 +702,12 @@ export async function ensureTables(
     // whose first symptom is a write rejected long afterwards.
     for (const drift of plan.columnTypeDrift) {
         const message = columnTypeDriftMessage(drift);
+        logger.warn(`[schema] ${message}`);
+        log?.(message);
+    }
+    // The same, for a column that is generated on one side only.
+    for (const drift of plan.generatedColumnDrift ?? []) {
+        const message = generatedColumnDriftMessage(drift);
         logger.warn(`[schema] ${message}`);
         log?.(message);
     }
