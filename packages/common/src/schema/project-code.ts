@@ -11,7 +11,7 @@
  *
  * @module
  */
-import type { CompiledTable, JsonPathStep, TableHookFlags, TableHooks } from "@corabase/types";
+import { TABLE_HOOK_TIERS, type CompiledTable, type JsonPathStep, type TableHookFlags, type TableHooks } from "@corabase/types";
 
 import { listTransforms } from "./compile-schema";
 
@@ -117,23 +117,24 @@ export interface ProjectCodeSources {
     storageAuthorize?: boolean;
 }
 
-/**
- * The hooks that run after the write's transaction commits. Every hook a
- * table can declare today runs inside it.
- */
-const AFTER_COMMIT_HOOKS: ReadonlySet<string> = new Set<string>();
+/** Whether `hook` names a hook a table can declare, so its tier is known. */
+function isTableHookName(hook: string): hook is keyof typeof TABLE_HOOK_TIERS {
+    return Object.prototype.hasOwnProperty.call(TABLE_HOOK_TIERS, hook);
+}
 
 /**
- * When a hook runs, by its name and the flags of the table that declares it.
+ * When a hook runs, by its name: after the commit for a hook of the
+ * `"after-commit"` tier (`TABLE_HOOK_TIERS`), tied to the write's transaction
+ * for every other, and for a name this version does not know.
  *
  * @group Schema
  */
 export function hookTiming(hook: string, _flags?: TableHookFlags): HookTiming {
-    return AFTER_COMMIT_HOOKS.has(hook) ? "after-commit" : "in-transaction";
+    return isTableHookName(hook) && TABLE_HOOK_TIERS[hook] === "after-commit" ? "after-commit" : "in-transaction";
 }
 
 /** The order hooks are listed in: the order they run in a request, then any other by name. */
-const HOOK_ORDER = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete"];
+const HOOK_ORDER = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete", "afterCommit"];
 
 function byHookOrder(a: string, b: string): number {
     const rank = (hook: string): number => {

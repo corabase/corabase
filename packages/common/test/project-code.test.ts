@@ -100,10 +100,25 @@ describe("listProjectCode", () => {
         ]);
     });
 
-    it("runs every hook a table declares today inside the transaction", () => {
+    it("tells the hook that runs after the commit from the ones tied to the write's transaction", () => {
         for (const hook of ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete"]) {
             expect(hookTiming(hook)).toBe("in-transaction");
         }
+        expect(hookTiming("afterCommit")).toBe("after-commit");
+    });
+
+    it("lists an afterCommit hook last, as running after the write commits", () => {
+        const notified = defineTable("notified", {
+            columns: { id: col.uuid().primaryKey().defaultRandom() },
+            rls: "admin-only",
+            hooks: { afterSave: () => undefined, afterCommit: () => undefined }
+        });
+        const entries = listProjectCode({ tables: compileSchema([notified]) });
+        expect(entries).toEqual([
+            { kind: "tableHook", address: "notified.hooks.afterSave", table: "notified", hook: "afterSave", timing: "in-transaction" },
+            { kind: "tableHook", address: "notified.hooks.afterCommit", table: "notified", hook: "afterCommit", timing: "after-commit" }
+        ]);
+        expect(describeProjectCode(entries)[2]).toBe("  notified.hooks.afterCommit (after the write commits)");
     });
 });
 
