@@ -17,7 +17,7 @@ steps:
     id: push-fleet
     args: ['push', '$_REPO:$_TAG']
 substitutions:
-  _REPO: 'europe-west1-docker.pkg.dev/rebase-578f2/rebase-saas-images/rebasepro/server'
+  _REPO: 'europe-west1-docker.pkg.dev/rebase-578f2/corabase-cloud-images/rebasepro/server'
   _TAG: ''
 options:
   machineType: 'E2_HIGHCPU_8'

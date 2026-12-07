@@ -17,7 +17,7 @@
 # repository, which ref, which workflow. This script teaches Google to accept
 # those tokens from THIS repository and no other, and to hand back an access
 # token for a service account that can do exactly one thing: write to
-# `rebase-saas-images`. Nothing durable is stored on the GitHub side; the two
+# `corabase-cloud-images`. Nothing durable is stored on the GitHub side; the two
 # secrets it prints are names, not credentials.
 #
 # ## Usage
@@ -48,7 +48,7 @@ POOL="${POOL:-github-actions}"
 PROVIDER="${PROVIDER:-rebasepro-rebase}"
 SA_NAME="${SA_NAME:-github-release}"
 AR_LOCATION="${AR_LOCATION:-europe-west1}"
-AR_REPO="${AR_REPO:-rebase-saas-images}"
+AR_REPO="${AR_REPO:-corabase-cloud-images}"
 
 SA_EMAIL="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"
 

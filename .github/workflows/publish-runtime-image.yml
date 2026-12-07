@@ -69,7 +69,7 @@ jobs:
 
     env:
       FLEET_REGISTRY: europe-west1-docker.pkg.dev
-      FLEET_IMAGE: europe-west1-docker.pkg.dev/rebase-578f2/rebase-saas-images/rebasepro/server
+      FLEET_IMAGE: europe-west1-docker.pkg.dev/rebase-578f2/corabase-cloud-images/rebasepro/server
 
     steps:
       - name: Resolve the ref
