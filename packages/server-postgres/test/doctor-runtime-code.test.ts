@@ -40,7 +40,7 @@ describe("the runtime-code section", () => {
         const lines = plain(formatRuntimeCode(describeProjectCode(entries)));
         expect(lines[1]).toBe(`  Needs its own runtime because of ${entries.length} pieces of code:`);
         expect(lines).toContain("    users.hooks.afterRead (on every read)");
-        expect(lines).toContain("    orders.hooks.afterSave (inside the write's transaction)");
+        expect(lines).toContain("    order_items.hooks.afterSave (inside the write's transaction)");
     });
 
     it("says a project with no code is declarative", async () => {

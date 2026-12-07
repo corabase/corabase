@@ -3,14 +3,15 @@
  * descriptor carries: every supported column kind, every relation kind, a
  * plain and a materialized view, the auth table with roles, scopes and
  * lifecycle hooks, tenancy, soft delete, history, search, a vector index,
- * storage columns, validation, column access, stamps, declared indexes — and a
+ * storage columns, validation, column access and a read mask, a rollup, a
+ * table-level check, stamps, declared indexes — and a
  * table with hooks and transforms (on a column and inside its JSON value), so
  * the guard can say what happens to code when only the descriptors cross.
  *
  * Read by `descriptor-boot-guard.test.ts`. Plan them with
  * `databaseExtensions: DESCRIPTOR_BOOT_EXTENSIONS` (the vector index needs it).
  */
-import { col, defineAuthTable, defineTable, defineView, json, rel, sql, type AnyTableDef, type AnyViewDef } from "@corabase/types";
+import { col, defineAuthTable, defineTable, defineView, json, policy, rel, sql, type AnyTableDef, type AnyViewDef } from "@corabase/types";
 
 export const DESCRIPTOR_BOOT_EXTENSIONS = ["vector"] as const;
 
@@ -100,6 +101,8 @@ export const projects = defineTable("projects", {
         attachments: col.storage({ path: "projects/files/" }).multiple(),
         secretNote: col.text().private(),
         internalNote: col.text().access({ read: ["admin"], write: ["admin"] }),
+        contactEmail: col.text().access({ read: ["admin"], mask: { kind: "email-domain" } }),
+        taskCount: col.integer().notNull().rollup("tasks", { count: true, where: { done: false } }),
         slugLower: col.text().generatedAlwaysAs(sql`lower(title)`),
         ciText: col.custom({ dataType: "citext" }),
         deletedAt: col.timestamp({ withTimezone: true }),
@@ -120,6 +123,11 @@ export const projects = defineTable("projects", {
     tenant: { field: "orgId", from: { claim: "org_id" }, bypassRoles: ["admin"] },
     softDelete: { field: "deletedAt" },
     history: true,
+    checks: [{
+        name: "seats_within_views",
+        condition: policy.compare(policy.field("seats"), "lte", policy.field("views")),
+        message: "A project seats no more people than have viewed it."
+    }],
     search: { language: "english", fields: [{ path: "title", weight: "A" }, { path: "code", weight: "B" }] },
     indexes: [
         { columns: ["stage", { column: "createdAt", direction: "desc" }] },

@@ -127,6 +127,13 @@ describe("descriptor boot: the tables written with defineTable", () => {
         expect(has(table => table.view?.materialized === true)).toBe(true);
         expect(has(table => table.view?.materialized === false)).toBe(true);
         expect(has(table => table.hooks !== undefined)).toBe(true);
+        // What a project declares instead of a hook: each is data, so each
+        // must cross as a descriptor and plan the same on the other side.
+        expect(has(table => table.columns.some(column => column.rollup !== undefined))).toBe(true);
+        expect(has(table => table.columns.some(column => column.access?.mask !== undefined))).toBe(true);
+        expect(has(table => table.columns.some(column => column.validate !== undefined))).toBe(true);
+        expect(has(table => table.columns.some(column => column.generated !== undefined))).toBe(true);
+        expect(has(table => (table.checks?.length ?? 0) > 0)).toBe(true);
     });
 });
 
