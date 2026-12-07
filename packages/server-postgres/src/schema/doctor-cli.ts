@@ -8,6 +8,7 @@ import chalk from "chalk";
 import { runDoctor } from "./doctor";
 import { exitCodeForPolicyGate, runPolicyChecks } from "./doctor-policy-checks";
 import { runSearchScaleCheck } from "./doctor-search-scale";
+import { runRuntimeCodeReport } from "./doctor-runtime-code";
 import { runDatabasePreflight } from "./doctor-database";
 import { diagnoseDbError } from "../cli-errors";
 import { describeFailure } from "../cli-output";
@@ -66,6 +67,10 @@ async function main() {
 
     // A hint about speed, not drift: it never changes the exit code.
     await runSearchScaleCheck(schemaDir, databaseUrl);
+
+    // Whether the project could be served without its source, and if not,
+    // the code that stands in the way. Informational, like the hint above.
+    await runRuntimeCodeReport(path.resolve(process.cwd(), schemaDir));
 
     // Exit non-zero if there are errors. A policy run that could not happen is
     // reported loudly above but does not fail the interactive command — the

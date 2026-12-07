@@ -19,6 +19,7 @@ import type {
     DefaultRls,
     HistoryConfig,
     InitializedDriver,
+    TableDescriptor,
     TableHooks
 } from "@corabase/types";
 import type { CaptchaConfig } from "../auth/captcha";
@@ -439,6 +440,35 @@ export interface CorabaseBackendOptions {
      * serves the tables it finds (see {@link BaasOptions}).
      */
     tables?: (AnyTableDef | AnyViewDef)[];
+    /**
+     * The tables and views this backend serves, as plain-JSON descriptors
+     * instead of definitions: what `compileSchema(defs).map(t => t.descriptor)`
+     * returns (and `GET /api/schema/tables` serves to an admin), written to a
+     * file and read back with `JSON.parse`. The process never imports the
+     * `defineTable` source.
+     *
+     * Everything a table says as data is served exactly as the definitions
+     * would serve it: the routes, the provisioned tables and policies, row-level
+     * security, every relation kind, search, history, soft delete, tenancy,
+     * storage columns, validation, column access, views, and the auth table's
+     * roles and scopes. Code is not: a table's hooks, its columns' transforms
+     * and the auth table's lifecycle hooks are named on its descriptor and do
+     * not run. `listProjectCode` (`@corabase/common`) lists what a project
+     * would be missing.
+     *
+     * Checked at boot (`compileTableDescriptors`): a value that is not a
+     * descriptor, two tables with one slug, a relation to a slug not in the
+     * list, a view without its `query`… refuse the boot with one
+     * `SchemaDefinitionError`. Not with {@link tables}: give one or the other.
+     * Wins over {@link schemaDir} for what is served, as `tables` does.
+     *
+     * @example
+     * ```ts
+     * const tableDescriptors = JSON.parse(fs.readFileSync("tables.json", "utf8"));
+     * createCorabaseBackend({ tableDescriptors, database, provision: true });
+     * ```
+     */
+    tableDescriptors?: TableDescriptor[];
     /**
      * What every `rls: "inherit"` table in {@link tables} takes — the
      * `defaultRls` a `backend/schema/index.ts` exports. Ignored when the

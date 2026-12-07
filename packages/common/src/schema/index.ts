@@ -5,3 +5,5 @@ export * from "./print-table";
 export * from "./descriptor-to-def";
 export * from "./compose-hooks";
 export * from "./compile-schema";
+export * from "./compile-descriptors";
+export * from "./project-code";

@@ -91,6 +91,17 @@ export interface TableDefsFromDescriptorsOptions {
      * lowers to none) while the descriptor keeps stating the catalogue's.
      */
     rls?: (descriptor: TableDescriptor) => RlsPosture;
+    /**
+     * Lower each descriptor to a stand-in that states its data and nothing
+     * else, rather than refusing what no definition can say: a table that
+     * declares hooks is lowered without them (their code is not in a
+     * descriptor), and an auth table is lowered as a plain `defineTable` of
+     * its columns, rules and options (its roles, scopes and hooks stay on the
+     * descriptor). For a caller that serves descriptors as they are and needs
+     * a definition beside each only to satisfy `CompiledTable.def`:
+     * {@link compileTableDescriptors}.
+     */
+    standIn?: boolean;
 }
 
 /** A descriptor column as a builder, so `defineTable` accepts it. */
@@ -185,14 +196,14 @@ function relationOf(
 
 /** One descriptor as a definition, its relations' targets resolved through `resolve`. */
 function defOf(descriptor: TableDescriptor, resolve: (slug: string) => AnyTableDef | AnyViewDef, options: TableDefsFromDescriptorsOptions): AnyTableDef | AnyViewDef {
-    if (descriptor.auth !== undefined) {
+    if (descriptor.auth !== undefined && options.standIn !== true) {
         throw new ConversionProblem({
             table: descriptor.name,
             message: "is an auth table. `defineAuthTable` adds the auth columns and policies itself; print the descriptor instead of converting it."
         });
     }
     const declared = Object.keys(descriptor.hooks ?? {});
-    if (declared.length > 0) {
+    if (declared.length > 0 && options.standIn !== true) {
         throw new ConversionProblem({
             table: descriptor.name,
             message: `declares hooks (${declared.join(", ")}), whose code never leaves the server; a descriptor cannot be turned back into them.`
