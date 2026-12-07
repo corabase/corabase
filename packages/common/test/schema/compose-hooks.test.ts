@@ -163,6 +163,19 @@ describe("composeTableHooks", () => {
             .rejects.toBeInstanceOf(AggregateError);
     });
 
+    it("runs every afterCommit even when one throws, then rethrows", async () => {
+        const ran: string[] = [];
+        const first = new Error("first");
+        const composed = composeTableHooks(
+            { afterCommit: () => { ran.push("a"); throw first; } },
+            { afterCommit: ({ operation }) => { ran.push(`b:${operation}`); } }
+        );
+        const props = { table: posts, path: "posts", operation: "update" as const, id: "p1", values: {}, context: createCallContext() };
+
+        await expect(composed.afterCommit?.(props)).rejects.toBe(first);
+        expect(ran).toEqual(["a", "b:update"]);
+    });
+
     it("has only the hooks some set has, and skips undefined sets", () => {
         const composed = composeTableHooks(undefined, { afterSave: () => undefined }, undefined);
 

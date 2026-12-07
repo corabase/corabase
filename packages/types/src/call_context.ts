@@ -40,10 +40,12 @@ export type CorabaseCallbackClient<DB = RegisteredDatabase> = Omit<CorabaseClien
  *
  * Server-side, **every** callback around a write — `beforeSave`, the SQL,
  * `afterSave`; `beforeDelete`, the delete, `afterDelete` — runs inside the one
- * transaction opened for that request, and each is awaited. There is no
- * after-commit tier: `afterSave` and `afterDelete` run *before* the commit, so a
- * throw in either rolls the write back and the caller is answered
- * `400 CALLBACK_REJECTED` with `details.stage` naming the hook.
+ * transaction opened for that request, and each is awaited. `afterSave` and
+ * `afterDelete` run *before* the commit, so a throw in either rolls the write
+ * back and the caller is answered `400 CALLBACK_REJECTED` with `details.stage`
+ * naming the hook. The after-commit tier is `hooks.afterCommit`, which gets a
+ * narrower context (`TableAfterCommitContext`, no `driver`) and runs once the
+ * transaction has committed; see `TableHooks`.
  *
  * Two consequences worth designing around:
  *

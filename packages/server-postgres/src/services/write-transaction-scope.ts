@@ -33,6 +33,7 @@ export class WriteTransactionScope implements AmbientTransaction {
     /** The first tracked statement that failed, whether or not its caller caught it. */
     private failure?: unknown;
     private readonly settledHooks: Array<(context: CorabaseCallContext) => Promise<void>> = [];
+    private readonly committedHooks: Array<(context: CorabaseCallContext) => Promise<void>> = [];
     /** Whether application code (a hook) has run on this transaction. See {@link noteApplicationCode}. */
     private applicationCodeRan = false;
     private settledContext?: CorabaseCallContext;
@@ -175,6 +176,42 @@ export class WriteTransactionScope implements AmbientTransaction {
         if (!this.settledContext) return false;
         this.settledHooks.push(fn);
         return true;
+    }
+
+    /**
+     * Run `fn` once this write's transaction has COMMITTED, outside it, with
+     * the same context {@link afterSettled} hands out — for a table's
+     * `afterCommit` hooks. Dropped when the transaction rolls back. The caller
+     * guards its own errors; one that escapes is logged.
+     */
+    afterCommitted(fn: (context: CorabaseCallContext) => Promise<void>): void {
+        this.committedHooks.push(fn);
+    }
+
+    /**
+     * The transaction committed: run what {@link afterCommitted} queued, in
+     * the order it was queued, outside any write.
+     */
+    async runCommitted(): Promise<void> {
+        const hooks = this.committedHooks.splice(0);
+        if (hooks.length === 0) return;
+        const context = this.settledContext;
+        if (!context) {
+            logger.error(`[transaction] ${hooks.length} after-commit hook(s) had no caller context to run with and were skipped`);
+            return;
+        }
+        for (const hook of hooks) {
+            try {
+                await storage.run(undefined, () => hook(context));
+            } catch (error) {
+                logger.error("[transaction] An after-commit hook threw; the write had already committed", { error });
+            }
+        }
+    }
+
+    /** The transaction rolled back: what waited for a commit never runs. */
+    discardCommitted(): void {
+        this.committedHooks.length = 0;
     }
 
     /** The transaction committed or rolled back: run what was waiting for either. */

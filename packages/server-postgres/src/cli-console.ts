@@ -170,7 +170,7 @@ export function describeOpenFailure(error: unknown, databaseUrl: string, managed
 }
 
 /** The names a table hook can have; anything else on a `hooks` export is not one. */
-const TABLE_HOOK_NAMES = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete"] as const;
+const TABLE_HOOK_NAMES = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete", "afterCommit"] as const;
 
 /** Whether a module's `hooks` export is table hooks: an object whose every key is a hook name holding a function. */
 function isTableHooks(value: unknown): value is TableHooks {

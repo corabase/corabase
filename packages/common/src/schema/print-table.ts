@@ -78,8 +78,8 @@ export const VIEW_KEY_ORDER = [
     "indexes", "hooks", "metadata"
 ] as const;
 
-/** The seven table hooks, in the order a descriptor's flags print. */
-const HOOK_ORDER = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete"] as const;
+/** The table hooks, in the order a descriptor's flags print. */
+const HOOK_ORDER = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete", "afterCommit"] as const;
 
 /**
  * The name of a table hook.

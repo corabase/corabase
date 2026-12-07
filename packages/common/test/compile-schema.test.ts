@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { col, defineAuthTable, defineTable, defineView, json, rel } from "@corabase/types";
+import { col, defineAuthTable, defineTable, defineView, json, rel, TABLE_HOOK_TIERS } from "@corabase/types";
 import type { ColumnTransform, TableHooks } from "@corabase/types";
 
 import { compileSchema, compileDescribedTables, listTransforms } from "../src/schema/compile-schema";
@@ -128,6 +128,18 @@ describe("compileSchema", () => {
         expect(JSON.parse(JSON.stringify(descriptor))).toEqual(descriptor);
         expect(descriptor.columns.find(column => column.key === "title")?.transforms).toEqual({ beforeSave: true });
         expect(descriptor.hooks).toEqual({ beforeSave: true, afterDelete: true });
+    });
+
+    it("flags an afterCommit hook beside the in-transaction ones, each with its tier", () => {
+        const audited = defineTable("audited", {
+            columns: { id: col.serial().primaryKey() },
+            rls: "admin-only",
+            hooks: { afterSave: () => undefined, afterCommit: () => undefined }
+        });
+        const [{ descriptor }] = compileSchema([audited]);
+        expect(descriptor.hooks).toEqual({ afterSave: true, afterCommit: true });
+        expect(TABLE_HOOK_TIERS.afterSave).toBe("in-transaction");
+        expect(TABLE_HOOK_TIERS.afterCommit).toBe("after-commit");
     });
 
     it("refuses what compileTables refuses, every problem at once", () => {

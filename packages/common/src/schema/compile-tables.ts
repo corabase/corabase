@@ -122,7 +122,7 @@ interface JunctionClaim {
     table: string;
 }
 
-const TABLE_HOOKS = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete"] as const;
+const TABLE_HOOKS = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete", "afterCommit"] as const;
 const VIEW_HOOKS = ["beforeQuery", "afterRead"] as const;
 const TENANT_KINDS = new Set([
     "text", "varchar", "char", "uuid", "enum",
