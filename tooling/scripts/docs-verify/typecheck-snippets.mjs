@@ -104,7 +104,7 @@ const anyType = (name) => `type ${name}<A = any, B = any, C = any> = any;`;
  * the line arithmetic still holds.
  */
 export const CALLBACK_FRAGMENT =
-    /^(?:\s*\/\/[^\n]*\n)*\s*(?:afterRead|beforeQuery|beforeSave|afterSave|afterSaveError|beforeDelete|afterDelete)\s*:/;
+    /^(?:\s*\/\/[^\n]*\n)*\s*(?:afterRead|beforeQuery|beforeSave|afterSave|afterSaveError|beforeDelete|afterDelete|afterCommit)\s*:/;
 // Rows and users as loose as a docs example writes them: a page reads
 // `values.price` and `context.user.tenant` off its own schema, which a fence
 // does not declare. What stays typed is the part that can drift — the props.
