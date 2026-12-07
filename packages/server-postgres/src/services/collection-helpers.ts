@@ -2,6 +2,7 @@ import { PgTable, AnyPgColumn, getTableConfig } from "drizzle-orm/pg-core";
 import { and, eq, getTableColumns, type SQL } from "drizzle-orm";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
+import type { TableDescriptor } from "@corabase/types";
 import { keyAddressInfoOf } from "@corabase/common";
 import { ApiError } from "@corabase/server";
 
@@ -177,8 +178,27 @@ export function requireTableAt(path: string, registry: PostgresTableRegistry): R
 export function assertWritableColumns(
     values: Record<string, unknown>,
     table: PgTable,
-    collectionPath: string
+    collectionPath: string,
+    descriptor?: TableDescriptor
 ): void {
+    // A rollup column is kept by a trigger on its child table. Drizzle sees an
+    // ordinary column, so only the descriptor knows; refused for every caller,
+    // the trusted plane included, the way a generated column is. A value
+    // written here would be correct only until the next child write.
+    if (descriptor) {
+        const rollups = descriptor.columns
+            .filter(column => column.rollup !== undefined && Object.prototype.hasOwnProperty.call(values, column.key))
+            .map(column => column.key);
+        if (rollups.length > 0) {
+            throw ApiError.badRequest(
+                `'${collectionPath}' keeps ${rollups.map(key => `'${key}'`).join(", ")} up to date itself ` +
+                "(a rollup over a related table), so a write cannot set " + (rollups.length > 1 ? "them" : "it") +
+                ". Leave " + (rollups.length > 1 ? "them" : "it") + " out of the values.",
+                "FIELD_NOT_WRITABLE"
+            );
+        }
+    }
+
     // Only a real Drizzle table carries a column list. A stand-in that does not
     // (a test double, a registry entry built by hand) has nothing to check
     // against, and inventing an answer from its own keys would reject writes

@@ -73,6 +73,10 @@ export type {
     SqlTemplate,
     ColumnBeforeSaveProps,
     ColumnAfterReadProps,
+    // `.rollup()`: an aggregate over a hasMany relation, kept by the database.
+    RollupOptions,
+    RollupAggregate,
+    RollupDescriptor,
     // Row types.
     InferRow,
     InferInsert,

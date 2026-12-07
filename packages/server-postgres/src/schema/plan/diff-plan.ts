@@ -32,6 +32,7 @@ import { renderColumnDefinition, renderEnableRls, renderPgType, renderPrimaryKey
 import { quoteSqlLiteral } from "./plan-schema";
 import { SET_UPDATED_AT_FN, triggerStatements } from "./updated-at-trigger";
 import { KEEP_TENANT_FN, keepTenantArguments } from "./tenant-keep-trigger";
+import { diffRollupsAgainstCatalogue, type ExistingRollups } from "./rollup-trigger";
 import {
     SEARCH_STAMP_PREFIX,
     SEARCH_TEXT_FN,
@@ -42,7 +43,7 @@ import {
 import { tableIndexStatement, sortIndexSpecs } from "../table-index";
 import { indexAdoptionStatement, planIndexAdoptions, type ExistingIndexShape } from "../index-adoption";
 import { vectorIndexStatement, type SkippedVectorIndex } from "../vector-index";
-import { customTypesAgree, typesAgree, type ColumnTypeDrift } from "../column-type-drift";
+import { customTypesAgree, typesAgree, type ColumnTypeDrift, type GeneratedColumnDrift } from "../column-type-drift";
 
 /** Postgres identifiers this module is willing to interpolate. */
 const SAFE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_$]*$/;
@@ -92,6 +93,11 @@ export interface ExistingSchema {
     enumValues?: Map<string, string[]>;
     /** `schema.table.column` of every NOT NULL column. */
     notNullColumns?: Set<string>;
+    /**
+     * `schema.table.column` of every `GENERATED ALWAYS AS … STORED` column.
+     * Absent means unknown, and no generated drift is reported.
+     */
+    generatedColumns?: Set<string>;
     /** `schema.table.column` of every column that has a DEFAULT. */
     columnDefaults?: Set<string>;
     /** `schema.table` of every table that holds at least one row. */
@@ -145,6 +151,12 @@ export interface ExistingSchema {
      * Absent means unknown, and every helper is re-created as before.
      */
     functions?: Map<string, string>;
+    /**
+     * The `.rollup()` functions and the triggers bound to them, as
+     * `readRollupCatalogue` reads them. Absent means unknown: every planned
+     * rollup is installed (and backfilled) again, and nothing is swept.
+     */
+    rollups?: ExistingRollups;
 }
 
 /**
@@ -283,7 +295,11 @@ export interface DiffOptions {
 export interface EnsureAction {
     kind: "create-enum" | "create-table" | "enable-rls" | "add-column" | "add-constraint" | "rename-column"
         | "create-extension" | "create-function" | "create-index" | "comment-column"
-        | "add-enum-value" | "set-not-null" | "drop-not-null" | "set-default" | "create-trigger" | "rename-index";
+        | "add-enum-value" | "set-not-null" | "drop-not-null" | "set-default" | "create-trigger" | "rename-index"
+        /** `.rollup()`: recompute every parent row, after its function or a binding was (re)created. */
+        | "backfill-rollup"
+        /** `.rollup()`: drop the triggers and functions of rollups no table declares any more. */
+        | "drop-rollup";
     /** Qualified target, for logging: `public.posts` or `public.posts.title`. */
     target: string;
     sql: string;
@@ -429,6 +445,12 @@ export interface EnsurePlan {
      */
     columnTypeDrift: ColumnTypeDrift[];
     /**
+     * Columns declared `.generatedAlwaysAs()` that are stored in the database,
+     * or the reverse. Reported, never acted on. Present only when there is one,
+     * so a plan without drift is spelled exactly as before.
+     */
+    generatedColumnDrift?: GeneratedColumnDrift[];
+    /**
      * Columns that are NOT NULL, have no default, and that no property declares
      * any more — so every insert through the API is rejected for a field the
      * author cannot name, because they already deleted it. This is what a
@@ -498,6 +520,7 @@ export function diffPlanAgainstCatalogue(
     const actions: EnsureAction[] = [];
     const withheldConstraints: WithheldConstraint[] = [];
     const columnTypeDrift: ColumnTypeDrift[] = [];
+    const generatedColumnDrift: GeneratedColumnDrift[] = [];
     const legacyForeignKeys: LegacyForeignKey[] = [];
     const searchDrift: SearchColumnDrift[] = [];
     const searchAdopted: { table: string; column: string }[] = [];
@@ -702,6 +725,29 @@ export function diffPlanAgainstCatalogue(
     };
 
     /**
+     * The column is there, and generated where the table declares an ordinary
+     * one or the reverse. `ADD COLUMN IF NOT EXISTS` is a no-op against it, so
+     * without this a `.generatedAlwaysAs()` added to a live column was ignored
+     * in silence. Only the kind is compared, never the expression: Postgres
+     * stores its own normalised spelling of it, and a false report would be a
+     * warning everybody learns to skip.
+     */
+    const reportGeneratedDrift = (table: TablePlan, column: ColumnPlan): void => {
+        if (existing.generatedColumns === undefined) return;
+        if (existing.tables.get(table.qualified)?.has(column.column) !== true) return;
+        const actual = existing.generatedColumns.has(`${table.qualified}.${column.column}`);
+        const declared = column.generated !== undefined;
+        if (actual === declared) return;
+        generatedColumnDrift.push({
+            table: table.qualified,
+            column: column.column,
+            declared: declared ? "generated" : "stored",
+            type: renderPgType(column.type),
+            ...(column.generated ? { expression: column.generated.expression } : {})
+        });
+    };
+
+    /**
      * `SET DEFAULT` on a column that is already there and has none.
      *
      * A DEFAULT binds future writes only, so `SET DEFAULT` cannot fail on data
@@ -739,6 +785,7 @@ export function diffPlanAgainstCatalogue(
         const hasDefault = column.default !== undefined;
 
         reportTypeDrift(table, column);
+        reportGeneratedDrift(table, column);
 
         // A table this run is creating has no rows yet, so the constraints
         // `db push` writes are free to apply. On a table that already exists
@@ -849,6 +896,8 @@ export function diffPlanAgainstCatalogue(
         assertSafeIdentifier(table.table, "table name");
         for (const column of table.columns) {
             if (!isScalarProperty(table, column)) continue;
+            // After every other column — see 3d.
+            if (column.generated) continue;
             planColumn(table, column);
         }
         // The implicit key of a collection that declares none. It is created
@@ -965,6 +1014,19 @@ export function diffPlanAgainstCatalogue(
             // the table, in step 2.
             if (isKeyColumn(table, column)) continue;
             if (renameLegacyColumn(table, column)) continue;
+            planColumn(table, column);
+        }
+    }
+
+    // 3d. The `.generatedAlwaysAs()` columns, after every column they can name.
+    //     Postgres resolves the expression when the column is added, and this
+    //     path adds a table's columns one statement at a time, so a generated
+    //     column declared above a column it reads — or reading a relation's
+    //     foreign key, added in 3c — failed with 42703 on a fresh database.
+    //     A generated column cannot read another one, so one pass suffices.
+    for (const table of collectionTables) {
+        for (const column of table.columns) {
+            if (!isScalarProperty(table, column) || !column.generated) continue;
             planColumn(table, column);
         }
     }
@@ -1147,6 +1209,9 @@ export function diffPlanAgainstCatalogue(
         }
     }
 
+    // 7. `.rollup()` columns: after every table and column they read and write.
+    actions.push(...diffRollupsAgainstCatalogue(plan.rollups ?? [], existing.rollups ?? { functions: new Map(), triggers: new Set() }));
+
     // A column the database still requires that no property declares any more.
     //
     // Computed last, over the same live snapshot the rest of the plan read, and
@@ -1186,6 +1251,7 @@ export function diffPlanAgainstCatalogue(
         vectorIndexSkipped,
         withheldConstraints,
         columnTypeDrift,
+        ...(generatedColumnDrift.length > 0 ? { generatedColumnDrift } : {}),
         orphanedRequiredColumns,
         deferredIndexes
     };

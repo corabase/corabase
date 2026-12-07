@@ -50,6 +50,7 @@ export function columnDefOfDescriptor(column: ColumnDescriptor): ColumnDef {
     };
     if (column.default !== undefined) def.default = column.default;
     if (column.generated !== undefined) def.generatedAs = column.generated.expression;
+    if (column.rollup !== undefined) def.rollup = column.rollup;
     if (column.access !== undefined) def.access = column.access;
     if (column.stamp !== undefined) def.stamp = column.stamp;
     if (column.validate !== undefined) def.validate = column.validate;

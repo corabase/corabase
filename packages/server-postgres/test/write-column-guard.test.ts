@@ -1,5 +1,7 @@
 import { pgTable, text, integer } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { col, defineTable, rel } from "@corabase/types";
+import { compileSchema } from "@corabase/common";
 import { assertWritableColumns } from "../src/services/collection-helpers";
 
 /**
@@ -83,5 +85,36 @@ viwes: 2 }, posts, "posts"))
             expect((error as { statusCode?: number }).statusCode).toBe(400);
             expect((error as { code?: string }).code).toBe("VALIDATION_UNKNOWN_FIELDS");
         }
+    });
+
+    it("refuses a rollup column for every caller, naming it", () => {
+        const customers = defineTable("customers", {
+            columns: {
+                id: col.integer().primaryKey(),
+                name: col.text(),
+                orderCount: col.integer().notNull().rollup("orders", { count: true })
+            },
+            relations: { orders: rel.hasMany(() => orders) },
+            rls: "admin-only"
+        });
+        const orders = defineTable("orders", {
+            columns: { id: col.integer().primaryKey() },
+            relations: { customer: rel.belongsTo(() => customers) },
+            rls: "admin-only"
+        });
+        const [compiled] = compileSchema([customers, orders]);
+        const table = pgTable("customers", { id: integer("id").primaryKey(), name: text("name"), orderCount: integer("order_count") });
+
+        expect(() => assertWritableColumns({ name: "a" }, table, "customers", compiled.descriptor)).not.toThrow();
+        try {
+            assertWritableColumns({ name: "a", orderCount: 3 }, table, "customers", compiled.descriptor);
+            throw new Error("expected a refusal");
+        } catch (error) {
+            expect((error as { code?: string }).code).toBe("FIELD_NOT_WRITABLE");
+            expect((error as Error).message).toContain("'orderCount'");
+            expect((error as Error).message).toContain("rollup");
+        }
+        // Without the descriptor the column is an ordinary one: the old contract holds.
+        expect(() => assertWritableColumns({ orderCount: 3 }, table, "customers")).not.toThrow();
     });
 });

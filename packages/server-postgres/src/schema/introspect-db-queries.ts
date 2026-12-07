@@ -9,6 +9,7 @@
  * No side effects beyond `SELECT`. Introspection reads a database it does not
  * own — it must never `ANALYZE`, create a temp table, or otherwise write.
  */
+import { CORABASE_SCHEMA } from "@corabase/types";
 import { CDC_TRIGGER_NAMES_SQL } from "../services/cdc/cdc-names";
 import type {
     TableRow,
@@ -339,6 +340,24 @@ export const INDEX_DEFINITIONS_QUERY = `
  * database: objects a table definition does not carry, read only so the run
  * can say they were left behind. Functions an extension owns are left out.
  */
+/**
+ * The comment of every `.rollup()` function in `cora` whose parent table is in
+ * schema `$1`. The functions all live in `cora`, so the schema is read off the
+ * comment's `table` (`schema.table`); a comment that is not one of ours is
+ * skipped rather than cast, so it cannot fail the query.
+ */
+export const ROLLUP_COMMENTS_QUERY = `
+    SELECT d.comment
+    FROM pg_proc f
+    JOIN pg_namespace n ON n.oid = f.pronamespace
+    CROSS JOIN LATERAL (SELECT obj_description(f.oid, 'pg_proc') AS comment) d
+    WHERE n.nspname = '${CORABASE_SCHEMA}' AND starts_with(f.proname, 'rollup_')
+      AND CASE WHEN starts_with(d.comment, 'cora:rollup:{')
+               THEN split_part(substr(d.comment, 13)::jsonb ->> 'table', '.', 1) = $1
+               ELSE false END
+    ORDER BY f.proname
+`;
+
 export const DATABASE_OBJECTS_QUERY = `
     SELECT 'function' AS kind,
            p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS name,
@@ -357,6 +376,11 @@ export const DATABASE_OBJECTS_QUERY = `
     WHERE n.nspname = $1 AND NOT tg.tgisinternal
       -- Change capture's own triggers, under either name: Corabase's, not the schema's.
       AND tg.tgname NOT IN (${CDC_TRIGGER_NAMES_SQL})
+      -- A rollup's bindings: carried over as the \`.rollup()\` column they keep.
+      AND NOT EXISTS (
+          SELECT 1 FROM pg_proc f JOIN pg_namespace fn ON fn.oid = f.pronamespace
+          WHERE f.oid = tg.tgfoid AND fn.nspname = '${CORABASE_SCHEMA}' AND starts_with(f.proname, 'rollup_')
+      )
     UNION ALL
     SELECT 'extension', e.extname, NULL, NULL
     FROM pg_extension e
@@ -492,6 +516,11 @@ export async function readSchemaMetadata(
     const objects = options.forGeneration
         ? await client.query<DatabaseObjectRow>(DATABASE_OBJECTS_QUERY, [schema]).catch(() => ({ rows: [] as DatabaseObjectRow[] }))
         : undefined;
+    // The rollups' own record of what they keep: read so print-back writes
+    // `.rollup()`. A catalogue this role cannot read just has none.
+    const rollups = await client.query<{ comment: string | null }>(ROLLUP_COMMENTS_QUERY, [schema])
+        .then(result => (result?.rows ?? []).flatMap(row => row.comment ? [row.comment] : []))
+        .catch(() => [] as string[]);
 
     // A column list scoped to the schema still names tables this run excludes —
     // views, partitions, the drizzle bookkeeping tables. Narrow every row set to
@@ -515,6 +544,7 @@ export async function readSchemaMetadata(
         ...(objects
             ? { objects: objects.rows.filter((o) => o.kind !== "trigger" || (o.table_name !== null && o.table_name !== undefined && known.has(o.table_name))) }
             : {}),
+        ...(rollups.length > 0 ? { rollups } : {}),
         uniques: scoped(uniques.rows),
         indexes: scoped(indexes.rows),
         checks: scoped(checks.rows),

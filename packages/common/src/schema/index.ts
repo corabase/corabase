@@ -1,5 +1,6 @@
 export * from "./errors";
 export * from "./compile-tables";
+export * from "./compile-rollups";
 export * from "./custom-sql-type";
 export * from "./print-table";
 export * from "./descriptor-to-def";

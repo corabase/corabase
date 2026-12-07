@@ -13,6 +13,7 @@ import {
     INDEXES_QUERY,
     POLICIES_QUERY,
     PRIMARY_KEYS_QUERY,
+    ROLLUP_COMMENTS_QUERY,
     TABLES_QUERY,
     UNIQUE_CONSTRAINTS_QUERY,
     type QueryableClient
@@ -415,7 +416,8 @@ describe("introspectTables", () => {
         const result = await introspectTables(client, "analytics");
         expect(seen.map(call => call.text)).toEqual([
             TABLES_QUERY, COLUMNS_QUERY, ENUMS_QUERY, PRIMARY_KEYS_QUERY, FOREIGN_KEYS_QUERY,
-            UNIQUE_CONSTRAINTS_QUERY, INDEXES_QUERY, CHECK_CONSTRAINTS_QUERY, COMMENTS_QUERY, POLICIES_QUERY
+            UNIQUE_CONSTRAINTS_QUERY, INDEXES_QUERY, CHECK_CONSTRAINTS_QUERY, COMMENTS_QUERY, POLICIES_QUERY,
+            ROLLUP_COMMENTS_QUERY
         ]);
         for (const call of seen) expect(call.values).toEqual(["analytics"]);
         expect(result.tables.map(t => [t.slug, t.schema])).toEqual([["notes", "analytics"]]);
