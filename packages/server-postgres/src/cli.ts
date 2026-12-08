@@ -1803,8 +1803,15 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string): Promis
             const posture = await rls.detectConnectionPosture(runSql);
             connectionRole = posture.role;
             if (posture.privileged) {
+                const { cliRlsSettings } = await import("./security/rls-settings");
+                const legacyRoles = await import("./security/legacy-roles");
+                // 0.40, as at boot: a database whose requests ran as
+                // `rebase_user` moves to `cora_user` first — every grant the
+                // old role holds here copied, in any schema, not only the two
+                // granted below; the old role keeps its own.
+                await legacyRoles.moveLegacyDefaultRequestRole(runSql, schemas, cliRlsSettings(undefined));
                 const recorded = await rls.readRecordedRequestRoles(runSql);
-                settings = (await import("./security/rls-settings")).cliRlsSettings(recorded);
+                settings = cliRlsSettings(recorded);
                 rls.assertRecordedRequestRoles(settings.roles, recorded, await rls.roleHoldsTableGrants(runSql, schemas));
                 // Nothing recorded reads as the default role, as at boot.
                 const differs = recorded
@@ -1818,6 +1825,8 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string): Promis
                 // the boot settles them (`settleAdminSwitch`), so the policies
                 // this command writes or stamps land where the boot expects them.
                 await rls.settleAdminSwitch(runSql, schemas, settings, { provision: true });
+                // …and the old admin roles inherit the new ones, as at boot.
+                await legacyRoles.bridgeLegacyAdminRoles(runSql);
                 out(chalk.gray(`  ✓ RLS role ${settings.roles.map((r) => `"${r}"`).join(", ")} provisioned/refreshed.`));
             }
         });

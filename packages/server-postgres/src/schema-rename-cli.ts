@@ -75,9 +75,28 @@ async function runSchemaRename(line: SchemaRenameLine): Promise<void> {
         syncCompatSchema
     } = await import("./schema/legacy-schema");
     const { AUTH_SCHEMA_VERSION } = await import("./auth/schema-version");
-    const { assertCoraRequestRoleReachable } = await import("./security/legacy-roles");
+    const { assertCoraRequestRoleReachable, bridgeLegacyAdminRoles, moveLegacyDefaultRequestRole } = await import("./security/legacy-roles");
     const { AppRoleSetupError } = await import("./security/rls-enforcement");
     const { cliRlsSettings } = await import("./security/rls-settings");
+    const { REQUEST_ROLE_SCHEMAS } = await import("./request-role-cli");
+
+    /**
+     * The request role's move, as the provisioning boot makes it right after
+     * the schema's: a database whose requests ran as `rebase_user`, with
+     * settings that keep the default, runs them as `cora_user` — every grant
+     * the old role holds here copied, in any schema; the old role keeps its
+     * own, for processes of the previous release. Then the old admin roles
+     * inherit the new ones, where both exist. This command is the move for a
+     * deployment whose servers never provision, so nothing else would do it.
+     * Idempotent: a database already moved is left as it is.
+     */
+    const moveRequestRole = async (run: (text: string) => Promise<Record<string, unknown>[]>): Promise<void> => {
+        if (await moveLegacyDefaultRequestRole(run, REQUEST_ROLE_SCHEMAS, cliRlsSettings(undefined))) {
+            out(chalk.green("  ✓ Requests now run as cora_user: every grant rebase_user holds in this database was copied to it."));
+            out(chalk.gray("    rebase_user keeps its own, so processes of the previous release go on working."));
+        }
+        await bridgeLegacyAdminRoles(run);
+    };
 
     out("");
     out(chalk.bold(`  cora db schema-rename${line.revert ? " --revert" : ""}`));
@@ -89,8 +108,14 @@ async function runSchemaRename(line: SchemaRenameLine): Promise<void> {
 
         if (!line.revert) {
             if (facts.state !== "legacy") {
-                out(chalk.green(`  ✓ This database is already on the cora schema${facts.state === "fresh" ? " (or has none yet)" : ""}. Nothing to do.`));
-                if (facts.state === "current") await syncCompatSchema(run);
+                if (facts.state === "current") {
+                    out(chalk.green("  ✓ This database is already on the cora schema."));
+                    await syncCompatSchema(run);
+                    // A database an earlier schema-rename moved without its role.
+                    await moveRequestRole(run);
+                    return;
+                }
+                out(chalk.green("  ✓ This database is already on the cora schema (or has none yet). Nothing to do."));
                 return;
             }
             try {
@@ -114,7 +139,7 @@ async function runSchemaRename(line: SchemaRenameLine): Promise<void> {
             }
             const moved = await moveLegacySchema(run, { authSchemaVersion: AUTH_SCHEMA_VERSION });
             out(chalk.green(`  ✓ Moved the rebase schema to cora. ${moved.views.length} compatibility view(s) keep the old names working.`));
-            out(chalk.gray("    The next boot moves the request role and writes the policies against cora."));
+            await moveRequestRole(run);
             return;
         }
 
