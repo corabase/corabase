@@ -569,9 +569,18 @@ const ROW_FUNCTION_OID = functionOidSql(CDC_TRIGGER_FUNCTION);
 const STATEMENT_FUNCTION_OID = functionOidSql(CDC_STATEMENT_FUNCTION);
 const LEGACY_ROW_FUNCTION_OID = functionOidSql(LEGACY_CDC_TRIGGER_FUNCTION);
 const LEGACY_STATEMENT_FUNCTION_OID = functionOidSql(LEGACY_CDC_STATEMENT_FUNCTION);
+/** The `compat_until` literal of the statement function `oid` names, or NULL when it is not installed. */
+const compatLiteralSql = (oid: string): string =>
+    `(SELECT substring(p.prosrc FROM ${quoteLiteral(COMPAT_PATTERN)}) FROM pg_proc p WHERE p.oid = ${oid})`;
 /** The installed statement function's `compat_until` literal, or NULL when it is not installed. */
-const INSTALLED_COMPAT_SQL =
-    `(SELECT substring(p.prosrc FROM ${quoteLiteral(COMPAT_PATTERN)}) FROM pg_proc p WHERE p.oid = ${STATEMENT_FUNCTION_OID})`;
+const INSTALLED_COMPAT_SQL = compatLiteralSql(STATEMENT_FUNCTION_OID);
+/**
+ * The same for the statement function under its pre-rename name. Its window
+ * counts as much as the new one's: the first boot after the rename finds only
+ * it, and a window it carries is still open for instances that may be
+ * listening.
+ */
+const INSTALLED_LEGACY_COMPAT_SQL = compatLiteralSql(LEGACY_STATEMENT_FUNCTION_OID);
 
 /** The window end a `compat_until` literal names, in epoch ms; `-Infinity` for none or unreadable. */
 const compatMs = (literal: unknown): number => {
@@ -607,6 +616,7 @@ const functionsCurrentSql = (): string =>
     `${quoteLiteral(withoutCompat(functionBody(buildCdcStatementFunctionSql("-infinity"))))} ` +
     `FROM pg_proc p WHERE p.oid = ${STATEMENT_FUNCTION_OID}) AS statement_code_current, ` +
     `${INSTALLED_COMPAT_SQL} AS compat_until, ` +
+    `${INSTALLED_LEGACY_COMPAT_SQL} AS legacy_compat_until, ` +
     `${LEGACY_ROW_FUNCTION_OID} IS NOT NULL OR ${LEGACY_STATEMENT_FUNCTION_OID} IS NOT NULL AS legacy_installed`;
 
 /** The installed functions, as {@link functionsCurrentSql} reads them. */
@@ -617,13 +627,19 @@ interface InstalledFunctions {
     compatLiteral: string | null;
     /** Whether either function is installed under its pre-rename name. */
     legacyInstalled: boolean;
+    /**
+     * The window end in epoch ms, `-Infinity` for none: the later of the two
+     * statement functions' — the current one's and the pre-rename one's.
+     */
+    compatUntilMs: number;
 }
 
 const readInstalledFunctions = (row: Record<string, unknown> | undefined): InstalledFunctions => ({
     rowCurrent: row?.row_function_current === true,
     statementCodeCurrent: row?.statement_code_current === true,
     compatLiteral: typeof row?.compat_until === "string" ? row.compat_until : null,
-    legacyInstalled: row?.legacy_installed === true
+    legacyInstalled: row?.legacy_installed === true,
+    compatUntilMs: Math.max(compatMs(row?.compat_until), compatMs(row?.legacy_compat_until))
 });
 
 /**
@@ -692,10 +708,10 @@ export async function refreshInstalledCdcFunction(run: RawSqlRunner): Promise<bo
     if (!rowInstalled && !statementInstalled) {
         // Only an older version's functions, if any: brought up to date all the same.
         if (!installed.legacyInstalled) return false;
-        await refreshLegacyCdcFunctions(run, "-infinity");
+        await refreshLegacyCdcFunctions(run, compatLiteral(installed.compatUntilMs));
         return true;
     }
-    const compatUntil = compatLiteral(compatMs(installed.compatLiteral));
+    const compatUntil = compatLiteral(installed.compatUntilMs);
     const sql = functionSqlToRun(installed, compatUntil, { row: rowInstalled, statement: statementInstalled });
     if (sql) await run(sql);
     if (installed.legacyInstalled) await refreshLegacyCdcFunctions(run, compatUntil);
@@ -927,7 +943,7 @@ async function readCaptureState(
     for (const row of rows) {
         const columns = parseJson<Array<{ name: string; primary: boolean }> | null>(row.columns) ?? [];
         const triggers = parseJson<Array<Record<string, unknown>> | null>(row.triggers) ?? [];
-        compatUntil = Math.max(compatUntil, compatMs(row.compat_until));
+        compatUntil = Math.max(compatUntil, compatMs(row.compat_until), compatMs(row.legacy_compat_until));
         tables.set(String(row.key), {
             relkind: typeof row.relkind === "string" ? row.relkind : null,
             columns: columns.map((column) => ({ name: String(column.name), primary: column.primary === true })),
