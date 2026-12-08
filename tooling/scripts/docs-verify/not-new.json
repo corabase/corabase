@@ -1,1 +1,9 @@
-{}
+{
+  "cora cloud db pitr status": "the command shipped in 0.3x; the Unreleased entry fixes what it prints (a staged restore's progress)",
+  "cora cloud notifications": "the command group shipped; the Unreleased entry makes it say webhooks are not served yet",
+  "col.time()": "the builder shipped; the Unreleased entry fixes .onUpdateNow() on it",
+  "rel.hasOne": "the relation shipped; the Unreleased entries fix its option types and a refused link write",
+  "rel.hasMany": "the relation shipped; the Unreleased entry fixes its option types",
+  "quickstart.sh": "the self-host script shipped; the Unreleased entry makes it read a pre-rename .env",
+  "char": "the column type shipped; the Unreleased entry refuses a length Postgres would refuse"
+}
