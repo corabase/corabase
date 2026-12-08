@@ -58,6 +58,42 @@ describe("heartbeats", () => {
         expect(url.searchParams.get("corabase_caps")?.split(",")).toEqual(expect.arrayContaining(["heartbeat", "channel_seq"]));
     });
 
+    it("asks under the name every released server reads too, with the same list", async () => {
+        const server = new FaultServer();
+        connect(server);
+        await jest.advanceTimersByTimeAsync(20);
+        const params = new URL(server.current!.url).searchParams;
+        expect(params.get("rebase_caps")).not.toBeNull();
+        expect(params.get("rebase_caps")).toBe(params.get("corabase_caps"));
+        // Once each: a reader of either name sees one list, not two.
+        expect(params.getAll("corabase_caps")).toHaveLength(1);
+        expect(params.getAll("rebase_caps")).toHaveLength(1);
+    });
+
+    it("a server of 0.41 or earlier, which reads only `rebase_caps`, still agrees to heartbeats", async () => {
+        const server = new FaultServer();
+        server.setRows("posts", [{ id: "1" }]);
+        const client = connect(server);
+        client.listenOne({ path: "posts", id: "1" }, () => undefined);
+        await jest.advanceTimersByTimeAsync(20);
+        // What that server did with the request URL: one parameter, and no
+        // `hello` for a client that did not send it.
+        const asked = new URL(server.current!.url).searchParams.get("rebase_caps");
+        if (asked !== null) {
+            server.current!.deliver({ type: "hello", capabilities: asked.split(","), heartbeatMs: HEARTBEAT_MS, clientId: "client_1" });
+        }
+        expect(client.hasServerOptIn("heartbeat")).toBe(true);
+        expect(client.hasServerOptIn("channel_seq")).toBe(true);
+        expect(client.hasServerOptIn("cancel_sql")).toBe(true);
+        expect(client.hasServerOptIn("ping")).toBe(true);
+
+        // And the half-open socket is noticed, as against a current server.
+        server.halfOpen();
+        await jest.advanceTimersByTimeAsync(HEARTBEAT_MS * 4 + 5_000);
+        await jest.advanceTimersByTimeAsync(5_000);
+        expect(server.sockets.length).toBeGreaterThanOrEqual(2);
+    });
+
     it("redials after two missed beats, and the subscription is sent again", async () => {
         const server = new FaultServer();
         server.setRows("posts", [{ id: "1" }]);
