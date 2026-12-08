@@ -8,3 +8,5 @@ public/takes/
 public/launch/
 # The EIC film's music bed, written by scripts/compose-eic-bed.mjs.
 public/eic/
+# The logo sting's sound, written by `pnpm sting` (scripts/compose-sting.mjs).
+public/sting/

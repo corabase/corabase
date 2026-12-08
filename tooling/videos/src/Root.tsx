@@ -5,6 +5,8 @@ import { loadFonts } from "./fonts";
 import { CorabaseIntro, CorabaseIntroVO, STANDALONE } from "./Intro";
 import { deskDuration, CorabaseDesk, CorabaseDeskVO, type DeskProps } from "./desk/DeskFilm";
 import { SERIES_FILMS } from "./series";
+import { Sting } from "./sting/Sting";
+import { STING_FPS, STING_FRAMES } from "./sting/cues";
 import { EXPLAINER_FILMS, explainerCompositions, shortComposition } from "./explainers";
 import { EicFilm, eicDuration } from "./eic/EicFilm";
 import { DeskPlane } from "./desk/DeskPlane";
@@ -92,6 +94,9 @@ export const RemotionRoot: React.FC = () => (
             width={WIDTH}
             height={HEIGHT}
         />
+        {/* THE LOGO STING — 2.6 s, to open a film. Sound: scripts/compose-sting.mjs. */}
+        <Composition id="Sting" component={Sting} durationInFrames={STING_FRAMES} fps={STING_FPS} width={WIDTH} height={HEIGHT} />
+        <Composition id="Sting-Tall" component={Sting} durationInFrames={STING_FRAMES} fps={STING_FPS} width={HEIGHT} height={WIDTH} />
         {/* THE SERIES — ten short films, one benefit each, wide and tall from
             the same take. See src/series/kit.tsx. */}
         {SERIES_FILMS.map(({ spec, component, duration }) => (
