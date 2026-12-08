@@ -29,15 +29,18 @@ type TsMorph = typeof import("ts-morph");
 export const BACKEND_GUARD_MODULE = "@corabase/app/vitePlugin";
 export const BACKEND_GUARD_EXPORT = "corabaseBackendGuard";
 
+/** The guard's export name before 0.39; `@corabase/app/vitePlugin` still exports it, deprecated. */
+const LEGACY_BACKEND_GUARD_EXPORT = "rebaseBackendGuard";
+
 /**
  * Every spelling of the guard a project may carry: the pre-0.39 package scope
  * and export name still resolve (`@rebasepro/*` is linked onto `@corabase/*`,
- * `corabaseBackendGuard` is a deprecated alias), and `cora upgrade` rewrites the
+ * `rebaseBackendGuard` is a deprecated alias), and `cora upgrade` rewrites the
  * import path but leaves the name, so an upgraded project imports
- * `corabaseBackendGuard` from `@corabase/app/vitePlugin`.
+ * `rebaseBackendGuard` from `@corabase/app/vitePlugin`.
  */
 const GUARD_MODULES = new Set([BACKEND_GUARD_MODULE, "@rebasepro/app/vitePlugin"]);
-const GUARD_EXPORTS = new Set([BACKEND_GUARD_EXPORT, "corabaseBackendGuard"]);
+const GUARD_EXPORTS = new Set([BACKEND_GUARD_EXPORT, LEGACY_BACKEND_GUARD_EXPORT]);
 
 /** The Vite config file names Vite itself looks for, in its order. */
 const VITE_CONFIGS = ["vite.config.js", "vite.config.mjs", "vite.config.ts", "vite.config.cjs", "vite.config.mts", "vite.config.cts"];
@@ -85,8 +88,9 @@ function frontendDirectories(projectRoot: string): string[] {
 /**
  * Read one Vite config's text: does it call the guard?
  *
- * Guarded: `corabaseBackendGuard` is imported (by name, aliased or not, or as a
- * member of a namespace import) from `@corabase/app/vitePlugin` and called.
+ * Guarded: `corabaseBackendGuard` (or its pre-0.39 name) is imported (by name,
+ * aliased or not, or as a member of a namespace import) from
+ * `@corabase/app/vitePlugin` (or its pre-0.39 scope) and called.
  * Unknown: it is not, but the config imports a local module, which may add
  * it. Missing: neither.
  */
