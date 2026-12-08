@@ -7,13 +7,20 @@ import { HERO_TONES, RIBBON_PALETTES } from "../data/neat-config";
 import { FONT, GROUND, INK } from "../theme";
 import { STING_CUES as CUE } from "./cues";
 
-/** The camera, at the three places it passes through. Zoom is how close: the
- *  hold is close in, so the facets are big behind the logo. */
-const RUSH = { zoom: 8, rz: -0.4, y: 0 };
-const HOLD = { zoom: 10.5, rz: -0.5, y: -1 };
-const FRONT = { zoom: 13, rz: -0.62, y: -1.5 };
+/** The camera, at the three places it passes through. It ROLLS through both
+ *  transitions (rz, radians) and keeps turning slowly while the logo holds
+ *  (SPIN), so the ribbon is always rotating. Zoom is how close. yo is Neat's
+ *  yOffset — what the site's scroll drives — which reshapes the ribbon's
+ *  waves and flow, so the shape itself changes as it turns. */
+const RUSH = { zoom: 3, rz: 0.9, y: 0, yo: 0 };
+const HOLD = { zoom: 4.5, rz: -0.1, y: 3, yo: 110 };
+const FRONT = { zoom: 5.5, rz: -0.8, y: 1, yo: 250 };
 /** The ribbon's exposure behind the logo, and at the front. */
 const DIM = 0.22;
+/** Roll added across the hold, so the ribbon never stops turning. */
+const SPIN = -0.15;
+/** yOffset added across the hold, so the shape keeps changing too. */
+const DRIFT = 40;
 const FULL = 1;
 
 /**
@@ -104,8 +111,9 @@ export const Sting: React.FC = () => {
     const between = (a: number, b: number, c: number) => a + (b - a) * settle + (c - b) * front;
     const camera = {
         cameraZoom: between(RUSH.zoom, HOLD.zoom, FRONT.zoom),
-        cameraRotationZ: between(RUSH.rz, HOLD.rz, FRONT.rz),
+        cameraRotationZ: between(RUSH.rz, HOLD.rz, FRONT.rz) + SPIN * interpolate(frame, [CUE.hit, CUE.full], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
         cameraY: between(RUSH.y, HOLD.y, FRONT.y),
+        yOffset: between(RUSH.yo, HOLD.yo, FRONT.yo) + DRIFT * interpolate(frame, [CUE.hit, CUE.full], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
     };
 
     /* ── the hit: the mark lands, the ring goes out, the frame kicks ── */
