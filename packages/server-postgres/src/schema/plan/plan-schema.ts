@@ -414,10 +414,75 @@ const describedColumnDefault = (column: ColumnDescriptor, type: PgType): ColumnD
 };
 
 /**
- * A literal default, as the column's type quotes it. The same spellings as
- * {@link literalDefault}, chosen by the Postgres type rather than by the
- * property's: a native array, a vector and a `bytea` take none (the driver
- * still applies the value on create), exactly as their legacy reading did.
+ * One item of an array default, as an element of Postgres's array literal
+ * (`{a,"b c"}`): double-quoted with `\\` and `"` escaped, so a space, a comma,
+ * a brace, an empty string or the word `NULL` stays the string it is.
+ * `undefined` for an item the element type does not hold.
+ */
+const arrayElementLiteral = (item: unknown, of: PgType): string | undefined => {
+    const quoted = (text: string): string => `"${text.replace(/[\\"]/g, ch => `\\${ch}`)}"`;
+    switch (of.kind) {
+        case "text":
+        case "varchar":
+        case "char":
+        case "uuid":
+        case "enum":
+        case "custom":
+            return typeof item === "string" ? quoted(item) : undefined;
+        case "smallint":
+        case "integer":
+        case "bigint":
+        case "real":
+        case "doublePrecision":
+        case "numeric":
+            return typeof item === "number" && Number.isFinite(item) ? String(item) : undefined;
+        case "boolean":
+            return typeof item === "boolean" ? (item ? "true" : "false") : undefined;
+        case "timestamptz":
+        case "date":
+        case "time": {
+            const literal = dateDefaultLiteral(item, of);
+            return literal === undefined ? undefined : quoted(literal);
+        }
+        default:
+            return undefined;
+    }
+};
+
+/**
+ * An array default as Postgres's array literal, `'{…}'`, uncast: the column's
+ * own type reads it, in `CREATE TABLE` and in `SET DEFAULT` alike, and the
+ * catalogue prints it back as `'{…}'::<type>[]`, which introspection reads as
+ * the same list. `undefined` when any item is not one the element type holds.
+ */
+const arrayDefaultLiteral = (value: unknown, of: PgType): ColumnDefault | undefined => {
+    if (!Array.isArray(value)) return undefined;
+    const items: string[] = [];
+    for (const item of value) {
+        const literal = arrayElementLiteral(item, of);
+        if (literal === undefined) return undefined;
+        items.push(literal);
+    }
+    return { kind: "literal", value, sql: quoteSqlLiteral(`{${items.join(",")}}`) };
+};
+
+/** Base64 as hex, without Node's `Buffer` (the planner also runs outside Node); `undefined` when it is not base64. */
+const base64Hex = (base64: string): string | undefined => {
+    let binary: string;
+    try {
+        binary = atob(base64);
+    } catch {
+        return undefined;
+    }
+    return Array.from(binary, ch => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+};
+
+/**
+ * A literal default, as the column's type quotes it, chosen by the Postgres
+ * type rather than by the property's. A value the type cannot hold (a string
+ * on a number column, a vector of the wrong length) is no DEFAULT rather than
+ * a schema that cannot be applied; {@link ColumnPlan.defaultNotWritten} then
+ * says so.
  */
 const definedLiteralDefault = (value: unknown, type: PgType): ColumnDefault | undefined => {
     if (value === undefined || value === null) return undefined;
@@ -447,11 +512,30 @@ const definedLiteralDefault = (value: unknown, type: PgType): ColumnDefault | un
             return literal === undefined ? undefined : { kind: "literal", value: literal, sql: quoteSqlLiteral(literal) };
         }
         // A custom scalar takes a string literal, which Postgres reads as the
-        // column's type (`'10.0.0.1'` for `inet`, `'1 day'` for `interval`).
+        // column's type (`'10.0.0.1'` for `inet`, `'1 day'` for `interval`);
+        // a custom array (`inet[]`) a list of them.
         case "custom":
-            return typeof value === "string" && !/\]\s*$/.test(type.sqlType)
-                ? { kind: "literal", value, sql: quoteSqlLiteral(value) }
+            if (/\]\s*$/.test(type.sqlType)) return arrayDefaultLiteral(value, type);
+            return typeof value === "string" ? { kind: "literal", value, sql: quoteSqlLiteral(value) } : undefined;
+        case "array":
+            return arrayDefaultLiteral(value, type.of);
+        // pgvector's text form, `'[1,2,3]'`, with exactly the declared
+        // number of dimensions: Postgres refuses any other count.
+        case "vector":
+            return Array.isArray(value) && value.length === type.dimensions &&
+                value.every(item => typeof item === "number" && Number.isFinite(item))
+                ? { kind: "literal", value, sql: quoteSqlLiteral(`[${value.map(String).join(",")}]`) }
                 : undefined;
+        // `bytea` takes the text the driver sends: `'\x…'` hex or Postgres's
+        // escape format, and a `data:application/octet-stream;base64,` URL
+        // decoded, as the driver decodes one.
+        case "bytea": {
+            if (typeof value !== "string") return undefined;
+            const base64 = /^data:application\/octet-stream;base64,(.+)$/s.exec(value)?.[1];
+            if (base64 === undefined) return { kind: "literal", value, sql: quoteSqlLiteral(value) };
+            const hex = base64Hex(base64);
+            return hex === undefined ? undefined : { kind: "literal", value, sql: quoteSqlLiteral(`\\x${hex}`) };
+        }
         case "json":
         case "jsonb": {
             let json: string | undefined;
@@ -481,6 +565,7 @@ function planDescribedColumn(described: ColumnDescriptor, ctx: DescribedColumnCo
     const type = describedPgType(described, site);
     const authDefinition = auth && !isKey ? authUsersColumnDefinition(column) : undefined;
 
+    const columnDefault = describedColumnDefault(described, type);
     const plan: ColumnPlan = {
         key,
         column,
@@ -488,10 +573,14 @@ function planDescribedColumn(described: ColumnDescriptor, ctx: DescribedColumnCo
         nullable: !isKey && described.nullable,
         primaryKey: isKey,
         unique: !isKey && described.unique === true,
-        default: describedColumnDefault(described, type),
+        default: columnDefault,
         sqlDefinition: authDefinition,
         source: { kind: "property", propName: key, slug: ctx.slug }
     };
+    if (columnDefault === undefined && described.default?.kind === "literal" && described.generated === undefined &&
+        described.default.value !== undefined && described.default.value !== null) {
+        plan.defaultNotWritten = true;
+    }
     if (described.generated !== undefined) {
         plan.generated = { expression: described.generated.expression, stored: true };
     }

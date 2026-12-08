@@ -838,9 +838,10 @@ function literalOf(raw: string, type: ColumnType): unknown {
             const value = text ?? raw.replace(/^\((.*)\)$/, "$1").replace(/::[\w\s]+$/, "");
             return /^-?\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value)) ? Number(value) : undefined;
         }
+        // `true` as a column's default; `t`, quoted, as an array's item.
         case "boolean":
-            if (/^true$/i.test(raw)) return true;
-            if (/^false$/i.test(raw)) return false;
+            if (/^(true|t)$/i.test(text ?? raw)) return true;
+            if (/^(false|f)$/i.test(text ?? raw)) return false;
             return undefined;
         case "json":
         case "jsonb": {
@@ -856,8 +857,68 @@ function literalOf(raw: string, type: ColumnType): unknown {
         case "time":
         case "timestamptz":
             return text !== undefined && /^\d/.test(text) ? text : undefined;
+        // `'{a,"b c"}'::text[]`, as the catalogue prints the array literal
+        // the planner writes: read back as the same list.
+        case "array": {
+            if (text === undefined) return undefined;
+            const items = arrayLiteralItems(text);
+            if (items === undefined) return undefined;
+            const values: unknown[] = [];
+            for (const item of items) {
+                const value = item === null ? undefined : literalOf(`'${item.replace(/'/g, "''")}'`, type.of);
+                if (value === undefined) return undefined;
+                values.push(value);
+            }
+            return values;
+        }
+        // pgvector's `'[1,2,3]'::vector`.
+        case "vector": {
+            if (text === undefined || !/^\[.*\]$/s.test(text)) return undefined;
+            const values = text.slice(1, -1).split(",").map(item => Number(item.trim()));
+            return values.length === type.dimensions && values.every(Number.isFinite) ? values : undefined;
+        }
+        case "bytea":
+            return text;
         default:
             return undefined;
+    }
+}
+
+/**
+ * The items of a one-dimensional Postgres array literal (`{a,"b c",NULL}`),
+ * unquoted and unescaped; `null` for an unquoted `NULL`. `undefined` for
+ * anything else — a nested array, a bound, a stray quote.
+ */
+function arrayLiteralItems(literal: string): (string | null)[] | undefined {
+    const body = /^\{(.*)\}$/s.exec(literal.trim())?.[1];
+    if (body === undefined) return undefined;
+    if (body.trim() === "") return [];
+    const items: (string | null)[] = [];
+    let at = 0;
+    for (;;) {
+        while (body[at] === " ") at++;
+        if (body[at] === "\"") {
+            let item = "";
+            at++;
+            while (at < body.length && body[at] !== "\"") {
+                if (body[at] === "\\") at++;
+                if (at >= body.length) return undefined;
+                item += body[at++];
+            }
+            if (body[at] !== "\"") return undefined;
+            at++;
+            items.push(item);
+        } else {
+            const end = body.indexOf(",", at);
+            const raw = (end === -1 ? body.slice(at) : body.slice(at, end)).trim();
+            if (raw === "" || /["{}\\]/.test(raw)) return undefined;
+            items.push(/^null$/i.test(raw) ? null : raw);
+            at = end === -1 ? body.length : end;
+        }
+        while (body[at] === " ") at++;
+        if (at >= body.length) return items;
+        if (body[at] !== ",") return undefined;
+        at++;
     }
 }
 

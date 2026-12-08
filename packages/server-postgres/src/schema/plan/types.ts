@@ -190,6 +190,13 @@ export interface ColumnPlan {
      */
     touchOnUpdate?: boolean;
     /**
+     * True when the property declares a literal default that no DDL DEFAULT
+     * can state (a value its type cannot hold): the driver applies it on its
+     * own creates, and nothing backfills existing rows. A withheld NOT NULL
+     * says so instead of asking for a default the property already has.
+     */
+    defaultNotWritten?: boolean;
+    /**
      * True when a *declared property* emits this column and a relation
      * contributes only the constraint — `postId` with `columnName: "post_id"`
      * beside a `belongsTo` on `post_id`. Both used to emit the column and

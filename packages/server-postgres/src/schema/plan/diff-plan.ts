@@ -791,8 +791,12 @@ export function diffPlanAgainstCatalogue(
                       "against data that does not have a value yet.",
                 remedy: column.source.kind === "relation" || column.source.kind === "reference"
                     ? "Backfill the column, then add the constraint — or make the relation optional."
-                    : "Backfill the column, then add the constraint — or give the property a " +
-                      "default so every existing row gets one."
+                    : column.defaultNotWritten
+                        ? "The property's default is not a value its column type holds, so it cannot be written " +
+                          "as a column DEFAULT and backfills nothing: correct the default, or backfill the column, " +
+                          "then add the constraint."
+                        : "Backfill the column, then add the constraint — or give the property a " +
+                          "default so every existing row gets one."
             });
         }
         addColumn(table, column.column, renderColumnDefinition(applicable));
