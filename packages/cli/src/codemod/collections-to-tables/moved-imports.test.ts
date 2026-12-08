@@ -32,7 +32,12 @@ afterAll(() => {
     for (const dir of scratch) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function materialize(): string {
+/**
+ * The fixture, copied out. With `scope`, every `@corabase/` in it is written
+ * in that scope instead: a project on 0.25–0.30 (the only projects this
+ * codemod is for) imports `@rebasepro/*` unless `cora upgrade` ran first.
+ */
+function materialize(scope?: string): string {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "codemod-moved-")));
     scratch.push(dir);
     const input = path.join(FIXTURE, "input");
@@ -43,7 +48,8 @@ function materialize(): string {
             else {
                 const target = path.join(dir, path.relative(input, source)).replace(/\.txt$/, "");
                 fs.mkdirSync(path.dirname(target), { recursive: true });
-                fs.copyFileSync(source, target);
+                if (scope) fs.writeFileSync(target, fs.readFileSync(source, "utf8").replaceAll("@corabase/", scope));
+                else fs.copyFileSync(source, target);
             }
         }
     };
@@ -122,6 +128,26 @@ describe("cora migrate sdk-calls: moved, renamed and removed names", () => {
         // A backend file composing callbacks is pointed at the table-hook helper, not moved to the panel's package.
         expect(read(dir, "backend/src/hooks.ts")).toContain(`import { composeCallbacks } from "@corabase/server";`);
         expect(steps).toContain("`composeCallbacks` from @corabase/server — on the backend, use `composeTableHooks` from @corabase/common");
+    });
+
+    it("moves the same names in a project still on the @rebasepro scope, and keeps that scope", async () => {
+        const currentDir = materialize();
+        const current = await rewriteSdkCalls(currentDir);
+        const legacyDir = materialize("@rebasepro/");
+        const legacy = await rewriteSdkCalls(legacyDir);
+        const relative = (dir: string, files: ReadonlyMap<string, string>) =>
+            [...files.keys()].map(file => path.relative(dir, file).split(path.sep).join("/")).sort();
+
+        expect(relative(legacyDir, legacy.files)).toEqual(relative(currentDir, current.files));
+        expect(legacy.files.size).toBeGreaterThan(0);
+        for (const [file, content] of current.files) {
+            const twin = path.join(legacyDir, path.relative(currentDir, file));
+            expect(legacy.files.get(twin), path.relative(currentDir, file)).toBe(content.replaceAll("@corabase/", "@rebasepro/"));
+        }
+        expect(legacy.report.manualSteps.length).toBe(current.report.manualSteps.length);
+        // The destination is added in the scope the project's other packages are in, at their range.
+        expect(legacy.report.dependencies.map(added => `${added.file} ${added.name}`))
+            .toEqual(["backend/package.json @rebasepro/cms-types", "frontend/package.json @rebasepro/cms-types"]);
     });
 
     it("changes nothing on its own output", async () => {
