@@ -39,7 +39,7 @@ import type {
     TableDescriptor,
     UnmappedTable
 } from "@corabase/types";
-import { classifyTable, policyToSecurityRule, tableGeneratedPolicyNames } from "@corabase/common";
+import { isCorabaseInternalTable, policyToSecurityRule, tableGeneratedPolicyNames } from "@corabase/common";
 import { isAuthUsersReference, isCallerIdDefault, objectsLeftBehind, plainIndexes, translateSupabaseRoles, type LeftBehind } from "./introspect-foreign";
 import { firstFreeKey, toWireKey } from "@corabase/utils";
 
@@ -240,7 +240,7 @@ export async function describeUnmappedTables(
     const joinTables = identifyJoinTables(tablesMap);
     const candidates = metadata.tables
         .map(row => row.table_name)
-        .filter(name => !options.mapped.has(name) && !joinTables.has(name) && classifyTable(name, schema) !== "corabase-internal");
+        .filter(name => !options.mapped.has(name) && !joinTables.has(name) && !isCorabaseInternalTable(name, schema));
     const out: UnmappedTable[] = [];
     for (const name of candidates) {
         const row = metadata.tables.find(candidate => candidate.table_name === name);
