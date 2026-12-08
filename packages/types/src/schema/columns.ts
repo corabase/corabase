@@ -96,8 +96,18 @@ function unsupportedMessage<T extends string>(type: T): UnsupportedType<T> {
     return `Corabase has no \`col.${type}()\`: write \`col.custom({ dataType: "${type}" })\`. The value passes through as the driver returns it (a string).`;
 }
 
-/** The brand of a {@link sql} expression. */
-export const SQL_BRAND = "corabase.sql";
+/**
+ * The brand of a {@link sql} expression.
+ *
+ * Still the pre-rename string, as 0.41 shipped it, for the reason `TABLE_BRAND`
+ * gives: a table module built with this version may be read by a CLI or server
+ * of 0.41 or earlier, which recognises only it. The `corabase.` spelling is
+ * recognised too, so the release that starts writing it is read by this one.
+ */
+export const SQL_BRAND = "rebase.sql";
+
+/** Every brand a {@link sql} expression is recognised by: what this version writes, and what the next one will. */
+const SQL_BRANDS: ReadonlySet<unknown> = new Set([SQL_BRAND, "corabase.sql"]);
 
 /**
  * A SQL expression written with the {@link sql} tag: `sql\`now()\``.
@@ -106,7 +116,7 @@ export const SQL_BRAND = "corabase.sql";
  */
 export interface SqlTemplate {
     /** Marks a value as written with the {@link sql} tag. */
-    readonly brand: typeof SQL_BRAND;
+    readonly brand: typeof SQL_BRAND | "corabase.sql";
     /** The expression, exactly as written between the backticks. */
     readonly text: string;
 }
@@ -133,7 +143,7 @@ export function sql(strings: TemplateStringsArray, ...values: Refusal["sqlInterp
  * @group Schema
  */
 export function isSqlTemplate(value: unknown): value is SqlTemplate {
-    return typeof value === "object" && value !== null && "brand" in value && value.brand === SQL_BRAND &&
+    return typeof value === "object" && value !== null && "brand" in value && SQL_BRANDS.has(value.brand) &&
         "text" in value && typeof value.text === "string";
 }
 

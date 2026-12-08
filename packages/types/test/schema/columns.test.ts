@@ -1,4 +1,4 @@
-import { col, isColumnBuilder, json, normalizeStorage, normalizeValidation, parseByteSize, pgEnum, sql } from "../../src/schema";
+import { col, isColumnBuilder, isSqlTemplate, json, normalizeStorage, normalizeValidation, parseByteSize, pgEnum, sql } from "../../src/schema";
 import type { ColumnDef, ColumnType } from "../../src/schema";
 import { bucket } from "../../src/types/resource_kinds";
 import { resetDeclaredResources } from "../../src/types/resources";
@@ -288,6 +288,22 @@ describe("isColumnBuilder", () => {
         expect(isColumnBuilder({ def: {} })).toBe(false);
         expect(isColumnBuilder(null)).toBe(false);
         expect(isColumnBuilder("text")).toBe(false);
+    });
+});
+
+describe("isSqlTemplate", () => {
+    // Two copies of the package across the rename meet in one process (a global
+    // `cora` older than the project's packages): each must read the other's `sql```.
+    it("recognises a sql`` expression from any copy of the package", () => {
+        expect(isSqlTemplate(sql`now()`)).toBe(true);
+        expect(isSqlTemplate({ brand: "rebase.sql", text: "now()" })).toBe(true);
+        expect(isSqlTemplate({ brand: "corabase.sql", text: "now()" })).toBe(true);
+        expect(isSqlTemplate({ brand: "other.sql", text: "now()" })).toBe(false);
+        expect(isSqlTemplate({ brand: "rebase.sql" })).toBe(false);
+    });
+
+    it("writes the brand 0.41 and earlier recognise", () => {
+        expect(sql`now()`.brand).toBe("rebase.sql");
     });
 });
 
