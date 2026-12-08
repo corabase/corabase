@@ -1,8 +1,8 @@
 ---
-sourceHash: 2dfeffb933e6e36e
+sourceHash: f05910ef11b242db
 title: "Recette : Publication éditoriale"
 sidebar_label: Publication éditoriale
-description: "Gérez un blog ou une salle de rédaction sur Corabase : rédacteurs et éditeurs, révision, publication planifiée, brouillons d'articles en ligne, prévisualisations, traductions, médiathèque, blocs de contenu, flux, notes éditoriales et import WordPress."
+description: "Gérez un blog ou une salle de rédaction sur Corabase : rédacteurs et éditeurs, révision, publication planifiée, brouillons d'articles en ligne, lots de publication, prévisualisations, traductions, médiathèque, blocs de contenu, flux, notes éditoriales et import WordPress."
 ---
 
 ## Vue d'ensemble
@@ -15,6 +15,7 @@ Cette recette met en place le volet éditorial d'une publication sur Corabase. C
 | Un tableau par statut, avec des boutons Soumettre et Publier | [Vue Kanban](/docs/frontend/view-modes/), [actions d'entité](/docs/frontend/entity-actions/) |
 | Publication et dépublication planifiées | Un [cron job](/docs/backend/cron-jobs/) |
 | Modifier un article en ligne sans altérer la version publiée avant publication | Une table de brouillons et deux actions d'entité |
+| Publier ensemble, à une heure donnée, les modifications de plusieurs articles | Une table de lots de publication et un cron qui les applique en un seul [batch](/docs/backend/writes/#cross-table-batches) |
 | Un aperçu des modifications non enregistrées | Une [vue d'entité](/docs/frontend/entity-views/) |
 | Traductions, champs SEO, blocs de contenu | Colonnes JSON structurées ([Documents JSON](/docs/schema/json/)) |
 | Une médiathèque avec texte alternatif et crédits | Une table `media` et une relation |
@@ -233,7 +234,7 @@ import { posts } from "./posts";
 export const postDrafts = defineTable("post_drafts", {
     columns: {
         ...posts.config.columns,
-        postId: col.text().readOnly(),
+        postId: col.text().notNull(),
     },
     rls: [
         { operations: ["select", "insert", "update"], ownerField: "createdBy", roles: ["writer"] },
@@ -249,6 +250,9 @@ import type { postDrafts } from "../../../backend/schema/post_drafts";
 
 export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
     icon: "FilePen",
+    // Read-only in the form. Not `.readOnly()` on the column: that refuses
+    // every API write, the insert of "Draft changes" below included.
+    fields: { postId: { readOnly: true } },
     entityActions: [
         {
             key: "apply",
@@ -288,6 +292,76 @@ export const draftChanges: TableEntityAction = {
 ```
 
 N'importe quel membre de l'équipe peut préparer un brouillon. Seul un éditeur peut le publier, car le publier équivaut à mettre à jour un article publié, ce que la règle restrictive sur `posts` interdit à tous les autres utilisateurs.
+
+## Lots de publication
+
+Un lot de publication réunit les brouillons de plusieurs articles et les publie en une fois : un lancement, la refonte d'une rubrique, une correction sur de nombreux articles. C'est une table à part entière, vers laquelle pointe chaque brouillon :
+
+```ts
+// backend/schema/releases.ts
+import { defineTable, col } from "@corabase/server/schema";
+
+export const releases = defineTable("releases", {
+    columns: {
+        id:        col.uuid().primaryKey().defaultRandom(),
+        name:      col.text().notNull(),
+        status:    col.enum(["open", "scheduled", "published"]).default("open"),
+        publishAt: col.timestamp({ withTimezone: true }),
+    },
+    rls: [
+        { operations: ["select", "insert", "update", "delete"], roles: ["editor"] },
+    ],
+});
+```
+
+Dans `backend/schema/post_drafts.ts`, donnez la relation aux brouillons (`rel` vient du même import de `@corabase/server/schema`) :
+
+```ts
+relations: {
+    release: rel.belongsTo(() => releases),
+},
+```
+
+Le formulaire du brouillon propose maintenant un sélecteur de lot, et les lignes portent le lot sous `releaseId`. Un éditeur remplit un lot en le choisissant sur chaque brouillon, puis fixe son `publishAt` et passe son statut à `scheduled`. Un second cron applique chaque lot arrivé à échéance :
+
+```typescript
+// backend/crons/publish-releases.ts
+import { defineCron } from "@corabase/server";
+
+type Release = { id: string; status: string; publishAt: string | null };
+type Draft = { id: string; postId: string; releaseId: string | null } & Record<string, unknown>;
+
+export default defineCron({
+    schedule: "* * * * *",
+    name: "Publish due releases",
+
+    async handler(ctx) {
+        const data = ctx.corabase.dataAsAdmin;
+        const now = new Date().toISOString();
+
+        const { data: due } = await data.table<Release>("releases").find({
+            where: { status: ["==", "scheduled"], publishAt: ["<=", now] }
+        });
+        for (const release of due) {
+            const { data: drafts } = await data.table<Draft>("post_drafts").find({
+                where: { releaseId: ["==", release.id] },
+                limit: 1000
+            });
+            // One transaction: every post in the release changes, or none does.
+            await data.batch([
+                ...drafts.flatMap(({ id, postId, releaseId: _release, status: _status, createdBy: _createdBy, __order: _order, ...changes }) => [
+                    { op: "update" as const, table: "posts", id: postId, values: changes },
+                    { op: "delete" as const, table: "post_drafts", id }
+                ]),
+                { op: "update", table: "releases", id: release.id, values: { status: "published" } }
+            ]);
+        }
+        return { releases: due.length };
+    }
+});
+```
+
+`batch` écrit dans plusieurs tables en une seule transaction, avec les hooks, la validation et la sécurité au niveau des lignes de chaque table : si le lot ne peut pas mettre à jour un article, tous les articles restent tels quels et le lot reste `scheduled` pour le passage suivant. L'onglet Historique de chaque article montre le lot comme un seul enregistrement, avec un bouton pour l'annuler.
 
 ## Prévisualisations
 

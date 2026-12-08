@@ -1,8 +1,8 @@
 ---
-sourceHash: 2dfeffb933e6e36e
+sourceHash: f05910ef11b242db
 title: "Rezept: Redaktionelles Publizieren"
 sidebar_label: Redaktionelles Publizieren
-description: "Betreiben Sie einen Blog oder Newsroom auf Corabase: Autoren und Redakteure, Review-Prozesse, geplante Veröffentlichungen, Entwürfe von Live-Beiträgen, Vorschauen, Übersetzungen, eine Medienbibliothek, Inhaltsblöcke, Feeds, redaktionelle Notizen und ein WordPress-Import."
+description: "Betreiben Sie einen Blog oder Newsroom auf Corabase: Autoren und Redakteure, Review-Prozesse, geplante Veröffentlichungen, Entwürfe von Live-Beiträgen, Releases, Vorschauen, Übersetzungen, eine Medienbibliothek, Inhaltsblöcke, Feeds, redaktionelle Notizen und ein WordPress-Import."
 ---
 
 ## Übersicht
@@ -16,6 +16,7 @@ ein dokumentierter Erweiterungspunkt, sodass Sie nur die Komponenten verwenden k
 | Ein Board nach Status mit Submit- und Publish-Buttons | [Kanban-Ansicht](/docs/frontend/view-modes/), [Entity Actions](/docs/frontend/entity-actions/) |
 | Geplante Veröffentlichung und Depublikation | Einem [Cron-Job](/docs/backend/cron-jobs/) |
 | Bearbeiten eines Live-Beitrags, ohne ihn vor der Veröffentlichung zu verändern | Einer Entwurfstabelle und zwei Entity Actions |
+| Änderungen an mehreren Beiträgen gemeinsam zu einem festen Zeitpunkt veröffentlichen | Einer Release-Tabelle und einem Cron-Job, der sie in einem [Batch](/docs/backend/writes/#cross-table-batches) anwendet |
 | Eine Vorschau ungespeicherter Änderungen | Einer [Entity View](/docs/frontend/entity-views/) |
 | Übersetzungen, SEO-Felder, Inhaltsblöcke | JSON-Spalten mit definierter Struktur ([JSON-Dokumente](/docs/schema/json/)) |
 | Eine Medienbibliothek mit Alt-Text und Quellenangabe | Einer `media`-Tabelle und einer Relation |
@@ -257,7 +258,7 @@ import { posts } from "./posts";
 export const postDrafts = defineTable("post_drafts", {
     columns: {
         ...posts.config.columns,
-        postId: col.text().readOnly(),
+        postId: col.text().notNull(),
     },
     rls: [
         { operations: ["select", "insert", "update"], ownerField: "createdBy", roles: ["writer"] },
@@ -273,6 +274,9 @@ import type { postDrafts } from "../../../backend/schema/post_drafts";
 
 export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
     icon: "FilePen",
+    // Read-only in the form. Not `.readOnly()` on the column: that refuses
+    // every API write, the insert of "Draft changes" below included.
+    fields: { postId: { readOnly: true } },
     entityActions: [
         {
             key: "apply",
@@ -315,6 +319,76 @@ export const draftChanges: TableEntityAction = {
 Jedes Redaktionsmitglied kann einen Entwurf vorbereiten. Nur ein Redakteur kann ihn veröffentlichen,
 da die Veröffentlichung einer Aktualisierung eines bereits publizierten Beitrags entspricht – was die
 restriktive Regel auf `posts` für alle anderen Personen verweigert.
+
+## Releases
+
+Ein Release fasst Entwürfe mehrerer Beiträge zusammen und veröffentlicht sie zu einem Zeitpunkt: ein Launch, die Neugestaltung einer Rubrik, eine Korrektur über viele Artikel hinweg. Es ist eine eigene Tabelle, auf die jeder Entwurf verweist:
+
+```ts
+// backend/schema/releases.ts
+import { defineTable, col } from "@corabase/server/schema";
+
+export const releases = defineTable("releases", {
+    columns: {
+        id:        col.uuid().primaryKey().defaultRandom(),
+        name:      col.text().notNull(),
+        status:    col.enum(["open", "scheduled", "published"]).default("open"),
+        publishAt: col.timestamp({ withTimezone: true }),
+    },
+    rls: [
+        { operations: ["select", "insert", "update", "delete"], roles: ["editor"] },
+    ],
+});
+```
+
+Geben Sie den Entwürfen in `backend/schema/post_drafts.ts` die Relation (`rel` kommt aus demselben Import von `@corabase/server/schema`):
+
+```ts
+relations: {
+    release: rel.belongsTo(() => releases),
+},
+```
+
+Das Formular des Entwurfs hat jetzt eine Auswahl für das Release, und die Zeilen tragen das Release als `releaseId`. Ein Redakteur füllt ein Release, indem er es bei jedem Entwurf auswählt, und setzt dann sein `publishAt` und seinen Status auf `scheduled`. Ein zweiter Cron-Job wendet jedes fällige Release an:
+
+```typescript
+// backend/crons/publish-releases.ts
+import { defineCron } from "@corabase/server";
+
+type Release = { id: string; status: string; publishAt: string | null };
+type Draft = { id: string; postId: string; releaseId: string | null } & Record<string, unknown>;
+
+export default defineCron({
+    schedule: "* * * * *",
+    name: "Publish due releases",
+
+    async handler(ctx) {
+        const data = ctx.corabase.dataAsAdmin;
+        const now = new Date().toISOString();
+
+        const { data: due } = await data.table<Release>("releases").find({
+            where: { status: ["==", "scheduled"], publishAt: ["<=", now] }
+        });
+        for (const release of due) {
+            const { data: drafts } = await data.table<Draft>("post_drafts").find({
+                where: { releaseId: ["==", release.id] },
+                limit: 1000
+            });
+            // One transaction: every post in the release changes, or none does.
+            await data.batch([
+                ...drafts.flatMap(({ id, postId, releaseId: _release, status: _status, createdBy: _createdBy, __order: _order, ...changes }) => [
+                    { op: "update" as const, table: "posts", id: postId, values: changes },
+                    { op: "delete" as const, table: "post_drafts", id }
+                ]),
+                { op: "update", table: "releases", id: release.id, values: { status: "published" } }
+            ]);
+        }
+        return { releases: due.length };
+    }
+});
+```
+
+`batch` schreibt tabellenübergreifend in einer Transaktion, mit den Hooks, der Validierung und der Row-Level Security jeder Tabelle. Kann das Release einen Beitrag nicht aktualisieren, bleiben alle Beiträge, wie sie waren, und das Release bleibt für den nächsten Lauf `scheduled`. Der Verlauf-Tab jedes Beitrags zeigt das Release als eine einzige Speicherung, mit einer Schaltfläche zum Zurücksetzen.
 
 ## Vorschauen
 

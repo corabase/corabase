@@ -1,8 +1,8 @@
 ---
-sourceHash: 2dfeffb933e6e36e
+sourceHash: f05910ef11b242db
 title: "Receita: Publicação editorial"
 sidebar_label: Publicação editorial
-description: "Execute um blog ou redação no Corabase: redatores e editores, revisão, publicação agendada, rascunhos de posts ativos, pré-visualizações, traduções, biblioteca de mídia, blocos de conteúdo, feeds, notas editoriais e importação do WordPress."
+description: "Execute um blog ou redação no Corabase: redatores e editores, revisão, publicação agendada, rascunhos de posts ativos, lançamentos, pré-visualizações, traduções, biblioteca de mídia, blocos de conteúdo, feeds, notas editoriais e importação do WordPress."
 ---
 
 ## Visão Geral
@@ -16,6 +16,7 @@ um ponto de extensão documentado, permitindo que você use apenas o que precisa
 | Um quadro por status, com botões Enviar e Publicar | [Visualização Kanban](/docs/frontend/view-modes/), [ações de entidade](/docs/frontend/entity-actions/) |
 | Publicação e despublicação agendadas | Uma [tarefa cron](/docs/backend/cron-jobs/) |
 | Edição de post publicado sem alterá-lo até a publicação | Uma tabela de rascunhos e duas ações de entidade |
+| Publicar alterações em vários posts juntos, em um horário definido | Uma tabela de lançamentos e uma tarefa cron que os aplica em um único [batch](/docs/backend/writes/#cross-table-batches) |
 | Uma pré-visualização de alterações não salvas | Uma [visualização de entidade](/docs/frontend/entity-views/) |
 | Traduções, campos de SEO, blocos de conteúdo | Colunas JSON tipadas ([documentos JSON](/docs/schema/json/)) |
 | Uma biblioteca de mídia com texto alternativo e créditos | Uma tabela `media` e uma relação |
@@ -257,7 +258,7 @@ import { posts } from "./posts";
 export const postDrafts = defineTable("post_drafts", {
     columns: {
         ...posts.config.columns,
-        postId: col.text().readOnly(),
+        postId: col.text().notNull(),
     },
     rls: [
         { operations: ["select", "insert", "update"], ownerField: "createdBy", roles: ["writer"] },
@@ -273,6 +274,9 @@ import type { postDrafts } from "../../../backend/schema/post_drafts";
 
 export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
     icon: "FilePen",
+    // Read-only in the form. Not `.readOnly()` on the column: that refuses
+    // every API write, the insert of "Draft changes" below included.
+    fields: { postId: { readOnly: true } },
     entityActions: [
         {
             key: "apply",
@@ -315,6 +319,76 @@ export const draftChanges: TableEntityAction = {
 Qualquer membro da equipe pode preparar um rascunho. Apenas um editor pode publicá-lo,
 pois a publicação consiste na atualização de um post publicado, o que a regra restritiva
 em `posts` recusa para qualquer outro usuário.
+
+## Lançamentos
+
+Um lançamento reúne rascunhos de vários posts e os publica de uma só vez: uma estreia, o redesenho de uma seção, uma correção em muitos artigos. É uma tabela própria, para a qual cada rascunho aponta:
+
+```ts
+// backend/schema/releases.ts
+import { defineTable, col } from "@corabase/server/schema";
+
+export const releases = defineTable("releases", {
+    columns: {
+        id:        col.uuid().primaryKey().defaultRandom(),
+        name:      col.text().notNull(),
+        status:    col.enum(["open", "scheduled", "published"]).default("open"),
+        publishAt: col.timestamp({ withTimezone: true }),
+    },
+    rls: [
+        { operations: ["select", "insert", "update", "delete"], roles: ["editor"] },
+    ],
+});
+```
+
+Em `backend/schema/post_drafts.ts`, dê a relação aos rascunhos (`rel` vem do mesmo import de `@corabase/server/schema`):
+
+```ts
+relations: {
+    release: rel.belongsTo(() => releases),
+},
+```
+
+O formulário do rascunho agora tem um seletor de lançamento, e as linhas trazem o lançamento como `releaseId`. Um editor monta um lançamento escolhendo-o em cada rascunho, depois define seu `publishAt` e muda seu status para `scheduled`. Um segundo cron aplica cada lançamento vencido:
+
+```typescript
+// backend/crons/publish-releases.ts
+import { defineCron } from "@corabase/server";
+
+type Release = { id: string; status: string; publishAt: string | null };
+type Draft = { id: string; postId: string; releaseId: string | null } & Record<string, unknown>;
+
+export default defineCron({
+    schedule: "* * * * *",
+    name: "Publish due releases",
+
+    async handler(ctx) {
+        const data = ctx.corabase.dataAsAdmin;
+        const now = new Date().toISOString();
+
+        const { data: due } = await data.table<Release>("releases").find({
+            where: { status: ["==", "scheduled"], publishAt: ["<=", now] }
+        });
+        for (const release of due) {
+            const { data: drafts } = await data.table<Draft>("post_drafts").find({
+                where: { releaseId: ["==", release.id] },
+                limit: 1000
+            });
+            // One transaction: every post in the release changes, or none does.
+            await data.batch([
+                ...drafts.flatMap(({ id, postId, releaseId: _release, status: _status, createdBy: _createdBy, __order: _order, ...changes }) => [
+                    { op: "update" as const, table: "posts", id: postId, values: changes },
+                    { op: "delete" as const, table: "post_drafts", id }
+                ]),
+                { op: "update", table: "releases", id: release.id, values: { status: "published" } }
+            ]);
+        }
+        return { releases: due.length };
+    }
+});
+```
+
+`batch` escreve em várias tabelas em uma única transação, com os hooks, a validação e a segurança em nível de linha de cada tabela, então, se o lançamento não puder atualizar um post, todos os posts ficam como estavam e o lançamento continua `scheduled` para a próxima execução. A aba Histórico de cada post mostra o lançamento como um único salvamento, com um botão para revertê-lo.
 
 ## Pré-visualizações
 
