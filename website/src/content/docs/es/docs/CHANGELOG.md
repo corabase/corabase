@@ -17,8 +17,8 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 - **Metrics are named with the corabase prefix.** Every series the runtime exposes is `corabase_*` (`corabase_requests_total`, `corabase_db_pool_connections`, …). A scraper whose dashboards or alerts still name `rebase_*` sets `CORABASE_METRICS_LEGACY_NAMES=true`, and every family is repeated under its old name. Corabase Cloud reads either.
 - **The MCP server's tools are named with the corabase prefix.** `corabase_cloud_deploy`, `corabase_db_push`, `corabase_doctor` and the rest: only the new names are listed, and a call by the old `rebase_*` name still reaches the same tool. A permission allowlist that names the old tools asks again until it names the new ones.
 - **The runtime image and the Helm chart moved to the corabase Docker Hub account.** The image is `corabase/server` and the chart `oci://registry-1.docker.io/corabase/corabase`. The `rebasepro` Docker Hub namespace (`rebasepro/server`, `rebasepro/rebase`) no longer exists, so a compose file, chart value, Terraform `image` or Dockerfile `FROM` that names it has to name `corabase/server` instead, for any version. New scaffolds, the self-host compose file, the chart and the Hetzner module already do.
-- **`classifyTable` names the framework's own tables `"corabase-internal"`** (was `"rebase-internal"`). Code that compared the result against the old string compares against the new one.
-- **The built-in auth adapter's id is `"corabase-builtin"`** (was `"rebase-builtin"`). The server accepts either internally; code that compared `authAdapter.id` by value compares against the new one, or accepts both.
+- **Webhook delivery registered by hand needs the legacy task name too.** A library-mode backend that registers `WEBHOOK_DELIVERY_TASK` itself must also register `LEGACY_WEBHOOK_DELIVERY_TASK` with the same handler, or deliveries queued as `rebase.webhook.deliver` before the upgrade are never picked up.
+- **The service user is `service@corabase.internal`, and the OpenAPI extensions are `x-corabase-*`.** A function that recognises service-key calls by `getUser(c).email === "service@rebase.internal"` also accepts the new address; an OpenAPI consumer reads `x-corabase-access` / `x-corabase-tenant` instead of `x-rebase-*`.
 
 ### Changed
 
@@ -48,6 +48,11 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 - **Backups are named `corabase-<db>-<timestamp>.dump`.** Older `rebase-*` backups are still listed, restored and pruned.
 - **The binaries' files have Corabase names.** The CLI runs from `bin/cora.js`, the MCP server from `bin/corabase-mcp.js` and the runtime from `bin/corabase-server.js`; every command name (`cora`, `corabase`, `rebase`, `corabase-mcp`, `rebase-mcp`, `corabase-server`, `rebase-server`, `server`) still runs them, and the old files stay as one-line shims, so a command shim an earlier install generated keeps working.
 - **Vite plugins and the CLI's own names say corabase.** The plugins are `corabase-backend-guard` (`BACKEND_GUARD_PLUGIN_NAME`), `corabase:precompress`, `corabase:preload-fonts` and `corabase-mcp-view*`. `cora skills install` writes the rule index as `corabase.mdc`, `corabase.md` or `corabase.instructions.md` and removes the `rebase.*` index an earlier install wrote, unless someone edited it. The MCP server runs the project's CLI as `cora`. The CLI identifies itself to the Cloud as `corabase-cli/<version> rebase-cli/<version>`. `cora migrate collections-to-tables` writes `@corabase/*`, `corabaseBackendGuard()` and `<CorabaseCMS>`, and marks what it could not carry with `TODO(corabase-migrate)`. `cora eject`'s image runs as the user `corabase`.
+- **The built-in auth adapter still reports the id `"rebase-builtin"`.** The server and the driver accept `"corabase-builtin"` too, so code that compares ids can accept both. The old value stays because a bundle built with 0.40 or 0.41 compares it on the realtime socket.
+- **`classifyTable` still names the framework's own tables `"rebase-internal"`.** `isCorabaseInternalTable` accepts that and `"corabase-internal"`; compare with it rather than with the string.
+- **`rel.hasOne` and `rel.hasMany` keep their options' literal types**, so `DatabaseOf` can see `private` and `access`.
+- **`cora cloud compute set --db-autoscale-max-cpu`, `--db-autoscale-max-memory` and `--no-db-autoscale` are refused before anything is sent** (`not_served`): database autoscaling is not available on Corabase Cloud yet, and these flags made the whole change fail with "Table 'projects' has no column …". Size the database with `--db-cpu` / `--db-memory`.
+- **`cora cloud notifications` says notification webhooks are not available on Corabase Cloud yet** (`not_served`). Alert destinations are set in the console, under the organization's Settings → Destinations.
 
 ### Deprecated
 
@@ -58,6 +63,48 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 
 ### Fixed
 
+- **The MCP server runs the project's own CLI and never downloads one.** Under npm its CLI-backed tools ran `npx cora`, which with no local CLI installed the unscoped npm package `cora` (not Corabase) without asking. They now run the project's installed `cora`, a pre-rename `rebase`, or a global `cora`, and with none say to install `@corabase/cli`.
+- **`cora schema reconcile` runs from a terminal.** Every invocation answered `Unexpected argument "schema"` and planned nothing.
+- **`cora build` and `cora cloud deploy` refuse a project whose `server-postgres` is older than 0.40.0**, declared or installed, and say what to upgrade. They built a bundle whose driver read an empty `cora` schema beside the populated `rebase` one, so sign-in found no users.
+- **`cora build` accepts a frontend guarded by the pre-0.39 `rebaseBackendGuard()`**, which `cora upgrade` leaves in place.
+- **A `register.ts` written by `rebase generate-sdk --register` is still recognised as generated**, so `cora build`, `cora cloud deploy` and `cora generate-sdk` no longer refuse to overwrite it.
+- **`cora dev --docker` works on a project scaffolded before 0.39.** Its compose file names the database in `REBASE_DB_*`, which the CLI did not read, so `--docker` was refused and a remembered `--docker` silently put `cora dev`, `db push`, `db url` and `doctor` on an empty managed database.
+- **`cora upgrade --to <a release before 0.39>` is refused for a project on `@rebasepro/*`**: it wrote `@corabase/x@0.38.x`, which was never published.
+- **`cora upgrade` rewrites source in directories like `distributors/`** (only `dist` and its build outputs are skipped), **and leaves gitignored source alone.**
+- **`cora upgrade` lists what it cannot rewrite:** the command lines that still run `@rebasepro/cli` (package.json scripts, CI steps, Dockerfiles; `--json`: `legacyCommands`) and a pre-0.39 compose file's `${REBASE_VERSION}` runtime pin (`--json`: `runtimeVersionPins`). `--help` names the old files it renames.
+- **`cora migrate sdk-calls` moves the imports of a project still on `@rebasepro/*`.**
+- **`cora generate view` and `cora verify` recognise a `<RebaseCMS>` mount.**
+- **A project still on `@rebasepro/*` is told to run `cora upgrade`** by `db push`, `schema generate` and `doctor`, instead of being told to install `@corabase/server-postgres`.
+- **A flag given no value is a usage error naming the flag and the command's help**, not a crash. **A bare `cora db backups` shows the driver's help.**
+- **`cora cloud connect <url>` works again.** The control plane answers the instance's two variables as `REBASE_PLATFORM_TOKEN_KEY` / `_AUDIENCE`; the CLI reads either spelling and always writes the `CORABASE_` names, with a line for servers older than 0.39.
+- **`cora cloud env reveal CORABASE_SERVICE_KEY` prints production's service key** from control planes that release it only under its old name; `REBASE_SERVICE_KEY` is accepted as the same key, with `--preview` too.
+- **Compute dials given as `--cpu=1` are applied** by `compute set` and `projects create`, which dropped the `=` form silently.
+- **`cora cloud db pitr status` shows a staged restore's progress** beside the recovery window (`--json`: `restore`). **`cora cloud sleep on` says when the project's runtime needs updating** instead of asking to confirm scheduled work.
+- **The realtime socket opts in under `rebase_caps` too**, so a 0.38 to 0.41 server still answers its `hello`; **a revoked session or disabled account is refused there with its code again** for bundles built with 0.40 or 0.41.
+- **A session survives the move from `rebase_auth` to `corabase_auth` with a storage that answers only to the old key**, and **the MCP consent screen no longer signs out a frontend built with the pre-rename SDK.**
+- **Jobs and webhooks raised inside a write ride that write whichever side predates the rename.** With a 0.40/0.41 bundle on a newer image, or the reverse, a job enqueued from an `afterSave` committed on its own.
+- **`REBASE_PROVISION=false` set after import turns provisioning off** in `initializeCorabaseBackend`, as `CORABASE_PROVISION=false` does.
+- **Upgrading from 0.38 keeps the development service key and VAPID keys** cached in the old dev secrets file.
+- **The self-host compose file and `quickstart.sh` read a `.env` written before the rename** (`REBASE_PROVISION`, `REBASE_MIGRATE_ON_BOOT`, `REBASE_VERSION`, the service key), instead of silently using the defaults.
+- **An MCP app saved before the rename compiles and opens with its `@rebasepro/*` imports**, and **the stdio MCP server reads `skill://rebase-<name>/…`**, as the hosted `/mcp` already did.
+- **A table whose `defaultSelectedView` is `"__rebase_history"` opens its records on the history tab again.**
+- **A `defineView` query that names `rebase.<table>` works on a database 0.40 created.** Boot and `cora db push` failed with `relation "rebase.users" does not exist` and created no views; the query now runs against `cora`, boot and push warn once per view, and a view created before the move is kept.
+- **An index or view created before 0.40 on a table declared `schema: "rebase"` is still the declared one.** Every such index (every scaffold's users table, and the indexes derived for its foreign keys) got an identical twin at boot and was dropped and rebuilt by `cora db push`. Boot and push now rename it, and boot drops a twin 0.40/0.41 already built.
+- **`cora db branch create | delete | prune` on a database still on the `rebase` schema no longer creates a `cora` schema beside it**, which made every later boot, `db push` and `db migrate` refuse with a schema conflict; `branch list` and `info` show those branches again. The schema-conflict refusal no longer tells you to drop a schema.
+- **`cora db schema-rename` moves the request role with the schema**, copying every grant `rebase_user` holds to `cora_user`. A deployment with `CORABASE_PROVISION=false` that followed the upgrade guide failed every signed-in request. Such a boot now refuses, naming `cora db schema-rename`, while the move was never made.
+- **A `backend/sql` file can retype or drop a column of a table moved to `cora`**, at boot and in `cora db push`.
+- **The first boot after the change-capture functions were renamed keeps the old function's row-compatibility window.**
+- **Corabase's own tables stay out of "Import an existing table"** whichever release supplies the runtime image or the bundle's driver.
+- **The `rebase` to `cora` SQL rewrite leaves a table, alias or CTE named `rebase` alone**, and keeps rewriting after a nested dollar quote.
+- **Two copies of the types package across the rename agree:** a `sql` default from either brand is read as SQL, and a driver or plugin built against `@rebasepro/types` shares its registries, resource handles, kind map, capabilities and unsupported-method marker.
+- **An UPDATE of a table with a `col.time()` (or `timetz`) `.onUpdateNow()` column stamps the column** instead of failing.
+- **An array, vector or bytea `.default(...)` is written as the column's DEFAULT**, so raw inserts and a new NOT NULL column on a populated table get it; `schema introspect` reads it back. The first boot after the upgrade adds the missing DEFAULT to such existing columns.
+- **`schema introspect` keeps a covering index's INCLUDE columns**, so the next push no longer swaps the index.
+- **`col.numeric({ precision })` outside 1..1000 and a `varchar` / `char` length over 10485760 are refused when the schema is written**, instead of failing when the DDL runs.
+- **The generated SDK and `DatabaseOf` no longer offer a `private` relation, or one whose `access.read` / `access.write` is `[]`, as includable or writable.**
+- **Writing a `hasOne` link that cannot be made is refused, and the current link stays.** A key that matches no row the caller can see is a 404; before, it answered success after unlinking the row that was linked.
+- **Introspection lists tables named like `rebaseline_metrics` or `drizzlers`**, and **a boot that cannot rename or drop an index says what that costs and carries on.**
+- **The deprecated `REBASE_*` role and schema constants say they carry the `cora_*` values**, which they have since 0.40.
 - **`cora cloud sleep on` can turn sleep on for a project with scheduled jobs.** The control plane turns sleep on for such a project only with its owner's consent that jobs and background workers stop while it sleeps, and the CLI had no way to give it: it printed "Confirm that to turn sleep on" and stopped. It now asks, and sends the same change again with the consent; off a terminal `--yes` is that consent, as for a database restart in `compute set`. Any other refusal is still printed as it came.
 - **The CPU burst cap in Falkenstein and Helsinki is 1.6 vCPU, not 1.7.** `compute set --help`, the Cloud docs and the pricing page said an app's CPU may burst "at most 1.7 vCPU". The limit a project actually runs with is half of the machine it lands on, 1.6 vCPU; the texts now say so. Nothing about a running project changes.
 - **The channel bus keeps a frame sent in parts in order** against a later frame from the same instance, and no longer hands out a retained message twice.
