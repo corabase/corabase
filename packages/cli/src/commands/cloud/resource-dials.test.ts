@@ -10,8 +10,10 @@
  * Hetzner or EKS, so a CLI carrying them would be wrong for two of three
  * providers the day it shipped.
  */
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect } from "vitest";
-import { buildDialPatch, DIAL_FLAGS, RETIRED_SCALE_TO_ZERO } from "./resources";
+import { buildDialPatch, COMPUTE_SET_FLAGS, DIAL_FLAGS, RETIRED_SCALE_TO_ZERO } from "./resources";
 
 /* ── resource dials ─────────────────────────────────────────────── */
 
@@ -172,11 +174,54 @@ describe("turning autoscaling off", () => {
     });
 });
 
+/**
+ * Database autoscaling never reached the control plane (it lives on an unmerged
+ * saas branch): `projects` has no `dbAutoscaleMax*` columns, and a patch naming
+ * them is refused whole, the valid dials beside them too. The flags stay
+ * parseable, so a script passing them is told why rather than "unknown option",
+ * and they are refused before anything is sent.
+ */
 describe("database autoscaling flags", () => {
-    it("sets the ceiling as text and clears it with --no-db-autoscale", () => {
-        expect(buildDialPatch(["--db-autoscale-max-cpu", "2", "--db-autoscale-max-memory", "8Gi"]).patch)
-            .toEqual({ dbAutoscaleMaxCpu: "2", dbAutoscaleMaxMemory: "8Gi" });
-        expect(buildDialPatch(["--no-db-autoscale"]).patch).toEqual({ dbAutoscaleMaxCpu: null, dbAutoscaleMaxMemory: null });
+    it.each([
+        [["--db-autoscale-max-cpu", "2"]],
+        [["--db-autoscale-max-memory=8Gi"]],
+        [["--no-db-autoscale"]],
+        [["--memory", "2Gi", "--db-autoscale-max-cpu", "2"]]
+    ])("refuses %j with not_served and sends nothing", (words) => {
+        const built = buildDialPatch(["cloud", "compute", "set", ...words]);
+        expect(built.code).toBe("not_served");
+        expect(built.error).toMatch(/Database autoscaling is not available on Corabase Cloud yet/);
+        expect(built.error).toContain("--db-cpu");
+        expect(built.patch).toEqual({});
+    });
+
+    it("refuses them on projects create too", () => {
+        const built = buildDialPatch(["cloud", "projects", "create", "--name", "x", "--db-autoscale-max-cpu", "2"], { requireOne: false });
+        expect(built.code).toBe("not_served");
+    });
+
+    it("lets --no-db-autoscale=false through: it asks for nothing", () => {
+        expect(buildDialPatch(["set", "--no-db-autoscale=false", "--cpu", "1"])).toEqual({ patch: { cpu: "1" } });
+    });
+
+    it("keeps the flags parseable", () => {
+        for (const flag of ["--db-autoscale-max-cpu", "--db-autoscale-max-memory", "--no-db-autoscale"]) {
+            expect(COMPUTE_SET_FLAGS).toHaveProperty([flag]);
+        }
+    });
+});
+
+/** The control plane's source, when it sits beside this repository (`saas/` at the monorepo root). */
+const SAAS_PROJECTS_SCHEMA = path.resolve(__dirname, "../../../../..", "saas", "backend", "schema", "projects.ts");
+
+describe.runIf(fs.existsSync(SAAS_PROJECTS_SCHEMA))("against the control plane's projects table", () => {
+    it("writes only columns the table has", () => {
+        const source = fs.readFileSync(SAAS_PROJECTS_SCHEMA, "utf8");
+        const columns = new Set([...source.matchAll(/^\s+([a-zA-Z][a-zA-Z0-9]*)\s*:\s*col\./gm)].map(m => m[1]));
+        expect(columns.size, "no columns read from saas backend/schema/projects.ts").toBeGreaterThan(10);
+        for (const [flag, field] of Object.entries(DIAL_FLAGS)) {
+            expect(columns.has(field), `${flag} writes projects.${field}, which saas does not have`).toBe(true);
+        }
     });
 });
 

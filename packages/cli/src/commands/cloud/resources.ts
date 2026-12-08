@@ -53,7 +53,7 @@ import { firstRow, latestDeployment, fmtDate } from "./projects";
 import { wantsRawError } from "./errors";
 import { billingInvoices, billingUpcoming } from "./billing-invoices";
 import { switchOn } from "../../utils/args";
-import { reportCallError, type Unserved } from "./not-served";
+import { NOT_SERVED, reportCallError, type Unserved } from "./not-served";
 import { NO_ORG_HINT, requireOrg } from "./org-scope";
 import { describeDomainStatus, projectDomainStates } from "./domains";
 import { driftSentence, frameworkDrift, localFrameworkVersion } from "./framework-drift";
@@ -2538,13 +2538,24 @@ export const DIAL_FLAGS = {
     // is enabled and the range is a single point. A max at or below the floor
     // turns it off, which is the one rule `resolveAutoscaling` enforces.
     "--autoscale-max": "autoscaleMaxReplicas",
-    "--autoscale-cpu-target": "autoscaleTargetCpuPercent",
-    // Database autoscaling, opt-in: the most it may grow to on its own under
-    // sustained CPU, memory or connection pressure. `--no-db-autoscale` clears
-    // both, which is off.
-    "--db-autoscale-max-cpu": "dbAutoscaleMaxCpu",
-    "--db-autoscale-max-memory": "dbAutoscaleMaxMemory"
+    "--autoscale-cpu-target": "autoscaleTargetCpuPercent"
+    // No `--db-autoscale-max-*`: see DB_AUTOSCALE_FLAGS.
 } as const;
+
+/**
+ * Database autoscaling's flags, deprecated: still parsed, always refused.
+ *
+ * They shipped in 0.29 writing `dbAutoscaleMaxCpu` / `dbAutoscaleMaxMemory`,
+ * columns the control plane never got — the feature lives on an unmerged saas
+ * branch — so every `compute set` naming one was refused with "Table 'projects'
+ * has no column …", the valid dials beside it too. Refused here, before any
+ * request, with what to do instead; kept parseable so a script passing them
+ * reads why rather than "unknown option".
+ */
+export const DB_AUTOSCALE_FLAGS = ["--db-autoscale-max-cpu", "--db-autoscale-max-memory", "--no-db-autoscale"] as const;
+
+const DB_AUTOSCALE_UNAVAILABLE = "Database autoscaling is not available on Corabase Cloud yet, so nothing was changed. "
+    + "Size the database with --db-cpu and --db-memory, and add a standby with --db-instances 2.";
 
 /**
  * The flags `resources set` accepts, in the shape a spec is written in.
@@ -2562,6 +2573,9 @@ export const DIAL_FLAGS = {
 export const COMPUTE_SET_FLAGS: Record<string, unknown> = {
     ...Object.fromEntries(Object.keys(DIAL_FLAGS).map((flag) => [flag, String])),
     "--no-autoscale": Boolean,
+    // Deprecated, refused: DB_AUTOSCALE_FLAGS.
+    "--db-autoscale-max-cpu": String,
+    "--db-autoscale-max-memory": String,
     "--no-db-autoscale": Boolean
 };
 
@@ -2733,7 +2747,7 @@ export async function computeCommand(action: string | undefined, rawArgs: string
     }
 
     const built = buildDialPatch(rawArgs);
-    if (built.error) fail(built.error, undefined, "bad_request");
+    if (built.error) fail(built.error, undefined, built.code ?? "bad_request");
     const patch = built.patch;
 
     // A change of dials changes the invoice and rolls the app's pods, so it is
@@ -2873,8 +2887,15 @@ export function buildDialPatch(
      * a success message for a change nobody made.
      */
     opts?: { requireOne?: boolean }
-): { patch: Record<string, unknown>; error?: string } {
+): { patch: Record<string, unknown>; error?: string; code?: string } {
     const patch: Record<string, unknown> = {};
+
+    // Before anything else: the control plane refuses the whole write over
+    // these, so no other dial on the line may be reported as set either.
+    const [maxCpu, maxMemory, noDbAutoscale] = DB_AUTOSCALE_FLAGS;
+    if (flagValue(rawArgs, maxCpu) || flagValue(rawArgs, maxMemory) || switchOn(rawArgs, noDbAutoscale)) {
+        return { patch: {}, error: DB_AUTOSCALE_UNAVAILABLE, code: NOT_SERVED };
+    }
 
     // A value-less flag, and the only way to turn autoscaling off.
     //
@@ -2887,11 +2908,6 @@ export function buildDialPatch(
     if (switchOn(rawArgs, "--no-autoscale")) {
         patch.autoscaleMaxReplicas = null;
         patch.autoscaleTargetCpuPercent = null;
-    }
-    // The database's own autoscaling, off the same way.
-    if (switchOn(rawArgs, "--no-db-autoscale")) {
-        patch.dbAutoscaleMaxCpu = null;
-        patch.dbAutoscaleMaxMemory = null;
     }
 
     const retired = flagValue(rawArgs, RETIRED_SCALE_TO_ZERO);
@@ -2948,7 +2964,7 @@ export function buildDialPatch(
     if (opts?.requireOne !== false && Object.keys(patch).length === 0) {
         return {
             patch: {},
-            error: `Nothing to set. Pass one of: ${Object.keys(DIAL_FLAGS).join(", ")}, --no-autoscale, --no-db-autoscale.`
+            error: `Nothing to set. Pass one of: ${Object.keys(DIAL_FLAGS).join(", ")}, --no-autoscale.`
         };
     }
     return { patch };
