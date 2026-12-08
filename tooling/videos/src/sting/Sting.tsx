@@ -15,8 +15,9 @@ import { STING_CUES as CUE, STING_FRAMES } from "./cues";
 const RUSH = { zoom: 3, rz: 0.9, x: 0, y: 0, yo: 0 };
 const HOLD = { zoom: 4.5, rz: -0.1, x: 0, y: 3, yo: 110 };
 const FRONT = { zoom: 7, rz: -1.2, x: 10, y: -1, yo: 250 };
-/** The ribbon's exposure behind the logo, and at the front. */
-const DIM = 0.22;
+/** The ribbon's exposure behind the logo, and at the front. Behind the
+ *  logo it is also black and white (see `grey`), so the lockup reads on it. */
+const DIM = 0.14;
 /** Roll added across the hold, so the ribbon never stops turning. */
 const SPIN = -0.15;
 /** yOffset added across the hold, so the shape keeps changing too. */
@@ -109,6 +110,9 @@ export const Sting: React.FC = () => {
     const dimDown = ramp(frame, CUE.hit - 5, 9, SHIFT);
     const front = ramp(frame, CUE.out, CUE.full - CUE.out, SHIFT);
     const exposure = rushIn * (FULL + (DIM - FULL) * dimDown + (FULL - DIM) * front);
+    /* Colour drains as the ribbon dims behind the logo, and comes back with
+       the exposure when the lockup leaves: black and white only in between. */
+    const grey = dimDown * (1 - front);
     /* The camera's last move is slower than the colour's: it runs from the
        lockup leaving to the cut, on a curve that eases in and is still
        moving when the film cuts to black, so it never comes to a stop. */
@@ -166,6 +170,7 @@ export const Sting: React.FC = () => {
                     framing="hero"
                     tone={{ colorBrightness: HERO_TONES.lit.colorBrightness, colorSaturation: HERO_TONES.lit.colorSaturation }}
                     opacity={HERO_TONES.lit.opacity * exposure}
+                    style={grey > 0 ? { filter: `grayscale(${grey})` } : undefined}
                     colors={RIBBON_PALETTES.origin}
                     time={ribbonTime(frame, fps)}
                     camera={camera}
