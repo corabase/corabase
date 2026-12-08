@@ -1,7 +1,7 @@
 ---
 title: "Recipe: Editorial publishing"
 sidebar_label: Editorial publishing
-description: "Run a blog or newsroom on Corabase: writers and editors, review, scheduled publishing, drafts of live posts, previews, translations, a media library, content blocks, feeds, editorial notes and a WordPress import."
+description: "Run a blog or newsroom on Corabase: writers and editors, review, scheduled publishing, drafts of live posts, releases, previews, translations, a media library, content blocks, feeds, editorial notes and a WordPress import."
 ---
 
 ## Overview
@@ -15,6 +15,7 @@ a documented extension point, so you can take only the parts you need:
 | A board by status, with Submit and Publish buttons | [Kanban view](/docs/frontend/view-modes/), [entity actions](/docs/frontend/entity-actions/) |
 | Scheduled publish and unpublish | A [cron job](/docs/backend/cron-jobs/) |
 | Edit a live post without changing it until you publish | A drafts table and two entity actions |
+| Publish changes to several posts together, at a set time | A releases table and a cron that applies them in one [batch](/docs/backend/writes/#cross-table-batches) |
 | A preview of unsaved changes | An [entity view](/docs/frontend/entity-views/) |
 | Translations, SEO fields, content blocks | JSON columns with a shape ([JSON documents](/docs/schema/json/)) |
 | A media library with alt text and credit | A `media` table and a relation |
@@ -256,7 +257,7 @@ import { posts } from "./posts";
 export const postDrafts = defineTable("post_drafts", {
     columns: {
         ...posts.config.columns,
-        postId: col.text().readOnly(),
+        postId: col.text().notNull(),
     },
     rls: [
         { operations: ["select", "insert", "update"], ownerField: "createdBy", roles: ["writer"] },
@@ -272,6 +273,9 @@ import type { postDrafts } from "../../../backend/schema/post_drafts";
 
 export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
     icon: "FilePen",
+    // Read-only in the form. Not `.readOnly()` on the column: that refuses
+    // every API write, the insert of "Draft changes" below included.
+    fields: { postId: { readOnly: true } },
     entityActions: [
         {
             key: "apply",
@@ -314,6 +318,85 @@ export const draftChanges: TableEntityAction = {
 Anyone on staff can prepare a draft. Only an editor can publish it, because
 publishing it is an update of a published post, which the restrictive rule on
 `posts` refuses to everyone else.
+
+## Releases
+
+A release puts drafts of several posts together and publishes them at one
+time: a launch, a redesign of a section, a correction across many articles. It
+is a table of its own, which each draft points at:
+
+```ts
+// backend/schema/releases.ts
+import { defineTable, col } from "@corabase/server/schema";
+
+export const releases = defineTable("releases", {
+    columns: {
+        id:        col.uuid().primaryKey().defaultRandom(),
+        name:      col.text().notNull(),
+        status:    col.enum(["open", "scheduled", "published"]).default("open"),
+        publishAt: col.timestamp({ withTimezone: true }),
+    },
+    rls: [
+        { operations: ["select", "insert", "update", "delete"], roles: ["editor"] },
+    ],
+});
+```
+
+In `backend/schema/post_drafts.ts`, give the drafts the relation (`rel` comes
+from the same `@corabase/server/schema` import):
+
+```ts
+relations: {
+    release: rel.belongsTo(() => releases),
+},
+```
+
+The draft's form now has a release picker, and the rows carry the release as
+`releaseId`. An editor fills a release by picking it on each draft, then sets
+its `publishAt` and its status to `scheduled`. A second cron applies every due
+release:
+
+```typescript
+// backend/crons/publish-releases.ts
+import { defineCron } from "@corabase/server";
+
+type Release = { id: string; status: string; publishAt: string | null };
+type Draft = { id: string; postId: string; releaseId: string | null } & Record<string, unknown>;
+
+export default defineCron({
+    schedule: "* * * * *",
+    name: "Publish due releases",
+
+    async handler(ctx) {
+        const data = ctx.corabase.dataAsAdmin;
+        const now = new Date().toISOString();
+
+        const { data: due } = await data.table<Release>("releases").find({
+            where: { status: ["==", "scheduled"], publishAt: ["<=", now] }
+        });
+        for (const release of due) {
+            const { data: drafts } = await data.table<Draft>("post_drafts").find({
+                where: { releaseId: ["==", release.id] },
+                limit: 1000
+            });
+            // One transaction: every post in the release changes, or none does.
+            await data.batch([
+                ...drafts.flatMap(({ id, postId, releaseId: _release, status: _status, createdBy: _createdBy, __order: _order, ...changes }) => [
+                    { op: "update" as const, table: "posts", id: postId, values: changes },
+                    { op: "delete" as const, table: "post_drafts", id }
+                ]),
+                { op: "update", table: "releases", id: release.id, values: { status: "published" } }
+            ]);
+        }
+        return { releases: due.length };
+    }
+});
+```
+
+`batch` writes across tables in one transaction, with each table's hooks,
+validation and row-level security, so a post the release cannot update leaves
+every post as it was and the release still `scheduled` for the next run. Each
+post's History tab shows the release as one save, with a revert button.
 
 ## Previews
 
