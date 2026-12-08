@@ -10,7 +10,7 @@ import { getNavigationEntriesFromPath, removeInitialAndTrailingSlashes, removeTr
 import { resolvedSelectedEntityView } from "../util/resolutions";
 import { CONTAINER_FULL_WIDTH, SIDE_PANEL_DEFAULT_WIDTH } from "@corabase/app";
 import { useCustomizationController, useLargeLayout, useComponentOverride, CollectionScopeProvider } from "@corabase/app";
-import { JSON_TAB_VALUE, HISTORY_TAB_VALUE } from "../util/view_constants";
+import { JSON_TAB_VALUE, HISTORY_TAB_VALUE, tabOfSelectedView } from "../util/view_constants";
 import React, { Suspense } from "react";
 import { CircularProgressCenter } from "@corabase/ui";
 // Lazy: this hook runs on every page (the side-panel provider is mounted by
@@ -296,13 +296,13 @@ export function buildSidePanelsFromUrl(path: string, collections: AdminCollectio
     // defaultSelectedView, resolve it so the panel opens with the correct
     // width and the URL is updated on the next replace() cycle.
     if (sidePanel && !sidePanel.selectedTab && sidePanel.collection) {
-        const defaultView = resolveDefaultSelectedView(
+        const defaultView = tabOfSelectedView(resolveDefaultSelectedView(
             sidePanel.collection.defaultSelectedView,
             {
                 status: sidePanel.copy ? "copy" : (hasEntityId(sidePanel.id) ? "existing" : "new"),
                 id: sidePanel.id
             }
-        );
+        ));
         if (defaultView) {
             sidePanel.selectedTab = defaultView;
         }
@@ -326,6 +326,10 @@ const propsToSidePanel = (props: SidePanelBindingProps,
     authController: AuthController
 ): SideDialogPanelProps => {
 
+    // A customization from before the rename names the history tab by its old
+    // value (as `defaultSelectedView`, or the tab `open` / `replace` is given);
+    // the panel and its address get the current one.
+    const selectedTab = tabOfSelectedView(props.selectedTab);
     const collectionPath = removeInitialAndTrailingSlashes(props.path);
 
     // The list's state — search, filters, sort, view mode — read from the
@@ -343,7 +347,7 @@ const propsToSidePanel = (props: SidePanelBindingProps,
     // given, the record id among them, so the query and the hash go after it.
     const urlPath = shouldUpdateUrl
         ? (hasEntityId(props.id)
-            ? `${buildUrlCollectionPath(`${collectionPath}/${props.id}${props.selectedTab ? "/" + props.selectedTab : ""}`)}${locationSearch}#${SIDE_URL_HASH}`
+            ? `${buildUrlCollectionPath(`${collectionPath}/${props.id}${selectedTab ? "/" + selectedTab : ""}`)}${locationSearch}#${SIDE_URL_HASH}`
             : `${buildUrlCollectionPath(collectionPath)}${locationSearch}#${NEW_URL_HASH}`)
         : undefined;
 
@@ -353,6 +357,7 @@ const propsToSidePanel = (props: SidePanelBindingProps,
 
     const resolvedPanelProps: SidePanelBindingProps<any> = {
         ...props,
+        selectedTab,
         formProps: props.formProps
     };
 
