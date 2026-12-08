@@ -1039,6 +1039,9 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             "cora cloud notifications add https://ops.example.com/corabase --events deploy.failed,deploy.succeeded --name pager"
         ],
         notes: [
+            "Not available on Corabase Cloud yet: every `notifications` action answers `not_served` and changes nothing. "
+                + "To have the platform's alerts sent to Slack, a URL or an email address, add a destination in the "
+                + "console under your organization's Settings → Destinations.",
             "The URL is a positional argument: `--url` names the control plane in every cloud command.",
             "Each POST carries `X-Webhook-Signature: sha256=<hex HMAC-SHA256 of the raw body>` with the secret, "
                 + "`X-Webhook-Event`, and an `X-Webhook-Delivery` id that is the same on every retry of one delivery.",

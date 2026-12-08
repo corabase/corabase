@@ -32,10 +32,18 @@ import {
 } from "./context";
 import { reportCallError, type Unserved } from "./not-served";
 
-/** What `notifications` says on a control plane that has no `notifications` function yet. */
+/**
+ * What `notifications` says on a control plane without the `notifications`
+ * function, which today is every Corabase Cloud control plane: it lived on a
+ * saas branch whose merge left it out (af03762), main's alerting taking its
+ * place. Not "a newer control plane serves it", then; what there is instead.
+ */
 const NOTIFICATIONS_UNSERVED: Unserved = {
     what: "notification webhooks",
-    hint: "Nothing was changed. `cora cloud alerts` lists what the platform has seen go wrong with the project."
+    message: "Notification webhooks are not available on Corabase Cloud yet.",
+    hint: "Nothing was changed. `cora cloud alerts` lists what the platform has seen go wrong with the project; "
+        + "to have alerts sent to Slack, a URL or an email address, add a destination in the console under your "
+        + "organization's Settings → Destinations."
 };
 
 
