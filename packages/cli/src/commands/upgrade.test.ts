@@ -220,6 +220,30 @@ describe("cora upgrade --json", () => {
         expect(read("package.json")).toBe(before);
     });
 
+    it("refuses a release before 0.39 for a project on @rebasepro/*, which @corabase/* was never published at", async () => {
+        write(".git/HEAD", "ref: refs/heads/main\n");
+        write("corabase.json", JSON.stringify({ corabase: "^1", apps: { backend: { type: "backend", runtime: "managed" } } }));
+        write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+        write("backend/package.json", JSON.stringify({ dependencies: { "@rebasepro/server": "^0.30.1" } }, null, 2) + "\n");
+        write("backend/schema/posts.ts", "import { defineTable } from \"@rebasepro/server/schema\";\n");
+        process.chdir(root);
+        const before = read("backend/package.json");
+        const fake = io();
+
+        expect(await run(["--to", "0.38.1", "--json"], fake)).toBe(1);
+
+        const doc = JSON.parse(stdout.join("\n"));
+        expect(doc.error.code).toBe("target_before_rename");
+        expect(doc.error.message).toContain("0.39.0");
+        expect(read("backend/package.json")).toBe(before);
+        expect(read("backend/schema/posts.ts")).toContain("@rebasepro/server/schema");
+        expect(fake.install).not.toHaveBeenCalled();
+
+        stdout.length = 0;
+        expect(await run(["--to", "0.39.0", "--no-install", "--json"], fake)).toBe(0);
+        expect(read("backend/package.json")).toContain("\"@corabase/server\": \"^0.39.0\"");
+    });
+
     it("keeps the edits and exits non-zero when the install fails", async () => {
         project();
         const fake = io({ install: vi.fn(async () => { throw new Error("ERR_PNPM_NO_MATCHING_VERSION"); }) });

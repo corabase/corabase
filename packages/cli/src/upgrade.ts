@@ -59,6 +59,13 @@ export function currentPackageName(name: string): string {
     return name.startsWith(LEGACY_FRAMEWORK_SCOPE) ? FRAMEWORK_SCOPE + name.slice(LEGACY_FRAMEWORK_SCOPE.length) : name;
 }
 
+/**
+ * The first release published under {@link FRAMEWORK_SCOPE}. Below it the
+ * packages exist only as `@rebasepro/*`, so renaming a pin to `@corabase/x`
+ * at such a target names a version that was never published.
+ */
+export const FIRST_CORABASE_RELEASE = "0.39.0";
+
 /** The package whose published versions stand for the release as a whole. */
 export const RELEASE_PACKAGE = "@corabase/cli";
 
@@ -408,6 +415,21 @@ export function planUpgrade(projectRoot: string, target: string, options: PlanOp
         const original = fs.readFileSync(absolute, "utf8");
         const content = planPackageJson(file, original, target, options, plan, ledger);
         if (content !== null && content !== original) plan.writes.push({ file, absolute, content });
+    }
+
+    // Refused before anything is written: every `@rebasepro/x` this plan
+    // renames would be pinned to a `@corabase/x` version that does not exist,
+    // and the install would fail with "No matching version" after the files
+    // (imports included) had moved.
+    const renames = plan.changed.some(pin => pin.from.startsWith(LEGACY_FRAMEWORK_SCOPE))
+        || plan.overrides.some(override => override.renamedFrom !== undefined);
+    if (renames && isDowngrade(`${FIRST_CORABASE_RELEASE}-0`, target)) {
+        throw new UpgradeError(
+            `@corabase/* starts at ${FIRST_CORABASE_RELEASE}: ${target} was published only as @rebasepro/*, ` +
+                "and this project's @rebasepro packages would be renamed to versions that do not exist.",
+            "target_before_rename",
+            `Pass --to ${FIRST_CORABASE_RELEASE} or later, or change the @rebasepro pins by hand to stay on ${target}.`
+        );
     }
 
     for (const ref of ledger.refs) {
