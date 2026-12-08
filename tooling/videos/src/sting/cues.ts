@@ -15,13 +15,11 @@ export const STING_CUES = {
     chime: 27,
     /** The lockup leaves; the ribbon starts up to full colour. */
     out: 56,
-    /** The ribbon is at full colour, the camera still travelling. */
+    /** The ribbon is at full colour. The camera keeps travelling into the
+     *  closing framing, still moving at the cut. */
     full: 68,
-    /** The camera picks up speed and carries the ribbon out of frame. */
-    exit: 82,
-    /** The ribbon is gone: black, held to the last frame. Nothing fades —
-     *  the frame empties because the camera moved, not because it dimmed. */
-    black: 95,
+    /** A hard cut to black, held to the last frame. Not a fade. */
+    black: 96,
 } as const;
 
 export const STING_FRAMES = 100;

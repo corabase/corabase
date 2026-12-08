@@ -10,10 +10,7 @@
  *   chime   the wordmark slides out: a bell chord (E5 B5 E6) and a little air
  *   out     the lockup leaves and the ribbon comes up to full colour: a
  *           whoosh climbing into a soft swell, then an airy wash under the
- *           travel that is gone by black
- *   exit    the ribbon is thrown out of frame to the right: a whoosh that
- *           follows it left to right and stops dead on black, leaving only
- *           the room's tail over the empty frame
+ *           travel that is gone by the cut to black
  *
  * Synthesis only, on the launch music's engine (scripts/launch-music); nothing
  * is sampled and every noise source is seeded, so it renders the same bytes
@@ -162,27 +159,6 @@ function put(i, v, p = 0, send = 0) {
         const x = k / w;
         wash.set(2400 - 1200 * x, 0.8);
         put(j0 + k, wash.run(air()) * (1 - x) ** 1.5 * 0.45, -0.4 + 0.3 * Math.sin(x * 3), 0.2);
-    }
-}
-
-/* ── exit: a whoosh after the ribbon, left to right, cut on black ──── */
-{
-    const start = sec(STING_CUES.exit);
-    const len = sec(STING_CUES.black) - start;
-    const src = noise();
-    const body = noise();
-    const bp = new Biquad("bp", 600, 1.2);
-    const lp = new Biquad("lp", 300);
-    const i0 = Math.round(start * SR);
-    const n = Math.round(len * SR);
-    for (let k = 0; k < n; k++) {
-        const x = k / n;
-        bp.set(600 * (6000 / 600) ** (x ** 1.6), 1.2);
-        /* It builds with the camera's acceleration and is cut in the last
-           4 ms, so it stops on the black frame without a click. */
-        const cut = Math.min(1, (n - k) / (0.004 * SR));
-        const v = (bp.run(src()) * 1.0 + lp.run(body()) * 0.5) * x ** 2.2 * cut;
-        put(i0 + k, v, -0.7 + 1.4 * x, 0.25);
     }
 }
 
