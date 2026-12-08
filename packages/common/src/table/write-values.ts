@@ -58,6 +58,11 @@ export function updateStampKeys(table: TableDescriptor): string[] {
  * to fill; the driver leaves the column out of the INSERT. Returned wrapped,
  * so a literal default of `null` is told apart from none.
  *
+ * A rollup column (`.rollup()`) gets none even with a literal default: a write
+ * may not name it, and its DDL `DEFAULT` fills the INSERT before the trigger on
+ * its child table keeps it current. Writing the default here would put the key
+ * in every create's values, and the create would be refused.
+ *
  * Replaces the column half of `applyDefaultValuesOnCreate` (common's
  * `util/entities`), which read `defaultValue`. Its other half — dropping a
  * `null` sent for a `databaseDefault` column so the database fills it — is
@@ -66,6 +71,7 @@ export function updateStampKeys(table: TableDescriptor): string[] {
  * @group Table
  */
 export function defaultOnCreate(column: ColumnDescriptor): { value: unknown } | undefined {
+    if (column.rollup !== undefined) return undefined;
     return column.default?.kind === "literal" ? { value: column.default.value } : undefined;
 }
 

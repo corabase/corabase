@@ -229,6 +229,18 @@ describe("column facts → form behaviour", () => {
         expect(generated.validation).toBeUndefined();
     });
 
+    it("a rollup opens empty and read-only: its zero default is the database's, never sent by a create", () => {
+        const property = project(column("orderCount", { kind: "integer" }, {
+            nullable: false,
+            readOnly: true,
+            default: { kind: "literal", value: 0 },
+            rollup: { relation: "orders", aggregate: "count" }
+        }));
+        expect(property).not.toHaveProperty("defaultValue");
+        expect(property).toMatchObject({ databaseDefault: true, admin: { readOnly: true } });
+        expect(property.validation).toEqual({ integer: true });
+    });
+
     it("time stamps are audit dates: read-only and out of the default table columns", () => {
         for (const on of ["create", "update"] as const) {
             const property = project(column("at", { kind: "timestamptz" }, { nullable: false, stamp: { on, value: "now" } }));
