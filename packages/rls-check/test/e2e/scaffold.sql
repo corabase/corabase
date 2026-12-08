@@ -72,6 +72,11 @@
 -- the compatibility schema gains `rebase.notify_schema_change()`. Every
 -- table, policy (name and expression), grant and role is identical; the
 -- policy stamp comments changed. rls-check reports EXPECTED_BASELINE exactly.
+-- Re-recorded 2026-12-08 against sweep/2026-12-08@9b42b278c4, PostgreSQL
+-- 18.4, after the touch trigger's body changed (c188d90207):
+-- `cora.set_updated_at()` and its `rebase` copy write the time as
+-- `to_char(now(), 'YYYY-MM-DD HH24:MI:SS.USOF')`, and the copy's compat
+-- stamp follows. Nothing else differs.
 
 -- Boot creates these; they are cluster objects, so `pg_dump` of one database
 -- does not carry them.
@@ -328,7 +333,7 @@ CREATE FUNCTION cora.set_updated_at() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], now()));
+    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], to_char(now(), 'YYYY-MM-DD HH24:MI:SS.USOF')));
     RETURN NEW;
 END;
 $$;
@@ -574,11 +579,11 @@ CREATE FUNCTION rebase.set_updated_at() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], now()));
+    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], to_char(now(), 'YYYY-MM-DD HH24:MI:SS.USOF')));
     RETURN NEW;
 END;
 $$;
-COMMENT ON FUNCTION rebase.set_updated_at() IS 'corabase:compat 16653112d2f772cc3d37af7c16641960';
+COMMENT ON FUNCTION rebase.set_updated_at() IS 'corabase:compat 4d001a12125a9e82b2c57a14b7ca0abb';
 CREATE FUNCTION rebase.uid() RETURNS text
     LANGUAGE sql STABLE PARALLEL SAFE
     AS $$ SELECT cora.uid() $$;

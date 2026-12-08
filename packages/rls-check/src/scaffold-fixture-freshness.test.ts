@@ -144,4 +144,19 @@ describe("the recorded scaffold fixture", () => {
                 "Re-record it (recipe in that file's header) and re-check EXPECTED_BASELINE in scaffold-baseline.e2e.test.ts."
         ).toEqual([]);
     });
+
+    it("holds the touch trigger's body as boot writes it today", () => {
+        // A name check misses a body change: c188d90207 rewrote the one
+        // statement of `cora.set_updated_at()` under the same name.
+        const recording = readFileSync(path.join(__dirname, "../test/e2e/scaffold.sql"), "utf8");
+        const file = "server-postgres/src/schema/plan/updated-at-trigger.ts";
+        const source = readFileSync(path.join(PACKAGES, file), "utf8");
+        const statement = /"(\s+NEW := jsonb_populate_record\(NEW, [^"]+;)\\n"/.exec(source)?.[1];
+        if (statement === undefined) throw new Error(`${file} no longer writes the touch trigger's \`NEW := …\` line: point this test at where it lives now.`);
+        expect(
+            recording.split("\n").filter((line) => line === statement).length,
+            "test/e2e/scaffold.sql does not hold `cora.set_updated_at()` and its `rebase` copy as boot writes them. " +
+                "Re-record it (recipe in that file's header) and re-check EXPECTED_BASELINE in scaffold-baseline.e2e.test.ts."
+        ).toBe(2);
+    });
 });
