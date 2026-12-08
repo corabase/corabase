@@ -490,6 +490,13 @@ describe("cora upgrade, for a person", () => {
         for (const flag of ["--to", "--allow-downgrade", "--drop-local-overrides", "--no-install", "--dry-run", "--json"]) {
             expect(text).toContain(flag);
         }
+        // What is renamed is named by its old name, not as "X to X".
+        const prose = text.replace(/\s+/g, " ");
+        expect(prose).toContain(".rebase/ is moved to .corabase/");
+        expect(prose).toContain("rebase.resources.json to corabase.resources.json");
+        expect(prose).toContain(".rebase-dev-url, .rebase-dev-port, .rebase-dev-secrets.json and .rebaseignore to their .corabase spellings");
+        expect(prose).toContain(".rebase/ is left alone while");
+        expect(prose).not.toMatch(/\.corabase\/ is moved to \.corabase\//);
         expect(fake.npmView).not.toHaveBeenCalled();
     });
 });

@@ -92,12 +92,12 @@ ${chalk.bold("What it changes")}
   Command lines that run @rebasepro/cli (package.json scripts, CI workflows,
   Dockerfiles) are listed with what to change, and left as written, and so is
   a compose file that tags the runtime image with \${REBASE_VERSION}.
-  The files Corabase keeps in the project take their current names: .corabase/ is
-  moved to .corabase/, corabase.resources.json to corabase.resources.json, and
-  .corabase-dev-url, .corabase-dev-port, .corabase-dev-secrets.json and .corabaseignore
+  The files Corabase keeps in the project take their current names: .rebase/ is
+  moved to .corabase/, rebase.resources.json to corabase.resources.json, and
+  .rebase-dev-url, .rebase-dev-port, .rebase-dev-secrets.json and .rebaseignore
   to their .corabase spellings, with the .gitignore lines and the string literals
   in source that name them. Nothing is overwritten: where both names exist the
-  old one is left and listed, and .corabase/ is left alone while \`cora dev\` or
+  old one is left and listed, and .rebase/ is left alone while \`cora dev\` or
   its database runs from it.
 
 ${chalk.bold("Agent skills")}
