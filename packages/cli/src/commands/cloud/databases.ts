@@ -820,6 +820,24 @@ async function pitrCommand(rawArgs: string[]): Promise<void> {
                 method: "GET",
                 path: `pitr-status/${projectId}`
             });
+            // `pitr-status` is the live database's recovery window only. What
+            // `restore` staged, and whether it can be cut over to, is its own
+            // route; best effort, so a control plane that cannot answer it
+            // still gets the window printed.
+            let restore: Record<string, unknown> | null = null;
+            try {
+                restore = await client.functions.invoke<Record<string, unknown>>("backup", undefined, {
+                    method: "GET",
+                    path: `pitr-restore-status/${projectId}`
+                });
+            } catch {
+                restore = null;
+            }
+            const text = (value: unknown): string | undefined =>
+                typeof value === "string" && value !== "" ? value : undefined;
+            const cutover = restore && typeof restore.cutover === "object" && restore.cutover !== null
+                ? new Map<string, unknown>(Object.entries(restore.cutover))
+                : new Map<string, unknown>();
             emit(
                 () => {
                     console.log("");
@@ -827,13 +845,36 @@ async function pitrCommand(rawArgs: string[]): Promise<void> {
                     console.log("");
                     keyValues([
                         ["Available", res.available ? chalk.green("yes") : chalk.yellow("no")],
-                        ["First recoverable", (res.firstRecoverabilityPoint as string) ?? undefined],
-                        ["Last backup", (res.lastSuccessfulBackup as string) ?? undefined],
-                        ["Message", (res.message as string) ?? undefined]
+                        ["First recoverable", text(res.firstRecoverabilityPoint)],
+                        ["Last backup", text(res.lastSuccessfulBackup)],
+                        ["Message", text(res.message)]
                     ]);
                     console.log("");
+                    if (!restore) return;
+                    console.log(chalk.bold("  Staged restore"));
+                    console.log("");
+                    if (restore.staged !== true) {
+                        console.log(`  ${text(restore.message) ?? "No restore is staged for this project."}`);
+                        console.log("");
+                        return;
+                    }
+                    keyValues([
+                        ["Stage", text(restore.stage)],
+                        ["Target time", text(restore.targetTime)],
+                        ["Staged at", text(restore.stagedAt)],
+                        ["Cutover", cutover.get("available") === true ? chalk.green("ready") : chalk.yellow("not yet")],
+                        ["Message", text(restore.message)]
+                    ]);
+                    console.log("");
+                    const reason = text(cutover.get("reason"));
+                    if (cutover.get("available") === true) {
+                        console.log(chalk.gray("  Repoint the app at it with `cora cloud db pitr cutover --yes`, or drop it with `cora cloud db pitr discard --yes`."));
+                    } else if (reason) {
+                        console.log(chalk.gray(`  ${reason}`));
+                    }
+                    console.log("");
                 },
-                res
+                { ...res, restore }
             );
             return;
         }
@@ -858,7 +899,7 @@ acknowledgeNoCutover: true },
                 () => {
                     console.log("");
                     console.log(chalk.yellow(`  ⏳ ${String(res.message ?? "Recovery staged.")}`));
-                    console.log(chalk.gray("  Watch progress with `cora cloud db pitr status`, then `cora cloud db pitr cutover --yes`."));
+                    console.log(chalk.gray("  Watch it recover with `cora cloud db pitr status` (under Staged restore), then `cora cloud db pitr cutover --yes`."));
                     console.log("");
                 },
                 res
@@ -988,7 +1029,7 @@ description: "Signed URL for a backup" },
 
             { action: "pitr status",
 section: "Point-in-time recovery",
-description: "The window a recovery can target" },
+description: "The window a recovery can target, and a staged restore's progress" },
             {
                 action: "pitr restore",
                 section: "Point-in-time recovery",

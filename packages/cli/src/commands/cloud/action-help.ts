@@ -641,7 +641,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
         command: "cloud db pitr",
         usage: "cloud db pitr <status|restore|cutover|discard> [--target <timestamp>] [--yes]",
         summary:
-            "Point-in-time recovery. `status` reports the recoverable window; `restore` stages a "
+            "Point-in-time recovery. `status` reports the recoverable window and a staged restore's progress; `restore` stages a "
             + "recovered copy beside the live database; `cutover` repoints the app at that copy; "
             + "`discard` throws it away. `status` is the default.",
         flags: [
