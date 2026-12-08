@@ -188,6 +188,11 @@ export class CorabaseClientError extends CorabaseApiError {
  * agree about it, and a module-local symbol would not.
  */
 const UNSUPPORTED_METHOD = Symbol.for("corabase.unsupportedMethod");
+/**
+ * The tag as 0.41 and earlier spell it. Written and read beside the new one, so
+ * a copy from either side of the rename recognises the other's stubs.
+ */
+const LEGACY_UNSUPPORTED_METHOD = Symbol.for("rebase.unsupportedMethod");
 
 /**
  * Build the stub a client installs for a contract method it cannot serve.
@@ -215,7 +220,7 @@ const UNSUPPORTED_METHOD = Symbol.for("corabase.unsupportedMethod");
  * be written at all), and the write and the read were then free to disagree
  * about the tag.
  */
-type UnsupportedTagged = ((...args: never[]) => unknown) & { [UNSUPPORTED_METHOD]?: boolean };
+type UnsupportedTagged = ((...args: never[]) => unknown) & { [UNSUPPORTED_METHOD]?: boolean; [LEGACY_UNSUPPORTED_METHOD]?: boolean };
 
 export function unsupportedMethod<F>(message: string): F {
     const stub = (): never => {
@@ -224,7 +229,9 @@ export function unsupportedMethod<F>(message: string): F {
         // cannot do realtime. One code covers both, and the message says which.
         throw new CorabaseClientError(message, { code: "REALTIME_DISABLED" });
     };
-    (stub as UnsupportedTagged)[UNSUPPORTED_METHOD] = true;
+    const tagged: UnsupportedTagged = stub;
+    tagged[UNSUPPORTED_METHOD] = true;
+    tagged[LEGACY_UNSUPPORTED_METHOD] = true;
     return stub as F;
 }
 
@@ -248,7 +255,8 @@ export function unsupportedMethod<F>(message: string): F {
  */
 export function isUnsupported(method: unknown): boolean {
     if (typeof method !== "function") return true;
-    return (method as UnsupportedTagged)[UNSUPPORTED_METHOD] === true;
+    const tagged = method as UnsupportedTagged;
+    return tagged[UNSUPPORTED_METHOD] === true || tagged[LEGACY_UNSUPPORTED_METHOD] === true;
 }
 
 // The pre-Corabase names, kept so code written against them still compiles.
