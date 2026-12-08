@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Every image a user is told to pull must have an automated publisher.
+ * Every image a user is told to pull must have a publisher nobody has to
+ * remember to run: the release itself, or a workflow an automatic event starts.
  *
  * This exists because 0.13.0 shipped with the self-host path dead. The
  * scaffolded `docker-compose.yml` presents `cora build` + `docker compose up`
@@ -24,7 +25,16 @@
  *
  *   default   Hermetic. A user-facing image reference whose only publisher is a
  *             human's memory is a broken promise waiting for a release. Fails
- *             unless an automatically-triggered workflow publishes it.
+ *             unless the release workflow, or an automatically-triggered one,
+ *             publishes it.
+ *
+ *             The release is dispatched by hand, on purpose: nothing here
+ *             releases on its own. It still counts, because it is the run that
+ *             makes the version a compose file pins exist, and a push inside it
+ *             ships with that version whoever pressed the button. What does not
+ *             count is a second thing someone has to remember afterwards: a
+ *             repair workflow that rebuilds an image for a version already out,
+ *             or a build config typed into a shell. That is how 0.13.0 shipped.
  *
  *   --live    Network. Asks the registry whether the tag for the current version
  *             is actually pullable. This is a release gate — it can only pass
@@ -103,16 +113,75 @@ const THIRD_PARTY = [
     /^busybox:/
 ];
 
-/** Workflows that run without a human typing a command. */
-function automatedWorkflows() {
+/**
+ * The events a workflow's `on:` names, in each form GitHub accepts:
+ * `on: push`, `on: [push, pull_request]`, a list, or a mapping whose keys are
+ * the events.
+ *
+ * Only the keys directly under `on:` are events. This used to look for
+ * `push:` on any line of the file, and `docker/build-push-action`'s own
+ * `push: true` input is such a line: both workflows that push the image are
+ * `workflow_dispatch` only, and both read as triggered by a push.
+ */
+function triggersOf(text) {
+    const lines = text.split("\n");
+    const ON = /^(?:on|"on"|'on')\s*:/;
+    const at = lines.findIndex(l => ON.test(l));
+    if (at === -1) return new Set();
+    const unquote = (s) => s.trim().replace(/^["']|["']$/g, "");
+
+    const inline = lines[at].replace(ON, "").replace(/\s#.*$/, "").trim();
+    if (inline) {
+        return new Set(inline.replace(/^\[|\]$/g, "").split(",").map(unquote).filter(Boolean));
+    }
+
+    const events = new Set();
+    let indent = null;
+    for (const line of lines.slice(at + 1)) {
+        if (/^\s*(?:#.*)?$/.test(line)) continue;
+        if (!/^\s/.test(line)) break;                      // the next top-level key ends `on:`
+        const depth = /^\s*/.exec(line)[0].length;
+        indent ??= depth;
+        if (depth !== indent) continue;                    // an event's own settings
+        const m = /^\s*(?:-\s+)?(["']?[\w-]+["']?)\s*(?::|$)/.exec(line);
+        if (m) events.add(unquote(m[1]));
+    }
+    return events;
+}
+
+/** Events that start a run with nobody pressing anything. */
+const AUTOMATIC_TRIGGERS = ["push", "release", "schedule"];
+
+/**
+ * Where a job runs `npm publish` (or pnpm's, or yarn's), or -1.
+ *
+ * A command line, not only a `run:` line: the release writes its publish inside
+ * a `run: |` block, and a pattern anchored to `run:` found nothing there — so
+ * the credential-order check below was measuring against no publish at all.
+ * Comments and quoted descriptions ("skip npm publish") do not start with the
+ * command, so they do not match.
+ */
+function npmPublishAt(text) {
+    return text.search(/^\s*(?:-\s+)?(?:run:\s*)?(?:pnpm|npm|yarn)\b[^\n#]*\bpublish\b/m);
+}
+
+/**
+ * Workflows whose run publishes without anyone having to remember to: the
+ * release workflow (the one that publishes to npm) and any workflow an
+ * automatic event starts. `workflow_dispatch` on its own is a human pressing a
+ * button, and unless that button is the release, a push behind it is exactly
+ * the failure mode this check exists for.
+ */
+function publishingWorkflows() {
     const dir = path.join(ROOT, ".github/workflows");
     if (!fs.existsSync(dir)) return [];
     return fs.readdirSync(dir)
         .filter(f => f.endsWith(".yml") || f.endsWith(".yaml"))
         .map(f => ({ file: `.github/workflows/${f}`, text: fs.readFileSync(path.join(dir, f), "utf8") }))
-        // `workflow_dispatch` alone is still a human pressing a button, which is
-        // exactly the failure mode this check exists for.
-        .filter(w => /^on:/m.test(w.text) && /^\s*(push|release|schedule):/m.test(w.text));
+        .filter(w => {
+            const triggers = triggersOf(w.text);
+            return AUTOMATIC_TRIGGERS.some(t => triggers.has(t)) || npmPublishAt(w.text) !== -1;
+        });
 }
 
 /** `image: corabase/server:${CORABASE_VERSION:-latest}` → `corabase/server` */
@@ -164,7 +233,7 @@ function jobContaining(text, needle) {
 /**
  * A publisher that cannot authenticate is not a publisher.
  *
- * The existence check above is satisfied by any automated workflow that mentions
+ * The existence check above is satisfied by any publishing workflow that mentions
  * the repository — which is true of one whose registry credentials were never
  * configured. That is not hypothetical: the job that publishes `rebasepro/server`
  * was added and this check went green, while `DOCKERHUB_USERNAME` and
@@ -191,7 +260,7 @@ function credentialOrderProblems(workflow, repo) {
     if (!job) return [];
     const text = job;
 
-    const npmPublish = text.search(/^\s*run:.*\b(?:pnpm|npm|yarn)\b[^\n]*\bpublish\b/m);
+    const npmPublish = npmPublishAt(text);
     if (npmPublish === -1) return [];
 
     // The secrets this workflow feeds to its registry logins, whatever they are
@@ -249,14 +318,14 @@ for (const rel of USER_FACING_COMPOSE) {
         if (THIRD_PARTY.some(re => re.test(ref))) continue;
         checked.push({ rel, ref, repo });
 
-        const publishers = automatedWorkflows().filter(w => w.text.includes(repo));
+        const publishers = publishingWorkflows().filter(w => w.text.includes(repo));
         if (publishers.length === 0) {
             problems.push(
-                `${rel} tells a user to pull ${YELLOW}${repo}${NC}, but no automatically-triggered ` +
-                `workflow publishes it.\n` +
-                `      A build config that only runs from a developer's shell does not count: a ` +
-                `release will ship\n` +
-                `      the reference without the artifact, and the user finds out with ` +
+                `${rel} tells a user to pull ${YELLOW}${repo}${NC}, but neither the release workflow ` +
+                `nor an automatically-triggered one publishes it.\n` +
+                `      A repair workflow run by hand, or a build config that only runs from a developer's ` +
+                `shell, does not count: a release\n` +
+                `      will ship the reference without the artifact, and the user finds out with ` +
                 `"repository does not exist".`
             );
         }
@@ -319,12 +388,12 @@ if (!fs.existsSync(chartPath) || !fs.existsSync(valuesPath)) {
     // and it spent its first weeks reachable only by cloning the repository. The
     // image's version of this defect shipped in 0.13.0 and cost a release; this
     // is the same assertion one artifact over.
-    const chartPublishers = automatedWorkflows().filter(w =>
+    const chartPublishers = publishingWorkflows().filter(w =>
         /helm\s+push/.test(w.text) && /charts\/corabase/.test(w.text));
     if (chartPublishers.length === 0) {
         problems.push(
-            `${CHART} is documented as an install target, but no automatically-triggered workflow ` +
-            `packages and pushes it.\n` +
+            `${CHART} is documented as an install target, but neither the release workflow nor an ` +
+            `automatically-triggered one packages and pushes it.\n` +
             `      A chart you can only get by cloning the repository is not a chart anybody installs, ` +
             `and the\n` +
             `      failure looks like a user who "did not read the docs" rather than like a missing artifact.`
@@ -335,10 +404,10 @@ if (!fs.existsSync(chartPath) || !fs.existsSync(valuesPath)) {
         problems.push(`${CHART_IMAGE_DEFAULT} declares no image.repository — nothing to publish, and nothing to pull`);
     } else if (!THIRD_PARTY.some(re => re.test(chartRepository))) {
         checked.push({ rel: CHART_IMAGE_DEFAULT, ref: `${chartRepository}:${chartAppVersion}`, repo: chartRepository });
-        if (automatedWorkflows().filter(w => w.text.includes(chartRepository)).length === 0) {
+        if (publishingWorkflows().filter(w => w.text.includes(chartRepository)).length === 0) {
             problems.push(
-                `${CHART_IMAGE_DEFAULT} defaults to ${YELLOW}${chartRepository}${NC}, but no ` +
-                `automatically-triggered workflow publishes it.`
+                `${CHART_IMAGE_DEFAULT} defaults to ${YELLOW}${chartRepository}${NC}, but neither the ` +
+                `release workflow nor an automatically-triggered one publishes it.`
             );
         }
     }
@@ -347,7 +416,7 @@ if (!fs.existsSync(chartPath) || !fs.existsSync(valuesPath)) {
 // Once per publisher/repository pair, not once per reference: the same image is
 // named by both shipped compose files, and reporting it twice reads as two faults.
 for (const repo of [...new Set(checked.map(c => c.repo))]) {
-    for (const w of automatedWorkflows().filter(w => w.text.includes(repo))) {
+    for (const w of publishingWorkflows().filter(w => w.text.includes(repo))) {
         problems.push(...credentialOrderProblems(w, repo));
     }
 }
@@ -544,4 +613,4 @@ if (problems.length > 0) {
     process.exit(1);
 }
 
-console.log(`${GREEN}✓ every shipped image reference has an automated publisher.${NC}\n`);
+console.log(`${GREEN}✓ every shipped image reference is published by the release or an automatic workflow.${NC}\n`);
