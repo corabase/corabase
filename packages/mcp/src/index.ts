@@ -73,7 +73,14 @@ export function detectPackageManager(projectDir: string): PackageManager {
     return "pnpm"; // Corabase default
 }
 
-/** Return the exec command and its arguments prefix for running a package binary. */
+/**
+ * Return the exec command and its arguments prefix for running a package binary.
+ *
+ * Each form runs only what is already installed. `pnpm exec` and `yarn exec`
+ * never fetch; bare `npx` does, without asking when stdin is not a terminal
+ * (and an MCP server's never is), so npm gets `--no`. A bin name that is not
+ * installed must fail, not resolve to whatever the registry holds under it.
+ */
 export function getExecCommand(pm: PackageManager): { command: string; args: string[] } {
     switch (pm) {
         case "pnpm":
@@ -81,8 +88,108 @@ export function getExecCommand(pm: PackageManager): { command: string; args: str
         case "yarn":
             return { command: "yarn", args: ["exec"] };
         case "npm":
-            return { command: "npx", args: [] };
+            return { command: "npx", args: ["--no"] };
     }
+}
+
+/**
+ * The CLI's bin names, newest first: `cora` is `@corabase/cli`, `rebase` is
+ * `@rebasepro/cli` from before 0.39, still what a project that has not run
+ * `cora upgrade` has installed.
+ */
+const CLI_BIN_NAMES = ["cora", "rebase"] as const;
+
+/** How to run the project's Corabase CLI, or why it cannot be run. */
+export type CliInvocation =
+    | { ok: true; command: string; args: string[] }
+    | { ok: false; error: string };
+
+function executableExtensions(): string[] {
+    // Windows needs the extension because there is no exec bit to look for.
+    return process.platform === "win32"
+        ? (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
+        : [""];
+}
+
+function findExecutable(dir: string, name: string): string | null {
+    for (const ext of executableExtensions()) {
+        const candidate = resolve(dir, `${name}${ext}`);
+        if (existsSync(candidate)) return candidate;
+    }
+    return null;
+}
+
+/** The CLI package a project declares, read from its manifests (for Yarn PnP, which has no `.bin`). */
+function declaredCliBin(projectDir: string): (typeof CLI_BIN_NAMES)[number] | null {
+    const declared = new Set<string>();
+    for (const dir of [projectDir, resolve(projectDir, "app")]) {
+        try {
+            const pkg: unknown = JSON.parse(readFileSync(resolve(dir, "package.json"), "utf8"));
+            if (typeof pkg !== "object" || pkg === null) continue;
+            for (const field of ["dependencies", "devDependencies"]) {
+                const deps: unknown = Reflect.get(pkg, field);
+                if (typeof deps === "object" && deps !== null) Object.keys(deps).forEach((name) => declared.add(name));
+            }
+        } catch {
+            // No manifest, or not JSON: nothing declared here.
+        }
+    }
+    if (declared.has("@corabase/cli")) return "cora";
+    if (declared.has("@rebasepro/cli")) return "rebase";
+    return null;
+}
+
+/**
+ * Find the Corabase CLI this project has installed, without ever fetching one.
+ *
+ * Going through `npx cora` meant that a project with no local CLI got the
+ * unscoped npm package `cora`, which is not ours, installed and run with the
+ * developer's environment (a Cloud token included, and an env value on its
+ * stdin). And spawning only `cora` meant a project still on the pre-rename CLI
+ * (`rebase` bin) got "command not found" from every CLI-backed tool.
+ *
+ * Order: the nearest `node_modules/.bin` (the project, its `app/`, then each
+ * parent, as Node resolves a hoisted workspace), `cora` before `rebase` in
+ * each; then a global `cora` on PATH; then, for Yarn PnP, which has no `.bin`,
+ * `yarn exec` with the bin of the CLI package the manifest declares. The file
+ * found is spawned directly, so no runner sits between this server and it.
+ */
+export function resolveCorabaseCli(projectDir: string): CliInvocation {
+    const localDirs = [
+        resolve(projectDir, "node_modules", ".bin"),
+        resolve(projectDir, "app", "node_modules", ".bin")
+    ];
+    for (let dir = dirname(projectDir); dir !== dirname(dir); dir = dirname(dir)) {
+        localDirs.push(resolve(dir, "node_modules", ".bin"));
+    }
+    for (const dir of localDirs) {
+        for (const name of CLI_BIN_NAMES) {
+            const found = findExecutable(dir, name);
+            if (found) return { ok: true, command: found, args: [] };
+        }
+    }
+    for (const dir of (process.env.PATH || "").split(delimiter).filter(Boolean)) {
+        const found = findExecutable(dir, "cora");
+        if (found) return { ok: true, command: found, args: [] };
+    }
+    const pnp = [projectDir, resolve(projectDir, "app")].some((dir) => existsSync(resolve(dir, ".pnp.cjs")));
+    const declared = pnp ? declaredCliBin(projectDir) : null;
+    if (declared) {
+        return { ok: true, command: resolvePackageManagerBinary("yarn", projectDir), args: ["exec", declared] };
+    }
+    const install: Record<PackageManager, string> = {
+        pnpm: "pnpm add -D @corabase/cli",
+        yarn: "yarn add -D @corabase/cli",
+        npm: "npm install -D @corabase/cli"
+    };
+    return {
+        ok: false,
+        error:
+            `No Corabase CLI is installed for ${projectDir}: found neither \`cora\` (@corabase/cli) nor the pre-0.39 ` +
+            "`rebase` in its node_modules/.bin, nor `cora` on PATH. " +
+            `Install it with \`${install[detectPackageManager(projectDir)]}\` and try again. ` +
+            "This server never fetches a CLI from the registry: the unscoped `cora` package on npm is not Corabase."
+    };
 }
 
 /**
@@ -2406,12 +2513,13 @@ function spawnCorabase(
     input?: string
 ): Promise<{ stdout: string; stderr: string; combined: string; code: number; spawnError?: string }> {
     const projectDir = getProjectDir();
-    const pm = detectPackageManager(projectDir);
-    const { command, args: execArgs } = getExecCommand(pm);
-    const binary = resolvePackageManagerBinary(command, projectDir);
+    const cli = resolveCorabaseCli(projectDir);
+    if (!cli.ok) {
+        return Promise.resolve({ stdout: "", stderr: "", combined: "", code: -1, spawnError: cli.error });
+    }
     return new Promise((resolve) => {
         // No `shell: true`: argv stays argv. See `resolvePackageManagerBinary`.
-        const child = spawn(binary, [...execArgs, "cora", ...commandArgs], {
+        const child = spawn(cli.command, [...cli.args, ...commandArgs], {
             cwd: projectDir,
             shell: false,
             env: {

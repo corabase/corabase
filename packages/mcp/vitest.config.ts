@@ -14,6 +14,8 @@ export default defineConfig({
         // At most four workers (vitest's default is one per core); see
         // packages/server/jest.config.cjs. An explicit --maxWorkers still wins.
         maxWorkers: 4,
+        // A `cora` on PATH, so CLI-backed tools resolve one on any machine.
+        setupFiles: ["./test/helpers/fake-cli-on-path.ts"],
     },
     resolve: {
         alias: [
