@@ -245,5 +245,10 @@ export function runInWriteScope<T>(scope: WriteTransactionScope | undefined, fn:
  * reads it. The key is frozen — `@corabase/server/src/db/ambient-transaction.ts`
  * reads the same one, and `write-transaction-scope-e2e.test.ts` fails if they
  * drift apart.
+ *
+ * Under both of its names: a server from 0.40 or 0.41.0 reads only the one from
+ * before the rename to Corabase, and a bundle built today still runs on such an
+ * image. `write-transaction-scope-slots.test.ts` reads each name on its own.
  */
 (globalThis as Record<symbol, unknown>)[Symbol.for("corabase.server.ambientTransactionResolver")] = currentWriteScope;
+(globalThis as Record<symbol, unknown>)[Symbol.for("rebase.server.ambientTransactionResolver")] = currentWriteScope;

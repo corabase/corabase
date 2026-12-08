@@ -42,18 +42,36 @@ export interface AmbientTransaction {
 /** Frozen — see above. `server-postgres/src/services/write-transaction-scope.ts` writes it. */
 const RESOLVER_SLOT = Symbol.for("corabase.server.ambientTransactionResolver");
 
-type ResolverSlot = { [RESOLVER_SLOT]?: () => AmbientTransaction | undefined };
+/**
+ * {@link RESOLVER_SLOT} before the rename to Corabase, and just as frozen: a
+ * driver from 0.40 or 0.41.0 writes only this one, and a bundle carrying such a
+ * driver runs on every later image. Read as well, and written as well, so
+ * either side may be the older one.
+ */
+const LEGACY_RESOLVER_SLOT = Symbol.for("rebase.server.ambientTransactionResolver");
+
+type Resolver = () => AmbientTransaction | undefined;
+type ResolverSlot = { [RESOLVER_SLOT]?: Resolver; [LEGACY_RESOLVER_SLOT]?: Resolver };
 
 /**
  * Register how to find the write transaction the caller is inside; pass
  * `undefined` to unregister. For tests and for drivers in this repository's
- * lockstep — a driver shipped separately writes the slot, as above.
+ * lockstep — a driver shipped separately writes the slot, as above. Registered
+ * under both of the slot's names, as that driver does.
  */
 export function setAmbientTransactionResolver(resolve: (() => AmbientTransaction | undefined) | undefined): void {
-    (globalThis as ResolverSlot)[RESOLVER_SLOT] = resolve;
+    const slots = globalThis as ResolverSlot;
+    slots[RESOLVER_SLOT] = resolve;
+    slots[LEGACY_RESOLVER_SLOT] = resolve;
 }
 
 /** The write transaction the caller is inside, or `undefined` outside one. */
 export function currentAmbientTransaction(): AmbientTransaction | undefined {
-    return (globalThis as ResolverSlot)[RESOLVER_SLOT]?.();
+    const slots = globalThis as ResolverSlot;
+    const resolve = slots[RESOLVER_SLOT];
+    const legacy = slots[LEGACY_RESOLVER_SLOT];
+    // A driver from after the rename writes one resolver under both names; one
+    // from before it writes only the old name. Two different resolvers are two
+    // copies of the driver, and the write belongs to whichever one answers.
+    return resolve?.() ?? (legacy !== resolve ? legacy?.() : undefined);
 }
