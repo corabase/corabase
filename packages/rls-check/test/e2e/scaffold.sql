@@ -62,6 +62,16 @@
 -- function, policy (name and expression) and grant is identical; the policy
 -- stamp comments (`rebase:<sha256>`) changed, because they hash the compiled
 -- SQL, which now says `cora.uid()` and `TO cora_admin`.
+-- Re-recorded 2026-12-08 against sweep/2026-12-08@6292bde36f (package
+-- version 0.41.0), PostgreSQL 18.4, after the database objects Corabase
+-- creates became `cora_*` (8fca4ae4d1): the change-capture functions are
+-- `cora.cora_cdc_notify` / `cora.cora_cdc_notify_statement`, the triggers
+-- `cora_cdc_insert|update|delete|truncate` with transition tables
+-- `cora_cdc_new|old`, and the DDL event trigger `cora_schema_change_ddl`;
+-- each function announces on the `cora_*` and the `rebase_*` channel, and
+-- the compatibility schema gains `rebase.notify_schema_change()`. Every
+-- table, policy (name and expression), grant and role is identical; the
+-- policy stamp comments changed. rls-check reports EXPECTED_BASELINE exactly.
 
 -- Boot creates these; they are cluster objects, so `pg_dump` of one database
 -- does not carry them.
@@ -81,30 +91,7 @@ CREATE TYPE public.posts_status AS ENUM (
     'review',
     'published'
 );
-CREATE FUNCTION cora.is_anonymous() RETURNS boolean
-    LANGUAGE sql STABLE PARALLEL SAFE
-    AS $$
-    SELECT COALESCE(NULLIF(current_setting('app.is_anonymous', true), ''), 'false')::boolean;
-$$;
-CREATE FUNCTION cora.jwt() RETURNS jsonb
-    LANGUAGE sql STABLE PARALLEL SAFE
-    AS $$
-    SELECT COALESCE(
-        NULLIF(current_setting('app.jwt', true), ''),
-        '{}'
-    )::jsonb;
-$$;
-CREATE FUNCTION cora.notify_schema_change() RETURNS event_trigger
-    LANGUAGE plpgsql
-    AS $$
-            BEGIN
-                PERFORM pg_notify(
-                    'rebase_schema_changed',
-                    json_build_object('tag', tg_tag, 'ts', extract(epoch from now()))::text
-                );
-            END;
-            $$;
-CREATE FUNCTION cora.rebase_cdc_notify() RETURNS trigger
+CREATE FUNCTION cora.cora_cdc_notify() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
@@ -173,11 +160,11 @@ BEGIN
         )::text;
     END IF;
 
-    PERFORM pg_notify('rebase_cdc', payload);
+    PERFORM pg_notify(notify_to, payload) FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to;
     RETURN NULL;
 END;
 $$;
-CREATE FUNCTION cora.rebase_cdc_notify_statement() RETURNS trigger
+CREATE FUNCTION cora.cora_cdc_notify_statement() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
@@ -195,7 +182,7 @@ DECLARE
 BEGIN
     head := format('{"schema":%s,"table":%s,"op":%s', to_json(TG_TABLE_SCHEMA::text), to_json(TG_TABLE_NAME::text), to_json(TG_OP::text));
     IF TG_OP = 'TRUNCATE' THEN
-        PERFORM pg_notify('rebase_cdc', head || '}');
+        PERFORM pg_notify(notify_to, head || '}') FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to;
         RETURN NULL;
     END IF;
 
@@ -203,9 +190,9 @@ BEGIN
         BEGIN
             -- None, one, or more (no further), and the one named as the row trigger names it.
             IF TG_OP = 'DELETE' THEN
-                SELECT count(*), max(json_build_object('id', t.id)::text) INTO n, one FROM (SELECT id FROM rebase_cdc_old LIMIT 2) t;
+                SELECT count(*), max(json_build_object('id', t.id)::text) INTO n, one FROM (SELECT id FROM cora_cdc_old LIMIT 2) t;
             ELSE
-                SELECT count(*), max(json_build_object('id', t.id)::text) INTO n, one FROM (SELECT id FROM rebase_cdc_new LIMIT 2) t;
+                SELECT count(*), max(json_build_object('id', t.id)::text) INTO n, one FROM (SELECT id FROM cora_cdc_new LIMIT 2) t;
             END IF;
             IF n = 0 THEN
                 RETURN NULL;
@@ -213,16 +200,16 @@ BEGIN
             IF n = 1 THEN
                 payload := head || ',"row":' || one || '}';
                 -- A key too large to notify is sent as no key: never let CDC abort the write.
-                PERFORM pg_notify('rebase_cdc', CASE WHEN octet_length(payload) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE payload END);
+                PERFORM pg_notify(notify_to, CASE WHEN octet_length(payload) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE payload END) FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to;
                 RETURN NULL;
             END IF;
             IF now() < compat_until THEN
                 IF TG_OP = 'DELETE' THEN
-                    PERFORM pg_notify('rebase_cdc', CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
-                       FROM (SELECT head || ',"row":' || json_build_object('id', t.id)::text || '}' AS p FROM rebase_cdc_old t) s;
+                    PERFORM pg_notify(notify_to, CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
+                       FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to, (SELECT head || ',"row":' || json_build_object('id', t.id)::text || '}' AS p FROM cora_cdc_old t) s;
                 ELSE
-                    PERFORM pg_notify('rebase_cdc', CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
-                       FROM (SELECT head || ',"row":' || json_build_object('id', t.id)::text || '}' AS p FROM rebase_cdc_new t) s;
+                    PERFORM pg_notify(notify_to, CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
+                       FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to, (SELECT head || ',"row":' || json_build_object('id', t.id)::text || '}' AS p FROM cora_cdc_new t) s;
                 END IF;
                 RETURN NULL;
             END IF;
@@ -230,12 +217,12 @@ BEGIN
             IF TG_OP = 'DELETE' THEN
                 chunks := ARRAY(SELECT string_agg(k, ',') AS keys
                    FROM (SELECT k, (sum(octet_length(k) + 1) OVER (ROWS UNBOUNDED PRECEDING) - 1) / budget AS c
-                           FROM (SELECT to_json(t.id)::text AS k FROM rebase_cdc_old t) s) s
+                           FROM (SELECT to_json(t.id)::text AS k FROM cora_cdc_old t) s) s
                   GROUP BY c);
             ELSE
                 chunks := ARRAY(SELECT string_agg(k, ',') AS keys
                    FROM (SELECT k, (sum(octet_length(k) + 1) OVER (ROWS UNBOUNDED PRECEDING) - 1) / budget AS c
-                           FROM (SELECT to_json(t.id)::text AS k FROM rebase_cdc_new t) s) s
+                           FROM (SELECT to_json(t.id)::text AS k FROM cora_cdc_new t) s) s
                   GROUP BY c);
             END IF;
             cols := ARRAY['id'];
@@ -247,9 +234,9 @@ BEGIN
 
     IF cols IS NULL THEN
         IF TG_OP = 'DELETE' THEN
-            SELECT count(*) INTO n FROM (SELECT FROM rebase_cdc_old LIMIT 2) s;
+            SELECT count(*) INTO n FROM (SELECT FROM cora_cdc_old LIMIT 2) s;
         ELSE
-            SELECT count(*) INTO n FROM (SELECT FROM rebase_cdc_new LIMIT 2) s;
+            SELECT count(*) INTO n FROM (SELECT FROM cora_cdc_new LIMIT 2) s;
         END IF;
         IF n = 0 THEN
             RETURN NULL;
@@ -270,17 +257,17 @@ BEGIN
         END IF;
         IF cardinality(cols) = 0 THEN
             -- Nothing names a row of this table: a change to all of it.
-            PERFORM pg_notify('rebase_cdc', head || ',"row":{}}');
+            PERFORM pg_notify(notify_to, head || ',"row":{}}') FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to;
             RETURN NULL;
         END IF;
 
         IF n = 1 OR now() < compat_until THEN
             EXECUTE format(
-                'SELECT pg_notify(%L, CASE WHEN octet_length(p) > 7900 THEN %L ELSE p END)
-                   FROM (SELECT %L || json_build_object(%s)::text || ''}'' AS p FROM %I t) s',
-                'rebase_cdc', head || ',"row":{},"truncated":true}', head || ',"row":',
+                'SELECT pg_notify(notify_to, CASE WHEN octet_length(p) > 7900 THEN %L ELSE p END)
+                   FROM unnest(%L::text[]) AS notify_to, (SELECT %L || json_build_object(%s)::text || ''}'' AS p FROM %I t) s',
+                head || ',"row":{},"truncated":true}', ARRAY['cora_cdc', 'rebase_cdc'], head || ',"row":',
                 (SELECT string_agg(format('%L, t.%I', c, c), ', ') FROM unnest(cols) AS c),
-                CASE TG_OP WHEN 'DELETE' THEN 'rebase_cdc_old' ELSE 'rebase_cdc_new' END);
+                CASE TG_OP WHEN 'DELETE' THEN 'cora_cdc_old' ELSE 'cora_cdc_new' END);
             RETURN NULL;
         END IF;
 
@@ -294,23 +281,44 @@ BEGIN
             budget,
             CASE WHEN cardinality(cols) = 1 THEN format('to_json(%s)::text', collist)
                  ELSE format('json_build_array(%s)::text', collist) END,
-            CASE TG_OP WHEN 'DELETE' THEN 'rebase_cdc_old' ELSE 'rebase_cdc_new' END) INTO chunks;
+            CASE TG_OP WHEN 'DELETE' THEN 'cora_cdc_old' ELSE 'cora_cdc_new' END) INTO chunks;
     END IF;
 
     head := head || ',"cols":' || to_json(cols)::text || ',"keys":[';
     FOREACH chunk IN ARRAY chunks LOOP
         payload := head || chunk || ']}';
         IF octet_length(payload) <= 7900 THEN
-            PERFORM pg_notify('rebase_cdc', payload);
+            PERFORM pg_notify(notify_to, payload) FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to;
         ELSE
             -- A key long enough to overflow its batch: each of the batch's keys on its own.
-            PERFORM pg_notify('rebase_cdc', CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
-               FROM (SELECT head || k.value::text || ']}' AS p FROM json_array_elements(('[' || chunk || ']')::json) AS k) s;
+            PERFORM pg_notify(notify_to, CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
+               FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to, (SELECT head || k.value::text || ']}' AS p FROM json_array_elements(('[' || chunk || ']')::json) AS k) s;
         END IF;
     END LOOP;
     RETURN NULL;
 END;
 $$;
+CREATE FUNCTION cora.is_anonymous() RETURNS boolean
+    LANGUAGE sql STABLE PARALLEL SAFE
+    AS $$
+    SELECT COALESCE(NULLIF(current_setting('app.is_anonymous', true), ''), 'false')::boolean;
+$$;
+CREATE FUNCTION cora.jwt() RETURNS jsonb
+    LANGUAGE sql STABLE PARALLEL SAFE
+    AS $$
+    SELECT COALESCE(
+        NULLIF(current_setting('app.jwt', true), ''),
+        '{}'
+    )::jsonb;
+$$;
+CREATE FUNCTION cora.notify_schema_change() RETURNS event_trigger
+    LANGUAGE plpgsql
+    AS $$
+            BEGIN
+                PERFORM pg_notify(channel, json_build_object('tag', tg_tag, 'ts', extract(epoch from now()))::text)
+                FROM unnest(ARRAY['cora_schema_changed', 'rebase_schema_changed']) AS channel;
+            END;
+            $$;
 CREATE FUNCTION cora.roles() RETURNS text
     LANGUAGE sql STABLE PARALLEL SAFE
     AS $$
@@ -332,15 +340,7 @@ CREATE FUNCTION cora.uid() RETURNS text
         NULLIF(current_setting('app.user_id', true), '')
     );
 $$;
-CREATE FUNCTION rebase.is_anonymous() RETURNS boolean
-    LANGUAGE sql STABLE PARALLEL SAFE
-    AS $$ SELECT cora.is_anonymous() $$;
-COMMENT ON FUNCTION rebase.is_anonymous() IS 'corabase:compat 5d4bf207eac01f2b289e436af00440bd';
-CREATE FUNCTION rebase.jwt() RETURNS jsonb
-    LANGUAGE sql STABLE PARALLEL SAFE
-    AS $$ SELECT cora.jwt() $$;
-COMMENT ON FUNCTION rebase.jwt() IS 'corabase:compat 43f0386d49214ea507d07e48a74650a0';
-CREATE FUNCTION rebase.rebase_cdc_notify() RETURNS trigger
+CREATE FUNCTION rebase.cora_cdc_notify() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
@@ -409,12 +409,12 @@ BEGIN
         )::text;
     END IF;
 
-    PERFORM pg_notify('rebase_cdc', payload);
+    PERFORM pg_notify(notify_to, payload) FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to;
     RETURN NULL;
 END;
 $$;
-COMMENT ON FUNCTION rebase.rebase_cdc_notify() IS 'corabase:compat f8bd1d8728ed4249a1d4e334c86c9f79';
-CREATE FUNCTION rebase.rebase_cdc_notify_statement() RETURNS trigger
+COMMENT ON FUNCTION rebase.cora_cdc_notify() IS 'corabase:compat fc67c8d4938dd8f1449cc0222794c647';
+CREATE FUNCTION rebase.cora_cdc_notify_statement() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
@@ -432,7 +432,7 @@ DECLARE
 BEGIN
     head := format('{"schema":%s,"table":%s,"op":%s', to_json(TG_TABLE_SCHEMA::text), to_json(TG_TABLE_NAME::text), to_json(TG_OP::text));
     IF TG_OP = 'TRUNCATE' THEN
-        PERFORM pg_notify('rebase_cdc', head || '}');
+        PERFORM pg_notify(notify_to, head || '}') FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to;
         RETURN NULL;
     END IF;
 
@@ -440,9 +440,9 @@ BEGIN
         BEGIN
             -- None, one, or more (no further), and the one named as the row trigger names it.
             IF TG_OP = 'DELETE' THEN
-                SELECT count(*), max(json_build_object('id', t.id)::text) INTO n, one FROM (SELECT id FROM rebase_cdc_old LIMIT 2) t;
+                SELECT count(*), max(json_build_object('id', t.id)::text) INTO n, one FROM (SELECT id FROM cora_cdc_old LIMIT 2) t;
             ELSE
-                SELECT count(*), max(json_build_object('id', t.id)::text) INTO n, one FROM (SELECT id FROM rebase_cdc_new LIMIT 2) t;
+                SELECT count(*), max(json_build_object('id', t.id)::text) INTO n, one FROM (SELECT id FROM cora_cdc_new LIMIT 2) t;
             END IF;
             IF n = 0 THEN
                 RETURN NULL;
@@ -450,16 +450,16 @@ BEGIN
             IF n = 1 THEN
                 payload := head || ',"row":' || one || '}';
                 -- A key too large to notify is sent as no key: never let CDC abort the write.
-                PERFORM pg_notify('rebase_cdc', CASE WHEN octet_length(payload) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE payload END);
+                PERFORM pg_notify(notify_to, CASE WHEN octet_length(payload) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE payload END) FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to;
                 RETURN NULL;
             END IF;
             IF now() < compat_until THEN
                 IF TG_OP = 'DELETE' THEN
-                    PERFORM pg_notify('rebase_cdc', CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
-                       FROM (SELECT head || ',"row":' || json_build_object('id', t.id)::text || '}' AS p FROM rebase_cdc_old t) s;
+                    PERFORM pg_notify(notify_to, CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
+                       FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to, (SELECT head || ',"row":' || json_build_object('id', t.id)::text || '}' AS p FROM cora_cdc_old t) s;
                 ELSE
-                    PERFORM pg_notify('rebase_cdc', CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
-                       FROM (SELECT head || ',"row":' || json_build_object('id', t.id)::text || '}' AS p FROM rebase_cdc_new t) s;
+                    PERFORM pg_notify(notify_to, CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
+                       FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to, (SELECT head || ',"row":' || json_build_object('id', t.id)::text || '}' AS p FROM cora_cdc_new t) s;
                 END IF;
                 RETURN NULL;
             END IF;
@@ -467,12 +467,12 @@ BEGIN
             IF TG_OP = 'DELETE' THEN
                 chunks := ARRAY(SELECT string_agg(k, ',') AS keys
                    FROM (SELECT k, (sum(octet_length(k) + 1) OVER (ROWS UNBOUNDED PRECEDING) - 1) / budget AS c
-                           FROM (SELECT to_json(t.id)::text AS k FROM rebase_cdc_old t) s) s
+                           FROM (SELECT to_json(t.id)::text AS k FROM cora_cdc_old t) s) s
                   GROUP BY c);
             ELSE
                 chunks := ARRAY(SELECT string_agg(k, ',') AS keys
                    FROM (SELECT k, (sum(octet_length(k) + 1) OVER (ROWS UNBOUNDED PRECEDING) - 1) / budget AS c
-                           FROM (SELECT to_json(t.id)::text AS k FROM rebase_cdc_new t) s) s
+                           FROM (SELECT to_json(t.id)::text AS k FROM cora_cdc_new t) s) s
                   GROUP BY c);
             END IF;
             cols := ARRAY['id'];
@@ -484,9 +484,9 @@ BEGIN
 
     IF cols IS NULL THEN
         IF TG_OP = 'DELETE' THEN
-            SELECT count(*) INTO n FROM (SELECT FROM rebase_cdc_old LIMIT 2) s;
+            SELECT count(*) INTO n FROM (SELECT FROM cora_cdc_old LIMIT 2) s;
         ELSE
-            SELECT count(*) INTO n FROM (SELECT FROM rebase_cdc_new LIMIT 2) s;
+            SELECT count(*) INTO n FROM (SELECT FROM cora_cdc_new LIMIT 2) s;
         END IF;
         IF n = 0 THEN
             RETURN NULL;
@@ -507,17 +507,17 @@ BEGIN
         END IF;
         IF cardinality(cols) = 0 THEN
             -- Nothing names a row of this table: a change to all of it.
-            PERFORM pg_notify('rebase_cdc', head || ',"row":{}}');
+            PERFORM pg_notify(notify_to, head || ',"row":{}}') FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to;
             RETURN NULL;
         END IF;
 
         IF n = 1 OR now() < compat_until THEN
             EXECUTE format(
-                'SELECT pg_notify(%L, CASE WHEN octet_length(p) > 7900 THEN %L ELSE p END)
-                   FROM (SELECT %L || json_build_object(%s)::text || ''}'' AS p FROM %I t) s',
-                'rebase_cdc', head || ',"row":{},"truncated":true}', head || ',"row":',
+                'SELECT pg_notify(notify_to, CASE WHEN octet_length(p) > 7900 THEN %L ELSE p END)
+                   FROM unnest(%L::text[]) AS notify_to, (SELECT %L || json_build_object(%s)::text || ''}'' AS p FROM %I t) s',
+                head || ',"row":{},"truncated":true}', ARRAY['cora_cdc', 'rebase_cdc'], head || ',"row":',
                 (SELECT string_agg(format('%L, t.%I', c, c), ', ') FROM unnest(cols) AS c),
-                CASE TG_OP WHEN 'DELETE' THEN 'rebase_cdc_old' ELSE 'rebase_cdc_new' END);
+                CASE TG_OP WHEN 'DELETE' THEN 'cora_cdc_old' ELSE 'cora_cdc_new' END);
             RETURN NULL;
         END IF;
 
@@ -531,24 +531,41 @@ BEGIN
             budget,
             CASE WHEN cardinality(cols) = 1 THEN format('to_json(%s)::text', collist)
                  ELSE format('json_build_array(%s)::text', collist) END,
-            CASE TG_OP WHEN 'DELETE' THEN 'rebase_cdc_old' ELSE 'rebase_cdc_new' END) INTO chunks;
+            CASE TG_OP WHEN 'DELETE' THEN 'cora_cdc_old' ELSE 'cora_cdc_new' END) INTO chunks;
     END IF;
 
     head := head || ',"cols":' || to_json(cols)::text || ',"keys":[';
     FOREACH chunk IN ARRAY chunks LOOP
         payload := head || chunk || ']}';
         IF octet_length(payload) <= 7900 THEN
-            PERFORM pg_notify('rebase_cdc', payload);
+            PERFORM pg_notify(notify_to, payload) FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to;
         ELSE
             -- A key long enough to overflow its batch: each of the batch's keys on its own.
-            PERFORM pg_notify('rebase_cdc', CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
-               FROM (SELECT head || k.value::text || ']}' AS p FROM json_array_elements(('[' || chunk || ']')::json) AS k) s;
+            PERFORM pg_notify(notify_to, CASE WHEN octet_length(p) > 7900 THEN head || ',"row":{},"truncated":true}' ELSE p END)
+               FROM unnest(ARRAY['cora_cdc', 'rebase_cdc']) AS notify_to, (SELECT head || k.value::text || ']}' AS p FROM json_array_elements(('[' || chunk || ']')::json) AS k) s;
         END IF;
     END LOOP;
     RETURN NULL;
 END;
 $$;
-COMMENT ON FUNCTION rebase.rebase_cdc_notify_statement() IS 'corabase:compat 1c58d748c9a2ed641f8c1a8f68c71a2b';
+COMMENT ON FUNCTION rebase.cora_cdc_notify_statement() IS 'corabase:compat 059457062e705e9accc92a430c707428';
+CREATE FUNCTION rebase.is_anonymous() RETURNS boolean
+    LANGUAGE sql STABLE PARALLEL SAFE
+    AS $$ SELECT cora.is_anonymous() $$;
+COMMENT ON FUNCTION rebase.is_anonymous() IS 'corabase:compat 5d4bf207eac01f2b289e436af00440bd';
+CREATE FUNCTION rebase.jwt() RETURNS jsonb
+    LANGUAGE sql STABLE PARALLEL SAFE
+    AS $$ SELECT cora.jwt() $$;
+COMMENT ON FUNCTION rebase.jwt() IS 'corabase:compat 43f0386d49214ea507d07e48a74650a0';
+CREATE FUNCTION rebase.notify_schema_change() RETURNS event_trigger
+    LANGUAGE plpgsql
+    AS $$
+            BEGIN
+                PERFORM pg_notify(channel, json_build_object('tag', tg_tag, 'ts', extract(epoch from now()))::text)
+                FROM unnest(ARRAY['cora_schema_changed', 'rebase_schema_changed']) AS channel;
+            END;
+            $$;
+COMMENT ON FUNCTION rebase.notify_schema_change() IS 'corabase:compat 976ac0624376336bf3915b874076f909';
 CREATE FUNCTION rebase.roles() RETURNS text
     LANGUAGE sql STABLE PARALLEL SAFE
     AS $$ SELECT cora.roles() $$;
@@ -923,27 +940,27 @@ CREATE UNIQUE INDEX users_email_lower_key ON cora.users USING btree (lower(email
 CREATE INDEX users_email_verification_token_idx ON cora.users USING btree (email_verification_token) WHERE (email_verification_token IS NOT NULL);
 CREATE INDEX posts_author_id_ix_00ad191 ON public.posts USING btree (author_id);
 CREATE INDEX posts_tags_tag_id_ix_d4456f1 ON public.posts_tags USING btree (tag_id);
-CREATE TRIGGER rebase_cdc_delete AFTER DELETE ON cora.users REFERENCING OLD TABLE AS rebase_cdc_old FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_insert AFTER INSERT ON cora.users REFERENCING NEW TABLE AS rebase_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_truncate AFTER TRUNCATE ON cora.users FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_update AFTER UPDATE ON cora.users REFERENCING NEW TABLE AS rebase_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_delete AFTER DELETE ON cora.users REFERENCING OLD TABLE AS cora_cdc_old FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_insert AFTER INSERT ON cora.users REFERENCING NEW TABLE AS cora_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_truncate AFTER TRUNCATE ON cora.users FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_update AFTER UPDATE ON cora.users REFERENCING NEW TABLE AS cora_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
 CREATE TRIGGER users_updated_at_touch BEFORE UPDATE ON cora.users FOR EACH ROW EXECUTE FUNCTION cora.set_updated_at('updated_at');
-CREATE TRIGGER rebase_cdc_delete AFTER DELETE ON public.authors REFERENCING OLD TABLE AS rebase_cdc_old FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_delete AFTER DELETE ON public.posts REFERENCING OLD TABLE AS rebase_cdc_old FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_delete AFTER DELETE ON public.posts_tags REFERENCING OLD TABLE AS rebase_cdc_old FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('post_id', 'tag_id');
-CREATE TRIGGER rebase_cdc_delete AFTER DELETE ON public.tags REFERENCING OLD TABLE AS rebase_cdc_old FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_insert AFTER INSERT ON public.authors REFERENCING NEW TABLE AS rebase_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_insert AFTER INSERT ON public.posts REFERENCING NEW TABLE AS rebase_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_insert AFTER INSERT ON public.posts_tags REFERENCING NEW TABLE AS rebase_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('post_id', 'tag_id');
-CREATE TRIGGER rebase_cdc_insert AFTER INSERT ON public.tags REFERENCING NEW TABLE AS rebase_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_truncate AFTER TRUNCATE ON public.authors FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_truncate AFTER TRUNCATE ON public.posts FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_truncate AFTER TRUNCATE ON public.posts_tags FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('post_id', 'tag_id');
-CREATE TRIGGER rebase_cdc_truncate AFTER TRUNCATE ON public.tags FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_update AFTER UPDATE ON public.authors REFERENCING NEW TABLE AS rebase_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_update AFTER UPDATE ON public.posts REFERENCING NEW TABLE AS rebase_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
-CREATE TRIGGER rebase_cdc_update AFTER UPDATE ON public.posts_tags REFERENCING NEW TABLE AS rebase_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('post_id', 'tag_id');
-CREATE TRIGGER rebase_cdc_update AFTER UPDATE ON public.tags REFERENCING NEW TABLE AS rebase_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.rebase_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_delete AFTER DELETE ON public.authors REFERENCING OLD TABLE AS cora_cdc_old FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_delete AFTER DELETE ON public.posts REFERENCING OLD TABLE AS cora_cdc_old FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_delete AFTER DELETE ON public.posts_tags REFERENCING OLD TABLE AS cora_cdc_old FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('post_id', 'tag_id');
+CREATE TRIGGER cora_cdc_delete AFTER DELETE ON public.tags REFERENCING OLD TABLE AS cora_cdc_old FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_insert AFTER INSERT ON public.authors REFERENCING NEW TABLE AS cora_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_insert AFTER INSERT ON public.posts REFERENCING NEW TABLE AS cora_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_insert AFTER INSERT ON public.posts_tags REFERENCING NEW TABLE AS cora_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('post_id', 'tag_id');
+CREATE TRIGGER cora_cdc_insert AFTER INSERT ON public.tags REFERENCING NEW TABLE AS cora_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_truncate AFTER TRUNCATE ON public.authors FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_truncate AFTER TRUNCATE ON public.posts FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_truncate AFTER TRUNCATE ON public.posts_tags FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('post_id', 'tag_id');
+CREATE TRIGGER cora_cdc_truncate AFTER TRUNCATE ON public.tags FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_update AFTER UPDATE ON public.authors REFERENCING NEW TABLE AS cora_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_update AFTER UPDATE ON public.posts REFERENCING NEW TABLE AS cora_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
+CREATE TRIGGER cora_cdc_update AFTER UPDATE ON public.posts_tags REFERENCING NEW TABLE AS cora_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('post_id', 'tag_id');
+CREATE TRIGGER cora_cdc_update AFTER UPDATE ON public.tags REFERENCING NEW TABLE AS cora_cdc_new FOR EACH STATEMENT EXECUTE FUNCTION cora.cora_cdc_notify_statement('id');
 ALTER TABLE ONLY cora.magic_link_tokens
     ADD CONSTRAINT magic_link_tokens_uid_fkey FOREIGN KEY (uid) REFERENCES cora.users(id) ON DELETE CASCADE;
 ALTER TABLE ONLY cora.mfa_challenges
@@ -991,81 +1008,81 @@ CREATE POLICY users_update_3561e70_1 ON cora.users FOR UPDATE USING (( SELECT (s
 COMMENT ON POLICY users_update_3561e70_1 ON cora.users IS 'rebase:af15e2a11f6135007d32aba38f1ed6061bdba996b16294eec3813cfeec9cee6e';
 ALTER TABLE public.authors ENABLE ROW LEVEL SECURITY;
 CREATE POLICY authors_default_admin_read ON public.authors FOR SELECT TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY authors_default_admin_read ON public.authors IS 'rebase:8712e8b3e2a591b83faa9d5577eff7dc7700c74fed724a3895d0f3d90edd4e39';
+COMMENT ON POLICY authors_default_admin_read ON public.authors IS 'rebase:5d0358d5eee55dac47cb2d4a65c4144df73c93b20303d8d3ecb2d5f837a57572';
 CREATE POLICY authors_default_admin_read_ar_58ab3697 ON public.authors FOR SELECT TO cora_admin_request USING (true);
-COMMENT ON POLICY authors_default_admin_read_ar_58ab3697 ON public.authors IS 'rebase:ac12a31d6f4e23554a897fed862e094e9ba526836e86a1039c91ab69e11f7a19';
+COMMENT ON POLICY authors_default_admin_read_ar_58ab3697 ON public.authors IS 'rebase:5586e069f48e4dba9b9591a099a26536fed317aa16a26afd98b35e8f9cd08111';
 CREATE POLICY authors_default_admin_write_delete ON public.authors FOR DELETE TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY authors_default_admin_write_delete ON public.authors IS 'rebase:68bacffb20423778790a763d3ee51bc48df5d8425f27b50cbccc9d0ca769ffe6';
+COMMENT ON POLICY authors_default_admin_write_delete ON public.authors IS 'rebase:c010eacb4cb73f532579605500426c6301257699555921a3470f555ad83dd621';
 CREATE POLICY authors_default_admin_write_delete_ar_a8ded2de ON public.authors FOR DELETE TO cora_admin_request USING (true);
-COMMENT ON POLICY authors_default_admin_write_delete_ar_a8ded2de ON public.authors IS 'rebase:5b077fda06005291a1513c96dd64f1a9f1f8af8f9408f4ddb1f522d256dcb011';
+COMMENT ON POLICY authors_default_admin_write_delete_ar_a8ded2de ON public.authors IS 'rebase:d99cdb39ffa76879e97167852ae6fa55c5246ecc7b4af06fe18e06dec40abd43';
 CREATE POLICY authors_default_admin_write_insert ON public.authors FOR INSERT TO cora_admin WITH CHECK (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY authors_default_admin_write_insert ON public.authors IS 'rebase:ff9f656382713bea4d3aa3fae93d8d4f1ef4fcd56ad3f2f4bebeac4fc8e51907';
+COMMENT ON POLICY authors_default_admin_write_insert ON public.authors IS 'rebase:8827ddce14a3afb2416716154c1eb51a964f203f68fc2a7d52a1976b325a9cc3';
 CREATE POLICY authors_default_admin_write_insert_ar_14e16377 ON public.authors FOR INSERT TO cora_admin_request WITH CHECK (true);
-COMMENT ON POLICY authors_default_admin_write_insert_ar_14e16377 ON public.authors IS 'rebase:7c977d6b586ebd72c48229858e8ae4f5c200d3fdc29355496de494fd85356bf7';
+COMMENT ON POLICY authors_default_admin_write_insert_ar_14e16377 ON public.authors IS 'rebase:e1f363dc7aa2ab4ede513c9747ae567ed479e2b100b325e3c1bd08b82be68f01';
 CREATE POLICY authors_default_admin_write_update ON public.authors FOR UPDATE TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])))) WITH CHECK (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY authors_default_admin_write_update ON public.authors IS 'rebase:649ea56889ca9c284a55ae1c95e34efabfa61c5421059c56ab1f3f71e755ec6d';
+COMMENT ON POLICY authors_default_admin_write_update ON public.authors IS 'rebase:c9f59c8095d2e83a3bc781ba9f45d87a42cf54f4ce4f33f6b339b01a9ef2f389';
 CREATE POLICY authors_default_admin_write_update_ar_60af55bd ON public.authors FOR UPDATE TO cora_admin_request USING (true) WITH CHECK (true);
-COMMENT ON POLICY authors_default_admin_write_update_ar_60af55bd ON public.authors IS 'rebase:a0d75fa3225a0f2051e06f71bc2655a5a828d38955e0c3993d0e9803ce47daee';
+COMMENT ON POLICY authors_default_admin_write_update_ar_60af55bd ON public.authors IS 'rebase:e64d5b206d033dd7d670ffa044e4a6968ac96cd60f87389e2104ce18d9918dd1';
 CREATE POLICY authors_delete_3561e70_2 ON public.authors FOR DELETE TO cora_admin USING (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])));
-COMMENT ON POLICY authors_delete_3561e70_2 ON public.authors IS 'rebase:d2e078dac53da970b410e3e8b772c0423fba7988674212baa80ffa24dbb3fa32';
+COMMENT ON POLICY authors_delete_3561e70_2 ON public.authors IS 'rebase:2aded483b0917a44aca6e23502c73398f385b8d2bdbd3eba1b1750683a2bd767';
 CREATE POLICY authors_delete_3561e70_2_ar_16f81a8f ON public.authors FOR DELETE TO cora_admin_request USING (true);
-COMMENT ON POLICY authors_delete_3561e70_2_ar_16f81a8f ON public.authors IS 'rebase:1b7818961a135d229b0443ff2a877e75e3a75f258b5df3f9ce0c411c171c8b56';
+COMMENT ON POLICY authors_delete_3561e70_2_ar_16f81a8f ON public.authors IS 'rebase:290ff785099c2b60f88b0ada218359f3a7cd2eac7c513ea2d1fc92fd2957a9d3';
 CREATE POLICY authors_insert_3561e70_0 ON public.authors FOR INSERT TO cora_admin WITH CHECK (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])));
-COMMENT ON POLICY authors_insert_3561e70_0 ON public.authors IS 'rebase:f4e8d2cb55c680ab3406584c09baa7a8e67d4b0b67850d62de6871a2f9676e22';
+COMMENT ON POLICY authors_insert_3561e70_0 ON public.authors IS 'rebase:e08ed250b497f7af90585e374c928937a55d834e559c48c62cbb9653562b9251';
 CREATE POLICY authors_insert_3561e70_0_ar_95941ca6 ON public.authors FOR INSERT TO cora_admin_request WITH CHECK (true);
-COMMENT ON POLICY authors_insert_3561e70_0_ar_95941ca6 ON public.authors IS 'rebase:66f7499f6c6eaf8abdf0fe750530edee930e566f876f9c5cf9ed308b01d7cbc1';
+COMMENT ON POLICY authors_insert_3561e70_0_ar_95941ca6 ON public.authors IS 'rebase:9de41fc65c745551b6794a3267b06e25944c5a97369e3f7097d6e65e8d3ad212';
 CREATE POLICY authors_select_841c287 ON public.authors FOR SELECT USING (true);
 COMMENT ON POLICY authors_select_841c287 ON public.authors IS 'rebase:62b71253c357ff82f6ac6c81bcedeb381563a53b776ff58c108aef1c6a849333';
 CREATE POLICY authors_update_3561e70_1 ON public.authors FOR UPDATE TO cora_admin USING (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))) WITH CHECK (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])));
-COMMENT ON POLICY authors_update_3561e70_1 ON public.authors IS 'rebase:47bbfe614dcfa0127d3ae3dc3b124fad21664ac1cecb65d717db67c370617da1';
+COMMENT ON POLICY authors_update_3561e70_1 ON public.authors IS 'rebase:d09c97bc3658e26509a4cac621cff5107e22a8a7dc147d541d1cfb64de61dc7e';
 CREATE POLICY authors_update_3561e70_1_ar_d4f8a3ee ON public.authors FOR UPDATE TO cora_admin_request USING (true) WITH CHECK (true);
-COMMENT ON POLICY authors_update_3561e70_1_ar_d4f8a3ee ON public.authors IS 'rebase:d2f92e066b75bb5eb752aff7d12331ae24c7d985639c0805e1268a28055a9161';
+COMMENT ON POLICY authors_update_3561e70_1_ar_d4f8a3ee ON public.authors IS 'rebase:ed21e9d5e36f2794cc3b1a2406ad07a6d292309b5cf1620362fe5e3af24c5757';
 ALTER TABLE public.posts ENABLE ROW LEVEL SECURITY;
 CREATE POLICY posts_default_admin_read ON public.posts FOR SELECT TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY posts_default_admin_read ON public.posts IS 'rebase:860d00081020aabb1f44589cafe468c497b74a892bbc0e4a93cbb0bc1c98782a';
+COMMENT ON POLICY posts_default_admin_read ON public.posts IS 'rebase:87e7e1fd4086041a6939709c7c5da0f7469fa5f8449aa45aacda68a88c4a08f0';
 CREATE POLICY posts_default_admin_read_ar_99f56e3b ON public.posts FOR SELECT TO cora_admin_request USING (true);
-COMMENT ON POLICY posts_default_admin_read_ar_99f56e3b ON public.posts IS 'rebase:7cc7df9a93477aab5ea633ed3a57986a5a436b62b7b90a72501b48add6d4aede';
+COMMENT ON POLICY posts_default_admin_read_ar_99f56e3b ON public.posts IS 'rebase:e76b334f947151375d740c564fb61be87f53a1f648d2f60266de6b7a1da73b07';
 CREATE POLICY posts_default_admin_write_delete ON public.posts FOR DELETE TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY posts_default_admin_write_delete ON public.posts IS 'rebase:67bd225601382122deb5c151c8274bd6559530ea2b02d028ddc0ae223a4e6109';
+COMMENT ON POLICY posts_default_admin_write_delete ON public.posts IS 'rebase:054622817cd5fc693d29430893adff0dcb11e3712fe12ab5575e01a1c95a3ec1';
 CREATE POLICY posts_default_admin_write_delete_ar_2461401c ON public.posts FOR DELETE TO cora_admin_request USING (true);
-COMMENT ON POLICY posts_default_admin_write_delete_ar_2461401c ON public.posts IS 'rebase:5c6260661c816392db189e53de7a5d39e123298a5951ecb03bb1051e640ed5f5';
+COMMENT ON POLICY posts_default_admin_write_delete_ar_2461401c ON public.posts IS 'rebase:e3bbf1ec3dadb826779317ced77df091f40f8604417d16faa87a609e7d73b0e6';
 CREATE POLICY posts_default_admin_write_insert ON public.posts FOR INSERT TO cora_admin WITH CHECK (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY posts_default_admin_write_insert ON public.posts IS 'rebase:58ecbebee20dc5bc693ae2fe9fc6ad70878f9f9775285467bbfe976aa81e44f2';
+COMMENT ON POLICY posts_default_admin_write_insert ON public.posts IS 'rebase:23d64e4f01c510561292a34e117b390153430e5cc4d2ed9946f16ac40b806a15';
 CREATE POLICY posts_default_admin_write_insert_ar_013fffeb ON public.posts FOR INSERT TO cora_admin_request WITH CHECK (true);
-COMMENT ON POLICY posts_default_admin_write_insert_ar_013fffeb ON public.posts IS 'rebase:4437571f03ecb7e94c0f57c2da4a7403a89b866f22f47898fb542cbaf2a691f2';
+COMMENT ON POLICY posts_default_admin_write_insert_ar_013fffeb ON public.posts IS 'rebase:854648315756768cae0be65f70f61dd0979f6d7dbf8cd0a91101f3fb03d7c1f0';
 CREATE POLICY posts_default_admin_write_update ON public.posts FOR UPDATE TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])))) WITH CHECK (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY posts_default_admin_write_update ON public.posts IS 'rebase:9e88ed78b0982cd3326e6a34ed4d316a3cd6c25adb61279a6947badb3d5e9fb7';
+COMMENT ON POLICY posts_default_admin_write_update ON public.posts IS 'rebase:277a6b4165fe7f0c4f2dd10632fe06b489fdc989b421c19baaf72f7d231a4650';
 CREATE POLICY posts_default_admin_write_update_ar_3d716296 ON public.posts FOR UPDATE TO cora_admin_request USING (true) WITH CHECK (true);
-COMMENT ON POLICY posts_default_admin_write_update_ar_3d716296 ON public.posts IS 'rebase:38e848c779de9c7b1a8126b990009a541325ec1e251f71a06828162efcf9ba30';
+COMMENT ON POLICY posts_default_admin_write_update_ar_3d716296 ON public.posts IS 'rebase:456ce77e25a1fedabb197d9ab3a05fc82fc7fbe0ffeaa0c3152478e783358baa';
 CREATE POLICY posts_delete_3561e70_2 ON public.posts FOR DELETE TO cora_admin USING (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])));
-COMMENT ON POLICY posts_delete_3561e70_2 ON public.posts IS 'rebase:e2c82ceb4f6d47db6776931cf5187d5dc7dfd3a7177273ea3a5ec5e0d6e3f6ae';
+COMMENT ON POLICY posts_delete_3561e70_2 ON public.posts IS 'rebase:c8b3f755c17afb7c1ddc95ac736c18ca49f1775879fc6c5107920dc89e964920';
 CREATE POLICY posts_delete_3561e70_2_ar_da0cd5d9 ON public.posts FOR DELETE TO cora_admin_request USING (true);
-COMMENT ON POLICY posts_delete_3561e70_2_ar_da0cd5d9 ON public.posts IS 'rebase:3337796c21617135612088b267c76cc30c127cc7c43b9cc5f5770881efe5dba2';
+COMMENT ON POLICY posts_delete_3561e70_2_ar_da0cd5d9 ON public.posts IS 'rebase:72e818d1d85f2971edd0aca459160b0a9cd0cca4938115706d87628a0684d3d0';
 CREATE POLICY posts_insert_3561e70_0 ON public.posts FOR INSERT TO cora_admin WITH CHECK (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])));
-COMMENT ON POLICY posts_insert_3561e70_0 ON public.posts IS 'rebase:be95ad19822c91cba4917ed04af635fc9e06f37d3a5602430ea28303dc7c2741';
+COMMENT ON POLICY posts_insert_3561e70_0 ON public.posts IS 'rebase:48872a45828c0b76b5f7b0b7d330aceb383e580563f69f40383f19f4bd687efb';
 CREATE POLICY posts_insert_3561e70_0_ar_783e895d ON public.posts FOR INSERT TO cora_admin_request WITH CHECK (true);
-COMMENT ON POLICY posts_insert_3561e70_0_ar_783e895d ON public.posts IS 'rebase:b7e487a9b405ef08ec809c04a98cd6d4f11c0d896b28bc7e596f08f5145ffcb6';
+COMMENT ON POLICY posts_insert_3561e70_0_ar_783e895d ON public.posts IS 'rebase:c80b132aa51d68ecbfa5c439fc7d19155e8caa4271cb67183aac1d645659aede';
 CREATE POLICY posts_select_6264b4d ON public.posts FOR SELECT USING (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['editor'::text])));
 COMMENT ON POLICY posts_select_6264b4d ON public.posts IS 'rebase:7cc1dfaada2cee134d4bec6a5bbe1592a2fa484e57c5d916d660a0aff893c4ae';
 CREATE POLICY posts_select_f2fe10c ON public.posts FOR SELECT USING ((status = 'published'::public.posts_status));
 COMMENT ON POLICY posts_select_f2fe10c ON public.posts IS 'rebase:ab23e54a59bc3c1ff94b23118f7d5626faf71a7065d7b9eacd8b9e66d33b3726';
 ALTER TABLE public.posts_tags ENABLE ROW LEVEL SECURITY;
 CREATE POLICY posts_tags_default_admin_read ON public.posts_tags FOR SELECT TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY posts_tags_default_admin_read ON public.posts_tags IS 'rebase:6b929996d0c512ee45a2ec7fbe25231471cc76f438ed46ad9da8d5980dd28a37';
+COMMENT ON POLICY posts_tags_default_admin_read ON public.posts_tags IS 'rebase:d070429937e5098822d06d1f5006d75d5fdeee7f3940f59f55717ae135edff83';
 CREATE POLICY posts_tags_default_admin_read_ar_79398cd8 ON public.posts_tags FOR SELECT TO cora_admin_request USING (true);
-COMMENT ON POLICY posts_tags_default_admin_read_ar_79398cd8 ON public.posts_tags IS 'rebase:85bd8c9ca90695cee5a3a88c10674aa82a7b2f7a95383a7ad26cfd17005ba520';
+COMMENT ON POLICY posts_tags_default_admin_read_ar_79398cd8 ON public.posts_tags IS 'rebase:1ed014a5ba74dce8d3aaf32b5182df2e85703ebd7a82c86728ba83c6747c984b';
 CREATE POLICY posts_tags_default_admin_write_delete ON public.posts_tags FOR DELETE TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY posts_tags_default_admin_write_delete ON public.posts_tags IS 'rebase:ee121be9a689c6ac7f7b1ece66019353a299744903b7ca1dd0ac086e43ce4dd3';
+COMMENT ON POLICY posts_tags_default_admin_write_delete ON public.posts_tags IS 'rebase:766b7f5d033b407873f2936196a7e1b0464a28b1cb027d1425083804f2961583';
 CREATE POLICY posts_tags_default_admin_write_delete_ar_b4d576aa ON public.posts_tags FOR DELETE TO cora_admin_request USING (true);
-COMMENT ON POLICY posts_tags_default_admin_write_delete_ar_b4d576aa ON public.posts_tags IS 'rebase:e5f3b632d9ad126768d711942979639f185045b86cf1db4ac709b72b23a70323';
+COMMENT ON POLICY posts_tags_default_admin_write_delete_ar_b4d576aa ON public.posts_tags IS 'rebase:0fd81e5fec9b4d826f1c351b8b908484feed82a8b5037e3083ee54d7ad92404c';
 CREATE POLICY posts_tags_default_admin_write_insert ON public.posts_tags FOR INSERT TO cora_admin WITH CHECK (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY posts_tags_default_admin_write_insert ON public.posts_tags IS 'rebase:a6ef72b2da0aa73136a4466f3b1b53f314eb1069385728300fe3c5a070ef9b5b';
+COMMENT ON POLICY posts_tags_default_admin_write_insert ON public.posts_tags IS 'rebase:3b89e8e84d4ef87c8d71ce71d0254591e0153b175eddcd07a6625dbf3df0c08c';
 CREATE POLICY posts_tags_default_admin_write_insert_ar_c13fc632 ON public.posts_tags FOR INSERT TO cora_admin_request WITH CHECK (true);
-COMMENT ON POLICY posts_tags_default_admin_write_insert_ar_c13fc632 ON public.posts_tags IS 'rebase:ebcb0004442a4ee2bd8ea0baa5b815a3cad65440d3463f4630c53f25d315a699';
+COMMENT ON POLICY posts_tags_default_admin_write_insert_ar_c13fc632 ON public.posts_tags IS 'rebase:365917bf887345f2b9ee23dc3b5c18629ba67012d6dab9718b1a1c0944a9bcaa';
 CREATE POLICY posts_tags_default_admin_write_update ON public.posts_tags FOR UPDATE TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])))) WITH CHECK (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY posts_tags_default_admin_write_update ON public.posts_tags IS 'rebase:13c0fb1388e2d0c81e887a43030f154be38dbf3a6177e18f608a8d611baccc1b';
+COMMENT ON POLICY posts_tags_default_admin_write_update ON public.posts_tags IS 'rebase:71bf7e85c23940d2a72c31633b6bdfd93cd64acc4a470e7b61281ea5b63eba02';
 CREATE POLICY posts_tags_default_admin_write_update_ar_a0915f75 ON public.posts_tags FOR UPDATE TO cora_admin_request USING (true) WITH CHECK (true);
-COMMENT ON POLICY posts_tags_default_admin_write_update_ar_a0915f75 ON public.posts_tags IS 'rebase:6b614976c3cbf0ec69e7de084600867dea4c440a5a44198489b53d215a82520f';
+COMMENT ON POLICY posts_tags_default_admin_write_update_ar_a0915f75 ON public.posts_tags IS 'rebase:c4289fd73c307cdf3b4e1b5a6c82eae918eacd2b8e1df1a4783c0cc0111af832';
 CREATE POLICY posts_tags_default_edge_read ON public.posts_tags FOR SELECT USING (((EXISTS ( SELECT 1
    FROM public.posts _ex0
   WHERE (_ex0.id = posts_tags.post_id))) AND (EXISTS ( SELECT 1
@@ -1087,40 +1104,40 @@ CREATE POLICY posts_tags_default_edge_write_update ON public.posts_tags FOR UPDA
   WHERE ((_ex0.id = posts_tags.post_id) AND ( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))))));
 COMMENT ON POLICY posts_tags_default_edge_write_update ON public.posts_tags IS 'rebase:25308198b3bd939317b7705647e1646d3ee8a1bd2311c757697e06c0286f7f6a';
 CREATE POLICY posts_update_3561e70_1 ON public.posts FOR UPDATE TO cora_admin USING (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))) WITH CHECK (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])));
-COMMENT ON POLICY posts_update_3561e70_1 ON public.posts IS 'rebase:26dcd676315c8b95cf8906f2431ff05820e6fc1de95d41bc028464f37b780a04';
+COMMENT ON POLICY posts_update_3561e70_1 ON public.posts IS 'rebase:3f73dfdc6d82dd706a98db796f1c709ce44239af9afaca2d205daea522f94ce0';
 CREATE POLICY posts_update_3561e70_1_ar_6f223089 ON public.posts FOR UPDATE TO cora_admin_request USING (true) WITH CHECK (true);
-COMMENT ON POLICY posts_update_3561e70_1_ar_6f223089 ON public.posts IS 'rebase:04c4bd88b0017fbf6a756e641577bdafe6d2b98ff33a9340efc6753d722d06ff';
+COMMENT ON POLICY posts_update_3561e70_1_ar_6f223089 ON public.posts IS 'rebase:688628f1b0714ba1827c28f68c6cbe89161a26b4599fb917cb2abe99f4017d84';
 ALTER TABLE public.tags ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tags_default_admin_read ON public.tags FOR SELECT TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY tags_default_admin_read ON public.tags IS 'rebase:fcba502a4cb69c330f58ed1836e522691f2f1885ba7f4d794ccd6733ed1ce6a9';
+COMMENT ON POLICY tags_default_admin_read ON public.tags IS 'rebase:8e13f71e560adc2cbbc900e03790a14c389017b0999d6f87d023fec13b3cfcc7';
 CREATE POLICY tags_default_admin_read_ar_8bb5294e ON public.tags FOR SELECT TO cora_admin_request USING (true);
-COMMENT ON POLICY tags_default_admin_read_ar_8bb5294e ON public.tags IS 'rebase:0c9a799fd563b5c4c8750e3cb6d735bb02f10113402c43dfbb3f4a6dd9722441';
+COMMENT ON POLICY tags_default_admin_read_ar_8bb5294e ON public.tags IS 'rebase:8a67e5a61fe14f07a89628f7a2182b02e47a89ccc1b62de34b38a9181f562437';
 CREATE POLICY tags_default_admin_write_delete ON public.tags FOR DELETE TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY tags_default_admin_write_delete ON public.tags IS 'rebase:69298a0474decc364f5059cca064c1bca268494ccc468e8dd4a01b15c8bb90ac';
+COMMENT ON POLICY tags_default_admin_write_delete ON public.tags IS 'rebase:30ce7d166878aa00b871c15e9901d2e12e661f042e3f5fb42ef675b8f6d3a4aa';
 CREATE POLICY tags_default_admin_write_delete_ar_a9150697 ON public.tags FOR DELETE TO cora_admin_request USING (true);
-COMMENT ON POLICY tags_default_admin_write_delete_ar_a9150697 ON public.tags IS 'rebase:74f007085d1747a49a91c090afa35382bb2bf4023305c0f19baabb534a5185b3';
+COMMENT ON POLICY tags_default_admin_write_delete_ar_a9150697 ON public.tags IS 'rebase:c11f63e7bfb00d8a56ba11ed0d9f6a3c56082b33c5a7f556ac9eb19b681027fc';
 CREATE POLICY tags_default_admin_write_insert ON public.tags FOR INSERT TO cora_admin WITH CHECK (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY tags_default_admin_write_insert ON public.tags IS 'rebase:0bf636758a7b88f4c1ead0920a3c96b19823d0a0b8d3e5ed21a7d0a28d7a084c';
+COMMENT ON POLICY tags_default_admin_write_insert ON public.tags IS 'rebase:e80767eb2d09b73f619f1db25b80bb1223bb958e95c45b1c8ff1e29bdfb0bf58';
 CREATE POLICY tags_default_admin_write_insert_ar_aa55f68d ON public.tags FOR INSERT TO cora_admin_request WITH CHECK (true);
-COMMENT ON POLICY tags_default_admin_write_insert_ar_aa55f68d ON public.tags IS 'rebase:061a7b64b4ee35bb3b621b9bdad66d2d2df7b96f8cdf1c12ac30aacf60699fb4';
+COMMENT ON POLICY tags_default_admin_write_insert_ar_aa55f68d ON public.tags IS 'rebase:0369226d3db2db9bd6feefd8f9a8bf7d4c18b82810f5dd61a6dfc570af92a109';
 CREATE POLICY tags_default_admin_write_update ON public.tags FOR UPDATE TO cora_admin USING (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])))) WITH CHECK (( SELECT ((cora.uid() IS NULL) OR (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))));
-COMMENT ON POLICY tags_default_admin_write_update ON public.tags IS 'rebase:2ca7de66069dd96c2ac4f865b889d5a99c516852e35137aa0348e4ca86c0b8bc';
+COMMENT ON POLICY tags_default_admin_write_update ON public.tags IS 'rebase:f52daac06022bec38ba005d946fe6a7e02ef03de2982c4b8833c9cd234a6f29d';
 CREATE POLICY tags_default_admin_write_update_ar_fcba2204 ON public.tags FOR UPDATE TO cora_admin_request USING (true) WITH CHECK (true);
-COMMENT ON POLICY tags_default_admin_write_update_ar_fcba2204 ON public.tags IS 'rebase:e9ca579a872485689282b10b7618654769e4c89e73c579d4a0dcd5b807faa513';
+COMMENT ON POLICY tags_default_admin_write_update_ar_fcba2204 ON public.tags IS 'rebase:da801dd6528d2a4a859aa847a7db87e4e9f926d029472b1f3c26a21386c05b58';
 CREATE POLICY tags_delete_3561e70_2 ON public.tags FOR DELETE TO cora_admin USING (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])));
-COMMENT ON POLICY tags_delete_3561e70_2 ON public.tags IS 'rebase:573d93ee4ff03ab12c741c5ec9350c2badecd866a1963ae05469bd71ab55da2d';
+COMMENT ON POLICY tags_delete_3561e70_2 ON public.tags IS 'rebase:bce6c46ff56d48d787de1639e146c86635a2be674f491053fbd5d2127b98758c';
 CREATE POLICY tags_delete_3561e70_2_ar_401cd4a9 ON public.tags FOR DELETE TO cora_admin_request USING (true);
-COMMENT ON POLICY tags_delete_3561e70_2_ar_401cd4a9 ON public.tags IS 'rebase:c2001313896e0276278a7df0031c684e5672991d8ee3a7245d825a31ef41b0ad';
+COMMENT ON POLICY tags_delete_3561e70_2_ar_401cd4a9 ON public.tags IS 'rebase:c7d7a297626c9a34539f073492c540bde024e04bbc29a79e096ad43882603638';
 CREATE POLICY tags_insert_3561e70_0 ON public.tags FOR INSERT TO cora_admin WITH CHECK (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])));
-COMMENT ON POLICY tags_insert_3561e70_0 ON public.tags IS 'rebase:88433032e5667c16a5d53c73ab51934ce5851e08a447a1faebbf03da30d23e78';
+COMMENT ON POLICY tags_insert_3561e70_0 ON public.tags IS 'rebase:d1bdc750d07a9e22463e16369e2c4951d4ca5133b1e729a64ed759fea109a5bf';
 CREATE POLICY tags_insert_3561e70_0_ar_e8006c2a ON public.tags FOR INSERT TO cora_admin_request WITH CHECK (true);
-COMMENT ON POLICY tags_insert_3561e70_0_ar_e8006c2a ON public.tags IS 'rebase:10eb99fd83eb5dc24a40ddeee7233901db0ffc9b0df670bdbb661d4ed4811a0f';
+COMMENT ON POLICY tags_insert_3561e70_0_ar_e8006c2a ON public.tags IS 'rebase:86b32807b9bc645671b2674df59a6bd66d664b43c134989d8a37c84518677000';
 CREATE POLICY tags_select_841c287 ON public.tags FOR SELECT USING (true);
 COMMENT ON POLICY tags_select_841c287 ON public.tags IS 'rebase:20c6abc9a7b7495453e8d9004b3b837c4f3a1cdabe88a9cb00fd368ca89d5f90';
 CREATE POLICY tags_update_3561e70_1 ON public.tags FOR UPDATE TO cora_admin USING (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text]))) WITH CHECK (( SELECT (string_to_array(cora.roles(), ','::text) && ARRAY['admin'::text])));
-COMMENT ON POLICY tags_update_3561e70_1 ON public.tags IS 'rebase:3104a92a07b12debd4067e5055116ce66a32f59254bdf92078a20e973306bb53';
+COMMENT ON POLICY tags_update_3561e70_1 ON public.tags IS 'rebase:76493b75e566a536ef19a4d44c03ae8c14c917e1d214541bdc1351b757bd8709';
 CREATE POLICY tags_update_3561e70_1_ar_f575070b ON public.tags FOR UPDATE TO cora_admin_request USING (true) WITH CHECK (true);
-COMMENT ON POLICY tags_update_3561e70_1_ar_f575070b ON public.tags IS 'rebase:739731c8cf8c0529cac5f69f61be8d9434e62c57142fa959e87da69972950298';
+COMMENT ON POLICY tags_update_3561e70_1_ar_f575070b ON public.tags IS 'rebase:f129b5896c22c45b59f64e46ae6bfe8c5dc4ed0e43955b8aeae35aebe75e431e';
 GRANT USAGE ON SCHEMA cora TO cora_user;
 GRANT USAGE ON SCHEMA public TO cora_user;
 GRANT USAGE ON SCHEMA rebase TO cora_user;
@@ -1136,6 +1153,6 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA cora GRANT SELECT,USAGE ON SEQUENCES TO cora_
 ALTER DEFAULT PRIVILEGES IN SCHEMA cora GRANT SELECT,INSERT,DELETE,UPDATE ON TABLES TO cora_user;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT,USAGE ON SEQUENCES TO cora_user;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT,INSERT,DELETE,UPDATE ON TABLES TO cora_user;
-CREATE EVENT TRIGGER rebase_schema_change_ddl ON ddl_command_end
+CREATE EVENT TRIGGER cora_schema_change_ddl ON ddl_command_end
          WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE', 'DROP TABLE', 'CREATE VIEW', 'DROP VIEW', 'CREATE POLICY', 'ALTER POLICY', 'DROP POLICY', 'CREATE INDEX', 'DROP INDEX', 'CREATE TYPE', 'ALTER TYPE', 'DROP TYPE')
    EXECUTE FUNCTION cora.notify_schema_change();
