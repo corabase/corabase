@@ -1075,7 +1075,7 @@ function assertOneJunctionShape(
         `Two many-to-many relations resolve to the junction table "${junctionTable}" with different key ` +
         `columns: ${first.claim} and ${claim}. Only one table is created, so one of them would read ` +
         "and write columns that do not exist. Give the second its own junction — " +
-        `\`through: { table: "${sourceTable}_${toSnakeCase(relation.name)}" }\` — or, if both are meant to ` +
+        `\`through: "${sourceTable}_${toSnakeCase(relation.name)}"\` — or, if both are meant to ` +
         "be one link, declare it once."
     );
 }
