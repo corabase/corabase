@@ -54,6 +54,49 @@ export interface ColumnTypeDrift {
 }
 
 /**
+ * A column that is `GENERATED ALWAYS AS … STORED` on one side and an ordinary
+ * column on the other. Boot never converts either way on its own: making a
+ * stored column generated replaces its values, and the reverse changes who
+ * owns the column. Each direction has a symptom worth naming — see
+ * {@link generatedColumnDriftMessage}.
+ */
+export interface GeneratedColumnDrift {
+    /** `schema.table`. */
+    table: string;
+    /** The column name as it exists in the database. */
+    column: string;
+    /** `generated`: the table declares `.generatedAlwaysAs()` and the column is stored. `stored`: the reverse. */
+    declared: "generated" | "stored";
+    /** The declared type, rendered, for the remedy. */
+    type: string;
+    /** The declared expression, when `declared` is `generated`. */
+    expression?: string;
+}
+
+/** The boot warning for one {@link GeneratedColumnDrift}, with the statement that resolves it. */
+export function generatedColumnDriftMessage(drift: GeneratedColumnDrift): string {
+    const [schema, table] = drift.table.split(".");
+    const target = `"${schema}"."${table}"`;
+    if (drift.declared === "generated") {
+        return (
+            `Column ${target}."${drift.column}" is an ordinary column in the database, but this table ` +
+            "declares it `.generatedAlwaysAs()`. Boot does not replace a column that holds data, so " +
+            "the database keeps the stored one: the API refuses writes to it and nothing recomputes it, " +
+            "so its values stay as they were. Convert it deliberately (the values are recomputed from " +
+            "each row, and anything depending on the column — an index, a view — must be recreated):\n" +
+            `    ALTER TABLE ${target} DROP COLUMN "${drift.column}", ADD COLUMN "${drift.column}" ` +
+            `${drift.type} GENERATED ALWAYS AS (${drift.expression ?? "…"}) STORED;`
+        );
+    }
+    return (
+        `Column ${target}."${drift.column}" is generated in the database, but this table declares an ` +
+        "ordinary column. Boot does not change who owns a column, so Postgres keeps computing it and " +
+        "every write that sets it is refused. To keep the current values and make it writable:\n" +
+        `    ALTER TABLE ${target} ALTER COLUMN "${drift.column}" DROP EXPRESSION;`
+    );
+}
+
+/**
  * Types that mean the same thing to everything above the driver.
  *
  * Keyed by every spelling either side can produce: `information_schema` reports

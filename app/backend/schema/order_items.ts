@@ -19,7 +19,12 @@ const getRelationId = (val: unknown): string | number | undefined => {
     return undefined;
 };
 
-async function updateOrderTotals(orderId: string | number, context: HookContext) {
+/**
+ * Keeps the order's subtotal equal to the sum of its lines. Only `subtotal` is
+ * written: `orders.total` is a generated column, so Postgres derives it from
+ * the subtotal, tax, shipping and discount, and refuses a value for it.
+ */
+async function updateOrderSubtotal(orderId: string | number, context: HookContext) {
     const { data: items } = await context.data.table("order_items").find({
         where: { order: ["==", orderId] }
     });
@@ -28,15 +33,7 @@ async function updateOrderTotals(orderId: string | number, context: HookContext)
 
     const order = await context.data.table("orders").findById(orderId);
     if (order) {
-        const tax = Number(order.tax_amount ?? 0);
-        const shipping = Number(order.shipping_cost ?? 0);
-        const discount = Number(order.discount_amount ?? 0);
-        const total = subtotal + tax + shipping - discount;
-
-        await context.data.table("orders").update(orderId, {
-            subtotal,
-            total
-        });
+        await context.data.table("orders").update(orderId, { subtotal });
     }
 }
 
@@ -86,13 +83,13 @@ export const orderItems = defineTable("order_items", {
         afterSave: async ({ values, previousValues, context }) => {
             const orderId = getRelationId(values.orderId) ?? getRelationId(previousValues?.orderId);
             if (orderId) {
-                await updateOrderTotals(orderId, context);
+                await updateOrderSubtotal(orderId, context);
             }
         },
         afterDelete: async ({ values: row, context }) => {
             const orderId = getRelationId(row.orderId);
             if (orderId) {
-                await updateOrderTotals(orderId, context);
+                await updateOrderSubtotal(orderId, context);
             }
         }
     }

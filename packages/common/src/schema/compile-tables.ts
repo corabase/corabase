@@ -53,8 +53,10 @@ import {
     deriveTargetForeignKey,
     deriveViaWritable
 } from "./derive-names";
+import { checkRollups } from "./compile-rollups";
 import { resolveRls, ruleShapeProblems } from "./resolve-rls";
 import { checkColumnDef, checkRuleFields, sameColumnType } from "./validate-tables";
+import { checkColumnMask, compileTableChecks } from "./compile-checks";
 
 /**
  * Options of {@link compileTables}.
@@ -122,7 +124,7 @@ interface JunctionClaim {
     table: string;
 }
 
-const TABLE_HOOKS = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete"] as const;
+const TABLE_HOOKS = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete", "afterCommit"] as const;
 const VIEW_HOOKS = ["beforeQuery", "afterRead"] as const;
 const TENANT_KINDS = new Set([
     "text", "varchar", "char", "uuid", "enum",
@@ -179,6 +181,7 @@ export function compileTables(defs: readonly AnySchemaDef[], options: CompileTab
     }
 
     problems.push(...checkStoredIdentifiers(descriptors, prepared));
+    problems.push(...checkRollups(descriptors));
 
     if (problems.length > 0) throw new SchemaDefinitionError(problems);
     return descriptors;
@@ -245,7 +248,8 @@ export function describeColumn(key: string, def: ColumnDef, column: string): Col
     if (def.unique && !def.primaryKey) out.unique = true;
     if (def.default !== undefined) out.default = def.default;
     if (def.generatedAs !== undefined) out.generated = { expression: def.generatedAs };
-    if (def.readOnly || def.generatedAs !== undefined) out.readOnly = true;
+    if (def.rollup !== undefined) out.rollup = def.rollup;
+    if (def.readOnly || def.generatedAs !== undefined || def.rollup !== undefined) out.readOnly = true;
     if (def.private) out.private = true;
     if (def.access !== undefined) out.access = def.access;
     if (def.stamp !== undefined) out.stamp = def.stamp;
@@ -396,6 +400,7 @@ function compileOne(
         // declaration says: a redeclared users table is where the flag goes
         // missing unnoticed.
         if (secrets.has(column.key)) described.private = true;
+        problems.push(...checkColumnMask(name, described));
         columns.push(described);
     }
     const primaryKey = entry.columns.filter(c => c.def.primaryKey).map(c => c.key);
@@ -817,6 +822,10 @@ function compileOne(
     const hooks = hookFlags(tableConfig.hooks, TABLE_HOOKS);
     if (hooks) descriptor.hooks = hooks;
     if (tableConfig.strictWrites === false) descriptor.strictWrites = false;
+
+    const checks = compileTableChecks(name, tableConfig.checks, columnOf);
+    problems.push(...checks.problems);
+    if (checks.checks !== undefined && checks.checks.length > 0) descriptor.checks = checks.checks;
 
     return { descriptor, problems };
 }

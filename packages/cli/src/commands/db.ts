@@ -1815,13 +1815,15 @@ const DATABASE_TARGET_HELP =
 
 const DB_ACTION_HELP: Record<string, { usage: string; summary: string; notes?: string[] }> = {
     push: {
-        usage: "cora db push [--schema-dir <dir>] [--database <key>] [--all-databases] [--dry-run] [--allow-destructive] [--prune-policies] [--yes]",
+        usage: "cora db push [--schema-dir <dir>] [--database <key>] [--all-databases] [--dry-run] [--allow-destructive] [--prune-policies] [--validate-checks] [--yes]",
         summary: "Apply the schema straight to the database. Development only — it does not write a migration.",
         notes: [
             "--dry-run prints the SQL and applies nothing. Read it before you approve it.",
             "A change that drops data, or re-keys a table (every row gets a new id), needs --allow-destructive.",
             "--prune-policies also drops the policies on declared tables that no table declares (the dry run lists them "
                 + "as left in force). Never on a table backend/schema does not declare. Gated like a dropped column.",
+            "Declared validation that Postgres can enforce exactly becomes CHECK constraints, added NOT VALID so rows "
+                + "already stored never block the push. --validate-checks then validates them, naming any rule an existing row breaks.",
             "--yes approves non-destructive pushes. It still approves destructive ones too in this release, with a "
                 + "deprecation warning; from the next release it will not — pass --allow-destructive for those.",
             `--schema-dir <dir>: ${SCHEMA_DIR_FLAG_HELP}.`,

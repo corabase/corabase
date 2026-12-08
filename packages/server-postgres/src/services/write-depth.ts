@@ -65,6 +65,18 @@ export function currentWriteDepth(): number {
     return frames.getStore()?.depth ?? 0;
 }
 
+/**
+ * Run `fn` as a hook of `frame`'s write, after that write has finished — an
+ * `afterCommit`. A write the hook starts through `context.data` nests under
+ * the write it reacts to, so an `afterCommit` that writes its own table again
+ * meets the same depth limit an `afterSave` does, instead of chaining
+ * transactions without end.
+ */
+export function runUnderFrame<T>(frame: WriteFrame | undefined, stage: string, fn: () => Promise<T>): Promise<T> {
+    if (!frame) return fn();
+    return frames.run({ ...frame, stage }, fn);
+}
+
 function recursionError(frame: WriteFrame): ApiError {
     const starter = frame.parent;
     const hook = starter?.stage ?? "a hook";

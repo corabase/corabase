@@ -564,6 +564,7 @@ const DB_FLAGS = {
     "--all-databases": Boolean,
     "--allow-destructive": Boolean,
     "--prune-policies": Boolean,
+    "--validate-checks": Boolean,
     "--refuse-destructive": Boolean,
     "--dry-run": Boolean,
     "--yes": Boolean,
@@ -866,6 +867,15 @@ async function dbSchemaCommand(
                 if (triggersContent) {
                     migrationContent = `${migrationContent}\n\n${triggersContent}`;
                     out(chalk.gray("  ✓ Appended `updated_at` triggers to the migration"));
+                }
+
+                // Declared validation, as CHECK constraints added NOT VALID: the
+                // block reads the catalogue, so it replays as a no-op.
+                const { readChecksDdl } = await import("./cli-checks");
+                const checksContent = readChecksDdl();
+                if (checksContent) {
+                    migrationContent = `${migrationContent}\n\n${checksContent}`;
+                    out(chalk.gray("  ✓ Appended CHECK constraints (declared validation) to the migration"));
                 }
 
                 // The views read the tables everything above creates. The
@@ -1172,6 +1182,12 @@ async function dbSchemaCommand(
                     outWarn(chalk.gray("  (`--yes` still approves them in this release, with a deprecation warning; from the next it will not.)"));
                     outWarn("");
                 }
+                if (databaseUrl) {
+                    const { checkConstraintDryRunLines } = await import("./cli-checks");
+                    const checkLines = await checkConstraintDryRunLines(databaseUrl, schemaDir);
+                    for (const line of checkLines) out(chalk.gray(line));
+                    if (checkLines.length > 0) out("");
+                }
                 if (databaseUrl) reportSqlFiles(await applySqlFiles(databaseUrl, sqlFilesDir(schemaDir), { dryRun: true }), true, draftSqlFiles(sqlFilesDir(schemaDir)));
                 out(chalk.gray("  The auth schema step was skipped, because it writes. A real push runs it first."));
                 out("");
@@ -1300,6 +1316,9 @@ async function dbSchemaCommand(
                     if (readVectorDdl()) await withCompatViewsLiftedAt(databaseUrl, () => applyVectorDdl(databaseUrl));
                     await applySearchDdl(databaseUrl);
                     await applyTriggersDdl(databaseUrl);
+                    // Declared validation, NOT VALID: the tables and columns exist now.
+                    const { applyCheckConstraints } = await import("./cli-checks");
+                    await applyCheckConstraints(databaseUrl, schemaDir, { validate: argsList["--validate-checks"] === true });
                     // After every table a view could read.
                     await applyViewsDdl(databaseUrl);
                     // The project's own SQL (functions, triggers, checks), after

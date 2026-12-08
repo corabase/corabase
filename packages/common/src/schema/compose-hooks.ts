@@ -36,8 +36,8 @@ import { toFilterTuples } from "../data/filter-conditions";
  * - `beforeDelete` vetoes when any set returns `false`. Every set still runs.
  * - `afterSave` and `afterDelete` run in order, each awaited.
  * - A throw stops the composed hook and propagates as it is — except in
- *   `afterSaveError`, where a set that throws does not keep the next from
- *   running; the first error is rethrown once all have run (an
+ *   `afterSaveError` and `afterCommit`, where a set that throws does not keep
+ *   the next from running; the first error is rethrown once all have run (an
  *   `AggregateError` when more than one threw).
  *
  * `undefined` entries are skipped, so an optional set can be passed as it is.
@@ -141,6 +141,24 @@ export function composeTableHooks<
             if (errors.length === 1) throw errors[0];
             if (errors.length > 1) {
                 throw new AggregateError(errors, `${errors.length} composed afterSaveError hooks threw`);
+            }
+        };
+    }
+
+    if (present.some(set => set.afterCommit)) {
+        composed.afterCommit = async (props) => {
+            const errors: unknown[] = [];
+            for (const set of present) {
+                if (!set.afterCommit) continue;
+                try {
+                    await set.afterCommit(props);
+                } catch (error) {
+                    errors.push(error);
+                }
+            }
+            if (errors.length === 1) throw errors[0];
+            if (errors.length > 1) {
+                throw new AggregateError(errors, `${errors.length} composed afterCommit hooks threw`);
             }
         };
     }

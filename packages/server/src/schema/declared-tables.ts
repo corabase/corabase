@@ -6,6 +6,7 @@ import {
     type DefaultRls,
     type TableDescriptor
 } from "@corabase/types";
+import { compileTableDescriptors } from "@corabase/common";
 import { compileSchemaDefs, loadBackendSchema, type LoadBackendSchemaOptions } from "./load-schema";
 
 /**
@@ -14,14 +15,18 @@ import { compileSchemaDefs, loadBackendSchema, type LoadBackendSchemaOptions } f
  * @group Schema
  */
 export interface DeclaredTables {
-    /** The definitions, as authored. Empty when nothing was declared. */
+    /**
+     * The definitions, as authored. Empty when nothing was declared, and when
+     * the tables were given as descriptors (`source: "descriptors"`): those
+     * carry a stand-in definition on each compiled table, not an authored one.
+     */
     defs: (AnyTableDef | AnyViewDef)[];
     /** The compiled tables, in definition order: what the data drivers run on. */
     tables: CompiledTable[];
     /** Their compiled descriptors, in definition order. */
     descriptors: TableDescriptor[];
     /** Where they came from, for the boot log. */
-    source: "tables" | "schemaDir" | "none";
+    source: "tables" | "descriptors" | "schemaDir" | "none";
     /**
      * The `defineRpc` declarations the `backend/schema` index exports, when
      * the tables were loaded from it. Absent otherwise: a backend given
@@ -32,20 +37,34 @@ export interface DeclaredTables {
 
 /**
  * Resolve what a backend serves: the `tables` it was given, else the
- * `backend/schema` directory it was pointed at, else nothing — in which case
- * the driver introspects the database.
+ * `descriptors`, else the `backend/schema` directory it was pointed at, else
+ * nothing — in which case the driver introspects the database.
  *
  * Every definition is compiled (fail closed: one `SchemaDefinitionError` with
- * every problem) through {@link compileSchemaDefs}.
+ * every problem) through {@link compileSchemaDefs}; descriptors through
+ * `compileTableDescriptors`, which keeps each as given. Both `tables` and
+ * `descriptors` is refused: which one is served would be a guess.
  *
  * @group Schema
  */
 export async function resolveDeclaredTables(options: {
     tables?: readonly (AnyTableDef | AnyViewDef)[];
+    descriptors?: readonly TableDescriptor[];
     defaultRls?: DefaultRls;
     schemaDir?: string;
     load?: LoadBackendSchemaOptions;
 }): Promise<DeclaredTables> {
+    const hasDescriptors = options.descriptors !== undefined && options.descriptors.length > 0;
+    if (hasDescriptors && options.tables && options.tables.length > 0) {
+        throw new Error(
+            "The backend was given both `tables` and `tableDescriptors`. They are two spellings of what it serves: " +
+            "pass the definitions or their descriptors, not both."
+        );
+    }
+    if (hasDescriptors && options.descriptors) {
+        const tables = compileTableDescriptors(options.descriptors);
+        return { defs: [], tables, descriptors: tables.map(table => table.descriptor), source: "descriptors" };
+    }
     let defs: (AnyTableDef | AnyViewDef)[] = [];
     let defaultRls: DefaultRls | undefined;
     let source: DeclaredTables["source"] = "none";

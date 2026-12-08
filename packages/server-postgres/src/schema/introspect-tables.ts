@@ -59,6 +59,7 @@ import type { CheckFactsByTable } from "./introspect-db-constraints";
 import { serialSequenceName } from "./introspect-db-storage";
 import { reconstructSearchBlock } from "./introspect-db-search";
 import { SEARCH_STAMP_PREFIX } from "./search-column";
+import { applyIntrospectedRollups } from "./introspect-rollups";
 import { foreignKeyIndexSpec } from "./table-index";
 
 // ── Result ───────────────────────────────────────────────────────────────────
@@ -679,6 +680,10 @@ function applyGeneratedFacts(out: ColumnDescriptor, col: TableColumn, meta: Tabl
         if (checks.lengthMin !== undefined) validate.min = checks.lengthMin;
         if (checks.lengthMax !== undefined) validate.max = checks.lengthMax;
     }
+    if (out.type.kind === "array") {
+        if (checks.itemsMin !== undefined) validate.minItems = checks.itemsMin;
+        if (checks.itemsMax !== undefined) validate.maxItems = checks.itemsMax;
+    }
     if (Object.keys(validate).length > 0) out.validate = validate;
     if (checks.enumValues && text) {
         context.note(meta.name, `"${col.column_name}" accepts only ${checks.enumValues.map(v => `'${v}'`).join(", ")} (a CHECK the database enforces); ` +
@@ -913,7 +918,8 @@ function describeTable(row: TableRow, shape: TableShape, shapes: ReadonlyMap<str
         schema: context.schema,
         kind: "table",
         ...(description !== undefined ? { description } : {}),
-        columns: shape.columns,
+        columns: applyIntrospectedRollups(context.schema, name, shape.columns, relations, context.metadata.rollups ?? [],
+            (child, column) => shapes.get(child)?.keyByColumn.get(column)),
         primaryKey: meta.pks.map(pk => shape.keyByColumn.get(pk) ?? toWireKey(pk)),
         relations,
         rls: rlsOf(row, name, context)

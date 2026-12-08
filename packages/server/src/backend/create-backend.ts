@@ -49,7 +49,7 @@ import {
     type TableDescriptor,
     type TableHooks
 } from "@corabase/types";
-import { createDataSourceRegistry, resolveDataSource, buildSdkData, buildRoutedSdkData, createAccessorSlugResolver, policyTableFromDescriptor, tableEffectiveRules, warnOnTableDdl } from "@corabase/common";
+import { createDataSourceRegistry, resolveDataSource, buildSdkData, buildRoutedSdkData, createAccessorSlugResolver, policyTableFromDescriptor, tableEffectiveRules, warnOnTableDdl, listProjectCode } from "@corabase/common";
 import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import nodePath from "node:path";
@@ -790,6 +790,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // opened with and what the table registry serves.
     const declaredTables = await resolveDeclaredTables({
         tables: config.tables,
+        descriptors: config.tableDescriptors,
         defaultRls: config.defaultRls,
         schemaDir: config.schemaDir
     });
@@ -817,6 +818,15 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     let servedCompiledTables: readonly CompiledTable[] = declaredTables.tables;
     if (declaredTables.source === "schemaDir") {
         logger.info("Loaded the declared tables", { count: declaredTables.defs.length, dir: config.schemaDir });
+    }
+    if (declaredTables.source === "descriptors") {
+        // Their code is not here: name what will not run, once, so a table
+        // served this way is never mistaken for one whose hooks run.
+        const code = listProjectCode({ tables: declaredTables.tables });
+        logger.info("Serving the tables from their descriptors", {
+            count: declaredTables.tables.length,
+            ...(code.length > 0 ? { notRunning: code.map(entry => entry.address) } : {})
+        });
     }
 
     // Global table hooks — applied to every table, on all data paths: each

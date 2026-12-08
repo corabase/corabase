@@ -6,6 +6,7 @@ import { loadTables } from "./load-tables";
 import { loadDeclaredResources } from "./declared-resources";
 import { tablesStoredByDatabase } from "../database-target";
 import { generateSchema } from "./generate-drizzle-schema-logic";
+import { generatePostgresChecksDdl } from "./plan/check-constraints";
 import {
     generatePostgresDdl,
     generatePostgresPoliciesDdl,
@@ -183,6 +184,7 @@ export async function writePostgresDdl(options: GenerateFileOptions): Promise<vo
             extensions: declaredDatabaseExtensions()
         });
         const triggersContent = generatePostgresTriggersDdl(tables);
+        const checksContent = generatePostgresChecksDdl(tables);
         const viewsContent = generatePostgresViewsDdl(tables);
 
         const outputPath = options.outputPath;
@@ -230,6 +232,17 @@ export async function writePostgresDdl(options: GenerateFileOptions): Promise<vo
                 out(`✅ PostgreSQL trigger DDL generated successfully at ${triggersPath}`);
             } else if (fs.existsSync(triggersPath)) {
                 await fsPromises.rm(triggersPath);
+            }
+
+            // Declared validation as CHECK constraints (`plan/check-constraints.ts`).
+            // Removed with the last rule, as the others are: a migration appends
+            // the file whenever it exists.
+            const checksPath = path.join(outputDir, "checks.sql");
+            if (checksContent) {
+                await fsPromises.writeFile(checksPath, checksContent);
+                out(`✅ PostgreSQL CHECK constraints generated successfully at ${checksPath}`);
+            } else if (fs.existsSync(checksPath)) {
+                await fsPromises.rm(checksPath);
             }
 
             // The schema's views (`defineView`), which Atlas's free tier does not manage.

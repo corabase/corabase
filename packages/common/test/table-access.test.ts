@@ -73,6 +73,27 @@ describe("canReadColumn / canWriteColumn", () => {
         expect(canReadColumn(column("passwordHash"), undefined)).toBe(false);
         expect(canWriteColumn(column("passwordHash"), undefined)).toBe(false);
     });
+
+    it("a masked column with no write list is written only by those who read it", () => {
+        // A caller served the mask would otherwise save the mask back over
+        // the value it stands for.
+        const masked = { access: { read: ["billing"], mask: { kind: "last", keep: 4 } } } as const;
+        expect(canWriteColumn(masked, { roles: ["user"] })).toBe(false);
+        expect(canWriteColumn(masked, { roles: ["billing"] })).toBe(true);
+        expect(canWriteColumn(masked, { roles: ["admin"] })).toBe(true);
+        expect(canWriteColumn(masked, undefined)).toBe(true);
+        expect(columnAccess(masked)).toEqual({ read: ["billing"], write: ["billing"], mask: { kind: "last", keep: 4 } });
+    });
+
+    it("a masked column's declared write list is the author's word", () => {
+        const masked = { access: { read: ["billing"], write: ["user"], mask: { kind: "email-domain" } } } as const;
+        expect(canWriteColumn(masked, { roles: ["user"] })).toBe(true);
+        expect(canWriteColumn(masked, { roles: ["guest"] })).toBe(false);
+    });
+
+    it("without a mask, a read list says nothing about who writes", () => {
+        expect(canWriteColumn({ access: { read: ["billing"] } }, { roles: ["user"] })).toBe(true);
+    });
 });
 
 describe("restrictedKeys / apiHiddenKeys", () => {

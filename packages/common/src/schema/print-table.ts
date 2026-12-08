@@ -65,7 +65,7 @@ export const DEFAULT_SCHEMA_SPECIFIER = "@corabase/server/schema";
  */
 export const TABLE_KEY_ORDER = [
     "slug", "table", "schema", "database", "description", "columns", "relations", "rls", "defaultPolicies",
-    "rlsRequired", "tenant", "softDelete", "history", "search", "indexes", "hooks", "strictWrites", "metadata", "auth"
+    "rlsRequired", "tenant", "softDelete", "history", "search", "indexes", "checks", "hooks", "strictWrites", "metadata", "auth"
 ] as const;
 
 /**
@@ -78,8 +78,8 @@ export const VIEW_KEY_ORDER = [
     "indexes", "hooks", "metadata"
 ] as const;
 
-/** The seven table hooks, in the order a descriptor's flags print. */
-const HOOK_ORDER = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete"] as const;
+/** The table hooks, in the order a descriptor's flags print. */
+const HOOK_ORDER = ["beforeQuery", "afterRead", "beforeSave", "afterSave", "afterSaveError", "beforeDelete", "afterDelete", "afterCommit"] as const;
 
 /**
  * The name of a table hook.
@@ -662,6 +662,7 @@ function definitionDoc(def: AnyTableDef | AnyViewDef, state: TableState, options
     put("history", table.history);
     put("search", table.search);
     put("indexes", table.indexes);
+    put("checks", table.checks);
     hooks();
     put("strictWrites", table.strictWrites);
     put("metadata", table.metadata);
@@ -726,6 +727,7 @@ function descriptorDoc(descriptor: TableDescriptor, state: TableState, options: 
     put("history", descriptor.history);
     put("search", descriptor.search);
     put("indexes", descriptor.indexes);
+    put("checks", descriptor.checks);
     if (hooks) entries.push(["hooks", hooks]);
     put("strictWrites", descriptor.strictWrites);
     put("metadata", descriptor.metadata);

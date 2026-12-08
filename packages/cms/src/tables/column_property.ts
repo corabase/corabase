@@ -591,7 +591,11 @@ export function propertyFromColumn(column: ColumnDescriptor, context: ColumnProj
 
     const fallback = column.default;
     if (fallback && !generatedKey) {
-        if (fallback.kind === "literal") applyLiteralDefault(property, fallback.value);
+        // A rollup's literal DEFAULT is Postgres's to apply and its trigger's
+        // to keep, and a write may not name the column: opening the form with
+        // the value would send it back, and the create would be refused.
+        if (column.rollup) property.databaseDefault = true;
+        else if (fallback.kind === "literal") applyLiteralDefault(property, fallback.value);
         else if (fallback.kind === "server") property.admin = { ...property.admin, filledByServer: true };
         else property.databaseDefault = fallback.kind === "sql" ? `sql\`${fallback.expression}\`` : true;
     }

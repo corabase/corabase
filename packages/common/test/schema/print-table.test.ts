@@ -142,7 +142,7 @@ describe("printColumn — golden chains", () => {
             `.validate({ min: 1 }).transform(${TRANSFORM_SOURCE}).private().access({ read: ["a"] }).describe("d")`
         );
         expect(COLUMN_MODIFIER_ORDER).toEqual([
-            "primaryKey", "notNull", "unique", "default", "generatedAlwaysAs", "stamp", "userId",
+            "primaryKey", "notNull", "unique", "default", "generatedAlwaysAs", "rollup", "stamp", "userId",
             "oneOf", "validate", "transform", "readOnly", "private", "access", "describe"
         ]);
     });

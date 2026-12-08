@@ -359,7 +359,7 @@ interface AuthHooks { afterLogout, afterUserCreate, afterUserDelete, beforeEmail
 interface AuthLimiters { default, named, recipientEmail, strict, verificationEmail }
 interface AuthMiddlewareOptions { apiKeyStore, driver, requireAuth, resolveDriver, serviceKey, validator }
 interface AuthRepository { applyPendingEmailChange, assignDefaultRole, claimMfaFactorCounter, createMagicLinkToken, createMfaChallenge, createMfaFactor, createPasswordResetToken, createRecoveryCodes, createRefreshToken, createUser, deleteAllMagicLinkTokensForUser, deleteAllPasswordResetTokensForUser, deleteAllRecoveryCodes, deleteAllRefreshTokensForUser, deleteExpiredTokens, deleteGuest, deleteMfaFactor, deleteRefreshToken, deleteRefreshTokenById, deleteUser, findPendingEmailChange, findRefreshTokenByHash, findValidMagicLinkToken, findValidPasswordResetToken, firstUserIds, getAccountAccessState, getMfaChallengeById, getMfaFactorById, getMfaFactors, getPendingEmailChange, getTokensValidAfter, getUnusedRecoveryCodeCount, getUserByEmail, getUserById, getUserByIdentity, getUserByVerificationToken, getUserIdentities, getUserRoleIds, getUserWithRoles, hasVerifiedMfaFactors, linkUserIdentity, listGuests, listRefreshTokensForUser, listUsers, listUsersPaginated, markMagicLinkTokenUsed, markPasswordResetTokenUsed, markRefreshTokenRotated, mergeUserMetadata, pruneRefreshTokens, recordMfaChallengeAttempt, revokeRefreshTokenSession, setEmailVerified, setPendingEmailChange, setTokensValidAfter, setUserDisabled, setUserRoles, setVerificationToken, unlinkUserIdentity, updateMfaFactorSecret, updatePassword, updateUser, useRecoveryCode, verifyMfaChallenge, verifyMfaFactor }
-interface AuthTableConfig { auth, columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
+interface AuthTableConfig { auth, checks, columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
 interface AuthTableOptions { onCreateUser, onResetPassword, personalKeys, roles, scopes }
 interface BaasOptions { unprotectedTables }
 interface BackendConfig { connection, schema, type }
@@ -376,7 +376,7 @@ interface CapturedEmail { at, html, id, links, messageId, subject, text, to }
 interface CollectionSubscriptionConfig { clientId, databaseId, filter, limit, logical, offset, order, orderBy, path, searchExplain, searchString, startAfter }
 interface ColumnAfterReadProps { context, path, table, value, values }
 interface ColumnBeforeSaveProps { context, id, path, previousValue, previousValues, status, table, value, values }
-interface ColumnDescriptor { access, column, default, derived, description, element, foreignKeyOf, generated, json, key, nullable, oneOf, primaryKey, private, readOnly, semantic, stamp, storage, transforms, type, unique, validate, vectorIndex }
+interface ColumnDescriptor { access, column, default, derived, description, element, foreignKeyOf, generated, json, key, nullable, oneOf, primaryKey, private, readOnly, rollup, semantic, stamp, storage, transforms, type, unique, validate, vectorIndex }
 interface ColumnTransform { afterRead, beforeSave }
 interface CompiledSchema { descriptors, tables }
 interface ConditionBuilder { buildFilterConditions, buildSearchConditions, combineConditionsWithAnd, combineConditionsWithOr }
@@ -384,8 +384,8 @@ interface ContractRoutesConfig { runtimeVersion, schemaTables }
 interface CorabaseApiError { code, details, statusCode }
 interface CorabaseAuthConfig { accessExpiresIn, activeKid, allowAnonymous, allowRegistration, allowUserLookup, allowedRedirectUris, apple, bitbucket, captcha, cookieAuth, defaultRole, deviceLogin, disableSelfRegistration, discord, email, emailOtp, facebook, github, gitlab, google, hooks, jwtSecret, linkedin, magicLink, magicLinkCreatesUsers, microsoft, providers, refreshExpiresIn, refreshTokenReuse, refreshTokenReuseIntervalSeconds, requireAuth, requireEmailVerification, serviceKey, signingKeys, slack, spotify, twitter }
 interface CorabaseBackend { attachRealtime, auth, corabase, cronScheduler, driver, driverRegistry, fetch, getTableDescriptor, getTableDescriptors, healthCheck, history, jobQueue, metricsHistory, mount, realtimeService, realtimeServices, rebase, reloadSchema, routes, services, setTableHooks, shutdown, start, storageController, storageRegistry, verifyCredential }
-interface CorabaseBackendConfig { app, auth, baas, basePath, bootstrappers, compression, corsHandled, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsSelection, functionsTimeoutMs, functionsUpstream, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, provisionSchema, provisioningDriverResult, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, runtimeVersion, schemaDir, schemaEditor, schemaTables, schemaVersion, server, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tables, uiConfigFile }
-interface CorabaseBackendOptions { auth, baas, bootstrappers, compression, corsHandled, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsSelection, functionsTimeoutMs, functionsUpstream, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, provision, provisioningDriverResult, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, runtimeVersion, schemaDir, schemaEditor, schemaTables, schemaVersion, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tables, uiConfigFile }
+interface CorabaseBackendConfig { app, auth, baas, basePath, bootstrappers, compression, corsHandled, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsSelection, functionsTimeoutMs, functionsUpstream, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, provisionSchema, provisioningDriverResult, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, runtimeVersion, schemaDir, schemaEditor, schemaTables, schemaVersion, server, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tableDescriptors, tables, uiConfigFile }
+interface CorabaseBackendOptions { auth, baas, bootstrappers, compression, corsHandled, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsSelection, functionsTimeoutMs, functionsUpstream, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, provision, provisioningDriverResult, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, runtimeVersion, schemaDir, schemaEditor, schemaTables, schemaVersion, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tableDescriptors, tables, uiConfigFile }
 interface CorabaseFunctionContext { corabase, rebase }
 interface CorabaseRoutes { admin, auth, cron, data, functions, meta, push, rpc, schema, storage }
 interface CountOptions { databaseId, filter, logical, searchString }
@@ -488,8 +488,8 @@ interface RealtimeProvider { counts, destroy, health, notifyUpdate, onServerRead
 interface RebaseApiError { code, details, statusCode }
 interface RebaseAuthConfig { accessExpiresIn, activeKid, allowAnonymous, allowRegistration, allowUserLookup, allowedRedirectUris, apple, bitbucket, captcha, cookieAuth, defaultRole, deviceLogin, disableSelfRegistration, discord, email, emailOtp, facebook, github, gitlab, google, hooks, jwtSecret, linkedin, magicLink, magicLinkCreatesUsers, microsoft, providers, refreshExpiresIn, refreshTokenReuse, refreshTokenReuseIntervalSeconds, requireAuth, requireEmailVerification, serviceKey, signingKeys, slack, spotify, twitter }
 interface RebaseBackend { attachRealtime, auth, corabase, cronScheduler, driver, driverRegistry, fetch, getTableDescriptor, getTableDescriptors, healthCheck, history, jobQueue, metricsHistory, mount, realtimeService, realtimeServices, rebase, reloadSchema, routes, services, setTableHooks, shutdown, start, storageController, storageRegistry, verifyCredential }
-interface RebaseBackendConfig { app, auth, baas, basePath, bootstrappers, compression, corsHandled, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsSelection, functionsTimeoutMs, functionsUpstream, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, provisionSchema, provisioningDriverResult, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, runtimeVersion, schemaDir, schemaEditor, schemaTables, schemaVersion, server, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tables, uiConfigFile }
-interface RebaseBackendOptions { auth, baas, bootstrappers, compression, corsHandled, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsSelection, functionsTimeoutMs, functionsUpstream, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, provision, provisioningDriverResult, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, runtimeVersion, schemaDir, schemaEditor, schemaTables, schemaVersion, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tables, uiConfigFile }
+interface RebaseBackendConfig { app, auth, baas, basePath, bootstrappers, compression, corsHandled, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsSelection, functionsTimeoutMs, functionsUpstream, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, provisionSchema, provisioningDriverResult, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, runtimeVersion, schemaDir, schemaEditor, schemaTables, schemaVersion, server, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tableDescriptors, tables, uiConfigFile }
+interface RebaseBackendOptions { auth, baas, bootstrappers, compression, corsHandled, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsSelection, functionsTimeoutMs, functionsUpstream, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, provision, provisioningDriverResult, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, runtimeVersion, schemaDir, schemaEditor, schemaTables, schemaVersion, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tableDescriptors, tables, uiConfigFile }
 interface RebaseFunctionContext { corabase, rebase }
 interface RebaseRoutes { admin, auth, cron, data, functions, meta, push, rpc, schema, storage }
 interface RecoveryCode { id, uid, usedAt }
@@ -508,6 +508,7 @@ interface RlsAuditStatus { enabled, lastError, lastRunAt, reason, result }
 interface RlsDescriptor { declaredDefaultPolicies, defaultPolicies, inherited, junctions, policies, posture, required, rules }
 interface RlsScanFinding { id, severity, target, title }
 interface RlsScanResult { database, findings, scannedAt, stats }
+interface RollupDescriptor { aggregate, field, relation, where }
 interface RpcConfig { access, args, description, rateLimit, schema, write }
 interface RpcDef { brand, config, name }
 interface RpcRateLimit { limit, windowMs }
@@ -536,12 +537,12 @@ interface TableAfterSaveErrorProps { context, error, id, path, previousValues, s
 interface TableAfterSaveProps { context, id, path, previousValues, status, table, values }
 interface TableBeforeQueryProps { context, operation, path, query, table }
 interface TableBeforeSaveProps { context, id, path, previousValues, status, table, values }
-interface TableConfig { columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
+interface TableConfig { checks, columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
 interface TableDef { auth, brand, config, name }
 interface TableDeleteProps { context, id, path, table, values }
-interface TableDescriptor { auth, columns, database, description, history, hooks, indexes, kind, metadata, name, primaryKey, relations, rls, schema, search, slug, softDelete, strictWrites, table, tenant, view }
+interface TableDescriptor { auth, checks, columns, database, description, history, hooks, indexes, kind, metadata, name, primaryKey, relations, rls, schema, search, slug, softDelete, strictWrites, table, tenant, view }
 interface TableHookProps { context, path, table }
-interface TableHooks { afterDelete, afterRead, afterSave, afterSaveError, beforeDelete, beforeQuery, beforeSave }
+interface TableHooks { afterCommit, afterDelete, afterRead, afterSave, afterSaveError, beforeDelete, beforeQuery, beforeSave }
 interface TableIndex { columns, include, reason, unique, using, where }
 interface TableIndexKey { column, direction, nulls }
 interface TableTenant { bypassRoles, field, from }
@@ -624,6 +625,8 @@ type ResourceResolution
 type RlsPosture
 type RlsScanner
 type RlsSeverity
+type RollupAggregate
+type RollupOptions
 type RpcAccess
 type RpcArgs
 type RpcArgsShape
@@ -642,7 +645,7 @@ type UserInvitationTemplateFunction
 type WelcomeEmailTemplateFunction
 
 ## @corabase/types
-class ColumnBuilder { $data, $default, $defaultFn, $flags, $kind, $onUpdate, $onUpdateFn, $type, access, array, brand, dbDefault, def, default, defaultNow, defaultRandom, describe, generatedAlwaysAs, generatedAlwaysAsIdentity, generatedByDefaultAsIdentity, multiple, notNull, onCreateNow, onCreateUser, onUpdateNow, onUpdateUser, oneOf, primaryKey, private, readOnly, references, serverDefault, transform, unique, userId, validate }
+class ColumnBuilder { $data, $default, $defaultFn, $flags, $kind, $onUpdate, $onUpdateFn, $type, access, array, brand, dbDefault, def, default, defaultNow, defaultRandom, describe, generatedAlwaysAs, generatedAlwaysAsIdentity, generatedByDefaultAsIdentity, multiple, notNull, onCreateNow, onCreateUser, onUpdateNow, onUpdateUser, oneOf, primaryKey, private, readOnly, references, rollup, serverDefault, transform, unique, userId, validate }
 class CorabaseApiError { code, details, requestId, retryAfterSeconds, status }
 class CorabaseClientError { code, details, requestId, retryAfterSeconds, status }
 class JsonField { $data, $kind, $required, brand, default, describe, onCreateNow, onCreateUser, onUpdateNow, onUpdateUser, oneOf, required, shape, transform, userId, validate }
@@ -751,6 +754,7 @@ const SIMULATE_USER_ID_HEADER
 const STATIC_REDIRECT_STATUSES
 const STORAGE_REFERENCE_SCHEME
 const TABLE_BRAND
+const TABLE_HOOK_TIERS
 const TABLE_OPTION_KEYS
 const UI_PREFERENCE_FIELD_KEYS
 const UI_PREFERENCE_TABLE_KEYS
@@ -853,6 +857,8 @@ function legacySchemaReferences
 function matchStaticRoute
 function mergeUiTablePreferences
 function normalizeColumnAccess
+function normalizeColumnMask
+function normalizeRollup
 function normalizeRuntimeContract
 function normalizeStorage
 function normalizeValidation
@@ -956,7 +962,7 @@ interface AuthCreateUserData { displayName, email, emailVerified, metadata, pass
 interface AuthResponsePayload { tokens, user }
 interface AuthRolesPolicyOperand { kind }
 interface AuthSchemaHealth { databaseVersion, healthy, problems, runtimeVersion }
-interface AuthTableConfig { auth, columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
+interface AuthTableConfig { auth, checks, columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
 interface AuthTableDescriptor { hooks, personalKeys, roles, scopes }
 interface AuthTableOptions { onCreateUser, onResetPassword, personalKeys, roles, scopes }
 interface AuthTokens { accessToken, accessTokenExpiresAt, refreshToken }
@@ -1020,11 +1026,11 @@ interface CollectionSubscriptionConfig { clientId, databaseId, filter, limit, lo
 interface CollectionTenantConfig { bypassRoles, field, from }
 interface CollectionUpdateMessage { channel, error, meta, payload, pks, requestId, row, rows, subscriptionId, type }
 interface CollectionUpdateMeta { hasMore, limit, nextCursor, offset, partial, total, totalAsOf }
-interface ColumnAccess { read, write }
+interface ColumnAccess { mask, read, write }
 interface ColumnAfterReadProps { context, path, table, value, values }
 interface ColumnBeforeSaveProps { context, id, path, previousValue, previousValues, status, table, value, values }
-interface ColumnDef { access, column, default, description, element, generatedAs, json, notNull, oneOf, primaryKey, private, readOnly, semantic, stamp, storage, transform, type, unique, validate, vectorIndex }
-interface ColumnDescriptor { access, column, default, derived, description, element, foreignKeyOf, generated, json, key, nullable, oneOf, primaryKey, private, readOnly, semantic, stamp, storage, transforms, type, unique, validate, vectorIndex }
+interface ColumnDef { access, column, default, description, element, generatedAs, json, notNull, oneOf, primaryKey, private, readOnly, rollup, semantic, stamp, storage, transform, type, unique, validate, vectorIndex }
+interface ColumnDescriptor { access, column, default, derived, description, element, foreignKeyOf, generated, json, key, nullable, oneOf, primaryKey, private, readOnly, rollup, semantic, stamp, storage, transforms, type, unique, validate, vectorIndex }
 interface ColumnElementDescriptor { oneOf, semantic, storage, validate }
 interface ColumnFlags { exposed, hasDefault, notNull, primaryKey, writable }
 interface ColumnStamp { on, value }
@@ -1229,6 +1235,7 @@ interface RoleSummary { builtIn, description, id, name, scopes }
 interface RolesContainPolicyExpression { kind, roles }
 interface RolesOnlySecurityRule { access, check, condition, mode, name, operation, operations, ownerField, pgRoles, roles, using, withCheck }
 interface RolesOverlapPolicyExpression { kind, roles }
+interface RollupDescriptor { aggregate, field, relation, where }
 interface RowPrecondition { check, lock }
 interface RpcConfig { access, args, description, rateLimit, schema, write }
 interface RpcDef { brand, config, name }
@@ -1291,20 +1298,23 @@ interface StoredObjectStream { contentType, lastModified, range, size, stream }
 interface StringConfig { enum, length }
 interface StringValidation { email, length, lowercase, matches, matchesFlags, matchesMessage, max, min, requiredMessage, trim, uppercase, url }
 interface StructuredSecurityRule { access, check, condition, mode, name, operation, operations, ownerField, pgRoles, roles, using, withCheck }
+interface TableAfterCommitEvent { id, operation, path, previousValues, table, values }
+interface TableAfterCommitProps { context, id, operation, path, previousValues, table, values }
 interface TableAfterReadProps { context, path, table, values }
 interface TableAfterSaveErrorProps { context, error, id, path, previousValues, status, table, values }
 interface TableAfterSaveProps { context, id, path, previousValues, status, table, values }
 interface TableBeforeQueryProps { context, operation, path, query, table }
 interface TableBeforeSaveProps { context, id, path, previousValues, status, table, values }
+interface TableCheck { condition, message, name }
 interface TableColumnInfo { character_maximum_length, column_default, column_name, data_type, enum_values, is_nullable, udt_name }
-interface TableConfig { columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
+interface TableConfig { checks, columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
 interface TableDef { auth, brand, config, name }
 interface TableDeleteProps { context, id, path, table, values }
-interface TableDescriptor { auth, columns, database, description, history, hooks, indexes, kind, metadata, name, primaryKey, relations, rls, schema, search, slug, softDelete, strictWrites, table, tenant, view }
+interface TableDescriptor { auth, checks, columns, database, description, history, hooks, indexes, kind, metadata, name, primaryKey, relations, rls, schema, search, slug, softDelete, strictWrites, table, tenant, view }
 interface TableForeignKeyInfo { column_name, foreign_column_name, foreign_table_name }
-interface TableHookFlags { afterDelete, afterRead, afterSave, afterSaveError, beforeDelete, beforeQuery, beforeSave }
+interface TableHookFlags { afterCommit, afterDelete, afterRead, afterSave, afterSaveError, beforeDelete, beforeQuery, beforeSave }
 interface TableHookProps { context, path, table }
-interface TableHooks { afterDelete, afterRead, afterSave, afterSaveError, beforeDelete, beforeQuery, beforeSave }
+interface TableHooks { afterCommit, afterDelete, afterRead, afterSave, afterSaveError, beforeDelete, beforeQuery, beforeSave }
 interface TableIndex { columns, include, reason, unique, using, where }
 interface TableIndexKey { column, direction, nulls }
 interface TableJunctionInfo { junction_table_name, source_column_name, target_column_name, target_table_name }
@@ -1390,6 +1400,7 @@ type ChannelMessage
 type ColumnDefault
 type ColumnKeyOf
 type ColumnKind
+type ColumnMask
 type ColumnTransformValue
 type ColumnType
 type ColumnsShape
@@ -1490,6 +1501,8 @@ type ResourceRef
 type ResourceTransport
 type RestFilterOp
 type RlsPosture
+type RollupAggregate
+type RollupOptions
 type RowOf
 type RowOfColumns
 type RpcAccess
@@ -1514,6 +1527,8 @@ type StorageReferenceResolver
 type StorageRuleAllow
 type StorageSourceTransport
 type TableAccessorOf
+type TableAfterCommitContext
+type TableHookTier
 type TableIndexPredicate
 type TableOptionKey
 type TablePatch
@@ -1661,7 +1676,7 @@ interface SchemaTablesOptions { signal }
 interface StorageReferenceTarget { key, storageId }
 interface StorageSource { deleteObject, getObject, getObjectStream, getSignedUrl, listObjects, putObject, putObjectStream, statObject }
 interface TableClient { after, aggregate, count, create, createMany, delete, deleteMany, deleteWhere, distinct, fields, find, findAll, findById, get, include, iterate, limit, listen, listenById, listenCount, observe, observeById, offset, orderBy, refresh, search, trash, update, updateMany, updateWhere, upsert, vectorSearch, where }
-interface TableDescriptor { auth, columns, database, description, history, hooks, indexes, kind, metadata, name, primaryKey, relations, rls, schema, search, slug, softDelete, strictWrites, table, tenant, view }
+interface TableDescriptor { auth, checks, columns, database, description, history, hooks, indexes, kind, metadata, name, primaryKey, relations, rls, schema, search, slug, softDelete, strictWrites, table, tenant, view }
 interface TrashClient { count, find, purge, purgeMany, restore, restoreMany }
 interface UpdateApiKeyRequest { expires_at, name, rate_limit, roles, scopes }
 interface UploadFileResult { bucket, key, storageUrl }
@@ -1730,6 +1745,7 @@ const CORABASE_USER_ROLE
 const CORA_SCHEMA_WITHHELD_TABLES
 const DEFAULT_DOWNLOAD_URL_CACHE_ENTRIES
 const DEFAULT_FIND_ALL_MAX_ROWS
+const DEFAULT_MASK_FILL
 const DEFAULT_MAX_PAGES
 const DEFAULT_PAGE_SIZE
 const DEFAULT_SCHEMA_SPECIFIER
@@ -1752,6 +1768,7 @@ const REBASE_USER_ROLE
 const REQUEST_ROLE_CANDIDATES_SQL
 const RESERVED_QUERY_KEYS
 const RESUMABLE_UPLOAD_THRESHOLD
+const ROLLUP_BODY_TAG
 const TABLE_KEY_ORDER
 const TENANT_INDEX_REASON
 const UNSERVED_TABLE
@@ -1778,6 +1795,8 @@ function canReadWithAccess
 function canWriteColumn
 function canWriteRelation
 function canWriteWithAccess
+function checkColumnMask
+function checkRollups
 function checkTableOperation
 function chooseRenamedPath
 function classifyTable
@@ -1794,6 +1813,8 @@ function compileDescribedTables
 function compilePolicyExpression
 function compileSchema
 function compileTable { descriptor, problems }
+function compileTableChecks { checks, problems }
+function compileTableDescriptors
 function compileTableRulePolicies
 function compileTables
 function compiledTable
@@ -1818,6 +1839,7 @@ function defaultMcpServerName
 function defaultOnCreate
 function denormalizeInclude
 function describeColumn
+function describeProjectCode
 function deserializeFilter
 function deserializeInclude
 function deserializeLogicalCondition
@@ -1842,7 +1864,9 @@ function getEnumVarName
 function getTableVarName
 function grantExecuteToRequestRolesSql
 function hasColumnAccessRules
+function hasColumnMasks
 function hasJoinAccessRules
+function hookTiming
 function includableRelations
 function includePaths
 function isAddressableId
@@ -1873,7 +1897,10 @@ function keyAddressInfoOf
 function keyColumnOf
 function keyColumns
 function keyForColumn
+function listProjectCode
 function listTransforms
+function maskValue
+function maskedColumns
 function mcpUrlFromMetadata
 function mergeIncludeSpecs
 function normalizeDriverOrderBy
@@ -1907,6 +1934,7 @@ function printTableModule
 function printTableSource
 function projectPathCandidates
 function queryableColumnKeys
+function rawPlaceholders
 function reconcileCursorOrder
 function redactSqlLiterals
 function referencesUsers
@@ -1927,6 +1955,10 @@ function restCodecOf
 function restrictedKeys { declared, refused }
 function revokeInternalTableAccess
 function revokeInternalTableSql
+function rollupChildColumn
+function rollupConditionExpression
+function rollupConditionFields { fields, raw }
+function rollupConditionProblems
 function securityRuleToConditions
 function serializeFilter
 function serializeInclude
@@ -1941,9 +1973,11 @@ function stampModifier
 function stampOf
 function storageAt
 function storagePositions
+function tableCheckColumnKeys
 function tableDdlMessage
 function tableDefaultPoliciesDisabled
 function tableDefsFromDescriptors
+function tableDescriptorProblems
 function tableEffectiveRules
 function tableGeneratedPolicyNames
 function tableIdentifier
@@ -2020,6 +2054,7 @@ interface PrintTarget { identifier, importPath, kind, table }
 interface PrintedImports { builders, specifier, tables }
 interface PrintedTable { code, identifier, imports }
 interface PrintedTableImport { identifier, importPath }
+interface ProjectCodeSources { crons, functions, globalHooks, mcpTools, storageAuthorize, tables }
 interface RenamedFileName { legacyName, name }
 interface ResolvedDownload { config, expiresAt, noStore }
 interface ResumableUploadOptions { chunkSize, file, metadata, retryDelaysMs, send }
@@ -2034,7 +2069,7 @@ interface SdkDataOptions { resolveAccessor, resolveDataPath }
 interface StampContext { creating, now, uid }
 interface StoragePosition { column, path, storage }
 interface TableDdl { schema, statement, table }
-interface TableDefsFromDescriptorsOptions { rls }
+interface TableDefsFromDescriptorsOptions { rls, standIn }
 interface TableJunction { declaringSides, endpoints, pivot, schema, table }
 interface TableJunctionEndpoint { descriptor, junctionColumn }
 interface TableJunctionSide { descriptor, junctionColumn, relation }
@@ -2051,6 +2086,7 @@ type DownloadMetadataBatchEntry
 type FieldOperationBounds
 type FieldOperationKind
 type FilterTuple
+type HookTiming
 type KeyIdentity
 type ManyToManyDescriptor
 type McpClientKey
@@ -2058,6 +2094,7 @@ type PageFinder
 type PaginationErrorCode
 type PrintTargetResolver
 type PrintableTable
+type ProjectCodeEntry
 type ProjectFileKind
 type RelatedTables
 type RelationOfKind
@@ -2228,14 +2265,15 @@ function sql
 interface AnyRpcDef { brand, config, name }
 interface AnyTableDef { auth, brand, config, name }
 interface AnyViewDef { brand, config, name }
-interface AuthTableConfig { auth, columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
+interface AuthTableConfig { auth, checks, columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
 interface AuthTableOptions { onCreateUser, onResetPassword, personalKeys, roles, scopes }
 interface ColumnAfterReadProps { context, path, table, value, values }
 interface ColumnBeforeSaveProps { context, id, path, previousValue, previousValues, status, table, value, values }
-interface ColumnDescriptor { access, column, default, derived, description, element, foreignKeyOf, generated, json, key, nullable, oneOf, primaryKey, private, readOnly, semantic, stamp, storage, transforms, type, unique, validate, vectorIndex }
+interface ColumnDescriptor { access, column, default, derived, description, element, foreignKeyOf, generated, json, key, nullable, oneOf, primaryKey, private, readOnly, rollup, semantic, stamp, storage, transforms, type, unique, validate, vectorIndex }
 interface ColumnTransform { afterRead, beforeSave }
 interface PgEnum { enumName, enumValues }
 interface RlsDescriptor { declaredDefaultPolicies, defaultPolicies, inherited, junctions, policies, posture, required, rules }
+interface RollupDescriptor { aggregate, field, relation, where }
 interface RpcConfig { access, args, description, rateLimit, schema, write }
 interface RpcDef { brand, config, name }
 interface RpcRateLimit { limit, windowMs }
@@ -2245,12 +2283,12 @@ interface TableAfterSaveErrorProps { context, error, id, path, previousValues, s
 interface TableAfterSaveProps { context, id, path, previousValues, status, table, values }
 interface TableBeforeQueryProps { context, operation, path, query, table }
 interface TableBeforeSaveProps { context, id, path, previousValues, status, table, values }
-interface TableConfig { columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
+interface TableConfig { checks, columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
 interface TableDef { auth, brand, config, name }
 interface TableDeleteProps { context, id, path, table, values }
-interface TableDescriptor { auth, columns, database, description, history, hooks, indexes, kind, metadata, name, primaryKey, relations, rls, schema, search, slug, softDelete, strictWrites, table, tenant, view }
+interface TableDescriptor { auth, checks, columns, database, description, history, hooks, indexes, kind, metadata, name, primaryKey, relations, rls, schema, search, slug, softDelete, strictWrites, table, tenant, view }
 interface TableHookProps { context, path, table }
-interface TableHooks { afterDelete, afterRead, afterSave, afterSaveError, beforeDelete, beforeQuery, beforeSave }
+interface TableHooks { afterCommit, afterDelete, afterRead, afterSave, afterSaveError, beforeDelete, beforeQuery, beforeSave }
 interface TableIndex { columns, include, reason, unique, using, where }
 interface TableIndexKey { column, direction, nulls }
 interface TableTenant { bypassRoles, field, from }
@@ -2268,6 +2306,8 @@ type PolicyShorthand
 type RelationDescriptor
 type RelationsShape
 type RlsPosture
+type RollupAggregate
+type RollupOptions
 type RpcAccess
 type RpcArgs
 type RpcArgsShape

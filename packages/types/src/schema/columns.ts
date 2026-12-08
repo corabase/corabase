@@ -17,6 +17,7 @@ import type {
 import { normalizeColumnAccess, normalizeStorage, normalizeValidation } from "./column_options";
 import type { ColumnTransform } from "./hooks";
 import type { JsonField, JsonGeoPoint, JsonKind, JsonShapeDef } from "./json";
+import { normalizeRollup, type RollupDescriptor, type RollupOptions } from "./rollup";
 
 /**
  * Every Drizzle spelling Corabase refuses, with the instruction it shows.
@@ -156,6 +157,8 @@ export interface ColumnDef {
     default?: ColumnDefault;
     /** `GENERATED ALWAYS AS (<expression>) STORED`. */
     generatedAs?: string;
+    /** An aggregate of a `hasMany` relation that Postgres keeps current (`.rollup()`). */
+    rollup?: RollupDescriptor;
     readOnly: boolean;
     private: boolean;
     access?: ColumnAccess;
@@ -432,6 +435,31 @@ export class ColumnBuilder<TData, TKind extends BuilderKind = BuilderKind, F ext
     }
 
     /**
+     * An aggregate of one of this table's `hasMany` relations, stored on the
+     * row and kept current by Postgres: triggers on the child table recompute
+     * it for every parent a write touches, whoever writes — the API, a seed,
+     * `psql`, SQL run as the caller. Nobody else writes the column.
+     *
+     * ```ts
+     * totalOrders: col.integer().notNull().rollup("orders", { count: true }),
+     * lifetimeValue: col.numeric().notNull().rollup("orders", { sum: "total", where: { status: "paid" } }),
+     * lastOrderAt: col.timestamp({ withTimezone: true }).rollup("orders", { max: "orderDate" })
+     * ```
+     *
+     * `count` and `sum` store `0` for a parent with no child rows (the column
+     * defaults to `0`); `min` and `max` store `null`, so their column stays
+     * nullable. See {@link RollupOptions} for `where`.
+     */
+    rollup(relation: string, options: RollupOptions): ColumnBuilder<TData, TKind, SetFlag<WithDefault<F>, "writable", false>> {
+        const rollup = normalizeRollup(relation, options);
+        const patch: Partial<ColumnDef> = { rollup, readOnly: true };
+        if ((rollup.aggregate === "count" || rollup.aggregate === "sum") && this.def.default === undefined) {
+            patch.default = { kind: "literal", value: 0 };
+        }
+        return this.with<TData, TKind, SetFlag<WithDefault<F>, "writable", false>>(patch);
+    }
+
+    /**
      * Client writes are refused on create and update. The database (a default,
      * a trigger) and the server's own code still fill it.
      */
@@ -451,10 +479,12 @@ export class ColumnBuilder<TData, TKind extends BuilderKind = BuilderKind, F ext
     /**
      * Who may read and who may write the column, by role. Enforced on every
      * door into the table, not only in the panel. `read` and `write` are lists
-     * of role names; anything else throws.
+     * of role names; anything else throws. `mask` serves callers outside
+     * `read` a masked value instead of leaving the column out
+     * (`.access({ read: ["support"], mask: { kind: "last", keep: 4 } })`).
      */
     access(access: ColumnAccess): ColumnBuilder<TData, TKind, F> {
-        return this.with<TData, TKind, F>({ access: normalizeColumnAccess(access, "a column (`.access()`)") });
+        return this.with<TData, TKind, F>({ access: normalizeColumnAccess(access, "a column (`.access()`)", { mask: true }) });
     }
 
     /** What the column holds, for OpenAPI and MCP tool descriptions. */

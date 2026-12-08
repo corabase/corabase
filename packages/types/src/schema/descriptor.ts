@@ -14,7 +14,9 @@ import type {
     VectorIndexOptions
 } from "./column_options";
 import type { JsonShape } from "./json";
+import type { RollupDescriptor } from "./rollup";
 import type { TableIndex } from "./table_options";
+import type { TableCheck } from "./table_checks";
 
 /**
  * A table as the backend knows it and as `GET /api/schema/tables` serves it.
@@ -60,6 +62,8 @@ export interface TableDescriptor {
     search?: SearchConfig;
     /** Declared indexes. */
     indexes?: TableIndex[];
+    /** Rules across a row's columns, enforced as Postgres `CHECK` constraints. */
+    checks?: TableCheck[];
     /** Present on a view. */
     view?: ViewDescriptor;
     /** Present on the auth table. */
@@ -94,6 +98,8 @@ export interface ColumnDescriptor {
     default?: ColumnDefault;
     /** `GENERATED ALWAYS AS (…) STORED`. Never writable. */
     generated?: { expression: string };
+    /** An aggregate of a `hasMany` relation that Postgres keeps current (`.rollup()`). Never writable. */
+    rollup?: RollupDescriptor;
     /** Client writes are refused; the database or the server fills it. */
     readOnly?: true;
     /** Never on the wire, in the SDK or in OpenAPI. Only server code sees it. */
@@ -362,14 +368,30 @@ export interface AuthTableDescriptor {
 /**
  * Which hooks a table declares.
  *
+ * Each flag's tier is fixed by its name (`TABLE_HOOK_TIERS` in `./hooks`):
+ * `"read"` hooks run around a read, `"in-transaction"` hooks inside the
+ * write's transaction (a throw undoes the write, so they need the process
+ * that holds it), `"after-write"` once a failed write's transaction ended,
+ * and `"after-commit"` hooks after the commit, on JSON props and a context
+ * rebuilt from the caller (so they could run elsewhere).
+ *
  * @group Schema
  */
 export interface TableHookFlags {
+    /** Tier `"read"`. */
     beforeQuery?: true;
+    /** Tier `"read"`. */
     afterRead?: true;
+    /** Tier `"in-transaction"`. */
     beforeSave?: true;
+    /** Tier `"in-transaction"`. */
     afterSave?: true;
+    /** Tier `"after-write"`: runs once a failed save's transaction has ended. */
     afterSaveError?: true;
+    /** Tier `"in-transaction"`. */
     beforeDelete?: true;
+    /** Tier `"in-transaction"`. */
     afterDelete?: true;
+    /** Tier `"after-commit"`. */
+    afterCommit?: true;
 }

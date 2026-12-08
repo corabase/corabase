@@ -15,6 +15,8 @@ import { AUTH_SECRET_NAMES } from "../collections/auth-secrets";
  *   included.
  * - A non-empty list admits its roles, `admin`, and no viewer at all (the
  *   trusted server plane).
+ * - A column with a `mask` and no `write` list is written by those who read
+ *   it: a caller served the mask cannot save it back over the value.
  *
  * The predicate itself is common's `canReadWithAccess`, so the two models
  * cannot answer differently while both exist.
@@ -40,7 +42,25 @@ export function columnAccess(target: Pick<ColumnDescriptor, "private" | "access"
     if (target.private) return PRIVATE_ACCESS;
     const access = target.access;
     if (!access || (access.read === undefined && access.write === undefined)) return undefined;
+    if (access.mask !== undefined && access.write === undefined) return maskedAccess(access);
     return access;
+}
+
+/** {@link maskedAccess}'s answers, by the access object they were made from. */
+const MASKED_ACCESS = new WeakMap<ColumnAccess, ColumnAccess>();
+
+/**
+ * The rules of a masked column that names no `write` list: written by those
+ * who read it. A caller outside `read` is served the mask, and a client that
+ * saves the row it was served would store the mask over the value it stands
+ * for. A declared `write` list is the author's word and is left as written.
+ */
+function maskedAccess(access: ColumnAccess): ColumnAccess {
+    const known = MASKED_ACCESS.get(access);
+    if (known) return known;
+    const effective: ColumnAccess = Object.freeze({ ...access, write: access.read });
+    MASKED_ACCESS.set(access, effective);
+    return effective;
 }
 
 /**

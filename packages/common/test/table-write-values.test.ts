@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { col, defineTable, json, sql } from "@corabase/types";
+import { col, defineTable, json, rel, sql } from "@corabase/types";
 
 import { compileTables } from "../src/schema/compile-tables";
 import {
@@ -70,7 +70,30 @@ const requiredEditor = defineTable("required_editors", {
     rls: "admin-only"
 });
 
-const [table, requiredTable, requiredEditorTable] = compileTables([accounts, required, requiredEditor]);
+const shoppers = defineTable("shoppers", {
+    columns: {
+        id: col.uuid().primaryKey().defaultRandom(),
+        // `.rollup()` gives a count or a sum a literal 0 default of its own.
+        orderCount: col.integer().notNull().rollup("purchases", { count: true }),
+        spent: col.numeric().rollup("purchases", { sum: "amount" }),
+        lastAt: col.timestamp({ withTimezone: true }).rollup("purchases", { max: "placedAt" })
+    },
+    relations: { purchases: rel.hasMany(() => purchases) },
+    rls: "admin-only"
+});
+
+const purchases = defineTable("purchases", {
+    columns: {
+        id: col.uuid().primaryKey().defaultRandom(),
+        shopperId: col.uuid().notNull(),
+        amount: col.numeric(),
+        placedAt: col.timestamp({ withTimezone: true })
+    },
+    relations: { shopper: rel.belongsTo(() => shoppers) },
+    rls: "admin-only"
+});
+
+const [table, requiredTable, requiredEditorTable, shoppersTable] = compileTables([accounts, required, requiredEditor, shoppers, purchases]);
 const now = new Date("2026-11-12T10:00:00.000Z");
 
 describe("applyCreateDefaults", () => {
@@ -122,6 +145,12 @@ describe("applyCreateDefaults", () => {
         const first = applyCreateDefaults(table, {}).prefs as Record<string, unknown>;
         first.theme = "light";
         expect((applyCreateDefaults(table, {}).prefs as Record<string, unknown>).theme).toBe("dark");
+    });
+
+    it("leaves a rollup column out, so its DDL default fills the row and the write is not refused for naming it", () => {
+        expect(shoppersTable.columns.find(column => column.key === "orderCount")?.default).toEqual({ kind: "literal", value: 0 });
+        const out = applyCreateDefaults(shoppersTable, {});
+        expect(Object.keys(out)).toEqual([]);
     });
 
     it("does not change the values it was given", () => {

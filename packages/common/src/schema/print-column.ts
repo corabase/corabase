@@ -205,6 +205,11 @@ const isUntouchedElement = (element: ColumnDef): boolean =>
     element.description === undefined && element.semantic === undefined && element.vectorIndex === undefined &&
     element.json === undefined && element.element === undefined && element.transform === undefined;
 
+/** `.rollup()` with `count` or `sum` gives its column the `0` default itself. */
+const rollupImpliesDefault = (def: ColumnDef): boolean =>
+    (def.rollup?.aggregate === "count" || def.rollup?.aggregate === "sum")
+    && def.default?.kind === "literal" && def.default.value === 0;
+
 const sameData = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** `sql\`…\``: the expression as a template literal whose cooked text is exactly the expression. */
@@ -413,13 +418,14 @@ export function nestedTransforms(transforms: Readonly<Record<string, string>>, p
  * 3. `.unique()`
  * 4. the default: `.default(v)` / `.default(sql\`…\`)` / `.defaultNow()` / `.defaultRandom()` /
  *    `.generatedByDefaultAsIdentity()` / `.dbDefault()` / `.serverDefault()`
- * 5. `.generatedAlwaysAs(sql\`…\`)`
+ * 5. `.generatedAlwaysAs(sql\`…\`)`, or `.rollup(relation, {…})` — whose implied
+ *    `0` default (`count`, `sum`) is left out
  * 6. the stamp: `.onCreateNow()` / `.onUpdateNow()` / `.onCreateUser()` / `.onUpdateUser()`
  * 7. `.userId()` — what the column holds, beside the stamp that may fill it
  * 8. `.oneOf([...])` — on a number column (a text column says `{ enum }`)
  * 9. `.validate({...})`
  * 10. `.transform(...)`
- * 11. `.readOnly()` — left out when `.generatedAlwaysAs()` implies it
+ * 11. `.readOnly()` — left out when `.generatedAlwaysAs()` or `.rollup()` implies it
  * 12. `.private()`
  * 13. `.access({...})`
  * 14. `.describe(text)`
@@ -432,7 +438,7 @@ export function nestedTransforms(transforms: Readonly<Record<string, string>>, p
  * @group Schema
  */
 export const COLUMN_MODIFIER_ORDER = [
-    "primaryKey", "notNull", "unique", "default", "generatedAlwaysAs", "stamp", "userId",
+    "primaryKey", "notNull", "unique", "default", "generatedAlwaysAs", "rollup", "stamp", "userId",
     "oneOf", "validate", "transform", "readOnly", "private", "access", "describe"
 ] as const;
 
@@ -460,7 +466,7 @@ export function columnChain(def: ColumnDef, ctx: ColumnPrintContext, key: string
     if (def.primaryKey) parts.push(link("primaryKey"));
     if (def.notNull && !def.primaryKey) parts.push(link("notNull"));
     if (def.unique) parts.push(link("unique"));
-    if (def.default !== undefined) {
+    if (def.default !== undefined && !rollupImpliesDefault(def)) {
         switch (def.default.kind) {
             case "literal":
                 parts.push(link("default", [valueDoc(def.default.value, `${ctx.path}.default`)]));
@@ -491,6 +497,12 @@ export function columnChain(def: ColumnDef, ctx: ColumnPrintContext, key: string
         ctx.used.add("sql");
         parts.push(link("generatedAlwaysAs", [text(printSqlTemplate(def.generatedAs))]));
     }
+    if (def.rollup !== undefined) {
+        const { relation, aggregate, field, where } = def.rollup;
+        const options: Record<string, unknown> = { [aggregate]: aggregate === "count" ? true : field };
+        if (where !== undefined) options.where = where;
+        parts.push(link("rollup", [text(printString(relation)), valueDoc(options, `${ctx.path}.rollup`)]));
+    }
     if (def.stamp !== undefined) {
         const method = STAMP_LINKS[`${def.stamp.on}:${def.stamp.value}`];
         if (method === undefined) throw new TablePrintError(`${ctx.path}.stamp`, `unknown stamp ${JSON.stringify(def.stamp)}.`);
@@ -501,7 +513,7 @@ export function columnChain(def: ColumnDef, ctx: ColumnPrintContext, key: string
     if (def.validate !== undefined) parts.push(link("validate", [validationDoc(def.validate, ctx.path)]));
     const transform = transformLink(declaresTransform, def.transform, "", ctx);
     if (transform) parts.push(transform);
-    if (def.readOnly && def.generatedAs === undefined) parts.push(link("readOnly"));
+    if (def.readOnly && def.generatedAs === undefined && def.rollup === undefined) parts.push(link("readOnly"));
     if (def.private) parts.push(link("private"));
     if (def.access !== undefined) parts.push(link("access", [valueDoc(def.access, `${ctx.path}.access`)]));
     if (def.description !== undefined) parts.push(link("describe", [text(printString(def.description))]));
