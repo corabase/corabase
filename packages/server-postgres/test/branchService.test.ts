@@ -76,7 +76,15 @@ describe("BranchService", () => {
     beforeEach(() => {
         ({ db, execute } = spiedDrizzle());
         poolManager = createMockPoolManager();
-        service = new BranchService(db, poolManager);
+        // The registry's schema pinned to `cora`, so each statement below is
+        // the service's own; reading it from the catalogue (a database still
+        // on `rebase` keeps `rebase.branches`) is
+        // branch-registry-legacy-schema-pglite.test.ts.
+        service = new BranchService(db, poolManager, {
+            database: async () => poolManager.defaultDatabaseName,
+            registry: async () => db,
+            schema: async () => "cora"
+        });
     });
 
     afterEach(() => {

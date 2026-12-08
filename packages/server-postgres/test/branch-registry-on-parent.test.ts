@@ -57,9 +57,12 @@ describe("branches while the server runs on a branch", () => {
         mainExecute = main.execute;
         mainAnswersNext = [];
         answerStatements(mainExecute, (statement) => {
+            const sql = textOf(statement);
+            // The catalogue read that says which schema the registry is in:
+            // neither exists here, so `cora`. Not one of the queued answers.
+            if (sql.includes("to_regnamespace")) return queryResult();
             const next = mainAnswersNext.shift();
             if (next) return next;
-            const sql = textOf(statement);
             if (sql.includes("FROM cora.branches b")) {
                 return queryResult([{ name: "feature", db_name: "rb_feature", parent_db: "leadgen", created_at: "2026-10-01T00:00:00Z", size_bytes: 1 }]);
             }

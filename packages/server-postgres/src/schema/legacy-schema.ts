@@ -164,10 +164,20 @@ export class CoraSchemaConflictError extends Error {
             `This database has a "${CORABASE_SCHEMA}" schema and a "${LEGACY_CORABASE_SCHEMA}" schema, and the ` +
             `"${LEGACY_CORABASE_SCHEMA}" one is not the compatibility schema Corabase makes when it moves a database ` +
             `to "${CORABASE_SCHEMA}" (0.40). Something created it afterwards — a migration file written by an older ` +
-            "release, or an older runtime booted against a new database. Corabase does not merge two schemas on its own.\n\n" +
-            `Compare them, move anything you need from "${LEGACY_CORABASE_SCHEMA}" into "${CORABASE_SCHEMA}", then ` +
-            `drop "${LEGACY_CORABASE_SCHEMA}" (or rename it out of the way) and restart. The next boot rebuilds the ` +
-            "compatibility schema."
+            "release, an older runtime booted against a new database, or an older `cora db branch` that wrote its " +
+            `registry to "${CORABASE_SCHEMA}" on a database still on "${LEGACY_CORABASE_SCHEMA}". Corabase does not ` +
+            "merge two schemas on its own, and nothing was changed.\n\n" +
+            "First find the one that holds your data — the users table, auth, jobs, history:\n\n" +
+            "  SELECT schemaname, count(*) AS tables, string_agg(tablename, ', ' ORDER BY tablename) AS names\n" +
+            `    FROM pg_tables WHERE schemaname IN ('${CORABASE_SCHEMA}', '${LEGACY_CORABASE_SCHEMA}') GROUP BY schemaname;\n\n` +
+            `- "${LEGACY_CORABASE_SCHEMA}" holds it (a "${CORABASE_SCHEMA}" with a table or two, often only ` +
+            `"branches"): this database was never moved. Copy any rows you need out of the stray "${CORABASE_SCHEMA}", ` +
+            `rename it out of the way (ALTER SCHEMA ${CORABASE_SCHEMA} RENAME TO ${CORABASE_SCHEMA}_stray), then move ` +
+            "the database with `cora db schema-rename` (or a provisioning boot, `cora db push`, `cora db migrate`).\n" +
+            `- "${CORABASE_SCHEMA}" holds it: copy anything you need from "${LEGACY_CORABASE_SCHEMA}" into ` +
+            `"${CORABASE_SCHEMA}", rename it out of the way (ALTER SCHEMA ${LEGACY_CORABASE_SCHEMA} RENAME TO ` +
+            `${LEGACY_CORABASE_SCHEMA}_stray) and restart. The next boot rebuilds the compatibility schema.\n\n` +
+            "Keep the renamed schema until you have checked the app. See https://corabase.dev/docs/upgrading/0-40/"
         );
         this.name = "CoraSchemaConflictError";
     }
