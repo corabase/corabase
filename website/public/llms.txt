@@ -29,6 +29,7 @@
 - [Corabase vs Directus](https://corabase.dev/corabase-vs-directus): Where each one wins, and where the other is the better call.
 - [Corabase vs Strapi](https://corabase.dev/corabase-vs-strapi): Where each one wins, and where the other is the better call.
 - [Corabase vs Payload](https://corabase.dev/corabase-vs-payload): Where each one wins, and where the other is the better call.
+- [Corabase vs Sanity](https://corabase.dev/corabase-vs-sanity): Where each one wins, and where the other is the better call.
 - [Corabase vs Retool](https://corabase.dev/corabase-vs-retool): Where each one wins, and where the other is the better call.
 - [Corabase vs Hasura](https://corabase.dev/corabase-vs-hasura): Where each one wins, and where the other is the better call.
 - [Corabase vs Django](https://corabase.dev/corabase-vs-django): Where each one wins, and where the other is the better call.

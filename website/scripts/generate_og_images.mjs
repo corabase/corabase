@@ -227,6 +227,12 @@ const CARDS = [
         sub: "A backend with an admin panel, or a headless CMS, both on Postgres."
     },
     {
+        slug: "corabase-vs-sanity",
+        eyebrow: "Compare",
+        title: "Corabase vs Sanity",
+        sub: "Content in a Postgres you own, or in a hosted content store."
+    },
+    {
         slug: "corabase-vs-directus",
         eyebrow: "Compare",
         title: "Corabase vs Directus",

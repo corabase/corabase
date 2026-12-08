@@ -29,6 +29,7 @@ const families = [
             { name: "Strapi", href: "/corabase-vs-strapi", logo: "/img/competitors/strapi-full-logo-light.svg", cls: "h-5" },
             { name: "Payload", href: "/corabase-vs-payload", logo: "/img/competitors/payload-logo-light.svg", cls: "h-5" },
             { name: "Directus", href: "/corabase-vs-directus", logo: "/img/competitors/directus-logo-light.svg", cls: "h-5" },
+            { name: "Sanity", href: "/corabase-vs-sanity" },
         ],
     },
     {
@@ -89,6 +90,7 @@ const headToHead = [
     { name: "Directus", href: "/corabase-vs-directus" },
     { name: "Strapi", href: "/corabase-vs-strapi" },
     { name: "Payload", href: "/corabase-vs-payload" },
+    { name: "Sanity", href: "/corabase-vs-sanity" },
     { name: "Retool", href: "/corabase-vs-retool" },
     { name: "Django", href: "/corabase-vs-django" },
 ];
@@ -138,7 +140,9 @@ import ChapterRule from "../ChapterRule.astro";
                                                 <a href={translatePath(tool.href)}
                                                    aria-label={`Corabase vs ${tool.name}`}
                                                    class="inline-flex items-center gap-2 opacity-60 hover:opacity-100 transition-opacity">
-                                                    <img src={tool.logo} {...imgDims(tool.logo)} alt={tool.name} class={`${tool.cls} w-auto`}/>
+                                                    {tool.logo
+                                                        ? <img src={tool.logo} {...imgDims(tool.logo)} alt={tool.name} class={`${tool.cls} w-auto`}/>
+                                                        : <span class="text-lg font-semibold tracking-tight text-tone-200">{tool.name}</span>}
                                                 </a>
                                         ))}
                                     </div>

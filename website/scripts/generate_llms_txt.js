@@ -181,6 +181,7 @@ const COMPARISON_PAGES = [
     ["Corabase vs Directus", "https://corabase.dev/corabase-vs-directus"],
     ["Corabase vs Strapi", "https://corabase.dev/corabase-vs-strapi"],
     ["Corabase vs Payload", "https://corabase.dev/corabase-vs-payload"],
+    ["Corabase vs Sanity", "https://corabase.dev/corabase-vs-sanity"],
     ["Corabase vs Retool", "https://corabase.dev/corabase-vs-retool"],
     ["Corabase vs Hasura", "https://corabase.dev/corabase-vs-hasura"],
     ["Corabase vs Django", "https://corabase.dev/corabase-vs-django"]

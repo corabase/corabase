@@ -6,7 +6,7 @@ import { offerKey } from "./cloud-offer";
  * Each comparison page is several hundred lines of hand-built layout, and that
  * is why there are nine of them rather than ninety: adding one is a design
  * job. The questions are not. Keeping them here means a new competitor page
- * needs one array and one component, and it means all nine blocks stay in the
+ * needs one array and one component, and it means all ten blocks stay in the
  * same voice instead of drifting apart one edit at a time.
  *
  * ── The rules these answers follow ───────────────────────────────────────────
@@ -159,6 +159,26 @@ export const COMPARISON_FAQS: Record<string, Faq[]> = {
         {
             q: "cfaq.payload.4.q",
             a: "cfaq.payload.4.a"
+        },
+        HOSTING
+    ],
+
+    sanity: [
+        {
+            q: "cfaq.sanity.0.q",
+            a: "cfaq.sanity.0.a"
+        },
+        {
+            q: "cfaq.sanity.1.q",
+            a: "cfaq.sanity.1.a"
+        },
+        {
+            q: "cfaq.sanity.2.q",
+            a: "cfaq.sanity.2.a"
+        },
+        {
+            q: "cfaq.sanity.3.q",
+            a: "cfaq.sanity.3.a"
         },
         HOSTING
     ],
