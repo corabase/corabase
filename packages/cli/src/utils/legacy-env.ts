@@ -25,6 +25,14 @@ export function withLegacyEnvNames<T extends string | undefined>(env: Record<str
     return result;
 }
 
+/**
+ * A `CORABASE_X` name and its pre-rename spelling (`REBASE_X`), the current one
+ * first: every name a peer from either side of the rename may use for it.
+ */
+export function bothSpellings(name: `CORABASE_${string}`): readonly [string, string] {
+    return [name, LEGACY_ENV_PREFIX + name.slice(ENV_PREFIX.length)];
+}
+
 /** `CORABASE_X` spelled as before the rename (`REBASE_X`), or undefined for a name that was not renamed. */
 export function legacyEnvName(name: string): string | undefined {
     return name.startsWith(ENV_PREFIX) ? LEGACY_ENV_PREFIX + name.slice(ENV_PREFIX.length) : undefined;

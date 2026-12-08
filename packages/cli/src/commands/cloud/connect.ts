@@ -44,6 +44,7 @@ import {
 import { isMissingRoute } from "./cron";
 import { dotenvLine } from "./env";
 import { upsertDotenv } from "./init";
+import { bothSpellings } from "../../utils/legacy-env";
 
 /** The control-plane function that holds linked instances. */
 export const LINKED_INSTANCES_FUNCTION = "linked-instances";
@@ -62,8 +63,8 @@ export const PLATFORM_TOKEN_AUDIENCE_ENV = "CORABASE_PLATFORM_TOKEN_AUDIENCE";
  * The instance is always told the `CORABASE_` names: the runtime reads those,
  * and copies a `REBASE_` one over only when the new name is unset.
  */
-export const PLATFORM_TOKEN_KEY_NAMES = [PLATFORM_TOKEN_KEY_ENV, "REBASE_PLATFORM_TOKEN_KEY"] as const;
-export const PLATFORM_TOKEN_AUDIENCE_NAMES = [PLATFORM_TOKEN_AUDIENCE_ENV, "REBASE_PLATFORM_TOKEN_AUDIENCE"] as const;
+export const PLATFORM_TOKEN_KEY_NAMES = bothSpellings(PLATFORM_TOKEN_KEY_ENV);
+export const PLATFORM_TOKEN_AUDIENCE_NAMES = bothSpellings(PLATFORM_TOKEN_AUDIENCE_ENV);
 
 /** How often, and for how long, the command asks whether the instance accepts the connector. */
 export const CHECK_INTERVAL_MS = 5_000;
