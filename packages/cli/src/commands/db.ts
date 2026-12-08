@@ -792,7 +792,10 @@ export async function dbCommand(subcommand: string | undefined, rawArgs: string[
     if (!DB_ACTION_HELP[subcommand]) unknownCommand(subcommand, Object.keys(DB_ACTION_HELP), "db");
     // `db backups` has one action, and its typo is answered here for the same reason.
     if (subcommand === "backups") {
-        const action = argsFromCommand(rawArgs, "backups")[1];
+        // The command words, not `argsFromCommand`: that one moves what came
+        // before `backups` to the end, so a bare `cora db backups` read `db`
+        // here as its action.
+        const action = commandWords(rawArgs, "backups")[1];
         if (action !== undefined && action !== "list") unknownCommand(action, ["list"], "db backups");
     }
 
