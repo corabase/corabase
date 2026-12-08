@@ -167,7 +167,7 @@ test("a workflow whose on: names push, in each spelling, is automatic", () => {
 test("a release that names its registry credentials only after npm publish fails", () => {
     // `pnpm -r publish` inside a `run: |` block, as the real release writes it.
     const late = RELEASE_WITH_IMAGE.replace(
-        /      - name: Preflight\n[\s\S]*?--require corabase\/server\n/,
+        / {6}- name: Preflight\n[\s\S]*?--require corabase\/server\n/,
         "      - run: echo corabase/server\n"
     );
     const run = runWith({ "publish.yml": late });
