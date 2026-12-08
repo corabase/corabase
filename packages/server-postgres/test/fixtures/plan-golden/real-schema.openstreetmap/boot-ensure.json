@@ -78,7 +78,7 @@
     {
       "kind": "create-function",
       "target": "cora.set_updated_at",
-      "sql": "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], now()));\n    RETURN NEW;\nEND;\n$$;"
+      "sql": "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], to_char(now(), 'YYYY-MM-DD HH24:MI:SS.USOF')));\n    RETURN NEW;\nEND;\n$$;"
     },
     {
       "kind": "create-table",
@@ -2767,7 +2767,7 @@
     "CREATE TYPE \"public\".\"user_roles_role\" AS ENUM ('administrator', 'moderator', 'importer');",
     "CREATE TYPE \"public\".\"users_status\" AS ENUM ('pending', 'active', 'confirmed', 'suspended', 'deleted');",
     "CREATE TYPE \"public\".\"users_description_format\" AS ENUM ('html', 'markdown', 'text');",
-    "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], now()));\n    RETURN NEW;\nEND;\n$$;",
+    "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], to_char(now(), 'YYYY-MM-DD HH24:MI:SS.USOF')));\n    RETURN NEW;\nEND;\n$$;",
     "CREATE TABLE IF NOT EXISTS \"public\".\"acls\" (\"id\" BIGSERIAL PRIMARY KEY);",
     "ALTER TABLE \"public\".\"acls\" ENABLE ROW LEVEL SECURITY;",
     "CREATE TABLE IF NOT EXISTS \"public\".\"active_storage_attachments\" (\"id\" BIGSERIAL PRIMARY KEY);",

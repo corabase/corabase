@@ -8,7 +8,7 @@
 CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], now()));
+    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], to_char(now(), 'YYYY-MM-DD HH24:MI:SS.USOF')));
     RETURN NEW;
 END;
 $$;

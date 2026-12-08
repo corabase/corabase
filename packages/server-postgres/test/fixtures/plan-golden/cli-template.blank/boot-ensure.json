@@ -3,7 +3,7 @@
     {
       "kind": "create-function",
       "target": "cora.set_updated_at",
-      "sql": "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], now()));\n    RETURN NEW;\nEND;\n$$;"
+      "sql": "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], to_char(now(), 'YYYY-MM-DD HH24:MI:SS.USOF')));\n    RETURN NEW;\nEND;\n$$;"
     },
     {
       "kind": "create-table",
@@ -112,7 +112,7 @@
     }
   ],
   "statements": [
-    "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], now()));\n    RETURN NEW;\nEND;\n$$;",
+    "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], to_char(now(), 'YYYY-MM-DD HH24:MI:SS.USOF')));\n    RETURN NEW;\nEND;\n$$;",
     "CREATE TABLE IF NOT EXISTS \"cora\".\"users\" (\"id\" UUID PRIMARY KEY DEFAULT gen_random_uuid());",
     "ALTER TABLE \"cora\".\"users\" ENABLE ROW LEVEL SECURITY;",
     "ALTER TABLE \"cora\".\"users\" ADD COLUMN IF NOT EXISTS \"email\" TEXT NOT NULL;",
