@@ -8,13 +8,14 @@ import { FONT, GROUND, INK } from "../theme";
 import { STING_CUES as CUE } from "./cues";
 
 /**
- * THE LOGO STING — a 2.6-second opener to put in front of a film.
+ * THE LOGO STING — a 2.7-second opener to put in front of a film.
  *
  *   rise    the ribbon rushes across the whole frame, fast
  *   hit     it pulls back to its corner, and the mark lands on clear ground
  *           with a ring going out from it and the frame kicking once
  *   chime   the wordmark slides out from behind the mark into the lockup
- *   out     the lockup and the ribbon leave; black
+ *   out     the lockup leaves and the ribbon turns back across the whole
+ *           frame, the other way from the open, and holds there
  *
  * The brand book's rules for the logo (docs/design/BRAND.md §2) hold:
  * the mark moves only as a whole — scale and opacity, never its facets,
@@ -22,6 +23,10 @@ import { STING_CUES as CUE } from "./cues";
  * not on the ribbon. The lockup is mark then wordmark on one line, the gap
  * half the mark's width; the wordmark is "Corabase", Instrument Sans 600,
  * −0.02em, in the strongest ink.
+ *
+ * The ribbon is the home page's: the `origin` palette in the `lit`
+ * register, settling on the home hero's camera (website NeatBackground,
+ * homePose).
  *
  * The sound (public/sting/sting.wav) is composed from the same cues by
  * scripts/compose-sting.mjs.
@@ -42,11 +47,14 @@ const StaticMark: React.FC<{ size: number }> = ({ size }) => (
 function ribbonTime(frame: number, fps: number): number {
     const FAST = 30;
     const SLOW = 1.2;
+    const HOLD = 5;
     let t = 0;
     for (let f = 0; f < frame; f++) {
         const settle = ramp(f, CUE.rise, CUE.hit - CUE.rise + 6, SHIFT);
-        const leave = ramp(f, CUE.out, 10, SHIFT);
-        t += (FAST + (SLOW - FAST) * settle + (FAST / 3 - SLOW) * leave) / fps;
+        const back = ramp(f, CUE.out, CUE.full - CUE.out, SHIFT);
+        const rest = ramp(f, CUE.full, 10, SHIFT);
+        const speed = FAST + (SLOW - FAST) * settle + (FAST - SLOW) * back + (HOLD - FAST) * rest;
+        t += speed / fps;
     }
     return 3 + t;
 }
@@ -87,14 +95,17 @@ export const Sting: React.FC = () => {
     const rushIn = ramp(frame, CUE.rise, 6);
     const pullBack = ramp(frame, CUE.rise, CUE.hit - CUE.rise, SHIFT);
     const retreat = ramp(frame, CUE.hit - 9, 9, SHIFT);
-    const flare = ramp(frame, CUE.out + 2, 8, ENTER);
-    const gone = ramp(frame, CUE.out + 6, CUE.end - CUE.out - 6, SHIFT);
-    const exposure = rushIn * (1 - 0.5 * retreat + 0.5 * flare) * (1 - gone);
-    const reach = 3 - 2 * retreat + 0.25 * flare;
+    /* Out: the ribbon waits for the lockup to clear, then comes back over
+       the whole frame, turned the other way, and stays. */
+    const back = ramp(frame, CUE.out + 3, CUE.full - CUE.out - 3, SHIFT);
+    const exposure = rushIn * (1 - 0.5 * retreat + 0.5 * back);
+    const reach = 3 - 2 * retreat + 2 * back;
+    /* The home page's hero camera (website NeatBackground homePose, lit). */
+    const HOME_Y = -10.6;
     const camera = {
-        cameraZoom: 5.5 - 3.2 * pullBack + 0.5 * flare,
-        cameraRotationZ: 1.1 * (1 - pullBack) - 0.12 * flare,
-        cameraY: 6 - 15.5 * pullBack,
+        cameraZoom: 5.5 - 3.2 * pullBack + 4.0 * back,
+        cameraRotationZ: 1.1 * (1 - pullBack) + (-0.5) * back,
+        cameraY: 6 + (HOME_Y - 6) * pullBack + (-1 - HOME_Y) * back,
     };
 
     /* ── the hit: the mark lands, the ring goes out, the frame kicks ── */
@@ -110,7 +121,7 @@ export const Sting: React.FC = () => {
     const word = ramp(frame, CUE.chime + 2, 18, ENTER);
 
     /* ── out ── */
-    const leave = ramp(frame, CUE.out, 8, SHIFT);
+    const leave = ramp(frame, CUE.out, 7, SHIFT);
     const lockupScale = 1 + 0.06 * leave;
     const lockupOpacity = 1 - leave;
 
@@ -136,7 +147,7 @@ export const Sting: React.FC = () => {
                         framing="hero"
                         tone={{ colorBrightness: HERO_TONES.lit.colorBrightness, colorSaturation: HERO_TONES.lit.colorSaturation }}
                         opacity={HERO_TONES.lit.opacity * exposure}
-                        colors={RIBBON_PALETTES.dawn}
+                        colors={RIBBON_PALETTES.origin}
                         time={ribbonTime(frame, fps)}
                         camera={camera}
                         style={{ WebkitMaskImage: cornerMask(reach), maskImage: cornerMask(reach) }}

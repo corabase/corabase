@@ -13,11 +13,11 @@ export const STING_CUES = {
     hit: 14,
     /** The wordmark slides out from behind the mark. */
     chime: 24,
-    /** The lockup starts to leave. */
-    out: 58,
-    /** Black. */
-    end: 72,
+    /** The lockup starts to leave; the ribbon turns back toward the frame. */
+    out: 52,
+    /** The ribbon fills the frame, and holds there to the last frame, so the
+     *  sting can cut straight into a film. */
+    full: 64,
 } as const;
 
-/** The cues plus a short tail of black, so the sound's room can ring out. */
-export const STING_FRAMES = 78;
+export const STING_FRAMES = 80;

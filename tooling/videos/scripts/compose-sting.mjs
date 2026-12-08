@@ -8,7 +8,8 @@
  *   rise    a band-passed noise whoosh that climbs into the hit, left to right
  *   hit     the mark lands: a falling sub, a low thump and a click
  *   chime   the wordmark slides out: a bell chord (E5 B5 E6) and a little air
- *   out     the lockup leaves: a short whoosh falling back down
+ *   out     the ribbon comes back over the frame: a whoosh climbing into a
+ *           soft swell, then an airy wash under the hold to the last frame
  *
  * Synthesis only, on the launch music's engine (scripts/launch-music); nothing
  * is sampled and every noise source is seeded, so it renders the same bytes
@@ -125,19 +126,38 @@ function put(i, v, p = 0, send = 0) {
     }
 }
 
-/* ── out: a short whoosh falling 4 kHz → 300 Hz, right to left ─────── */
+/* ── out: a whoosh climbing 300 Hz → 4.5 kHz, right to left, into a swell ─ */
 {
     const start = sec(STING_CUES.out);
-    const len = sec(STING_CUES.end) - start;
+    const len = sec(STING_CUES.full) - start;
     const src = noise();
-    const bp = new Biquad("bp", 4000, 1.2);
+    const bp = new Biquad("bp", 300, 1.3);
     const i0 = Math.round(start * SR);
     const n = Math.round(len * SR);
     for (let k = 0; k < n; k++) {
         const x = k / n;
-        bp.set(4000 * (300 / 4000) ** x, 1.2);
-        const env = Math.sin(Math.PI * Math.min(1, x * 1.15)) ** 1.5;
-        put(i0 + k, bp.run(src()) * env * 0.9, 0.6 - 1.2 * x);
+        bp.set(300 * (4500 / 300) ** (x ** 1.3), 1.3);
+        put(i0 + k, bp.run(src()) * x ** 2 * 1.1, 0.6 - 1.2 * x);
+    }
+    /* The swell: a lighter cousin of the hit, a sub and a low thump. */
+    const j0 = Math.round(sec(STING_CUES.full) * SR);
+    const sub = new Sine();
+    const thumpSrc = noise();
+    const thump = new Biquad("lp", 600);
+    const m = Math.round(1.0 * SR);
+    for (let k = 0; k < m; k++) {
+        const t = k / SR;
+        const v = sub.next(45 + 40 * Math.exp(-t * 7)) * Math.exp(-t * 3.5) * Math.min(1, t / 0.004) * 0.7 + thump.run(thumpSrc()) * Math.exp(-t * 24) * 0.5;
+        put(j0 + k, v, 0, 0.3);
+    }
+    /* The wash under the hold: band-passed air, drifting, fading out. */
+    const air = noise();
+    const wash = new Biquad("bp", 2400, 0.8);
+    const w = N - j0;
+    for (let k = 0; k < w; k++) {
+        const x = k / w;
+        wash.set(2400 - 1200 * x, 0.8);
+        put(j0 + k, wash.run(air()) * (1 - x) ** 1.5 * 0.45, -0.4 + 0.3 * Math.sin(x * 3), 0.2);
     }
 }
 
