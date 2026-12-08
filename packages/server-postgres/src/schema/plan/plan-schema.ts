@@ -972,18 +972,18 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
     // `backend/sql` ledger keeps a file's own hash: a view a release created
     // before the rewrite (bound by OID, so already reading `cora`) is not
     // dropped and recreated because of it.
-    const hashOf = (view: typeof ordered[number], qualified: string, indexes: string[]): string =>
+    const hashOf = (authored: string, view: typeof ordered[number], qualified: string, indexes: string[]): string =>
         createHash("sha256")
             // `gated`: a materialized view is its stored rows behind a view
             // that serves them to its roles (0.29.0 created the bare matview).
-            .update(JSON.stringify([qualified, view.authored, view.materialized, view.idColumns,
+            .update(JSON.stringify([qualified, authored, view.materialized, view.idColumns,
                 ...(view.materialized ? ["gated", view.roles, indexes] : [])]))
             .digest("hex")
             .slice(0, 16);
     return ordered.map(planned => {
         const { authored, legacy, ...view } = planned;
-        const hash = hashOf(planned, view.qualified, view.indexes);
-        const old = legacy ? hashOf(planned, legacy.qualified, legacy.indexes) : undefined;
+        const hash = hashOf(authored, planned, view.qualified, view.indexes);
+        const old = legacy ? hashOf(authored, planned, legacy.qualified, legacy.indexes) : undefined;
         return { ...view, hash, legacyHashes: old !== undefined && old !== hash ? [old] : [] };
     });
 }
