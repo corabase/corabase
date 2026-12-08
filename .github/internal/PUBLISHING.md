@@ -199,7 +199,7 @@ without rebuilding it, copy the fleet image, which is the same build:
 ```bash
 docker login                                      # as corabase
 gcloud auth configure-docker europe-west1-docker.pkg.dev
-FLEET=europe-west1-docker.pkg.dev/rebase-578f2/corabase-cloud-images/rebasepro/server
+FLEET=europe-west1-docker.pkg.dev/rebase-578f2/corabase-cloud-images/corabase/server
 TAG=$(gcloud artifacts docker tags list "$FLEET" --filter='tag~^0\.41\.0-' --format='value(tag)' | head -n1)
 docker buildx imagetools create -t corabase/server:0.41.0 -t corabase/server:latest "$FLEET:${TAG##*/}"
 ```
@@ -221,7 +221,7 @@ under the fleet tag the control plane already registered, and its pullability
 check (from the v0.41.0 checkout) asks for `rebasepro/server`.
 
 The fleet image in Artifact Registry
-(`europe-west1-docker.pkg.dev/rebase-578f2/corabase-cloud-images/rebasepro/server`)
+(`europe-west1-docker.pkg.dev/rebase-578f2/corabase-cloud-images/corabase/server`)
 keeps its path: the control plane resolves releases against it, so it moves
 with the control plane, not here.
 

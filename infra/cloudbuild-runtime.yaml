@@ -135,7 +135,7 @@ steps:
 # `push-fleet` step. The digest to register comes from that step's push output.
 
 substitutions:
-  _REPO: 'europe-west1-docker.pkg.dev/rebase-578f2/corabase-cloud-images/rebasepro/server'
+  _REPO: 'europe-west1-docker.pkg.dev/rebase-578f2/corabase-cloud-images/corabase/server'
   # No default: a build that does not say what it is producing should fail rather
   # than quietly overwrite whatever the last one produced.
   _TAG: ''
