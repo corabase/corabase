@@ -90,7 +90,8 @@ section "Database probe failures by node (2h)"
 for ns in $(K get ns -o name 2>/dev/null | sed -n 's#^namespace/##p' | grep -E '^((rebase|corabase)-tenant-|(rebase|corabase)-saas$)'); do
   for pod in $(K -n "$ns" get pods -l 'app in (rebase-backend,rebase-saas-control-plane)' -o jsonpath='{range .items[*]}{.metadata.name}:{.spec.nodeName}{" "}{end}' 2>/dev/null); do
     c="$(K -n "$ns" logs "${pod%%:*}" --since=2h 2>/dev/null | grep -c 'Health check failed')"
-    [ "${c:-0}" -gt 0 ] && t="${ns#rebase-tenant-}"; echo "${pod#*:} ${t#corabase-tenant-} $c"
+    # One line per pod that failed, credited to its own namespace; a healthy pod prints nothing.
+    if [ "${c:-0}" -gt 0 ]; then t="${ns#rebase-tenant-}"; echo "${pod#*:} ${t#corabase-tenant-} $c"; fi
   done
 done | awk '{n[$1]+=$3; d[$1]=d[$1]" "$2"="$3} END{for(k in n) print k": "n[k]" failures ("d[k]" )"}' | sed 's/^rebase-fsn1-//' | sort
 echo "(nothing listed = no failures)"
