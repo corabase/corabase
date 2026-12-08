@@ -1401,6 +1401,46 @@ function walkForImports(name: string, dir: string): boolean {
 }
 
 /**
+ * Every file the rewrite passes may read, as `visit(full, name, dir)`: the
+ * directories {@link walkForImports} enters, and — in a git repository — only
+ * what git counts as the project, the rule {@link discoverProjectFiles} keeps
+ * for the package.json files. A gitignored vendored snapshot or scratch export
+ * that names the old packages on purpose is left as it is, and an ignored
+ * tree is not read at all.
+ */
+function walkProjectSource(
+    projectRoot: string,
+    git: GitRunner,
+    visit: (full: string, name: string, dir: string) => void
+): void {
+    const listed = gitProjectFiles(projectRoot, git);
+    const listedDirectories = new Set<string>();
+    for (const file of listed ?? []) {
+        for (let dir = path.posix.dirname(file); dir !== "." && !listedDirectories.has(dir); dir = path.posix.dirname(dir)) {
+            listedDirectories.add(dir);
+        }
+    }
+    const walk = (dir: string, relativeDir: string): void => {
+        let entries: fs.Dirent[];
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        for (const entry of entries) {
+            const full = path.join(dir, entry.name);
+            const relative = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+            if (entry.isDirectory()) {
+                if (walkForImports(entry.name, full) && (!listed || listedDirectories.has(relative))) walk(full, relative);
+                continue;
+            }
+            if (entry.isFile() && (!listed || listed.has(relative))) visit(full, entry.name, dir);
+        }
+    };
+    walk(projectRoot, "");
+}
+
+/**
  * The legacy project-file names in prose — `.rebase/state.json`,
  * `.corabase-dev-url`, `corabase.resources.json` — as the scaffold's agent
  * instruction files name them. Not a longer word ending in `.corabase`.
@@ -1432,35 +1472,21 @@ const LEGACY_RUNTIME_IMAGE = /(?<![\w./-])rebasepro\/server(?![\w-])/g;
  * Returns the files changed (or that would change, under `dryRun`), relative
  * to the project root with forward slashes.
  */
-export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false): string[] {
+export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false, git: GitRunner = runGit): string[] {
     const changed: string[] = [];
-    const walk = (dir: string): void => {
-        let entries: fs.Dirent[];
+    walkProjectSource(projectRoot, git, (full, name) => {
+        if (!RUNTIME_IMAGE_FILE.test(name)) return;
+        let text: string;
         try {
-            entries = fs.readdirSync(dir, { withFileTypes: true });
+            text = fs.readFileSync(full, "utf8");
         } catch {
             return;
         }
-        for (const entry of entries) {
-            const full = path.join(dir, entry.name);
-            if (entry.isDirectory()) {
-                if (walkForImports(entry.name, full)) walk(full);
-                continue;
-            }
-            if (!entry.isFile() || !RUNTIME_IMAGE_FILE.test(entry.name)) continue;
-            let text: string;
-            try {
-                text = fs.readFileSync(full, "utf8");
-            } catch {
-                continue;
-            }
-            const next = text.replace(LEGACY_RUNTIME_IMAGE, "corabase/server");
-            if (next === text) continue;
-            if (!dryRun) fs.writeFileSync(full, next);
-            changed.push(relativeTo(projectRoot, full));
-        }
-    };
-    walk(projectRoot);
+        const next = text.replace(LEGACY_RUNTIME_IMAGE, "corabase/server");
+        if (next === text) return;
+        if (!dryRun) fs.writeFileSync(full, next);
+        changed.push(relativeTo(projectRoot, full));
+    });
     return changed.sort();
 }
 
@@ -1481,38 +1507,24 @@ export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false): 
  * Returns the files changed (or that would change, under `dryRun`), relative
  * to the project root with forward slashes.
  */
-export function rewriteLegacyImports(projectRoot: string, dryRun = false): string[] {
+export function rewriteLegacyImports(projectRoot: string, dryRun = false, git: GitRunner = runGit): string[] {
     const changed: string[] = [];
-    const walk = (dir: string): void => {
-        let entries: fs.Dirent[];
+    walkProjectSource(projectRoot, git, (full, name, dir) => {
+        const instructions = isAgentInstructions(name, dir);
+        if (!(instructions || IMPORT_SOURCE.test(name) || COMPILER_CONFIG.test(name))) return;
+        let text: string;
         try {
-            entries = fs.readdirSync(dir, { withFileTypes: true });
+            text = fs.readFileSync(full, "utf8");
         } catch {
             return;
         }
-        for (const entry of entries) {
-            const full = path.join(dir, entry.name);
-            if (entry.isDirectory()) {
-                if (walkForImports(entry.name, full)) walk(full);
-                continue;
-            }
-            const instructions = entry.isFile() && isAgentInstructions(entry.name, dir);
-            if (!entry.isFile() || !(instructions || IMPORT_SOURCE.test(entry.name) || COMPILER_CONFIG.test(entry.name))) continue;
-            let text: string;
-            try {
-                text = fs.readFileSync(full, "utf8");
-            } catch {
-                continue;
-            }
-            if (!/@rebasepro|rebase/.test(text)) continue;
-            const next = instructions
-                ? renameProjectFilesInProse(text.replace(LEGACY_SCOPE_IN_PROSE, "@corabase"))
-                : renameProjectFileLiterals(text.replace(LEGACY_SPECIFIER, (_match, quote: string | undefined, segment: string | undefined) => `${quote ?? segment ?? ""}@corabase${quote ? "/" : ""}`));
-            if (next === text) continue;
-            if (!dryRun) fs.writeFileSync(full, next);
-            changed.push(relativeTo(projectRoot, full));
-        }
-    };
-    walk(projectRoot);
+        if (!/@rebasepro|rebase/.test(text)) return;
+        const next = instructions
+            ? renameProjectFilesInProse(text.replace(LEGACY_SCOPE_IN_PROSE, "@corabase"))
+            : renameProjectFileLiterals(text.replace(LEGACY_SPECIFIER, (_match, quote: string | undefined, segment: string | undefined) => `${quote ?? segment ?? ""}@corabase${quote ? "/" : ""}`));
+        if (next === text) return;
+        if (!dryRun) fs.writeFileSync(full, next);
+        changed.push(relativeTo(projectRoot, full));
+    });
     return changed.sort();
 }

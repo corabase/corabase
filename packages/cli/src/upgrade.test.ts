@@ -862,6 +862,27 @@ describe("a project from before the rename to Corabase", () => {
         expect(read("dist-bundle/backend/index.js")).toBe(source);
     });
 
+    it("leaves the source and image references in a gitignored directory alone, as the package.json walk does", () => {
+        const source = "import { Button } from \"@rebasepro/ui\";\n";
+        const compose = "services:\n  api:\n    image: rebasepro/server:0.38.1\n";
+        git(root, "init", "-q");
+        write(".gitignore", "vendor/\ntmp/\n");
+        write("frontend/src/App.tsx", source);
+        write("docker-compose.yml", compose);
+        // A vendored snapshot that pins the old packages on purpose, and a scratch export.
+        write("vendor/old-sdk/index.ts", source);
+        write("tmp/old-export/docker-compose.yml", compose);
+        // Ignored by pattern, but tracked: git counts it, so the upgrade does too.
+        write("vendor/kept/index.ts", source);
+        git(root, "add", "-A");
+        git(root, "add", "-f", "vendor/kept/index.ts");
+
+        expect(rewriteLegacyImports(root)).toEqual(["frontend/src/App.tsx", "vendor/kept/index.ts"]);
+        expect(rewriteLegacyRuntimeImage(root)).toEqual(["docker-compose.yml"]);
+        expect(read("vendor/old-sdk/index.ts")).toBe(source);
+        expect(read("tmp/old-export/docker-compose.yml")).toBe(compose);
+    });
+
     it("rewrites its imports and tsconfig paths, and nothing under node_modules", () => {
         write("backend/schema/posts.ts", "import { defineTable, col } from \"@rebasepro/server/schema\";\nexport const x = import('@rebasepro/client');\n");
         write("tsconfig.json", "{ \"compilerOptions\": { \"paths\": { \"@rebasepro/*\": [\"./x/*\"] } } }\n");
