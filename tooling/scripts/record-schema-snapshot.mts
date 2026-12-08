@@ -26,6 +26,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { dumpArgs, frameworkSchemaFor, seedSql, usersIdIsUuid } from "./schema-snapshot.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SNAPSHOT_DIR = path.join(ROOT, "packages/server-postgres/test/e2e/schema-snapshots");
@@ -56,6 +57,10 @@ const { AUTH_SCHEMA_VERSION } = await import(
     `${ROOT}/packages/server-postgres/src/auth/schema-version.ts`
 ) as { AUTH_SCHEMA_VERSION: number };
 
+// `cora` from 0.40, `rebase` before: one name for the dump, the uuid test and
+// the seed (see schema-snapshot.mjs).
+const schema = frameworkSchemaFor(pkg.version);
+
 const outName = flag("out") ?? `recorded-v${pkg.version}-auth${AUTH_SCHEMA_VERSION}.sql`;
 const outPath = path.join(SNAPSHOT_DIR, outName);
 
@@ -72,28 +77,21 @@ if (existsSync(outPath) && !args.includes("--force")) {
 
 // ── Dump ─────────────────────────────────────────────────────────────────────
 //
-// Schema-only, `rebase` only: collection tables belong to `cora db push` and
-// vary per project, while the auth schema is the framework's own and the only
-// part every deployment shares. Ownership and privilege lines are dropped
-// because the snapshot is restored into a throwaway container whose roles are
-// not the ones the source database had.
+// Schema-only, the framework's schema only (`cora` since 0.40; `rebase` then
+// holds compatibility views and no tables): collection tables belong to
+// `cora db push` and vary per project, while the auth schema is the framework's
+// own and the only part every deployment shares. Ownership and privilege lines
+// are dropped because the snapshot is restored into a throwaway container whose
+// roles are not the ones the source database had.
 function pgDump(): string {
-    const dumpArgs = [
-        "--schema-only",
-        "--schema=rebase",
-        "--no-owner",
-        "--no-privileges",
-        "--no-tablespaces",
-        "--no-comments",
-        databaseUrl!
-    ];
+    const pgDumpArgs = dumpArgs(schema, databaseUrl!);
 
     // Prefer a dumper pinned to the server major the tests run against. A local
     // pg_dump older than the server refuses outright, and one that is newer can
     // emit syntax the test container cannot restore.
     const viaDocker = spawnSync(
         "docker",
-        ["run", "--rm", "--network", "host", "postgres:18-alpine", "pg_dump", ...dumpArgs],
+        ["run", "--rm", "--network", "host", "postgres:18-alpine", "pg_dump", ...pgDumpArgs],
         { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
     );
     if (viaDocker.status === 0) return viaDocker.stdout;
@@ -102,7 +100,7 @@ function pgDump(): string {
         "⚠️  Dockerised pg_dump failed, falling back to the local one. " +
         "(On macOS, --network host does not reach the host; a local pg_dump is expected here.)"
     );
-    const local = spawnSync("pg_dump", dumpArgs, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const local = spawnSync("pg_dump", pgDumpArgs, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     if (local.status !== 0) {
         console.error("pg_dump failed:\n" + (local.stderr || viaDocker.stderr || "(no output)"));
         process.exit(1);
@@ -151,7 +149,7 @@ if (unknownMeta.length > 0) {
 
 if (!/CREATE TABLE/i.test(dump)) {
     console.error(
-        "The dump contains no CREATE TABLE — the `cora` schema is empty or absent.\n" +
+        `The dump contains no CREATE TABLE — the \`${schema}\` schema is empty or absent.\n` +
         "This database was never booted against, so there is nothing to record."
     );
     process.exit(1);
@@ -166,7 +164,7 @@ if (!/CREATE TABLE/i.test(dump)) {
 const stamp = outName.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
 
 /**
- * The seeded user's id, in a form the recorded `cora.users.id` will accept.
+ * The seeded user's id, in a form the recorded `<schema>.users.id` will accept.
  *
  * This used to be `'user-<stamp>'` unconditionally, which is a perfectly good
  * primary key while that column is `text` — and 0.16 recorded it as `text`. It
@@ -183,8 +181,7 @@ const stamp = outName.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
  * re-recording the same release twice produces the same file and the diff is
  * empty.
  */
-const usersIdIsUuid = /CREATE TABLE rebase\.users \(\s*\n\s*id uuid\b/i.test(dump);
-const seedUid = usersIdIsUuid
+const seedUid = usersIdIsUuid(dump, schema)
     ? (() => {
         // A v4-shaped uuid built from the stamp's own digest, so it is stable
         // per file name and obviously synthetic.
@@ -193,30 +190,7 @@ const seedUid = usersIdIsUuid
     })()
     : `user-${stamp}`;
 
-const seed = `
--- ── Seed ─────────────────────────────────────────────────────────────────────
--- Synthetic, and required: see schema-snapshots/README.md. One user and two live
--- sessions on one device tuple, which is the shape every rotation migration has
--- to preserve.
-
-INSERT INTO cora.users (id, email, display_name, roles, email_verified)
-VALUES ('${seedUid}', 'recorded@${stamp}.test', 'Recorded User', ARRAY['admin'], TRUE);
-
--- session_started_at is set explicitly, and to the same instant as created_at,
--- because the column already exists in every era this script can record from —
--- it is added by the very migration that the older snapshots exist to test.
--- Leaving it to its DEFAULT now() would seed a row whose session apparently
--- began two days after its token was created, and upgrade-e2e.test.ts would
--- read that as the migration having back-filled from NOW(). Setting it turns
--- that assertion into the one worth making about a modern era: an existing
--- session start survives the upgrade untouched.
-INSERT INTO cora.refresh_tokens (uid, token_hash, expires_at, user_agent, ip_address, created_at, session_started_at)
-VALUES
-    ('${seedUid}', '${stamp}-token-a', NOW() + INTERVAL '30 days',
-     'Mozilla/5.0 (recorded)', '203.0.113.20', NOW() - INTERVAL '2 days', NOW() - INTERVAL '2 days'),
-    ('${seedUid}', '${stamp}-token-b', NOW() + INTERVAL '30 days',
-     'Mozilla/5.0 (recorded)', '203.0.113.21', NOW() - INTERVAL '6 hours', NOW() - INTERVAL '6 hours');
-`;
+const seed = seedSql(schema, seedUid, stamp);
 
 const header = `-- ─────────────────────────────────────────────────────────────────────────────
 -- Recorded snapshot — @corabase/server-postgres v${pkg.version}, auth schema version ${AUTH_SCHEMA_VERSION}.
