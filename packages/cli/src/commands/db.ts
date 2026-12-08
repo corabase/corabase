@@ -12,6 +12,7 @@ import {
     requireProjectRoot,
     requireBackendDir,
     getActiveBackendPlugin,
+    noBackendPluginMessage,
     resolvePluginCliScript,
     resolveTsx,
     resolveTsxLoader,
@@ -523,10 +524,8 @@ export async function resolveDriverCli(): Promise<{
 
     const activePlugin = getActiveBackendPlugin(backendDir);
     if (!activePlugin) {
-        throw new Error(
-            "Could not detect an active database plugin. Make sure a package like "
-            + "@corabase/server-postgres is installed in backend/package.json."
-        );
+        const { message, hint } = noBackendPluginMessage(backendDir);
+        throw new Error(`${message} ${hint}`);
     }
     const pluginCli = resolvePluginCliScript(backendDir, activePlugin);
     if (!pluginCli) {
@@ -647,10 +646,8 @@ export async function runDriverDbCommand(
 
     const activePlugin = getActiveBackendPlugin(backendDir);
     if (!activePlugin) {
-        throw new Error(
-            "Could not detect an active database plugin. Make sure a package like "
-            + "@corabase/server-postgres is installed in backend/package.json."
-        );
+        const { message, hint } = noBackendPluginMessage(backendDir);
+        throw new Error(`${message} ${hint}`);
     }
 
     const pluginCli = resolvePluginCliScript(backendDir, activePlugin);
