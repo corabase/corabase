@@ -20,6 +20,7 @@ import {
     detectInstaller,
     downgradedPins,
     findLegacyCliCommands,
+    findLegacyRuntimeVersionPins,
     installCommand,
     isDowngrade,
     isExactVersion,
@@ -32,6 +33,7 @@ import {
     UpgradeError,
     type ChangedPin,
     type LegacyCommandLine,
+    type LegacyRuntimeVersionPin,
     type OverrideFinding,
     type SkippedSpec,
     type UnreadableFile,
@@ -88,7 +90,8 @@ ${chalk.bold("What it changes")}
   is the scope in the agent instruction files (CLAUDE.md, AGENTS.md, .cursorrules,
   .windsurfrules, .github/copilot-instructions.md, ai-instructions.md).
   Command lines that run @rebasepro/cli (package.json scripts, CI workflows,
-  Dockerfiles) are listed with what to change, and left as written.
+  Dockerfiles) are listed with what to change, and left as written, and so is
+  a compose file that tags the runtime image with \${REBASE_VERSION}.
   The files Corabase keeps in the project take their current names: .corabase/ is
   moved to .corabase/, corabase.resources.json to corabase.resources.json, and
   .corabase-dev-url, .corabase-dev-port, .corabase-dev-secrets.json and .corabaseignore
@@ -146,6 +149,12 @@ export interface UpgradeResult {
      * `@corabase/cli` by hand.
      */
     legacyCommands: LegacyCommandLine[];
+    /**
+     * The compose files that tag the runtime image with `${REBASE_VERSION}`,
+     * and what `.env` pins it to: the self-hosted runtime's release, which
+     * the upgrade does not move.
+     */
+    runtimeVersionPins: LegacyRuntimeVersionPin[];
 }
 
 /**
@@ -353,6 +362,7 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
     // to change; listed, so a CI job does not fetch the 0.38 CLI after this
     // reported success.
     const legacyCommands = findLegacyCliCommands(projectRoot);
+    const runtimeVersionPins = findLegacyRuntimeVersionPins(projectRoot);
     // The files Corabase keeps in the project follow: `.corabase/` and the rest
     // take their current names, and `.gitignore` keeps ignoring them.
     const projectFiles = renameLegacyProjectFiles(projectRoot, dryRun);
@@ -418,7 +428,8 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         skills,
         projectFiles,
         runtimeImage,
-        legacyCommands
+        legacyCommands,
+        runtimeVersionPins
     };
 
     const databaseNotice = wrote || installed ? await runningDatabaseNotice(projectRoot, plan.target) : [];
@@ -436,7 +447,7 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         wouldRefuse: dryRun ? downgradeRefusal : null,
         migrateFirst: legacyNotice.length > 0
     });
-    const commandsNotice = legacyCommandsNotice(legacyCommands);
+    const commandsNotice = [...legacyCommandsNotice(legacyCommands), ...runtimeVersionPinsNotice(runtimeVersionPins, plan.target)];
     if (commandsNotice.length > 0) {
         for (const line of commandsNotice) console.log(chalk.yellow(line));
         console.log("");
@@ -524,6 +535,16 @@ export function legacyCommandsNotice(commands: readonly LegacyCommandLine[]): st
         ...commands.map(command => `    ${command.file}:${command.line}  ${command.text}`),
         "  Change @rebasepro/cli to @corabase/cli in each; it installs the same `rebase` command beside `cora`. They were left as written."
     ];
+}
+
+/** What to say about a compose file whose runtime image tag is `${REBASE_VERSION}`; nothing when there is none. */
+export function runtimeVersionPinsNotice(pins: readonly LegacyRuntimeVersionPin[], target: string): string[] {
+    return pins.flatMap(pin => [
+        `⚠ ${pin.file}:${pin.line} tags the runtime image with \${${pin.variable}}` +
+            (pin.value ? `, which .env pins to ${pin.value}.` : ", which .env does not set (the file's default applies)."),
+        `  That is the self-hosted runtime's release, and this upgrade did not move it: set ${pin.variable}=${target} in .env to run ${target}.`,
+        `  The docs and new projects call it CORABASE_VERSION; compose does not read one name for the other, so rename it in ${pin.file} and .env together, or keep ${pin.variable}.`
+    ]);
 }
 
 /**

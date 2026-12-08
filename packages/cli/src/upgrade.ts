@@ -1534,6 +1534,57 @@ export function findLegacyCliCommands(projectRoot: string, git: GitRunner = runG
     return found.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
 }
 
+/** A compose file that tags the runtime image with the pre-rename variable, as {@link findLegacyRuntimeVersionPins} reports it. */
+export interface LegacyRuntimeVersionPin {
+    /** Relative to the project root, POSIX separators. */
+    file: string;
+    /** 1-based: the first line that reads the variable. */
+    line: number;
+    variable: "REBASE_VERSION";
+    /** What the project's `.env` sets it to, or null when it sets nothing. */
+    value: string | null;
+}
+
+const COMPOSE_FILE = /^(?:docker-)?compose[\w.-]*\.ya?ml$/;
+const LEGACY_RUNTIME_VERSION = /\$\{?REBASE_VERSION(?![A-Za-z0-9_])/;
+
+/**
+ * The compose files that read the runtime image's tag from `REBASE_VERSION`,
+ * the name every scaffold before 0.39 wrote (`image:
+ * rebasepro/server:${REBASE_VERSION:-latest}`, `.env` holding
+ * `REBASE_VERSION=0.38.1`). Reported, never rewritten.
+ *
+ * The upgrade moves the image's repository and the packages, not that pin, so
+ * the self-hosted runtime stays on the old release; and the docs and new
+ * scaffolds say `CORABASE_VERSION`, which compose's interpolation does not
+ * alias — a reader who changes it changes nothing. Which release the runtime
+ * runs is the project's decision, so this says where it is set and what to
+ * change rather than changing it.
+ */
+export function findLegacyRuntimeVersionPins(projectRoot: string, git: GitRunner = runGit): LegacyRuntimeVersionPin[] {
+    let value: string | null = null;
+    try {
+        const env = fs.readFileSync(path.join(projectRoot, ".env"), "utf8");
+        value = /^[ \t]*(?:export[ \t]+)?REBASE_VERSION[ \t]*=[ \t]*["']?([^"'\s#]+)/m.exec(env)?.[1] ?? null;
+    } catch {
+        // No .env: compose falls back to the file's own default.
+    }
+    const found: LegacyRuntimeVersionPin[] = [];
+    walkProjectSource(projectRoot, git, (full, name) => {
+        if (!COMPOSE_FILE.test(name)) return;
+        let text: string;
+        try {
+            text = fs.readFileSync(full, "utf8");
+        } catch {
+            return;
+        }
+        const index = text.split(/\r?\n/).findIndex(line => LEGACY_RUNTIME_VERSION.test(line) && !/^\s*#/.test(line));
+        if (index === -1) return;
+        found.push({ file: relativeTo(projectRoot, full), line: index + 1, variable: "REBASE_VERSION", value });
+    });
+    return found.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+}
+
 /**
  * The legacy project-file names in prose — `.rebase/state.json`,
  * `.corabase-dev-url`, `corabase.resources.json` — as the scaffold's agent
