@@ -229,9 +229,20 @@ type LinkWritable<C, R, N extends keyof R & string> = FkKey<R, N> extends keyof 
 /** The value of a link written by name: the declared key column's type, or any key. */
 type LinkValue<C, R, N extends keyof R & string> = FkKey<R, N> extends keyof C ? NonNullable<PData<C[FkKey<R, N>]>> : LinkKey;
 
-/** The relations a read may include: every relation, minus a link whose key column is hidden. */
+/**
+ * A relation's own rules, as the server applies them: `private: true` keeps it
+ * off the wire, an empty `access.read` refuses every include of it, an empty
+ * `access.write` every write through it. Read from the literal options `rel.*`
+ * keeps; a list that is not a literal empty tuple names roles, and stays.
+ */
+type RelationHidden<D> = D extends { readonly private: true } ? true : false;
+type RelationUnreadable<D> = RelationHidden<D> extends true ? true : D extends { readonly access: { readonly read: readonly [] } } ? true : false;
+type RelationUnwritable<D> = RelationHidden<D> extends true ? true : D extends { readonly access: { readonly write: readonly [] } } ? true : false;
+
+/** The relations a read may include: every relation, minus a link whose key column is hidden and one nobody may read. */
 type IncludableNames<C, R> = {
-    [N in Names<R>]: R[N] extends { readonly kind: "belongsTo" } ? (LinkExposed<C, R, N> extends true ? N : never) : N
+    [N in Names<R>]: RelationUnreadable<R[N]> extends true ? never
+        : R[N] extends { readonly kind: "belongsTo" } ? (LinkExposed<C, R, N> extends true ? N : never) : N
 }[Names<R>];
 
 type PivotOf<D> = D extends { readonly kind: "manyToMany"; readonly pivot?: infer P } ? ([P] extends [undefined] ? Record<never, never> : NonNullable<P>) : Record<never, never>;
@@ -261,10 +272,10 @@ type RowOfTable<C, R> = Simplify<
 
 /** The relation-side writes: a link by name, a `hasOne` by the target's key, a to-many membership. */
 type RelationWrites<C, R> = Simplify<
-    { [N in BelongsToNames<R> as Unconstrained<R, N> extends true ? never : LinkWritable<C, R, N> extends true ? N : never]?:
+    { [N in BelongsToNames<R> as Unconstrained<R, N> extends true ? never : RelationUnwritable<R[N]> extends true ? never : LinkWritable<C, R, N> extends true ? N : never]?:
         RequiredLink<R, N> extends true ? LinkValue<C, R, N> : LinkValue<C, R, N> | null } &
-    { [N in Names<R> as R[N] extends { readonly kind: "hasOne" } ? N : never]?: LinkKey | null } &
-    { [N in Names<R> as R[N] extends { readonly kind: "hasMany" | "manyToMany" } ? N : never]?:
+    { [N in Names<R> as R[N] extends { readonly kind: "hasOne" } ? (RelationUnwritable<R[N]> extends true ? never : N) : never]?: LinkKey | null } &
+    { [N in Names<R> as R[N] extends { readonly kind: "hasMany" | "manyToMany" } ? (RelationUnwritable<R[N]> extends true ? never : N) : never]?:
         Array<LinkKey | (keyof PivotOf<R[N]> extends never ? { id: LinkKey } : { id: LinkKey; _pivot?: PivotWrite<PivotOf<R[N]>> })> }
 >;
 
@@ -275,7 +286,9 @@ type Unbox<B> = B extends SpellingBox<infer T> ? T : never;
 /** A required derived link is named on a create under either of its names. */
 type RequiredLinkSpellings<C, R> = Unbox<UnionToIntersection<{
     [N in BelongsToNames<R>]: DeclaredFk<C, R, N> extends true ? never : RequiredLink<R, N> extends true
-        ? SpellingBox<Unconstrained<R, N> extends true ? Record<FkKey<R, N>, LinkKey> : Record<FkKey<R, N>, LinkKey> | Record<N, LinkKey>>
+        ? SpellingBox<Unconstrained<R, N> extends true ? Record<FkKey<R, N>, LinkKey>
+            : RelationUnwritable<R[N]> extends true ? Record<FkKey<R, N>, LinkKey>
+            : Record<FkKey<R, N>, LinkKey> | Record<N, LinkKey>>
         : never
 }[BelongsToNames<R>]>>;
 

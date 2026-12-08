@@ -485,6 +485,52 @@ describe("relations and foreign keys", () => {
         expect(insert).toContain("profile?: number | null;");
         expect(insert).toContain("comments?: Array<string | { id: string }>;");
     });
+
+    // The server refuses an include of a `private` relation or one whose
+    // `access.read` is empty, and a write through a `private` one or one whose
+    // `access.write` is empty: the types must not offer what the server refuses.
+    describe("a relation the server keeps off the wire", () => {
+        const secrets = defineTable("secrets", {
+            columns: { id: col.uuid().primaryKey().defaultRandom(), ownerId: col.uuid(), keeperId: col.uuid() },
+            rls: "admin-only"
+        });
+        const owners = defineTable("owners", {
+            columns: { id: col.uuid().primaryKey().defaultRandom() },
+            relations: {
+                hidden: rel.hasMany(() => secrets, { foreignKey: "owner_id", private: true }),
+                unreadable: rel.hasOne(() => secrets, { foreignKey: "keeper_id", access: { read: [] } }),
+                frozen: rel.hasMany(() => secrets, { foreignKey: "owner_id", access: { write: [] } }),
+                guardian: rel.belongsTo(() => secrets, { private: true }),
+                open: rel.hasMany(() => secrets, { foreignKey: "owner_id" })
+            },
+            rls: "admin-only"
+        });
+        const ts = generate(owners, secrets);
+
+        it("leaves a private relation out of every type", () => {
+            for (const name of ["Row", "Insert", "Update", "Relations"] as const) {
+                expect(keysOf(block(ts, name, "owners"))).not.toContain("hidden");
+                expect(keysOf(block(ts, name, "owners"))).not.toContain("guardian");
+            }
+            // The key column of a private belongsTo is a column of its own, and stays.
+            expect(keysOf(block(ts, "Row", "owners"))).toContain("guardianId");
+        });
+
+        it("leaves a relation nobody may read out of Row and Relations", () => {
+            expect(keysOf(block(ts, "Row", "owners"))).not.toContain("unreadable");
+            expect(keysOf(block(ts, "Relations", "owners"))).not.toContain("unreadable");
+        });
+
+        it("leaves a relation nobody may write out of Insert and Update, and keeps it readable", () => {
+            expect(keysOf(block(ts, "Insert", "owners"))).not.toContain("frozen");
+            expect(keysOf(block(ts, "Update", "owners"))).not.toContain("frozen");
+            expect(keysOf(block(ts, "Relations", "owners"))).toContain("frozen");
+        });
+
+        it("keeps an open relation everywhere", () => {
+            for (const name of ["Row", "Insert", "Update", "Relations"] as const) expect(keysOf(block(ts, name, "owners"))).toContain("open");
+        });
+    });
 });
 
 describe("Row, Insert and Update describe different things", () => {

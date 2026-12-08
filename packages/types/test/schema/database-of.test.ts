@@ -173,8 +173,55 @@ export function moduleShape(): void {
     assertType<Equal<"looseId" extends keyof Db["myPosts"]["Insert"] ? true : false, true>>();
 }
 
+// A relation's own rules, as the server applies them: `private: true` is off
+// the wire, an empty `access.read` refuses every include, an empty
+// `access.write` every write through it.
+const vaults = defineTable("vaults", {
+    columns: { id: col.uuid().primaryKey(), ownerId: col.uuid(), keeperId: col.uuid() },
+    rls: "admin-only"
+});
+const owners = defineTable("owners", {
+    columns: { id: col.uuid().primaryKey() },
+    relations: {
+        hidden: rel.hasMany(() => vaults, { foreignKey: "owner_id", private: true }),
+        unreadable: rel.hasOne(() => vaults, { foreignKey: "keeper_id", access: { read: [] } }),
+        frozen: rel.hasMany(() => vaults, { foreignKey: "owner_id", access: { write: [] } }),
+        guardian: rel.belongsTo(() => vaults, { private: true, notNull: true }),
+        open: rel.hasMany(() => vaults, { foreignKey: "owner_id", access: { read: ["admin"], write: ["admin"] } })
+    },
+    rls: "admin-only"
+});
+declare const guardedModule: { vaults: typeof vaults; owners: typeof owners };
+type Guarded = DatabaseOf<typeof guardedModule>["owners"];
+
+export function relationRules(): void {
+    type Has<Block, K extends string> = K extends keyof Block ? true : false;
+    // Private: off every block. The derived key column stays, written by its key alone.
+    assertType<Equal<Has<Guarded["Row"], "hidden">, false>>();
+    assertType<Equal<Has<Guarded["Relations"], "hidden">, false>>();
+    assertType<Equal<Has<Guarded["Insert"], "hidden">, false>>();
+    assertType<Equal<Has<Guarded["Update"], "hidden">, false>>();
+    assertType<Equal<Has<Guarded["Relations"], "guardian">, false>>();
+    assertType<Equal<Has<Guarded["Row"], "guardian">, false>>();
+    assertType<Equal<Has<Guarded["Update"], "guardian">, false>>();
+    assertType<Equal<Has<Guarded["Row"], "guardianId">, true>>();
+    assertType<Mutual<Guarded["Insert"], { id: string; guardianId: string | number; open?: Array<string | number | { id: string | number }>; unreadable?: string | number | null }>>();
+    // Nobody may read: not includable, still written as its `access.write` says.
+    assertType<Equal<Has<Guarded["Row"], "unreadable">, false>>();
+    assertType<Equal<Has<Guarded["Relations"], "unreadable">, false>>();
+    assertType<Equal<Has<Guarded["Update"], "unreadable">, true>>();
+    // Nobody may write: off the writes, still includable.
+    assertType<Equal<Has<Guarded["Insert"], "frozen">, false>>();
+    assertType<Equal<Has<Guarded["Update"], "frozen">, false>>();
+    assertType<Equal<Has<Guarded["Relations"], "frozen">, true>>();
+    // Rules naming roles: everywhere.
+    assertType<Equal<Has<Guarded["Relations"], "open">, true>>();
+    assertType<Equal<Has<Guarded["Insert"], "open">, true>>();
+}
+
 describe("DatabaseOf", () => {
     it("is checked by the type checker; the schema it reads builds", () => {
+        expect([owners.name, vaults.name]).toEqual(["owners", "vaults"]);
         expect([authors.name, blogPosts.name, titles.name, reservedTable.name]).toEqual(["authors", "blog_posts", "post_titles", "table"]);
     });
 });
