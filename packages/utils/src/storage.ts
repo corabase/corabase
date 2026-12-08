@@ -57,8 +57,10 @@ export function legacyStorageKeyOf(key: string): string | null {
  * ({@link legacyStorageKeyOf}) over to the key, once: when the key holds
  * nothing and the old one holds something, the value is copied to the key and
  * the old one removed. So a user keeps their tabs, sizes and preferences
- * across the upgrade. A no-op for a key that never had another name, where
- * there is no storage, and when either step throws.
+ * across the upgrade. The old one is removed only once the key reads back the
+ * value: a storage that did not take the write still holds the only copy. A
+ * no-op for a key that never had another name, where there is no storage, and
+ * when either step throws.
  */
 export function adoptLegacyStoredValue(key: string, storage: WebStorageLike | null = getWebStorage()): void {
     const legacy = legacyStorageKeyOf(key);
@@ -68,7 +70,7 @@ export function adoptLegacyStoredValue(key: string, storage: WebStorageLike | nu
         const value = storage.getItem(legacy);
         if (value === null) return;
         storage.setItem(key, value);
-        storage.removeItem(legacy);
+        if (storage.getItem(key) === value) storage.removeItem(legacy);
     } catch {
         // Unreadable or full storage: the value stays where it was.
     }

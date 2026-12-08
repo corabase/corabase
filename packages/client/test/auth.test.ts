@@ -94,6 +94,78 @@ describe("createAuth", () => {
             expect(storage.getItem("rebase_auth")).toBeNull();
         });
 
+        // A storage of the app's own may answer only to the one name the
+        // client used when it was written (a secure store, a single file).
+        // Moving the session to the new key must not cost it the only copy.
+        describe("with a storage that answers only to rebase_auth", () => {
+            function legacyOnlyStorage() {
+                let held: string | null = null;
+                return {
+                    getItem: (key: string) => key === "rebase_auth" ? held : null,
+                    setItem: (key: string, value: string) => { if (key === "rebase_auth") held = value; },
+                    removeItem: (key: string) => { if (key === "rebase_auth") held = null; }
+                };
+            }
+
+            it("restores the session on every load, and leaves it where it is", () => {
+                const storage = legacyOnlyStorage();
+                const stored = JSON.stringify(mockSessionObj(Date.now() + 1000000));
+                storage.setItem("rebase_auth", stored);
+
+                expect(createAuth(transport, { storage }).getSession()?.accessToken).toBe("fake-jwt");
+                expect(storage.getItem("rebase_auth")).toBe(stored);
+                expect(createAuth(transport, { storage }).getSession()?.accessToken).toBe("fake-jwt");
+                expect(storage.getItem("rebase_auth")).toBe(stored);
+            });
+
+            it("keeps the session a refresh saves, so the next start is signed in with it", async () => {
+                const storage = legacyOnlyStorage();
+                storage.setItem("rebase_auth", JSON.stringify(mockSessionObj(Date.now() - 1000)));
+                const newExpiry = Date.now() + 3600000;
+                mockFetch.mockResolvedValueOnce(jsonResponse({
+                    tokens: { ...mockTokens(newExpiry), accessToken: "refreshed-jwt" }
+                }));
+
+                const auth = createAuth(transport, { storage });
+                await auth.isInitialized();
+                expect(auth.getSession()?.accessToken).toBe("refreshed-jwt");
+                expect(storage.getItem("rebase_auth")).toContain("refreshed-jwt");
+
+                const next = createAuth(transport, { storage });
+                expect(next.getSession()?.accessToken).toBe("refreshed-jwt");
+            });
+        });
+
+        it("keeps the session a refresh saves in a storage with one slot, whatever key it is asked for", async () => {
+            let held: string | null = JSON.stringify(mockSessionObj(Date.now() - 1000));
+            const storage = {
+                getItem: () => held,
+                setItem: (_key: string, value: string) => { held = value; },
+                removeItem: () => { held = null; }
+            };
+            mockFetch.mockResolvedValueOnce(jsonResponse({
+                tokens: { ...mockTokens(Date.now() + 3600000), accessToken: "refreshed-jwt" }
+            }));
+
+            const auth = createAuth(transport, { storage });
+            await auth.isInitialized();
+            expect(auth.getSession()?.accessToken).toBe("refreshed-jwt");
+            expect(held).toContain("refreshed-jwt");
+        });
+
+        it("restores a pre-rename session from a storage that cannot be written, and leaves it there", () => {
+            const stored = JSON.stringify(mockSessionObj(Date.now() + 1000000));
+            let removed = false;
+            const storage = {
+                getItem: (key: string) => key === "rebase_auth" && !removed ? stored : null,
+                setItem: () => { throw new Error("QuotaExceededError"); },
+                removeItem: () => { removed = true; }
+            };
+
+            expect(createAuth(transport, { storage }).getSession()?.accessToken).toBe("fake-jwt");
+            expect(removed).toBe(false);
+        });
+
         it("attempts refresh when stored session is expired", async () => {
             const storage = createMemoryStorage();
             const expiredSession = mockSessionObj(Date.now() - 1000);

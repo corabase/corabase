@@ -33,6 +33,19 @@ describe("a key renamed from rebase to corabase", () => {
         expect(storage.entries.get("rebase_sql_tabs_p")).toBe("[2]");
     });
 
+    it("leaves the old key alone when the new one did not take the value", () => {
+        // A storage of the app's own that answers only to the names it was written for.
+        const held = new Map([["rebase_locale", "it"]]);
+        const legacyOnly: WebStorageLike = {
+            getItem: (key) => held.get(key) ?? null,
+            setItem: (key, value) => { if (held.has(key)) held.set(key, value); },
+            removeItem: (key) => { held.delete(key); }
+        };
+        adoptLegacyStoredValue("corabase_locale", legacyOnly);
+        adoptLegacyStoredValue("corabase_locale", legacyOnly);
+        expect([...held]).toEqual([["rebase_locale", "it"]]);
+    });
+
     it("does nothing where the storage throws", () => {
         const throwing: WebStorageLike = {
             getItem: () => { throw new Error("blocked"); },

@@ -194,6 +194,11 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
      * Where a client from before the rename to Corabase kept the session. Read
      * when the new key holds nothing, and moved to it, so a signed-in user stays
      * signed in across the upgrade; cleared on sign-out with the new one.
+     *
+     * The old key is given up only once the new one is seen to hold the
+     * session. A storage of the app's own may answer only to the name the
+     * client used when it was written: there the session stays, and is kept
+     * current, under the old key.
      */
     const LEGACY_STORAGE_KEY = "rebase_auth";
     const REFRESH_BUFFER_MS = 120000;
@@ -398,8 +403,16 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
     function saveSession(session: CorabaseSession) {
         if (!persistSession || authFlowMode === "cookie") return;
         try {
-            storage.setItem(STORAGE_KEY, JSON.stringify(session));
+            const value = JSON.stringify(session);
+            storage.setItem(STORAGE_KEY, value);
+            if (storage.getItem(STORAGE_KEY) !== value) {
+                // The storage did not take the new key: it answers to the old one.
+                storage.setItem(LEGACY_STORAGE_KEY, value);
+                return;
+            }
             storage.removeItem(LEGACY_STORAGE_KEY);
+            // A storage with one slot for every key has just been emptied.
+            if (storage.getItem(STORAGE_KEY) !== value) storage.setItem(STORAGE_KEY, value);
         } catch (e) { /* ignore */ }
     }
 
@@ -417,8 +430,11 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
             const legacy = storage.getItem(LEGACY_STORAGE_KEY);
             if (legacy) {
                 const session = JSON.parse(legacy) as CorabaseSession;
-                storage.setItem(STORAGE_KEY, legacy);
-                storage.removeItem(LEGACY_STORAGE_KEY);
+                try {
+                    storage.setItem(STORAGE_KEY, legacy);
+                    // Only once the new key reads back: where it does not, the old key is the only copy.
+                    if (storage.getItem(STORAGE_KEY) === legacy) storage.removeItem(LEGACY_STORAGE_KEY);
+                } catch (e) { /* the session stays where it was */ }
                 return session;
             }
         } catch (e) { /* ignore */ }
