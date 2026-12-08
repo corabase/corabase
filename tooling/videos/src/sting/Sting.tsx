@@ -5,7 +5,10 @@ import { LOGO_FACETS, LOGO_VIEW_BOX } from "../data/logo";
 import { NeatCanvas } from "../gradient/NeatCanvas";
 import { HERO_TONES, RIBBON_PALETTES } from "../data/neat-config";
 import { FONT, GROUND, INK } from "../theme";
-import { STING_CUES as CUE } from "./cues";
+import { STING_CUES as CUE, STING_FRAMES } from "./cues";
+
+/** The closing framing: close in on the ribbon, so its facets are big. */
+const END = { zoom: 10.5, rz: -0.5, y: -1 };
 
 /**
  * THE LOGO STING — a 2.7-second opener to put in front of a film.
@@ -14,8 +17,9 @@ import { STING_CUES as CUE } from "./cues";
  *   hit     it pulls back to its corner, and the mark lands on clear ground
  *           with a ring going out from it and the frame kicking once
  *   chime   the wordmark slides out from behind the mark into the lockup
- *   out     the lockup leaves and the ribbon turns back across the whole
- *           frame, the other way from the open, and holds there
+ *   out     the lockup and the corner ribbon leave together; the ribbon
+ *           comes back big and dim over the whole frame, unmasked, drifts,
+ *           and fades to black: the last frame is all black
  *
  * The brand book's rules for the logo (docs/design/BRAND.md §2) hold:
  * the mark moves only as a whole — scale and opacity, never its facets,
@@ -95,18 +99,28 @@ export const Sting: React.FC = () => {
     const rushIn = ramp(frame, CUE.rise, 6);
     const pullBack = ramp(frame, CUE.rise, CUE.hit - CUE.rise, SHIFT);
     const retreat = ramp(frame, CUE.hit - 9, 9, SHIFT);
-    /* Out: the ribbon waits for the lockup to clear, then comes back over
-       the whole frame, turned the other way, and stays. */
-    const back = ramp(frame, CUE.out + 3, CUE.full - CUE.out - 3, SHIFT);
-    const exposure = rushIn * (1 - 0.5 * retreat + 0.5 * back);
-    const reach = 3 - 2 * retreat + 2 * back;
+    /* Out: the corner ribbon leaves with the lockup. Behind black, the camera
+       cuts to a big close framing and the mask comes off; the ribbon fades
+       back in dim over the whole frame, drifts, and fades to black. */
+    const away = ramp(frame, CUE.out, CUE.full - CUE.out, SHIFT);
+    const big = frame >= CUE.full;
+    const DIM = 0.4;
+    const swell = ramp(frame, CUE.full, 8, SHIFT);
+    const dark = ramp(frame, CUE.dark, STING_FRAMES - 1 - CUE.dark, SHIFT);
+    const exposure = big
+        ? DIM * swell * (1 - dark)
+        : rushIn * (1 - 0.5 * retreat) * (1 - away);
+    const reach = 3 - 2 * retreat;
     /* The home page's hero camera (website NeatBackground homePose, lit). */
     const HOME_Y = -10.6;
-    const camera = {
-        cameraZoom: 5.5 - 3.2 * pullBack + 4.0 * back,
-        cameraRotationZ: 1.1 * (1 - pullBack) + (-0.5) * back,
-        cameraY: 6 + (HOME_Y - 6) * pullBack + (-1 - HOME_Y) * back,
-    };
+    const drift = big ? (frame - CUE.full) / (STING_FRAMES - CUE.full) : 0;
+    const camera = big
+        ? { cameraZoom: END.zoom + 0.6 * drift, cameraRotationZ: END.rz - 0.08 * drift, cameraY: END.y }
+        : {
+              cameraZoom: 5.5 - 3.2 * pullBack,
+              cameraRotationZ: 1.1 * (1 - pullBack),
+              cameraY: 6 + (HOME_Y - 6) * pullBack,
+          };
 
     /* ── the hit: the mark lands, the ring goes out, the frame kicks ── */
     const land = pop(frame, fps, CUE.hit, SPRING.pop);
@@ -150,7 +164,7 @@ export const Sting: React.FC = () => {
                         colors={RIBBON_PALETTES.origin}
                         time={ribbonTime(frame, fps)}
                         camera={camera}
-                        style={{ WebkitMaskImage: cornerMask(reach), maskImage: cornerMask(reach) }}
+                        style={big ? undefined : { WebkitMaskImage: cornerMask(reach), maskImage: cornerMask(reach) }}
                     />
                 )}
                 {lift > 0 && <AbsoluteFill style={{ background: "#fff", opacity: lift }} />}
