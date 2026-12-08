@@ -68,7 +68,7 @@ import { labelConnectionDemand, readConnectionLimits, watchConnectionBudget } fr
 import { ReadRouter, readReplicaLagMs, readRoutingOptionsFromEnv, sameDatabaseTarget, type ReadRoutingOptions } from "./read-routing";
 import { ensurePooledRoleDefaults } from "./pooled-database";
 import { prepareCoraSchema, syncCompatSchemaOn } from "./schema/cora-schema-boot";
-import { bridgeLegacyAdminRoles, moveLegacyDefaultRequestRole } from "./security/legacy-roles";
+import { assertLegacyRequestRoleMoved, bridgeLegacyAdminRoles, moveLegacyDefaultRequestRole } from "./security/legacy-roles";
 
 export interface PostgresDriverConfig {
     connectionString?: string;
@@ -1270,6 +1270,12 @@ export async function openPostgresDriver(
                 // the missing role, where not switching would run it with
                 // no policy applied. One that does not bypass yet is filtered
                 // natively and switches only when there is a role to use.
+                //
+                // A database that ran as `rebase_user` and was renamed by a
+                // `cora db schema-rename` of 0.40/0.41 has no `cora_user`, or
+                // one holding nothing: refused here, naming the command that
+                // finishes the move, rather than failing every request.
+                await assertLegacyRequestRoleMoved(runSql, managedSchemas, rls, bypassesNow);
                 const existing = await runSql(
                     `SELECT rolname FROM pg_roles WHERE rolname = ANY(ARRAY[${rls.roles.map((r) => `'${r}'`).join(", ")}]::text[])`
                 );

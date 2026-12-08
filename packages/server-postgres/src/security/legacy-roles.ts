@@ -69,6 +69,53 @@ export async function ranAsLegacyDefault(run: RawSqlRunner, schemas: readonly st
     return roleHoldsTableGrants(run, [...schemas, "rebase"], LEGACY_CORABASE_USER_ROLE);
 }
 
+/**
+ * Thrown by a boot that may not change the database (`CORABASE_PROVISION=false`)
+ * against one whose requests ran as `rebase_user` and whose move to
+ * `cora_user` was never made: `cora db schema-rename` of 0.40 and 0.41 renamed
+ * the schema and left the role behind, and only a provisioning process or the
+ * command itself moves it.
+ */
+export class LegacyRequestRoleNotMovedError extends Error {
+    constructor(coraUserExists: boolean) {
+        super(
+            `This database's requests ran as "${LEGACY_CORABASE_USER_ROLE}" (0.39 and earlier), and its move to ` +
+            `"${CORABASE_USER_ROLE}" was never made: "${CORABASE_USER_ROLE}" ` +
+            (coraUserExists ? "holds no grant on its tables" : "does not exist") +
+            ". This process does not provision, so it does not make the move, and every signed-in request would fail. " +
+            "Finish the move once, then restart:\n\n" +
+            "  cora db schema-rename\n\n" +
+            `It copies every grant "${LEGACY_CORABASE_USER_ROLE}" holds here to "${CORABASE_USER_ROLE}" on a database ` +
+            `whose schema is already "${CORABASE_SCHEMA}" (so does \`cora db request-role migrate --to ${CORABASE_USER_ROLE}\`, ` +
+            "or one boot with provisioning on). See https://corabase.dev/docs/upgrading/0-40/"
+        );
+        this.name = "LegacyRequestRoleNotMovedError";
+    }
+}
+
+/**
+ * Refuse a non-provisioning boot that would switch to a `cora_user` the 0.40
+ * move never made ({@link LegacyRequestRoleNotMovedError}): the settings keep
+ * the default role, the database ran as `rebase_user`, and `cora_user` is
+ * missing or holds no grant. A missing role is refused only when the switch is
+ * made anyway (`switchesWithoutRole`, a connection that bypasses RLS); one
+ * that does not bypass serves as itself, as it always has.
+ */
+export async function assertLegacyRequestRoleMoved(
+    run: RawSqlRunner,
+    schemas: readonly string[],
+    rls: Pick<RlsSettings, "roles">,
+    switchesWithoutRole: boolean
+): Promise<void> {
+    if (!usesDefaultRequestRole(rls)) return;
+    if (!(await ranAsLegacyDefault(run, schemas))) return;
+    const [role] = await run(`SELECT to_regrole(${sqlLiteral(CORABASE_USER_ROLE)}) IS NOT NULL AS present`);
+    const exists = role?.present === true;
+    if (!exists && !switchesWithoutRole) return;
+    if (exists && await roleHoldsTableGrants(run, schemas, CORABASE_USER_ROLE)) return;
+    throw new LegacyRequestRoleNotMovedError(exists);
+}
+
 /** The first `server_version_num` whose role grants carry their own SET and INHERIT options. */
 const PER_GRANT_OPTIONS_SINCE = 160000;
 
