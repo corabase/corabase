@@ -15,8 +15,9 @@ export const STING_CUES = {
     chime: 24,
     /** The lockup leaves; the ribbon starts up to full colour. */
     out: 52,
-    /** The ribbon is at full colour, at the front, and holds to the end. */
-    full: 62,
+    /** The ribbon is at full colour. The camera keeps travelling into the
+     *  closing framing until the last frame, still moving when it ends. */
+    full: 64,
 } as const;
 
 export const STING_FRAMES = 80;
