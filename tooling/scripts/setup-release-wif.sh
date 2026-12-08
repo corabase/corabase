@@ -29,6 +29,12 @@
 # a partial failure completes the setup rather than erroring on the first
 # resource that already exists.
 #
+# The provider is the one resource where existing is not enough. It carries the
+# repository's name in its attribute condition, so after the repository is
+# renamed a provider that exists is one that rejects every token the release
+# sends. Step 2 reads the condition and moves it to $REPO, or stops when the
+# condition is one this script did not write.
+#
 # Requires `gcloud` authenticated as someone who can administer IAM in the
 # project — `roles/iam.workloadIdentityPoolAdmin` and
 # `roles/iam.serviceAccountAdmin`, or owner.
@@ -96,9 +102,55 @@ fi
 # GitHub, and any one of them could then impersonate the service account. With
 # it, a token whose `repository` claim is not this repository is rejected by
 # Google before the service account is ever reached.
+#
+# So a provider that exists is checked for WHICH repository it admits. It was
+# created as `rebasepro-rebase` for rebasepro/rebase, and a re-run for
+# corabase/corabase used to print a tick for it, add the new repository's
+# binding in step 5 and exit 0, while the condition went on rejecting that
+# repository's tokens: the release then fails at the fleet image push, after npm
+# has published. The provider keeps its name; only the condition moves.
+EXPECTED_CONDITION="assertion.repository == '${REPO}'"
+# The shape this script writes, for whichever repository it was run for.
+WRITTEN_HERE="^assertion\.repository == '[^']+'$"
+
 if gcloud iam workload-identity-pools providers describe "$PROVIDER" \
         --workload-identity-pool="$POOL" --location=global --project="$PROJECT" &>/dev/null; then
-    echo "✅ provider $PROVIDER exists"
+    CONDITION=$(gcloud iam workload-identity-pools providers describe "$PROVIDER" \
+        --workload-identity-pool="$POOL" --location=global --project="$PROJECT" \
+        --format="value(attributeCondition)")
+    update_condition() {
+        run gcloud iam workload-identity-pools providers update-oidc "$PROVIDER" \
+            --workload-identity-pool="$POOL" --location=global --project="$PROJECT" \
+            --attribute-condition="$EXPECTED_CONDITION"
+    }
+    case "$CONDITION" in
+        *"assertion.repository == '${REPO}'"*|*"assertion.repository == \"${REPO}\""*)
+            echo "✅ provider $PROVIDER exists, restricted to $REPO"
+            echo "   condition: $CONDITION" ;;
+        "")
+            echo "→ provider $PROVIDER exists with no attribute condition: it accepts a token"
+            echo "  from any repository on GitHub. Restrict it to $REPO"
+            update_condition ;;
+        *)
+            if [[ "$CONDITION" =~ $WRITTEN_HERE ]]; then
+                echo "→ provider $PROVIDER exists, restricted to another repository"
+                echo "   condition: $CONDITION"
+                echo "  It rejects every token from $REPO. Move it to $REPO"
+                update_condition
+            else
+                {
+                    echo "❌ provider $PROVIDER exists, and its attribute condition does not admit $REPO:"
+                    echo "     $CONDITION"
+                    echo "   This script did not write that condition, so it will not replace it. A token"
+                    echo "   from $REPO is rejected until the condition names it, for example:"
+                    echo "     gcloud iam workload-identity-pools providers update-oidc $PROVIDER \\"
+                    echo "       --workload-identity-pool=$POOL --location=global --project=$PROJECT \\"
+                    echo "       --attribute-condition=\"$EXPECTED_CONDITION\""
+                    echo "   Stopped before the remaining steps."
+                } >&2
+                exit 1
+            fi ;;
+    esac
 else
     echo "→ create provider $PROVIDER, restricted to $REPO"
     run gcloud iam workload-identity-pools providers create-oidc "$PROVIDER" \
@@ -106,7 +158,7 @@ else
         --display-name="corabase/corabase releases" \
         --issuer-uri="https://token.actions.githubusercontent.com" \
         --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.repository_owner=assertion.repository_owner" \
-        --attribute-condition="assertion.repository == '${REPO}'"
+        --attribute-condition="$EXPECTED_CONDITION"
 fi
 
 # ── 3. The service account ────────────────────────────────────────────────────
