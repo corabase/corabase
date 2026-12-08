@@ -59,7 +59,12 @@ type TsMorph = typeof import("ts-morph");
 const CMS_PACKAGE = "@corabase/cms";
 const CUSTOMIZE = "customizeTable";
 /** The panel's mount, and the file the collection editor writes presentation to in development. */
-const MOUNT = "CorabaseCMS";
+/**
+ * The admin's mount, by the names `@corabase/cms` exports it under: a project
+ * scaffolded before 0.39 still mounts `RebaseCMS`, a supported alias that
+ * `cora upgrade` leaves as written.
+ */
+const MOUNTS: readonly string[] = ["CorabaseCMS", "RebaseCMS"];
 const UI_CONFIG_FILE = "ui-config.json";
 const SOURCE = /\.(ts|tsx|mts|js|jsx|mjs)$/;
 const NOT_SOURCE = /\.(d|test|spec)\.[cm]?[jt]sx?$/;
@@ -499,16 +504,17 @@ function uiConfigNotMounted(tsm: TsMorph, project: Project, projectRoot: string,
     if (!fs.existsSync(uiConfig)) return undefined;
     const N = tsm.Node;
     const { SyntaxKind } = tsm;
-    const mounts: { file: string; line: number; passes: boolean }[] = [];
+    const mounts: { file: string; line: number; passes: boolean; name: string }[] = [];
     for (const file of sourceFiles(path.dirname(cmsDir))) {
         const text = fs.readFileSync(file, "utf-8");
-        if (!text.includes(MOUNT)) continue;
+        if (!MOUNTS.some(mount => text.includes(mount))) continue;
         const sf = project.createSourceFile(file, text, { overwrite: true });
-        const names = new Set<string>();
+        /** Local name → the exported name it binds. */
+        const names = new Map<string, string>();
         for (const declaration of sf.getImportDeclarations()) {
             if (declaration.getModuleSpecifierValue() !== CMS_PACKAGE) continue;
             for (const named of declaration.getNamedImports()) {
-                if (named.getName() === MOUNT) names.add(named.getAliasNode()?.getText() ?? MOUNT);
+                if (MOUNTS.includes(named.getName())) names.set(named.getAliasNode()?.getText() ?? named.getName(), named.getName());
             }
         }
         const elements = [
@@ -516,10 +522,11 @@ function uiConfigNotMounted(tsm: TsMorph, project: Project, projectRoot: string,
             ...sf.getDescendantsOfKind(SyntaxKind.JsxSelfClosingElement)
         ];
         for (const element of elements) {
-            if (!names.has(element.getTagNameNode().getText())) continue;
+            const name = names.get(element.getTagNameNode().getText());
+            if (!name) continue;
             const passes = element.getAttributes().some(attribute =>
                 N.isJsxSpreadAttribute(attribute) || attribute.getNameNode().getText() === "uiConfig");
-            mounts.push({ file: path.relative(projectRoot, file), line: element.getStartLineNumber(), passes });
+            mounts.push({ file: path.relative(projectRoot, file), line: element.getStartLineNumber(), passes, name });
         }
         project.removeSourceFile(sf);
     }
@@ -530,9 +537,9 @@ function uiConfigNotMounted(tsm: TsMorph, project: Project, projectRoot: string,
         severity: "warning",
         file: first.file,
         line: first.line,
-        message: `${path.relative(projectRoot, uiConfig)} holds what the collection editor saves in development, but \`<CorabaseCMS>\` is not given it: ` +
+        message: `${path.relative(projectRoot, uiConfig)} holds what the collection editor saves in development, but \`<${first.name}>\` is not given it: ` +
             "presentation edited in the editor is gone after a reload and never ships.",
-        fix: `Import it and pass it: \`import uiConfig from "./cms/${UI_CONFIG_FILE}";\` and \`<CorabaseCMS … uiConfig={uiConfig} />\` ` +
+        fix: `Import it and pass it: \`import uiConfig from "./cms/${UI_CONFIG_FILE}";\` and \`<${first.name} … uiConfig={uiConfig} />\` ` +
             "(the frontend's tsconfig needs `resolveJsonModule`)."
     };
 }

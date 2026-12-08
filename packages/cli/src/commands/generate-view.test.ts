@@ -321,6 +321,35 @@ describe("wireViewsIntoApp", () => {
     });
 });
 
+describe("wireViewsIntoApp on a project scaffolded before 0.39", () => {
+    // `cora upgrade` moves the scope and leaves the symbol: `RebaseCMS` is a
+    // supported alias of `CorabaseCMS`.
+    it("wires the views into a <RebaseCMS> mount", () => {
+        const app = [
+            "import { RebaseCMS, RebaseShell } from \"@corabase/cms\";",
+            "export const App = () => (",
+            "    <RebaseCMS",
+            "        tableCustomizations={[]}",
+            "        uiConfig={uiConfig} />",
+            ");"
+        ].join("\n");
+        expect(wireViewsIntoApp(app)).toBe([
+            "import { RebaseCMS, RebaseShell } from \"@corabase/cms\";",
+            "import { views } from \"./views\";",
+            "export const App = () => (",
+            "    <RebaseCMS",
+            "        views={views}",
+            "        tableCustomizations={[]}",
+            "        uiConfig={uiConfig} />",
+            ");"
+        ].join("\n"));
+    });
+
+    it("does not read <RebaseCMSExtra> as the mount", () => {
+        expect(wireViewsIntoApp("export const A = () => <RebaseCMSExtra />;")).toBeUndefined();
+    });
+});
+
 describe("maskCode", () => {
     it("keeps positions and blanks strings, comments and regexes", () => {
         const source = "const a = \"{\"; // }\nconst b = /[}]/; /* { */ const c = { d: 1 };";
