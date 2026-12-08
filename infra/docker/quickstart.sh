@@ -34,7 +34,9 @@ docker compose version >/dev/null 2>&1 || die "This needs Docker Compose v2 (\`d
 # Built, not generated here: `cora build` needs the project's own toolchain,
 # takes minutes, and doing it silently inside something called quickstart would
 # hide the one step the reader most needs to know about.
-BUNDLE="${CORABASE_BUNDLE_DIR:-$ROOT/dist-bundle}"
+# REBASE_BUNDLE_DIR is the name from before the rename to Corabase; the compose
+# file reads it the same way, so both look at one directory.
+BUNDLE="${CORABASE_BUNDLE_DIR:-${REBASE_BUNDLE_DIR:-$ROOT/dist-bundle}}"
 if [ ! -f "$BUNDLE/manifest.json" ]; then
     die "No bundle at $BUNDLE.
     Build your project first:
@@ -54,8 +56,76 @@ secret() {
     fi
 }
 
+# ── A .env from before the rename to Corabase ────────────────────────────────
+#
+# Until 0.39 this script wrote REBASE_SERVICE_KEY, REBASE_ADMIN_EMAIL,
+# REBASE_ADMIN_PASSWORD and REBASE_VERSION. The compose file falls back to the
+# old name of everything optional. The three it requires cannot fall back and
+# stay required (its header says why), so a kept file that names them the old
+# way has their values passed to Compose under the current names, for this run.
+# The file itself is not edited.
+
+# Is NAME assigned in the .env file?
+env_file_has() { grep -qE "^[[:space:]]*(export[[:space:]]+)?$2=" "$1"; }
+
+# The value of NAME in the .env file, read as Compose reads the plain forms:
+# the last assignment wins, one pair of surrounding quotes is dropped, and an
+# unquoted value ends at a ` #` comment.
+env_file_value() {
+    local line value
+    line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$2=" "$1" | tail -n 1 || true)"
+    value="${line#*=}"
+    value="${value%$'\r'}"
+    case "$value" in
+        \"*\") value="${value#\"}"; value="${value%\"}" ;;
+        \'*\') value="${value#\'}"; value="${value%\'}" ;;
+        *)     value="${value%%[[:space:]]#*}"
+               value="${value%"${value##*[![:space:]]}"}" ;;
+    esac
+    printf '%s' "$value"
+}
+
+# The REBASE_* names in the .env file that have no CORABASE_* line beside them.
+legacy_only_names() {
+    local name
+    { grep -oE '^[[:space:]]*(export[[:space:]]+)?REBASE_[A-Z0-9_]+=' "$1" || true; } \
+        | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//; s/=$//' \
+        | sort -u \
+        | while read -r name; do
+            env_file_has "$1" "CORABASE_${name#REBASE_}" || printf '%s ' "$name"
+        done
+}
+
 if [ -f "$ENV_FILE" ]; then
     ok "Using the existing $(basename "$(dirname "$ENV_FILE")")/$(basename "$ENV_FILE")"
+
+    PASSED_ON=""
+    for suffix in SERVICE_KEY ADMIN_EMAIL ADMIN_PASSWORD; do
+        current="CORABASE_$suffix"
+        legacy="REBASE_$suffix"
+        # Named the current way already, in the file or in this shell.
+        if env_file_has "$ENV_FILE" "$current" || [ -n "${!current:-}" ]; then
+            continue
+        fi
+        # Compose reads the shell before the file, so this does too.
+        if [ -n "${!legacy:-}" ]; then
+            export "$current=${!legacy}"
+        elif env_file_has "$ENV_FILE" "$legacy"; then
+            export "$current=$(env_file_value "$ENV_FILE" "$legacy")"
+        else
+            continue
+        fi
+        PASSED_ON="$PASSED_ON${PASSED_ON:+, }$legacy"
+    done
+
+    LEGACY="$(legacy_only_names "$ENV_FILE")"
+    if [ -n "$LEGACY" ]; then
+        note "It uses names from before the rename to Corabase: ${LEGACY% }. They are still read."
+    fi
+    if [ -n "$PASSED_ON" ]; then
+        note "Compose requires $PASSED_ON under the current name (CORABASE_ in place of REBASE_)."
+        note "This run passes them on. Rename those lines in the file before you run \`docker compose\` yourself."
+    fi
 else
     note "No infra/docker/.env — generating one with fresh random secrets."
     umask 077
