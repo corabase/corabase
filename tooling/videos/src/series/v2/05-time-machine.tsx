@@ -483,14 +483,14 @@ const Privacy: React.FC = () => {
 /* ── scene 3: cli ───────────────────────────────────────────────────── */
 
 /* `cora data history` prints one line an entry, newest first — its id (a
-   uuid), the entry's `created_at` and its action — then how to put one back
-   (packages/cli/src/commands/data.ts, rowHistory). The API serves
-   `updated_at`, not `created_at`, so the middle column prints empty today. */
+   uuid), the entry's `updated_at` as the history route sends it (RFC 3339,
+   UTC) and its action — then how to put one back
+   (packages/cli/src/commands/data.ts, rowHistory). */
 const GOOD_ID = "7c1e4b20-5d3a-4f8e-9b61-2a0d7e93c4f5";
-const HISTORY_LINES: { id: string; action: string; bad?: boolean }[] = [
-    { id: "e3b4f1a2-9c07-4d5e-8a61-0f2c7d94b8e3", action: "update", bad: true },
-    { id: GOOD_ID, action: "update" },
-    { id: "1a9f0c3d-62b8-4e17-a4d0-5be81f2c9a76", action: "create" },
+const HISTORY_LINES: { id: string; at: string; action: string; bad?: boolean }[] = [
+    { id: "e3b4f1a2-9c07-4d5e-8a61-0f2c7d94b8e3", at: "2026-12-05T14:32:08.417Z", action: "update", bad: true },
+    { id: GOOD_ID, at: "2026-12-04T09:15:42.090Z", action: "update" },
+    { id: "1a9f0c3d-62b8-4e17-a4d0-5be81f2c9a76", at: "2026-12-01T11:03:27.651Z", action: "create" },
 ];
 
 const H_CLI = "Inspect every version in CLI.";
@@ -529,8 +529,10 @@ const Cli: React.FC = () => {
                                     key={row.id}
                                     style={{
                                         display: "flex",
+                                        flexWrap: tall ? "wrap" : undefined,
                                         alignItems: "center",
-                                        gap: tall ? 28 : 40,
+                                        columnGap: tall ? 28 : 40,
+                                        rowGap: 2,
                                         padding: tall ? "6px 12px" : "8px 16px",
                                         borderRadius: RADIUS.lg,
                                         background: tint(red, "rgba(251,80,102,0)", "rgba(251,80,102,0.14)"),
@@ -540,7 +542,10 @@ const Cli: React.FC = () => {
                                         ...arrive(t, 14, "X"),
                                     }}
                                 >
-                                    <span style={{ color: tint(red, INK.high, CORAL), fontWeight: 600 }}>{row.id}</span>
+                                    {/* Tall has no width for three columns: the id takes the
+                                        first line, the time and the action the second. */}
+                                    <span style={{ color: tint(red, INK.high, CORAL), fontWeight: 600, flexBasis: tall ? "100%" : undefined }}>{row.id}</span>
+                                    <span style={{ color: tint(red, INK.muted, CORAL) }}>{row.at}</span>
                                     <span style={{ color: tint(red, INK.copy, CORAL) }}>{row.action}</span>
                                 </div>
                             );
