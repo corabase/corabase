@@ -48,10 +48,22 @@ import { logger } from "../utils/logger";
 import { ApiError, isDataException, isDatabaseUnreachable } from "../api/errors";
 import { warnIfDatabaseClosed } from "../api/closed-database";
 
-/** The `id` of the built-in auth adapter. */
+/** The built-in auth adapter's id under the Corabase name, which code comparing ids also takes. */
 export const BUILTIN_AUTH_ADAPTER_ID = "corabase-builtin";
 
-/** Its `id` before the rename to Corabase, which code comparing ids also takes. */
+/**
+ * The id the built-in adapter reports: its name before the rename, kept as a
+ * frozen wire name.
+ *
+ * The image supplies this package while the bundle brings the driver it was
+ * built with, and the 0.40.x and 0.41.x drivers compare the id to this literal
+ * on the socket (`authAdapter.id === "rebase-builtin"`). Reporting the new name
+ * sent them down the generic `verifyToken` path, where a revoked session or a
+ * disabled account is refused without the `SESSION_REVOKED` /
+ * `ACCOUNT_DISABLED` code the SDK acts on. Every reader since accepts both
+ * spellings (`isBuiltinAuthAdapterId`, the driver's socket), so the adapter can
+ * report the new one once no supported bundle carries a 0.41 driver.
+ */
 export const LEGACY_BUILTIN_AUTH_ADAPTER_ID = "rebase-builtin";
 
 /** Whether an adapter `id` is the built-in adapter's, under either name. */
@@ -307,7 +319,8 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
     }
 
     const adapter: AuthAdapter = {
-        id: BUILTIN_AUTH_ADAPTER_ID,
+        // The published drivers compare this literal: see `LEGACY_BUILTIN_AUTH_ADAPTER_ID`.
+        id: LEGACY_BUILTIN_AUTH_ADAPTER_ID,
 
         serviceKey,
 
