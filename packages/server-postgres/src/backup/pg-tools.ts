@@ -473,9 +473,9 @@ export interface TargetCorabaseSchemas {
  *   anything); the target still has its pre-0.40 `rebase`.
  *
  * Restored as it is, either one leaves both schemas, and the next boot refuses
- * the database (`CoraSchemaConflictError`), with advice — drop `rebase` — that
- * would throw away the restored backup in the first case. `drop` is the
- * target's schema `--clean` has to replace besides the backup's own, so the
+ * the database (`CoraSchemaConflictError`), leaving the operator to find which
+ * schema holds the data and rename the other out of the way by hand. `drop` is
+ * the target's schema `--clean` has to replace besides the backup's own, so the
  * database ends exactly as the backup was.
  */
 export interface CorabaseSchemaMove {
