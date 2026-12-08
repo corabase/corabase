@@ -823,13 +823,21 @@ export async function retypeAroundPolicies(databaseUrl: string, blocked: PolicyB
  * deploying instance takes, recorded in `cora.sql_files`. A failure rolls
  * back that file alone and is rethrown naming it. With `dryRun`, nothing is
  * written and the plan is only returned (an absent ledger reads as empty).
+ *
+ * On a database moved to `cora`, a file that retypes or drops a moved table's
+ * column meets that table's compatibility view, so the files run inside the
+ * same lift as the table DDL — as a boot runs them — and only when a file is
+ * to run: a push with nothing to apply leaves the views be.
  */
 export async function applySqlFiles(databaseUrl: string, dir: string, options: { dryRun?: boolean } = {}): Promise<SqlFilesPlan> {
     const files = readSqlFiles(dir);
-    return withAppClient(databaseUrl, client => applySqlFilesOn(pgClientSqlFilesSession(client), files, {
-        ...options,
-        warn: (message) => console.warn(chalk.yellow(`  ⚠  ${message}`))
-    }));
+    const warn = (message: string) => console.warn(chalk.yellow(`  ⚠  ${message}`));
+    const run = (dryRun: boolean, say: (message: string) => void = warn) =>
+        withAppClient(databaseUrl, client => applySqlFilesOn(pgClientSqlFilesSession(client), files, { dryRun, warn: say }));
+    if (options.dryRun) return run(true);
+    // The look ahead is silent: the run after it says whatever there is to say.
+    if ((await run(true, () => undefined)).apply.length === 0) return run(false);
+    return withCompatViewsLiftedAt(databaseUrl, () => run(false));
 }
 
 /**
