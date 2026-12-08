@@ -802,9 +802,20 @@ function json<T>(first?: string | JsonField<T, JsonKind, boolean>, second?: Json
     return jsonColumn<T, "json">("json", first, second);
 }
 
+/** The longest `varchar(n)` / `char(n)` Postgres accepts. */
+const MAX_CHARACTER_LENGTH = 10_485_760;
+/** The widest `NUMERIC(p)` Postgres accepts; the narrowest is 1. */
+const MAX_NUMERIC_PRECISION = 1000;
+
 const lengthOf = (length: unknown, builder: string): number => {
     if (typeof length !== "number" || !Number.isInteger(length) || length <= 0) {
         throw new Error(`\`col.${builder}({ length })\` takes a positive whole number of characters, got ${String(length)}.`);
+    }
+    if (length > MAX_CHARACTER_LENGTH) {
+        throw new Error(
+            `\`col.${builder}({ length })\` takes at most ${MAX_CHARACTER_LENGTH} characters, the most Postgres allows; ` +
+            `for more, use \`col.text()\`. Got ${length}.`
+        );
     }
     return length;
 };
@@ -875,10 +886,11 @@ function numericColumn(builder: string, first: unknown, second: unknown): Column
     if (scale !== undefined && precision === undefined) {
         throw new Error(`\`col.${builder}({ precision, scale })\`: a scale needs a precision.`);
     }
-    for (const [what, value] of [["precision", precision], ["scale", scale]] as const) {
-        if (value !== undefined && (typeof value !== "number" || !Number.isInteger(value) || value < 0)) {
-            throw new Error(`\`col.${builder}()\`: \`${what}\` is a whole number, got ${String(value)}.`);
-        }
+    if (precision !== undefined && (typeof precision !== "number" || !Number.isInteger(precision) || precision < 1 || precision > MAX_NUMERIC_PRECISION)) {
+        throw new Error(`\`col.${builder}()\`: \`precision\` is a whole number from 1 to ${MAX_NUMERIC_PRECISION}, the range Postgres allows, got ${String(precision)}.`);
+    }
+    if (scale !== undefined && (typeof scale !== "number" || !Number.isInteger(scale) || scale < 0)) {
+        throw new Error(`\`col.${builder}()\`: \`scale\` is a whole number, got ${String(scale)}.`);
     }
     const type: ColumnType = typeof precision !== "number"
         ? { kind: "numeric" }
