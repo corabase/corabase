@@ -104,8 +104,8 @@ export const TABLES_QUERY = `
     WHERE n.nspname = $1
       AND c.relkind IN ('r', 'p')
       AND NOT c.relispartition
-      AND c.relname NOT LIKE 'drizzle_%'
-      AND c.relname NOT LIKE 'rebase_%'
+      AND c.relname NOT LIKE 'drizzle\\_%'
+      AND c.relname NOT LIKE 'rebase\\_%'
     ORDER BY c.relname
 `;
 
