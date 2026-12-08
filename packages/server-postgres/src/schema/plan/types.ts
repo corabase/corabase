@@ -446,6 +446,13 @@ export interface ViewPlan {
      * (`rebase:view:<hash>`): a view whose comment differs is recreated.
      */
     hash: string;
+    /**
+     * Comments a release before this one wrote for the same view, recognised
+     * as current: a view declared `schema: "rebase"` was hashed over
+     * `rebase.<name>` before 0.40, which compiles to `cora` since. Empty for
+     * every other view.
+     */
+    legacyHashes: string[];
 }
 
 /**

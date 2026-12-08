@@ -837,9 +837,12 @@ export async function ensureTables(
             // collection declaring that two rows cannot share a value, and
             // serving without it is serving a promise the database is not
             // keeping.
+            // Dropping the pre-0.40 twin of an index that is there under its
+            // current name only stops writes maintaining two.
             const survivable =
                 action.kind === "add-constraint" ||
                 action.kind === "comment-column" ||
+                action.kind === "drop-index" ||
                 (action.kind === "create-index" && !/CREATE\s+UNIQUE\s+INDEX/i.test(action.sql));
             if (survivable) {
                 failures.push({ kind: action.kind, target: action.target, error: message });

@@ -20,6 +20,7 @@
  */
 import {
     CORABASE_SCHEMA,
+    LEGACY_CORABASE_SCHEMA,
     legacySchemaReferences,
     rewriteLegacySchemaReferences,
     type SecurityRule,
@@ -833,7 +834,21 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
             indexes: materialized
                 ? buildTableIndexSpecs(descriptor)
                     .map(spec => tableIndexStatement({ ...spec, table: viewRowsName(name) }).replace(/;$/, ""))
-                : []
+                : [],
+            // What a release before 0.40 hashed for a view declared
+            // `schema: "rebase"`, which compiles to `cora` since: its
+            // qualified name and its indexes' names said `rebase`.
+            legacy: schema === CORABASE_SCHEMA
+                ? {
+                    qualified: `${LEGACY_CORABASE_SCHEMA}.${name}`,
+                    indexes: materialized
+                        ? buildTableIndexSpecs(descriptor).map(spec => {
+                            const old = { ...spec, schema: LEGACY_CORABASE_SCHEMA };
+                            return tableIndexStatement({ ...old, indexName: deriveIndexName(old), table: viewRowsName(name) }).replace(/;$/, "");
+                        })
+                        : []
+                }
+                : undefined
         }];
     });
     const named = (query: string, view: { schema: string; name: string }) =>
@@ -864,20 +879,24 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
     };
     for (const view of withDependencies) place(view);
 
-    return ordered.map(({ authored, ...view }) => ({
-        ...view,
-        // Of the text the author wrote, not the rewritten one — as the
-        // `backend/sql` ledger keeps a file's own hash: a view a release
-        // created before the rewrite (bound by OID, so already reading `cora`)
-        // is not dropped and recreated because of it.
-        hash: createHash("sha256")
+    // Of the text the author wrote, not the rewritten one — as the
+    // `backend/sql` ledger keeps a file's own hash: a view a release created
+    // before the rewrite (bound by OID, so already reading `cora`) is not
+    // dropped and recreated because of it.
+    const hashOf = (view: typeof ordered[number], qualified: string, indexes: string[]): string =>
+        createHash("sha256")
             // `gated`: a materialized view is its stored rows behind a view
             // that serves them to its roles (0.29.0 created the bare matview).
-            .update(JSON.stringify([view.qualified, authored, view.materialized, view.idColumns,
-                ...(view.materialized ? ["gated", view.roles, view.indexes] : [])]))
+            .update(JSON.stringify([qualified, view.authored, view.materialized, view.idColumns,
+                ...(view.materialized ? ["gated", view.roles, indexes] : [])]))
             .digest("hex")
-            .slice(0, 16)
-    }));
+            .slice(0, 16);
+    return ordered.map(planned => {
+        const { authored, legacy, ...view } = planned;
+        const hash = hashOf(planned, view.qualified, view.indexes);
+        const old = legacy ? hashOf(planned, legacy.qualified, legacy.indexes) : undefined;
+        return { ...view, hash, legacyHashes: old !== undefined && old !== hash ? [old] : [] };
+    });
 }
 
 /**

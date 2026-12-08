@@ -29,7 +29,8 @@
  * answering a narrower question than the one declared, so a predicate this
  * cannot read as the same is not adopted.
  */
-import { isCorabaseIndexName, renderPredicate, type TableIndexSpec } from "./table-index";
+import { CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA } from "@corabase/types";
+import { deriveIndexName, isCorabaseIndexName, renderPredicate, type TableIndexSpec } from "./table-index";
 
 /** What the catalogue says about one existing index. */
 export interface ExistingIndexShape {
@@ -157,11 +158,29 @@ export function indexMatchesSpec(spec: TableIndexSpec, shape: ExistingIndexShape
 }
 
 /**
+ * The name a release before 0.40 derived for `spec`, when that differs from
+ * its name now; `undefined` otherwise.
+ *
+ * The fingerprint hashes the table's schema, and `schema: "rebase"` (every
+ * scaffold's users table before 0.40) compiles to `cora` since then, so every
+ * index on such a table — declared or derived for a foreign key — was named
+ * over `s: "rebase"` and is now named over `s: "cora"`. The schema rename
+ * keeps the old name. Names are frozen, so the old one is recognised here
+ * rather than the fingerprint changed (0.40 and 0.41 shipped the new names).
+ */
+export function preCorabaseIndexName(spec: TableIndexSpec): string | undefined {
+    if (spec.schema !== CORABASE_SCHEMA) return undefined;
+    const legacy = deriveIndexName({ ...spec, schema: LEGACY_CORABASE_SCHEMA });
+    return legacy === spec.indexName ? undefined : legacy;
+}
+
+/**
  * The renames that make existing indexes the declared ones: for each spec
  * whose derived name the catalogue does not hold, the first existing index on
  * its table with the same definition — never one carrying a Corabase name (it is
- * some declaration's, or one a removed declaration left for push to drop), and
- * never the same one twice.
+ * some declaration's, or one a removed declaration left for push to drop),
+ * except the name a release before 0.40 derived for this very spec
+ * ({@link preCorabaseIndexName}), and never the same one twice.
  */
 export function planIndexAdoptions(
     specs: readonly TableIndexSpec[],
@@ -172,8 +191,10 @@ export function planIndexAdoptions(
     const adoptions: IndexAdoption[] = [];
     for (const spec of specs) {
         if (held.has(`${spec.schema}.${spec.indexName}`)) continue;
-        const match = shapes.find(shape =>
-            !taken.has(`${shape.schema}.${shape.index}`) && !isCorabaseIndexName(shape.index) && indexMatchesSpec(spec, shape));
+        const legacy = preCorabaseIndexName(spec);
+        const free = (shape: ExistingIndexShape) => !taken.has(`${shape.schema}.${shape.index}`) && indexMatchesSpec(spec, shape);
+        const match = (legacy !== undefined ? shapes.find(shape => shape.index === legacy && free(shape)) : undefined)
+            ?? shapes.find(shape => !isCorabaseIndexName(shape.index) && free(shape));
         if (!match) continue;
         taken.add(`${match.schema}.${match.index}`);
         held.add(`${spec.schema}.${spec.indexName}`);
@@ -182,7 +203,42 @@ export function planIndexAdoptions(
     return adoptions;
 }
 
+/** An index under its pre-0.40 name that a release since built again under the current one. */
+export interface LegacyIndexTwin {
+    schema: string;
+    table: string;
+    index: string;
+}
+
+/**
+ * The indexes still under their pre-0.40 name ({@link preCorabaseIndexName})
+ * whose declared twin is already there under the current name: a 0.40 or 0.41
+ * boot built it beside them, and every write has maintained both since. Only
+ * a twin that is the same definition, beside a current index that is valid
+ * and the same definition too.
+ */
+export function planLegacyIndexTwins(
+    specs: readonly TableIndexSpec[],
+    shapes: readonly ExistingIndexShape[]
+): LegacyIndexTwin[] {
+    const twins: LegacyIndexTwin[] = [];
+    for (const spec of specs) {
+        const legacy = preCorabaseIndexName(spec);
+        if (legacy === undefined) continue;
+        const current = shapes.find(shape => shape.schema === spec.schema && shape.index === spec.indexName);
+        const old = shapes.find(shape => shape.schema === spec.schema && shape.index === legacy);
+        if (!current || !old || !indexMatchesSpec(spec, current) || !indexMatchesSpec(spec, old)) continue;
+        twins.push({ schema: spec.schema, table: spec.table, index: legacy });
+    }
+    return twins;
+}
+
 const quoteIdent = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
+
+/** The `DROP INDEX` of one {@link LegacyIndexTwin}. */
+export function legacyIndexTwinDropStatement(twin: LegacyIndexTwin, options: { concurrently: boolean }): string {
+    return `DROP INDEX ${options.concurrently ? "CONCURRENTLY " : ""}IF EXISTS ${quoteIdent(twin.schema)}.${quoteIdent(twin.index)};`;
+}
 
 /** The `ALTER INDEX … RENAME TO …` for one adoption. */
 export function indexAdoptionStatement(adoption: IndexAdoption): string {

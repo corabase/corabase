@@ -40,7 +40,7 @@ import {
     searchIndexStatements
 } from "../search-column";
 import { tableIndexStatement, sortIndexSpecs } from "../table-index";
-import { indexAdoptionStatement, planIndexAdoptions, type ExistingIndexShape } from "../index-adoption";
+import { indexAdoptionStatement, legacyIndexTwinDropStatement, planIndexAdoptions, planLegacyIndexTwins, type ExistingIndexShape } from "../index-adoption";
 import { vectorIndexStatement, type SkippedVectorIndex } from "../vector-index";
 import { customTypesAgree, typesAgree, type ColumnTypeDrift } from "../column-type-drift";
 
@@ -283,7 +283,8 @@ export interface DiffOptions {
 export interface EnsureAction {
     kind: "create-enum" | "create-table" | "enable-rls" | "add-column" | "add-constraint" | "rename-column"
         | "create-extension" | "create-function" | "create-index" | "comment-column"
-        | "add-enum-value" | "set-not-null" | "drop-not-null" | "set-default" | "create-trigger" | "rename-index";
+        | "add-enum-value" | "set-not-null" | "drop-not-null" | "set-default" | "create-trigger" | "rename-index"
+        | "drop-index";
     /** Qualified target, for logging: `public.posts` or `public.posts.title`. */
     target: string;
     sql: string;
@@ -1096,6 +1097,18 @@ export function diffPlanAgainstCatalogue(
             kind: "rename-index",
             target: `${adoption.schema}.${adoption.table}`,
             sql: indexAdoptionStatement(adoption)
+        });
+    }
+    //    The one index boot drops: a declared index still under the name a
+    //    release before 0.40 derived (see `preCorabaseIndexName`), whose twin a
+    //    0.40/0.41 boot built under the current name. Same definition, both
+    //    valid, so nothing reads differently once it is gone; writes stop
+    //    maintaining two.
+    for (const twin of planLegacyIndexTwins(declaredIndexes, existing.indexShapes ?? [])) {
+        actions.push({
+            kind: "drop-index",
+            target: `${twin.schema}.${twin.table}`,
+            sql: legacyIndexTwinDropStatement(twin, { concurrently: concurrent(twin.schema, twin.table) })
         });
     }
     for (const spec of declaredIndexes) {
