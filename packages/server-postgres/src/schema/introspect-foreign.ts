@@ -100,7 +100,7 @@ export function translateSupabaseRoles(rule: SecurityRule): { rule: SecurityRule
 /**
  * The plain indexes of a table as `indexes` entries: columns only, no
  * expression, no predicate, btree / gin / brin, not unique (a unique index is
- * the column's `unique`). An index on a link's column alone is left out: the
+ * the column's `unique`), a btree's INCLUDE columns as its `include`. An index on a link's column alone is left out: the
  * relation indexes it. Everything else is returned in `unsupported`, with the
  * SQL that recreates it.
  */
@@ -117,7 +117,9 @@ export function plainIndexes(
         if (columns && columns.length === 1 && linkColumns.has(columns[0]) && row.method === "btree" && !row.predicate) continue;
         const method = row.method === "btree" || row.method === "gin" || row.method === "brin" ? row.method : null;
         const keys = columns?.map(column => keyByColumn.get(column));
-        if (!columns || !method || row.unique || row.predicate || !keys || keys.some(key => key === undefined)) {
+        const included = Array.isArray(row.include_names) ? row.include_names.map(column => keyByColumn.get(column)) : [];
+        if (!columns || !method || row.unique || row.predicate || !keys || keys.some(key => key === undefined) ||
+            (included.length > 0 && method !== "btree") || included.some(key => key === undefined)) {
             unsupported.push(row);
             continue;
         }
@@ -132,9 +134,11 @@ export function plainIndexes(
             unsupported.push(row);
             continue;
         }
+        const include = included.filter((key): key is string => key !== undefined);
         indexes.push({
             columns: [first, ...more],
             ...(method !== "btree" ? { using: method } : {}),
+            ...(include.length > 0 ? { include } : {}),
             reason: `carried over from ${row.index_name}`
         });
     }

@@ -308,17 +308,27 @@ export const INDEXES_QUERY = `
 /**
  * Every non-primary index with its keys: the plain ones (columns, no
  * expression) become a table's `indexes`; the rest are reported.
+ *
+ * `indkey` lists a covering index's INCLUDE columns after its keys, and only
+ * the first `indnkeyatts` are keys: read as keys, `("when") INCLUDE (slug)`
+ * came back as a two-key index, and the next push swapped the covering index
+ * for it. `include_names` holds the rest (`null` when there are none).
  */
 export const INDEX_DEFINITIONS_QUERY = `
     SELECT t.relname AS table_name,
            ic.relname AS index_name,
            am.amname AS method,
            i.indisunique AS unique,
-           CASE WHEN 0 = ANY (i.indkey::int2[]) THEN NULL ELSE
+           CASE WHEN 0 = ANY ((i.indkey::int2[])[0:i.indnkeyatts - 1]) THEN NULL ELSE
                (SELECT array_agg(a.attname::text ORDER BY k.ord)
                 FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
-                JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum)
+                JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+                WHERE k.ord <= i.indnkeyatts)
            END AS column_names,
+           (SELECT array_agg(a.attname::text ORDER BY k.ord)
+            FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+            JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+            WHERE k.ord > i.indnkeyatts) AS include_names,
            (SELECT array_agg((o.opt & 1) = 1 ORDER BY o.ord)
             FROM unnest(i.indoption::int2[]) WITH ORDINALITY AS o(opt, ord)) AS descending,
            pg_get_expr(i.indpred, i.indrelid) AS predicate,
