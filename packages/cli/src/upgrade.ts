@@ -1462,6 +1462,78 @@ function walkProjectSource(
     walk(projectRoot, "");
 }
 
+/** One line that runs the CLI under its pre-rename package name, as {@link findLegacyCliCommands} reports it. */
+export interface LegacyCommandLine {
+    /** Relative to the project root, POSIX separators. */
+    file: string;
+    /** 1-based. */
+    line: number;
+    /** The line as written, trimmed (and without a trailing comma). */
+    text: string;
+}
+
+/** The CLI's package from before the rename, as a command line names it: `npx @rebasepro/cli@latest …`. */
+const LEGACY_CLI_PACKAGE = /@rebasepro\/cli(?![\w-])/;
+
+/** A CI definition: GitHub Actions, GitLab, Bitbucket, CircleCI, Azure Pipelines. */
+function isCiDefinition(name: string, dir: string): boolean {
+    if (/\.ya?ml$/.test(name) && path.basename(dir) === "workflows" && path.basename(path.dirname(dir)) === ".github") return true;
+    if (/\.ya?ml$/.test(name) && path.basename(dir) === ".circleci") return true;
+    return /^(?:\.gitlab-ci|bitbucket-pipelines|azure-pipelines)\.ya?ml$/.test(name);
+}
+
+const DOCKERFILE = /^(?:Dockerfile[\w.-]*|[\w.-]+\.Dockerfile)$/;
+
+/**
+ * The command lines that still run `@rebasepro/cli`: a `package.json` script,
+ * a CI step, a Dockerfile `RUN`. Reported, never rewritten.
+ *
+ * `@rebasepro/*` stops at 0.38, so after the upgrade each of these still
+ * fetches that CLI, which looks for `@rebasepro/server-*` in a project that
+ * now pins `@corabase/*` and refuses — in CI, after a local upgrade that
+ * reported success. They are not rewritten because a command line is the
+ * project's own decision (a pinned version, a cache key, a mirror), and a
+ * text substitution inside one cannot tell what else it changes.
+ */
+export function findLegacyCliCommands(projectRoot: string, git: GitRunner = runGit): LegacyCommandLine[] {
+    const found: LegacyCommandLine[] = [];
+    const lineAt = (text: string, offset: number): number => text.slice(0, offset).split("\n").length;
+    const lineText = (text: string, line: number): string =>
+        (text.split(/\r?\n/)[line - 1] ?? "").trim().replace(/,$/, "");
+    walkProjectSource(projectRoot, git, (full, name, dir) => {
+        const manifest = name === "package.json";
+        if (!manifest && !isCiDefinition(name, dir) && !DOCKERFILE.test(name)) return;
+        let text: string;
+        try {
+            text = fs.readFileSync(full, "utf8");
+        } catch {
+            return;
+        }
+        if (!LEGACY_CLI_PACKAGE.test(text)) return;
+        const file = relativeTo(projectRoot, full);
+        if (manifest) {
+            // Scripts only: the dependency itself is the pin pass's to rename.
+            let scripts: JsonNode | undefined;
+            try {
+                scripts = memberValue(scanJson(text), ["scripts"]);
+            } catch {
+                return;
+            }
+            if (scripts?.kind !== "object") return;
+            for (const member of scripts.members) {
+                if (member.value.kind !== "string" || !LEGACY_CLI_PACKAGE.test(member.value.value)) continue;
+                const line = lineAt(text, member.keyStart);
+                found.push({ file, line, text: lineText(text, line) });
+            }
+            return;
+        }
+        text.split(/\r?\n/).forEach((content, index) => {
+            if (LEGACY_CLI_PACKAGE.test(content) && !/^\s*#/.test(content)) found.push({ file, line: index + 1, text: content.trim() });
+        });
+    });
+    return found.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+}
+
 /**
  * The legacy project-file names in prose — `.rebase/state.json`,
  * `.corabase-dev-url`, `corabase.resources.json` — as the scaffold's agent

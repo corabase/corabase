@@ -19,6 +19,7 @@ import {
     applyUpgradePlan,
     detectInstaller,
     downgradedPins,
+    findLegacyCliCommands,
     installCommand,
     isDowngrade,
     isExactVersion,
@@ -30,6 +31,7 @@ import {
     resolveTarget,
     UpgradeError,
     type ChangedPin,
+    type LegacyCommandLine,
     type OverrideFinding,
     type SkippedSpec,
     type UnreadableFile,
@@ -85,6 +87,8 @@ ${chalk.bold("What it changes")}
   rewritten — source files, stylesheets, HTML, tsconfig/jsconfig paths — and so
   is the scope in the agent instruction files (CLAUDE.md, AGENTS.md, .cursorrules,
   .windsurfrules, .github/copilot-instructions.md, ai-instructions.md).
+  Command lines that run @rebasepro/cli (package.json scripts, CI workflows,
+  Dockerfiles) are listed with what to change, and left as written.
   The files Corabase keeps in the project take their current names: .corabase/ is
   moved to .corabase/, corabase.resources.json to corabase.resources.json, and
   .corabase-dev-url, .corabase-dev-port, .corabase-dev-secrets.json and .corabaseignore
@@ -136,6 +140,12 @@ export interface UpgradeResult {
     projectFiles: ProjectFileRename[];
     /** The files whose `rebasepro/server` image reference now names `corabase/server`. */
     runtimeImage: string[];
+    /**
+     * The command lines (package.json scripts, CI steps, Dockerfiles) that
+     * still run `@rebasepro/cli`, left as written: each is to be changed to
+     * `@corabase/cli` by hand.
+     */
+    legacyCommands: LegacyCommandLine[];
 }
 
 /**
@@ -339,6 +349,10 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
     if (!json && runtimeImage.length > 0) {
         console.log(chalk.gray(`  ${dryRun ? "Would point" : "Pointed"} the runtime image at corabase/server (was rebasepro/server) in ${runtimeImage.join(", ")}.`));
     }
+    // Command lines that fetch the CLI by its old name are the project's own
+    // to change; listed, so a CI job does not fetch the 0.38 CLI after this
+    // reported success.
+    const legacyCommands = findLegacyCliCommands(projectRoot);
     // The files Corabase keeps in the project follow: `.corabase/` and the rest
     // take their current names, and `.gitignore` keeps ignoring them.
     const projectFiles = renameLegacyProjectFiles(projectRoot, dryRun);
@@ -403,7 +417,8 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         wouldRefuse: dryRun ? downgradeRefusal : null,
         skills,
         projectFiles,
-        runtimeImage
+        runtimeImage,
+        legacyCommands
     };
 
     const databaseNotice = wrote || installed ? await runningDatabaseNotice(projectRoot, plan.target) : [];
@@ -421,6 +436,11 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         wouldRefuse: dryRun ? downgradeRefusal : null,
         migrateFirst: legacyNotice.length > 0
     });
+    const commandsNotice = legacyCommandsNotice(legacyCommands);
+    if (commandsNotice.length > 0) {
+        for (const line of commandsNotice) console.log(chalk.yellow(line));
+        console.log("");
+    }
     const skillsNotice = skillsRefreshNotice(skills);
     if (skillsNotice.length > 0) {
         for (const line of skillsNotice) console.log(skills?.reason === "failed" ? chalk.yellow(line) : chalk.gray(line));
@@ -494,6 +514,16 @@ export function skillsRefreshNotice(skills: SkillsRefresh | null): string[] {
         default:
             return [`⚠ The agent skills (${which}) were not refreshed. Run \`cora skills install\` to bring them to the new release.`];
     }
+}
+
+/** What to say about the command lines that still run `@rebasepro/cli`; nothing when there are none. */
+export function legacyCommandsNotice(commands: readonly LegacyCommandLine[]): string[] {
+    if (commands.length === 0) return [];
+    return [
+        `⚠ ${commands.length === 1 ? "This command line still runs" : "These command lines still run"} the CLI by its old name, @rebasepro/cli, which stops at 0.38 and does not work with @corabase packages:`,
+        ...commands.map(command => `    ${command.file}:${command.line}  ${command.text}`),
+        "  Change @rebasepro/cli to @corabase/cli in each; it installs the same `rebase` command beside `cora`. They were left as written."
+    ];
 }
 
 /**
