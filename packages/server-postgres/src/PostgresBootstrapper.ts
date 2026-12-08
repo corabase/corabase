@@ -2769,7 +2769,17 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                 );
             }
             try {
-                const plan = await applySqlFilesOn(session, files, { warn: (message) => logger.warn(message) });
+                const warn = (message: string) => logger.warn(message);
+                // On a database moved to `cora`, a file that retypes or drops a
+                // moved table's column meets that table's compatibility view:
+                // lifted around the files, as around the table DDL. Only when a
+                // file is to run, so a boot with nothing to apply leaves them be.
+                const pending = await applySqlFilesOn(session, files, { dryRun: true, warn });
+                const apply = () => applySqlFilesOn(session, files, { warn });
+                const { withCompatViewsLifted } = await import("./schema/legacy-schema");
+                const plan = pending.apply.length === 0
+                    ? await apply()
+                    : await withCompatViewsLifted(async (text) => (await session.query(text)).rows, apply);
                 for (const file of plan.apply) log?.(`applied ${file.name}${file.changed ? " (changed)" : ""}`);
                 return { dir: source, applied: plan.apply.map(file => file.name), unchanged: plan.unchanged, removed: plan.removed };
             } finally {
