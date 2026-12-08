@@ -32,6 +32,7 @@ import {
     type VisibleTargets
 } from "./junction-writes";
 import { reachedDatabase } from "../utils/pg-error-utils";
+import { explainZeroRowWrite } from "./write-denial";
 
 /** One element of a membership write, as the caller sent it. */
 interface RelationLinkElement {
@@ -427,7 +428,7 @@ export class RelationWriteService {
                     .keyByParentId.get(String(sourceEntityId));
 
                 if (sourceKeyValue === undefined) {
-                    throw new Error(
+                    throw ApiError.badRequest(
                         `Cannot write relation '${relation.name}' on '${owner.slug}': row ` +
                         `'${sourceEntityId}' has no value in \`sourceKey: ` +
                         `"${sourceKeyField(this.registry, owner, relation)}"\`, so there is nothing ` +
@@ -443,8 +444,27 @@ export class RelationWriteService {
                         .set({ [fkField]: null })
                         .where(and(eq(foreignKeyColumn, sourceKeyValue), visible));
                 } else {
-                    const parsedNewTargetId = parseIdValues(newValue as string | number, targetPks)[targetIdInfo.fieldName];
+                    let parsedNewTargetId: unknown;
+                    try {
+                        parsedNewTargetId = parseIdValues(newValue as string | number, targetPks)[targetIdInfo.fieldName];
+                    } catch (error) {
+                        throw ApiError.badRequest(
+                            `Cannot link '${label}' to ${JSON.stringify(newValue)}: ` +
+                            `${error instanceof Error ? error.message : String(error)}`
+                        );
+                    }
                     const targetIdField = targetTable[targetIdInfo.fieldName as keyof typeof targetTable] as AnyPgColumn;
+                    const pointAt = [eq(targetIdField, parsedNewTargetId), ...(visible ? [visible] : [])];
+                    const missing = `No '${target.slug}' row '${String(newValue)}' to link as '${label}'.`;
+
+                    // Before anything is unlinked: a row that is not there for
+                    // this caller cannot be linked, and the current link stays.
+                    const present = await tx
+                        .select({ present: sql<number>`1` })
+                        .from(targetTable)
+                        .where(and(...pointAt))
+                        .limit(1);
+                    if (present.length === 0) throw ApiError.notFound(missing);
 
                     // A `hasOne` points one row here: unpoint the current one,
                     // then point the new one.
@@ -453,10 +473,23 @@ export class RelationWriteService {
                         .set({ [fkField]: null })
                         .where(and(eq(foreignKeyColumn, sourceKeyValue), visible));
 
-                    await tx
+                    // A policy can still refuse the update of a row it lets the
+                    // caller read: refused, the write's transaction (unpoint
+                    // included) rolls back, as the junction writer refuses.
+                    const pointed = await tx
                         .update(targetTable)
                         .set({ [fkField]: sourceKeyValue })
-                        .where(and(eq(targetIdField, parsedNewTargetId), visible));
+                        .where(and(...pointAt));
+                    if ((pointed.rowCount ?? 0) === 0) {
+                        throw await explainZeroRowWrite(
+                            tx,
+                            targetTable,
+                            pointAt,
+                            `Not allowed to link '${target.slug}' row '${String(newValue)}' as '${label}': ` +
+                            "a row-level security policy rejected the write.",
+                            missing
+                        );
+                    }
                 }
             } catch (e) {
                 if (e instanceof ApiError || (e as Error)?.name === "ApiError" || reachedDatabase(e)) throw e;
