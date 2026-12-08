@@ -291,6 +291,18 @@ describe("finding the package.json files", () => {
         expect(read("apps/site/nested/package.json")).toContain("0.21.0");
     });
 
+    it("walks a directory whose name merely starts with dist", () => {
+        // `distribution/`, `distributors/`: source somebody wrote, not build output.
+        const pin = JSON.stringify({ dependencies: { "@corabase/types": "0.19.1" } });
+        write("distribution/package.json", pin);
+        write("dist_types/package.json", pin);
+        write("dist.old/package.json", pin);
+
+        const found = discoverProjectFiles(root, notARepository).packageJsons
+            .map(f => path.relative(root, f).split(path.sep).join("/"));
+        expect(found).toEqual(["distribution/package.json"]);
+    });
+
     it("reports every path relative to the project root, with forward slashes", () => {
         write("frontend/package.json", JSON.stringify({ dependencies: { "@corabase/cms": "0.19.1" } }));
         expect(planUpgrade(root, "0.21.0").changed[0].file).toBe("frontend/package.json");
@@ -835,6 +847,19 @@ describe("a project from before the rename to Corabase", () => {
             "}",
             ""
         ].join("\n"));
+    });
+
+    it("rewrites imports under a directory whose name merely starts with dist, and none in build output", () => {
+        const source = "import { Button } from \"@rebasepro/ui\";\n";
+        write("frontend/src/distributors/List.tsx", source);
+        write("frontend/src/districts/Map.tsx", source);
+        // Build output, never entered:
+        write("dist/index.js", source);
+        write("dist-bundle/backend/index.js", source);
+        write("frontend/dist_types/x.d.ts", source);
+
+        expect(rewriteLegacyImports(root)).toEqual(["frontend/src/distributors/List.tsx", "frontend/src/districts/Map.tsx"]);
+        expect(read("dist-bundle/backend/index.js")).toBe(source);
     });
 
     it("rewrites its imports and tsconfig paths, and nothing under node_modules", () => {

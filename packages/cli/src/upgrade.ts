@@ -189,7 +189,17 @@ export interface ProjectFiles {
  * or not git ignores them.
  */
 function skipDirectory(name: string): boolean {
-    return name === "node_modules" || name.startsWith("dist") || name.startsWith(".");
+    return name === "node_modules" || isBuildOutput(name) || name.startsWith(".");
+}
+
+/**
+ * `dist` and the build outputs named after it (`dist-bundle`,
+ * `dist-bundle-admin`, `dist_types`, `dist.old`). Not every name that starts
+ * with the letters: `distribution/`, `distributors/` and `districts/` are
+ * source somebody wrote.
+ */
+function isBuildOutput(name: string): boolean {
+    return /^dist(?:$|[-_.])/.test(name);
 }
 
 /** `git -C <cwd> …`, returning stdout. Throws when git is missing or refuses. */
@@ -1386,7 +1396,7 @@ const GENERATED_DOT_DIRECTORIES = new Set([
  * (`.claude/worktrees/<name>`), and not this project's source.
  */
 function walkForImports(name: string, dir: string): boolean {
-    if (name === "node_modules" || name.startsWith("dist") || GENERATED_DOT_DIRECTORIES.has(name)) return false;
+    if (name === "node_modules" || isBuildOutput(name) || GENERATED_DOT_DIRECTORIES.has(name)) return false;
     return !fs.existsSync(path.join(dir, ".git"));
 }
 
