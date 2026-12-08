@@ -5,32 +5,40 @@ import { LOGO_FACETS, LOGO_VIEW_BOX } from "../data/logo";
 import { NeatCanvas } from "../gradient/NeatCanvas";
 import { HERO_TONES, RIBBON_PALETTES } from "../data/neat-config";
 import { FONT, GROUND, INK } from "../theme";
-import { STING_CUES as CUE, STING_FRAMES } from "./cues";
+import { STING_CUES as CUE } from "./cues";
 
-/** The closing framing: close in on the ribbon, so its facets are big. */
-const END = { zoom: 10.5, rz: -0.5, y: -1 };
+/** The camera, at the three places it passes through. Zoom is how close: the
+ *  hold is close in, so the facets are big behind the logo. */
+const RUSH = { zoom: 8, rz: -0.4, y: 0 };
+const HOLD = { zoom: 10.5, rz: -0.5, y: -1 };
+const FRONT = { zoom: 13, rz: -0.62, y: -1.5 };
+/** The ribbon's exposure behind the logo, and at the front. */
+const DIM = 0.22;
+const FULL = 1;
 
 /**
  * THE LOGO STING — a 2.7-second opener to put in front of a film.
  *
  *   rise    the ribbon rushes across the whole frame, fast
- *   hit     it pulls back to its corner, and the mark lands on clear ground
+ *   hit     it settles behind the logo, way bigger and dim, and the mark lands
  *           with a ring going out from it and the frame kicking once
  *   chime   the wordmark slides out from behind the mark into the lockup
- *   out     the lockup and the corner ribbon leave together; the ribbon
- *           comes back big and dim over the whole frame, unmasked, drifts,
- *           and fades to black: the last frame is all black
+ *   out     the lockup leaves and the same ribbon comes up to full colour,
+ *           pushing toward the camera, and holds to the last frame
+ *
+ * It is ONE ribbon on ONE continuous camera move from the first frame to the
+ * last: no cut, no mask, no second shape. Every camera value and the
+ * ribbon's exposure are smooth functions of the frame.
  *
  * The brand book's rules for the logo (docs/design/BRAND.md §2) hold:
  * the mark moves only as a whole — scale and opacity, never its facets,
- * never rotated or skewed — has no glow or container, and sits on ground,
- * not on the ribbon. The lockup is mark then wordmark on one line, the gap
+ * never rotated or skewed — and has no glow or container. Behind it the
+ * ribbon is held dim, so the lockup reads on it. The lockup is mark then wordmark on one line, the gap
  * half the mark's width; the wordmark is "Corabase", Instrument Sans 600,
  * −0.02em, in the strongest ink.
  *
  * The ribbon is the home page's: the `origin` palette in the `lit`
- * register, settling on the home hero's camera (website NeatBackground,
- * homePose).
+ * register (website NeatBackground).
  *
  * The sound (public/sting/sting.wav) is composed from the same cues by
  * scripts/compose-sting.mjs.
@@ -50,23 +58,16 @@ const StaticMark: React.FC<{ size: number }> = ({ size }) => (
  *  motion never jumps. Neat's own speed is ~0.2, so FAST has to be large. */
 function ribbonTime(frame: number, fps: number): number {
     const FAST = 30;
-    const SLOW = 1.2;
-    const HOLD = 5;
+    const SLOW = 1.5;
+    const END = 6;
     let t = 0;
     for (let f = 0; f < frame; f++) {
         const settle = ramp(f, CUE.rise, CUE.hit - CUE.rise + 6, SHIFT);
-        const back = ramp(f, CUE.out, CUE.full - CUE.out, SHIFT);
-        const rest = ramp(f, CUE.full, 10, SHIFT);
-        const speed = FAST + (SLOW - FAST) * settle + (FAST - SLOW) * back + (HOLD - FAST) * rest;
-        t += speed / fps;
+        const front = ramp(f, CUE.out, CUE.full - CUE.out, SHIFT);
+        t += (FAST + (SLOW - FAST) * settle + (END - SLOW) * front) / fps;
     }
     return 3 + t;
 }
-
-/** A radial mask held to the top-right corner, whose reach shrinks from
- *  covering the frame (r = 3) to the film's corner (r = 1). */
-const cornerMask = (r: number) =>
-    `radial-gradient(${52 * r}% ${58 * r}% at 100% 0%, #000 0%, #000 ${22 * r}%, rgb(0 0 0 / 0.45) ${52 * r}%, transparent ${82 * r}%)`;
 
 export const Sting: React.FC = () => {
     const frame = useCurrentFrame();
@@ -93,34 +94,19 @@ export const Sting: React.FC = () => {
         };
     }, [handle]);
 
-    /* ── the ribbon: rushes in close and turned, pulls back to the hero's
-       camera and retreats to its corner before the mark lands, so the mark
-       sits on ground. On the way out it flares in the corner only. ── */
+    /* ── the ribbon: one shape, one camera move. Full colour while it rushes
+       in, dim and close behind the logo, full colour again at the front. ── */
     const rushIn = ramp(frame, CUE.rise, 6);
-    const pullBack = ramp(frame, CUE.rise, CUE.hit - CUE.rise, SHIFT);
-    const retreat = ramp(frame, CUE.hit - 9, 9, SHIFT);
-    /* Out: the corner ribbon leaves with the lockup. Behind black, the camera
-       cuts to a big close framing and the mask comes off; the ribbon fades
-       back in dim over the whole frame, drifts, and fades to black. */
-    const away = ramp(frame, CUE.out, CUE.full - CUE.out, SHIFT);
-    const big = frame >= CUE.full;
-    const DIM = 0.4;
-    const swell = ramp(frame, CUE.full, 8, SHIFT);
-    const dark = ramp(frame, CUE.dark, STING_FRAMES - 1 - CUE.dark, SHIFT);
-    const exposure = big
-        ? DIM * swell * (1 - dark)
-        : rushIn * (1 - 0.5 * retreat) * (1 - away);
-    const reach = 3 - 2 * retreat;
-    /* The home page's hero camera (website NeatBackground homePose, lit). */
-    const HOME_Y = -10.6;
-    const drift = big ? (frame - CUE.full) / (STING_FRAMES - CUE.full) : 0;
-    const camera = big
-        ? { cameraZoom: END.zoom + 0.6 * drift, cameraRotationZ: END.rz - 0.08 * drift, cameraY: END.y }
-        : {
-              cameraZoom: 5.5 - 3.2 * pullBack,
-              cameraRotationZ: 1.1 * (1 - pullBack),
-              cameraY: 6 + (HOME_Y - 6) * pullBack,
-          };
+    const settle = ramp(frame, CUE.rise, CUE.hit - CUE.rise + 4, SHIFT);
+    const dimDown = ramp(frame, CUE.hit - 5, 9, SHIFT);
+    const front = ramp(frame, CUE.out, CUE.full - CUE.out, SHIFT);
+    const exposure = rushIn * (FULL + (DIM - FULL) * dimDown + (FULL - DIM) * front);
+    const between = (a: number, b: number, c: number) => a + (b - a) * settle + (c - b) * front;
+    const camera = {
+        cameraZoom: between(RUSH.zoom, HOLD.zoom, FRONT.zoom),
+        cameraRotationZ: between(RUSH.rz, HOLD.rz, FRONT.rz),
+        cameraY: between(RUSH.y, HOLD.y, FRONT.y),
+    };
 
     /* ── the hit: the mark lands, the ring goes out, the frame kicks ── */
     const land = pop(frame, fps, CUE.hit, SPRING.pop);
@@ -156,17 +142,14 @@ export const Sting: React.FC = () => {
                 Corabase
             </span>
             <AbsoluteFill style={{ transform: kick ? `translateY(${kick}px)` : undefined }}>
-                {exposure > 0 && (
-                    <NeatCanvas
-                        framing="hero"
-                        tone={{ colorBrightness: HERO_TONES.lit.colorBrightness, colorSaturation: HERO_TONES.lit.colorSaturation }}
-                        opacity={HERO_TONES.lit.opacity * exposure}
-                        colors={RIBBON_PALETTES.origin}
-                        time={ribbonTime(frame, fps)}
-                        camera={camera}
-                        style={big ? undefined : { WebkitMaskImage: cornerMask(reach), maskImage: cornerMask(reach) }}
-                    />
-                )}
+                <NeatCanvas
+                    framing="hero"
+                    tone={{ colorBrightness: HERO_TONES.lit.colorBrightness, colorSaturation: HERO_TONES.lit.colorSaturation }}
+                    opacity={HERO_TONES.lit.opacity * exposure}
+                    colors={RIBBON_PALETTES.origin}
+                    time={ribbonTime(frame, fps)}
+                    camera={camera}
+                />
                 {lift > 0 && <AbsoluteFill style={{ background: "#fff", opacity: lift }} />}
 
                 {/* The ring: on the ground, going out from the mark's centre. */}

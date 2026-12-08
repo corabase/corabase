@@ -8,9 +8,9 @@
  *   rise    a band-passed noise whoosh that climbs into the hit, left to right
  *   hit     the mark lands: a falling sub, a low thump and a click
  *   chime   the wordmark slides out: a bell chord (E5 B5 E6) and a little air
- *   out     the lockup leaves and the ribbon comes back, big and dim: a
- *           whoosh climbing into a soft swell, then an airy wash fading out
- *           with the picture
+ *   out     the lockup leaves and the ribbon comes up to full colour: a
+ *           whoosh climbing into a soft swell, then an airy wash under the
+ *           hold
  *
  * Synthesis only, on the launch music's engine (scripts/launch-music); nothing
  * is sampled and every noise source is seeded, so it renders the same bytes
