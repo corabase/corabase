@@ -338,8 +338,15 @@ export async function revokeInternalTableAccess(
     }
 }
 
-// The pre-Corabase names of these constants (their values did not change).
-/** @deprecated Renamed to `CORABASE_USER_ROLE` in 0.39. */
+// The pre-Corabase names of these constants. Each is the same binding as its
+// CORABASE_* name, so it carries the current value, not the one it had under
+// the old name: the request role is `cora_user` since 0.40.
+/**
+ * @deprecated Renamed to `CORABASE_USER_ROLE` in 0.39. It is that constant, so
+ * since 0.40 it is `"cora_user"`, not the `"rebase_user"` it was under this
+ * name. SQL that must name the role a database provisioned before 0.40 may
+ * still run requests as uses `LEGACY_CORABASE_USER_ROLE` from `@corabase/types`.
+ */
 export { CORABASE_USER_ROLE as REBASE_USER_ROLE };
-/** @deprecated Renamed to `CORABASE_INTERNAL_TABLES` in 0.39. */
+/** @deprecated Renamed to `CORABASE_INTERNAL_TABLES` in 0.39; the same list. */
 export { CORABASE_INTERNAL_TABLES as REBASE_INTERNAL_TABLES };

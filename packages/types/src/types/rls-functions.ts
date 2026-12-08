@@ -383,11 +383,26 @@ export function usesRebaseRlsFunctions(sql: string): boolean {
     return usesLegacySchemaRlsFunctions(sql);
 }
 
-// The pre-Corabase names of these constants. Their values follow the
-// CORABASE_* names: `cora` since 0.40.
-/** @deprecated Renamed to `CORABASE_SCHEMA` in 0.39. */
+// The pre-Corabase names of these constants. Each is the same binding as its
+// CORABASE_* name, so it carries the current value, not the one it had under
+// the old name: the schema is `cora` and the roles `cora_*` since 0.40. The
+// values they had are the LEGACY_CORABASE_* constants above.
+/**
+ * @deprecated Renamed to `CORABASE_SCHEMA` in 0.39. It is that constant, so
+ * since 0.40 it is `"cora"`, not `"rebase"`: see {@link LEGACY_CORABASE_SCHEMA}
+ * for the old name.
+ */
 export { CORABASE_SCHEMA as REBASE_SCHEMA };
-/** @deprecated Renamed to `CORABASE_ADMIN_ROLE` in 0.39. */
+/**
+ * @deprecated Renamed to `CORABASE_ADMIN_ROLE` in 0.39. It is that constant, so
+ * since 0.40 it is `"cora_admin"`, not `"rebase_admin"`: see
+ * {@link LEGACY_CORABASE_ADMIN_ROLE} for the old name.
+ */
 export { CORABASE_ADMIN_ROLE as REBASE_ADMIN_ROLE };
-/** @deprecated Renamed to `CORABASE_ADMIN_REQUEST_ROLE` in 0.39. */
+/**
+ * @deprecated Renamed to `CORABASE_ADMIN_REQUEST_ROLE` in 0.39. It is that
+ * constant, so since 0.40 it is `"cora_admin_request"`, not
+ * `"rebase_admin_request"`: see {@link LEGACY_CORABASE_ADMIN_REQUEST_ROLE} for
+ * the old name.
+ */
 export { CORABASE_ADMIN_REQUEST_ROLE as REBASE_ADMIN_REQUEST_ROLE };
