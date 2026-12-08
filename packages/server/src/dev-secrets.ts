@@ -123,6 +123,20 @@ export function resolveDevSecretsFile(env: NodeJS.ProcessEnv = process.env): str
 }
 
 /**
+ * The name a 0.38 run cached a `CORABASE_*` secret under, if it had one.
+ *
+ * The legacy file is copied verbatim, so the service key and the VAPID pair a
+ * 0.38 run generated sit under `REBASE_SERVICE_KEY` and `REBASE_VAPID_*`.
+ * Looking them up only by the new name regenerated them: a new dev service key
+ * under every script holding the old one, and a new VAPID pair that every push
+ * subscription made before the upgrade no longer matches. The new name still
+ * wins when both are cached.
+ */
+function legacyName(name: string): string | undefined {
+    return name.startsWith("CORABASE_") ? `REBASE_${name.slice("CORABASE_".length)}` : undefined;
+}
+
+/**
  * Open the cache.
  *
  * Reading a malformed file is treated as an empty cache rather than an error:
@@ -169,7 +183,10 @@ export function openDevSecretStore(file = resolveDevSecretsFile()): DevSecretSto
     return {
         file,
         get usable() { return usable; },
-        get: (name) => cache[name],
+        get: (name) => {
+            const legacy = legacyName(name);
+            return cache[name] ?? (legacy === undefined ? undefined : cache[legacy]);
+        },
         set: (name, value) => {
             cache[name] = value;
             flush();
