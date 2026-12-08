@@ -319,11 +319,30 @@ describe("consent page: someone signed in to this app in this browser", () => {
         await page.submit();
         expect(page.calls.map(c => [c.url, c.body])).toEqual([["/api/auth/refresh", { refreshToken: "console-refresh" }]]);
         expect(page.el("session_token").value).toBe("renewed");
-        // Handed back under the SDK's key since the rename, the pre-rename one cleared.
-        expect(JSON.parse(storage.get("corabase_auth")!)).toEqual({
+        // Handed back under the key it was read from: a frontend built with the
+        // pre-rename SDK reads only `rebase_auth`, and would be signed out by a
+        // pair moved to `corabase_auth` after its refresh token was rotated.
+        expect(JSON.parse(storage.get("rebase_auth")!)).toEqual({
             accessToken: "renewed", refreshToken: "rotated", expiresAt: 123, user: { email: "dev@example.com" }
         });
-        expect(storage.has("rebase_auth")).toBe(false);
+        expect(storage.has("corabase_auth")).toBe(false);
+    });
+
+    it("renews a session kept under corabase_auth in place, and leaves a rebase_auth it did not read alone", async () => {
+        const stale = JSON.stringify({ accessToken: "old-frontend", refreshToken: "old-refresh", expiresAt: 1, user: { email: "old@example.com" } });
+        const storage = new Map([
+            ["corabase_auth", JSON.stringify({ accessToken: "t", refreshToken: "console-refresh", expiresAt: Date.now() - 1000, user: { email: "dev@example.com" } })],
+            ["rebase_auth", stale]
+        ]);
+        const page = mount(renderConsentPage(BASE), () => ({
+            status: 200,
+            body: { tokens: { accessToken: "renewed", refreshToken: "rotated", accessTokenExpiresAt: 123 } }
+        }), storage);
+
+        await page.submit();
+        expect(page.calls.map(c => c.body)).toEqual([{ refreshToken: "console-refresh" }]);
+        expect(JSON.parse(storage.get("corabase_auth")!)).toMatchObject({ accessToken: "renewed", refreshToken: "rotated" });
+        expect(storage.get("rebase_auth")).toBe(stale);
     });
 
     it("falls back to signing in here when the session cannot be renewed", async () => {
