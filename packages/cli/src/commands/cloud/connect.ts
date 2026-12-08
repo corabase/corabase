@@ -55,6 +55,16 @@ export const CONNECTOR_URL = "https://app.corabase.dev/mcp";
 export const PLATFORM_TOKEN_KEY_ENV = "CORABASE_PLATFORM_TOKEN_KEY";
 export const PLATFORM_TOKEN_AUDIENCE_ENV = "CORABASE_PLATFORM_TOKEN_AUDIENCE";
 
+/**
+ * Every name the control plane may answer each variable under, the current one
+ * first. A control plane from before the rename (the one in production when
+ * this CLI shipped) answers only the `REBASE_` names; a newer one sends both.
+ * The instance is always told the `CORABASE_` names: the runtime reads those,
+ * and copies a `REBASE_` one over only when the new name is unset.
+ */
+export const PLATFORM_TOKEN_KEY_NAMES = [PLATFORM_TOKEN_KEY_ENV, "REBASE_PLATFORM_TOKEN_KEY"] as const;
+export const PLATFORM_TOKEN_AUDIENCE_NAMES = [PLATFORM_TOKEN_AUDIENCE_ENV, "REBASE_PLATFORM_TOKEN_AUDIENCE"] as const;
+
 /** How often, and for how long, the command asks whether the instance accepts the connector. */
 export const CHECK_INTERVAL_MS = 5_000;
 export const CHECK_TIMEOUT_MS = 10 * 60_000;
@@ -111,12 +121,37 @@ function isLinkedInstance(value: unknown): value is LinkedInstance {
         && (typeof value.verifiedAt === "string" || value.verifiedAt === null || value.verifiedAt === undefined);
 }
 
-function isLinkResponse(value: unknown): value is LinkInstanceResponse {
-    return isRecord(value)
-        && isLinkedInstance(value.instance)
-        && isRecord(value.env)
-        && typeof value.env[PLATFORM_TOKEN_KEY_ENV] === "string"
-        && typeof value.env[PLATFORM_TOKEN_AUDIENCE_ENV] === "string";
+/** The first of `names` that `env` holds as a non-empty string. */
+function firstString(env: Record<string, unknown>, names: readonly string[]): string | undefined {
+    for (const name of names) {
+        const value = env[name];
+        if (typeof value === "string" && value !== "") return value;
+    }
+    return undefined;
+}
+
+/**
+ * The key and the audience out of a link answer's `env`, under whichever name
+ * the control plane used (see {@link PLATFORM_TOKEN_KEY_NAMES}). Null when
+ * either is missing.
+ */
+export function readLinkEnv(env: unknown): { key: string; audience: string } | null {
+    if (!isRecord(env)) return null;
+    const key = firstString(env, PLATFORM_TOKEN_KEY_NAMES);
+    const audience = firstString(env, PLATFORM_TOKEN_AUDIENCE_NAMES);
+    return key !== undefined && audience !== undefined ? { key, audience } : null;
+}
+
+/** A link answer, its `env` read into the two `CORABASE_` names; null when it is not one. */
+function readLinkResponse(value: unknown): LinkInstanceResponse | null {
+    if (!isRecord(value) || !isLinkedInstance(value.instance)) return null;
+    const env = readLinkEnv(value.env);
+    if (!env) return null;
+    return {
+        instance: value.instance,
+        env: { [PLATFORM_TOKEN_KEY_ENV]: env.key, [PLATFORM_TOKEN_AUDIENCE_ENV]: env.audience },
+        created: value.created === true
+    };
 }
 
 function isCheckResult(value: unknown): value is CheckResult {
@@ -214,10 +249,20 @@ async function createLink(
     body: { url: string; name: string; organizationId?: string }
 ): Promise<LinkInstanceResponse> {
     const res: unknown = await client.functions.invoke<unknown>(LINKED_INSTANCES_FUNCTION, body, { method: "POST" });
-    if (!isLinkResponse(res)) {
-        fail("The control plane answered without the instance's variables.", undefined, "bad_response");
+    const linked = readLinkResponse(res);
+    if (!linked) {
+        // The control plane has registered the instance by now (or found it
+        // registered): say so, so the person neither thinks nothing happened
+        // nor fears a rerun adds a second one. A rerun answers the same row.
+        const input = body.url.replace(/^https:\/\//, "");
+        fail(
+            `The control plane registered ${body.url} but answered without the two variables it needs, under any name this CLI reads.`,
+            `Update the CLI and rerun \`cora cloud connect ${input}\` (a rerun reuses the same entry), ` +
+                `or remove it with \`cora cloud connect --remove ${body.url}\`.`,
+            "bad_response"
+        );
     }
-    return res;
+    return linked;
 }
 
 /**
@@ -415,6 +460,9 @@ async function connectInstance(
     console.log("");
     for (const line of lines) console.log(line);
     console.log("");
+    console.log(chalk.gray(
+        `  A server older than Corabase 0.39 reads them as ${PLATFORM_TOKEN_KEY_NAMES[1]} and ${PLATFORM_TOKEN_AUDIENCE_NAMES[1]}.`
+    ));
     console.log("  Then restart it.");
     console.log("");
 

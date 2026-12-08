@@ -19,7 +19,14 @@ vi.mock("../../telemetry", async (importOriginal) => {
 });
 
 import { cloudCommand } from "./index";
-import { normalizeInstanceUrl, waitForInstance, describeCheckFailure } from "./connect";
+import {
+    normalizeInstanceUrl,
+    waitForInstance,
+    describeCheckFailure,
+    readLinkEnv,
+    PLATFORM_TOKEN_AUDIENCE_NAMES,
+    PLATFORM_TOKEN_KEY_NAMES
+} from "./connect";
 import { createTokenClient } from "./context";
 
 class Exited extends Error {
@@ -49,6 +56,13 @@ let savedIsTTY: boolean | undefined;
 let instances: Map<string, Instance>;
 let checks: Array<{ ok: boolean; reason?: string; message?: string }>;
 let requireOrg: boolean;
+/**
+ * The `env` the stand-in answers. The live control plane names the two
+ * variables `REBASE_*` (saas `linkedInstanceEnv`); a newer one sends both
+ * spellings. The default is what production answers today.
+ */
+let linkEnv: Record<string, string>;
+const LIVE_ENV = { REBASE_PLATFORM_TOKEN_KEY: KEY, REBASE_PLATFORM_TOKEN_AUDIENCE: AUDIENCE };
 
 const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -77,7 +91,7 @@ function respond(method: string, url: URL, body: unknown): Response {
         instances.set(instance.id, instance);
         return json(200, {
             instance,
-            env: { CORABASE_PLATFORM_TOKEN_KEY: KEY, CORABASE_PLATFORM_TOKEN_AUDIENCE: AUDIENCE },
+            env: linkEnv,
             created: !existing
         });
     }
@@ -119,6 +133,7 @@ beforeEach(() => {
     instances = new Map();
     checks = [];
     requireOrg = false;
+    linkEnv = LIVE_ENV;
     vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { stdout.push(args.map(String).join(" ")); });
     vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { stderr.push(args.map(String).join(" ")); });
     vi.spyOn(process.stdout, "write").mockImplementation((chunk) => { stdout.push(String(chunk)); return true; });
@@ -173,6 +188,32 @@ describe("cora cloud connect <url>", () => {
         expect(out.env).toEqual({ CORABASE_PLATFORM_TOKEN_KEY: KEY, CORABASE_PLATFORM_TOKEN_AUDIENCE: AUDIENCE });
         expect((out.instance as Instance).url).toBe("https://your-app.com");
         expect(out.check).toEqual({ ok: false, reason: "not_configured", message: "No platform key set" });
+    });
+
+    it.each([
+        ["the live control plane's REBASE_ names", LIVE_ENV],
+        ["both spellings", { ...LIVE_ENV, CORABASE_PLATFORM_TOKEN_KEY: KEY, CORABASE_PLATFORM_TOKEN_AUDIENCE: AUDIENCE }],
+        ["only the CORABASE_ names", { CORABASE_PLATFORM_TOKEN_KEY: KEY, CORABASE_PLATFORM_TOKEN_AUDIENCE: AUDIENCE }]
+    ])("reads the variables from an answer carrying %s, and hands them on under the CORABASE_ names", async (_label, env) => {
+        linkEnv = env;
+        const out = await runJson("your-app.com");
+        expect(out.env).toEqual({ CORABASE_PLATFORM_TOKEN_KEY: KEY, CORABASE_PLATFORM_TOKEN_AUDIENCE: AUDIENCE });
+    });
+
+    it("says the instance is registered, and that a rerun is safe, when the answer carries no variables", async () => {
+        linkEnv = { SOMETHING_ELSE: "x" };
+        await expect(runJson("your-app.com")).rejects.toThrow(Exited);
+        // The first line: the stand-in `process.exit` throws, and the refusal is caught once more on its way out.
+        const error = (JSON.parse(stdout[0]) as { error: { code: string; message: string; hint: string } }).error;
+        expect(error.code).toBe("bad_response");
+        expect(error.hint).toContain("cora cloud connect your-app.com");
+        expect(error.hint).toContain("cora cloud connect --remove https://your-app.com");
+        // The rerun the hint names reuses the row rather than adding another.
+        linkEnv = LIVE_ENV;
+        stdout = [];
+        const again = await runJson("your-app.com");
+        expect(again.created).toBe(false);
+        expect(instances.size).toBe(1);
     });
 
     it("is idempotent: a rerun returns the same instance with created: false", async () => {
@@ -253,6 +294,7 @@ describe("what a person sees", () => {
         expect(out.split("\n")).toContain(`CORABASE_PLATFORM_TOKEN_KEY=${KEY}`);
         expect(out.split("\n")).toContain(`CORABASE_PLATFORM_TOKEN_AUDIENCE=${AUDIENCE}`);
         expect(out).toContain("Then restart it.");
+        expect(out).toContain("older than Corabase 0.39 reads them as REBASE_PLATFORM_TOKEN_KEY and REBASE_PLATFORM_TOKEN_AUDIENCE");
         // --no-wait: the one check up front, and no polling after it.
         expect(checksSent()).toHaveLength(1);
         expect(err).toContain("cora cloud connect your-app.com");
@@ -412,5 +454,31 @@ describe("helpers", () => {
 
         expect(result.ok).toBe(true);
         expect(heard).toEqual(["it refused the connector's token (audience mismatch)"]);
+    });
+});
+
+/** The control plane's source, when it sits beside this repository (`saas/` at the monorepo root). */
+const SAAS_TOKEN_KEY = path.resolve(__dirname, "../../../../..", "saas", "backend", "src", "utils", "platform-token-key.ts");
+
+describe("the variable names the control plane answers", () => {
+    it("reads either spelling, the CORABASE_ one first", () => {
+        expect(readLinkEnv({ REBASE_PLATFORM_TOKEN_KEY: "k", REBASE_PLATFORM_TOKEN_AUDIENCE: "a" })).toEqual({ key: "k", audience: "a" });
+        expect(readLinkEnv({
+            CORABASE_PLATFORM_TOKEN_KEY: "new",
+            CORABASE_PLATFORM_TOKEN_AUDIENCE: "aud",
+            REBASE_PLATFORM_TOKEN_KEY: "old",
+            REBASE_PLATFORM_TOKEN_AUDIENCE: "old-aud"
+        })).toEqual({ key: "new", audience: "aud" });
+        expect(readLinkEnv({ REBASE_PLATFORM_TOKEN_KEY: "k" })).toBeNull();
+    });
+
+    it.runIf(fs.existsSync(SAAS_TOKEN_KEY))("accepts every name saas declares for the key and the audience", () => {
+        const source = fs.readFileSync(SAAS_TOKEN_KEY, "utf8");
+        const declared = [...source.matchAll(/"((?:REBASE|CORABASE)_PLATFORM_TOKEN_(KEY|AUDIENCE))"/g)];
+        expect(declared.length, "no platform-token variable names found in saas platform-token-key.ts").toBeGreaterThan(1);
+        for (const [, name, kind] of declared) {
+            const accepted: readonly string[] = kind === "KEY" ? PLATFORM_TOKEN_KEY_NAMES : PLATFORM_TOKEN_AUDIENCE_NAMES;
+            expect(accepted, `saas answers ${name}; the CLI must read it`).toContain(name);
+        }
     });
 });
