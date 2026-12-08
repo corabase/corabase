@@ -8,6 +8,8 @@ import type { HonoEnv } from "../src/api/types";
 import { fakeDataDriver } from "./helpers/server-a-fakes";
 import { plainTable, tablesFrom } from "./helpers/tables";
 import { compileSchemaDefs } from "../src/schema/load-schema";
+import { aliasLegacyEnvironment } from "../src/legacy-env";
+import * as processSafety from "../src/init/process-safety";
 
 /**
  * `initializeCorabaseBackend` provisions the collection schema. Every caller.
@@ -86,6 +88,10 @@ afterEach(() => {
     process.env.NODE_ENV = originalNodeEnv;
     if (originalMode === undefined) delete process.env.CORABASE_MIGRATE_ON_BOOT;
     else process.env.CORABASE_MIGRATE_ON_BOOT = originalMode;
+    // With its `REBASE_` source gone, the copy takes back the `CORABASE_` value it filled.
+    delete process.env.REBASE_PROVISION;
+    aliasLegacyEnvironment();
+    delete process.env.CORABASE_PROVISION;
     jest.restoreAllMocks();
 });
 
@@ -166,5 +172,35 @@ describe("initializeCorabaseBackend provisions the collection schema", () => {
         delete schemaless.ensureTablePolicies;
 
         await expect(boot(schemaless)).resolves.not.toThrow();
+    });
+
+    it("runs no DDL when CORABASE_PROVISION=false", async () => {
+        process.env.CORABASE_PROVISION = "false";
+        const rec = recorder();
+        await boot(recordingAdapter(rec));
+
+        expect(rec.schemaCalls).toBe(0);
+        expect(rec.initConfig?.schemaProvisioning?.attempted).toBe(false);
+    });
+
+    it("runs no DDL when REBASE_PROVISION=false is set after the package was imported", async () => {
+        // A library-mode backend from before the rename: it imports this
+        // package, then its own module code (or `dotenv.config()` over an old
+        // `.env`) sets the variable under its old name, then it calls
+        // `initializeRebaseBackend` without `loadEnv()` in between. The copy to
+        // `CORABASE_PROVISION` made at import ran too early for it, and the one
+        // inside `createCorabaseBackend` ran after this entry had already read
+        // the variable: the backend created tables on a database whose
+        // operator had asked for no schema change at boot.
+        process.env.REBASE_PROVISION = "false";
+        // The rejection handler makes the same copy for its own variable, and
+        // happens to run first. This entry must not depend on that.
+        jest.spyOn(processSafety, "installUnhandledRejectionHandler").mockReturnValue(undefined);
+        const rec = recorder();
+        await boot(recordingAdapter(rec));
+
+        expect(rec.order).not.toContain("ensureTableSchema");
+        expect(rec.schemaCalls).toBe(0);
+        expect(rec.initConfig?.schemaProvisioning?.attempted).toBe(false);
     });
 });
