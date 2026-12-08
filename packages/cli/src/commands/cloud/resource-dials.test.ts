@@ -11,7 +11,7 @@
  * providers the day it shipped.
  */
 import { describe, it, expect } from "vitest";
-import { buildDialPatch } from "./resources";
+import { buildDialPatch, DIAL_FLAGS, RETIRED_SCALE_TO_ZERO } from "./resources";
 
 /* ── resource dials ─────────────────────────────────────────────── */
 
@@ -177,5 +177,53 @@ describe("database autoscaling flags", () => {
         expect(buildDialPatch(["--db-autoscale-max-cpu", "2", "--db-autoscale-max-memory", "8Gi"]).patch)
             .toEqual({ dbAutoscaleMaxCpu: "2", dbAutoscaleMaxMemory: "8Gi" });
         expect(buildDialPatch(["--no-db-autoscale"]).patch).toEqual({ dbAutoscaleMaxCpu: null, dbAutoscaleMaxMemory: null });
+    });
+});
+
+/**
+ * `--cpu=1` is the same line as `--cpu 1`: the parser accepts both, and the
+ * patch used to be read with `indexOf("--cpu")`, which drops the `=` form —
+ * `compute set --cpu=1 --memory 2Gi` changed the memory and said it was done.
+ */
+describe("--flag=value", () => {
+    /** A value each dial takes. */
+    const VALUE: Record<string, string> = {
+        "--replicas": "2",
+        "--db-instances": "2",
+        "--autoscale-max": "4",
+        "--autoscale-cpu-target": "70",
+        "--spot": "true"
+    };
+
+    it.each(Object.keys(DIAL_FLAGS))("reads %s given with = as it reads it given apart", (flag) => {
+        const value = VALUE[flag] ?? "1";
+        const spaced = buildDialPatch(["cloud", "compute", "set", flag, value]);
+        const joined = buildDialPatch(["cloud", "compute", "set", `${flag}=${value}`]);
+        expect(spaced.error).toBeUndefined();
+        expect(joined).toEqual(spaced);
+        expect(Object.keys(joined.patch)).toHaveLength(1);
+    });
+
+    it("mixes both forms on one line", () => {
+        expect(buildDialPatch(["cloud", "compute", "set", "--cpu=1", "--memory", "2Gi"]).patch).toEqual({ cpu: "1", memory: "2Gi" });
+    });
+
+    it("creates a project with the dials given with =", () => {
+        const { patch, error } = buildDialPatch(["cloud", "projects", "create", "--name", "x", "--cpu=1", "--db-instances=2"], { requireOne: false });
+        expect(error).toBeUndefined();
+        expect(patch).toEqual({ cpu: "1", databaseInstances: 2 });
+    });
+
+    it("refuses an empty value after = rather than clearing the dial", () => {
+        expect(buildDialPatch(["set", "--cpu="]).error).toMatch(/--cpu needs a value/);
+    });
+
+    it("checks a value given with = as it checks one given apart", () => {
+        expect(buildDialPatch(["set", "--replicas=2.5"]).error).toMatch(/whole number/);
+        expect(buildDialPatch(["set", "--spot=yes"]).error).toMatch(/true or false/);
+    });
+
+    it("reads the retired scale-to-zero flag with = too", () => {
+        expect(buildDialPatch(["set", `${RETIRED_SCALE_TO_ZERO}=true`]).error).toMatch(/not available/);
     });
 });

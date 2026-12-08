@@ -2516,7 +2516,7 @@ status: acct.status ?? null }
 export const COMPUTE_ACTIONS = ["show", "set", "apply", "window"] as const;
 
 /** The dials, and the flag that sets each. */
-const DIAL_FLAGS = {
+export const DIAL_FLAGS = {
     "--cpu": "cpu",
     "--memory": "memory",
     "--replicas": "replicaCount",
@@ -2556,7 +2556,8 @@ const DIAL_FLAGS = {
  *
  * `buildDialPatch` still scans `rawArgs` itself — it has to, because
  * `--no-autoscale` is value-less and a dial's value may not be consumed as one
- * — so this is a description of that line, not a second parser for it.
+ * — so this is a description of that line, not a second parser for it. It reads
+ * `--cpu=1` as it reads `--cpu 1`, as the parser does.
  */
 export const COMPUTE_SET_FLAGS: Record<string, unknown> = {
     ...Object.fromEntries(Object.keys(DIAL_FLAGS).map((flag) => [flag, String])),
@@ -2841,6 +2842,22 @@ function dialLine(value: unknown, labels?: Record<string, string>): string {
 }
 
 /**
+ * Where `flag` is on the line and what follows it: `--cpu 500m` and `--cpu=500m`
+ * alike, as the parser reads both. `value` is undefined when the flag is last;
+ * an empty `--cpu=` is an empty value. Null when the flag is not there. Stops
+ * at `--`, as the parser does.
+ */
+function flagValue(rawArgs: readonly string[], flag: string): { value: string | undefined } | null {
+    for (let i = 0; i < rawArgs.length; i++) {
+        const word = rawArgs[i];
+        if (word === "--") return null;
+        if (word === flag) return { value: rawArgs[i + 1] };
+        if (word.startsWith(`${flag}=`)) return { value: word.slice(flag.length + 1) };
+    }
+    return null;
+}
+
+/**
  * Turn `--cpu 500m --db-instances 2` into the patch to send.
  *
  * Pure, and exported, so the flag handling is testable without a control plane —
@@ -2877,10 +2894,10 @@ export function buildDialPatch(
         patch.dbAutoscaleMaxMemory = null;
     }
 
-    const retired = rawArgs.indexOf(RETIRED_SCALE_TO_ZERO);
-    if (retired !== -1) {
-        const value = rawArgs[retired + 1];
-        if (value === undefined || value.startsWith("--")) {
+    const retired = flagValue(rawArgs, RETIRED_SCALE_TO_ZERO);
+    if (retired) {
+        const value = retired.value;
+        if (value === undefined || value === "" || value.startsWith("--")) {
             return { patch: {}, error: `${RETIRED_SCALE_TO_ZERO} needs a value.` };
         }
         if (!/^(false|0|no|off)$/i.test(value.trim())) {
@@ -2895,13 +2912,13 @@ export function buildDialPatch(
     }
 
     for (const [flag, field] of Object.entries(DIAL_FLAGS)) {
-        const idx = rawArgs.indexOf(flag);
-        if (idx === -1) continue;
-        const value = rawArgs[idx + 1];
+        const found = flagValue(rawArgs, flag);
+        if (!found) continue;
+        const value = found.value;
         // A flag followed by another flag is a missing value, not an empty one.
         // Silently sending "" would clear the dial — the opposite of what
-        // someone who fumbled a flag meant.
-        if (value === undefined || value.startsWith("--")) {
+        // someone who fumbled a flag meant. `--cpu=` is the same fumble.
+        if (value === undefined || value === "" || value.startsWith("--")) {
             return { patch: {}, error: `${flag} needs a value.` };
         }
         if (NUMERIC_DIALS.has(field)) {
