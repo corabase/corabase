@@ -174,6 +174,8 @@ const SKIP_FILES = new Set([
     "pnpm-lock.yaml",
     "website/public/llms.txt",
     "tooling/scripts/headless-guard/check-package-names.mjs",
+    // This check's own test: its fixtures are the old names it must report.
+    "tooling/scripts/test/package-names.test.mjs",
     "tooling/scripts/deprecate-old-packages.sh",
     // The 0.31 upgrade codemod's table of removed packages: it finds an import
     // of `@corabase/server-mongo` in a user's project and says what to do
