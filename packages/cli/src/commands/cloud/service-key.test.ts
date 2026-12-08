@@ -243,7 +243,8 @@ describe("cora cloud env reveal of production's service key", () => {
         return answer;
     }
 
-    const revealed = (answer: ReturnType<typeof controlPlane>) =>
+    /** The keys asked for by name, from any stand-in for the client's `invoke`. */
+    const revealed = (answer: { mock: { calls: Array<[string, unknown, { method?: string; path?: string }?]> } }) =>
         answer.mock.calls.filter(c => c[2]?.path === "reveal").map(c => (c[1] as { key: string }).key);
 
     it.each([
