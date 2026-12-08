@@ -1,7 +1,8 @@
 import { McpServer, ResourceTemplate, type CallToolRequest, type JSONValue, type Server } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
-import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
+import { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
+import { nodeSkillFiles } from "@modelcontextprotocol/server/ext/skills/node";
+import { registerLegacySkillUris, rememberSkillFiles } from "./legacy-skill-uris.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn, type ChildProcess } from "node:child_process";
 import { config as loadDotenv, parse as parseDotenv } from "dotenv";
@@ -3852,7 +3853,11 @@ export function createServer(skills?: SkillCatalog): McpServer {
     server.oninitialized = () => { void refreshClientRoots(server); };
     server.setNotificationHandler("notifications/roots/list_changed", async () => { await refreshClientRoots(server); });
 
-    skills?.attach(mcp);
+    if (skills) {
+        // Before the catalog attaches, so `skill://rebase-…` is matched ahead of its `skill://{+path}`.
+        registerLegacySkillUris(mcp, skills);
+        skills.attach(mcp);
+    }
     return mcp;
 }
 
@@ -3880,12 +3885,17 @@ export function agentSkillsDir(): string {
  */
 export async function loadCorabaseSkills(dir?: string): Promise<SkillCatalog | undefined> {
     try {
-        return await loadSkills(dir ?? agentSkillsDir(), {
+        // `loadSkills(dir)` is this, with the storage kept so a pre-rename
+        // `skill://rebase-…` URI can be read from the same files.
+        const files = nodeSkillFiles(dir ?? agentSkillsDir());
+        const catalog = await SkillCatalog.load(files, {
             // The skills ship inside the installed package: the same for every
             // caller, and fixed until the package is upgraded.
             cacheHint: { ttlMs: 300_000, cacheScope: "public" },
             onWarning: (warning) => process.stderr.write(`[corabase-mcp] skill ${warning.path}: ${warning.message}\n`)
         });
+        rememberSkillFiles(catalog, files);
+        return catalog;
     } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         process.stderr.write(`[corabase-mcp] serving without agent skills: ${msg}\n`);
