@@ -450,8 +450,9 @@ const SCHEMA_META_SCHEMA = "cora";
  * so they do not share a sentence. What they share is the shape: what is still
  * true, what is no longer true, and the database's own reason — never a bare
  * "failed", which is the version of this that taught nobody anything.
+ * Exported for its test only.
  */
-function describeEnsureFailure(failure: { kind: string; target: string; error: string }): string {
+export function describeEnsureFailure(failure: { kind: string; target: string; error: string }): string {
     switch (failure.kind) {
         case "comment-column":
             // The stamp records which `search` block the generated column was
@@ -464,11 +465,22 @@ function describeEnsureFailure(failure: { kind: string; target: string; error: s
             );
         case "rename-index":
             // An identical index was there under another name and could not
-            // take the declared one's; the next step builds the declared
-            // index beside it, so the table ends up with both.
+            // take the declared one's. The plan counts it as the declared
+            // index either way, so nothing is built beside it: the table is
+            // indexed exactly as declared, under the other name, and the next
+            // boot asks again.
             return (
-                `🐢 [schema] Could not adopt an existing index on "${failure.target}" — the declared index is ` +
-                `built beside it instead, and writes maintain both until one is dropped: ${failure.error}`
+                `🐢 [schema] Could not rename an existing index on "${failure.target}" to its declared name — ` +
+                "it has the declared definition and keeps serving under its own name; the next boot tries the " +
+                `rename again: ${failure.error}`
+            );
+        case "drop-index":
+            // The pre-0.40 twin of an index that is there under its current
+            // name: same definition, both valid. Losing the drop costs write
+            // amplification, never a different read.
+            return (
+                `🐢 [schema] Could not drop the pre-0.40 twin of an index on "${failure.target}" — the index ` +
+                `serves under its current name, and writes keep maintaining both until the next boot drops it: ${failure.error}`
             );
         case "create-index":
             // Not fatal, on purpose: the collection serves, every query returns

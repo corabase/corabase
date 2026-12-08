@@ -838,11 +838,15 @@ export async function ensureTables(
             // serving without it is serving a promise the database is not
             // keeping.
             // Dropping the pre-0.40 twin of an index that is there under its
-            // current name only stops writes maintaining two.
+            // current name only stops writes maintaining two, and renaming an
+            // identical index to the declared name only changes its name: the
+            // plan counts it as the declared index either way, so the table
+            // is indexed as declared whether or not the statement ran.
             const survivable =
                 action.kind === "add-constraint" ||
                 action.kind === "comment-column" ||
                 action.kind === "drop-index" ||
+                action.kind === "rename-index" ||
                 (action.kind === "create-index" && !/CREATE\s+UNIQUE\s+INDEX/i.test(action.sql));
             if (survivable) {
                 failures.push({ kind: action.kind, target: action.target, error: message });
