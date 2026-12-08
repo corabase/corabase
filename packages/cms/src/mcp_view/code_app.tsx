@@ -7,6 +7,8 @@
  * with a `require` that hands out those modules (`app_modules.tsx`) — the
  * view's own copies, so the app's components live in the same React tree as
  * the admin panel's — each one refusing, by name, an export it does not serve.
+ * An app saved before the packages were renamed asks for them by their old
+ * names (`MCP_APP_MODULE_ALIASES`) and gets the same modules.
  *
  * The code runs in this frame, as the view does: it reaches the project
  * through the same tools, as the same person, so it can do nothing the model
@@ -18,7 +20,7 @@
  * to the model, with the line it wrote.
  */
 import React from "react";
-import { MCP_APP_MODULES, type McpAppModule } from "@corabase/types";
+import { MCP_APP_MODULES, MCP_APP_MODULE_ALIASES, type McpAppModule } from "@corabase/types";
 import { APP_MODULE_EXPORTS } from "./app_modules";
 
 /** A module as the app sees it: a missing export is an error that names it, not `undefined` three calls later. */
@@ -42,9 +44,33 @@ function isAppModule(name: string): name is McpAppModule {
     return Object.hasOwn(MCP_APP_MODULES, name);
 }
 
-function requireModule(name: string): object {
-    if (!isAppModule(name)) throw new Error(`The app imports "${name}", which this view does not provide.`);
-    return strict(name, APP_MODULE_EXPORTS[name]);
+function isModuleAlias(name: string): name is keyof typeof MCP_APP_MODULE_ALIASES {
+    return Object.hasOwn(MCP_APP_MODULE_ALIASES, name);
+}
+
+/**
+ * The module a name an app imports is: one of `MCP_APP_MODULES`, or the one
+ * a name from before the packages were renamed is now. An app saved then is
+ * stored, and compiled, with the names it was written with.
+ */
+function appModuleOf(name: string): McpAppModule | undefined {
+    if (isAppModule(name)) return name;
+    return isModuleAlias(name) ? MCP_APP_MODULE_ALIASES[name] : undefined;
+}
+
+/** Each module as an app sees it, made once: an old name and its current one are the same object. */
+const served = new Map<McpAppModule, object>();
+
+/** The `require` an app's module is evaluated with. */
+export function requireModule(name: string): object {
+    const module = appModuleOf(name);
+    if (module === undefined) throw new Error(`The app imports "${name}", which this view does not provide.`);
+    let exports = served.get(module);
+    if (exports === undefined) {
+        exports = strict(module, APP_MODULE_EXPORTS[module]);
+        served.set(module, exports);
+    }
+    return exports;
 }
 
 type AppFactory = (require: (name: string) => object, module: { exports: Record<string, unknown> }, exports: Record<string, unknown>) => void;

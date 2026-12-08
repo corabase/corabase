@@ -8,9 +8,11 @@
  * - An app needs a default export, and imports at the top only.
  * - What compiles keeps its line numbers, so a runtime error's line is the
  *   one the model wrote.
+ * - An app stored before the packages were renamed imports `@rebasepro/*`:
+ *   it compiles as the same modules, and is held to the same names.
  */
 import { describe, expect, it } from "vitest";
-import { MCP_APP_MODULES } from "@corabase/types";
+import { MCP_APP_MODULES, MCP_APP_MODULE_ALIASES } from "@corabase/types";
 import { MAX_APP_SOURCE, compileApp } from "../src/compile";
 
 function failure(source: string): string {
@@ -71,6 +73,53 @@ describe("compiling an app", () => {
     it("refuses an app longer than the view takes", () => {
         expect(failure(`export default function App() { return null; }\n//${"x".repeat(MAX_APP_SOURCE)}`))
             .toContain(`at most ${MAX_APP_SOURCE}`);
+    });
+
+    it("compiles an app stored before the rename, which imports the packages by their old names", () => {
+        const stored = [
+            "import { useState } from \"react\";",
+            "import { Button } from \"@rebasepro/ui\";",
+            "import { useRows } from \"@rebasepro/app\";",
+            "import { CollectionPanel } from \"@rebasepro/cms\";",
+            "export default function App() {",
+            "    const [open] = useState(false);",
+            "    const { rows } = useRows(\"orders\");",
+            "    return open ? <CollectionPanel path=\"orders\"/> : <Button>{rows?.length}</Button>;",
+            "}"
+        ].join("\n");
+        const result = compileApp(stored, MCP_APP_MODULES, MCP_APP_MODULE_ALIASES);
+        if (!result.ok) throw new Error(result.error);
+        // The stored lines are the lines a runtime error names.
+        expect(result.code.split("\n")[7]).toContain("_cms.CollectionPanel");
+    });
+
+    it("holds an old name to what its module serves, and says so with the current name", () => {
+        const result = compileApp([
+            "import { useRows, useData } from \"@rebasepro/app\";",
+            "export default function App() { return null; }"
+        ].join("\n"), MCP_APP_MODULES, MCP_APP_MODULE_ALIASES);
+        if (result.ok) throw new Error("expected a refusal");
+        expect(result.error).toContain("\"useData\" from \"@rebasepro/app\" (line 1)");
+        expect(result.error).toContain("From \"@corabase/app\" it serves useRows, useRow, useRowCount, useAggregate, useRowWrites");
+    });
+
+    it("tells an agent the current names only, and takes no old name it was not given", () => {
+        const unknown = compileApp("import { format } from \"date-fns\";\nexport default function App() { return format(new Date(), \"P\"); }",
+            MCP_APP_MODULES, MCP_APP_MODULE_ALIASES);
+        if (unknown.ok) throw new Error("expected a refusal");
+        expect(unknown.error).toContain("\"@corabase/ui\"");
+        expect(unknown.error).not.toContain("@rebasepro/");
+        // An alias names a module of the list, never one beside it.
+        expect(failure("import { Button } from \"@rebasepro/ui\";\nexport default function App() { return <Button/>; }"))
+            .toContain("\"@rebasepro/ui\", which the view does not provide");
+        const stray = compileApp("import { x } from \"@rebasepro/firebase\";\nexport default function App() { return x; }",
+            MCP_APP_MODULES, MCP_APP_MODULE_ALIASES);
+        if (stray.ok) throw new Error("expected a refusal");
+        expect(stray.error).toContain("\"@rebasepro/firebase\", which the view does not provide");
+        const dangling = compileApp("import { x } from \"old\";\nexport default function App() { return x; }",
+            MCP_APP_MODULES, { old: "not-a-module" });
+        if (dangling.ok) throw new Error("expected a refusal");
+        expect(dangling.error).toContain("\"old\", which the view does not provide");
     });
 
     it("compiles TSX to modules the view's require serves, keeping the lines", () => {

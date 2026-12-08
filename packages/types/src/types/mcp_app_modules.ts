@@ -47,3 +47,24 @@ export const MCP_APP_MODULES = {
 
 /** A module an app may import. */
 export type McpAppModule = keyof typeof MCP_APP_MODULES;
+
+/**
+ * The names an app stored before the packages were renamed (0.39) imports,
+ * each with the module of {@link MCP_APP_MODULES} it is now.
+ *
+ * A saved app's source is data: it is kept as it was written, and it was
+ * written importing `@rebasepro/ui`, `@rebasepro/app` and `@rebasepro/cms`.
+ * Nothing rewrites it, so the two readers that resolve an app's imports read
+ * these names as their modules: the server's compiler, which holds an old
+ * name to exactly what its module serves, and the view's module registry,
+ * which hands out the very same module for both names.
+ *
+ * Kept out of `MCP_APP_MODULES` on purpose: that list is what show_app's
+ * description, its guide and the compiler's refusals tell an agent it may
+ * import, and a new app is told the current names only.
+ */
+export const MCP_APP_MODULE_ALIASES = {
+    "@rebasepro/ui": "@corabase/ui",
+    "@rebasepro/app": "@corabase/app",
+    "@rebasepro/cms": "@corabase/cms"
+} as const satisfies Readonly<Record<string, McpAppModule>>;

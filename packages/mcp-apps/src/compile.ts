@@ -10,7 +10,9 @@
  * the line the model wrote.
  *
  * Compiling checks the syntax and the imports — every module, and every name
- * imported from a module the view serves only part of — not the types.
+ * imported from a module the view serves only part of — not the types. The
+ * code keeps each import's name as the source has it: the view's `require`
+ * reads an alias as the compiler does.
  */
 import { transform } from "sucrase";
 
@@ -21,13 +23,23 @@ import { transform } from "sucrase";
  */
 export type AppModules = Readonly<Record<string, "*" | readonly string[]>>;
 
+/**
+ * Names a stored app imports that are not in the list, each with the module
+ * of the list it is: `MCP_APP_MODULE_ALIASES` in `@corabase/types` (the
+ * package names from before the rename), which the server passes in. An
+ * aliased import is held to what its module serves; a refusal tells the
+ * model the names of the list only.
+ */
+export type AppModuleAliases = Readonly<Record<string, string>>;
+
 /** What compiling an app answers: the code to run, or why there is none. */
 export type AppCompileResult = { ok: true; code: string } | { ok: false; error: string };
 
 /** The longest app the view takes. A screen of this size is a page to build, not a view to open. */
 export const MAX_APP_SOURCE = 60_000;
 
-export function compileApp(source: string, modules: AppModules): AppCompileResult {
+export function compileApp(source: string, modules: AppModules, aliases: AppModuleAliases = {}): AppCompileResult {
+    const moduleOf = (name: string): string => Object.hasOwn(aliases, name) ? aliases[name] : name;
     if (source.length > MAX_APP_SOURCE) {
         return { ok: false, error: `The app is ${source.length} characters; the view takes at most ${MAX_APP_SOURCE}.` };
     }
@@ -46,7 +58,7 @@ export function compileApp(source: string, modules: AppModules): AppCompileResul
     }
     const unknown = [...code.matchAll(/\brequire\((['"])([^'"]+)\1\)/g)]
         .map(match => match[2])
-        .filter(name => !Object.hasOwn(modules, name));
+        .filter(name => !Object.hasOwn(modules, moduleOf(name)));
     if (unknown.length > 0) {
         return {
             ok: false,
@@ -54,7 +66,7 @@ export function compileApp(source: string, modules: AppModules): AppCompileResul
                 + `It provides ${Object.keys(modules).filter(name => name !== "react/jsx-runtime").map(name => `"${name}"`).join(", ")}.`
         };
     }
-    const unserved = unservedImport(source, modules);
+    const unserved = unservedImport(source, modules, moduleOf);
     if (unserved) return { ok: false, error: unserved };
     if (!/\bexports\.default\s*=/.test(code)) {
         return { ok: false, error: "The app has no default export. Export the component the view draws: `export default function App() { … }`." };
@@ -66,16 +78,19 @@ export function compileApp(source: string, modules: AppModules): AppCompileResul
  * The first name the source imports from a module the view serves only part
  * of, that the view does not serve: said with its line, and what the module
  * does serve. A type-only import leaves nothing at runtime and is not checked.
+ * A module imported by an alias is named as the source wrote it, and what it
+ * serves under the name of the list.
  */
-function unservedImport(source: string, modules: AppModules): string | undefined {
+function unservedImport(source: string, modules: AppModules, moduleOf: (name: string) => string): string | undefined {
     for (const match of source.matchAll(/(^|[;\n])\s*import\s+(?!type\s)([\w$\s{},*]+?)\s+from\s*(['"])([^'"]+)\3/g)) {
-        const served = modules[match[4]];
+        const module = moduleOf(match[4]);
+        const served = modules[module];
         if (served === undefined || served === "*") continue;
         const missing = importedNames(match[2]).find(name => !served.includes(name));
         if (missing === undefined) continue;
         const line = source.slice(0, (match.index ?? 0) + match[0].indexOf("import")).split("\n").length;
         return `The app imports ${missing === "default" ? "a default export" : `"${missing}"`} from "${match[4]}" (line ${line}), `
-            + `which the view does not serve. From "${match[4]}" it serves ${served.join(", ")}.`;
+            + `which the view does not serve. From "${module}" it serves ${served.join(", ")}.`;
     }
     return undefined;
 }
