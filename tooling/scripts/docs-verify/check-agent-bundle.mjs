@@ -33,6 +33,35 @@ import { readFileSync, existsSync, globSync } from "node:fs";
 import path from "node:path";
 import { loadMcpTools } from "./mcp-tools.mjs";
 
+/**
+ * Every file of the bundle a reader (or an installer) reads. `**` does not enter
+ * a dot directory, and `.claude-plugin/plugin.json` is the one manifest with a
+ * `homepage` and a `repository`, so it is named.
+ */
+const BUNDLE_TEXT_FILES = [
+    "tooling/corabase-agent-skills/**/*.md",
+    "tooling/corabase-agent-skills/**/*.json",
+    "tooling/corabase-agent-skills/.claude-plugin/*.json"
+];
+
+/**
+ * The prefixes a tool or a server identifier is written with. MCP tools were
+ * `rebase_*` before the rename to Corabase and are `corabase_*` since; roles,
+ * functions and channels in Postgres are `cora_*`. One spelling here is a check
+ * that reads only the names nobody writes any more.
+ */
+const IDENTIFIER_PREFIX = "(?:rebase|corabase|cora)_";
+const SOURCE_IDENTIFIER = new RegExp(`\\b${IDENTIFIER_PREFIX}[a-z0-9_]+\\b`, "g");
+const BACKTICKED_IDENTIFIER = new RegExp(`\`(${IDENTIFIER_PREFIX}[a-z0-9_]+)\``, "g");
+
+/**
+ * Owners this repository was published under before. With the declared owner
+ * `corabase`, distance alone no longer reads `rebasepro` (or its typo
+ * `rebaseco`) as first party, and a stale link to the old home is exactly the
+ * URL this check exists for.
+ */
+const FORMER_OWNERS = ["rebasepro"];
+
 /** Launchers whose first non-flag argument is a package name, not a path. */
 const PACKAGE_RUNNERS = new Set(["npx", "bunx", "pnpx"]);
 
@@ -214,7 +243,7 @@ function checkRepositoryUrls(root, findings) {
         return prev[b.length] <= 2;
     };
 
-    for (const rel of globSync(["tooling/corabase-agent-skills/**/*.md", "tooling/corabase-agent-skills/**/*.json"], { cwd: root })) {
+    for (const rel of globSync(BUNDLE_TEXT_FILES, { cwd: root })) {
         if (rel.split(path.sep).some(part => part === "node_modules")) continue;
         const lines = readFileSync(path.join(root, rel), "utf8").split("\n");
 
@@ -234,7 +263,9 @@ function checkRepositoryUrls(root, findings) {
                 const [owner, repo] = [m[1], m[2]];
                 const named = `${owner}/${repo}`;
                 if (named === declared || owner === "sponsors") continue;
-                const firstParty = near(owner, declaredOwner) || repo === "agent-skills";
+                const firstParty = near(owner, declaredOwner) ||
+                    FORMER_OWNERS.some(former => near(owner, former)) ||
+                    repo === "agent-skills";
                 if (!firstParty || reported.has(named)) continue;
                 reported.add(named);
                 findings.push({
@@ -250,7 +281,8 @@ function checkRepositoryUrls(root, findings) {
 }
 
 /**
- * `rebase_*` names written in the bundle, against the tools that exist.
+ * `corabase_*` / `cora_*` / `rebase_*` names written in the bundle, against the
+ * tools that exist.
  *
  * Kiro's POWER.md advertised "Generate collection schemas with AI" and "Export
  * collection data" as MCP capabilities. Neither is a tool, and neither has ever
@@ -263,7 +295,7 @@ function checkRepositoryUrls(root, findings) {
  * Two sources of truth, both derived:
  *
  *   - `ALL_TOOLS` in `packages/mcp/src/index.ts`, for what the server registers.
- *   - every `rebase_…` identifier that appears anywhere in package source, for
+ *   - every such identifier that appears anywhere in package source, for
  *     the ones that are not tools at all — `cora_user` is a Postgres role and
  *     `rebase_entity_changes` is a NOTIFY channel, and both are correct to
  *     write. The rule is not "must be a tool", it is "must be a real thing".
@@ -278,7 +310,7 @@ function knownRebaseIdentifiers(root) {
         } catch {
             continue;
         }
-        for (const m of source.matchAll(/\brebase_[a-z0-9_]+\b/g)) known.add(m[0]);
+        for (const m of source.matchAll(SOURCE_IDENTIFIER)) known.add(m[0]);
     }
     return known;
 }
@@ -295,12 +327,12 @@ function checkToolNames(root, findings) {
     }
     const known = knownRebaseIdentifiers(root);
 
-    for (const rel of globSync(["tooling/corabase-agent-skills/**/*.md", "tooling/corabase-agent-skills/**/*.json"], { cwd: root })) {
+    for (const rel of globSync(BUNDLE_TEXT_FILES, { cwd: root })) {
         if (rel.split(path.sep).some(part => part === "node_modules")) continue;
         const lines = readFileSync(path.join(root, rel), "utf8").split("\n");
         const reported = new Set();
         lines.forEach((line, i) => {
-            for (const m of line.matchAll(/`(rebase_[a-z0-9_]+)`/g)) {
+            for (const m of line.matchAll(BACKTICKED_IDENTIFIER)) {
                 const name = m[1];
                 if (tools.has(name) || known.has(name) || reported.has(name)) continue;
                 reported.add(name);
