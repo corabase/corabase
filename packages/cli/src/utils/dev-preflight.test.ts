@@ -24,6 +24,7 @@ import {
     waitForQueryable,
     type PortHolder
 } from "./dev-preflight";
+import { resolveProjectDatabaseAndBranch } from "../dev-db/prepare";
 
 /**
  * A loopback server that resets the first `resets` connections — what Docker's
@@ -280,6 +281,113 @@ describe("composeDatabaseUrl", () => {
             "      POSTGRES_PASSWORD: pw",
             "      POSTGRES_DB: rebase"
         ].join("\n"), {})).toBeNull();
+    });
+});
+
+/**
+ * The `db` service every scaffold before 0.39 wrote, as `rebase init` 0.38.1
+ * left it (comments trimmed). Those projects still have it: `cora upgrade`
+ * leaves these keys alone, because the project's own `init-roles.sh` reads
+ * them.
+ */
+const PRE_RENAME_COMPOSE = [
+    "name: myapp",
+    "",
+    "services:",
+    "  db:",
+    "    image: pgvector/pgvector:pg18",
+    "    restart: unless-stopped",
+    "    environment:",
+    "      POSTGRES_USER: postgres",
+    "      # Used only while the volume is initialised; the init script removes it.",
+    "      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-changeme}",
+    "      REBASE_DB_USER: rebase_app",
+    "      REBASE_DB_PASSWORD: ${DATABASE_PASSWORD:-changeme}",
+    "      REBASE_DB_NAME: rebase",
+    "    ports:",
+    '      - "5432:5432"',
+    "    volumes:",
+    "      - postgres_data:/var/lib/postgresql",
+    "      - ./docker/postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-rebase-roles.sh:ro",
+    "",
+    "  api:",
+    "    image: rebasepro/server:${REBASE_VERSION:-latest}",
+    "    ports:",
+    '      - "${PORT:-3001}:3001"',
+    "",
+    "volumes:",
+    "  postgres_data:"
+].join("\n");
+
+describe("a compose file written before the rename", () => {
+    it("is read through its REBASE_DB_* keys, as the app role and its database", () => {
+        expect(composeDatabaseUrl(PRE_RENAME_COMPOSE, { DATABASE_PASSWORD: "pw" })).toBe(
+            "postgresql://rebase_app:pw@127.0.0.1:5432/rebase?options=-c%20search_path%3Dpublic&sslmode=disable"
+        );
+    });
+
+    describe("in a project whose last `cora dev` ran on Docker", () => {
+        let projectRoot: string;
+
+        beforeEach(() => {
+            projectRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "corabase-preflight-prerename-")));
+            fs.writeFileSync(path.join(projectRoot, "docker-compose.yml"), PRE_RENAME_COMPOSE);
+            fs.writeFileSync(path.join(projectRoot, ".env"), "DATABASE_PASSWORD=pw\n");
+            fs.mkdirSync(path.join(projectRoot, ".corabase"));
+            fs.writeFileSync(path.join(projectRoot, ".corabase", "dev-database.json"), JSON.stringify({ kind: "docker" }));
+        });
+
+        afterEach(() => {
+            fs.rmSync(projectRoot, { recursive: true, force: true });
+        });
+
+        it("stays on the container rather than moving to an empty managed database", () => {
+            expect(resolveProjectDatabaseAndBranch(projectRoot, { env: {} }).database)
+                .toMatchObject({ kind: "docker", source: "last-dev", url: expect.stringContaining("rebase_app:pw@127.0.0.1:5432/rebase") });
+        });
+
+        it("honours --docker with the URL the compose file names", () => {
+            expect(resolveProjectDatabaseAndBranch(projectRoot, { flagDocker: true, env: {} }).database)
+                .toMatchObject({ kind: "docker", url: expect.stringContaining("rebase_app:pw@") });
+        });
+    });
+});
+
+describe("the compose port of a pre-rename project, held by someone else", () => {
+    let projectRoot: string;
+    let server: net.Server;
+    let port: number;
+
+    beforeEach(async () => {
+        projectRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "corabase-preflight-prerename-port-")));
+        server = net.createServer();
+        await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+        port = (server.address() as net.AddressInfo).port;
+        fs.writeFileSync(path.join(projectRoot, "docker-compose.yml"), PRE_RENAME_COMPOSE.replace('"5432:5432"', `"${port}:5432"`));
+        fs.writeFileSync(path.join(projectRoot, ".env"), "DATABASE_PASSWORD=ours\n");
+    });
+
+    afterEach(async () => {
+        await new Promise<void>(resolve => server.close(() => resolve()));
+        fs.rmSync(projectRoot, { recursive: true, force: true });
+    });
+
+    it("recognises its own app-role URL, and refuses another project's container on that port", async () => {
+        // The URL the 0.38 scaffold wrote, commented out, in `.env`: the app
+        // role, not the compose superuser.
+        const whoHoldsPort = vi.fn(async (): Promise<PortHolder> => ({ kind: "container", name: "other-db-1" }));
+        const outcome = ensureDevDatabase({
+            projectRoot,
+            databaseUrl: `postgresql://rebase_app:ours@127.0.0.1:${port}/rebase`,
+            disabled: false,
+            hasTables: true,
+            pushSchema: vi.fn(),
+            startDatabase: vi.fn(),
+            whoHoldsPort,
+            log: () => undefined
+        });
+        await expect(outcome).rejects.toMatchObject({ isRefusal: true });
+        expect(whoHoldsPort).toHaveBeenCalledWith(port);
     });
 });
 
