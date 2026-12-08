@@ -20,6 +20,8 @@
  */
 import {
     CORABASE_SCHEMA,
+    legacySchemaReferences,
+    rewriteLegacySchemaReferences,
     type SecurityRule,
     type ColumnType,
     type CompiledTable,
@@ -815,9 +817,15 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
         const { schema, table: name } = descriptor;
         const idColumns = descriptor.primaryKey.map(key => columnNameOf(descriptor, key) ?? key);
         const materialized = view.materialized;
+        const authored = view.query.trim().replace(/;\s*$/, "");
         return [{
             schema, name, qualified: `${schema}.${name}`,
-            query: view.query.trim().replace(/;\s*$/, ""),
+            // Every pre-0.40 `rebase.<name>` reaches `cora`, as in rule SQL and
+            // `backend/sql`: on a database 0.40 created there is no
+            // `rebase.users` for the view to read.
+            query: rewriteLegacySchemaReferences(authored),
+            authored,
+            legacyReferences: legacySchemaReferences(authored),
             materialized,
             roles: materialized ? [...(view.roles ?? DEFAULT_VIEW_ROLES)] : [],
             idColumns,
@@ -856,16 +864,34 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
     };
     for (const view of withDependencies) place(view);
 
-    return ordered.map(view => ({
+    return ordered.map(({ authored, ...view }) => ({
         ...view,
+        // Of the text the author wrote, not the rewritten one — as the
+        // `backend/sql` ledger keeps a file's own hash: a view a release
+        // created before the rewrite (bound by OID, so already reading `cora`)
+        // is not dropped and recreated because of it.
         hash: createHash("sha256")
             // `gated`: a materialized view is its stored rows behind a view
             // that serves them to its roles (0.29.0 created the bare matview).
-            .update(JSON.stringify([view.qualified, view.query, view.materialized, view.idColumns,
+            .update(JSON.stringify([view.qualified, authored, view.materialized, view.idColumns,
                 ...(view.materialized ? ["gated", view.roles, view.indexes] : [])]))
             .digest("hex")
             .slice(0, 16)
     }));
+}
+
+/**
+ * One line per view whose query still names the pre-0.40 schema, naming the
+ * view and what it reached through it. The view is created with `cora.` in
+ * their place ({@link planViews}); this tells the author to say so.
+ */
+export function viewLegacyReferenceWarnings(plan: Pick<SchemaPlan, "views">): string[] {
+    return plan.views
+        .filter(view => view.legacyReferences.length > 0)
+        .map(view =>
+            `The view ${view.qualified} names ${view.legacyReferences.join(", ")}, the schema that is ` +
+            `\`${CORABASE_SCHEMA}\` since 0.40. It is created with \`${CORABASE_SCHEMA}.\` in their place; ` +
+            `change its query to say \`${CORABASE_SCHEMA}.\`.`);
 }
 
 function escapeRegExp(text: string): string {

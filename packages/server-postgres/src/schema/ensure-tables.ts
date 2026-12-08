@@ -32,7 +32,7 @@ import { SEARCH_STAMP_PREFIX } from "./search-column";
 import { vectorExtensionHint } from "./vector-index";
 import { planJunctionTables, quoteSqlLiteral } from "./generate-postgres-ddl-logic";
 import { quoteRelation } from "./introspect-db-queries";
-import { planSchema } from "./plan/plan-schema";
+import { planSchema, viewLegacyReferenceWarnings } from "./plan/plan-schema";
 import { renderViewsDdl } from "./plan/render-ddl";
 import type { SchemaPlan } from "./plan/types";
 import {
@@ -572,6 +572,9 @@ export async function readSchemaFactsFor(
     return readExistingSchema(client, schemas, { probeTables: () => declared });
 }
 
+/** The legacy-schema view warnings already said, so each is said once per process. Bounded. */
+const warnedViewQueries = new Set<string>();
+
 /**
  * Bring the database up to date. Returns what it did.
  *
@@ -746,6 +749,12 @@ export async function ensureTables(
         // the rest alone (see `renderViewsDdl`).
         const views = renderViewsDdl(schema);
         if (views) {
+            for (const message of viewLegacyReferenceWarnings(schema)) {
+                if (warnedViewQueries.has(message) || warnedViewQueries.size >= 500) continue;
+                warnedViewQueries.add(message);
+                logger.warn(`[schema] ${message}`);
+                log?.(message);
+            }
             await client.query(views);
             log?.(`views: ${schema.views.map(view => view.qualified).join(", ")}`);
         }

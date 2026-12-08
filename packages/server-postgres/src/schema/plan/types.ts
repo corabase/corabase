@@ -424,7 +424,10 @@ export interface ViewPlan {
     name: string;
     /** `schema.name`, unquoted. */
     qualified: string;
+    /** The query as it is created: the authored text with every pre-0.40 `rebase.<name>` moved to `cora`. */
     query: string;
+    /** The `rebase.<name>` references the authored query made, once each; empty for a query that names none. */
+    legacyReferences: string[];
     materialized: boolean;
     /**
      * Materialized only: the roles its gate serves (`view.roles`, default
@@ -438,7 +441,8 @@ export interface ViewPlan {
     /** The other planned views this one's query names, which must exist first. */
     dependsOn: string[];
     /**
-     * A hash of everything above, kept as the view's comment
+     * A hash of everything above (of the authored query, not the rewritten
+     * one), kept as the view's comment
      * (`rebase:view:<hash>`): a view whose comment differs is recreated.
      */
     hash: string;
