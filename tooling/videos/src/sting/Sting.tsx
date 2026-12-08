@@ -14,7 +14,12 @@ import { STING_CUES as CUE, STING_FRAMES } from "./cues";
  *  waves and flow, so the shape itself changes as it turns. */
 const RUSH = { zoom: 3, rz: 0.9, x: 0, y: 0, yo: 0 };
 const HOLD = { zoom: 4.5, rz: -0.1, x: 0, y: 3, yo: 110 };
-const FRONT = { zoom: 6.5, rz: -0.6, x: 10, y: -5, yo: 250 };
+const FRONT = { zoom: 7, rz: -1.2, x: 10, y: -1, yo: 250 };
+/** Added to the camera over the exit, on a curve that starts at the
+ *  travel's own pace and accelerates: the camera rolls back and slides, and
+ *  the ribbon is thrown out to the right through its crisp side edge (not
+ *  its soft end), so the film ends on black with nothing faded. */
+const EXIT = { zoom: 0, rz: 0.4, x: -23, y: 0 };
 /** The ribbon's exposure behind the logo, and at the front. */
 const DIM = 0.22;
 /** Roll added across the hold, so the ribbon never stops turning. */
@@ -24,14 +29,17 @@ const DRIFT = 40;
 const FULL = 1;
 
 /**
- * THE LOGO STING — a 2.7-second opener to put in front of a film.
+ * THE LOGO STING — a 3.3-second opener to put in front of a film.
  *
  *   rise    the ribbon rushes across the whole frame, fast
  *   hit     it settles behind the logo, way bigger and dim, and the mark lands
  *           with a ring going out from it and the frame kicking once
  *   chime   the wordmark slides out from behind the mark into the lockup
  *   out     the lockup leaves and the same ribbon comes up to full colour,
- *           pushing toward the camera, and holds to the last frame
+ *           pushing toward the camera
+ *   exit    the camera speeds up and throws the ribbon out of frame
+ *   black   the frame is empty ground to the last frame — reached by the
+ *           camera moving, never by a fade
  *
  * It is ONE ribbon on ONE continuous camera move from the first frame to the
  * last: no cut, no mask, no second shape. Every camera value and the
@@ -109,19 +117,25 @@ export const Sting: React.FC = () => {
     const front = ramp(frame, CUE.out, CUE.full - CUE.out, SHIFT);
     const exposure = rushIn * (FULL + (DIM - FULL) * dimDown + (FULL - DIM) * front);
     /* The camera's last move is slower than the colour's: it runs from the
-       lockup leaving to the very last frame, on a curve that eases in and is
-       still moving at the end, so the film never comes to a stop. */
-    const travel = interpolate(frame, [CUE.out, STING_FRAMES - 1], [0, 1], {
+       lockup leaving until the frame is black, on a curve that eases in and
+       is still moving when the exit throws the ribbon out, so it never
+       comes to a stop. */
+    const travel = interpolate(frame, [CUE.out, CUE.black], [0, 1], {
         extrapolateLeft: "clamp",
         extrapolateRight: "clamp",
         easing: Easing.bezier(0.4, 0, 0.55, 0.75),
     });
+    const thrown = interpolate(frame, [CUE.exit, CUE.black], [0, 1], {
+        extrapolateLeft: "clamp",
+        extrapolateRight: "clamp",
+        easing: Easing.in(Easing.cubic),
+    });
     const between = (a: number, b: number, c: number) => a + (b - a) * settle + (c - b) * travel;
     const camera = {
-        cameraZoom: between(RUSH.zoom, HOLD.zoom, FRONT.zoom),
-        cameraRotationZ: between(RUSH.rz, HOLD.rz, FRONT.rz) + SPIN * interpolate(frame, [CUE.hit, STING_FRAMES - 1], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
-        cameraX: between(RUSH.x, HOLD.x, FRONT.x),
-        cameraY: between(RUSH.y, HOLD.y, FRONT.y),
+        cameraZoom: between(RUSH.zoom, HOLD.zoom, FRONT.zoom) + EXIT.zoom * thrown,
+        cameraRotationZ: between(RUSH.rz, HOLD.rz, FRONT.rz) + SPIN * interpolate(frame, [CUE.hit, STING_FRAMES - 1], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) + EXIT.rz * thrown,
+        cameraX: between(RUSH.x, HOLD.x, FRONT.x) + EXIT.x * thrown,
+        cameraY: between(RUSH.y, HOLD.y, FRONT.y) + EXIT.y * thrown,
         yOffset: between(RUSH.yo, HOLD.yo, FRONT.yo) + DRIFT * interpolate(frame, [CUE.hit, STING_FRAMES - 1], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
     };
 

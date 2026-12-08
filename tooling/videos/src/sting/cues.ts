@@ -9,15 +9,19 @@ export const STING_FPS = 30;
 export const STING_CUES = {
     /** The ribbon rushes in; the whoosh starts to climb. */
     rise: 0,
-    /** The ribbon has pulled back to its corner and the mark lands. */
-    hit: 14,
+    /** The ribbon has pulled back behind the logo and the mark lands. */
+    hit: 16,
     /** The wordmark slides out from behind the mark. */
-    chime: 24,
+    chime: 27,
     /** The lockup leaves; the ribbon starts up to full colour. */
-    out: 52,
-    /** The ribbon is at full colour. The camera keeps travelling into the
-     *  closing framing until the last frame, still moving when it ends. */
-    full: 64,
+    out: 56,
+    /** The ribbon is at full colour, the camera still travelling. */
+    full: 68,
+    /** The camera picks up speed and carries the ribbon out of frame. */
+    exit: 82,
+    /** The ribbon is gone: black, held to the last frame. Nothing fades —
+     *  the frame empties because the camera moved, not because it dimmed. */
+    black: 95,
 } as const;
 
-export const STING_FRAMES = 80;
+export const STING_FRAMES = 100;
