@@ -99,12 +99,10 @@ const CLOUD_PILLARS = [
              (`.hero-glow`). It replaced the `hero-register` experiment.
              The section is drafted like every chapter: rails at the shell's
              edges, a chapter rule with ticks where it meets them. Under the
-             headline the argument and the two ways in sit on the left, and
-             the consumers card on the right — what one table becomes,
-             the job the three pillar cards used to do under the CTAs. The
+             headline sit the argument and the two ways in (the consumers
+             card beside them was removed 2026-12-09). The
              console demo follows straight under it (the spec bar was
-             removed 2026-11-23: all four facts repeat later). No window chrome
-             (§6): the card is a drafted panel, not an app window.
+             removed 2026-11-23: all four facts repeat later).
              ============================================================ -->
         <section class="hero-home drafted relative isolate overflow-hidden hero-under-nav">
             {/* The glow and the grid over it; shared with every drafted hero. */}
@@ -126,7 +124,7 @@ const CLOUD_PILLARS = [
                     <span class="hero-line">{t("hero.title.part2")}</span>
                 </h1>
 
-                <div class="mt-content grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_28rem] gap-10 lg:gap-16 items-end">
+                <div class="mt-content">
                     <div class="min-w-0">
                         {/* The three things a table compiles to are set
                             bright inside the sentence (`<strong>` in the copy). */}
@@ -191,35 +189,6 @@ const CLOUD_PILLARS = [
                             <p class="font-mono text-2xs text-tone-400">
                                 {t("hero.cli.reassurance")}
                             </p>
-                        </div>
-                    </div>
-
-                    {/* What one definition becomes, as a drafted panel. No
-                        headings inside: the next heading after the h1 is
-                        chapter 01's h2 (check_site reads the order). */}
-                    <div>
-                        <div class="rounded-xl border border-tone-max/10 bg-surface-frame/85 backdrop-blur-md">
-                            <div class="mx-4 flex items-center justify-between gap-2 border-b border-tone-max/8 py-3.5">
-                                <span class="flex min-w-0 items-center gap-2 font-mono text-2xs uppercase tracking-[0.12em] text-tone-200 whitespace-nowrap">
-                                    <span class="dot text-emerald-400 shrink-0" aria-hidden="true"></span>
-                                    <span class="truncate">{t("hero.consumers.title")}</span>
-                                </span>
-                                <span class="hidden xl:block flex-none font-mono text-2xs text-tone-500 whitespace-nowrap">backend/schema/*.ts</span>
-                            </div>
-                            <ul class="flex flex-col gap-1.5 p-3">
-                                <li class="flex items-center justify-between gap-4 rounded-lg bg-tone-max/[0.035] px-3 py-2.5">
-                                    <span class="flex items-center gap-2.5 text-sm text-tone-50"><span class="dot text-primary-light" aria-hidden="true"></span>{t("hero.pillar.app")}</span>
-                                    <span class="text-right font-mono text-2xs text-tone-400">{t("hero.pillar.app.desc")}</span>
-                                </li>
-                                <li class="flex items-center justify-between gap-4 rounded-lg bg-tone-max/[0.035] px-3 py-2.5">
-                                    <span class="flex items-center gap-2.5 text-sm text-tone-50"><span class="dot text-cyan-300" aria-hidden="true"></span>{t("hero.pillar.team")}</span>
-                                    <span class="text-right font-mono text-2xs text-tone-400">{t("hero.pillar.team.desc")}</span>
-                                </li>
-                                <li class="flex items-center justify-between gap-4 rounded-lg bg-tone-max/[0.035] px-3 py-2.5">
-                                    <span class="flex items-center gap-2.5 text-sm text-tone-50"><span class="dot text-[#FB5066]" aria-hidden="true"></span>{t("hero.pillar.agents")}</span>
-                                    <span class="text-right font-mono text-2xs text-tone-400">{t("hero.pillar.agents.desc")}</span>
-                                </li>
-                            </ul>
                         </div>
                     </div>
                 </div>
