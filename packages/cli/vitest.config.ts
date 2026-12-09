@@ -102,6 +102,9 @@ export default defineConfig({
         globals: true,
         environment: "node",
         env: TEST_ENV,
+        // Each test file gets a fresh, empty HOME: no test reads or writes the
+        // developer's real ~/.corabase. Why, and what it sets: the file itself.
+        setupFiles: ["./test/helpers/isolated-home.ts"],
         include: ["src/**/*.test.ts"],
         // The DB-backed suite runs under vitest.integration.config.ts. It is
         // excluded here because those tests start real databases, and the CPU
