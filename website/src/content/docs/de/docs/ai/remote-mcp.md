@@ -1,5 +1,5 @@
 ---
-sourceHash: 979c70fef20c69df
+sourceHash: 87227d569afb1810
 title: Der Remote-MCP-Endpunkt
 sidebar_label: Remote-MCP-Endpunkt
 description: Stellen Sie MCP von einem bereitgestellten Backend unter /mcp bereit, sodass Nutzer Ihrer App Claude oder Cursor in ihrem eigenen Namen verbinden können – OAuth mit Zustimmungsbildschirm, siebzehn Tools unter drei Scopes, jeder Aufruf unter deren eigener Row-Level Security.
@@ -246,7 +246,7 @@ funktioniert weiterhin, bis es abläuft (innerhalb einer Stunde).
 
 ## Ihre eigenen Tools
 
-<span class="since-badge" data-since="0.41">Seit 0.41</span>
+<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 Ein Backend kann Tools bereitstellen, die es selbst implementiert, mit Code, der auf dem Server
 als die verbundene Person ausgeführt wird. Es gibt zwei Optionen, und sie unterscheiden sich darin,

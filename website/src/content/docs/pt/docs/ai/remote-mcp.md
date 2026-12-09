@@ -1,5 +1,5 @@
 ---
-sourceHash: 979c70fef20c69df
+sourceHash: 87227d569afb1810
 title: O Endpoint MCP Remoto
 sidebar_label: Endpoint MCP remoto
 description: Disponibilize o MCP a partir de um backend implantado em /mcp, para que as pessoas que usam seu aplicativo possam conectar o Claude ou o Cursor como elas mesmas — OAuth com uma tela de consentimento, dezessete ferramentas em três escopos, cada chamada sob sua própria segurança em nível de linha (RLS).
@@ -94,7 +94,7 @@ Uma limitação. Desconectar um cliente (`DELETE /api/oauth/grants/:clientId`, c
 
 ## Suas próprias ferramentas
 
-<span class="since-badge" data-since="0.41">Desde 0.41</span>
+<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 Um backend pode disponibilizar ferramentas escritas por ele mesmo, com código executado no servidor como a pessoa conectada. Há duas opções, e elas diferem no que acontece com as dezessete ferramentas de dados:
 

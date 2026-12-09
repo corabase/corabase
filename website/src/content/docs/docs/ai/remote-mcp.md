@@ -252,7 +252,7 @@ already issued keeps working until it expires, within the hour.
 
 ## Your own tools
 
-<span class="since-badge" data-since="0.41">Since 0.41</span>
+<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 A backend can serve tools it writes itself, with code that runs on the server
 as the person who connected. There are two options, and they differ in what

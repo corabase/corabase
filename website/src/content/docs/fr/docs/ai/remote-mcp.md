@@ -1,5 +1,5 @@
 ---
-sourceHash: 979c70fef20c69df
+sourceHash: 87227d569afb1810
 title: Le point de terminaison MCP distant
 sidebar_label: Point de terminaison MCP distant
 description: Servez MCP depuis un backend déployé sur /mcp, afin que les utilisateurs de votre application puissent connecter Claude ou Cursor en leur propre nom — OAuth avec écran de consentement, dix-sept outils sous trois portées, chaque appel sous leur propre sécurité au niveau des lignes.
@@ -95,7 +95,7 @@ Une limite : déconnecter un client (`DELETE /api/oauth/grants/:clientId`, avec 
 
 ## Vos propres outils
 
-<span class="since-badge" data-since="0.41">Depuis 0.41</span>
+<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 Un backend peut servir des outils qu'il écrit lui-même, avec du code qui s'exécute sur le serveur en tant que la personne connectée. Il existe deux options, qui diffèrent par ce qu'il advient des dix-sept outils de données :
 
