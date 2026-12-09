@@ -10,7 +10,7 @@ export const users = coraSchema.table("users", {
     email: text("email").notNull(),
     displayName: text("display_name"),
     photoURL: text("photo_url"),
-    roles: text("roles").array().notNull(),
+    roles: text("roles").array().default(sql`'{}'`).notNull(),
     passwordHash: text("password_hash"),
     emailVerified: boolean("email_verified").default(sql`FALSE`).notNull(),
     emailVerificationToken: text("email_verification_token"),
