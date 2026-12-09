@@ -17,8 +17,8 @@ import { Body, checkFilm, Editor, Headline, lines, Prompt, Swap, tint, TYPE_FLOO
  *      row-level-security mark on "obeys".
  *   4. agents — a scoped key, the review queue, the admin table inside Claude
  *      and the plan that saves only on confirm.
- *   5. cloud — self-host first, then Cloud's three promises, then the catch:
- *      private beta, request access.
+ *   5. cloud — self-host first, then Cloud's three promises, then private
+ *      beta, request access.
  * The close is the kit's end card (corabase.dev).
  *
  * Baked footage carries the old name in places; it is cropped out here:
@@ -39,7 +39,7 @@ const SCRIPT = lines([
     ["schema", "Corabase is an open source backend for Postgres, with security inside the database: every table has to say who can read it."],
     ["panel", "One definition gives you a typed REST API, realtime, auth, storage, and functions. The admin panel is there on day one: Corabase CMS for your team, Studio for developers, and every click obeys row-level security."],
     ["agents", "Agents are first-class callers. They get scoped keys, their writes are staged for human approval, and the real admin table even opens inside Claude, where nothing saves until you confirm."],
-    ["cloud", "MIT licensed, it self-hosts on any Postgres you already have. Or we run the same image on Corabase Cloud: a dedicated database per project, no per-seat pricing, a clean exit. Here's the catch: Cloud is in private beta, so you request access."],
+    ["cloud", "MIT licensed, it self-hosts on any Postgres you already have. Or we run the same image on Corabase Cloud: a dedicated database per project, no per-seat pricing, a clean exit. Cloud is in private beta: request access."],
     ["close", "Fast is solved. Trust is the product. Start free, or join the Cloud beta, at corabase dot dev."],
 ]);
 
@@ -665,7 +665,7 @@ const Agents: React.FC = () => {
     );
 };
 
-/* ── Scene 5: cloud — self-host first, then Cloud, then the catch ──── */
+/* ── Scene 5: cloud — self-host first, then Cloud ─────────────────── */
 
 const H_CLOUD = "Self-host MIT, or Cloud.";
 
@@ -682,11 +682,8 @@ const Cloud: React.FC = () => {
     const atDedicated = useCue({ line: "cloud", word: "dedicated", plus: -4 }) ?? 9999;
     const atSeat = useCue({ line: "cloud", word: "per-seat", plus: -4 }) ?? 9999;
     const atClean = useCue({ line: "cloud", word: "clean", plus: -4 }) ?? 9999;
-    const atCatch = useCue({ line: "cloud", word: "catch:", plus: -4 }) ?? 9999;
     const atPrivate = useCue({ line: "cloud", word: "private", plus: -4 }) ?? 9999;
     const atRequest = useCue({ line: "cloud", word: "request", plus: -4 }) ?? 9999;
-
-    const catchT = ramp(frame, atCatch, 14, SHIFT);
 
     const bullet = (text: React.ReactNode, color: string, at: number, sub?: string) => (
         <div style={{ ...arrive(ramp(frame, at, 14, ENTER), 8) }}>
@@ -733,7 +730,7 @@ const Cloud: React.FC = () => {
                     <div
                         style={{
                             ...cardStyle,
-                            border: `1px solid ${tint(catchT, GREEN_SOFT, AMBER)}`,
+                            border: `1px solid ${GREEN_SOFT}`,
                             ...arrive(ramp(frame, atSame, 18, ENTER), 12),
                         }}
                     >

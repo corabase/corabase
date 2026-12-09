@@ -21,9 +21,9 @@ What stays fixed when a line is rewritten:
 ## What is taken from Fireship, and what is not
 
 Taken: the structure and the pace. Open on the product or the failure, no
-warm-up. Problem before solution. Fast lists of concrete capabilities. A plain
-"here's the catch" where there is one. Short sentences between long ones. Close
-on a one-line verdict.
+warm-up. Problem before solution. Fast lists of concrete capabilities. Limits
+stated plainly, never announced as "the catch" (the lint bans it). Short
+sentences between long ones. Close on a one-line verdict.
 
 Not taken: the jokes. This is a serious product for people trusting it with
 production data, so no gags, no sarcasm, no memes. A number beats an adjective.
@@ -39,7 +39,7 @@ const SCRIPT = lines([
     ["schema", "Corabase is an open source backend for Postgres, with security inside the database: every table has to say who can read it."],
     ["panel", "One definition gives you a typed REST API, realtime, auth, storage, and functions. The admin panel is there on day one: Corabase CMS for your team, Studio for developers, and every click obeys row-level security."],
     ["agents", "Agents are first-class callers. They get scoped keys, their writes are staged for human approval, and the real admin table even opens inside Claude, where nothing saves until you confirm."],
-    ["cloud", "MIT licensed, it self-hosts on any Postgres you already have. Or we run the same image on Corabase Cloud: a dedicated database per project, no per-seat pricing, a clean exit. Here's the catch: Cloud is in private beta, so you request access."],
+    ["cloud", "MIT licensed, it self-hosts on any Postgres you already have. Or we run the same image on Corabase Cloud: a dedicated database per project, no per-seat pricing, a clean exit. Cloud is in private beta: request access."],
     ["close", "Fast is solved. Trust is the product. Start free, or join the Cloud beta, at corabase dot dev."],
 ]);
 ```
@@ -130,7 +130,7 @@ const SCRIPT = lines([
     ["why", "Your schema is tangled up with custom Postgres roles, UUID user links, and service-role shortcuts."],
     ["cmd", "Point the Corabase schema introspector at your Supabase connection string. It takes one flag."],
     ["translate", "It moves user defaults onto the server, turns authenticated and anon rules into clean policies, and drops the service-role backdoors."],
-    ["honest", "Here's the catch: triggers, custom SQL functions, and check constraints aren't translated. They're saved as a draft file: fix the auth references, then run it on Corabase Cloud."],
+    ["honest", "Triggers, custom SQL functions, and check constraints aren't translated. They're saved as a draft file: fix the auth references, then run it on Corabase Cloud."],
     ["close", "Every user ID carries over, the stack is yours, and lock-in stays behind."],
 ]);
 ```

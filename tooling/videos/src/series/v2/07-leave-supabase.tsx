@@ -34,7 +34,7 @@ const SCRIPT = lines([
     ["why", "Your schema is tangled up with custom Postgres roles, UUID user links, and service-role shortcuts."],
     ["cmd", "Point the Corabase schema introspector at your Supabase connection string. It takes one flag."],
     ["translate", "It moves user defaults onto the server, turns authenticated and anon rules into clean policies, and drops the service-role backdoors."],
-    ["honest", "Here's the catch: triggers, custom SQL functions, and check constraints aren't translated. They're saved as a draft file: fix the auth references, then run it on Corabase Cloud."],
+    ["honest", "Triggers, custom SQL functions, and check constraints aren't translated. They're saved as a draft file: fix the auth references, then run it on Corabase Cloud."],
     ["close", "Every user ID carries over, the stack is yours, and lock-in stays behind."],
 ]);
 
