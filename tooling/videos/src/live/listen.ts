@@ -219,6 +219,9 @@ export class VoiceDetector {
  *  film either way. */
 function recordingType(): string {
     const prefer = [
+        /* avc1.640028 is H.264 High: a bare "h264" gets Baseline, which
+           holds less detail at the same bitrate. */
+        "video/webm;codecs=avc1.640028,opus",
         "video/webm;codecs=h264,opus",
         "video/mp4;codecs=avc1.640028,opus",
         "video/mp4;codecs=avc1,opus",
@@ -257,7 +260,7 @@ export class TakeRecorder {
         return new Promise((resolve, reject) => {
             const recorder = new MediaRecorder(this.stream, {
                 mimeType: this.type || undefined,
-                videoBitsPerSecond: 10_000_000,
+                videoBitsPerSecond: 25_000_000,
                 audioBitsPerSecond: 192_000,
             });
             recorder.ondataavailable = (e) => {
