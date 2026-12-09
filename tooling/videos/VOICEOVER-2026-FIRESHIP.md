@@ -15,7 +15,7 @@ What stays fixed when a line is rewritten:
 - **Claims.** Every claim was checked against the repository on 2026-12-05
   (each film's `Proof & Repo Sources` in `VOICEOVER-2026.md`). A new claim gets
   the same check before it is said.
-- **Length.** 100 to 150 words a film; the intro runs 180.
+- **Length.** 100 to 150 words a film; the intro runs about 200.
 - **Lint.** Every script below passes the `lint:film` rules.
 
 ## What is taken from Fireship, and what is not
@@ -34,13 +34,14 @@ production data, so no gags, no sarcasm, no memes. A number beats an adjective.
 
 ```ts
 const SCRIPT = lines([
-    ["hook", "A coding agent builds your backend in twenty minutes, and it ships with every table wide open."],
-    ["problem", "That happens all the time now. Writing the code got fast; trusting it in production stayed hard."],
-    ["schema", "Corabase is an open source backend for Postgres, with security inside the database: every table has to say who can read it."],
-    ["panel", "One definition gives you a typed REST API, realtime, auth, storage, and functions. The admin panel is there on day one: Corabase CMS for your team, Studio for developers, and every click obeys row-level security."],
-    ["agents", "Agents are first-class callers. They get scoped keys, their writes are staged for human approval, and the real admin table even opens inside Claude, where nothing saves until you confirm."],
-    ["cloud", "MIT licensed, it self-hosts on any Postgres you already have. Or we run the same image on Corabase Cloud: a dedicated database per project, no per-seat pricing, a clean exit. Cloud is in private beta: request access."],
-    ["close", "Fast is solved. Trust is the product. Start free, or join the Cloud beta, at corabase dot dev."],
+    ["hook", "We're in the age of agents now. Building an app is easy, but knowing that the code is secure is really hard."],
+    ["problem", "An agent ships a whole backend in an afternoon, and nobody checks that it's actually safe."],
+    ["schema", "With Corabase we solve a few problems at once. Security comes first: it lives in Postgres, and every table has to say who can read it, so agents can't mess up your data."],
+    ["panel", "Any project needs the same things: a database, auth and users, file storage, SDKs, and cron jobs. You get all of it, plus an admin panel: Corabase CMS for your team, Studio for developers, and every click obeys row-level security."],
+    ["agents", "Agents use it just like people do: they get scoped keys, their writes wait for a human to approve, and the real admin table even opens inside Claude, where nothing saves until you confirm."],
+    ["cloud", "We also run a cloud, on Hetzner in Falkenstein, Germany. We handle deploys, scaling and security, and whenever Corabase updates, we patch your services automatically. Right now it's in private beta, so request access."],
+    ["mit", "And it's all MIT licensed. No lock-in, we hate that: use it however you want, and leave when you need to."],
+    ["close", "Try it free at corabase dot dev."],
 ]);
 ```
 

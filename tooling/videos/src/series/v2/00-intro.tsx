@@ -12,13 +12,16 @@ import { Body, checkFilm, Editor, Headline, lines, Prompt, Swap, tint, TYPE_FLOO
  *      finding per word, then the summary and the exit code (report.ts).
  *   2. schema — one `defineTable` file, the policy it compiles to (the
  *      compiler's exact text, line-broken), and the scan going clean.
- *   3. panel — the five surfaces one definition gives, item by item; then the
- *      admin panel: CMS footage on "CMS", Studio footage on "Studio", the
- *      row-level-security mark on "obeys".
+ *   3. panel — what every project needs, item by item (database, auth and
+ *      users, file storage, SDKs, cron jobs); then the admin panel: CMS
+ *      footage on "CMS", Studio footage on "Studio", the row-level-security
+ *      mark on "obeys".
  *   4. agents — a scoped key, the review queue, the admin table inside Claude
  *      and the plan that saves only on confirm.
- *   5. cloud — self-host first, then Cloud's three promises, then private
- *      beta, request access.
+ *   5. cloud — Cloud first (Hetzner in Falkenstein, deploys/scaling/security
+ *      handled, patched on every release: the fleet rollout controller),
+ *      private beta, request access; then, on "mit", the MIT card and no
+ *      lock-in.
  * The close is the kit's end card (corabase.dev).
  *
  * Baked footage carries the old name in places; it is cropped out here:
@@ -34,13 +37,14 @@ const CORAL_SOFT = "rgba(251,80,102,0.45)";
 const GREEN_SOFT = "rgba(52,211,153,0.45)";
 
 const SCRIPT = lines([
-    ["hook", "A coding agent builds your backend in twenty minutes, and it ships with every table wide open."],
-    ["problem", "That happens all the time now. Writing the code got fast; trusting it in production stayed hard."],
-    ["schema", "Corabase is an open source backend for Postgres, with security inside the database: every table has to say who can read it."],
-    ["panel", "One definition gives you a typed REST API, realtime, auth, storage, and functions. The admin panel is there on day one: Corabase CMS for your team, Studio for developers, and every click obeys row-level security."],
-    ["agents", "Agents are first-class callers. They get scoped keys, their writes are staged for human approval, and the real admin table even opens inside Claude, where nothing saves until you confirm."],
-    ["cloud", "MIT licensed, it self-hosts on any Postgres you already have. Or we run the same image on Corabase Cloud: a dedicated database per project, no per-seat pricing, a clean exit. Cloud is in private beta: request access."],
-    ["close", "Fast is solved. Trust is the product. Start free, or join the Cloud beta, at corabase dot dev."],
+    ["hook", "We're in the age of agents now. Building an app is easy, but knowing that the code is secure is really hard."],
+    ["problem", "An agent ships a whole backend in an afternoon, and nobody checks that it's actually safe."],
+    ["schema", "With Corabase we solve a few problems at once. Security comes first: it lives in Postgres, and every table has to say who can read it, so agents can't mess up your data."],
+    ["panel", "Any project needs the same things: a database, auth and users, file storage, SDKs, and cron jobs. You get all of it, plus an admin panel: Corabase CMS for your team, Studio for developers, and every click obeys row-level security."],
+    ["agents", "Agents use it just like people do: they get scoped keys, their writes wait for a human to approve, and the real admin table even opens inside Claude, where nothing saves until you confirm."],
+    ["cloud", "We also run a cloud, on Hetzner in Falkenstein, Germany. We handle deploys, scaling and security, and whenever Corabase updates, we patch your services automatically. Right now it's in private beta, so request access."],
+    ["mit", "And it's all MIT licensed. No lock-in, we hate that: use it however you want, and leave when you need to."],
+    ["close", "Try it free at corabase dot dev."],
 ]);
 
 /** Type sizes: what the viewer reads, and what frames it. */
@@ -80,16 +84,16 @@ const Problem: React.FC = () => {
     const tall = format === "tall";
     const size = content(format);
 
-    /* One finding per word of "That happens all the time now." */
+    /* One finding per word of "ships a whole backend in an afternoon". */
     const rowAt = [
-        useCue({ line: "problem", word: "happens", plus: -4 }) ?? 9999,
-        useCue({ line: "problem", word: "all", plus: -4 }) ?? 9999,
-        useCue({ line: "problem", word: "time", plus: -4 }) ?? 9999,
-        useCue({ line: "problem", word: "now.", plus: -4 }) ?? 9999,
+        useCue({ line: "problem", word: "ships", plus: -4 }) ?? 9999,
+        useCue({ line: "problem", word: "whole", plus: -4 }) ?? 9999,
+        useCue({ line: "problem", word: "backend", plus: -4 }) ?? 9999,
+        useCue({ line: "problem", word: "afternoon,", plus: -4 }) ?? 9999,
     ];
-    const atSummary = useCue({ line: "problem", word: "writing", plus: -4 }) ?? 9999;
-    const atDisabled = useCue({ line: "problem", word: "trusting", plus: -4 }) ?? 9999;
-    const atExit = useCue({ line: "problem", word: "production", plus: -4 }) ?? 9999;
+    const atSummary = useCue({ line: "problem", word: "nobody", plus: -4 }) ?? 9999;
+    const atDisabled = useCue({ line: "problem", word: "checks", plus: -4 }) ?? 9999;
+    const atExit = useCue({ line: "problem", word: "safe.", plus: -4 }) ?? 9999;
 
     const summaryT = ramp(frame, atSummary, 16, ENTER);
     const disabledT = ramp(frame, atDisabled, 14, ENTER);
@@ -208,7 +212,7 @@ const Schema: React.FC = () => {
     const atEvery = useCue({ line: "schema", word: "every", plus: -4 }) ?? 9999;
     const atRead = useCue({ line: "schema", word: "read", plus: -4 }) ?? 9999;
 
-    /* The file types in across "Corabase is an open source backend for Postgres". */
+    /* The file types in across "With Corabase we solve a few problems at once". */
     const step = Math.round(66 / nLines);
     const sqlT = ramp(frame, atSecurity, 16, ENTER);
     const markT = ramp(frame, atEvery, 14, ENTER);
@@ -279,16 +283,16 @@ const Schema: React.FC = () => {
     );
 };
 
-/* ── Scene 3: panel — five surfaces, then the admin panel ──────────── */
+/* ── Scene 3: panel — what a backend needs, then the admin panel ───── */
 
-const H_PANEL = "API and panel from one file.";
+const H_PANEL = "Everything a backend needs.";
 
 const SURFACES: [label: string, word: string][] = [
-    ["Typed REST API", "typed"],
-    ["Realtime", "realtime,"],
-    ["Auth", "auth,"],
-    ["Storage", "storage,"],
-    ["Functions", "functions."],
+    ["Database", "database,"],
+    ["Auth & users", "auth"],
+    ["File storage", "storage,"],
+    ["SDKs", "SDKs,"],
+    ["Cron jobs", "cron"],
 ];
 
 /* studio.mp4 (2560×1600): the frame shows its editor and results only, from
@@ -347,25 +351,10 @@ const Panel: React.FC = () => {
 
     return (
         <>
-            <Headline text={H_PANEL} at={-6} accent={CYAN} mark={["one", "file"]} />
+            <Headline text={H_PANEL} at={-6} accent={CYAN} mark={["Everything"]} />
             <Body x={x} y={y} w={w}>
-                {/* One definition → the surfaces it gives, item by item */}
+                {/* What every project needs, item by item */}
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: tall ? 10 : 12, marginBottom: tall ? 16 : 20 }}>
-                    <div
-                        style={{
-                            padding: tall ? "8px 14px" : "8px 16px",
-                            borderRadius: RADIUS.lg,
-                            border: `1px solid ${SURFACE.hairlineStrong}`,
-                            background: SURFACE.well,
-                            fontFamily: FONT.mono,
-                            fontSize: size,
-                            color: INK.high,
-                            borderBottom: `2px solid ${CYAN}`,
-                        }}
-                    >
-                        backend/schema/orders.ts
-                    </div>
-                    <span style={{ fontFamily: FONT.mono, fontSize: size, color: INK.muted, opacity: ramp(frame, pillAt[0], 10, ENTER) }}>→</span>
                     {SURFACES.map(([label], i) => (
                         <div
                             key={label}
@@ -495,7 +484,7 @@ const Agents: React.FC = () => {
     const atScoped = useCue({ line: "agents", word: "scoped", plus: -4 }) ?? 9999;
     const atKeys = useCue({ line: "agents", word: "keys,", plus: -4 }) ?? 9999;
     const atWrites = useCue({ line: "agents", word: "writes", plus: -4 }) ?? 9999;
-    const atStaged = useCue({ line: "agents", word: "staged", plus: -4 }) ?? 9999;
+    const atStaged = useCue({ line: "agents", word: "wait", plus: -4 }) ?? 9999;
     const atHuman = useCue({ line: "agents", word: "human", plus: -4 }) ?? 9999;
     const atReal = useCue({ line: "agents", word: "real", plus: -4 }) ?? 9999;
     const atClaude = useCue({ line: "agents", word: "Claude,", plus: -4 }) ?? 9999;
@@ -665,9 +654,9 @@ const Agents: React.FC = () => {
     );
 };
 
-/* ── Scene 5: cloud — self-host first, then Cloud ─────────────────── */
+/* ── Scene 5: cloud — Cloud first, then MIT and no lock-in ────────── */
 
-const H_CLOUD = "Self-host MIT, or Cloud.";
+const H_CLOUD = "Run on Cloud, or anywhere.";
 
 const Cloud: React.FC = () => {
     const frame = useCurrentFrame();
@@ -676,14 +665,13 @@ const Cloud: React.FC = () => {
     const size = content(format);
     const eyebrow = chrome(format);
 
-    const atLicensed = useCue({ line: "cloud", word: "licensed,", plus: -4 }) ?? 9999;
-    const atPostgres = useCue({ line: "cloud", word: "Postgres", plus: -4 }) ?? 9999;
-    const atSame = useCue({ line: "cloud", word: "same", plus: -4 }) ?? 9999;
-    const atDedicated = useCue({ line: "cloud", word: "dedicated", plus: -4 }) ?? 9999;
-    const atSeat = useCue({ line: "cloud", word: "per-seat", plus: -4 }) ?? 9999;
-    const atClean = useCue({ line: "cloud", word: "clean", plus: -4 }) ?? 9999;
+    const atHetzner = useCue({ line: "cloud", word: "Hetzner", plus: -4 }) ?? 9999;
+    const atDeploys = useCue({ line: "cloud", word: "deploys,", plus: -4 }) ?? 9999;
+    const atPatch = useCue({ line: "cloud", word: "patch", plus: -4 }) ?? 9999;
     const atPrivate = useCue({ line: "cloud", word: "private", plus: -4 }) ?? 9999;
     const atRequest = useCue({ line: "cloud", word: "request", plus: -4 }) ?? 9999;
+    const atMit = useCue({ line: "mit", word: "MIT", plus: -4 }) ?? 9999;
+    const atLockIn = useCue({ line: "mit", word: "lock-in,", plus: -4 }) ?? 9999;
 
     const bullet = (text: React.ReactNode, color: string, at: number, sub?: string) => (
         <div style={{ ...arrive(ramp(frame, at, 14, ENTER), 8) }}>
@@ -717,21 +705,12 @@ const Cloud: React.FC = () => {
             <Headline text={H_CLOUD} at={-6} accent={GREEN} mark={["Cloud"]} />
             <Body x={x} y={y} w={w}>
                 <div style={{ display: "flex", flexDirection: tall ? "column" : "row", gap: tall ? 16 : 24, alignItems: "stretch" }}>
-                    {/* Self-host, MIT */}
-                    <div style={{ ...cardStyle, border: `1px solid ${SURFACE.hairlineStrong}` }}>
-                        {head(CYAN, "SELF-HOST · MIT", <span style={{ fontFamily: FONT.mono, fontSize: size, color: INK.copy }}>github.com/corabase/corabase</span>)}
-                        <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: tall ? 12 : 16 }}>
-                            {bullet("Backend, CMS and Studio, all MIT", CYAN, atLicensed)}
-                            {bullet("Any Postgres you already have", CYAN, atPostgres, "DATABASE_URL=postgres://…")}
-                        </div>
-                    </div>
-
                     {/* Corabase Cloud */}
                     <div
                         style={{
                             ...cardStyle,
                             border: `1px solid ${GREEN_SOFT}`,
-                            ...arrive(ramp(frame, atSame, 18, ENTER), 12),
+                            ...arrive(ramp(frame, 0, 18, ENTER), 12),
                         }}
                     >
                         {head(
@@ -756,9 +735,9 @@ const Cloud: React.FC = () => {
                             the same image, <span style={{ color: INK.high }}>run for you</span>
                         </div>
                         <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: tall ? 12 : 14 }}>
-                            {bullet("A dedicated database per project", GREEN, atDedicated)}
-                            {bullet("No per-seat pricing", GREEN, atSeat)}
-                            {bullet("A clean exit", GREEN, atClean, "cora cloud db backup download")}
+                            {bullet("Hetzner, in Falkenstein, Germany", GREEN, atHetzner)}
+                            {bullet("Deploys, scaling and security, handled", GREEN, atDeploys)}
+                            {bullet("Patched whenever Corabase updates", GREEN, atPatch)}
                         </div>
                         <div style={{ marginTop: tall ? 16 : 20, display: "flex" }}>
                             <div
@@ -776,6 +755,14 @@ const Cloud: React.FC = () => {
                                 Request access
                             </div>
                         </div>
+                    {/* Self-host, MIT */}
+                    <div style={{ ...cardStyle, border: `1px solid ${SURFACE.hairlineStrong}`, ...arrive(ramp(frame, atMit, 18, ENTER), 12) }}>
+                        {head(CYAN, "SELF-HOST · MIT", <span style={{ fontFamily: FONT.mono, fontSize: size, color: INK.copy }}>github.com/corabase/corabase</span>)}
+                        <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: tall ? 12 : 16 }}>
+                            {bullet("Backend, CMS and Studio, all MIT", CYAN, atMit)}
+                            {bullet("No lock-in: leave when you need to", CYAN, atLockIn)}
+                        </div>
+                    </div>
                     </div>
                 </div>
             </Body>
