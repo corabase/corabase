@@ -14,7 +14,7 @@
  * organizations on this one, so neither is used.
  */
 import chalk from "chalk";
-import { fail, getContextOrg, note, readLink, type CloudClient } from "./context";
+import { fail, getContextOrg, normalizeCloudUrl, note, readLink, type CloudClient } from "./context";
 
 /** Where an organization came from: the flag, `cora cloud use`, or the linked project. */
 export type OrgSource = "flag" | "active" | "linked_project";
@@ -57,7 +57,7 @@ export async function organizationLabel(client: CloudClient, org: string): Promi
 
 /** Two control-plane addresses that name the same host, however they were spelled. */
 function sameControlPlane(a: string, b: string): boolean {
-    const norm = (u: string) => u.trim().replace(/\/+$/, "").toLowerCase();
+    const norm = (u: string) => normalizeCloudUrl(u).toLowerCase();
     return norm(a) === norm(b);
 }
 

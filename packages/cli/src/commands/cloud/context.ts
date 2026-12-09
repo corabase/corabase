@@ -37,8 +37,10 @@ const DEFAULT_CLOUD_URL = "https://app.corabase.dev";
 
 /**
  * The control plane's origin before the rename to Corabase (2026-11-30). Link
- * files and credentials written then still name it, and it is still the
- * platform's own host, not a stranger's.
+ * files and credentials written then still name it. It is the same server as
+ * {@link DEFAULT_CLOUD_URL} under its old name, so every URL the CLI reads
+ * resolves it to the current one ({@link normalizeCloudUrl}), and a login
+ * stored under it is moved there ({@link withLegacyHostsMoved}).
  */
 const LEGACY_CLOUD_URLS: readonly string[] = ["https://app.rebase.pro"];
 
@@ -127,14 +129,54 @@ interface CredentialsFile {
     contexts: Record<string, CloudContextEntry>;
 }
 
+/**
+ * The credentials file, with a login stored under the pre-rename host already
+ * moved to the current one ({@link withLegacyHostsMoved}).
+ *
+ * The move happens in memory only. Every write starts from this, so the next
+ * one (a login, a token refresh, `cora cloud use`) saves it, and a command
+ * that only reads never touches the file.
+ */
 function readCredentials(): CredentialsFile {
     try {
         const raw = fs.readFileSync(credentialsPath(), "utf-8");
         const parsed = JSON.parse(raw) as CredentialsFile;
         if (!parsed.contexts) parsed.contexts = {};
+        withLegacyHostsMoved(parsed);
         return parsed;
     } catch {
         return { contexts: {} };
+    }
+}
+
+/**
+ * Move a login stored under the pre-rename host to the current one, in place.
+ *
+ * Every login made before the rename sits under `https://app.rebase.pro`, and
+ * `current` names it. Signing in again did not help: `login` signs in to the
+ * current context, so the new session was written under the old host too, and
+ * `whoami` kept printing it. Only `--url` got out, and nobody should need a
+ * flag to follow a rename.
+ *
+ * When both hosts hold a session, the one under the current host wins: it can
+ * only have been made after the rename, so it is the newer. Its organization
+ * stays with it, since the old host's may belong to a different account.
+ * Unclaimed-project grants are kept from both, the current host's winning a tie.
+ */
+function withLegacyHostsMoved(creds: CredentialsFile): void {
+    for (const legacy of LEGACY_CLOUD_URLS) {
+        const old = creds.contexts[legacy];
+        if (old) {
+            const kept = creds.contexts[DEFAULT_CLOUD_URL];
+            const moved: CloudContextEntry = { ...(kept?.auth ? kept : old) };
+            const ephemeral = { ...old.ephemeral,
+                ...kept?.ephemeral };
+            if (Object.keys(ephemeral).length > 0) moved.ephemeral = ephemeral;
+            else delete moved.ephemeral;
+            creds.contexts[DEFAULT_CLOUD_URL] = moved;
+            delete creds.contexts[legacy];
+        }
+        if (creds.current === legacy) creds.current = DEFAULT_CLOUD_URL;
     }
 }
 
@@ -422,11 +464,19 @@ permissive: true }
     );
 }
 
-function normalizeUrl(url: string): string {
+/**
+ * A control-plane URL as the CLI keys and compares it: trimmed, without a
+ * trailing slash, with a scheme, and under its current name. The pre-rename
+ * host resolves to {@link DEFAULT_CLOUD_URL} wherever it comes from: a flag,
+ * the environment, an old link file or the stored context.
+ */
+export function normalizeCloudUrl(url: string): string {
     let u = url.trim().replace(/\/+$/, "");
-    if (!/^https?:\/\//.test(u)) u = `https://${u}`;
-    return u;
+    if (!/^https?:\/\//i.test(u)) u = `https://${u}`;
+    return LEGACY_CLOUD_URLS.includes(u.toLowerCase()) ? DEFAULT_CLOUD_URL : u;
 }
+
+const normalizeUrl = normalizeCloudUrl;
 
 /* ═══════════════════════════════════════════════════════════════
    Corabase client factory + auth guard

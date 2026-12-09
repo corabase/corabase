@@ -398,7 +398,8 @@ describe("billingAccountIdOf", () => {
     it("reads the relation under the key REST serves it with", () => {
         // `cora cloud billing` answered "no billing account" for every org:
         // REST sends `billingAccountId`, and the CLI read two other spellings.
-        expect(billingAccountIdOf({ id: "org1", billingAccountId: "ba1" })).toBe("ba1");
+        expect(billingAccountIdOf({ id: "org1",
+billingAccountId: "ba1" })).toBe("ba1");
     });
 
     it("still reads the older spellings", () => {
@@ -430,7 +431,8 @@ describe("the credentials file is replaced, never rewritten in place", () => {
         const file = path.join(home, ".corabase", "credentials.json");
         fs.mkdirSync(path.dirname(file), { recursive: true });
         const stored = { current: "https://app.corabase.dev",
-            contexts: { "https://app.corabase.dev": { auth: "{\"refreshToken\":\"kept\"}", org: "1" } } };
+            contexts: { "https://app.corabase.dev": { auth: "{\"refreshToken\":\"kept\"}",
+org: "1" } } };
         fs.writeFileSync(file, JSON.stringify(stored));
 
         // What a full disk does to a write: some bytes land, then ENOSPC.
@@ -448,5 +450,132 @@ describe("the credentials file is replaced, never rewritten in place", () => {
         expect(getContextOrg("https://app.corabase.dev")).toBe("1");
         // No half-written temporary file is left beside it.
         expect(fs.readdirSync(path.dirname(file))).toEqual(["credentials.json"]);
+    });
+});
+
+/**
+ * The control plane was renamed from app.rebase.pro to app.corabase.dev, and
+ * every login made before that is stored under the old host with `current`
+ * naming it. `cora cloud login` signs in to the current context, so signing in
+ * again wrote the new session under the old host too and `whoami` kept
+ * printing app.rebase.pro. Only `--url https://app.corabase.dev` got out.
+ */
+describe("a login stored under the pre-rename host moves to app.corabase.dev", () => {
+    const OLD = "https://app.rebase.pro";
+    const NEW = "https://app.corabase.dev";
+
+    /** `cora cloud <words…>` as `process.argv`. */
+    function argv(...words: string[]): string[] {
+        return ["/usr/bin/node", "/x/y/cora.js", "cloud", ...words];
+    }
+
+    /** A home holding `stored` as its credentials file, and an unlinked working directory. */
+    function homeWith(stored: unknown): string {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-legacy-host-"));
+        const file = path.join(root, "home", ".corabase", "credentials.json");
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify(stored));
+        fs.mkdirSync(path.join(root, "work"));
+        vi.spyOn(os, "homedir").mockReturnValue(path.join(root, "home"));
+        vi.spyOn(process, "cwd").mockReturnValue(path.join(root, "work"));
+        return file;
+    }
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        delete process.env.CORABASE_CLOUD_URL;
+    });
+
+    it("resolves the current host from a login stored under the old one, without writing the file", () => {
+        const grant = { token: "t",
+claimUrl: "https://claim",
+expiresAt: "2026-12-31T00:00:00Z" };
+        const stored = { current: OLD,
+            contexts: { [OLD]: { auth: "{\"refreshToken\":\"old\"}",
+org: "7",
+ephemeral: { p1: grant } } } };
+        const file = homeWith(stored);
+        const before = fs.statSync(file).mtimeMs;
+
+        expect(resolveCloudUrl(argv("whoami"))).toBe(NEW);
+        expect(getContextOrg(NEW)).toBe("7");
+        // A command that only reads never rewrites the file.
+        expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual(stored);
+        expect(fs.statSync(file).mtimeMs).toBe(before);
+    });
+
+    it("saves the move with the first write", () => {
+        const grant = { token: "t",
+claimUrl: "https://claim",
+expiresAt: "2026-12-31T00:00:00Z" };
+        const file = homeWith({ current: OLD,
+            contexts: { [OLD]: { auth: "{\"refreshToken\":\"old\"}",
+org: "7",
+ephemeral: { p1: grant } } } });
+
+        setContextOrg(NEW, "8");
+
+        expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual({ current: NEW,
+            contexts: { [NEW]: { auth: "{\"refreshToken\":\"old\"}",
+org: "8",
+ephemeral: { p1: grant } } } });
+    });
+
+    it("keeps a session already made on the current host, and both hosts' grants", () => {
+        const oldGrant = { token: "a",
+claimUrl: "https://a",
+expiresAt: "2026-12-31T00:00:00Z" };
+        const newGrant = { token: "b",
+claimUrl: "https://b",
+expiresAt: "2026-12-31T00:00:00Z" };
+        const file = homeWith({ current: OLD,
+            contexts: {
+                [OLD]: { auth: "{\"refreshToken\":\"old\"}",
+org: "7",
+ephemeral: { p1: oldGrant } },
+                [NEW]: { auth: "{\"refreshToken\":\"new\"}",
+org: "9",
+ephemeral: { p2: newGrant } }
+            } });
+
+        expect(getContextOrg(NEW)).toBe("9");
+        setContextOrg(NEW, "9");
+        expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual({ current: NEW,
+            contexts: { [NEW]: { auth: "{\"refreshToken\":\"new\"}",
+org: "9",
+ephemeral: { p1: oldGrant,
+p2: newGrant } } } });
+    });
+
+    it("leaves a file that names only the current host untouched", () => {
+        const stored = { current: NEW,
+contexts: { [NEW]: { auth: "{}",
+org: "1" } } };
+        const file = homeWith(stored);
+
+        expect(resolveCloudUrl(argv("whoami"))).toBe(NEW);
+        expect(getContextOrg(NEW)).toBe("1");
+        expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual(stored);
+    });
+
+    it("resolves the old host to the current one from a flag, the environment or a link file", () => {
+        homeWith({ contexts: {} });
+        expect(resolveCloudUrl(argv("whoami", "--url", "app.rebase.pro/"))).toBe(NEW);
+
+        process.env.CORABASE_CLOUD_URL = "https://APP.rebase.pro";
+        expect(resolveCloudUrl(argv("whoami"))).toBe(NEW);
+        delete process.env.CORABASE_CLOUD_URL;
+
+        const work = process.cwd();
+        fs.mkdirSync(path.join(work, ".corabase"));
+        fs.writeFileSync(path.join(work, ".corabase", "cloud.json"), JSON.stringify({ url: OLD,
+projectId: "42",
+mode: "cloud" }));
+        expect(resolveCloudUrl(argv("whoami"))).toBe(NEW);
+    });
+
+    it("leaves any other host as it was given", () => {
+        homeWith({ contexts: {} });
+        expect(resolveCloudUrl(argv("whoami", "--url", "https://console.example.com/"))).toBe("https://console.example.com");
     });
 });
