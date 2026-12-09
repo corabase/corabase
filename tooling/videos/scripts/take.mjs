@@ -131,16 +131,18 @@ function speech(db) {
 /**
  * JUMP CUTS. A pause longer than MAX_PAUSE between two stretches of speech
  * is cut down to PAD_AFTER of the trailing breath plus PAD_BEFORE of the
- * lead-in to the next word — the tight, talking-head rhythm of a short.
+ * lead-in to the next word: about one breath, 0.45 s. Gentle on purpose:
+ * cutting every pause over 0.35 s down to 0.28 s (until 12-09) read as
+ * too aggressive, the read losing its breathing.
  * Only the read is cut: the head before the first line (the film's lead-in)
  * and the tail after the last line (the film's outro) stay whole.
  *
  * Every cut lands on a frame boundary, so picture and sound stay the same
  * length segment by segment and never drift.
  */
-const MAX_PAUSE = 0.35;
-const PAD_BEFORE = 0.1;
-const PAD_AFTER = 0.18;
+const MAX_PAUSE = 0.7;
+const PAD_BEFORE = 0.15;
+const PAD_AFTER = 0.3;
 
 const onFrame = (t) => Math.round(t * FPS) / FPS;
 
