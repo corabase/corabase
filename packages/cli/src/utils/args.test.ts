@@ -14,7 +14,7 @@
  */
 import type arg from "arg";
 import { describe, expect, it } from "vitest";
-import { parseCommandArgs, switchOn, wantsHelp } from "./args";
+import { parseCommandArgs, switchOn, UsageError, wantsHelp } from "./args";
 
 const SPEC = {
     "--email": String,
@@ -284,21 +284,26 @@ describe("a flag given no value", () => {
      * `cora init my-app --template` (the value forgotten, or eaten by the
      * shell) came out as arg's own `option requires argument: --template`,
      * unmarked, so it was printed as a crash: no command named, no pointer to
-     * its help, and "Re-run with --debug for the stack trace" after it.
+     * its help, "Re-run with --debug for the stack trace" after it, and an
+     * empty stdout under `--json`.
      */
+    const parse = (...line: string[]) => () => parseCommandArgs({
+        spec: { "--template": String, "-t": "--template", "--json": Boolean, "-j": "--json" },
+        rawArgs: argv(...line),
+        commandWords: 1,
+        command: "init"
+    });
+
     it("names the flag and the command's help, as a usage error", () => {
-        let caught: unknown;
-        try {
-            parseCommandArgs({
-                spec: { "--template": String, "-t": "--template" },
-                rawArgs: argv("init", "my-app", "--template"),
-                commandWords: 1,
-                command: "init"
-            });
-        } catch (err) {
-            caught = err;
-        }
-        expect(caught).toMatchObject({ isUsageError: true, name: "UsageError" });
-        expect((caught as Error).message).toBe("--template needs a value: `cora init --template <value>`. See `cora init --help`.");
+        expect(parse("init", "my-app", "--template")).toThrow(UsageError);
+        expect(parse("init", "my-app", "--json", "--template"))
+            .toThrow("--template needs a value: `cora init --template <value>`. See `cora init --help`.");
+    });
+
+    it("does the same for a short alias, alone or run together with another", () => {
+        expect(parse("init", "my-app", "-t")).toThrow(UsageError);
+        expect(parse("init", "my-app", "-t")).toThrow(/^-t needs a value: `cora init -t <value>`/);
+        expect(parse("init", "my-app", "-tj")).toThrow(UsageError);
+        expect(parse("init", "my-app", "-tj")).toThrow(/^-t needs a value/);
     });
 });

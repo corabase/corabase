@@ -32,7 +32,7 @@ import { SEARCH_STAMP_PREFIX } from "./search-column";
 import { vectorExtensionHint } from "./vector-index";
 import { planJunctionTables, quoteSqlLiteral } from "./generate-postgres-ddl-logic";
 import { quoteRelation } from "./introspect-db-queries";
-import { planSchema } from "./plan/plan-schema";
+import { planSchema, viewLegacyReferenceWarnings } from "./plan/plan-schema";
 import { renderViewsDdl } from "./plan/render-ddl";
 import { readRollupCatalogue } from "./plan/rollup-trigger";
 import type { SchemaPlan } from "./plan/types";
@@ -582,6 +582,9 @@ export async function readSchemaFactsFor(
     return readExistingSchema(client, schemas, { probeTables: () => declared });
 }
 
+/** The legacy-schema view warnings already said, so each is said once per process. Bounded. */
+const warnedViewQueries = new Set<string>();
+
 /**
  * Bring the database up to date. Returns what it did.
  *
@@ -762,6 +765,12 @@ export async function ensureTables(
         // the rest alone (see `renderViewsDdl`).
         const views = renderViewsDdl(schema);
         if (views) {
+            for (const message of viewLegacyReferenceWarnings(schema)) {
+                if (warnedViewQueries.has(message) || warnedViewQueries.size >= 500) continue;
+                warnedViewQueries.add(message);
+                logger.warn(`[schema] ${message}`);
+                log?.(message);
+            }
             await client.query(views);
             log?.(`views: ${schema.views.map(view => view.qualified).join(", ")}`);
         }
@@ -844,9 +853,16 @@ export async function ensureTables(
             // collection declaring that two rows cannot share a value, and
             // serving without it is serving a promise the database is not
             // keeping.
+            // Dropping the pre-0.40 twin of an index that is there under its
+            // current name only stops writes maintaining two, and renaming an
+            // identical index to the declared name only changes its name: the
+            // plan counts it as the declared index either way, so the table
+            // is indexed as declared whether or not the statement ran.
             const survivable =
                 action.kind === "add-constraint" ||
                 action.kind === "comment-column" ||
+                action.kind === "drop-index" ||
+                action.kind === "rename-index" ||
                 (action.kind === "create-index" && !/CREATE\s+UNIQUE\s+INDEX/i.test(action.sql));
             if (survivable) {
                 failures.push({ kind: action.kind, target: action.target, error: message });

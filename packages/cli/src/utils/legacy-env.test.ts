@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { legacyEnvName, withLegacyEnvNames } from "./legacy-env";
+import { bothSpellings, legacyEnvName, withLegacyEnvNames } from "./legacy-env";
 import { readEnvFile } from "./project";
 
 /**
@@ -28,6 +28,12 @@ CORABASE_SERVICE_KEY: "new" }).CORABASE_SERVICE_KEY).toBe("new");
         const env = { REBASE_BASE_URL: "http://x" };
         withLegacyEnvNames(env);
         expect(env).toEqual({ REBASE_BASE_URL: "http://x" });
+    });
+});
+
+describe("bothSpellings", () => {
+    it("gives the current name first, then its pre-rename spelling", () => {
+        expect(bothSpellings("CORABASE_PLATFORM_TOKEN_KEY")).toEqual(["CORABASE_PLATFORM_TOKEN_KEY", "REBASE_PLATFORM_TOKEN_KEY"]);
     });
 });
 

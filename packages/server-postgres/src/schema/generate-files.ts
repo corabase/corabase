@@ -15,7 +15,8 @@ import {
     generatePostgresViewsDdl,
     generatePostgresVectorDdl
 } from "./generate-postgres-ddl-logic";
-import { describeFailure, out, outError } from "../cli-output";
+import { describeFailure, out, outError, outWarn } from "../cli-output";
+import { planSchema, viewLegacyReferenceWarnings } from "./plan/plan-schema";
 import { nextStepAfterGenerate } from "./generate-next-step";
 
 /**
@@ -186,6 +187,12 @@ export async function writePostgresDdl(options: GenerateFileOptions): Promise<vo
         const triggersContent = generatePostgresTriggersDdl(tables);
         const checksContent = generatePostgresChecksDdl(tables);
         const viewsContent = generatePostgresViewsDdl(tables);
+        // A query naming `rebase.<table>` is written with `cora.` in its place,
+        // as boot creates it; said here as boot says it, or a push-only
+        // project never hears that its views use the old spelling.
+        if (viewsContent) {
+            for (const message of viewLegacyReferenceWarnings(planSchema(tables))) outWarn(`⚠️  ${message}`);
+        }
 
         const outputPath = options.outputPath;
         if (outputPath) {

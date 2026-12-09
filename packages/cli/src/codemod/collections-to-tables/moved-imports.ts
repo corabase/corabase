@@ -56,7 +56,34 @@ export interface MovedImportsResult {
     manualSteps: ManualStep[];
 }
 
-const key = (from: string, symbol: string): string => `${from}\0${symbol}`;
+/** The scope every package had before 0.39, which the projects this codemod is for still import. */
+const LEGACY_SCOPE = "@rebasepro/";
+const CURRENT_SCOPE = "@corabase/";
+
+/**
+ * A specifier as the tables name it. The tables are written in the current
+ * scope; a project on 0.25–0.30 imports the same packages as `@rebasepro/*`
+ * unless `cora upgrade` ran first, and must be matched by its old names.
+ */
+function tableSpecifier(specifier: string): string {
+    return specifier.startsWith(LEGACY_SCOPE) ? CURRENT_SCOPE + specifier.slice(LEGACY_SCOPE.length) : specifier;
+}
+
+/**
+ * A destination from the tables, written in the scope of the import it came
+ * from: a project still on `@rebasepro/*` gets `@rebasepro/cms-types`, at the
+ * range of its other packages, and `cora upgrade` moves them all together.
+ */
+function inScopeOf(from: string, to: string): string {
+    return from.startsWith(LEGACY_SCOPE) && to.startsWith(CURRENT_SCOPE) ? LEGACY_SCOPE + to.slice(CURRENT_SCOPE.length) : to;
+}
+
+/** Whether a module, in either scope, lost any name. */
+function hasMoves(from: string): boolean {
+    return BY_PACKAGE.has(tableSpecifier(from));
+}
+
+const key = (from: string, symbol: string): string => `${tableSpecifier(from)}\0${symbol}`;
 
 /** The table, generated rows over hand-written ones. */
 const TABLE: ReadonlyMap<string, MovedSymbol> = (() => {
@@ -73,9 +100,14 @@ const BY_PACKAGE: ReadonlyMap<string, readonly MovedSymbol[]> = (() => {
     return out;
 })();
 
-/** The row for a name imported from a module, if it moved or changed. */
+/**
+ * The row for a name imported from a module, if it moved or changed. A module
+ * in the `@rebasepro/*` scope gets its row with the destination in that scope.
+ */
 export function movedSymbol(from: string, symbol: string): MovedSymbol | undefined {
-    return TABLE.get(key(from, symbol));
+    const row = TABLE.get(key(from, symbol));
+    if (!row || row.to === null || !from.startsWith(LEGACY_SCOPE)) return row;
+    return { ...row, to: inScopeOf(from, row.to) };
 }
 
 /** Every row of the table (generated rows win), for the report and the tests. */
@@ -198,12 +230,12 @@ export function rewriteMovedImports(ctx: AstContext, sf: SourceFile, relative: s
         for (const declaration of declarations) {
             const from = declaration.getModuleSpecifierValue();
             if (from === undefined) continue;
-            const removedPackage = REMOVED_PACKAGES[from];
+            const removedPackage = REMOVED_PACKAGES[tableSpecifier(from)];
             if (removedPackage) {
                 removedLines.push(`line ${declaration.getStartLineNumber()}: \`${from}\` is gone. ${removedPackage.instead}${guideLink(removedPackage)}`);
                 continue;
             }
-            if (!BY_PACKAGE.has(from)) continue;
+            if (!hasMoves(from)) continue;
             if (kind === "import" && N.isImportDeclaration(declaration) && declaration.getNamespaceImport()) continue;
             for (const spec of specsOf(declaration)) {
                 const row = movedSymbol(from, spec.name);
@@ -334,7 +366,7 @@ export function rewriteMovedImports(ctx: AstContext, sf: SourceFile, relative: s
         if (!literal || !N.isStringLiteral(literal)) continue;
         const from = literal.getLiteralValue();
         const qualifier = importType.getQualifier();
-        if (!qualifier || !BY_PACKAGE.has(from)) continue;
+        if (!qualifier || !hasMoves(from)) continue;
         const first = N.isIdentifier(qualifier) ? qualifier : qualifier.getFirstDescendantByKind(SyntaxKind.Identifier);
         if (!first) continue;
         const row = movedSymbol(from, first.getText());
@@ -353,7 +385,7 @@ export function rewriteMovedImports(ctx: AstContext, sf: SourceFile, relative: s
     for (const declaration of imports) {
         const from = declaration.getModuleSpecifierValue();
         const namespace = declaration.getNamespaceImport();
-        if (!namespace || !BY_PACKAGE.has(from)) continue;
+        if (!namespace || !hasMoves(from)) continue;
         const local = namespace.getText();
         const uses = new Map<string, number[]>();
         const record = (name: string, node: Node): void => {
@@ -370,8 +402,8 @@ export function rewriteMovedImports(ctx: AstContext, sf: SourceFile, relative: s
     }
     for (const declaration of sf.getExportDeclarations()) {
         const from = declaration.getModuleSpecifierValue();
-        if (from === undefined || declaration.hasNamedExports() || !BY_PACKAGE.has(from)) continue;
-        const moved = (BY_PACKAGE.get(from) ?? []).filter(row => row.to !== null);
+        if (from === undefined || declaration.hasNamedExports() || !hasMoves(from)) continue;
+        const moved = (BY_PACKAGE.get(tableSpecifier(from)) ?? []).flatMap(row => (row.to === null ? [] : [{ ...row, to: inScopeOf(from, row.to) }]));
         const destinations = [...new Set(moved.map(row => row.to))];
         if (moved.length === 0) continue;
         unresolved.push(`line ${declaration.getStartLineNumber()}: \`${declaration.getText()}\` no longer re-exports ${moved.length} name(s) that moved (${moved.slice(0, 6).map(row => row.symbol).join(", ")}${moved.length > 6 ? ", …" : ""}). If this module's importers read them through it, also re-export them from ${destinations.join(", ")}.`);
@@ -384,7 +416,7 @@ export function rewriteMovedImports(ctx: AstContext, sf: SourceFile, relative: s
         const argument = call.getArguments()[0];
         if (!argument || !N.isStringLiteral(argument)) continue;
         const from = argument.getLiteralValue();
-        if (!BY_PACKAGE.has(from)) continue;
+        if (!hasMoves(from)) continue;
         const uses = new Map<string, number[]>();
         for (const identifier of sf.getDescendantsOfKind(SyntaxKind.Identifier)) {
             if (!movedSymbol(from, identifier.getText())) continue;
@@ -421,7 +453,8 @@ function describeUses(from: string, uses: ReadonlyMap<string, number[]>, local?:
 }
 
 const SPELLING_SOURCES = new RegExp([
-    "@corabase/",
+    CURRENT_SCOPE,
+    LEGACY_SCOPE,
     ...CALL_OPTION_CHANGES.map(change => `\\b${change.callee}\\b`),
     ...CODE_SPELLINGS.map(spelling => spelling.pattern.source)
 ].join("|"));

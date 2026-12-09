@@ -1,5 +1,6 @@
 import { parseEnvBoolean } from "@corabase/types";
 import { logger } from "../utils/logger";
+import { aliasLegacyEnvironment } from "../legacy-env";
 
 /**
  * Installed once per process. The singleton is process-global for the same
@@ -44,6 +45,9 @@ type GlobalWithHandler = typeof globalThis & {
  * (already installed, or switched off by the variable).
  */
 export function installUnhandledRejectionHandler(): (() => void) | undefined {
+    // A process that calls this itself may have set the variable under its
+    // pre-rename name after importing the package, past the import-time copy.
+    aliasLegacyEnvironment();
     if (parseEnvBoolean(process.env.CORABASE_EXIT_ON_UNHANDLED_REJECTION) === true) return undefined;
 
     const slot = globalThis as GlobalWithHandler;

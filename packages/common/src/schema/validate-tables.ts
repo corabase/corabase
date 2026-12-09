@@ -346,7 +346,12 @@ const describeRuleSet = (rules: ReadonlySet<string>): string => {
     return "value of this kind (it takes only `requiredMessage`)";
 };
 
-/** Problems in a column type itself: an enum with no or repeated values, a non-positive size. */
+/** The longest `varchar(n)` / `char(n)` Postgres accepts. */
+const MAX_CHARACTER_LENGTH = 10_485_760;
+/** The widest `NUMERIC(p)` Postgres accepts; the narrowest is 1. */
+const MAX_NUMERIC_PRECISION = 1000;
+
+/** Problems in a column type itself: an enum with no or repeated values, a size Postgres refuses. */
 function checkColumnType(table: string, key: string, type: ColumnType): SchemaDefinitionProblem[] {
     const problems: SchemaDefinitionProblem[] = [];
     const refuse = (message: string) => problems.push({ table, key, message });
@@ -378,6 +383,11 @@ function checkColumnType(table: string, key: string, type: ColumnType): SchemaDe
         case "char":
             if (!Number.isInteger(type.length) || type.length <= 0) {
                 refuse(`\`col.${type.kind}(n)\` takes a positive whole number of characters, got ${String(type.length)}.`);
+            } else if (type.length > MAX_CHARACTER_LENGTH) {
+                refuse(
+                    `\`col.${type.kind}(n)\` takes at most ${MAX_CHARACTER_LENGTH} characters, got ${type.length}: Postgres refuses ` +
+                    "a longer one when it creates the column. Use `col.text()` for more."
+                );
             }
             break;
         case "vector":
@@ -388,6 +398,12 @@ function checkColumnType(table: string, key: string, type: ColumnType): SchemaDe
         case "numeric":
             if (type.scale !== undefined && type.precision === undefined) {
                 refuse("`col.numeric(precision, scale)`: a scale needs a precision — `NUMERIC(p, s)` has no form without `p`.");
+            }
+            if (type.precision !== undefined && (!Number.isInteger(type.precision) || type.precision < 1 || type.precision > MAX_NUMERIC_PRECISION)) {
+                refuse(
+                    `\`col.numeric({ precision })\` takes a whole number from 1 to ${MAX_NUMERIC_PRECISION}, got ${String(type.precision)}: ` +
+                    "Postgres refuses any other when it creates the column."
+                );
             }
             break;
         case "other": {

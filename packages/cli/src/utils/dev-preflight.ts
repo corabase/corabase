@@ -152,7 +152,7 @@ export function composeDatabaseUrl(
     const found = scanComposeDbService(yamlText);
 
     const { user, password } = composeAppRole(found, env);
-    const database = expandComposeValue(found.CORABASE_DB_NAME ?? found.POSTGRES_DB, env);
+    const database = expandComposeValue(found.CORABASE_DB_NAME ?? found.REBASE_DB_NAME ?? found.POSTGRES_DB, env);
     if (!user || !password || !database || !found.hostPort) return null;
 
     return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}` +
@@ -202,12 +202,14 @@ function scanComposeDbService(yamlText: string): Record<string, string> & { host
         const key = line.match(/^\s+(environment|ports):\s*$/);
         if (key) { section = key[1] as "environment" | "ports"; continue; }
         // Any other key of the service ends the block we were reading.
-        if (/^\s+[A-Za-z_][\w-]*:\s*\S/.test(line) && !/^\s+(?:POSTGRES|CORABASE_DB)_/.test(line)) {
+        // `REBASE_DB_*` is how every scaffold before 0.39 spells the app role,
+        // and those compose files keep it: their init script reads it.
+        if (/^\s+[A-Za-z_][\w-]*:\s*\S/.test(line) && !/^\s+(?:POSTGRES|CORABASE_DB|REBASE_DB)_/.test(line)) {
             if (!/^\s*-\s/.test(line.trimStart())) section = null;
         }
 
         if (section === "environment") {
-            const pair = line.match(/^\s+((?:POSTGRES|CORABASE_DB)_(?:USER|PASSWORD|DB|NAME)):\s*(.+?)\s*$/);
+            const pair = line.match(/^\s+((?:POSTGRES|CORABASE_DB|REBASE_DB)_(?:USER|PASSWORD|DB|NAME)):\s*(.+?)\s*$/);
             if (pair) found[pair[1]] = pair[2].replace(/^["']|["']$/g, "");
             continue;
         }
@@ -440,7 +442,8 @@ function composeCredentials(
 /**
  * The role the application connects as.
  *
- * The scaffold's compose file names it in `CORABASE_DB_USER` / `CORABASE_DB_PASSWORD`:
+ * The scaffold's compose file names it in `CORABASE_DB_USER` / `CORABASE_DB_PASSWORD`
+ * (`REBASE_DB_USER` / `REBASE_DB_PASSWORD` in a scaffold from before 0.39):
  * `POSTGRES_USER` there is the superuser, which its init script leaves with no
  * network password, and the app role is the non-superuser that script creates —
  * the shape Corabase Cloud gives the runtime. Compose files from before that change
@@ -454,6 +457,12 @@ function composeAppRole(
         return {
             user: expandComposeValue(found.CORABASE_DB_USER, env),
             password: expandComposeValue(found.CORABASE_DB_PASSWORD, env)
+        };
+    }
+    if (found.REBASE_DB_USER) {
+        return {
+            user: expandComposeValue(found.REBASE_DB_USER, env),
+            password: expandComposeValue(found.REBASE_DB_PASSWORD, env)
         };
     }
     return {

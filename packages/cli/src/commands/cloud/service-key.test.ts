@@ -12,6 +12,7 @@
  * --preview <name>` is the same call.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { CorabaseApiError } from "@corabase/client";
 import { setJsonModeForTest } from "./context";
 
 vi.mock("./context", async (importOriginal) => {
@@ -211,5 +212,89 @@ describe("cora cloud env reveal CORABASE_SERVICE_KEY --preview", () => {
         expect(exited).toBe(true);
         expect(JSON.parse(out).error.code).toBe("usage");
         expect(context.requireClient).not.toHaveBeenCalled();
+    });
+});
+
+/**
+ * Production's key through `env reveal`. The live control plane releases it
+ * only as `REBASE_SERVICE_KEY` and answers 404 for `CORABASE_SERVICE_KEY`; a
+ * newer one releases either. The CLI asks for the new name, and on a 404 for
+ * it asks once more under the old one; either name typed is the same key.
+ */
+describe("cora cloud env reveal of production's service key", () => {
+    /** Which spellings the stand-in control plane releases. */
+    function controlPlane(releases: readonly string[]) {
+        return vi.fn(async (_name: string, body: unknown, opts?: { method?: string; path?: string }) => {
+            if (opts?.method === "GET" && opts.path === "p1") {
+                return { vars: [], pendingRedeploy: null, pendingSince: null, limits: { maxVars: 100 } };
+            }
+            if (opts?.path === "reveal") {
+                const key = typeof body === "object" && body !== null && "key" in body ? String(body.key) : "";
+                if (releases.includes(key)) return { key, value: "rsk_production", platformManaged: true };
+                throw new CorabaseApiError(`No environment variable '${key}' on this project.`, { status: 404, code: "not_found" });
+            }
+            throw new Error(`unexpected call ${opts?.path}`);
+        });
+    }
+
+    function useControlPlane(releases: readonly string[]) {
+        const answer = controlPlane(releases);
+        vi.mocked(context.requireClient).mockResolvedValue({ client: fakeCloudClient({ invoke: answer }), url: "https://cp.example" });
+        return answer;
+    }
+
+    /** The keys asked for by name, from any stand-in for the client's `invoke`. */
+    const revealed = (answer: { mock: { calls: Array<[string, unknown, { method?: string; path?: string }?]> } }) =>
+        answer.mock.calls.filter(c => c[2]?.path === "reveal").map(c => (c[1] as { key: string }).key);
+
+    it.each([
+        ["the live control plane (REBASE_ only)", ["REBASE_SERVICE_KEY"], ["CORABASE_SERVICE_KEY", "REBASE_SERVICE_KEY"]],
+        ["a control plane that releases both", ["CORABASE_SERVICE_KEY", "REBASE_SERVICE_KEY"], ["CORABASE_SERVICE_KEY"]],
+        ["a control plane that releases only the new name", ["CORABASE_SERVICE_KEY"], ["CORABASE_SERVICE_KEY"]]
+    ])("reads CORABASE_SERVICE_KEY from %s", async (_label, releases, asked) => {
+        const answer = useControlPlane(releases);
+        const { out, exited } = await stdoutOf(() => envCommand("reveal", argv("env", "reveal", "CORABASE_SERVICE_KEY", "--json")));
+        expect(exited).toBe(false);
+        expect(JSON.parse(out)).toEqual({ key: "CORABASE_SERVICE_KEY", value: "rsk_production" });
+        expect(revealed(answer)).toEqual(asked);
+    });
+
+    it("takes REBASE_SERVICE_KEY typed as the same key, and asks under the new name first", async () => {
+        const answer = useControlPlane(["REBASE_SERVICE_KEY"]);
+        const { out, exited } = await stdoutOf(() => envCommand("reveal", argv("env", "reveal", "REBASE_SERVICE_KEY", "--json")));
+        expect(exited).toBe(false);
+        expect(JSON.parse(out)).toEqual({ key: "REBASE_SERVICE_KEY", value: "rsk_production" });
+        expect(revealed(answer)).toEqual(["CORABASE_SERVICE_KEY", "REBASE_SERVICE_KEY"]);
+    });
+
+    it("asks once more, not again and again, and reports the control plane's 404", async () => {
+        const answer = useControlPlane([]);
+        const { out, exited } = await stdoutOf(() => envCommand("reveal", argv("env", "reveal", "CORABASE_SERVICE_KEY", "--json")));
+        expect(exited).toBe(true);
+        expect(JSON.parse(out).error.message).toContain("REBASE_SERVICE_KEY");
+        expect(revealed(answer)).toEqual(["CORABASE_SERVICE_KEY", "REBASE_SERVICE_KEY"]);
+    });
+
+    it("does not retry an ordinary variable under another name", async () => {
+        const answer = vi.fn(async (_name: string, _body: unknown, opts?: { method?: string; path?: string }) => {
+            if (opts?.method === "GET") {
+                return {
+                    vars: [{ id: "1", key: "API_URL", secret: false, valueSet: true, createdAt: null, updatedAt: null }],
+                    pendingRedeploy: null, pendingSince: null, limits: { maxVars: 100 }
+                };
+            }
+            throw new CorabaseApiError("No environment variable 'API_URL' on this project.", { status: 404, code: "not_found" });
+        });
+        vi.mocked(context.requireClient).mockResolvedValue({ client: fakeCloudClient({ invoke: answer }), url: "https://cp.example" });
+        const { exited } = await stdoutOf(() => envCommand("reveal", argv("env", "reveal", "API_URL", "--json")));
+        expect(exited).toBe(true);
+        expect(revealed(answer)).toEqual(["API_URL"]);
+    });
+
+    it("takes REBASE_SERVICE_KEY with --preview as the preview's own key", async () => {
+        const { out, exited } = await stdoutOf(() => envCommand("reveal", argv("env", "reveal", "REBASE_SERVICE_KEY", "--preview", "new-quiz", "--json")));
+        expect(exited).toBe(false);
+        expect(JSON.parse(out)).toEqual(PREVIEW_KEY);
+        expect(invoke).toHaveBeenCalledWith("previews", {}, { path: "p1/new-quiz/service-key/reveal" });
     });
 });

@@ -101,8 +101,13 @@ export interface IndexDefinitionRow {
     /** The index method: `btree`, `gin`, `brin`, …. */
     method: string;
     unique: boolean;
-    /** `null` when a key is an expression. */
+    /** The key columns; `null` when a key is an expression. */
     column_names: string[] | null;
+    /**
+     * A covering index's `INCLUDE` columns, `null` when it has none. Absent
+     * from rows read before it was selected (a captured catalogue).
+     */
+    include_names?: string[] | null;
     /** Per key, whether it sorts descending. */
     descending: boolean[] | null;
     /** The WHERE of a partial index, or null. */

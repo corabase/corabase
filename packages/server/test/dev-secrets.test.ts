@@ -150,6 +150,32 @@ describe("openDevSecretStore", () => {
         expect(store.get("JWT_SECRET")).toBe("abc");
     });
 
+    it("answers the CORABASE_* names from the REBASE_* entries a 0.38 run cached", () => {
+        // What 0.38 wrote: the service key and the VAPID pair under their old
+        // names. Regenerating them changes the dev service key under every
+        // script holding it and orphans every push subscription.
+        fs.writeFileSync(file, JSON.stringify({
+            JWT_SECRET: "jwt",
+            REBASE_SERVICE_KEY: "old-service-key",
+            REBASE_VAPID_PUBLIC_KEY: "old-public",
+            REBASE_VAPID_PRIVATE_KEY: "old-private"
+        }));
+        const store = openDevSecretStore(file);
+        expect(store.get("CORABASE_SERVICE_KEY")).toBe("old-service-key");
+        expect(store.get("CORABASE_VAPID_PUBLIC_KEY")).toBe("old-public");
+        expect(store.get("CORABASE_VAPID_PRIVATE_KEY")).toBe("old-private");
+        expect(store.get("JWT_SECRET")).toBe("jwt");
+    });
+
+    it("prefers a CORABASE_* entry to its REBASE_* twin, and keeps the twin for an older run", () => {
+        fs.writeFileSync(file, JSON.stringify({ REBASE_SERVICE_KEY: "old", CORABASE_SERVICE_KEY: "new" }));
+        const store = openDevSecretStore(file);
+        expect(store.get("CORABASE_SERVICE_KEY")).toBe("new");
+        store.set("JWT_SECRET", "x");
+        const written: unknown = JSON.parse(fs.readFileSync(file, "utf-8"));
+        expect(written).toMatchObject({ REBASE_SERVICE_KEY: "old", CORABASE_SERVICE_KEY: "new", JWT_SECRET: "x" });
+    });
+
     it("is usable until a write actually fails", () => {
         expect(openDevSecretStore(file).usable).toBe(true);
     });

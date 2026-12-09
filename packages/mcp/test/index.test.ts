@@ -35,7 +35,7 @@ import type { PackageManager } from "../src/index";
 import { spawn } from "node:child_process";
 import { listResourcesHandler, listToolsHandler, readResourceHandler, toolCallHandler } from "./helpers/server-handlers";
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync, existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { resolve, join } from "node:path";
+import { basename, resolve, join } from "node:path";
 import { tmpdir } from "node:os";
 
 // Mock the child_process spawn for CLI tools
@@ -375,8 +375,8 @@ data: { title: "New Doc" } }
         expect(result.content[0].text).not.toContain("Admin authorization failed");
         // A clean exit must not be reported as a failure either.
         expect(result.content[0].text).not.toContain("Command exited with code");
-        const spawnArgs = vi.mocked(spawn).mock.calls.at(-1)![1] as string[];
-        expect(spawnArgs).toContain("cora");
+        const [spawnedCli, spawnArgs] = vi.mocked(spawn).mock.calls.at(-1)!;
+        expect(basename(spawnedCli)).toMatch(/^cora/);
         expect(spawnArgs).toContain("branch");
     });
 });
@@ -451,9 +451,9 @@ describe("getExecCommand", () => {
         expect(result).toEqual({ command: "yarn", args: ["exec"] });
     });
 
-    it("returns npx with no args prefix for npm", () => {
+    it("returns `npx --no` for npm, which runs only what is installed", () => {
         const result = getExecCommand("npm");
-        expect(result).toEqual({ command: "npx", args: [] });
+        expect(result).toEqual({ command: "npx", args: ["--no"] });
     });
 });
 
@@ -671,9 +671,10 @@ describe("branch tools never hand a shell anything", () => {
             params: { name: "corabase_db_branch_list", arguments: {} }
         });
 
-        const [, argv, options] = vi.mocked(spawn).mock.calls.at(-1)!;
+        const [cli, argv, options] = vi.mocked(spawn).mock.calls.at(-1)!;
         expect(options).toMatchObject({ shell: false });
-        expect(argv).toEqual(expect.arrayContaining(["cora", "db", "branch", "list"]));
+        expect(basename(cli)).toMatch(/^cora/);
+        expect(argv).toEqual(["db", "branch", "list"]);
     });
     it("answers `db branch delete`'s prompt with --yes: the tool call is the decision, on a loopback database", async () => {
         const saved = process.env.DATABASE_URL;
@@ -2428,9 +2429,10 @@ describe("corabase_cloud_provision", () => {
         cliPrints(JSON.stringify(RESULT, null, 2));
         const result = await call({ name: "Todo app" });
 
-        const [, argv, options] = vi.mocked(spawn).mock.calls.at(-1)!;
+        const [cli, argv, options] = vi.mocked(spawn).mock.calls.at(-1)!;
         expect(options).toMatchObject({ shell: false });
-        expect(argv).toEqual(expect.arrayContaining(["cora", "cloud", "init", "--claim", "--json", "--name=Todo app"]));
+        expect(basename(cli)).toMatch(/^cora/);
+        expect(argv).toEqual(expect.arrayContaining(["cloud", "init", "--claim", "--json", "--name=Todo app"]));
 
         expect(result.isError).toBeFalsy();
         const body = JSON.parse(result.content[0].text);

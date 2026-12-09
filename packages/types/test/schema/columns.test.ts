@@ -1,4 +1,4 @@
-import { col, isColumnBuilder, json, normalizeStorage, normalizeValidation, parseByteSize, pgEnum, sql } from "../../src/schema";
+import { col, isColumnBuilder, isSqlTemplate, json, normalizeStorage, normalizeValidation, parseByteSize, pgEnum, sql } from "../../src/schema";
 import type { ColumnDef, ColumnType } from "../../src/schema";
 import { bucket } from "../../src/types/resource_kinds";
 import { resetDeclaredResources } from "../../src/types/resources";
@@ -220,6 +220,16 @@ describe("col.* — refusals", () => {
         expect(() => col.numeric({ scale: 2 })).toThrow("`col.numeric({ precision, scale })`: a scale needs a precision.");
     });
 
+    it("refuses a size Postgres refuses: numeric precision outside 1..1000, a length past 10485760", () => {
+        expect(() => col.numeric({ precision: 0 })).toThrow("`col.numeric()`: `precision` is a whole number from 1 to 1000, the range Postgres allows, got 0.");
+        expect(() => col.numeric({ precision: 1001, scale: 2 })).toThrow(/from 1 to 1000, the range Postgres allows, got 1001/);
+        expect(() => col.varchar({ length: 10_485_761 })).toThrow("`col.varchar({ length })` takes at most 10485760 characters, the most Postgres allows; for more, use `col.text()`. Got 10485761.");
+        expect(() => col.char({ length: 10_485_761 })).toThrow(/`col.char\(\{ length \}\)` takes at most 10485760 characters/);
+        expect(col.numeric({ precision: 1, scale: 0 }).def.type).toEqual({ kind: "numeric", precision: 1, scale: 0 });
+        expect(col.numeric({ precision: 1000 }).def.type).toEqual({ kind: "numeric", precision: 1000 });
+        expect(col.varchar({ length: 10_485_760 }).def.type).toEqual({ kind: "varchar", length: 10_485_760 });
+    });
+
     it("refuses a non-positive vector dimension", () => {
         expect(() => col.vector({ dimensions: 0 })).toThrow("`col.vector({ dimensions })` takes a positive whole number, got 0.");
         expect(() => col.vector({ dimensions: 2.5 })).toThrow(/got 2.5/);
@@ -288,6 +298,22 @@ describe("isColumnBuilder", () => {
         expect(isColumnBuilder({ def: {} })).toBe(false);
         expect(isColumnBuilder(null)).toBe(false);
         expect(isColumnBuilder("text")).toBe(false);
+    });
+});
+
+describe("isSqlTemplate", () => {
+    // Two copies of the package across the rename meet in one process (a global
+    // `cora` older than the project's packages): each must read the other's `sql```.
+    it("recognises a sql`` expression from any copy of the package", () => {
+        expect(isSqlTemplate(sql`now()`)).toBe(true);
+        expect(isSqlTemplate({ brand: "rebase.sql", text: "now()" })).toBe(true);
+        expect(isSqlTemplate({ brand: "corabase.sql", text: "now()" })).toBe(true);
+        expect(isSqlTemplate({ brand: "other.sql", text: "now()" })).toBe(false);
+        expect(isSqlTemplate({ brand: "rebase.sql" })).toBe(false);
+    });
+
+    it("writes the brand 0.41 and earlier recognise", () => {
+        expect(sql`now()`.brand).toBe("rebase.sql");
     });
 });
 

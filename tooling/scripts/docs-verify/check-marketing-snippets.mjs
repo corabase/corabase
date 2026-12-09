@@ -59,8 +59,10 @@ const FORBIDDEN = [
         message: "`createClient()` is not exported — the factory is `createCorabaseClient({ baseUrl })`."
     },
     {
-        pattern: /\brebase\s*\.\s*init\s*\(/,
-        message: "`rebase.init()` does not exist — call `createCorabaseClient({ baseUrl })`."
+        // Shipped as `rebase.init`; since the rename the same copy is written
+        // `corabase.init`, so both spellings are refused.
+        pattern: /\b(?:corabase|rebase)\s*\.\s*init\s*\(/,
+        message: "`corabase.init()` does not exist — call `createCorabaseClient({ baseUrl })`."
     },
     {
         pattern: /\bclient\s*\.\s*[a-zA-Z_$][\w$]*\s*\.\s*(?:retrieve|list)\s*\(/,

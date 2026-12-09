@@ -15,6 +15,7 @@ import {
     findFrontendDir,
     findEnvFile,
     getActiveBackendPlugin,
+    noBackendPluginMessage,
     readEnvFile,
     dependenciesNotInstalled,
     wantsJsonOutput
@@ -245,6 +246,31 @@ describe("findEnvFile", () => {
 // =============================================================================
 // getActiveBackendPlugin
 // =============================================================================
+
+describe("noBackendPluginMessage", () => {
+    it("tells a project still on @rebasepro/* to run cora upgrade, not to install @corabase/server-postgres", () => {
+        const backendDir = createDir("pre-rename", "backend");
+        writeJSON(path.join(backendDir, "package.json"), {
+            name: "my-backend",
+            dependencies: { "@rebasepro/server": "^0.38.1", "@rebasepro/server-postgres": "^0.38.1" }
+        });
+
+        expect(getActiveBackendPlugin(backendDir)).toBeNull();
+        const { message, hint } = noBackendPluginMessage(backendDir);
+        expect(message).toContain("@rebasepro/server-postgres");
+        expect(hint).toContain("cora upgrade");
+        expect(`${message} ${hint}`).not.toContain("Make sure a package like");
+    });
+
+    it("says what to install when the backend names no driver in either scope", () => {
+        const backendDir = createDir("no-driver", "backend");
+        writeJSON(path.join(backendDir, "package.json"), { name: "my-backend", dependencies: { "@corabase/server": "0.41.0" } });
+
+        const { message, hint } = noBackendPluginMessage(backendDir);
+        expect(message).toBe("Could not detect an active database plugin.");
+        expect(hint).toBe("Make sure a package like @corabase/server-postgres is installed in backend/package.json.");
+    });
+});
 
 describe("getActiveBackendPlugin", () => {
     it("detects @corabase/server-postgres from dependencies", () => {

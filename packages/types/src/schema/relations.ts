@@ -200,6 +200,20 @@ function belongsTo(target: TableThunk, options: BelongsToOptions = {}): BelongsT
     return { ...withCheckedAccess("belongsTo", options), brand: RELATION_BRAND, kind: "belongsTo", target };
 }
 
+// The options are kept as written, as `belongsTo` keeps them, so `DatabaseOf`
+// can read `private: true` and an empty `access` list off the relation.
+function hasOne(target: TableThunk): HasOneDef;
+function hasOne<const O extends HasOptions>(target: TableThunk, options: O): HasOneDef & O;
+function hasOne(target: TableThunk, options: HasOptions = {}): HasOneDef {
+    return { ...withCheckedAccess("hasOne", options), brand: RELATION_BRAND, kind: "hasOne", target };
+}
+
+function hasMany(target: TableThunk): HasManyDef;
+function hasMany<const O extends HasManyOptions>(target: TableThunk, options: O): HasManyDef & O;
+function hasMany(target: TableThunk, options: HasManyOptions = {}): HasManyDef {
+    return { ...withCheckedAccess("hasMany", options), brand: RELATION_BRAND, kind: "hasMany", target };
+}
+
 /**
  * The relation builders. All five kinds; the target is a thunk, so two tables
  * can point at each other whatever order their modules load in — and, being a
@@ -221,13 +235,9 @@ export const rel = {
      */
     belongsTo,
     /** The target holds a unique foreign key pointing here. */
-    hasOne(target: TableThunk, options: HasOptions = {}): HasOneDef {
-        return { ...withCheckedAccess("hasOne", options), brand: RELATION_BRAND, kind: "hasOne", target };
-    },
+    hasOne,
     /** The target holds a foreign key pointing here. */
-    hasMany(target: TableThunk, options: HasManyOptions = {}): HasManyDef {
-        return { ...withCheckedAccess("hasMany", options), brand: RELATION_BRAND, kind: "hasMany", target };
-    },
+    hasMany,
     /**
      * Linked through a junction table, which is created with its own row-level
      * security. `pivot` columns are read and written as `_pivot`.

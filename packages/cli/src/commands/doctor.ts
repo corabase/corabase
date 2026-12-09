@@ -12,6 +12,7 @@ import {
     requireProjectRoot,
     requireBackendDir,
     getActiveBackendPlugin,
+    noBackendPluginMessage,
     resolvePluginCliScript,
     resolveTsx,
     findEnvFile,
@@ -520,8 +521,9 @@ export async function doctorCommand(rawArgs: string[]): Promise<void> {
 
     const activePlugin = getActiveBackendPlugin(backendDir);
     if (!activePlugin) {
-        console.error(chalk.red("✗ Could not detect an active database plugin."));
-        console.error(chalk.gray("  Make sure a package like @corabase/server-postgres is installed in backend/package.json."));
+        const { message, hint } = noBackendPluginMessage(backendDir);
+        console.error(chalk.red(`✗ ${message}`));
+        console.error(chalk.gray(`  ${hint}`));
         process.exit(1);
     }
 

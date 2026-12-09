@@ -37,6 +37,8 @@
  * that cost is exactly why the last two kinds ended up in different homes.
  */
 
+import { sharedGlobal } from "./shared-global";
+
 /** How a client reaches a resource. */
 export type ResourceTransport =
     /** Through the backend. The default, and the only one that needs no client SDK. */
@@ -153,10 +155,12 @@ export interface ResourceHandle extends ResourceDeclaration {
 }
 
 const BRAND = Symbol.for("@corabase/types.resource");
+/** The brand a `@rebasepro/types` copy (0.38 and earlier) puts on its handles; written too, so such a copy reads ours. */
+const LEGACY_BRAND = Symbol.for("@rebasepro/types.resource");
 
 /** Whether a value is a resource handle rather than a plain string key. */
 export function isResourceHandle(value: unknown): value is ResourceHandle {
-    return typeof value === "object" && value !== null && BRAND in value;
+    return typeof value === "object" && value !== null && (BRAND in value || LEGACY_BRAND in value);
 }
 
 /**
@@ -244,6 +248,8 @@ interface Registry {
 }
 
 const GLOBAL_KEY = Symbol.for("@corabase/types.resourceRegistry");
+/** {@link GLOBAL_KEY} as `@rebasepro/types` (0.38 and earlier) spells it: one registry under both. */
+const LEGACY_GLOBAL_KEY = Symbol.for("@rebasepro/types.resourceRegistry");
 
 /**
  * Where kinds live, versioned — and why the version is in the symbol.
@@ -271,22 +277,34 @@ const GLOBAL_KEY = Symbol.for("@corabase/types.resourceRegistry");
  * `revision`, among peers that share this map.
  */
 const KINDS_KEY = Symbol.for("@corabase/types.resourceKinds.v2");
+/**
+ * {@link KINDS_KEY} as `@rebasepro/types` (0.18 to 0.38) spells it. The same
+ * protocol under the package's old name, not an older protocol: one map under both.
+ */
+const LEGACY_KINDS_KEY = Symbol.for("@rebasepro/types.resourceKinds.v2");
+
+interface SharedRegistry {
+    kinds: Map<string, ResourceKindSpec>;
+    declarations: Map<string, ResourceDeclaration>;
+}
+
+function isSharedRegistry(value: unknown): value is SharedRegistry {
+    return typeof value === "object" && value !== null &&
+        "kinds" in value && value.kinds instanceof Map &&
+        "declarations" in value && value.declarations instanceof Map;
+}
+
+function isKindMap(value: unknown): value is Map<string, ResourceKindSpec> {
+    return value instanceof Map;
+}
 
 function registry(): Registry {
-    const g = globalThis as Record<symbol, unknown>;
-    let shared = g[GLOBAL_KEY] as { kinds: Map<string, ResourceKindSpec>; declarations: Map<string, ResourceDeclaration> } | undefined;
-    if (!shared) {
-        // `kinds` is created but never written by this copy: an older copy's
-        // own `registry()` returns this object as-is once it exists, and would
-        // throw on `undefined.get` if the property were absent.
-        shared = { kinds: new Map(), declarations: new Map() };
-        g[GLOBAL_KEY] = shared;
-    }
-    let kinds = g[KINDS_KEY] as Map<string, ResourceKindSpec> | undefined;
-    if (!kinds) {
-        kinds = new Map();
-        g[KINDS_KEY] = kinds;
-    }
+    // `kinds` is created but never written by this copy: an older copy's own
+    // `registry()` returns this object as-is once it exists, and would throw on
+    // `undefined.get` if the property were absent.
+    const shared = sharedGlobal([GLOBAL_KEY, LEGACY_GLOBAL_KEY], isSharedRegistry,
+        (): SharedRegistry => ({ kinds: new Map(), declarations: new Map() }));
+    const kinds = sharedGlobal([KINDS_KEY, LEGACY_KINDS_KEY], isKindMap, () => new Map<string, ResourceKindSpec>());
     return { kinds, legacyKinds: shared.kinds, declarations: shared.declarations };
 }
 
@@ -493,7 +511,8 @@ export function declareResource(
     const handle = {
         ...declaration,
         toString() { return key; },
-        [BRAND]: true as const
+        [BRAND]: true as const,
+        [LEGACY_BRAND]: true as const
     };
     return handle as ResourceHandle;
 }

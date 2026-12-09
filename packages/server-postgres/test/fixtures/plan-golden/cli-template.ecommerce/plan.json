@@ -1207,7 +1207,7 @@
   ],
   "extensions": [],
   "functions": [
-    "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], now()));\n    RETURN NEW;\nEND;\n$$;"
+    "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], to_char(now(), 'YYYY-MM-DD HH24:MI:SS.USOF')));\n    RETURN NEW;\nEND;\n$$;"
   ],
   "options": {
     "databaseExtensions": []

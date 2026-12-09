@@ -7,8 +7,20 @@
 
 import { CORABASE_INTERNAL_TABLES } from "./util/internal-tables";
 
-/** Possible categories a database table can belong to. */
-export type TableCategory = "corabase-internal" | "junction" | "user";
+/**
+ * Possible categories a database table can belong to.
+ *
+ * Corabase's own tables are `"rebase-internal"`, the value every published
+ * release returns: this package is supplied by the runtime image and the
+ * database driver by the bundle, and drivers 0.40 and 0.41 compare the result
+ * against that string. `"corabase-internal"` is the spelling an unreleased
+ * build returned; it is accepted by {@link isCorabaseInternalTable}, which
+ * readers should ask instead of comparing the string themselves.
+ */
+export type TableCategory = "rebase-internal" | "corabase-internal" | "junction" | "user";
+
+/** What {@link classifyTable} returns for Corabase's own tables. Frozen: published drivers compare it. */
+const INTERNAL_CATEGORY = "rebase-internal";
 
 /** Schemas that are always considered Corabase-internal. */
 export const CORABASE_INTERNAL_SCHEMAS: readonly string[] = ["cora", "rebase", "auth"];
@@ -29,7 +41,7 @@ export const CORABASE_INTERNAL_PREFIXES: readonly string[] = [
  *
  * @param tableName  - The unqualified name of the table.
  * @param schemaName - The schema the table belongs to (e.g. `"public"`, `"cora"`).
- * @returns `"corabase-internal"` when the table belongs to a reserved schema or
+ * @returns `"rebase-internal"` when the table belongs to a reserved schema or
  *          carries a reserved prefix; `"user"` otherwise.
  *
  * @remarks
@@ -106,17 +118,17 @@ export function classifyTable(
   schemaName: string,
 ): TableCategory {
   if (CORABASE_INTERNAL_PREFIXES.some((prefix) => tableName.startsWith(prefix))) {
-    return "corabase-internal";
+    return INTERNAL_CATEGORY;
   }
 
   // Shared ground: Corabase's plumbing and the customer's collections both live
   // here, so the NAME decides, not the schema.
   if (schemaName === CORABASE_SCHEMA) {
-    return INTERNAL_TABLE_NAMES.has(tableName) ? "corabase-internal" : "user";
+    return INTERNAL_TABLE_NAMES.has(tableName) ? INTERNAL_CATEGORY : "user";
   }
 
   if (CORABASE_INTERNAL_SCHEMAS.includes(schemaName)) {
-    return "corabase-internal";
+    return INTERNAL_CATEGORY;
   }
 
   return "user";
@@ -127,13 +139,15 @@ export function classifyTable(
  *
  * @param tableName  - The unqualified name of the table.
  * @param schemaName - The schema the table belongs to.
- * @returns `true` if the table is classified as `"corabase-internal"`.
+ * @returns `true` if the table is classified as Corabase's own, under either
+ *          spelling of the value (`"rebase-internal"`, `"corabase-internal"`).
  */
 export function isCorabaseInternalTable(
   tableName: string,
   schemaName: string,
 ): boolean {
-  return classifyTable(tableName, schemaName) === "corabase-internal";
+  const category = classifyTable(tableName, schemaName);
+  return category === INTERNAL_CATEGORY || category === "corabase-internal";
 }
 
 /** SQL query that detects junction tables in the `public` schema. */

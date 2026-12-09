@@ -170,13 +170,17 @@ const linkedTags = async () =>
         .rows.map(r => r.tag_id);
 
 describe("a hasOne write", () => {
+    // Refused as a row that is not there for this caller (404, what a GET
+    // says), not answered as a success that linked nothing.
     it("does not take a row the caller's scope hides from its owner", async () => {
-        await driverOver(db, TENANT_USER).save({ path: "owners", id: 2, values: { mainDoc: 3 }, status: "existing" });
+        await expect(driverOver(db, TENANT_USER).save({ path: "owners", id: 2, values: { mainDoc: 3 }, status: "existing" }))
+            .rejects.toMatchObject({ statusCode: 404 });
         expect(await ownerOf()).toEqual({ "alpha": 1, "trashed-a": 1, "gamma-b": 1 });
     });
 
     it("does not take a trashed row either", async () => {
-        await driverOver(db, TENANT_USER).save({ path: "owners", id: 2, values: { mainDoc: 2 }, status: "existing" });
+        await expect(driverOver(db, TENANT_USER).save({ path: "owners", id: 2, values: { mainDoc: 2 }, status: "existing" }))
+            .rejects.toMatchObject({ statusCode: 404 });
         expect(await ownerOf()).toEqual({ "alpha": 1, "trashed-a": 1, "gamma-b": 1 });
     });
 

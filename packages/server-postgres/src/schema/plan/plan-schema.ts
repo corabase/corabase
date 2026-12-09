@@ -20,6 +20,9 @@
  */
 import {
     CORABASE_SCHEMA,
+    LEGACY_CORABASE_SCHEMA,
+    legacySchemaReferences,
+    rewriteLegacySchemaReferences,
     type SecurityRule,
     type ColumnType,
     type CompiledTable,
@@ -412,10 +415,75 @@ const describedColumnDefault = (column: ColumnDescriptor, type: PgType): ColumnD
 };
 
 /**
- * A literal default, as the column's type quotes it. The same spellings as
- * {@link literalDefault}, chosen by the Postgres type rather than by the
- * property's: a native array, a vector and a `bytea` take none (the driver
- * still applies the value on create), exactly as their legacy reading did.
+ * One item of an array default, as an element of Postgres's array literal
+ * (`{a,"b c"}`): double-quoted with `\\` and `"` escaped, so a space, a comma,
+ * a brace, an empty string or the word `NULL` stays the string it is.
+ * `undefined` for an item the element type does not hold.
+ */
+const arrayElementLiteral = (item: unknown, of: PgType): string | undefined => {
+    const quoted = (text: string): string => `"${text.replace(/[\\"]/g, ch => `\\${ch}`)}"`;
+    switch (of.kind) {
+        case "text":
+        case "varchar":
+        case "char":
+        case "uuid":
+        case "enum":
+        case "custom":
+            return typeof item === "string" ? quoted(item) : undefined;
+        case "smallint":
+        case "integer":
+        case "bigint":
+        case "real":
+        case "doublePrecision":
+        case "numeric":
+            return typeof item === "number" && Number.isFinite(item) ? String(item) : undefined;
+        case "boolean":
+            return typeof item === "boolean" ? (item ? "true" : "false") : undefined;
+        case "timestamptz":
+        case "date":
+        case "time": {
+            const literal = dateDefaultLiteral(item, of);
+            return literal === undefined ? undefined : quoted(literal);
+        }
+        default:
+            return undefined;
+    }
+};
+
+/**
+ * An array default as Postgres's array literal, `'{…}'`, uncast: the column's
+ * own type reads it, in `CREATE TABLE` and in `SET DEFAULT` alike, and the
+ * catalogue prints it back as `'{…}'::<type>[]`, which introspection reads as
+ * the same list. `undefined` when any item is not one the element type holds.
+ */
+const arrayDefaultLiteral = (value: unknown, of: PgType): ColumnDefault | undefined => {
+    if (!Array.isArray(value)) return undefined;
+    const items: string[] = [];
+    for (const item of value) {
+        const literal = arrayElementLiteral(item, of);
+        if (literal === undefined) return undefined;
+        items.push(literal);
+    }
+    return { kind: "literal", value, sql: quoteSqlLiteral(`{${items.join(",")}}`) };
+};
+
+/** Base64 as hex, without Node's `Buffer` (the planner also runs outside Node); `undefined` when it is not base64. */
+const base64Hex = (base64: string): string | undefined => {
+    let binary: string;
+    try {
+        binary = atob(base64);
+    } catch {
+        return undefined;
+    }
+    return Array.from(binary, ch => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+};
+
+/**
+ * A literal default, as the column's type quotes it, chosen by the Postgres
+ * type rather than by the property's. A value the type cannot hold (a string
+ * on a number column, a vector of the wrong length) is no DEFAULT rather than
+ * a schema that cannot be applied; {@link ColumnPlan.defaultNotWritten} then
+ * says so.
  */
 const definedLiteralDefault = (value: unknown, type: PgType): ColumnDefault | undefined => {
     if (value === undefined || value === null) return undefined;
@@ -445,11 +513,30 @@ const definedLiteralDefault = (value: unknown, type: PgType): ColumnDefault | un
             return literal === undefined ? undefined : { kind: "literal", value: literal, sql: quoteSqlLiteral(literal) };
         }
         // A custom scalar takes a string literal, which Postgres reads as the
-        // column's type (`'10.0.0.1'` for `inet`, `'1 day'` for `interval`).
+        // column's type (`'10.0.0.1'` for `inet`, `'1 day'` for `interval`);
+        // a custom array (`inet[]`) a list of them.
         case "custom":
-            return typeof value === "string" && !/\]\s*$/.test(type.sqlType)
-                ? { kind: "literal", value, sql: quoteSqlLiteral(value) }
+            if (/\]\s*$/.test(type.sqlType)) return arrayDefaultLiteral(value, type);
+            return typeof value === "string" ? { kind: "literal", value, sql: quoteSqlLiteral(value) } : undefined;
+        case "array":
+            return arrayDefaultLiteral(value, type.of);
+        // pgvector's text form, `'[1,2,3]'`, with exactly the declared
+        // number of dimensions: Postgres refuses any other count.
+        case "vector":
+            return Array.isArray(value) && value.length === type.dimensions &&
+                value.every(item => typeof item === "number" && Number.isFinite(item))
+                ? { kind: "literal", value, sql: quoteSqlLiteral(`[${value.map(String).join(",")}]`) }
                 : undefined;
+        // `bytea` takes the text the driver sends: `'\x…'` hex or Postgres's
+        // escape format, and a `data:application/octet-stream;base64,` URL
+        // decoded, as the driver decodes one.
+        case "bytea": {
+            if (typeof value !== "string") return undefined;
+            const base64 = /^data:application\/octet-stream;base64,(.+)$/s.exec(value)?.[1];
+            if (base64 === undefined) return { kind: "literal", value, sql: quoteSqlLiteral(value) };
+            const hex = base64Hex(base64);
+            return hex === undefined ? undefined : { kind: "literal", value, sql: quoteSqlLiteral(`\\x${hex}`) };
+        }
         case "json":
         case "jsonb": {
             let json: string | undefined;
@@ -479,6 +566,7 @@ function planDescribedColumn(described: ColumnDescriptor, ctx: DescribedColumnCo
     const type = describedPgType(described, site);
     const authDefinition = auth && !isKey ? authUsersColumnDefinition(column) : undefined;
 
+    const columnDefault = describedColumnDefault(described, type);
     const plan: ColumnPlan = {
         key,
         column,
@@ -486,10 +574,14 @@ function planDescribedColumn(described: ColumnDescriptor, ctx: DescribedColumnCo
         nullable: !isKey && described.nullable,
         primaryKey: isKey,
         unique: !isKey && described.unique === true,
-        default: describedColumnDefault(described, type),
+        default: columnDefault,
         sqlDefinition: authDefinition,
         source: { kind: "property", propName: key, slug: ctx.slug }
     };
+    if (columnDefault === undefined && described.default?.kind === "literal" && described.generated === undefined &&
+        described.default.value !== undefined && described.default.value !== null) {
+        plan.defaultNotWritten = true;
+    }
     if (described.generated !== undefined) {
         plan.generated = { expression: described.generated.expression, stored: true };
     }
@@ -818,9 +910,15 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
         const { schema, table: name } = descriptor;
         const idColumns = descriptor.primaryKey.map(key => columnNameOf(descriptor, key) ?? key);
         const materialized = view.materialized;
+        const authored = view.query.trim().replace(/;\s*$/, "");
         return [{
             schema, name, qualified: `${schema}.${name}`,
-            query: view.query.trim().replace(/;\s*$/, ""),
+            // Every pre-0.40 `rebase.<name>` reaches `cora`, as in rule SQL and
+            // `backend/sql`: on a database 0.40 created there is no
+            // `rebase.users` for the view to read.
+            query: rewriteLegacySchemaReferences(authored),
+            authored,
+            legacyReferences: legacySchemaReferences(authored),
             materialized,
             roles: materialized ? [...(view.roles ?? DEFAULT_VIEW_ROLES)] : [],
             idColumns,
@@ -828,7 +926,21 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
             indexes: materialized
                 ? buildTableIndexSpecs(descriptor)
                     .map(spec => tableIndexStatement({ ...spec, table: viewRowsName(name) }).replace(/;$/, ""))
-                : []
+                : [],
+            // What a release before 0.40 hashed for a view declared
+            // `schema: "rebase"`, which compiles to `cora` since: its
+            // qualified name and its indexes' names said `rebase`.
+            legacy: schema === CORABASE_SCHEMA
+                ? {
+                    qualified: `${LEGACY_CORABASE_SCHEMA}.${name}`,
+                    indexes: materialized
+                        ? buildTableIndexSpecs(descriptor).map(spec => {
+                            const old = { ...spec, schema: LEGACY_CORABASE_SCHEMA };
+                            return tableIndexStatement({ ...old, indexName: deriveIndexName(old), table: viewRowsName(name) }).replace(/;$/, "");
+                        })
+                        : []
+                }
+                : undefined
         }];
     });
     const named = (query: string, view: { schema: string; name: string }) =>
@@ -859,16 +971,38 @@ export function planViews(tables: readonly TableDescriptor[]): ViewPlan[] {
     };
     for (const view of withDependencies) place(view);
 
-    return ordered.map(view => ({
-        ...view,
-        hash: createHash("sha256")
+    // Of the text the author wrote, not the rewritten one — as the
+    // `backend/sql` ledger keeps a file's own hash: a view a release created
+    // before the rewrite (bound by OID, so already reading `cora`) is not
+    // dropped and recreated because of it.
+    const hashOf = (authored: string, view: typeof ordered[number], qualified: string, indexes: string[]): string =>
+        createHash("sha256")
             // `gated`: a materialized view is its stored rows behind a view
             // that serves them to its roles (0.29.0 created the bare matview).
-            .update(JSON.stringify([view.qualified, view.query, view.materialized, view.idColumns,
-                ...(view.materialized ? ["gated", view.roles, view.indexes] : [])]))
+            .update(JSON.stringify([qualified, authored, view.materialized, view.idColumns,
+                ...(view.materialized ? ["gated", view.roles, indexes] : [])]))
             .digest("hex")
-            .slice(0, 16)
-    }));
+            .slice(0, 16);
+    return ordered.map(planned => {
+        const { authored, legacy, ...view } = planned;
+        const hash = hashOf(authored, planned, view.qualified, view.indexes);
+        const old = legacy ? hashOf(authored, planned, legacy.qualified, legacy.indexes) : undefined;
+        return { ...view, hash, legacyHashes: old !== undefined && old !== hash ? [old] : [] };
+    });
+}
+
+/**
+ * One line per view whose query still names the pre-0.40 schema, naming the
+ * view and what it reached through it. The view is created with `cora.` in
+ * their place ({@link planViews}); this tells the author to say so.
+ */
+export function viewLegacyReferenceWarnings(plan: Pick<SchemaPlan, "views">): string[] {
+    return plan.views
+        .filter(view => view.legacyReferences.length > 0)
+        .map(view =>
+            `The view ${view.qualified} names ${view.legacyReferences.join(", ")}, the schema that is ` +
+            `\`${CORABASE_SCHEMA}\` since 0.40. It is created with \`${CORABASE_SCHEMA}.\` in their place; ` +
+            `change its query to say \`${CORABASE_SCHEMA}.\`.`);
 }
 
 function escapeRegExp(text: string): string {
@@ -944,7 +1078,7 @@ function assertOneJunctionShape(
         `Two many-to-many relations resolve to the junction table "${junctionTable}" with different key ` +
         `columns: ${first.claim} and ${claim}. Only one table is created, so one of them would read ` +
         "and write columns that do not exist. Give the second its own junction — " +
-        `\`through: { table: "${sourceTable}_${toSnakeCase(relation.name)}" }\` — or, if both are meant to ` +
+        `\`through: "${sourceTable}_${toSnakeCase(relation.name)}"\` — or, if both are meant to ` +
         "be one link, declare it once."
     );
 }

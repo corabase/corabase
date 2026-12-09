@@ -52,7 +52,7 @@ import {
 import { sql as drizzleSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, DatabaseError, Pool, type PoolClient } from "pg";
-import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, classifyTable, detectJunctionTables, isSoftDeleteRestore, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys } from "@corabase/common";
+import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys } from "@corabase/common";
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { deriveRowAddress, getPrimaryKeys, parseIdValues, tableKeys } from "./services/collection-helpers";
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments } from "./services/nested-path";
@@ -3459,7 +3459,10 @@ export class PostgresBackendDriver implements DataDriver {
 
         const allTables = result
             .map((r: Record<string, unknown>) => r.table_name as string)
-            .filter((name: string) => classifyTable(name, "public") !== "corabase-internal");
+            // Asked of the image's own predicate, not compared against a string
+            // here: the image supplies `@corabase/common`, and releases named
+            // the value differently.
+            .filter((name: string) => !isCorabaseInternalTable(name, "public"));
 
         // Detect junction tables: tables where every column is part of a foreign key.
         // These are typically many-to-many connection tables and shouldn't be suggested.

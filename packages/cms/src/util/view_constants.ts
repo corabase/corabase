@@ -7,14 +7,25 @@ export const HISTORY_TAB_VALUE = "__corabase_history";
 
 /**
  * The history tab's value before the rename to Corabase. An address bookmarked
- * then still opens the history tab ({@link tabOfUrlSegment}), and a table
- * whose `entityViews` names it still gets the built-in view.
+ * then still opens the history tab ({@link tabOfUrlSegment}), a table whose
+ * `defaultSelectedView` names it still opens on it ({@link tabOfSelectedView}),
+ * and a table whose `entityViews` names it still gets the built-in view.
  */
 export const LEGACY_HISTORY_TAB_VALUE = "__rebase_history";
 
 /** The tab a trailing address segment opens: the old history tab's value reads as the current one. */
 export function tabOfUrlSegment(segment: string): string {
     return segment === LEGACY_HISTORY_TAB_VALUE ? HISTORY_TAB_VALUE : segment;
+}
+
+/**
+ * The tab a project's own code names: a table's `defaultSelectedView` (the
+ * string, or what its builder returned) and the `selectedTab` a record is
+ * opened with. A customization written before the rename holds the old history
+ * value as a literal, and it opens the same tab an address naming it does.
+ */
+export function tabOfSelectedView(view: string | undefined): string | undefined {
+    return view === undefined ? undefined : tabOfUrlSegment(view);
 }
 
 /**

@@ -78,7 +78,7 @@
     {
       "kind": "create-function",
       "target": "cora.set_updated_at",
-      "sql": "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], now()));\n    RETURN NEW;\nEND;\n$$;"
+      "sql": "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], to_char(now(), 'YYYY-MM-DD HH24:MI:SS.USOF')));\n    RETURN NEW;\nEND;\n$$;"
     },
     {
       "kind": "create-table",
@@ -1047,7 +1047,7 @@
     "CREATE TYPE \"public\".\"tickets_category\" AS ENUM ('bug', 'feature_request', 'question', 'billing', 'account', 'other');",
     "CREATE OR REPLACE FUNCTION public.rebase_search_text(text[]) RETURNS text\n    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS\n    $$ SELECT array_to_string($1, ' ') $$;",
     "CREATE OR REPLACE FUNCTION public.rebase_search_text(jsonb) RETURNS text\n    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS\n    $$ SELECT coalesce(string_agg(v, ' '), '')\n       FROM jsonb_array_elements_text(jsonb_path_query_array($1, 'strict $.**?(@.type() == \"string\")')) AS v $$;",
-    "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], now()));\n    RETURN NEW;\nEND;\n$$;",
+    "CREATE OR REPLACE FUNCTION cora.set_updated_at() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n    NEW := jsonb_populate_record(NEW, jsonb_build_object(TG_ARGV[0], to_char(now(), 'YYYY-MM-DD HH24:MI:SS.USOF')));\n    RETURN NEW;\nEND;\n$$;",
     "CREATE TABLE IF NOT EXISTS \"public\".\"authors\" (\"id\" UUID PRIMARY KEY DEFAULT gen_random_uuid());",
     "ALTER TABLE \"public\".\"authors\" ENABLE ROW LEVEL SECURITY;",
     "CREATE TABLE IF NOT EXISTS \"public\".\"customers\" (\"id\" UUID PRIMARY KEY DEFAULT gen_random_uuid());",

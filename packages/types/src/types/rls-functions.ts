@@ -231,74 +231,159 @@ export const LEGACY_CORABASE_ADMIN_REQUEST_ROLE = "rebase_admin_request";
  * release that drops the compatibility schema could remove it.
  *
  * Dollar-quoted bodies are code, not literals: a function's body is where a
- * helper names `rebase.team_members`. Single-quoted literals are left alone
- * (`'api.rebase.pro'` is a host, not a schema), as is a name that only ends in
- * `rebase` (`myrebase.x`, `x.rebase.y`).
+ * helper names `rebase.team_members`. A dollar quote nested in a body is
+ * scanned as its own region up to its own closing tag, so an apostrophe in a
+ * nested literal (`format($f$%s's row$f$, …)`) ends where that literal ends
+ * instead of swallowing the rest of the file. Single-quoted literals are left
+ * alone (`'api.rebase.pro'` is a host, not a schema), as is a name that only
+ * ends in `rebase` (`myrebase.x`, `x.rebase.y`).
+ *
+ * A statement that binds `rebase` as a relation — an app table named `rebase`
+ * (`FROM public.rebase`) or an alias (`FROM things rebase`) — qualifies that
+ * relation's columns with `rebase.`, valid SQL before 0.40 and since. There
+ * `rebase.<col>` is reported with `schema: false` and left alone; only a call,
+ * `rebase.uid()`, is still the schema's, since a relation has no functions.
  */
-function scanLegacySchemaReferences(sql: string, onReference: (start: number, quoted: boolean, name: string) => void): void {
-    const n = sql.length;
-    let i = 0;
+interface LegacySchemaReference {
+    start: number;
+    quoted: boolean;
+    name: string;
+    /** False when the statement binds `rebase` as a relation and this is one of its columns. */
+    schema: boolean;
+}
+
+const LEGACY_NAME = `(?:"${LEGACY_CORABASE_SCHEMA}"|${LEGACY_CORABASE_SCHEMA})`;
+const NOT_QUALIFIER = "(?![A-Za-z0-9_$\"])(?!\\s*\\.)";
+const SQL_IDENT = "(?:\"[^\"]*\"|[A-Za-z0-9_$]+)";
+const SQL_RELATION = `${SQL_IDENT}(?:\\s*\\.\\s*${SQL_IDENT})*`;
+/** The shapes that bind `rebase` as a relation name or alias in one statement. */
+const LEGACY_NAME_AS_RELATION = [
+    // A relation named rebase: FROM rebase, JOIN public.rebase, UPDATE rebase, INSERT INTO rebase, ON rebase.
+    new RegExp(`\\b(?:FROM|JOIN|UPDATE|INTO|USING|TABLE|ON)\\s+(?:ONLY\\s+)?(?:${SQL_IDENT}\\s*\\.\\s*)?${LEGACY_NAME}${NOT_QUALIFIER}`, "i"),
+    // An alias named rebase: FROM things rebase, JOIN things AS rebase, FROM a, things rebase.
+    new RegExp(`(?:\\b(?:FROM|JOIN|UPDATE|INTO|USING)\\s+(?:ONLY\\s+)?|,\\s*)${SQL_RELATION}\\s+(?:AS\\s+)?${LEGACY_NAME}${NOT_QUALIFIER}`, "i"),
+    // A subquery or function aliased rebase: (SELECT …) AS rebase.
+    new RegExp(`\\)\\s*(?:AS\\s+)?${LEGACY_NAME}${NOT_QUALIFIER}`, "i"),
+    // A CTE named rebase.
+    new RegExp(`(?:\\bWITH\\s+(?:RECURSIVE\\s+)?|,\\s*)${LEGACY_NAME}\\s+AS\\s*(?:NOT\\s+)?(?:MATERIALIZED\\s*)?\\(`, "i")
+];
+
+function scanLegacySchemaReferences(sql: string): LegacySchemaReference[] {
+    const found: LegacySchemaReference[] = [];
+    // A dollar-quote tag; sticky, and so made per call, since lastIndex is state.
+    const dollarTag = /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
     const isIdentChar = (c: string | undefined) => c !== undefined && /[A-Za-z0-9_$]/.test(c);
-    const nameAt = (from: number): string => {
+    const nameAt = (from: number, end: number): string => {
         if (sql[from] === "\"") {
-            const end = sql.indexOf("\"", from + 1);
-            return end < 0 ? sql.slice(from) : sql.slice(from, end + 1);
+            const close = sql.indexOf("\"", from + 1);
+            return close < 0 || close >= end ? sql.slice(from, end) : sql.slice(from, close + 1);
         }
-        let end = from;
-        while (end < n && isIdentChar(sql[end])) end++;
-        return sql.slice(from, end);
+        let to = from;
+        while (to < end && isIdentChar(sql[to])) to++;
+        return sql.slice(from, to);
     };
-    while (i < n) {
-        const c = sql[i];
-        // Single-quoted literal, E'…' included ('' and \' both escape a quote).
-        if (c === "'") {
-            const backslashEscapes = i > 0 && (sql[i - 1] === "E" || sql[i - 1] === "e") && !isIdentChar(sql[i - 2]);
-            i++;
-            while (i < n) {
-                if (backslashEscapes && sql[i] === "\\") { i += 2; continue; }
-                if (sql[i] === "'") {
-                    if (sql[i + 1] === "'") { i += 2; continue; }
-                    break;
+    const dollarTagAt = (at: number, end: number): string | null => {
+        if (sql[at] !== "$" || isIdentChar(sql[at - 1])) return null;
+        dollarTag.lastIndex = at;
+        const match = dollarTag.exec(sql);
+        return match && at + match[0].length <= end ? match[0] : null;
+    };
+    type Candidate = { start: number; quoted: boolean; name: string; call: boolean };
+    type Statement = { code: string[]; candidates: Candidate[] };
+    const finish = (statement: Statement) => {
+        if (statement.candidates.length === 0) return;
+        const code = statement.code.join("");
+        const bound = LEGACY_NAME_AS_RELATION.some(pattern => pattern.test(code));
+        for (const { start, quoted, name, call } of statement.candidates) {
+            found.push({ start, quoted, name, schema: !bound || call });
+        }
+    };
+    // Scans sql[from, end) as code; a dollar-quoted region inside it is scanned the same way, as its own statements.
+    const scan = (from: number, end: number): void => {
+        let statement: Statement = { code: [], candidates: [] };
+        let i = from;
+        while (i < end) {
+            const c = sql[i];
+            // Single-quoted literal, E'…' included ('' and \' both escape a quote).
+            if (c === "'") {
+                const backslashEscapes = i > 0 && (sql[i - 1] === "E" || sql[i - 1] === "e") && !isIdentChar(sql[i - 2]);
+                i++;
+                while (i < end) {
+                    if (backslashEscapes && sql[i] === "\\") { i += 2; continue; }
+                    if (sql[i] === "'") {
+                        if (sql[i + 1] === "'") { i += 2; continue; }
+                        break;
+                    }
+                    i++;
                 }
                 i++;
+                statement.code.push(" ''");
+                continue;
             }
+            if (c === "-" && sql[i + 1] === "-") {
+                const close = sql.indexOf("\n", i);
+                i = close < 0 || close >= end ? end : close + 1;
+                statement.code.push(" ");
+                continue;
+            }
+            if (c === "/" && sql[i + 1] === "*") {
+                const close = sql.indexOf("*/", i + 2);
+                i = close < 0 || close + 2 > end ? end : close + 2;
+                statement.code.push(" ");
+                continue;
+            }
+            const tag = dollarTagAt(i, end);
+            if (tag) {
+                const bodyFrom = i + tag.length;
+                const close = sql.indexOf(tag, bodyFrom);
+                const bodyEnd = close < 0 || close + tag.length > end ? end : close;
+                scan(bodyFrom, bodyEnd);
+                i = Math.min(end, bodyEnd + tag.length);
+                statement.code.push(" '' ");
+                continue;
+            }
+            if (c === ";") {
+                finish(statement);
+                statement = { code: [], candidates: [] };
+                i++;
+                continue;
+            }
+            const prev = sql[i - 1];
+            if (!isIdentChar(prev) && prev !== "." && prev !== "\"") {
+                let from = -1;
+                let quoted = false;
+                if (sql.startsWith(`"${LEGACY_CORABASE_SCHEMA}".`, i)) {
+                    from = i + LEGACY_CORABASE_SCHEMA.length + 3;
+                    quoted = true;
+                } else if (sql.slice(i, i + LEGACY_CORABASE_SCHEMA.length + 1).toLowerCase() === `${LEGACY_CORABASE_SCHEMA}.`
+                    && (sql[i + LEGACY_CORABASE_SCHEMA.length + 1] === "\"" || isIdentChar(sql[i + LEGACY_CORABASE_SCHEMA.length + 1]))) {
+                    from = i + LEGACY_CORABASE_SCHEMA.length + 1;
+                }
+                if (from >= 0 && from < end) {
+                    const name = nameAt(from, end);
+                    let after = from + name.length;
+                    while (after < end && /\s/.test(sql[after])) after++;
+                    statement.candidates.push({ start: i, quoted, name, call: sql[after] === "(" });
+                    statement.code.push(sql.slice(i, from + name.length));
+                    i = from + name.length;
+                    continue;
+                }
+            }
+            // A double-quoted identifier is taken whole, so `"my.rebase.x"` is one name.
+            if (c === "\"") {
+                const close = sql.indexOf("\"", i + 1);
+                const to = close < 0 || close >= end ? end : close + 1;
+                statement.code.push(sql.slice(i, to));
+                i = to;
+                continue;
+            }
+            statement.code.push(c);
             i++;
-            continue;
         }
-        if (c === "-" && sql[i + 1] === "-") {
-            const end = sql.indexOf("\n", i);
-            i = end < 0 ? n : end + 1;
-            continue;
-        }
-        if (c === "/" && sql[i + 1] === "*") {
-            const end = sql.indexOf("*/", i + 2);
-            i = end < 0 ? n : end + 2;
-            continue;
-        }
-        const prev = sql[i - 1];
-        if (!isIdentChar(prev) && prev !== "." && prev !== "\"") {
-            if (sql.startsWith(`"${LEGACY_CORABASE_SCHEMA}".`, i)) {
-                const from = i + LEGACY_CORABASE_SCHEMA.length + 3;
-                onReference(i, true, nameAt(from));
-                i = from;
-                continue;
-            }
-            if (sql.slice(i, i + LEGACY_CORABASE_SCHEMA.length + 1).toLowerCase() === `${LEGACY_CORABASE_SCHEMA}.`
-                && (sql[i + LEGACY_CORABASE_SCHEMA.length + 1] === "\"" || isIdentChar(sql[i + LEGACY_CORABASE_SCHEMA.length + 1]))) {
-                const from = i + LEGACY_CORABASE_SCHEMA.length + 1;
-                onReference(i, false, nameAt(from));
-                i = from;
-                continue;
-            }
-        }
-        // A double-quoted identifier is skipped whole, so `"my.rebase.x"` is one name.
-        if (c === "\"") {
-            const end = sql.indexOf("\"", i + 1);
-            i = end < 0 ? n : end + 1;
-            continue;
-        }
-        i++;
-    }
+        finish(statement);
+    };
+    scan(0, sql.length);
+    return found.sort((a, b) => a.start - b.start);
 }
 
 /**
@@ -306,8 +391,7 @@ function scanLegacySchemaReferences(sql: string, onReference: (start: number, qu
  * to `cora`. See {@link scanLegacySchemaReferences} for what counts.
  */
 export function rewriteLegacySchemaReferences(sql: string): string {
-    const edits: Array<{ start: number; quoted: boolean }> = [];
-    scanLegacySchemaReferences(sql, (start, quoted) => { edits.push({ start, quoted }); });
+    const edits = scanLegacySchemaReferences(sql).filter(reference => reference.schema);
     if (edits.length === 0) return sql;
     let out = "";
     let at = 0;
@@ -319,14 +403,18 @@ export function rewriteLegacySchemaReferences(sql: string): string {
     return out + sql.slice(at);
 }
 
-/** The names a fragment of SQL still reaches through the pre-0.40 schema, `rebase.team_members` style, in order, once each. */
-export function legacySchemaReferences(sql: string): string[] {
+function shownReferences(references: LegacySchemaReference[]): string[] {
     const names: string[] = [];
-    scanLegacySchemaReferences(sql, (_start, _quoted, name) => {
+    for (const { name } of references) {
         const shown = `${LEGACY_CORABASE_SCHEMA}.${name}`;
         if (!names.includes(shown)) names.push(shown);
-    });
+    }
     return names;
+}
+
+/** The names a fragment of SQL still reaches through the pre-0.40 schema, `rebase.team_members` style, in order, once each. */
+export function legacySchemaReferences(sql: string): string[] {
+    return shownReferences(scanLegacySchemaReferences(sql).filter(reference => reference.schema));
 }
 
 /** Statements {@link inCurrentSchema} has warned about, so each is said once per process. Bounded. */
@@ -341,22 +429,35 @@ const warnedStatements = new Set<string>();
  * database that reached the compatibility view; on a database 0.40 created (a
  * preview, a branch, a new project) it failed with 42P01. The rewrite is the
  * one rule SQL gets ({@link rewriteLegacySchemaReferences}), so the two cannot
- * disagree about what `rebase.<name>` means.
+ * disagree about what `rebase.<name>` means. A `rebase.<col>` left alone because
+ * the statement names a table or alias `rebase` is said in the same warning.
  */
 export function inCurrentSchema(sql: string, warn?: (message: string) => void): string {
     if (!sql.toLowerCase().includes(LEGACY_CORABASE_SCHEMA)) return sql;
-    const names = legacySchemaReferences(sql);
-    if (names.length === 0) return sql;
+    const references = scanLegacySchemaReferences(sql);
+    if (references.length === 0) return sql;
+    const moved = shownReferences(references.filter(reference => reference.schema));
+    const kept = shownReferences(references.filter(reference => !reference.schema));
     if (warn && !warnedStatements.has(sql) && warnedStatements.size < 500) {
         warnedStatements.add(sql);
         const shown = sql.replace(/\s+/g, " ").trim();
-        warn(
-            `A query names ${names.join(", ")}, the schema that is \`${CORABASE_SCHEMA}\` since 0.40. It ran with ` +
-            `\`${CORABASE_SCHEMA}.\` in its place; change the code to say \`${CORABASE_SCHEMA}.\` ` +
-            `(said once per statement): ${shown.length > 160 ? `${shown.slice(0, 160)}…` : shown}`
-        );
+        const parts: string[] = [];
+        if (moved.length > 0) {
+            parts.push(
+                `A query names ${moved.join(", ")}, the schema that is \`${CORABASE_SCHEMA}\` since 0.40. It ran with ` +
+                `\`${CORABASE_SCHEMA}.\` in its place; change the code to say \`${CORABASE_SCHEMA}.\``
+            );
+        }
+        if (kept.length > 0) {
+            parts.push(
+                `${moved.length > 0 ? "It" : "A query"} also names ${kept.join(", ")}, read as the columns of the table or alias ` +
+                `\`${LEGACY_CORABASE_SCHEMA}\` the statement names and left as written; if \`${LEGACY_CORABASE_SCHEMA}\` is meant as the ` +
+                `schema there, say \`${CORABASE_SCHEMA}.\``
+            );
+        }
+        warn(`${parts.join(". ")} (said once per statement): ${shown.length > 160 ? `${shown.slice(0, 160)}…` : shown}`);
     }
-    return rewriteLegacySchemaReferences(sql);
+    return moved.length > 0 ? rewriteLegacySchemaReferences(sql) : sql;
 }
 
 /**
@@ -383,11 +484,26 @@ export function usesRebaseRlsFunctions(sql: string): boolean {
     return usesLegacySchemaRlsFunctions(sql);
 }
 
-// The pre-Corabase names of these constants. Their values follow the
-// CORABASE_* names: `cora` since 0.40.
-/** @deprecated Renamed to `CORABASE_SCHEMA` in 0.39. */
+// The pre-Corabase names of these constants. Each is the same binding as its
+// CORABASE_* name, so it carries the current value, not the one it had under
+// the old name: the schema is `cora` and the roles `cora_*` since 0.40. The
+// values they had are the LEGACY_CORABASE_* constants above.
+/**
+ * @deprecated Renamed to `CORABASE_SCHEMA` in 0.39. It is that constant, so
+ * since 0.40 it is `"cora"`, not `"rebase"`: see {@link LEGACY_CORABASE_SCHEMA}
+ * for the old name.
+ */
 export { CORABASE_SCHEMA as REBASE_SCHEMA };
-/** @deprecated Renamed to `CORABASE_ADMIN_ROLE` in 0.39. */
+/**
+ * @deprecated Renamed to `CORABASE_ADMIN_ROLE` in 0.39. It is that constant, so
+ * since 0.40 it is `"cora_admin"`, not `"rebase_admin"`: see
+ * {@link LEGACY_CORABASE_ADMIN_ROLE} for the old name.
+ */
 export { CORABASE_ADMIN_ROLE as REBASE_ADMIN_ROLE };
-/** @deprecated Renamed to `CORABASE_ADMIN_REQUEST_ROLE` in 0.39. */
+/**
+ * @deprecated Renamed to `CORABASE_ADMIN_REQUEST_ROLE` in 0.39. It is that
+ * constant, so since 0.40 it is `"cora_admin_request"`, not
+ * `"rebase_admin_request"`: see {@link LEGACY_CORABASE_ADMIN_REQUEST_ROLE} for
+ * the old name.
+ */
 export { CORABASE_ADMIN_REQUEST_ROLE as REBASE_ADMIN_REQUEST_ROLE };

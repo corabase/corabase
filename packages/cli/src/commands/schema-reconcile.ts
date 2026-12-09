@@ -13,14 +13,14 @@
  * Columns are dropped only when named with `--drop`; the confirmation sends
  * the plan's digest, so the server runs exactly the statements printed here.
  */
-import arg from "arg";
+import type arg from "arg";
 import chalk from "chalk";
 import readline from "node:readline/promises";
 import { CorabaseApiError } from "@corabase/client";
 import type { SchemaReconcilePlan } from "@corabase/types";
 import { PROJECT_TARGET_FLAGS } from "../utils/project-target";
 import { projectTarget } from "../utils/project-command";
-import { UsageError } from "../utils/args";
+import { parseCommandArgs } from "../utils/args";
 import { describeFailure } from "./api-keys";
 
 export const RECONCILE_USAGE = "cora schema reconcile [--drop <table>.<column>]... [--yes] [--url <server> | --project <slug>]";
@@ -28,9 +28,20 @@ export const RECONCILE_USAGE = "cora schema reconcile [--drop <table>.<column>].
 /** The flags `schema reconcile` takes: `--drop` and every project command's target flags. */
 const RECONCILE_FLAGS = { ...PROJECT_TARGET_FLAGS, "--drop": [String] } satisfies arg.Spec;
 
+/**
+ * `rawArgs` is the whole of `process.argv`: the node binary, the script and
+ * the two command words lead it, and a flag such as `--debug` may sit before
+ * them. Parsed as every subcommand is, so those words are not read as stray
+ * arguments and an undeclared flag is a usage mistake, not a crash.
+ */
 export function parseReconcileArgs(rawArgs: string[]): { drop: string[]; yes: boolean; target: Record<string, unknown> } {
-    const flags = arg(RECONCILE_FLAGS, { argv: rawArgs.slice(2) });
-    if (flags._.length > 0) throw new UsageError(`Unexpected argument "${flags._[0]}". Usage: ${RECONCILE_USAGE}`);
+    const { flags } = parseCommandArgs({
+        spec: RECONCILE_FLAGS,
+        rawArgs,
+        commandWords: 2,
+        command: "schema reconcile",
+        maxPositionals: 0
+    });
     return { drop: flags["--drop"] ?? [], yes: flags["--yes"] === true, target: flags };
 }
 

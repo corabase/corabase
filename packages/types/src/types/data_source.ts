@@ -1,4 +1,5 @@
 import { ALL_WHERE_FILTER_OPS, WhereFilterOp } from "./filter-operators";
+import { sharedGlobal } from "./shared-global";
 
 /**
  * Describes the capabilities and features supported by a data source (driver).
@@ -320,19 +321,16 @@ const BUILT_IN_CAPABILITIES: ReadonlyMap<string, DataSourceCapabilities> = new M
  * See `module-state-across-copies.test.ts`.
  */
 const REGISTERED_CAPABILITIES_KEY = Symbol.for("@corabase/types.dataSourceCapabilities.v1");
+/** The same slot as `@rebasepro/types` (0.38 and earlier) spells it: one map under both. */
+const LEGACY_REGISTERED_CAPABILITIES_KEY = Symbol.for("@rebasepro/types.dataSourceCapabilities.v1");
 
-type GlobalWithCapabilities = typeof globalThis & {
-    [REGISTERED_CAPABILITIES_KEY]?: Map<string, DataSourceCapabilities>;
-};
+function isCapabilitiesMap(value: unknown): value is Map<string, DataSourceCapabilities> {
+    return value instanceof Map;
+}
 
 function registeredCapabilities(): Map<string, DataSourceCapabilities> {
-    const g = globalThis as GlobalWithCapabilities;
-    let registered = g[REGISTERED_CAPABILITIES_KEY];
-    if (!registered) {
-        registered = new Map();
-        g[REGISTERED_CAPABILITIES_KEY] = registered;
-    }
-    return registered;
+    return sharedGlobal([REGISTERED_CAPABILITIES_KEY, LEGACY_REGISTERED_CAPABILITIES_KEY], isCapabilitiesMap,
+        () => new Map<string, DataSourceCapabilities>());
 }
 
 /**

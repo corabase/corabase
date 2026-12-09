@@ -291,6 +291,18 @@ describe("finding the package.json files", () => {
         expect(read("apps/site/nested/package.json")).toContain("0.21.0");
     });
 
+    it("walks a directory whose name merely starts with dist", () => {
+        // `distribution/`, `distributors/`: source somebody wrote, not build output.
+        const pin = JSON.stringify({ dependencies: { "@corabase/types": "0.19.1" } });
+        write("distribution/package.json", pin);
+        write("dist_types/package.json", pin);
+        write("dist.old/package.json", pin);
+
+        const found = discoverProjectFiles(root, notARepository).packageJsons
+            .map(f => path.relative(root, f).split(path.sep).join("/"));
+        expect(found).toEqual(["distribution/package.json"]);
+    });
+
     it("reports every path relative to the project root, with forward slashes", () => {
         write("frontend/package.json", JSON.stringify({ dependencies: { "@corabase/cms": "0.19.1" } }));
         expect(planUpgrade(root, "0.21.0").changed[0].file).toBe("frontend/package.json");
@@ -835,6 +847,40 @@ describe("a project from before the rename to Corabase", () => {
             "}",
             ""
         ].join("\n"));
+    });
+
+    it("rewrites imports under a directory whose name merely starts with dist, and none in build output", () => {
+        const source = "import { Button } from \"@rebasepro/ui\";\n";
+        write("frontend/src/distributors/List.tsx", source);
+        write("frontend/src/districts/Map.tsx", source);
+        // Build output, never entered:
+        write("dist/index.js", source);
+        write("dist-bundle/backend/index.js", source);
+        write("frontend/dist_types/x.d.ts", source);
+
+        expect(rewriteLegacyImports(root)).toEqual(["frontend/src/distributors/List.tsx", "frontend/src/districts/Map.tsx"]);
+        expect(read("dist-bundle/backend/index.js")).toBe(source);
+    });
+
+    it("leaves the source and image references in a gitignored directory alone, as the package.json walk does", () => {
+        const source = "import { Button } from \"@rebasepro/ui\";\n";
+        const compose = "services:\n  api:\n    image: rebasepro/server:0.38.1\n";
+        git(root, "init", "-q");
+        write(".gitignore", "vendor/\ntmp/\n");
+        write("frontend/src/App.tsx", source);
+        write("docker-compose.yml", compose);
+        // A vendored snapshot that pins the old packages on purpose, and a scratch export.
+        write("vendor/old-sdk/index.ts", source);
+        write("tmp/old-export/docker-compose.yml", compose);
+        // Ignored by pattern, but tracked: git counts it, so the upgrade does too.
+        write("vendor/kept/index.ts", source);
+        git(root, "add", "-A");
+        git(root, "add", "-f", "vendor/kept/index.ts");
+
+        expect(rewriteLegacyImports(root)).toEqual(["frontend/src/App.tsx", "vendor/kept/index.ts"]);
+        expect(rewriteLegacyRuntimeImage(root)).toEqual(["docker-compose.yml"]);
+        expect(read("vendor/old-sdk/index.ts")).toBe(source);
+        expect(read("tmp/old-export/docker-compose.yml")).toBe(compose);
     });
 
     it("rewrites its imports and tsconfig paths, and nothing under node_modules", () => {

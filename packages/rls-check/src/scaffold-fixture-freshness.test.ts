@@ -10,6 +10,12 @@
  * This pins the recording to its source. It lives in the unit suite on
  * purpose: the e2e suite skips itself without Docker, and this failure has to
  * reach the person editing the template.
+ *
+ * The template is only half of the source: the other half is what boot
+ * provisions. The hash below cannot see that, so the second test reads the
+ * names boot gives its own objects from where the server spells them and asks
+ * the recording for each. The `cora_*` object rename (8fca4ae4d1) went
+ * unnoticed for a week because nothing did.
  */
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -75,7 +81,30 @@ const TEMPLATE = path.join(__dirname, "../../cli/templates/template/backend/sche
 // compatibility schema. rls-check reports EXPECTED_BASELINE exactly (only its
 // sort order moved, `cora.users` for `rebase.users`); the scan covers three
 // schemas instead of two, with the table and policy counts unchanged.
+// 2026-12-08, re-recorded with the hash unchanged: boot's own objects are
+// `cora_*` (8fca4ae4d1) — change capture's functions, triggers, transition
+// tables and channel, and the DDL event trigger. The second test below now
+// fails when the recording names any of them the old way.
 const RECORDED = "d45419f966c3ab87";
+
+const PACKAGES = path.join(__dirname, "../..");
+
+/** The string a constant is set to in a source file, e.g. `export const X = "…"`. Missing is a failure, not a pass. */
+function constantIn(file: string, name: string): string {
+    const source = readFileSync(path.join(PACKAGES, file), "utf8");
+    const match = new RegExp(`\\bconst\\s+${name}\\s*(?::[^=]+)?=\\s*"([^"]+)"`).exec(source);
+    if (!match) throw new Error(`${file} no longer sets ${name} to a string: point this test at where the name lives now.`);
+    return match[1];
+}
+
+/** Every string value of an object constant, e.g. `export const X = { a: "…", b: "…" }`. */
+function valuesIn(file: string, name: string): string[] {
+    const source = readFileSync(path.join(PACKAGES, file), "utf8");
+    const match = new RegExp(`\\bconst\\s+${name}\\s*(?::[^=]+)?=\\s*\\{([^}]*)\\}`).exec(source);
+    const values = match ? [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]) : [];
+    if (values.length === 0) throw new Error(`${file} no longer sets ${name} to an object of strings: point this test at where the names live now.`);
+    return values;
+}
 
 describe("the recorded scaffold fixture", () => {
     it("was recorded from the template the CLI still ships", () => {
@@ -94,5 +123,40 @@ describe("the recorded scaffold fixture", () => {
                 "Re-record it (recipe in that file's header), re-check EXPECTED_BASELINE " +
                 "in scaffold-baseline.e2e.test.ts, then update RECORDED here."
         ).toBe(RECORDED);
+    });
+
+    it("names the objects boot creates as boot names them today", () => {
+        const recording = readFileSync(path.join(__dirname, "../test/e2e/scaffold.sql"), "utf8");
+        const cdc = "server-postgres/src/services/cdc/trigger-cdc.ts";
+        const cdcNames = "server-postgres/src/services/cdc/cdc-names.ts";
+        const expected = [
+            `CREATE FUNCTION ${constantIn(cdc, "CDC_TRIGGER_FUNCTION")}()`,
+            `CREATE FUNCTION ${constantIn(cdc, "CDC_STATEMENT_FUNCTION")}()`,
+            `'${constantIn(cdc, "CDC_CHANNEL")}'`,
+            `REFERENCING NEW TABLE AS ${constantIn(cdc, "NEW_ROWS")} `,
+            `REFERENCING OLD TABLE AS ${constantIn(cdc, "OLD_ROWS")} `,
+            ...valuesIn(cdcNames, "CDC_STATEMENT_TRIGGER_NAMES").map((name) => `CREATE TRIGGER ${name} `),
+            `CREATE EVENT TRIGGER ${constantIn("server/src/baas/catalog-ddl.ts", "SCHEMA_CHANGE_EVENT_TRIGGER")} `
+        ];
+        expect(
+            expected.filter((text) => !recording.includes(text)),
+            "test/e2e/scaffold.sql does not contain these, so it predates a change to what boot provisions. " +
+                "Re-record it (recipe in that file's header) and re-check EXPECTED_BASELINE in scaffold-baseline.e2e.test.ts."
+        ).toEqual([]);
+    });
+
+    it("holds the touch trigger's body as boot writes it today", () => {
+        // A name check misses a body change: c188d90207 rewrote the one
+        // statement of `cora.set_updated_at()` under the same name.
+        const recording = readFileSync(path.join(__dirname, "../test/e2e/scaffold.sql"), "utf8");
+        const file = "server-postgres/src/schema/plan/updated-at-trigger.ts";
+        const source = readFileSync(path.join(PACKAGES, file), "utf8");
+        const statement = /"(\s+NEW := jsonb_populate_record\(NEW, [^"]+;)\\n"/.exec(source)?.[1];
+        if (statement === undefined) throw new Error(`${file} no longer writes the touch trigger's \`NEW := …\` line: point this test at where it lives now.`);
+        expect(
+            recording.split("\n").filter((line) => line === statement).length,
+            "test/e2e/scaffold.sql does not hold `cora.set_updated_at()` and its `rebase` copy as boot writes them. " +
+                "Re-record it (recipe in that file's header) and re-check EXPECTED_BASELINE in scaffold-baseline.e2e.test.ts."
+        ).toBe(2);
     });
 });

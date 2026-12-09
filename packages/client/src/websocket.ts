@@ -197,10 +197,18 @@ const OUTAGE_REPORT_AFTER_MS = 14_000;
  * What this client opts into when it opens the socket, named on the URL as
  * `?corabase_caps=` — the server's `socket-opt-ins.ts` says what each one does.
  * A server that knows them answers with a `hello` listing the ones it will
- * honour; an older one ignores the parameter, sends no `hello`, and the
- * client goes on as it did before there were any.
+ * honour; one from before there were any reads neither parameter, sends no
+ * `hello`, and the client goes on as it did then.
  */
 const SOCKET_OPT_IN_PARAM = "corabase_caps";
+/**
+ * The parameter's name before the rename to Corabase, sent beside the current
+ * one with the same list. A server of 0.38 to 0.41 reads this name only: sent
+ * the current one alone it answers no `hello`, and the client would run
+ * without heartbeats, sequence gaps, `cancel_sql` and `ping`, unwarned. A
+ * current server reads `corabase_caps` first, so naming both costs it nothing.
+ */
+const LEGACY_SOCKET_OPT_IN_PARAM = "rebase_caps";
 const SOCKET_OPT_INS = ["heartbeat", "channel_seq", "cancel_sql", "ping"];
 
 /**
@@ -253,7 +261,8 @@ function closeEventDetails(event: unknown): { code?: number; reason?: string } {
 }
 
 /**
- * `url` with the opt-ins named on it, and `affinity` when there is one.
+ * `url` with the opt-ins named on it — under the current parameter and the
+ * one released servers read — and `affinity` when there is one.
  * Appended rather than rebuilt through `URL`, which would rewrite the address
  * the caller gave (a bare origin gains a `/`).
  *
@@ -267,7 +276,8 @@ function withOptIns(url: string, affinity?: string): string {
     return `${address}?${[
         ...(affinity ? params.filter((param) => !param.startsWith(`${SOCKET_AFFINITY_PARAM}=`)) : params),
         ...(affinity ? [`${SOCKET_AFFINITY_PARAM}=${encodeURIComponent(affinity)}`] : []),
-        `${SOCKET_OPT_IN_PARAM}=${SOCKET_OPT_INS.join(",")}`
+        `${SOCKET_OPT_IN_PARAM}=${SOCKET_OPT_INS.join(",")}`,
+        `${LEGACY_SOCKET_OPT_IN_PARAM}=${SOCKET_OPT_INS.join(",")}`
     ].join("&")}`;
 }
 

@@ -707,8 +707,12 @@ export function renderViewsDdl(plan: SchemaPlan): string {
     if (plan.views.length === 0) return "";
     const literal = (text: string) => `'${text.replace(/'/g, "''")}'`;
     const regclass = (view: ViewPlan) => `to_regclass(${literal(`${quoteIdentifier(view.schema)}.${quoteIdentifier(view.name)}`)})`;
-    const stale = (view: ViewPlan) =>
-        `(${regclass(view)} IS NOT NULL AND obj_description(${regclass(view)}, 'pg_class') IS DISTINCT FROM ${literal(viewComment(view))})`;
+    // A comment a release before wrote for the same view is current too
+    // (`legacyHashes`): recognised, never rewritten.
+    const stale = (view: ViewPlan) => view.legacyHashes.length === 0
+        ? `(${regclass(view)} IS NOT NULL AND obj_description(${regclass(view)}, 'pg_class') IS DISTINCT FROM ${literal(viewComment(view))})`
+        : `(${regclass(view)} IS NOT NULL AND coalesce(obj_description(${regclass(view)}, 'pg_class') NOT IN (` +
+          `${[view.hash, ...view.legacyHashes].map(hash => literal(`rebase:view:${hash}`)).join(", ")}), true))`;
     // Every planned view a view reads, directly or through another.
     const readsOf = (view: ViewPlan, seen = new Set<string>()): ViewPlan[] =>
         view.dependsOn.flatMap(name => {

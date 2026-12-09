@@ -174,6 +174,8 @@ const SKIP_FILES = new Set([
     "pnpm-lock.yaml",
     "website/public/llms.txt",
     "tooling/scripts/headless-guard/check-package-names.mjs",
+    // This check's own test: its fixtures are the old names it must report.
+    "tooling/scripts/test/package-names.test.mjs",
     "tooling/scripts/deprecate-old-packages.sh",
     // The 0.31 upgrade codemod's table of removed packages: it finds an import
     // of `@corabase/server-mongo` in a user's project and says what to do
@@ -238,10 +240,12 @@ const hits = [];
  * this repo renamed: a blog post citing its sources failed this check four
  * times. A URL into Corabase's own repository, site or npm scope is kept: a link
  * to `packages/mcp-server/` there is the stale reference this check exists for.
+ * The repository is `github.com/corabase/corabase` and was `rebasepro/rebase`
+ * before the rename; a link to either home is ours.
  */
 function withoutForeignUrls(line) {
     return line.replace(/https?:\/\/[^\s)\]>"'`]+/g, url =>
-        /^https?:\/\/(?:[\w-]+\.)*(?:corabase\.dev|rebase\.pro|rebase\.website)(?:[/:?#]|$)|^https?:\/\/github\.com\/rebasepro\/|^https?:\/\/(?:www\.)?npmjs\.com\/package\/@corabase\//.test(url) ? url : "");
+        /^https?:\/\/(?:[\w-]+\.)*(?:corabase\.dev|rebase\.pro|rebase\.website)(?:[/:?#]|$)|^https?:\/\/github\.com\/(?:corabase|rebasepro)\/|^https?:\/\/(?:www\.)?npmjs\.com\/package\/@corabase\//.test(url) ? url : "");
 }
 
 for (const rel of trackedFiles()) {

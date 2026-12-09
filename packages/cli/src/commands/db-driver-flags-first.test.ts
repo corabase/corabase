@@ -149,6 +149,16 @@ describe.each(["docker", "managed"] as const)("with the %s database not running"
         expect(state.ensured + state.prepared).toBe(0);
     });
 
+    it("hands a bare `db backups` to the driver, which answers it with its help", async () => {
+        // `argsFromCommand` rotates what came before `backups` to the end, so
+        // with nothing after it index 1 was `db`: `Unknown db backups command "db"`.
+        const outcome = await dbCommand("backups", argv("backups")).catch((error: unknown) => error);
+
+        expect(outcome).not.toBeInstanceOf(UsageError);
+        expect(printed.join("\n")).not.toContain("Unknown db backups command");
+        expect(state.prepared).toBe(1);
+    });
+
     it("lets a correct line through to the database", async () => {
         await expect(dbCommand("push", argv("push", "--dry-run"))).rejects.toThrow(Exit);
 

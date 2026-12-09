@@ -25,9 +25,12 @@ import { describe, expect, it } from "vitest";
 /**
  * `served` on saas `main`; `pending` on the named saas branch; `removed` from
  * saas `main` by the named commit, and called only where a failure is
- * swallowed (the line it decorates is left out).
+ * swallowed (the line it decorates is left out); `unshipped`: written on a saas
+ * branch that saas `main` decided, in the named commit, not to take, so no
+ * Corabase Cloud control plane serves it and its command says it is not
+ * available there.
  */
-type Status = "served" | { pending: string } | { removed: string };
+type Status = "served" | { pending: string } | { removed: string } | { unshipped: string };
 
 /**
  * Each function the cloud family invokes, and whether the control plane on
@@ -80,8 +83,10 @@ const CONTROL_PLANE_FUNCTIONS: Record<string, Status> = {
     // it fails, which it now always does.
     capacity: { removed: "2ec7a80 Delete the shared database tier" },
 
-    // Pending on saas sweep/2026-10-24.
-    notifications: { pending: "sweep/2026-10-24" }
+    // Written on saas sweep/2026-10-24; its merge into main left it out for
+    // main's own alerting (`alerts`, whose destinations the console manages).
+    // `cora cloud notifications` answers not_served: not on Corabase Cloud yet.
+    notifications: { unshipped: "af03762 Merge sweep/2026-10-24: the October saas sweep, onto today's main" }
 };
 
 /**
@@ -185,10 +190,11 @@ describe("control-plane functions the cloud family calls", () => {
             .toEqual(Object.keys(CONTROL_PLANE_FUNCTIONS).sort());
     });
 
-    it("answers not_served from every command that calls a pending function", () => {
+    it("answers not_served from every command that calls a pending or unshipped function", () => {
         const missing: string[] = [];
         const all = sources();
         for (const [name, status] of Object.entries(CONTROL_PLANE_FUNCTIONS)) {
+            // Pending and unshipped both answer 404 on today's control plane.
             if (status === "served" || "removed" in status) continue;
             for (const file of byName.get(name) ?? []) {
                 if (!all.get(file)?.includes('from "./not-served"')) missing.push(`${file} calls ${name}`);
@@ -211,6 +217,8 @@ describe("control-plane functions the cloud family calls", () => {
                 expect(present, `${name} is listed as served, and saas/backend/functions/${name}.ts does not exist`).toBe(true);
             } else if ("removed" in status) {
                 expect(present, `${name} is back in saas (removed in ${status.removed}): mark it served`).toBe(false);
+            } else if ("unshipped" in status) {
+                expect(present, `${name} has landed in saas (left out in ${status.unshipped}): mark it served`).toBe(false);
             } else {
                 expect(
                     present,

@@ -1,14 +1,13 @@
 ---
-slug: docs/upgrading/0-41-to-next
-title: Upgrading 0.41 to the next release
-sidebar_label: 0.41 → next
-description: The breaking changes the next release carries for an app on 0.41 — rls-check's JSON output, the metric names, the MCP tool names, classifyTable and the built-in adapter id say corabase, and the runtime image is corabase/server.
+slug: docs/upgrading/0-41-to-0-42
+title: Upgrading 0.41 to 0.42
+sidebar_label: 0.41 → 0.42
+description: The breaking changes 0.42 carries for an app on 0.41 — rls-check's JSON output, the metric names, the MCP tool names, the service user and the OpenAPI extensions say corabase, the runtime image is corabase/server, and webhook delivery registered by hand takes the old task name too.
 ---
 
-# Upgrading 0.41 → next
+# Upgrading 0.41 → 0.42
 
-Nothing here is released yet. These are the `### Breaking` entries the next
-release carries for an app on 0.41.
+These are the `### Breaking` entries 0.42 carries for an app on 0.41.
 
 The rest of the rename needs nothing from you, but you can move with it. Run
 `cora upgrade` and commit what it renames: `.rebase/` becomes `.corabase/`,
@@ -103,29 +102,49 @@ with `--set nameOverride=rebase` so its objects keep their names
 ([Kubernetes](/docs/deployment/kubernetes/)). The Hetzner module moved to
 `//infra/terraform-hcloud-corabase`, and its first apply replaces the server,
 keeping the database volume and the address ([Hetzner](/docs/deployment/hetzner/)).
-## 151. classifyTable names the framework's tables corabase-internal
 
-**Who this hits:** code that calls `classifyTable` from `@corabase/common` and
-compares the result by value.
+## 151. Webhook delivery registered by hand needs the legacy task name too
 
-**What changed:** the framework's own tables are classified `"corabase-internal"`;
-they were `"rebase-internal"`.
+**Who this hits:** a library-mode backend that builds its own `WebhookDispatcher`
+and registers its worker with `jobQueue.register(WEBHOOK_DELIVERY_TASK, …)`, as
+[Durable webhooks](/docs/backend/jobs/#durable-webhooks) shows. Webhooks set up
+in Studio are delivered by Corabase's own worker, which takes both names, and
+need nothing.
 
-**The symptom you would see:** a check such as `kind === "rebase-internal"` never
-matches, so those tables are treated as the project's own.
+**What changed:** `WEBHOOK_DELIVERY_TASK` is `"corabase.webhook.deliver"`; it was
+`"rebase.webhook.deliver"`, now exported as `LEGACY_WEBHOOK_DELIVERY_TASK`.
+Deliveries queued before the upgrade sit in `cora.jobs` under the old name.
 
-**What to do:** compare against `"corabase-internal"`.
+**The symptom you would see:** webhooks enqueued just before the deploy are never
+sent. Their jobs stay queued, because no worker registered the task they carry.
 
-## 152. The built-in auth adapter's id is corabase-builtin
+**What to do:** register the old name with the same handler, beside the new one:
 
-**Who this hits:** code that compares `authAdapter.id` (or the id a socket or
-backend reports) against `"rebase-builtin"`.
+```typescript no-verify
+import { LEGACY_WEBHOOK_DELIVERY_TASK, WEBHOOK_DELIVERY_TASK } from "@corabase/server";
 
-**What changed:** the built-in adapter's id is `"corabase-builtin"`. Corabase
-itself accepts either.
+jobQueue?.register(WEBHOOK_DELIVERY_TASK, ctx => dispatcher.deliverQueuedJob(ctx.payload as never, ctx));
+jobQueue?.register(LEGACY_WEBHOOK_DELIVERY_TASK, ctx => dispatcher.deliverQueuedJob(ctx.payload as never, ctx));
+```
 
-**The symptom you would see:** a branch meant for the built-in adapter stops
-being taken.
+## 152. The service user is service@corabase.internal, and the OpenAPI extensions are x-corabase-*
 
-**What to do:** compare against `"corabase-builtin"`, or accept both while you
-run mixed versions.
+**Who this hits:** a function, hook or route that recognises a call made with the
+service key by its email, and anything that reads the OpenAPI document's
+`x-rebase-access` or `x-rebase-tenant` extensions (a client generator, a
+gateway, a test).
+
+**What changed:** a request authenticated with the service key runs as
+`service@corabase.internal`; it was `service@rebase.internal`. The OpenAPI
+document marks a restricted column with `x-corabase-access` and a tenant table's
+tenant column with `x-corabase-tenant`; they were `x-rebase-access` and
+`x-rebase-tenant`.
+
+**The symptom you would see:** a check such as
+`getUser(c).email === "service@rebase.internal"` stops matching, so service-key
+calls are treated as an ordinary user's. A generator or test that reads the old
+extensions finds no access rules and no tenant scope.
+
+**What to do:** compare against `service@corabase.internal`, or accept both while
+you run mixed versions, and read `x-corabase-access` / `x-corabase-tenant`.
+[Field access](/docs/collections/field-access/) shows the extension.

@@ -352,7 +352,7 @@ message: "Subdomain:" });
     // two spellings of a dial drift apart. Nothing is required: a project that
     // names no dial takes the platform default and can change it afterwards.
     const dials = buildDialPatch(rawArgs, { requireOne: false });
-    if (dials.error) fail(dials.error, undefined, "bad_request");
+    if (dials.error) fail(dials.error, undefined, dials.code ?? "bad_request");
 
     // Validated before the project row is written, not after: a typo'd `--db`
     // discovered afterwards leaves a project that exists and cannot deploy —

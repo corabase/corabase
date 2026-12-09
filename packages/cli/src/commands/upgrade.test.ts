@@ -116,7 +116,7 @@ describe("cora upgrade --json", () => {
         expect(await run(["--to", "0.21.0", "--no-install", "--json"], fake)).toBe(0);
 
         const doc = JSON.parse(stdout.join("\n"));
-        expect(Object.keys(doc)).toEqual(["target", "changed", "skipped", "overrides", "unreadable", "installed", "dryRun", "wouldRefuse", "skills", "projectFiles", "runtimeImage"]);
+        expect(Object.keys(doc)).toEqual(["target", "changed", "skipped", "overrides", "unreadable", "installed", "dryRun", "wouldRefuse", "skills", "projectFiles", "runtimeImage", "legacyCommands", "runtimeVersionPins"]);
         expect(doc).toMatchObject({ target: "0.21.0", installed: false, dryRun: false, wouldRefuse: null });
         expect(doc.changed).toEqual([
             { file: "backend/package.json", name: "@corabase/server", field: "dependencies", from: "^0.19.1", to: "^0.21.0" },
@@ -218,6 +218,102 @@ describe("cora upgrade --json", () => {
         const doc = JSON.parse(stdout.join("\n"));
         expect(doc.error.code).toBe("target_unresolved");
         expect(read("package.json")).toBe(before);
+    });
+
+    it("refuses a release before 0.39 for a project on @rebasepro/*, which @corabase/* was never published at", async () => {
+        write(".git/HEAD", "ref: refs/heads/main\n");
+        write("corabase.json", JSON.stringify({ corabase: "^1", apps: { backend: { type: "backend", runtime: "managed" } } }));
+        write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+        write("backend/package.json", JSON.stringify({ dependencies: { "@rebasepro/server": "^0.30.1" } }, null, 2) + "\n");
+        write("backend/schema/posts.ts", "import { defineTable } from \"@rebasepro/server/schema\";\n");
+        process.chdir(root);
+        const before = read("backend/package.json");
+        const fake = io();
+
+        expect(await run(["--to", "0.38.1", "--json"], fake)).toBe(1);
+
+        const doc = JSON.parse(stdout.join("\n"));
+        expect(doc.error.code).toBe("target_before_rename");
+        expect(doc.error.message).toContain("0.39.0");
+        expect(read("backend/package.json")).toBe(before);
+        expect(read("backend/schema/posts.ts")).toContain("@rebasepro/server/schema");
+        expect(fake.install).not.toHaveBeenCalled();
+
+        stdout.length = 0;
+        expect(await run(["--to", "0.39.0", "--no-install", "--json"], fake)).toBe(0);
+        expect(read("backend/package.json")).toContain("\"@corabase/server\": \"^0.39.0\"");
+    });
+
+    it("lists, and leaves as written, every command line that still fetches @rebasepro/cli", async () => {
+        // After the pins move, these still download the 0.38 CLI, which looks
+        // for @rebasepro/server-* in a project that now pins @corabase/* — in
+        // CI, after a local upgrade that reported success.
+        write(".git/HEAD", "ref: refs/heads/main\n");
+        write("corabase.json", JSON.stringify({ corabase: "^1", apps: { backend: { type: "backend", runtime: "managed" } } }));
+        write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+        const manifest = JSON.stringify({
+            scripts: { deploy: "npx @rebasepro/cli cloud deploy", build: "rebase build" },
+            devDependencies: { "@rebasepro/cli": "0.38.1" }
+        }, null, 2) + "\n";
+        write("package.json", manifest);
+        const workflow = "jobs:\n  deploy:\n    steps:\n      - run: npx @rebasepro/cli@latest cloud deploy\n";
+        write(".github/workflows/deploy.yml", workflow);
+        const dockerfile = "FROM node:22\nRUN npm install -g @rebasepro/cli\n";
+        write("Dockerfile", dockerfile);
+        process.chdir(root);
+
+        expect(await run(["--to", "0.39.0", "--no-install", "--json"], io())).toBe(0);
+
+        const doc = JSON.parse(stdout.join("\n"));
+        expect(doc.legacyCommands).toEqual([
+            { file: ".github/workflows/deploy.yml", line: 4, text: "- run: npx @rebasepro/cli@latest cloud deploy" },
+            { file: "Dockerfile", line: 2, text: "RUN npm install -g @rebasepro/cli" },
+            { file: "package.json", line: 3, text: "\"deploy\": \"npx @rebasepro/cli cloud deploy\"" }
+        ]);
+        expect(read(".github/workflows/deploy.yml")).toBe(workflow);
+        expect(read("Dockerfile")).toBe(dockerfile);
+        expect(JSON.parse(read("package.json")).scripts.deploy).toBe("npx @rebasepro/cli cloud deploy");
+        // The dependency itself is the pin pass's, and moved.
+        expect(JSON.parse(read("package.json")).devDependencies).toEqual({ "@corabase/cli": "0.39.0" });
+
+        // A person is told what to change, file by file.
+        stdout.length = 0;
+        expect(await run(["--to", "0.39.0", "--no-install", "--dry-run"], io())).toBe(0);
+        const text = stdout.join("\n");
+        expect(text).toContain("@rebasepro/cli");
+        expect(text).toContain("@corabase/cli");
+        expect(text).toContain(".github/workflows/deploy.yml:4");
+        expect(text).toContain("Dockerfile:2");
+        expect(text).toContain("package.json:3");
+    });
+
+    it("names the runtime image pin a pre-rename compose file reads, its value, and how to move it", async () => {
+        // Compose interpolation has no alias: a reader who follows the docs
+        // ("change CORABASE_VERSION") changes a variable this file never reads.
+        write(".git/HEAD", "ref: refs/heads/main\n");
+        write("corabase.json", JSON.stringify({ corabase: "^1", apps: { backend: { type: "backend", runtime: "managed" } } }));
+        write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+        write("backend/package.json", JSON.stringify({ dependencies: { "@rebasepro/server": "^0.38.1" } }, null, 2) + "\n");
+        const compose = "services:\n  api:\n    image: rebasepro/server:${REBASE_VERSION:-latest}\n";
+        write("docker-compose.yml", compose);
+        write(".env", "JWT_SECRET=x\nREBASE_VERSION=0.38.1\n");
+        process.chdir(root);
+
+        expect(await run(["--to", "0.39.0", "--no-install", "--json"], io())).toBe(0);
+
+        const doc = JSON.parse(stdout.join("\n"));
+        expect(doc.runtimeVersionPins).toEqual([{ file: "docker-compose.yml", line: 3, variable: "REBASE_VERSION", value: "0.38.1" }]);
+        // The pin itself is the project's: only the image's repository moved.
+        expect(read("docker-compose.yml")).toBe(compose.replace("rebasepro/server", "corabase/server"));
+        expect(read(".env")).toContain("REBASE_VERSION=0.38.1");
+
+        stdout.length = 0;
+        expect(await run(["--to", "0.39.0", "--no-install", "--dry-run"], io())).toBe(0);
+        const text = stdout.join("\n");
+        expect(text).toContain("docker-compose.yml:3");
+        expect(text).toContain("REBASE_VERSION");
+        expect(text).toContain("0.38.1");
+        expect(text).toContain("CORABASE_VERSION");
     });
 
     it("keeps the edits and exits non-zero when the install fails", async () => {
@@ -394,6 +490,13 @@ describe("cora upgrade, for a person", () => {
         for (const flag of ["--to", "--allow-downgrade", "--drop-local-overrides", "--no-install", "--dry-run", "--json"]) {
             expect(text).toContain(flag);
         }
+        // What is renamed is named by its old name, not as "X to X".
+        const prose = text.replace(/\s+/g, " ");
+        expect(prose).toContain(".rebase/ is moved to .corabase/");
+        expect(prose).toContain("rebase.resources.json to corabase.resources.json");
+        expect(prose).toContain(".rebase-dev-url, .rebase-dev-port, .rebase-dev-secrets.json and .rebaseignore to their .corabase spellings");
+        expect(prose).toContain(".rebase/ is left alone while");
+        expect(prose).not.toMatch(/\.corabase\/ is moved to \.corabase\//);
         expect(fake.npmView).not.toHaveBeenCalled();
     });
 });

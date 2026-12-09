@@ -22,6 +22,7 @@ import {
     type ResourceHandle
 } from "./resources";
 import { DEFAULT_DATA_SOURCE_KEY, type DataSourceDefinition } from "./data_source";
+import { sharedGlobal } from "./shared-global";
 import { DEFAULT_STORAGE_SOURCE_KEY, type OrphanSweepOptions, type StorageSourceDefinition } from "./storage_source";
 
 // ── database ─────────────────────────────────────────────────────────────────
@@ -485,6 +486,8 @@ export interface TopicRuntime {
  * suffix, so no copy ever reads a shape it does not know.
  */
 const WORK_KEY = Symbol.for("@corabase/types.workRegistry.v1");
+/** {@link WORK_KEY} as `@rebasepro/types` (0.38 and earlier) spells it, same shape: one registry under both. */
+const LEGACY_WORK_KEY = Symbol.for("@rebasepro/types.workRegistry.v1");
 
 interface WorkRegistry {
     topicRuntime: TopicRuntime | null;
@@ -493,16 +496,15 @@ interface WorkRegistry {
     queueConsumers: Map<string, QueueConsumer>;
 }
 
-type GlobalWithWork = typeof globalThis & { [WORK_KEY]?: WorkRegistry };
+function isWorkRegistry(value: unknown): value is WorkRegistry {
+    return typeof value === "object" && value !== null &&
+        "subscriptions" in value && Array.isArray(value.subscriptions) &&
+        "queueConsumers" in value && value.queueConsumers instanceof Map;
+}
 
 function work(): WorkRegistry {
-    const g = globalThis as GlobalWithWork;
-    let shared = g[WORK_KEY];
-    if (!shared) {
-        shared = { topicRuntime: null, subscriptions: [], queueRuntime: null, queueConsumers: new Map() };
-        g[WORK_KEY] = shared;
-    }
-    return shared;
+    return sharedGlobal([WORK_KEY, LEGACY_WORK_KEY], isWorkRegistry,
+        (): WorkRegistry => ({ topicRuntime: null, subscriptions: [], queueRuntime: null, queueConsumers: new Map() }));
 }
 
 /**
@@ -510,8 +512,10 @@ function work(): WorkRegistry {
  * `singleton.ts`). Read only to tell the two causes of a missing runtime apart.
  */
 const SERVER_INSTANCE_SLOT = Symbol.for("@corabase/server:singleton-instance");
+/** Where `@rebasepro/server` (0.38 and earlier) publishes it. */
+const LEGACY_SERVER_INSTANCE_SLOT = Symbol.for("@rebasepro/server:singleton-instance");
 
-type GlobalWithServer = typeof globalThis & { [SERVER_INSTANCE_SLOT]?: unknown };
+type GlobalWithServer = typeof globalThis & { [SERVER_INSTANCE_SLOT]?: unknown; [LEGACY_SERVER_INSTANCE_SLOT]?: unknown };
 
 /**
  * Why there is no runtime to send through, as far as this process can tell.
@@ -525,7 +529,8 @@ type GlobalWithServer = typeof globalThis & { [SERVER_INSTANCE_SLOT]?: unknown }
  * looking for the wrong thing.
  */
 function missingRuntimeCause(kind: "queue" | "topic"): string {
-    const backendUp = (globalThis as GlobalWithServer)[SERVER_INSTANCE_SLOT] != null;
+    const g = globalThis as GlobalWithServer;
+    const backendUp = g[SERVER_INSTANCE_SLOT] != null || g[LEGACY_SERVER_INSTANCE_SLOT] != null;
     if (!backendUp) {
         return "This works inside a running Corabase backend; this looks like code running outside one " +
             "(a build, a script, or a test without a harness).";

@@ -648,6 +648,24 @@ describe("compileTables — refusals", () => {
             expect(problemsOf([t]).map(p => p.key)).toEqual(["v", "d", "n", "nested"]);
         });
 
+        it("refuses a size Postgres refuses: numeric precision outside 1..1000, a length past 10485760", () => {
+            const t = table("t", {
+                id: id(),
+                zero: rawColumn({ type: { kind: "numeric", precision: 0 } }),
+                huge: rawColumn({ type: { kind: "numeric", precision: 1001, scale: 2 } }),
+                long: rawColumn({ type: { kind: "varchar", length: 10_485_761 } }),
+                wide: rawColumn({ type: { kind: "array", of: { kind: "char", length: 10_485_761 } } }),
+                fine: rawColumn({ type: { kind: "numeric", precision: 1000, scale: 0 } }),
+                most: rawColumn({ type: { kind: "varchar", length: 10_485_760 } })
+            });
+            expect(problemsOf([t])).toEqual([
+                { table: "t", key: "zero", message: expect.stringContaining("`col.numeric({ precision })` takes a whole number from 1 to 1000, got 0") },
+                { table: "t", key: "huge", message: expect.stringContaining("got 1001") },
+                { table: "t", key: "long", message: expect.stringContaining("`col.varchar(n)` takes at most 10485760 characters, got 10485761") },
+                { table: "t", key: "wide", message: expect.stringContaining("`col.char(n)` takes at most 10485760 characters") }
+            ]);
+        });
+
         it("refuses a contradiction in a pivot column too", () => {
             const tags = table("tags");
             const posts = rawTable("posts", {

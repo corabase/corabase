@@ -1,6 +1,7 @@
 import { describe, expect, it, afterEach } from "@jest/globals";
 
 import { installUnhandledRejectionHandler } from "../src/init/process-safety";
+import { aliasLegacyEnvironment } from "../src/legacy-env";
 
 /**
  * One floating promise in application code must not end the process.
@@ -18,6 +19,9 @@ describe("installUnhandledRejectionHandler", () => {
 
     afterEach(() => {
         while (uninstallers.length) uninstallers.pop()!();
+        // With its `REBASE_` source gone, the copy takes back the value it filled.
+        delete process.env.REBASE_EXIT_ON_UNHANDLED_REJECTION;
+        aliasLegacyEnvironment();
         delete process.env.CORABASE_EXIT_ON_UNHANDLED_REJECTION;
     });
 
@@ -47,6 +51,19 @@ describe("installUnhandledRejectionHandler", () => {
         const before = process.listenerCount("unhandledRejection");
 
         expect(installUnhandledRejectionHandler()).toBeUndefined();
+        expect(process.listenerCount("unhandledRejection")).toBe(before);
+    });
+
+    it("stays out of the way when the variable was set under its pre-rename name after import", () => {
+        // Module code that sets `REBASE_EXIT_ON_UNHANDLED_REJECTION` runs after
+        // this package's import-time copy to the `CORABASE_` name.
+        process.env.REBASE_EXIT_ON_UNHANDLED_REJECTION = "1";
+        const before = process.listenerCount("unhandledRejection");
+
+        const uninstall = installUnhandledRejectionHandler();
+        if (uninstall) uninstallers.push(uninstall);
+
+        expect(uninstall).toBeUndefined();
         expect(process.listenerCount("unhandledRejection")).toBe(before);
     });
 });

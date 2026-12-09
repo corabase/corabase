@@ -56,8 +56,8 @@ export async function introspectSchema(
         `SELECT table_name
          FROM information_schema.tables
          WHERE table_schema = $1 AND table_type ${options.views ? "IN ('BASE TABLE', 'VIEW')" : "= 'BASE TABLE'"}
-           AND table_name NOT LIKE 'drizzle_%'
-           AND table_name NOT LIKE 'rebase_%'
+           AND table_name NOT LIKE 'drizzle\\_%'
+           AND table_name NOT LIKE 'rebase\\_%'
          ${options.views ? `UNION
          SELECT c.relname AS table_name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = $1 AND c.relkind = 'm'

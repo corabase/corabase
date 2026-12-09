@@ -14,6 +14,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 import { checkAiInstructions, mcpLaunchKind } from "../docs-verify/check-ai-instructions.mjs";
@@ -50,5 +52,57 @@ test("the package name is still accepted, and anything else is not", () => {
 test("the scaffold's MCP block passes, and declares the package it starts", () => {
     const findings = checkAiInstructions(ROOT).findings
         .filter(f => f.file.endsWith("/.mcp.json") || f.file.endsWith("/package.json"));
+    assert.deepEqual(findings, []);
+});
+
+/**
+ * The accessor check, in the spelling the instruction files are written in.
+ *
+ * The server singleton was `rebase` and is `corabase` since the rename to
+ * Corabase. The check matched only `rebase.<name>`, and the files it reads now
+ * say `corabase.dataAsAdmin`, `corabase.sql`, `corabase.storage`: it was
+ * testing nothing, and `corabase.data.posts` — the accessor this check was
+ * written to keep out, which `CorabaseServerClient` omits on purpose — would
+ * have shipped in every new project's CLAUDE.md.
+ *
+ * The fixture is a root whose `packages` and `node_modules` are the real ones
+ * (so the client's members resolve) and whose docs page is written here.
+ */
+function fixtureRoot(page) {
+    const root = mkdtempSync(path.join(tmpdir(), "ai-instructions-"));
+    symlinkSync(path.join(ROOT, "packages"), path.join(root, "packages"));
+    symlinkSync(path.join(ROOT, "node_modules"), path.join(root, "node_modules"));
+    const rel = "website/src/content/docs/en/ai/instruction-files.md";
+    mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    writeFileSync(path.join(root, rel), page);
+    return { root, rel };
+}
+
+function accessorFindings(page) {
+    const { root, rel } = fixtureRoot(page);
+    try {
+        return checkAiInstructions(root).findings.filter(f => f.file === rel);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+}
+
+test("an accessor the server client does not have fails, in today's spelling", () => {
+    const findings = accessorFindings("Read rows with `corabase.data.posts.find()`.\n");
+    assert.equal(findings.length, 1, JSON.stringify(findings));
+    assert.match(findings[0].message, /`corabase\.data`/);
+});
+
+test("the pre-rename spelling is still read", () => {
+    const findings = accessorFindings("Read rows with `rebase.data.posts.find()`.\n");
+    assert.equal(findings.length, 1, JSON.stringify(findings));
+    assert.match(findings[0].message, /`rebase\.data`/);
+});
+
+test("real accessors, the domain, and file names are not accessors to check", () => {
+    const findings = accessorFindings(
+        "Use `corabase.dataAsAdmin`, `corabase.sql` and `corabase.storage`.\n" +
+        "Docs at `corabase.dev`; config in `corabase.json` and `corabase.resources.json`.\n"
+    );
     assert.deepEqual(findings, []);
 });

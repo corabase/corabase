@@ -12,6 +12,7 @@ import {
     requireProjectRoot,
     requireBackendDir,
     getActiveBackendPlugin,
+    noBackendPluginMessage,
     resolvePluginCliScript,
     resolveTsx,
     resolveTsxLoader,
@@ -523,10 +524,8 @@ export async function resolveDriverCli(): Promise<{
 
     const activePlugin = getActiveBackendPlugin(backendDir);
     if (!activePlugin) {
-        throw new Error(
-            "Could not detect an active database plugin. Make sure a package like "
-            + "@corabase/server-postgres is installed in backend/package.json."
-        );
+        const { message, hint } = noBackendPluginMessage(backendDir);
+        throw new Error(`${message} ${hint}`);
     }
     const pluginCli = resolvePluginCliScript(backendDir, activePlugin);
     if (!pluginCli) {
@@ -647,10 +646,8 @@ export async function runDriverDbCommand(
 
     const activePlugin = getActiveBackendPlugin(backendDir);
     if (!activePlugin) {
-        throw new Error(
-            "Could not detect an active database plugin. Make sure a package like "
-            + "@corabase/server-postgres is installed in backend/package.json."
-        );
+        const { message, hint } = noBackendPluginMessage(backendDir);
+        throw new Error(`${message} ${hint}`);
     }
 
     const pluginCli = resolvePluginCliScript(backendDir, activePlugin);
@@ -792,7 +789,10 @@ export async function dbCommand(subcommand: string | undefined, rawArgs: string[
     if (!DB_ACTION_HELP[subcommand]) unknownCommand(subcommand, Object.keys(DB_ACTION_HELP), "db");
     // `db backups` has one action, and its typo is answered here for the same reason.
     if (subcommand === "backups") {
-        const action = argsFromCommand(rawArgs, "backups")[1];
+        // The command words, not `argsFromCommand`: that one moves what came
+        // before `backups` to the end, so a bare `cora db backups` read `db`
+        // here as its action.
+        const action = commandWords(rawArgs, "backups")[1];
         if (action !== undefined && action !== "list") unknownCommand(action, ["list"], "db backups");
     }
 

@@ -191,6 +191,13 @@ export interface ColumnPlan {
      */
     touchOnUpdate?: boolean;
     /**
+     * True when the property declares a literal default that no DDL DEFAULT
+     * can state (a value its type cannot hold): the driver applies it on its
+     * own creates, and nothing backfills existing rows. A withheld NOT NULL
+     * says so instead of asking for a default the property already has.
+     */
+    defaultNotWritten?: boolean;
+    /**
      * True when a *declared property* emits this column and a relation
      * contributes only the constraint — `postId` with `columnName: "post_id"`
      * beside a `belongsTo` on `post_id`. Both used to emit the column and
@@ -425,7 +432,10 @@ export interface ViewPlan {
     name: string;
     /** `schema.name`, unquoted. */
     qualified: string;
+    /** The query as it is created: the authored text with every pre-0.40 `rebase.<name>` moved to `cora`. */
     query: string;
+    /** The `rebase.<name>` references the authored query made, once each; empty for a query that names none. */
+    legacyReferences: string[];
     materialized: boolean;
     /**
      * Materialized only: the roles its gate serves (`view.roles`, default
@@ -439,10 +449,18 @@ export interface ViewPlan {
     /** The other planned views this one's query names, which must exist first. */
     dependsOn: string[];
     /**
-     * A hash of everything above, kept as the view's comment
+     * A hash of everything above (of the authored query, not the rewritten
+     * one), kept as the view's comment
      * (`rebase:view:<hash>`): a view whose comment differs is recreated.
      */
     hash: string;
+    /**
+     * Comments a release before this one wrote for the same view, recognised
+     * as current: a view declared `schema: "rebase"` was hashed over
+     * `rebase.<name>` before 0.40, which compiles to `cora` since. Empty for
+     * every other view.
+     */
+    legacyHashes: string[];
 }
 
 /**

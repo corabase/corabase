@@ -364,7 +364,7 @@ describe("running the cloud tools", () => {
         const claimUrl = `https://app.corabase.dev/claim/rcl_${"a".repeat(48)}`;
         cliPrints(JSON.stringify({ projectId: "p1", status: "running", unclaimed: { claimUrl, expiresAt: "2026-10-26T05:00:00.000Z" } }));
         const result = await call("corabase_cloud_status", {});
-        expect(spawnedArgv()).toEqual(expect.arrayContaining(["cora", "cloud", "status", "--json"]));
+        expect(spawnedArgv()).toEqual(expect.arrayContaining(["cloud", "status", "--json"]));
         expect(result.isError).toBeFalsy();
         const text: string = result.content[0].text;
         expect(text.indexOf("unclaimed.claimUrl")).toBeLessThan(text.indexOf("UNTRUSTED_DATA"));

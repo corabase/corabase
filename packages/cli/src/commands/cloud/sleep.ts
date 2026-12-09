@@ -47,18 +47,30 @@ export const SLEEP_WORK_REFUSAL =
     "This project has scheduled jobs or background work, and they do not run while it sleeps. Turning sleep on needs your confirmation.";
 
 /**
+ * What the consent refusal says, and no other refusal does. The control plane
+ * tags the runtime-too-old refusal ("Update this project's runtime to enable
+ * sleep.") with the consent's field too, and no yes clears that one.
+ */
+const SLEEP_WORK_WORDING = /scheduled jobs or background work/i;
+
+/**
  * Whether a refused write is the control plane asking for that consent: a
- * 400 `invalid_resources` whose violation names the consent's own field.
- * Every other refusal (no waker in the region, reserved capacity, an old
- * runtime) is final and printed as it came.
+ * 400 `invalid_resources` whose violation names the consent's own field, and
+ * whose words are the consent's. Every other refusal (no waker in the region,
+ * reserved capacity, an old runtime) is final and printed as it came.
  */
 export function isSleepWorkUnacknowledged(error: unknown): boolean {
     if (typeof error !== "object" || error === null) return false;
     if (!("code" in error) || error.code !== "invalid_resources") return false;
     const details = "details" in error ? error.details : undefined;
     const violations = typeof details === "object" && details !== null && "violations" in details ? details.violations : undefined;
-    return Array.isArray(violations)
-        && violations.some((v: unknown) => typeof v === "object" && v !== null && "field" in v && v.field === SLEEP_WORK_FIELD);
+    if (!Array.isArray(violations)) return false;
+    const message = "message" in error && typeof error.message === "string" ? error.message : "";
+    return violations.some((v: unknown) => {
+        if (typeof v !== "object" || v === null || !("field" in v) || v.field !== SLEEP_WORK_FIELD) return false;
+        const reason = "reason" in v && typeof v.reason === "string" ? v.reason : "";
+        return SLEEP_WORK_WORDING.test(reason) || SLEEP_WORK_WORDING.test(message);
+    });
 }
 
 export const SLEEP_ON_FLAGS = { "--after": String } as const;

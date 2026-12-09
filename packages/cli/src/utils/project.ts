@@ -95,6 +95,42 @@ export function findBackendDir(projectRoot: string): string | null {
 }
 
 /**
+ * What to say when {@link getActiveBackendPlugin} finds no driver: a message
+ * and the step that fixes it.
+ *
+ * A project on the packages from before 0.39 lists `@rebasepro/server-*`,
+ * which this CLI does not drive; telling it to install
+ * `@corabase/server-postgres` sends it to do by hand half of what
+ * `cora upgrade` does whole.
+ */
+export function noBackendPluginMessage(backendDir: string): { message: string; hint: string } {
+    let legacy: string | undefined;
+    try {
+        const pkg: unknown = JSON.parse(fs.readFileSync(path.join(backendDir, "package.json"), "utf-8"));
+        const names: string[] = [];
+        if (typeof pkg === "object" && pkg !== null) {
+            for (const field of ["dependencies", "devDependencies"]) {
+                const block: unknown = Reflect.get(pkg, field);
+                if (typeof block === "object" && block !== null) names.push(...Object.keys(block));
+            }
+        }
+        legacy = names.find(name => name.startsWith("@rebasepro/server-"));
+    } catch {
+        // No readable package.json: the generic answer below.
+    }
+    if (legacy) {
+        return {
+            message: `This project is on the packages from before 0.39 (${legacy} in backend/package.json), which this CLI does not drive.`,
+            hint: "Run `cora upgrade` to move it to @corabase/*, then run this again."
+        };
+    }
+    return {
+        message: "Could not detect an active database plugin.",
+        hint: "Make sure a package like @corabase/server-postgres is installed in backend/package.json."
+    };
+}
+
+/**
  * Detect the active backend plugin (e.g. @corabase/server-postgres) from the backend's package.json.
  */
 export function getActiveBackendPlugin(backendDir: string): string | null {

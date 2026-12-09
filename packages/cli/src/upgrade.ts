@@ -59,6 +59,13 @@ export function currentPackageName(name: string): string {
     return name.startsWith(LEGACY_FRAMEWORK_SCOPE) ? FRAMEWORK_SCOPE + name.slice(LEGACY_FRAMEWORK_SCOPE.length) : name;
 }
 
+/**
+ * The first release published under {@link FRAMEWORK_SCOPE}. Below it the
+ * packages exist only as `@rebasepro/*`, so renaming a pin to `@corabase/x`
+ * at such a target names a version that was never published.
+ */
+export const FIRST_CORABASE_RELEASE = "0.39.0";
+
 /** The package whose published versions stand for the release as a whole. */
 export const RELEASE_PACKAGE = "@corabase/cli";
 
@@ -189,7 +196,17 @@ export interface ProjectFiles {
  * or not git ignores them.
  */
 function skipDirectory(name: string): boolean {
-    return name === "node_modules" || name.startsWith("dist") || name.startsWith(".");
+    return name === "node_modules" || isBuildOutput(name) || name.startsWith(".");
+}
+
+/**
+ * `dist` and the build outputs named after it (`dist-bundle`,
+ * `dist-bundle-admin`, `dist_types`, `dist.old`). Not every name that starts
+ * with the letters: `distribution/`, `distributors/` and `districts/` are
+ * source somebody wrote.
+ */
+function isBuildOutput(name: string): boolean {
+    return /^dist(?:$|[-_.])/.test(name);
 }
 
 /** `git -C <cwd> …`, returning stdout. Throws when git is missing or refuses. */
@@ -398,6 +415,21 @@ export function planUpgrade(projectRoot: string, target: string, options: PlanOp
         const original = fs.readFileSync(absolute, "utf8");
         const content = planPackageJson(file, original, target, options, plan, ledger);
         if (content !== null && content !== original) plan.writes.push({ file, absolute, content });
+    }
+
+    // Refused before anything is written: every `@rebasepro/x` this plan
+    // renames would be pinned to a `@corabase/x` version that does not exist,
+    // and the install would fail with "No matching version" after the files
+    // (imports included) had moved.
+    const renames = plan.changed.some(pin => pin.from.startsWith(LEGACY_FRAMEWORK_SCOPE))
+        || plan.overrides.some(override => override.renamedFrom !== undefined);
+    if (renames && isDowngrade(`${FIRST_CORABASE_RELEASE}-0`, target)) {
+        throw new UpgradeError(
+            `@corabase/* starts at ${FIRST_CORABASE_RELEASE}: ${target} was published only as @rebasepro/*, ` +
+                "and this project's @rebasepro packages would be renamed to versions that do not exist.",
+            "target_before_rename",
+            `Pass --to ${FIRST_CORABASE_RELEASE} or later, or change the @rebasepro pins by hand to stay on ${target}.`
+        );
     }
 
     for (const ref of ledger.refs) {
@@ -1386,8 +1418,171 @@ const GENERATED_DOT_DIRECTORIES = new Set([
  * (`.claude/worktrees/<name>`), and not this project's source.
  */
 function walkForImports(name: string, dir: string): boolean {
-    if (name === "node_modules" || name.startsWith("dist") || GENERATED_DOT_DIRECTORIES.has(name)) return false;
+    if (name === "node_modules" || isBuildOutput(name) || GENERATED_DOT_DIRECTORIES.has(name)) return false;
     return !fs.existsSync(path.join(dir, ".git"));
+}
+
+/**
+ * Every file the rewrite passes may read, as `visit(full, name, dir)`: the
+ * directories {@link walkForImports} enters, and — in a git repository — only
+ * what git counts as the project, the rule {@link discoverProjectFiles} keeps
+ * for the package.json files. A gitignored vendored snapshot or scratch export
+ * that names the old packages on purpose is left as it is, and an ignored
+ * tree is not read at all.
+ */
+function walkProjectSource(
+    projectRoot: string,
+    git: GitRunner,
+    visit: (full: string, name: string, dir: string) => void
+): void {
+    const listed = gitProjectFiles(projectRoot, git);
+    const listedDirectories = new Set<string>();
+    for (const file of listed ?? []) {
+        for (let dir = path.posix.dirname(file); dir !== "." && !listedDirectories.has(dir); dir = path.posix.dirname(dir)) {
+            listedDirectories.add(dir);
+        }
+    }
+    const walk = (dir: string, relativeDir: string): void => {
+        let entries: fs.Dirent[];
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        for (const entry of entries) {
+            const full = path.join(dir, entry.name);
+            const relative = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+            if (entry.isDirectory()) {
+                if (walkForImports(entry.name, full) && (!listed || listedDirectories.has(relative))) walk(full, relative);
+                continue;
+            }
+            if (entry.isFile() && (!listed || listed.has(relative))) visit(full, entry.name, dir);
+        }
+    };
+    walk(projectRoot, "");
+}
+
+/** One line that runs the CLI under its pre-rename package name, as {@link findLegacyCliCommands} reports it. */
+export interface LegacyCommandLine {
+    /** Relative to the project root, POSIX separators. */
+    file: string;
+    /** 1-based. */
+    line: number;
+    /** The line as written, trimmed (and without a trailing comma). */
+    text: string;
+}
+
+/** The CLI's package from before the rename, as a command line names it: `npx @rebasepro/cli@latest …`. */
+const LEGACY_CLI_PACKAGE = /@rebasepro\/cli(?![\w-])/;
+
+/** A CI definition: GitHub Actions, GitLab, Bitbucket, CircleCI, Azure Pipelines. */
+function isCiDefinition(name: string, dir: string): boolean {
+    if (/\.ya?ml$/.test(name) && path.basename(dir) === "workflows" && path.basename(path.dirname(dir)) === ".github") return true;
+    if (/\.ya?ml$/.test(name) && path.basename(dir) === ".circleci") return true;
+    return /^(?:\.gitlab-ci|bitbucket-pipelines|azure-pipelines)\.ya?ml$/.test(name);
+}
+
+const DOCKERFILE = /^(?:Dockerfile[\w.-]*|[\w.-]+\.Dockerfile)$/;
+
+/**
+ * The command lines that still run `@rebasepro/cli`: a `package.json` script,
+ * a CI step, a Dockerfile `RUN`. Reported, never rewritten.
+ *
+ * `@rebasepro/*` stops at 0.38, so after the upgrade each of these still
+ * fetches that CLI, which looks for `@rebasepro/server-*` in a project that
+ * now pins `@corabase/*` and refuses — in CI, after a local upgrade that
+ * reported success. They are not rewritten because a command line is the
+ * project's own decision (a pinned version, a cache key, a mirror), and a
+ * text substitution inside one cannot tell what else it changes.
+ */
+export function findLegacyCliCommands(projectRoot: string, git: GitRunner = runGit): LegacyCommandLine[] {
+    const found: LegacyCommandLine[] = [];
+    const lineAt = (text: string, offset: number): number => text.slice(0, offset).split("\n").length;
+    const lineText = (text: string, line: number): string =>
+        (text.split(/\r?\n/)[line - 1] ?? "").trim().replace(/,$/, "");
+    walkProjectSource(projectRoot, git, (full, name, dir) => {
+        const manifest = name === "package.json";
+        if (!manifest && !isCiDefinition(name, dir) && !DOCKERFILE.test(name)) return;
+        let text: string;
+        try {
+            text = fs.readFileSync(full, "utf8");
+        } catch {
+            return;
+        }
+        if (!LEGACY_CLI_PACKAGE.test(text)) return;
+        const file = relativeTo(projectRoot, full);
+        if (manifest) {
+            // Scripts only: the dependency itself is the pin pass's to rename.
+            let scripts: JsonNode | undefined;
+            try {
+                scripts = memberValue(scanJson(text), ["scripts"]);
+            } catch {
+                return;
+            }
+            if (scripts?.kind !== "object") return;
+            for (const member of scripts.members) {
+                if (member.value.kind !== "string" || !LEGACY_CLI_PACKAGE.test(member.value.value)) continue;
+                const line = lineAt(text, member.keyStart);
+                found.push({ file, line, text: lineText(text, line) });
+            }
+            return;
+        }
+        text.split(/\r?\n/).forEach((content, index) => {
+            if (LEGACY_CLI_PACKAGE.test(content) && !/^\s*#/.test(content)) found.push({ file, line: index + 1, text: content.trim() });
+        });
+    });
+    return found.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+}
+
+/** A compose file that tags the runtime image with the pre-rename variable, as {@link findLegacyRuntimeVersionPins} reports it. */
+export interface LegacyRuntimeVersionPin {
+    /** Relative to the project root, POSIX separators. */
+    file: string;
+    /** 1-based: the first line that reads the variable. */
+    line: number;
+    variable: "REBASE_VERSION";
+    /** What the project's `.env` sets it to, or null when it sets nothing. */
+    value: string | null;
+}
+
+const COMPOSE_FILE = /^(?:docker-)?compose[\w.-]*\.ya?ml$/;
+const LEGACY_RUNTIME_VERSION = /\$\{?REBASE_VERSION(?![A-Za-z0-9_])/;
+
+/**
+ * The compose files that read the runtime image's tag from `REBASE_VERSION`,
+ * the name every scaffold before 0.39 wrote (`image:
+ * rebasepro/server:${REBASE_VERSION:-latest}`, `.env` holding
+ * `REBASE_VERSION=0.38.1`). Reported, never rewritten.
+ *
+ * The upgrade moves the image's repository and the packages, not that pin, so
+ * the self-hosted runtime stays on the old release; and the docs and new
+ * scaffolds say `CORABASE_VERSION`, which compose's interpolation does not
+ * alias — a reader who changes it changes nothing. Which release the runtime
+ * runs is the project's decision, so this says where it is set and what to
+ * change rather than changing it.
+ */
+export function findLegacyRuntimeVersionPins(projectRoot: string, git: GitRunner = runGit): LegacyRuntimeVersionPin[] {
+    let value: string | null = null;
+    try {
+        const env = fs.readFileSync(path.join(projectRoot, ".env"), "utf8");
+        value = /^[ \t]*(?:export[ \t]+)?REBASE_VERSION[ \t]*=[ \t]*["']?([^"'\s#]+)/m.exec(env)?.[1] ?? null;
+    } catch {
+        // No .env: compose falls back to the file's own default.
+    }
+    const found: LegacyRuntimeVersionPin[] = [];
+    walkProjectSource(projectRoot, git, (full, name) => {
+        if (!COMPOSE_FILE.test(name)) return;
+        let text: string;
+        try {
+            text = fs.readFileSync(full, "utf8");
+        } catch {
+            return;
+        }
+        const index = text.split(/\r?\n/).findIndex(line => LEGACY_RUNTIME_VERSION.test(line) && !/^\s*#/.test(line));
+        if (index === -1) return;
+        found.push({ file: relativeTo(projectRoot, full), line: index + 1, variable: "REBASE_VERSION", value });
+    });
+    return found.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
 
 /**
@@ -1422,35 +1617,21 @@ const LEGACY_RUNTIME_IMAGE = /(?<![\w./-])rebasepro\/server(?![\w-])/g;
  * Returns the files changed (or that would change, under `dryRun`), relative
  * to the project root with forward slashes.
  */
-export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false): string[] {
+export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false, git: GitRunner = runGit): string[] {
     const changed: string[] = [];
-    const walk = (dir: string): void => {
-        let entries: fs.Dirent[];
+    walkProjectSource(projectRoot, git, (full, name) => {
+        if (!RUNTIME_IMAGE_FILE.test(name)) return;
+        let text: string;
         try {
-            entries = fs.readdirSync(dir, { withFileTypes: true });
+            text = fs.readFileSync(full, "utf8");
         } catch {
             return;
         }
-        for (const entry of entries) {
-            const full = path.join(dir, entry.name);
-            if (entry.isDirectory()) {
-                if (walkForImports(entry.name, full)) walk(full);
-                continue;
-            }
-            if (!entry.isFile() || !RUNTIME_IMAGE_FILE.test(entry.name)) continue;
-            let text: string;
-            try {
-                text = fs.readFileSync(full, "utf8");
-            } catch {
-                continue;
-            }
-            const next = text.replace(LEGACY_RUNTIME_IMAGE, "corabase/server");
-            if (next === text) continue;
-            if (!dryRun) fs.writeFileSync(full, next);
-            changed.push(relativeTo(projectRoot, full));
-        }
-    };
-    walk(projectRoot);
+        const next = text.replace(LEGACY_RUNTIME_IMAGE, "corabase/server");
+        if (next === text) return;
+        if (!dryRun) fs.writeFileSync(full, next);
+        changed.push(relativeTo(projectRoot, full));
+    });
     return changed.sort();
 }
 
@@ -1471,38 +1652,24 @@ export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false): 
  * Returns the files changed (or that would change, under `dryRun`), relative
  * to the project root with forward slashes.
  */
-export function rewriteLegacyImports(projectRoot: string, dryRun = false): string[] {
+export function rewriteLegacyImports(projectRoot: string, dryRun = false, git: GitRunner = runGit): string[] {
     const changed: string[] = [];
-    const walk = (dir: string): void => {
-        let entries: fs.Dirent[];
+    walkProjectSource(projectRoot, git, (full, name, dir) => {
+        const instructions = isAgentInstructions(name, dir);
+        if (!(instructions || IMPORT_SOURCE.test(name) || COMPILER_CONFIG.test(name))) return;
+        let text: string;
         try {
-            entries = fs.readdirSync(dir, { withFileTypes: true });
+            text = fs.readFileSync(full, "utf8");
         } catch {
             return;
         }
-        for (const entry of entries) {
-            const full = path.join(dir, entry.name);
-            if (entry.isDirectory()) {
-                if (walkForImports(entry.name, full)) walk(full);
-                continue;
-            }
-            const instructions = entry.isFile() && isAgentInstructions(entry.name, dir);
-            if (!entry.isFile() || !(instructions || IMPORT_SOURCE.test(entry.name) || COMPILER_CONFIG.test(entry.name))) continue;
-            let text: string;
-            try {
-                text = fs.readFileSync(full, "utf8");
-            } catch {
-                continue;
-            }
-            if (!/@rebasepro|rebase/.test(text)) continue;
-            const next = instructions
-                ? renameProjectFilesInProse(text.replace(LEGACY_SCOPE_IN_PROSE, "@corabase"))
-                : renameProjectFileLiterals(text.replace(LEGACY_SPECIFIER, (_match, quote: string | undefined, segment: string | undefined) => `${quote ?? segment ?? ""}@corabase${quote ? "/" : ""}`));
-            if (next === text) continue;
-            if (!dryRun) fs.writeFileSync(full, next);
-            changed.push(relativeTo(projectRoot, full));
-        }
-    };
-    walk(projectRoot);
+        if (!/@rebasepro|rebase/.test(text)) return;
+        const next = instructions
+            ? renameProjectFilesInProse(text.replace(LEGACY_SCOPE_IN_PROSE, "@corabase"))
+            : renameProjectFileLiterals(text.replace(LEGACY_SPECIFIER, (_match, quote: string | undefined, segment: string | undefined) => `${quote ?? segment ?? ""}@corabase${quote ? "/" : ""}`));
+        if (next === text) return;
+        if (!dryRun) fs.writeFileSync(full, next);
+        changed.push(relativeTo(projectRoot, full));
+    });
     return changed.sort();
 }

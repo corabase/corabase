@@ -68,7 +68,7 @@ import { labelConnectionDemand, readConnectionLimits, watchConnectionBudget } fr
 import { ReadRouter, readReplicaLagMs, readRoutingOptionsFromEnv, sameDatabaseTarget, type ReadRoutingOptions } from "./read-routing";
 import { ensurePooledRoleDefaults } from "./pooled-database";
 import { prepareCoraSchema, syncCompatSchemaOn } from "./schema/cora-schema-boot";
-import { bridgeLegacyAdminRoles, moveLegacyDefaultRequestRole } from "./security/legacy-roles";
+import { assertLegacyRequestRoleMoved, bridgeLegacyAdminRoles, moveLegacyDefaultRequestRole } from "./security/legacy-roles";
 
 export interface PostgresDriverConfig {
     connectionString?: string;
@@ -450,8 +450,9 @@ const SCHEMA_META_SCHEMA = "cora";
  * so they do not share a sentence. What they share is the shape: what is still
  * true, what is no longer true, and the database's own reason — never a bare
  * "failed", which is the version of this that taught nobody anything.
+ * Exported for its test only.
  */
-function describeEnsureFailure(failure: { kind: string; target: string; error: string }): string {
+export function describeEnsureFailure(failure: { kind: string; target: string; error: string }): string {
     switch (failure.kind) {
         case "comment-column":
             // The stamp records which `search` block the generated column was
@@ -464,11 +465,22 @@ function describeEnsureFailure(failure: { kind: string; target: string; error: s
             );
         case "rename-index":
             // An identical index was there under another name and could not
-            // take the declared one's; the next step builds the declared
-            // index beside it, so the table ends up with both.
+            // take the declared one's. The plan counts it as the declared
+            // index either way, so nothing is built beside it: the table is
+            // indexed exactly as declared, under the other name, and the next
+            // boot asks again.
             return (
-                `🐢 [schema] Could not adopt an existing index on "${failure.target}" — the declared index is ` +
-                `built beside it instead, and writes maintain both until one is dropped: ${failure.error}`
+                `🐢 [schema] Could not rename an existing index on "${failure.target}" to its declared name — ` +
+                "it has the declared definition and keeps serving under its own name; the next boot tries the " +
+                `rename again: ${failure.error}`
+            );
+        case "drop-index":
+            // The pre-0.40 twin of an index that is there under its current
+            // name: same definition, both valid. Losing the drop costs write
+            // amplification, never a different read.
+            return (
+                `🐢 [schema] Could not drop the pre-0.40 twin of an index on "${failure.target}" — the index ` +
+                `serves under its current name, and writes keep maintaining both until the next boot drops it: ${failure.error}`
             );
         case "create-index":
             // Not fatal, on purpose: the collection serves, every query returns
@@ -1258,6 +1270,12 @@ export async function openPostgresDriver(
                 // the missing role, where not switching would run it with
                 // no policy applied. One that does not bypass yet is filtered
                 // natively and switches only when there is a role to use.
+                //
+                // A database that ran as `rebase_user` and was renamed by a
+                // `cora db schema-rename` of 0.40/0.41 has no `cora_user`, or
+                // one holding nothing: refused here, naming the command that
+                // finishes the move, rather than failing every request.
+                await assertLegacyRequestRoleMoved(runSql, managedSchemas, rls, bypassesNow);
                 const existing = await runSql(
                     `SELECT rolname FROM pg_roles WHERE rolname = ANY(ARRAY[${rls.roles.map((r) => `'${r}'`).join(", ")}]::text[])`
                 );
@@ -2769,7 +2787,17 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                 );
             }
             try {
-                const plan = await applySqlFilesOn(session, files, { warn: (message) => logger.warn(message) });
+                const warn = (message: string) => logger.warn(message);
+                // On a database moved to `cora`, a file that retypes or drops a
+                // moved table's column meets that table's compatibility view:
+                // lifted around the files, as around the table DDL. Only when a
+                // file is to run, so a boot with nothing to apply leaves them be.
+                const pending = await applySqlFilesOn(session, files, { dryRun: true, warn });
+                const apply = () => applySqlFilesOn(session, files, { warn });
+                const { withCompatViewsLifted } = await import("./schema/legacy-schema");
+                const plan = pending.apply.length === 0
+                    ? await apply()
+                    : await withCompatViewsLifted(async (text) => (await session.query(text)).rows, apply);
                 for (const file of plan.apply) log?.(`applied ${file.name}${file.changed ? " (changed)" : ""}`);
                 return { dir: source, applied: plan.apply.map(file => file.name), unchanged: plan.unchanged, removed: plan.removed };
             } finally {

@@ -352,6 +352,8 @@ interface TablePlan {
     links: { relation: BelongsTo; column: ColumnDescriptor | undefined }[];
     /** Keys nobody can read or write: off every type. */
     excluded: Set<string>;
+    /** Relations nobody may include (`access.read: []`): off `Row` and `Relations`, written as their `access.write` says. */
+    unincludable: Set<string>;
     /** Keys nobody may write: off `Insert` and `Update`. */
     unwritable: Set<string>;
     byKey: Map<string, ColumnDescriptor>;
@@ -385,6 +387,17 @@ function planTable(table: TableDescriptor, run: Run): TablePlan {
         if (excluded.has(relation.localField)) excluded.add(relation.name);
         if (unwritableKeys.has(relation.localField)) unwritableKeys.add(relation.name);
     }
+    // A relation's own rules, as the server applies them (`isPrivateRelation`,
+    // `canReadRelation`, `canWriteRelation`): `private: true` keeps it off the
+    // wire entirely, an empty `access.read` refuses every include of it, an
+    // empty `access.write` every write through it. A private `belongsTo`'s key
+    // column is a column of its own and keeps its own rules.
+    const unincludable = new Set<string>();
+    for (const relation of table.relations) {
+        if (relation.private === true) excluded.add(relation.name);
+        if (relation.access?.read?.length === 0) unincludable.add(relation.name);
+        if (relation.access?.write?.length === 0) unwritableKeys.add(relation.name);
+    }
     for (const key of excluded) unwritableKeys.add(key);
 
     return {
@@ -392,6 +405,7 @@ function planTable(table: TableDescriptor, run: Run): TablePlan {
         columns: table.columns.filter(column => !linkColumns.has(column.key)),
         links,
         excluded,
+        unincludable,
         unwritable: unwritableKeys,
         byKey
     };
@@ -540,7 +554,7 @@ function emitRow(lines: string[], plan: TablePlan, run: Run): void {
     // The relations — the target's own row, inlined. Optional throughout: a
     // relation is only loaded when the read names it in `include`.
     for (const relation of plan.table.relations) {
-        if (emitted.has(relation.name)) continue;
+        if (emitted.has(relation.name) || plan.unincludable.has(relation.name)) continue;
         lines.push(line(relation.name, includedRelationType(relation, run), true));
         emitted.add(relation.name);
     }
@@ -592,11 +606,11 @@ function emitUpdate(lines: string[], plan: TablePlan, run: Run): void {
  * self-referencing relation is a finite string instead of a type that expands
  * forever. A table with no relations gets `Record<never, never>`, not `{}`,
  * which typescript-eslint's `no-empty-object-type` refuses in every project
- * that lints its generated SDK. A hidden relation is left out: the server
- * answers an include naming one as it answers a typo.
+ * that lints its generated SDK. A hidden relation, and one nobody may read,
+ * is left out: the server refuses an include naming one.
  */
 function emitRelations(lines: string[], plan: TablePlan, run: Run): void {
-    const includable = plan.table.relations.filter(relation => !plan.excluded.has(relation.name));
+    const includable = plan.table.relations.filter(relation => !plan.excluded.has(relation.name) && !plan.unincludable.has(relation.name));
     if (includable.length === 0) {
         lines.push("    Relations: Record<never, never>;");
         return;

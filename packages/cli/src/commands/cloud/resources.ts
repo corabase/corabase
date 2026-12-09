@@ -53,7 +53,7 @@ import { firstRow, latestDeployment, fmtDate } from "./projects";
 import { wantsRawError } from "./errors";
 import { billingInvoices, billingUpcoming } from "./billing-invoices";
 import { switchOn } from "../../utils/args";
-import { reportCallError, type Unserved } from "./not-served";
+import { NOT_SERVED, reportCallError, type Unserved } from "./not-served";
 import { NO_ORG_HINT, requireOrg } from "./org-scope";
 import { describeDomainStatus, projectDomainStates } from "./domains";
 import { driftSentence, frameworkDrift, localFrameworkVersion } from "./framework-drift";
@@ -2516,7 +2516,7 @@ status: acct.status ?? null }
 export const COMPUTE_ACTIONS = ["show", "set", "apply", "window"] as const;
 
 /** The dials, and the flag that sets each. */
-const DIAL_FLAGS = {
+export const DIAL_FLAGS = {
     "--cpu": "cpu",
     "--memory": "memory",
     "--replicas": "replicaCount",
@@ -2538,13 +2538,24 @@ const DIAL_FLAGS = {
     // is enabled and the range is a single point. A max at or below the floor
     // turns it off, which is the one rule `resolveAutoscaling` enforces.
     "--autoscale-max": "autoscaleMaxReplicas",
-    "--autoscale-cpu-target": "autoscaleTargetCpuPercent",
-    // Database autoscaling, opt-in: the most it may grow to on its own under
-    // sustained CPU, memory or connection pressure. `--no-db-autoscale` clears
-    // both, which is off.
-    "--db-autoscale-max-cpu": "dbAutoscaleMaxCpu",
-    "--db-autoscale-max-memory": "dbAutoscaleMaxMemory"
+    "--autoscale-cpu-target": "autoscaleTargetCpuPercent"
+    // No `--db-autoscale-max-*`: see DB_AUTOSCALE_FLAGS.
 } as const;
+
+/**
+ * Database autoscaling's flags, deprecated: still parsed, always refused.
+ *
+ * They shipped in 0.29 writing `dbAutoscaleMaxCpu` / `dbAutoscaleMaxMemory`,
+ * columns the control plane never got — the feature lives on an unmerged saas
+ * branch — so every `compute set` naming one was refused with "Table 'projects'
+ * has no column …", the valid dials beside it too. Refused here, before any
+ * request, with what to do instead; kept parseable so a script passing them
+ * reads why rather than "unknown option".
+ */
+export const DB_AUTOSCALE_FLAGS = ["--db-autoscale-max-cpu", "--db-autoscale-max-memory", "--no-db-autoscale"] as const;
+
+const DB_AUTOSCALE_UNAVAILABLE = "Database autoscaling is not available on Corabase Cloud yet, so nothing was changed. "
+    + "Size the database with --db-cpu and --db-memory, and add a standby with --db-instances 2.";
 
 /**
  * The flags `resources set` accepts, in the shape a spec is written in.
@@ -2556,11 +2567,15 @@ const DIAL_FLAGS = {
  *
  * `buildDialPatch` still scans `rawArgs` itself — it has to, because
  * `--no-autoscale` is value-less and a dial's value may not be consumed as one
- * — so this is a description of that line, not a second parser for it.
+ * — so this is a description of that line, not a second parser for it. It reads
+ * `--cpu=1` as it reads `--cpu 1`, as the parser does.
  */
 export const COMPUTE_SET_FLAGS: Record<string, unknown> = {
     ...Object.fromEntries(Object.keys(DIAL_FLAGS).map((flag) => [flag, String])),
     "--no-autoscale": Boolean,
+    // Deprecated, refused: DB_AUTOSCALE_FLAGS.
+    "--db-autoscale-max-cpu": String,
+    "--db-autoscale-max-memory": String,
     "--no-db-autoscale": Boolean
 };
 
@@ -2732,7 +2747,7 @@ export async function computeCommand(action: string | undefined, rawArgs: string
     }
 
     const built = buildDialPatch(rawArgs);
-    if (built.error) fail(built.error, undefined, "bad_request");
+    if (built.error) fail(built.error, undefined, built.code ?? "bad_request");
     const patch = built.patch;
 
     // A change of dials changes the invoice and rolls the app's pods, so it is
@@ -2841,6 +2856,22 @@ function dialLine(value: unknown, labels?: Record<string, string>): string {
 }
 
 /**
+ * Where `flag` is on the line and what follows it: `--cpu 500m` and `--cpu=500m`
+ * alike, as the parser reads both. `value` is undefined when the flag is last;
+ * an empty `--cpu=` is an empty value. Null when the flag is not there. Stops
+ * at `--`, as the parser does.
+ */
+function flagValue(rawArgs: readonly string[], flag: string): { value: string | undefined } | null {
+    for (let i = 0; i < rawArgs.length; i++) {
+        const word = rawArgs[i];
+        if (word === "--") return null;
+        if (word === flag) return { value: rawArgs[i + 1] };
+        if (word.startsWith(`${flag}=`)) return { value: word.slice(flag.length + 1) };
+    }
+    return null;
+}
+
+/**
  * Turn `--cpu 500m --db-instances 2` into the patch to send.
  *
  * Pure, and exported, so the flag handling is testable without a control plane —
@@ -2856,8 +2887,15 @@ export function buildDialPatch(
      * a success message for a change nobody made.
      */
     opts?: { requireOne?: boolean }
-): { patch: Record<string, unknown>; error?: string } {
+): { patch: Record<string, unknown>; error?: string; code?: string } {
     const patch: Record<string, unknown> = {};
+
+    // Before anything else: the control plane refuses the whole write over
+    // these, so no other dial on the line may be reported as set either.
+    const [maxCpu, maxMemory, noDbAutoscale] = DB_AUTOSCALE_FLAGS;
+    if (flagValue(rawArgs, maxCpu) || flagValue(rawArgs, maxMemory) || switchOn(rawArgs, noDbAutoscale)) {
+        return { patch: {}, error: DB_AUTOSCALE_UNAVAILABLE, code: NOT_SERVED };
+    }
 
     // A value-less flag, and the only way to turn autoscaling off.
     //
@@ -2871,16 +2909,11 @@ export function buildDialPatch(
         patch.autoscaleMaxReplicas = null;
         patch.autoscaleTargetCpuPercent = null;
     }
-    // The database's own autoscaling, off the same way.
-    if (switchOn(rawArgs, "--no-db-autoscale")) {
-        patch.dbAutoscaleMaxCpu = null;
-        patch.dbAutoscaleMaxMemory = null;
-    }
 
-    const retired = rawArgs.indexOf(RETIRED_SCALE_TO_ZERO);
-    if (retired !== -1) {
-        const value = rawArgs[retired + 1];
-        if (value === undefined || value.startsWith("--")) {
+    const retired = flagValue(rawArgs, RETIRED_SCALE_TO_ZERO);
+    if (retired) {
+        const value = retired.value;
+        if (value === undefined || value === "" || value.startsWith("--")) {
             return { patch: {}, error: `${RETIRED_SCALE_TO_ZERO} needs a value.` };
         }
         if (!/^(false|0|no|off)$/i.test(value.trim())) {
@@ -2895,13 +2928,13 @@ export function buildDialPatch(
     }
 
     for (const [flag, field] of Object.entries(DIAL_FLAGS)) {
-        const idx = rawArgs.indexOf(flag);
-        if (idx === -1) continue;
-        const value = rawArgs[idx + 1];
+        const found = flagValue(rawArgs, flag);
+        if (!found) continue;
+        const value = found.value;
         // A flag followed by another flag is a missing value, not an empty one.
         // Silently sending "" would clear the dial — the opposite of what
-        // someone who fumbled a flag meant.
-        if (value === undefined || value.startsWith("--")) {
+        // someone who fumbled a flag meant. `--cpu=` is the same fumble.
+        if (value === undefined || value === "" || value.startsWith("--")) {
             return { patch: {}, error: `${flag} needs a value.` };
         }
         if (NUMERIC_DIALS.has(field)) {
@@ -2931,7 +2964,7 @@ export function buildDialPatch(
     if (opts?.requireOne !== false && Object.keys(patch).length === 0) {
         return {
             patch: {},
-            error: `Nothing to set. Pass one of: ${Object.keys(DIAL_FLAGS).join(", ")}, --no-autoscale, --no-db-autoscale.`
+            error: `Nothing to set. Pass one of: ${Object.keys(DIAL_FLAGS).join(", ")}, --no-autoscale.`
         };
     }
     return { patch };

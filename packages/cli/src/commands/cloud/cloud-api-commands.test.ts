@@ -928,6 +928,26 @@ describe("cora cloud sleep", () => {
             expect(writes).toEqual([{ sleepWhenIdle: true }]);
         });
 
+        it("an outdated runtime is said at once, not asked about, though the control plane tags it as the consent", async () => {
+            // saas `sleep/hooks.ts` throws every `sleepWorkRefusal` under the
+            // consent's field, the runtime-too-old one included.
+            const outdated = "Update this project's runtime to enable sleep.";
+            const writes: Record<string, unknown>[] = [];
+            tables.projects = {
+                findById: () => ({ id: PROJECT_ID, sleepWhenIdle: false }),
+                update: (_id: string, data: Record<string, unknown>) => {
+                    writes.push(data);
+                    throw Object.assign(new Error(`sleepWhenIdle: ${outdated}`), {
+                        status: 400, code: "invalid_resources", details: { violations: [{ field: "sleepWorkAcknowledged", reason: outdated }] }
+                    });
+                }
+            };
+            const r = await stdoutOf(() => sleepCommand("on", argv("sleep", "on")));
+            expect(errorOf(r).code).toBe("invalid_resources");
+            expect(errorOf(r).message).toContain(outdated);
+            expect(writes).toEqual([{ sleepWhenIdle: true }]);
+        });
+
         it("another refusal is never answered with the consent", async () => {
             const writes: Record<string, unknown>[] = [];
             tables.projects = {

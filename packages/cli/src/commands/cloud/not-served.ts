@@ -44,12 +44,18 @@ export interface Unserved {
     what: string;
     /** What the reader can do instead, and whether anything changed. */
     hint: string;
+    /**
+     * The whole sentence, in place of "This control plane does not serve …
+     * yet", for a feature no Corabase Cloud control plane serves: there a newer
+     * control plane is not the remedy.
+     */
+    message?: string;
 }
 
 /** Refuse with `not_served` when `error` is a missing route; return otherwise. */
 export function refuseIfNotServed(error: unknown, unserved: Unserved): void {
     if (isRouteNotServed(error)) {
-        fail(`This control plane does not serve ${unserved.what} yet.`, unserved.hint, NOT_SERVED);
+        fail(unserved.message ?? `This control plane does not serve ${unserved.what} yet.`, unserved.hint, NOT_SERVED);
     }
 }
 

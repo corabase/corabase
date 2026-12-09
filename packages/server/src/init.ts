@@ -20,6 +20,7 @@ import { createCorabaseBackend, type CorabaseBackend } from "./backend/create-ba
 import { setDefaultBackend } from "./backend/default-backend";
 import type { CorabaseBackendOptions } from "./backend/options";
 import { resolveProvisionEnv } from "./boot/provision";
+import { aliasLegacyEnvironment } from "./legacy-env";
 
 /** What {@link initializeCorabaseBackend} takes: a backend's options, and where to serve it. */
 export interface CorabaseBackendConfig extends Omit<CorabaseBackendOptions, "provision"> {
@@ -86,6 +87,14 @@ export type CorabaseBackendInstance = CorabaseBackend;
  */
 export async function initializeCorabaseBackend(config: CorabaseBackendConfig): Promise<CorabaseBackendInstance> {
     const { app, server, basePath, provisionSchema, ...options } = config;
+
+    // `REBASE_*` → `CORABASE_*` before the first read below, not only inside
+    // `createCorabaseBackend`: this entry reads two variables itself
+    // (`CORABASE_EXIT_ON_UNHANDLED_REJECTION`, `CORABASE_PROVISION`), and an
+    // application that set `REBASE_PROVISION=false` after importing this
+    // package — past the import-time copy — would otherwise have its database
+    // changed at boot after asking for the opposite.
+    aliasLegacyEnvironment();
 
     // One floating promise in application code — a fire-and-forget call in a
     // custom function is the usual one — otherwise ends the process, and with

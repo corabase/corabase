@@ -997,6 +997,85 @@ file: relative }] });
 }
 
 /**
+ * The first database driver that keeps Corabase's own tables in `cora`, the
+ * schema runtime contract 1 promises. A bundle states the contract the CLI
+ * that built it knows; the driver in it is the one the project declares, and
+ * the runtime installs that. A driver below this, run on an image whose
+ * packages say the schema is `cora`, provisions an empty `cora` beside the
+ * populated `rebase` of a database not yet moved, and reads that: sign-in
+ * finds no users.
+ */
+export const CORA_SCHEMA_DRIVER_FLOOR = "0.40.0";
+
+/** The database driver's package, under its current and its pre-rename scope. */
+const DRIVER_PACKAGES = ["@corabase/server-postgres", "@rebasepro/server-postgres"] as const;
+
+/** A database driver below {@link CORA_SCHEMA_DRIVER_FLOOR}, as declared or as installed. */
+export interface PreCoraSchemaDriver {
+    name: string;
+    /** The declared range, or the installed version. */
+    found: string;
+    /** The project-relative package.json declaring it, or the installed package's directory. */
+    where: string;
+}
+
+/**
+ * The database drivers this project would bundle that are below
+ * {@link CORA_SCHEMA_DRIVER_FLOOR}: a range in a bundle manifest that can never
+ * reach it — what the runtime installs — or an installed copy below it — what
+ * the bundle was built against. Only a provable answer counts: a workspace
+ * link, a tag or a range this cannot read is not judged.
+ */
+export function detectPreCoraSchemaDriver(projectRoot: string): PreCoraSchemaDriver[] {
+    const found: PreCoraSchemaDriver[] = [];
+    const floor = lowerBoundOf(CORA_SCHEMA_DRIVER_FLOOR);
+    for (const relative of BUNDLE_DEP_MANIFESTS) {
+        let pkg: { dependencies?: Record<string, unknown> };
+        try {
+            pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, relative), "utf8")) as typeof pkg;
+        } catch {
+            continue;
+        }
+        for (const name of DRIVER_PACKAGES) {
+            const range = pkg.dependencies?.[name];
+            if (typeof range !== "string" || range.startsWith("workspace:")) continue;
+            if (canReach(range, CORA_SCHEMA_DRIVER_FLOOR) === false) found.push({ name, found: range, where: relative });
+        }
+    }
+    for (const dir of ["", "backend"]) {
+        for (const name of DRIVER_PACKAGES) {
+            const where = path.join(dir, "node_modules", name);
+            let version: unknown;
+            try {
+                ({ version } = JSON.parse(fs.readFileSync(path.join(projectRoot, where, "package.json"), "utf8")) as { version?: unknown });
+            } catch {
+                continue;
+            }
+            if (typeof version !== "string") continue;
+            // The release a prerelease leads to: a canary of 0.40.0 is on `cora`.
+            const installed = lowerBoundOf(version.split("-")[0]);
+            if (installed && floor && compareTriples(installed, floor) < 0) found.push({ name, found: version, where });
+        }
+    }
+    return found;
+}
+
+/** The refusal for {@link detectPreCoraSchemaDriver}'s findings: what is below the floor, and what to upgrade. */
+export function describePreCoraSchemaDriver(found: readonly PreCoraSchemaDriver[], cliVersion: string): string {
+    const names = [...new Set(found.map(f => f.name))];
+    const target = lowerBoundOf(cliVersion) ? `^${cliVersion}` : `^${CORA_SCHEMA_DRIVER_FLOOR}`;
+    return [
+        `This project's database driver is older than ${CORA_SCHEMA_DRIVER_FLOOR}, and a bundle built by this CLI (runtime ` +
+        "contract 1) needs one that keeps Corabase's tables in the cora schema:",
+        ...found.map(f => `  ${f.name} ${f.found} (${f.where})`),
+        "Run on the runtime, that driver would read an empty cora schema beside the rebase one holding your data, " +
+        "and sign-in would find no users. Nothing was built.",
+        `Upgrade it: run \`cora upgrade\`, or set ${names.includes("@rebasepro/server-postgres") ? "\"@corabase/server-postgres\" (the package's name since 0.39) " : "\"@corabase/server-postgres\" "}` +
+        `to "${target}" in your package.json and install, then build again.`
+    ].join("\n");
+}
+
+/**
  * Find `@corabase/*` dependencies pinned to a version older than this CLI.
  *
  * This is the only place a developer can be told. In development, every
@@ -1508,6 +1587,13 @@ export async function buildBundle(options: BuildBundleOptions): Promise<BuildBun
        build` refused. */
     const conflicts = detectDeclaredDepConflicts(projectRoot);
     if (conflicts.length > 0) throw new Error(describeDepConflicts(conflicts));
+
+    /* A database driver from before the cora schema. The manifest this writes
+       says contract 1 — the schema is `cora` — because this CLI says so, and
+       every gate after it trusts that; the driver is the project's. Refused
+       here, before anything is built, for the same reason as the conflicts. */
+    const preCoraDriver = detectPreCoraSchemaDriver(projectRoot);
+    if (preCoraDriver.length > 0) throw new Error(describePreCoraSchemaDriver(preCoraDriver, cliVersion()));
 
     // Before the first thing this writes, and in here rather than in a command
     // for the same reason as the refusal above.

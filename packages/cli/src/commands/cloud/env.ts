@@ -51,7 +51,20 @@ import {
  * only so the refusal is skipped — the server is what decides, and it holds the
  * same allowlist for the reasons set out there.
  */
-const PLATFORM_REVEALABLE_KEYS = ["CORABASE_SERVICE_KEY"];
+const PLATFORM_REVEALABLE_KEYS = ["CORABASE_SERVICE_KEY", "REBASE_SERVICE_KEY"];
+
+/**
+ * The project's service key, under either spelling: the same key. The control
+ * plane in production when this CLI shipped releases it only as
+ * `REBASE_SERVICE_KEY` (and answers 404 for the new name); a newer one releases
+ * either. So the CLI asks under the new name and, on a 404 for it, once more
+ * under the old one.
+ */
+const SERVICE_KEY_NAMES = ["CORABASE_SERVICE_KEY", "REBASE_SERVICE_KEY"] as const;
+
+function isServiceKeyName(key: string): boolean {
+    return (SERVICE_KEY_NAMES as readonly string[]).includes(key);
+}
 
 interface EnvVarView {
     id: string;
@@ -649,7 +662,7 @@ async function revealEnv(rawArgs: string[]): Promise<void> {
     if (!key) fail("Usage: cora cloud env reveal KEY [--preview <name>]", undefined, "usage");
     if (preview) {
         // Refused before the login round-trip, like every unusable line.
-        if (key !== "CORABASE_SERVICE_KEY") {
+        if (!isServiceKeyName(key)) {
             fail(
                 `Only CORABASE_SERVICE_KEY is revealed per preview; ${key} is not one a preview holds of its own.`,
                 "A preview runs with production's variables and the overrides `cora cloud env list --preview` shows.",
@@ -674,7 +687,9 @@ async function revealEnv(rawArgs: string[]): Promise<void> {
     } catch (e) {
         reportError(e, "Failed to reveal environment variable");
     }
-    const found = list!.vars.find((v) => v.key === key);
+    // The service key is the platform's, whatever a row of the same name says:
+    // the control plane answers it before it looks at the rows.
+    const found = isServiceKeyName(key) ? undefined : list!.vars.find((v) => v.key === key);
     // A platform-managed name has no row in the listing, because the platform
     // computes it and injects it at deploy time rather than storing it. Refusing
     // here on the strength of an absent row is how `env reveal
@@ -693,13 +708,26 @@ async function revealEnv(rawArgs: string[]): Promise<void> {
         );
     }
 
+    const ask = (name: string) => client.functions.invoke<{ key: string; value: string }>(
+        "env-vars",
+        { projectId, key: name },
+        { path: "reveal" }
+    );
     try {
-        const res = await client.functions.invoke<{ key: string; value: string }>(
-            "env-vars",
-            { projectId,
-key },
-            { path: "reveal" }
-        );
+        let res: { key: string; value: string };
+        if (isServiceKeyName(key)) {
+            try {
+                res = await ask(SERVICE_KEY_NAMES[0]);
+            } catch (e) {
+                if ((e as { status?: number })?.status !== 404) throw e;
+                res = await ask(SERVICE_KEY_NAMES[1]);
+            }
+            // One key: printed under the name it was asked for, whichever
+            // spelling the control plane released it under.
+            res = { key, value: res.value };
+        } else {
+            res = await ask(key);
+        }
         emit(
             () => {
                 console.log("");

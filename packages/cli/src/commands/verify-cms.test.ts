@@ -289,6 +289,24 @@ describe("cora verify: CMS customizations", () => {
             expect((await check()).map(f => f.check)).toEqual(["cms-ui-config-not-mounted"]);
         });
 
+        it("warns of a <RebaseCMS> mount from before 0.39 the same way, naming it", async () => {
+            // `cora upgrade` moves the scope, not the symbol: the alias is supported.
+            writeApp([
+                "import { RebaseCMS } from \"@corabase/cms\";",
+                "import { tableCustomizations } from \"./cms\";",
+                "export function App() {",
+                "    return <RebaseCMS tableCustomizations={tableCustomizations} />;",
+                "}",
+                ""
+            ].join("\n"));
+            const found = await check();
+            expect(found.map(f => [f.check, f.severity, f.file, f.line])).toEqual([
+                ["cms-ui-config-not-mounted", "warning", path.join("frontend", "src", "App.tsx"), 4]
+            ]);
+            expect(found[0].message).toContain("`<RebaseCMS>`");
+            expect(found[0].fix).toContain("<RebaseCMS … uiConfig={uiConfig} />");
+        });
+
         it.each([
             ["passes uiConfig", "<CorabaseCMS tableCustomizations={tableCustomizations} uiConfig={uiConfig} />"],
             ["spreads props into the mount", "<CorabaseCMS {...props} />"],

@@ -723,6 +723,7 @@ const MAX_INCLUDE_DEPTH
 const MAX_LIST_LIMIT
 const MAX_USERS_PER_IMPORT
 const MCP_APP_MODULES { @corabase/app, @corabase/cms, @corabase/ui, react, react/jsx-runtime }
+const MCP_APP_MODULE_ALIASES { @rebasepro/app, @rebasepro/cms, @rebasepro/ui }
 const NULL_OPS
 const POLICY_EXPRESSION_KINDS
 const POSTGRES_CAPABILITIES { filterOperators, filterableRelationKinds, key, label, relationAggregateSorts, supportsColumnTypes, supportsRLS, supportsRealtime, supportsReferences, supportsRelationFieldFilters, supportsRelations, supportsSQLAdmin, supportsSchemaAdmin, supportsSubcollections, supportsVectors }

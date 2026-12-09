@@ -70,7 +70,8 @@ import {
     HISTORY_TAB_VALUE,
     ENTITY_VIEW_TAB_BAR_CLASS,
     ENTITY_VIEW_TAB_CLASS,
-    ENTITY_VIEW_TAB_LABEL_CLASS
+    ENTITY_VIEW_TAB_LABEL_CLASS,
+    tabOfSelectedView
 } from "../util/view_constants";
 export { MAIN_TAB_VALUE, JSON_TAB_VALUE, HISTORY_TAB_VALUE };
 
@@ -399,13 +400,13 @@ parentEntityIds,
     const userHasChangedTab = useRef(false);
 
     const [selectedTab, setSelectedTab] = useState<string>(() => {
-        const val = selectedTabProp ?? defaultSelectedView ?? MAIN_TAB_VALUE;
+        const val = tabOfSelectedView(selectedTabProp ?? defaultSelectedView) ?? MAIN_TAB_VALUE;
         return val === "edit" ? MAIN_TAB_VALUE : val;
     });
     useEffect(() => {
-        const val = userHasChangedTab.current
-            ? (selectedTabProp ?? MAIN_TAB_VALUE)
-            : (selectedTabProp ?? defaultSelectedView ?? MAIN_TAB_VALUE);
+        const val = tabOfSelectedView(userHasChangedTab.current
+            ? selectedTabProp
+            : (selectedTabProp ?? defaultSelectedView)) ?? MAIN_TAB_VALUE;
         const target = val === "edit" ? MAIN_TAB_VALUE : val;
         if (target !== selectedTab) {
             setSelectedTab(target);

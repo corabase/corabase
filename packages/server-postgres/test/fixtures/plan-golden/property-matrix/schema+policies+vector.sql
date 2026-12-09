@@ -47,7 +47,7 @@ CREATE TABLE "public"."arrs" (
   "ct_num_arr" NUMERIC[],
   "req" TEXT[] NOT NULL,
   "uniq" TEXT[] UNIQUE,
-  "with_default" TEXT[],
+  "with_default" TEXT[] DEFAULT '{"x"}',
   "min_max" TEXT[]
 );
 

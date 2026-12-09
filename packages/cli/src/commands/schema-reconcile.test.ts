@@ -1,22 +1,37 @@
 import { stripVTControlCharacters } from "node:util";
 import { describe, expect, it } from "vitest";
 import type { SchemaReconcilePlan } from "@corabase/types";
+import { UsageError } from "../utils/args";
 import { describeReconcilePlan, parseReconcileArgs } from "./schema-reconcile";
 
 describe("cora schema reconcile", () => {
+    // The argv the CLI really passes: `bin/cora.js` hands `process.argv` down
+    // whole, so the node binary, the script and the command words lead it.
+    const argv = (...rest: string[]) => ["node", "cora", "schema", "reconcile", ...rest];
+
     it("reads every --drop, and --yes", () => {
-        expect(parseReconcileArgs(["schema", "reconcile", "--drop", "a.b", "--drop", "a.c", "-y"]))
+        expect(parseReconcileArgs(argv("--drop", "a.b", "--drop", "a.c", "-y")))
             .toMatchObject({ drop: ["a.b", "a.c"], yes: true });
-        expect(parseReconcileArgs(["schema", "reconcile"])).toMatchObject({ drop: [], yes: false });
+        expect(parseReconcileArgs(argv())).toMatchObject({ drop: [], yes: false });
+    });
+
+    it("reads a flag written before the command words", () => {
+        expect(parseReconcileArgs(["node", "cora", "--debug", "schema", "reconcile", "--drop", "a.b"]))
+            .toMatchObject({ drop: ["a.b"], yes: false });
     });
 
     it("takes the target flags every project command takes", () => {
-        expect(parseReconcileArgs(["schema", "reconcile", "--url", "https://api.example.com"]).target["--url"]).toBe("https://api.example.com");
-        expect(parseReconcileArgs(["schema", "reconcile", "--project", "acme"]).target["--project"]).toBe("acme");
+        expect(parseReconcileArgs(argv("--url", "https://api.example.com")).target["--url"]).toBe("https://api.example.com");
+        expect(parseReconcileArgs(argv("--project", "acme")).target["--project"]).toBe("acme");
     });
 
     it("refuses a stray argument rather than reading it as a column", () => {
-        expect(() => parseReconcileArgs(["schema", "reconcile", "voice_cache.wav"])).toThrow(/--drop|Unexpected/);
+        expect(() => parseReconcileArgs(argv("voice_cache.wav"))).toThrow(UsageError);
+        expect(() => parseReconcileArgs(argv("voice_cache.wav"))).toThrow(/voice_cache\.wav/);
+    });
+
+    it("refuses an undeclared flag as a usage mistake", () => {
+        expect(() => parseReconcileArgs(argv("--dorp", "a.b"))).toThrow(UsageError);
     });
 
     it("shows what is relaxed, what is dropped with the data at stake, and what is kept", () => {

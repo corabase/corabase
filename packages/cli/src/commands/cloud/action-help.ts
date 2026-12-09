@@ -641,7 +641,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
         command: "cloud db pitr",
         usage: "cloud db pitr <status|restore|cutover|discard> [--target <timestamp>] [--yes]",
         summary:
-            "Point-in-time recovery. `status` reports the recoverable window; `restore` stages a "
+            "Point-in-time recovery. `status` reports the recoverable window and a staged restore's progress; `restore` stages a "
             + "recovered copy beside the live database; `cutover` repoints the app at that copy; "
             + "`discard` throws it away. `status` is the default.",
         flags: [
@@ -1039,6 +1039,9 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             "cora cloud notifications add https://ops.example.com/corabase --events deploy.failed,deploy.succeeded --name pager"
         ],
         notes: [
+            "Not available on Corabase Cloud yet: every `notifications` action answers `not_served` and changes nothing. "
+                + "To have the platform's alerts sent to Slack, a URL or an email address, add a destination in the "
+                + "console under your organization's Settings → Destinations.",
             "The URL is a positional argument: `--url` names the control plane in every cloud command.",
             "Each POST carries `X-Webhook-Signature: sha256=<hex HMAC-SHA256 of the raw body>` with the secret, "
                 + "`X-Webhook-Event`, and an `X-Webhook-Delivery` id that is the same on every retry of one delivery.",
@@ -1348,15 +1351,14 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             ["--autoscale-max <n>", "1–16. The ceiling the app may reach, and the worst case it may be billed"],
             ["--autoscale-cpu-target <pct>", "10–95. CPU utilisation the autoscaler holds, against the request. Default: 70"],
             ["--no-autoscale", "Turn autoscaling off. The only way to: a ceiling at or below --replicas is refused"],
-            ["--db-autoscale-max-cpu <n>", "Let the database grow its CPU on its own under sustained load, up to this, e.g. 2. Unset: off"],
-            ["--db-autoscale-max-memory <size>", "Let it grow its memory under load or connection pressure, up to this, e.g. 8Gi. Unset: off"],
-            ["--no-db-autoscale", "Turn database autoscaling off"]
+            ["--db-autoscale-max-cpu <n>", "Deprecated: database autoscaling is not available on Corabase Cloud yet. Refused, nothing is changed"],
+            ["--db-autoscale-max-memory <size>", "Deprecated, refused the same way"],
+            ["--no-db-autoscale", "Deprecated, refused the same way"]
         ],
         examples: [
             "cora cloud compute set --cpu 500m --memory 2Gi",
             "cora cloud compute set --replicas 2 --autoscale-max 6 --yes",
-            "cora cloud compute set --db-instances 2 --db-memory 4Gi",
-            "cora cloud compute set --db-autoscale-max-cpu 2 --db-autoscale-max-memory 8Gi"
+            "cora cloud compute set --db-instances 2 --db-memory 4Gi"
         ],
         notes: [
             "Run `cora cloud compute` first — it prints the current dials and the €/month this project is quoted.",

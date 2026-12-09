@@ -11,8 +11,8 @@
  *
  * Two checks, both derived:
  *
- *   1. Every `rebase.<name>` in those files is a member of
- *      `CorabaseServerClient`.
+ *   1. Every `corabase.<name>` (or pre-rename `rebase.<name>`) in those files
+ *      is a member of `CorabaseServerClient`.
  *   2. Every `@corabase/…` subpath in them is one the package actually
  *      publishes, read from its own `exports` map — which catches the other
  *      half of the same drift, a guard import pointed at a subpath that is not
@@ -39,15 +39,22 @@ const INSTRUCTION_GLOBS = [
 ];
 
 /**
- * `rebase.` followed by something that is not a member access at all.
+ * `corabase.` (or `rebase.`) followed by something that is not a member access
+ * at all.
  *
- * `corabase.json` is a filename, `corabase.dev` is the domain and
- * `*.rebase.website` is the managed hostname. All three are written in
- * backticks beside real accessors, and all three are fixed strings rather than
- * a category that grows — an unknown fourth one should be reported, not
- * guessed at.
+ * `corabase.json` is a filename, `corabase.dev` is the domain, and
+ * `rebase.pro` / `*.rebase.website` are the pre-rename ones. All are written
+ * in backticks beside real accessors, and all are fixed strings rather than a
+ * category that grows — an unknown one should be reported, not guessed at.
  */
-const NOT_ACCESSORS = new Set(["json", "pro", "website"]);
+const NOT_ACCESSORS = new Set(["json", "dev", "pro", "website"]);
+
+/**
+ * The server singleton, as the instruction files write it: `corabase` since
+ * the rename to Corabase, `rebase` before. Matching only the old name left the
+ * check reading files that no longer contain it.
+ */
+const SINGLETON_ACCESS = /\b(corabase|rebase)\.([A-Za-z_$][\w$]*)\b(?!\.json\b)/g;
 
 /**
  * Every specifier a `@corabase/*` package publishes, from its own `exports`
@@ -146,15 +153,15 @@ export function checkAiInstructions(root) {
         };
 
         for (const span of codeSpans(text)) {
-            // `rebase.resources.json` is a file the scaffold commits, not an
+            // `corabase.resources.json` is a file the scaffold commits, not an
             // accessor; the trailing word boundary stops a shorter backtracked
             // match from slipping past the lookahead.
-            for (const m of span.text.matchAll(/\brebase\.([A-Za-z_$][\w$]*)\b(?!\.json\b)/g)) {
-                const name = m[1];
+            for (const m of span.text.matchAll(SINGLETON_ACCESS)) {
+                const [, singleton, name] = m;
                 if (NOT_ACCESSORS.has(name) || members.has(name)) continue;
                 report(
                     lineAt(text, span.index),
-                    `\`rebase.${name}\` — \`CorabaseServerClient\` has no \`${name}\`. ` +
+                    `\`${singleton}.${name}\` — \`CorabaseServerClient\` has no \`${name}\`. ` +
                         `Members: ${[...members].sort().join(", ")}`
                 );
             }

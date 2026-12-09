@@ -297,10 +297,15 @@ export function renderConsentPage(params: ConsentPageParams): string {
   // The session this app's own frontend keeps in this browser, if any: the
   // SDK's "corabase_auth" ("rebase_auth" from an SDK before the rename), on this same origin. Shown by its email; used only
   // when the person presses Allow, and sent nowhere but this server.
+  // storedKey is the key it was read from, which is the one its frontend reads.
   var stored = null;
+  var storedKey = null;
   try {
-    var raw = refreshUrl && typeof localStorage !== "undefined" ? JSON.parse(localStorage.getItem("corabase_auth") || localStorage.getItem("rebase_auth") || "null") : null;
-    if (raw && typeof raw.accessToken === "string" && raw.user && typeof raw.user.email === "string") stored = raw;
+    if (refreshUrl && typeof localStorage !== "undefined") {
+      storedKey = localStorage.getItem("corabase_auth") ? "corabase_auth" : "rebase_auth";
+      var raw = JSON.parse(localStorage.getItem(storedKey) || "null");
+      if (raw && typeof raw.accessToken === "string" && raw.user && typeof raw.user.email === "string") stored = raw;
+    }
   } catch (e) {
     stored = null;
   }
@@ -428,8 +433,10 @@ export function renderConsentPage(params: ConsentPageParams): string {
 
   // The stored session's access token, renewed first when it has expired or
   // is about to. A renewal rotates the refresh token, so the new pair goes
-  // back where the frontend reads it; otherwise its next refresh would spend
-  // the old one and sign it out.
+  // back where the frontend reads it, under the key it was read from (a
+  // frontend on the pre-rename SDK reads only "rebase_auth"); otherwise its
+  // next refresh would spend the old one and sign it out. No other key is
+  // touched: it is not this page's to delete.
   function storedSession() {
     if (typeof stored.expiresAt === "number" && stored.expiresAt > Date.now() + 30000) {
       return Promise.resolve(stored.accessToken);
@@ -447,7 +454,7 @@ export function renderConsentPage(params: ConsentPageParams): string {
         expiresAt: tokens.accessTokenExpiresAt,
         user: stored.user
       };
-      try { localStorage.setItem("corabase_auth", JSON.stringify(renewed)); localStorage.removeItem("rebase_auth"); } catch (e) { /* the consent still stands */ }
+      try { localStorage.setItem(storedKey, JSON.stringify(renewed)); } catch (e) { /* the consent still stands */ }
       return token;
     });
   }

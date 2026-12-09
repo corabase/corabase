@@ -260,11 +260,14 @@ export function parseCommandArgs<S extends arg.Spec>({
             const typed = rawArgs.slice(2).find(word => word === named || word.startsWith(`${named}=`)) ?? named;
             throw new UsageError(unknownOptionMessage(command, typed, spec));
         }
-        const code = err instanceof Error ? (err as arg.ArgError).code : undefined;
-        if (code === "ARG_MISSING_REQUIRED_LONGARG" || code === "ARG_MISSING_REQUIRED_SHORTARG") {
-            // arg's wording: `option requires argument: --template`. Unmarked,
-            // it printed as a crash with a --debug hint and no help pointer.
-            const flag = /argument: (\S+)/.exec((err as Error).message)?.[1] ?? "the option";
+        if (err instanceof arg.ArgError
+            && (err.code === "ARG_MISSING_REQUIRED_LONGARG" || err.code === "ARG_MISSING_REQUIRED_SHORTARG")) {
+            // arg's wording: `option requires argument: --template`, `…: -t
+            // (alias for --template)`, or for `-tj` `option requires argument
+            // (but was followed by another short argument): -t`. Unmarked, it
+            // printed as a crash with a --debug hint and no help pointer, and
+            // left stdout empty under `--json`.
+            const flag = /: (-\S+)[^:]*$/.exec(err.message)?.[1] ?? "the option";
             throw new UsageError(`${flag} needs a value: \`cora ${command} ${flag} <value>\`. See \`cora ${command} --help\`.`);
         }
         throw err;

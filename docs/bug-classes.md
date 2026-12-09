@@ -4380,3 +4380,53 @@ canonical names of our own), and drive each through every position: query
 parameter, JSON `where`, group leaf. The guards are
 `packages/common/test/filter-dialect-foreign-spellings.test.ts` and
 `packages/server/test/rest-filter-operator-contract.test.ts`.
+
+## 76. A name renamed on one side of a version boundary
+
+A rename is safe inside one build: the compiler or the tests find every
+reader. It is not safe across a boundary where two releases meet: a bundle and
+the image that runs it, a CLI and the control plane it calls, a stored row and
+the code that reads it, a browser tab and the server. Each side was renamed and
+tested against itself, so every suite is green while the two halves in the field
+disagree. The fixtures are always the same release on both sides.
+
+Found 2026-12-08 by the sweep after Rebase → Corabase (see below). Most of its
+findings were this one shape.
+
+| boundary | renamed on one side | result |
+|---|---|---|
+| control plane → runtime env | the platform wrote `REBASE_BUNDLE_URL` and five others only under the old name; the runtime reads `CORABASE_` first | **BUG (security)**: a project could set `CORABASE_BUNDLE_URL` itself and the boot sent its service key there. The platform now writes both spellings. |
+| control plane → CLI | `/linked-instances` answered `REBASE_PLATFORM_TOKEN_KEY`; the CLI read `CORABASE_` only | **BUG**: `cora cloud connect` failed. Each reads both. |
+| bundle ↔ image | the socket's `corabase_caps`, the jobs/webhooks write context, `REBASE_PROVISION`, the auth adapter id, `classifyTable`'s `"rebase-internal"` | **BUG** each way, depending on which release built the bundle. Both spellings read and written. |
+| front door → tenant | Service `rebase-backend` vs `corabase-backend` | **BUG**: would have answered 502 for every project built since the rename. |
+| database ↔ driver | schema `rebase` vs `cora`, role `rebase_user` vs `cora_user`, pre-0.40 index names | **BUG**: twin indexes rebuilt on every push; a moved schema left the role behind. |
+| CLI → npm | `npx cora` | **BUG (security)**: downloaded the unscoped package `cora`, which is not ours (class 74). |
+| browser storage | `rebase_auth` vs `corabase_auth` | **BUG**: a storage that answers only to the old key signed people out. |
+| the gate that says which side is new | the bundle's contract is stamped by the CLI, not by the driver inside it | **BUG**: a 0.39 driver passed every gate. `cora build` now reads the driver's version. |
+
+**Sweep:** for every name the rename touched, list who writes it and who reads
+it, and the release each comes from. Then pair them across releases: an old
+writer with a new reader, and a new writer with an old reader. A reader accepts
+both spellings. A writer writes both until the oldest reader still in the field
+is gone. The guards are the pinned list in `saas/backend/src/env-vars.test.ts`
+(every `REBASE_` name the runtime carries is pinned, reserved or listed as open)
+and `bothSpellings` in `packages/cli/src/utils/legacy-env.ts`.
+
+### Sweep — 2026-12-08, OSS and Cloud after the rename
+
+Hunters by system, each confirming a failure scenario before reporting; then
+one fixer per system, test first, seen red, fixed, mutation-checked, one
+commit per finding. All agents ran on Opus. About 120 findings fixed across both
+repositories. The OSS entries are in `CHANGELOG.md` under Unreleased; the Cloud
+entries and the open decisions are in `saas/SWEEP-2026-12-08.md`.
+
+**Worst findings:** alert destinations heard every organization's incidents
+(deployed the same day; a read of production showed no delivery had crossed
+organizations); a project could redirect its own boot, and its service key, to
+a host it chose (class 76); the MCP server's `npx cora` installed someone
+else's package (class 74).
+
+**Left open:** relation keys that name no column (patch ready; a hard refusal
+breaks 136 tests whose fixtures do exactly that, so it is a decision); an intake
+floor on the bundle's driver version; what "platform admin" means in the
+console.

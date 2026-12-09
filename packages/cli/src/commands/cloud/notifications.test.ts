@@ -3,6 +3,7 @@
  * refusals that keep a wrong line off the network.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { CorabaseApiError } from "@corabase/client";
 import { setJsonModeForTest } from "./context";
 
 vi.mock("./context", async (importOriginal) => {
@@ -136,5 +137,38 @@ describe("notifications list", () => {
     it("refuses a mistyped action", async () => {
         const { out } = await capture(() => notificationsCommand("ad", argv("ad")));
         expect((out.error as { code: string }).code).toBe("unknown_command");
+    });
+});
+
+/**
+ * saas main never shipped the `notifications` function (merge af03762 left it
+ * out for main's own alerting), so every control plane answers it with a 404
+ * for a function it does not mount. Each action says the feature is not on
+ * Corabase Cloud yet, and what there is instead, rather than a bare "Not found".
+ */
+describe("on a control plane without the notifications function", () => {
+    const missing = () => {
+        throw new CorabaseApiError("Function 'notifications' not found", { status: 404, code: "FUNCTION_NOT_FOUND" });
+    };
+
+    it.each([
+        [["list"]],
+        [["add", "https://hooks.slack.com/services/T/B/X"]],
+        [["test", "wh_1"]],
+        [["remove", "wh_1", "--yes"]]
+    ])("%j answers not_served: not available on Corabase Cloud yet", async (words) => {
+        fakeClient(missing);
+        const { out, exited } = await capture(() => notificationsCommand(words[0], argv(...words)));
+        expect(exited).toBe(true);
+        const error = out.error as { code: string; message: string; hint: string };
+        expect(error.code).toBe("not_served");
+        expect(error.message).toBe("Notification webhooks are not available on Corabase Cloud yet.");
+        expect(error.hint).toContain("cora cloud alerts");
+    });
+
+    it("answers the same to a control plane from before the error envelope", async () => {
+        fakeClient(() => { throw new CorabaseApiError("No route for GET /api/functions/notifications/webhooks on this backend.", { status: 404 }); });
+        const { out } = await capture(() => notificationsCommand("list", argv("list")));
+        expect((out.error as { code: string }).code).toBe("not_served");
     });
 });

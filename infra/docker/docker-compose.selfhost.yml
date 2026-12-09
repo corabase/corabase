@@ -24,6 +24,21 @@
 # DISABLE_SELF_REGISTRATION, CORABASE_MIGRATE_ON_BOOT, CORABASE_PROVISION, CORABASE_VERSION — is the
 # same name meaning the same thing in both.
 #
+# ── A .env from before the rename to Corabase ───────────────────────────────
+#
+# Every optional CORABASE_* read below falls back to its REBASE_* name
+# (REBASE_VERSION, REBASE_PROVISION, REBASE_MIGRATE_ON_BOOT, REBASE_BUNDLE_DIR)
+# when the new one is unset. The fallback has to be in this file: Compose
+# interpolates on the host, so a name it does not read never reaches the
+# container, where the runtime would have accepted it.
+#
+# The three required ones (CORABASE_SERVICE_KEY, CORABASE_ADMIN_EMAIL,
+# CORABASE_ADMIN_PASSWORD) cannot fall back and stay required. Compose
+# evaluates a nested default even when the outer variable is set, so
+# `${NEW:-${OLD:?message}}` stops a .env that has only the new name. They keep
+# `:?` on the new name, and the message names the old one. `quickstart.sh`
+# reads the old names of those three from a kept .env and passes them on.
+#
 #   cora build                # produces ./dist-bundle
 #   ./infra/docker/quickstart.sh   # generates infra/docker/.env if absent, then brings it up
 #
@@ -184,7 +199,7 @@ services:
       retries: 6
 
   api:
-    image: corabase/server:${CORABASE_VERSION:-latest}
+    image: corabase/server:${CORABASE_VERSION:-${REBASE_VERSION:-latest}}
     restart: unless-stopped
     depends_on:
       db:
@@ -192,7 +207,7 @@ services:
     environment:
       DATABASE_URL: postgres://rebase:${POSTGRES_PASSWORD}@db:5432/rebase
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET to a random string of at least 32 characters}
-      CORABASE_SERVICE_KEY: ${CORABASE_SERVICE_KEY:?set CORABASE_SERVICE_KEY to a random string of at least 32 characters}
+      CORABASE_SERVICE_KEY: ${CORABASE_SERVICE_KEY:?set CORABASE_SERVICE_KEY to a random string of at least 32 characters (a .env from before the rename to Corabase calls it REBASE_SERVICE_KEY - rename that line)}
       CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS to the origins your frontend is served from}
       PORT: 8080
 
@@ -211,8 +226,8 @@ services:
       #
       # Set both in your .env. The password must be at least 12 characters;
       # change it after the first sign-in.
-      CORABASE_ADMIN_EMAIL: ${CORABASE_ADMIN_EMAIL:?set CORABASE_ADMIN_EMAIL to the email of the first admin account}
-      CORABASE_ADMIN_PASSWORD: ${CORABASE_ADMIN_PASSWORD:?set CORABASE_ADMIN_PASSWORD to a password of at least 12 characters}
+      CORABASE_ADMIN_EMAIL: ${CORABASE_ADMIN_EMAIL:?set CORABASE_ADMIN_EMAIL to the email of the first admin account (a .env from before the rename to Corabase calls it REBASE_ADMIN_EMAIL - rename that line)}
+      CORABASE_ADMIN_PASSWORD: ${CORABASE_ADMIN_PASSWORD:?set CORABASE_ADMIN_PASSWORD to a password of at least 12 characters (a .env from before the rename to Corabase calls it REBASE_ADMIN_PASSWORD - rename that line)}
       # Open sign-up instead: set this to false and clear the two above — but
       # the first person to reach the form becomes the administrator.
       DISABLE_SELF_REGISTRATION: ${DISABLE_SELF_REGISTRATION:-true}
@@ -223,13 +238,13 @@ services:
       # through `cora db push`, so that a container restart cannot reshape a
       # schema as a side effect. `none` opts out of the collection tables; the
       # auth tables and the framework's others are still kept current.
-      CORABASE_MIGRATE_ON_BOOT: ${CORABASE_MIGRATE_ON_BOOT:-ensure}
+      CORABASE_MIGRATE_ON_BOOT: ${CORABASE_MIGRATE_ON_BOOT:-${REBASE_MIGRATE_ON_BOOT:-ensure}}
       # `false` changes nothing in the database at all, the auth tables
       # included — for a database only your own change process may change.
       # Its schema then comes from a provisioning run that process controls:
       # see "When only your change process may change the database" in the
       # self-hosting docs.
-      CORABASE_PROVISION: ${CORABASE_PROVISION:-true}
+      CORABASE_PROVISION: ${CORABASE_PROVISION:-${REBASE_PROVISION:-true}}
 
       # File storage is off unless a bucket is configured. It is not a default
       # because the alternative — the container filesystem — silently loses every
@@ -249,7 +264,7 @@ services:
 
       # Prometheus metrics at /metrics, behind a bearer token.
       # CORABASE_METRICS: "true"
-      # CORABASE_METRICS_TOKEN: ${CORABASE_METRICS_TOKEN:-}
+      # CORABASE_METRICS_TOKEN: ${CORABASE_METRICS_TOKEN:-${REBASE_METRICS_TOKEN:-}}
     volumes:
       # Your built project.
       #
@@ -272,7 +287,7 @@ services:
       # overrides it — an absolute path when your bundle lives somewhere else,
       # which is also how the acceptance gate points at this repository's own
       # reference app.
-      - ${CORABASE_BUNDLE_DIR:-../../dist-bundle}:/bundle
+      - ${CORABASE_BUNDLE_DIR:-${REBASE_BUNDLE_DIR:-../../dist-bundle}}:/bundle
     ports:
       - "${PORT:-8080}:8080"
 
@@ -296,7 +311,7 @@ services:
   # generated SDKs see exactly the URL surface they saw before the split.
   #
   # functions:
-  #   image: corabase/server:${CORABASE_VERSION:-latest}
+  #   image: corabase/server:${CORABASE_VERSION:-${REBASE_VERSION:-latest}}
   #   restart: unless-stopped
   #   depends_on:
   #     db:
@@ -313,7 +328,7 @@ services:
   #     TRUSTED_PROXY_HOPS: 1
   #     DATABASE_URL: postgres://rebase:${POSTGRES_PASSWORD}@db:5432/rebase
   #     JWT_SECRET: ${JWT_SECRET}
-  #     CORABASE_SERVICE_KEY: ${CORABASE_SERVICE_KEY}
+  #     CORABASE_SERVICE_KEY: ${CORABASE_SERVICE_KEY:-${REBASE_SERVICE_KEY}}
   #     CORS_ORIGINS: ${CORS_ORIGINS}
   #     PORT: 8080
   #     # Serve one function per replica set, when one of them is the expensive
@@ -330,7 +345,7 @@ services:
   # this one to be the only place scheduled work runs.
   #
   # worker:
-  #   image: corabase/server:${CORABASE_VERSION:-latest}
+  #   image: corabase/server:${CORABASE_VERSION:-${REBASE_VERSION:-latest}}
   #   restart: unless-stopped
   #   depends_on:
   #     db:
@@ -340,7 +355,7 @@ services:
   #     CORABASE_MIGRATE_ON_BOOT: none
   #     DATABASE_URL: postgres://rebase:${POSTGRES_PASSWORD}@db:5432/rebase
   #     JWT_SECRET: ${JWT_SECRET}
-  #     CORABASE_SERVICE_KEY: ${CORABASE_SERVICE_KEY}
+  #     CORABASE_SERVICE_KEY: ${CORABASE_SERVICE_KEY:-${REBASE_SERVICE_KEY}}
   #     CORS_ORIGINS: ${CORS_ORIGINS}
   #     PORT: 8080
   #   volumes:

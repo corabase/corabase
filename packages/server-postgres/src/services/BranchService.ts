@@ -3,19 +3,21 @@
  *
  * Manages database branching by creating/deleting PostgreSQL databases
  * using `CREATE DATABASE ... TEMPLATE`. Branch metadata is stored in the
- * `cora.branches` table in the default (main) database, following the
- * same `cora` schema convention used by entity_history, auth, etc.
+ * `branches` table of Corabase's own schema in the default (main) database:
+ * `cora.branches`, or `rebase.branches` on a database not yet moved to `cora`
+ * (provisioned by 0.39 or earlier), which the move carries along.
  */
 
 import { logger } from "@corabase/server";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
-import { BranchInfo } from "@corabase/types";
+import { BranchInfo, CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
 import { DrizzleClient } from "../interfaces";
 import { BranchRow } from "../branch-prune";
 import { DatabasePoolManager } from "../databasePoolManager";
 import { extractPgError, extractCauseMessage } from "../utils/pg-error-utils";
+import { CoraSchemaConflictError, readCoraSchemaState } from "../schema/legacy-schema";
 
 /** Internal prefix applied to branch database names to avoid collisions. */
 const BRANCH_DB_PREFIX = "rb_";
@@ -202,17 +204,36 @@ function describeBranchDdlError(err: unknown, fallbackContext: string): Error {
  * The registry is not there: a server with `CORABASE_PROVISION=false` never
  * creates it. Said by name rather than as Postgres's "relation does not exist".
  */
-function missingRegistryError(err: unknown): Error | undefined {
+function missingRegistryError(err: unknown, table: string): Error | undefined {
     if (extractPgError(err)?.code !== PG_UNDEFINED_TABLE) return undefined;
     return new Error(
-        "Branching needs the cora.branches registry, and this database has none. A server with " +
+        `Branching needs the ${table} registry, and this database has none. A server with ` +
         "CORABASE_PROVISION=false does not create it: boot once with provisioning on, or create it with " +
         "`cora db branch create` from the CLI, which makes it."
     );
 }
 
-/** Fully-qualified metadata table in the cora schema. */
-const BRANCHES_TABLE = "cora.branches";
+/** The registry's table, in whichever schema is Corabase's own on that database. */
+const BRANCHES_TABLE_NAME = "branches";
+
+/**
+ * Which schema is Corabase's own on the database `registry` is connected to,
+ * read the way the boot reads it: `rebase` on a database provisioned by 0.39
+ * or earlier and not moved yet, `cora` otherwise (a fresh database included,
+ * where the boot creates `cora` too). A database holding both, neither the
+ * compatibility one, is refused rather than written to.
+ *
+ * Without this the registry was always `cora.branches`, and creating it on a
+ * database still on `rebase` made a `cora` holding only `branches` beside the
+ * `rebase` holding every user row — a schema conflict every boot, push and
+ * migrate then refused.
+ */
+async function registrySchemaOf(registry: DrizzleClient): Promise<string> {
+    const facts = await readCoraSchemaState(async (text) =>
+        (await registry.execute(sql.raw(text))).rows as Record<string, unknown>[]);
+    if (facts.state === "conflict") throw new CoraSchemaConflictError();
+    return facts.state === "legacy" ? LEGACY_CORABASE_SCHEMA : CORABASE_SCHEMA;
+}
 
 /**
  * What a branch database's comment starts with: the rest is the main database
@@ -322,6 +343,11 @@ export interface BranchHome {
      * a pool to the main database is closed before it is copied.
      */
     registry(): Promise<DrizzleClient>;
+    /**
+     * The schema the registry is in. Without it, read from the registry
+     * database's catalogue at each use ({@link registrySchemaOf}).
+     */
+    schema?(): Promise<string>;
 }
 
 export class BranchService {
@@ -356,6 +382,16 @@ export class BranchService {
      * database is an honest empty list, and refusing it would turn the Branches
      * pane into a failure with a "Try again" that can never succeed.
      */
+    /** The schema the registry is in, as the registry database has it now. */
+    private async registrySchema(): Promise<string> {
+        return this.home.schema ? this.home.schema() : registrySchemaOf(await this.home.registry());
+    }
+
+    /** The registry's qualified table name, `<schema>.branches`. */
+    private async registryTable(): Promise<string> {
+        return `${await this.registrySchema()}.${BRANCHES_TABLE_NAME}`;
+    }
+
     private async assertBranchingSupported(): Promise<void> {
         if (await this.poolManager.servesOneDatabase()) {
             throw new BranchingUnsupportedError(BRANCHING_UNSUPPORTED_MESSAGE);
@@ -369,24 +405,29 @@ export class BranchService {
      * and `info` ask this rather than running the DDL that creates it.
      */
     async hasBranchRegistry(): Promise<boolean> {
+        const table = await this.registryTable();
         const result = await (await this.home.registry()).execute(
-            sql`SELECT to_regclass('cora.branches') IS NOT NULL AS present`
+            sql`SELECT to_regclass(${table}) IS NOT NULL AS present`
         );
         const [row] = result.rows;
         return row !== undefined && Reflect.get(row, "present") === true;
     }
 
     /**
-     * Ensure the `cora.branches` metadata table exists in the default database.
+     * Ensure the registry table exists in the default database: `cora.branches`,
+     * or `rebase.branches` on a database not yet moved to `cora`.
      * Idempotent — safe to call on every startup.
      */
     async ensureBranchMetadataTable(): Promise<void> {
-        // Create the cora schema (idempotent — may already exist from auth/history init)
+        const schema = await this.registrySchema();
         const registry = await this.home.registry();
-        await registry.execute(sql`CREATE SCHEMA IF NOT EXISTS cora`);
+        // Create the cora schema (idempotent — may already exist from auth/history
+        // init). Only there: a database still on `rebase` has its schema, and a
+        // `cora` created beside it would be a conflict every boot refuses.
+        if (schema === CORABASE_SCHEMA) await registry.execute(sql`CREATE SCHEMA IF NOT EXISTS cora`);
 
         await registry.execute(sql.raw(`
-            CREATE TABLE IF NOT EXISTS ${BRANCHES_TABLE} (
+            CREATE TABLE IF NOT EXISTS ${schema}.${BRANCHES_TABLE_NAME} (
                 name         TEXT PRIMARY KEY,
                 db_name      TEXT NOT NULL UNIQUE,
                 parent_db    TEXT NOT NULL,
@@ -397,7 +438,7 @@ export class BranchService {
 
         // Not a collection, so no RLS — and it names every branch database on
         // this server. The driver's schema-wide grant reaches it, so revoke.
-        await registry.execute(sql.raw(revokeInternalTableSql("cora", "branches")));
+        await registry.execute(sql.raw(revokeInternalTableSql(schema, BRANCHES_TABLE_NAME)));
     }
 
     /**
@@ -421,12 +462,13 @@ export class BranchService {
 
         const dbName = toBranchDbName(name);
         const sourceDb = options?.source || await this.home.database();
+        const table = await this.registryTable();
 
         // Check if branch already exists
         const existing = await (await this.home.registry()).execute(
-            sql`SELECT name FROM cora.branches WHERE name = ${name} OR db_name = ${dbName}`
+            sql`SELECT name FROM ${sql.raw(table)} WHERE name = ${name} OR db_name = ${dbName}`
         ).catch((err: unknown) => {
-            throw missingRegistryError(err) ?? err;
+            throw missingRegistryError(err, table) ?? err;
         });
         if ((existing.rows as unknown[]).length > 0) {
             throw new Error(`Branch "${name}" already exists.`);
@@ -492,7 +534,7 @@ export class BranchService {
         const now = new Date();
         const metadata = typeof forkXid === "string" ? { forkXid } : {};
         await (await this.home.registry()).execute(
-            sql`INSERT INTO cora.branches (name, db_name, parent_db, created_at, metadata)
+            sql`INSERT INTO ${sql.raw(table)} (name, db_name, parent_db, created_at, metadata)
                 VALUES (${name}, ${dbName}, ${sourceDb}, ${now.toISOString()}, ${JSON.stringify(metadata)}::jsonb)`
         );
 
@@ -528,8 +570,9 @@ export class BranchService {
         // derives `rb_my-feature`; re-deriving would drop a database this row
         // never named — or, if that name happened to exist, somebody else's.
         // The stored value is the only one that is true by construction.
+        const table = await this.registryTable();
         const existing = await (await this.home.registry()).execute(
-            sql`SELECT db_name FROM cora.branches WHERE name = ${name}`
+            sql`SELECT db_name FROM ${sql.raw(table)} WHERE name = ${name}`
         );
         const existingRows = existing.rows as Record<string, unknown>[];
         if (existingRows.length === 0) {
@@ -571,7 +614,7 @@ export class BranchService {
 
         // Remove metadata
         await (await this.home.registry()).execute(
-            sql`DELETE FROM cora.branches WHERE name = ${name}`
+            sql`DELETE FROM ${sql.raw(table)} WHERE name = ${name}`
         );
     }
 
@@ -837,8 +880,9 @@ export class BranchService {
      * an orphan would destroy that project's work.
      */
     async pruneCandidates(): Promise<{ rows: BranchRow[]; databases: string[] }> {
+        const table = await this.registryTable();
         const rowResult = await (await this.home.registry()).execute(sql.raw(`
-            SELECT name, db_name, created_at FROM ${BRANCHES_TABLE} ORDER BY created_at
+            SELECT name, db_name, created_at FROM ${table} ORDER BY created_at
         `));
         const rows = (rowResult.rows as Record<string, unknown>[]).map((row) => ({
             name: row.name as string,
@@ -866,7 +910,8 @@ export class BranchService {
 
     /** Remove a metadata row whose database is already gone. */
     async forgetBranchRow(name: string): Promise<void> {
-        await (await this.home.registry()).execute(sql`DELETE FROM cora.branches WHERE name = ${name}`);
+        const table = await this.registryTable();
+        await (await this.home.registry()).execute(sql`DELETE FROM ${sql.raw(table)} WHERE name = ${name}`);
     }
 
     /**
@@ -897,6 +942,7 @@ export class BranchService {
      * Optionally fetches database sizes from pg_database.
      */
     async listBranches(): Promise<BranchInfo[]> {
+        const table = await this.registryTable();
         const result = await (await this.home.registry()).execute(sql.raw(`
             SELECT 
                 b.name,
@@ -904,7 +950,7 @@ export class BranchService {
                 b.parent_db,
                 b.created_at,
                 pg_database_size(b.db_name) as size_bytes
-            FROM ${BRANCHES_TABLE} b
+            FROM ${table} b
             JOIN pg_database d ON d.datname = b.db_name
             ORDER BY b.created_at DESC
         `));
@@ -924,6 +970,7 @@ export class BranchService {
     async getBranchInfo(name: string): Promise<BranchInfo | undefined> {
         assertValidBranchName(name);
 
+        const table = await this.registryTable();
         const result = await (await this.home.registry()).execute(sql`
             SELECT
                 b.name,
@@ -931,7 +978,7 @@ export class BranchService {
                 b.parent_db,
                 b.created_at,
                 b.metadata->>'forkXid' AS fork_xid
-            FROM cora.branches b
+            FROM ${sql.raw(table)} b
             WHERE b.name = ${name}
         `);
 

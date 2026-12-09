@@ -609,7 +609,7 @@ export function planGenerateView(options: GenerateViewOptions): GenerateViewPlan
             } else {
                 manualSteps.push(
                     `Hand the customization to the admin: import { ${identifier} } from "./cms/${table}" and add it to ` +
-                    `<CorabaseCMS tableCustomizations={[…]}> in ${path.relative(projectRoot, appFile)}.`
+                    `<${cmsMountName(app)} tableCustomizations={[…]}> in ${path.relative(projectRoot, appFile)}.`
                 );
             }
         }
@@ -652,7 +652,7 @@ export function planGenerateView(options: GenerateViewOptions): GenerateViewPlan
     const wired = app === undefined ? undefined : wireViewsIntoApp(app);
     if (wired === undefined) {
         manualSteps.push(
-            `Pass the screens to the admin: import { views } from "./views" and add views={views} to <CorabaseCMS> in ${path.relative(projectRoot, appFile)}` +
+            `Pass the screens to the admin: import { views } from "./views" and add views={views} to <${cmsMountName(app)}> in ${path.relative(projectRoot, appFile)}` +
             " (or spread ...views into the views it already passes)."
         );
     } else if (wired !== "already") {
@@ -690,15 +690,28 @@ export function registerAppView(
 }
 
 /**
+ * The admin's mount in `App.tsx`: `<CorabaseCMS`, or `<RebaseCMS` in a project
+ * scaffolded before 0.39 — `cora upgrade` moves the scope and leaves the
+ * symbol, which is a supported alias.
+ */
+const CMS_MOUNT_TAG = /<(?:Corabase|Rebase)CMS\b/;
+
+/** The mount's name as `App.tsx` writes it, for a step that tells the reader to edit it. */
+function cmsMountName(app: string | undefined): string {
+    const found = app === undefined ? null : CMS_MOUNT_TAG.exec(maskCode(app));
+    return found ? found[0].slice(1) : "CorabaseCMS";
+}
+
+/**
  * `App.tsx` with `views={views}` on `<CorabaseCMS>` and its import, `"already"`
  * when it passes exactly that, or `undefined` when it cannot be done safely:
- * no `<CorabaseCMS`, a `views` prop of its own, or a `views` name already in scope.
+ * no `<CorabaseCMS` (or `<RebaseCMS`), a `views` prop of its own, or a `views` name already in scope.
  *
  * Exported for its tests.
  */
 export function wireViewsIntoApp(source: string): string | "already" | undefined {
     const masked = maskCode(source);
-    const tag = /<CorabaseCMS\b/.exec(masked);
+    const tag = CMS_MOUNT_TAG.exec(masked);
     if (!tag) return undefined;
     const tagEnd = masked.indexOf(">", tag.index);
     if (tagEnd === -1) return undefined;
@@ -709,7 +722,7 @@ export function wireViewsIntoApp(source: string): string | "already" | undefined
     }
     if (/\bviews\b/.test(masked)) return undefined;
 
-    const insertAt = tag.index + "<CorabaseCMS".length;
+    const insertAt = tag.index + tag[0].length;
     const afterTag = source.slice(insertAt);
     const nextLine = /^[ \t]*\r?\n([ \t]*)\S/.exec(afterTag);
     const attribute = nextLine ? `\n${nextLine[1]}views={views}` : " views={views}";
