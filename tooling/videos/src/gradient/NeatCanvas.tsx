@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
+import { ribbonScale } from "./preview";
 import { continueRender, delayRender, useCurrentFrame, useVideoConfig } from "remotion";
 import * as neatModule from "@firecms/neat";
 import { GLOW_CONFIG, NEAT_BASE_CONFIG } from "../data/neat-config";
@@ -275,7 +276,7 @@ export const NeatCanvas: React.FC<NeatCanvasProps> = ({
      * flat-shaded geometry with hard silhouettes and hairline bands — the
      * context asks for MSAA, headless Chrome declines, and MSAA would not have
      * touched the bands anyway since those are interior detail. */
-    const ss = Math.max(1, supersample);
+    const ss = ribbonScale(supersample);
 
     // Build once, at t=0. Kept out of the per-frame effect because rebuilding
     // recompiles shaders and regenerates geometry — and because `tick` is only

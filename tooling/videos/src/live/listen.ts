@@ -211,10 +211,22 @@ export class VoiceDetector {
     }
 }
 
-/** The best container Chrome will record: WebM with VP9 and Opus, else
- *  whatever it offers. The server re-encodes it for the film either way. */
+/** What the take is recorded as: H.264 first, because Chrome on a Mac
+ *  encodes it on the video chip (VideoToolbox). VP9 is encoded on the CPU,
+ *  and at 1080p, beside the film playing on the same page, it fell behind
+ *  and dropped frames: a 12-09 take ran at 22 fps with holes up to 0.9 s.
+ *  VP9 and VP8 stay as fallbacks. The server re-encodes the take for the
+ *  film either way. */
 function recordingType(): string {
-    const prefer = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
+    const prefer = [
+        "video/webm;codecs=h264,opus",
+        "video/mp4;codecs=avc1.640028,opus",
+        "video/mp4;codecs=avc1,opus",
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm",
+        "video/mp4",
+    ];
     return prefer.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
 }
 
