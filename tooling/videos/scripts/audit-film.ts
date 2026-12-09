@@ -279,7 +279,7 @@ async function main() {
                 if (log.text.startsWith("[audit] ")) probes.push(JSON.parse(log.text.slice(8)));
             };
             const compFor = async (audit: "probe" | "content") => {
-                const inputProps = { timing, take: null, audit };
+                const inputProps = { timing, take: null, audit, sting: false };
                 const composition = await renderer.selectComposition({ serveUrl, id: comp, inputProps, puppeteerInstance: browser, chromiumOptions: { gl: "angle" }, logLevel: "error" });
                 return { composition, inputProps };
             };

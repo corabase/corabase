@@ -7,6 +7,7 @@ import { deskDuration, CorabaseDesk, CorabaseDeskVO, type DeskProps } from "./de
 import { SERIES_FILMS } from "./series";
 import { Sting } from "./sting/Sting";
 import { STING_FPS, STING_FRAMES } from "./sting/cues";
+import { stingLead, withSting } from "./sting/WithSting";
 import { EXPLAINER_FILMS, explainerCompositions, shortComposition } from "./explainers";
 import { EicFilm, eicDuration } from "./eic/EicFilm";
 import { DeskPlane } from "./desk/DeskPlane";
@@ -59,6 +60,13 @@ const DESK_DEFAULTS: DeskProps = { timing: null, take: null };
 const deskMetadata = ({ props }: { props: DeskProps }) => ({ durationInFrames: deskDuration(props) });
 
 const FPS = 30;
+
+/* Every series film and every explainer opens on the logo sting
+   (src/sting/WithSting.tsx). Wrapped once, here, so a composition's
+   component is the same function on every render. Shorts do not: on a feed
+   the first second is the hook. */
+const OPENED_SERIES = SERIES_FILMS.map((film) => ({ ...film, component: withSting(film.component) }));
+const OPENED_EXPLAINERS = EXPLAINER_FILMS.map((film) => ({ ...film, component: withSting(film.component) }));
 const WIDTH = 1920;
 const HEIGHT = 1080;
 
@@ -94,19 +102,20 @@ export const RemotionRoot: React.FC = () => (
             width={WIDTH}
             height={HEIGHT}
         />
-        {/* THE LOGO STING — 2.6 s, to open a film. Sound: scripts/compose-sting.mjs. */}
+        {/* THE LOGO STING — 3.3 s, in front of every series film and explainer.
+            Sound: scripts/compose-sting.mjs. */}
         <Composition id="Sting" component={Sting} durationInFrames={STING_FRAMES} fps={STING_FPS} width={WIDTH} height={HEIGHT} />
         <Composition id="Sting-Tall" component={Sting} durationInFrames={STING_FRAMES} fps={STING_FPS} width={HEIGHT} height={WIDTH} />
         {/* THE SERIES — ten short films, one benefit each, wide and tall from
             the same take. See src/series/kit.tsx. */}
-        {SERIES_FILMS.map(({ spec, component, duration }) => (
+        {OPENED_SERIES.map(({ spec, component, duration }) => (
             <React.Fragment key={spec.id}>
                 <Composition
                     id={`Series-${spec.id}`}
                     component={component}
                     defaultProps={{ timing: null, take: null }}
-                    calculateMetadata={({ props }) => ({ durationInFrames: duration(props) })}
-                    durationInFrames={duration({})}
+                    calculateMetadata={({ props }) => ({ durationInFrames: stingLead(props) + duration(props) })}
+                    durationInFrames={STING_FRAMES + duration({})}
                     fps={FPS}
                     width={WIDTH}
                     height={HEIGHT}
@@ -115,8 +124,8 @@ export const RemotionRoot: React.FC = () => (
                     id={`Series-${spec.id}-Tall`}
                     component={component}
                     defaultProps={{ timing: null, take: null }}
-                    calculateMetadata={({ props }) => ({ durationInFrames: duration(props) })}
-                    durationInFrames={duration({})}
+                    calculateMetadata={({ props }) => ({ durationInFrames: stingLead(props) + duration(props) })}
+                    durationInFrames={STING_FRAMES + duration({})}
                     fps={FPS}
                     width={HEIGHT}
                     height={WIDTH}
@@ -125,7 +134,7 @@ export const RemotionRoot: React.FC = () => (
         ))}
         {/* THE EXPLAINERS — Postgres lessons, not about Corabase, each with its
             own device; the series' machinery. See src/explainers/index.ts. */}
-        {EXPLAINER_FILMS.map(({ spec, component, duration, short }) => {
+        {OPENED_EXPLAINERS.map(({ spec, component, duration, short }) => {
             const [wide, tall] = explainerCompositions(spec.id);
             return (
                 <React.Fragment key={spec.id}>
@@ -133,8 +142,8 @@ export const RemotionRoot: React.FC = () => (
                         id={wide}
                         component={component}
                         defaultProps={{ timing: null, take: null }}
-                        calculateMetadata={({ props }) => ({ durationInFrames: duration(props) })}
-                        durationInFrames={duration({})}
+                        calculateMetadata={({ props }) => ({ durationInFrames: stingLead(props) + duration(props) })}
+                        durationInFrames={STING_FRAMES + duration({})}
                         fps={FPS}
                         width={WIDTH}
                         height={HEIGHT}
@@ -143,8 +152,8 @@ export const RemotionRoot: React.FC = () => (
                         id={tall}
                         component={component}
                         defaultProps={{ timing: null, take: null }}
-                        calculateMetadata={({ props }) => ({ durationInFrames: duration(props) })}
-                        durationInFrames={duration({})}
+                        calculateMetadata={({ props }) => ({ durationInFrames: stingLead(props) + duration(props) })}
+                        durationInFrames={STING_FRAMES + duration({})}
                         fps={FPS}
                         width={HEIGHT}
                         height={WIDTH}
