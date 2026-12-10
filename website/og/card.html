@@ -99,11 +99,13 @@
     position: absolute; top: 2.125rem; left: var(--inset); right: var(--inset);
     display: flex; align-items: center; justify-content: space-between;
   }
-  .brand { display: flex; align-items: center; gap: 0.875rem; }
-  .brand img { width: 2.5rem; height: 2.5rem; display: block; }
+  /* Larger than the site's nav: a card is mostly seen at thumbnail size,
+     where the nav's 2.5rem mark was a speck (Francesco, 2026-12-10). */
+  .brand { display: flex; align-items: center; gap: 1.125rem; }
+  .brand img { width: 4rem; height: 4rem; display: block; }
   .brand span {
     font-family: "Instrument Sans Variable", system-ui, sans-serif;
-    font-size: 1.75rem; font-weight: 600; letter-spacing: -0.02em;
+    font-size: 2.625rem; font-weight: 600; letter-spacing: -0.02em;
   }
   .host {
     font-family: "JetBrains Mono", ui-monospace, monospace;
@@ -137,6 +139,7 @@
   }
 
   h1 .line { display: block; }
+  .eyebrow[hidden] + h1 { margin-top: 0; }
 
   /* .hero-sub */
   .sub {
@@ -181,7 +184,9 @@
   const card = JSON.parse(document.querySelector("#card").textContent);
   const $ = (id) => document.getElementById(id);
 
-  $("eyebrow").textContent = card.eyebrow;
+  // A card without an eyebrow drops the row, dot and all.
+  if (card.eyebrow) $("eyebrow").textContent = card.eyebrow;
+  else $("eyebrow").hidden = true;
   // A "\n" in a title is a line of its own, as the home hero's two
   // `.hero-line` spans are; each line still balances if it has to wrap.
   for (const line of card.title.split("\n")) {
@@ -210,7 +215,12 @@
   const ceiling = document.querySelector(".top").getBoundingClientRect().bottom + 4.5 * rem;
   const h1 = $("title");
   let size = 4.375;
-  while ($("eyebrow").getBoundingClientRect().top < ceiling && size > 2.75) {
+  // A title written as lines keeps each line on one row: step down until no
+  // line wraps, or `balance` breaks "The backend for your Postgres." after
+  // "for" on a card with nothing else to shrink it.
+  const lines = [...h1.querySelectorAll(".line")];
+  const wraps = () => lines.length > 1 && lines.some((l) => l.getClientRects().length > 1 || l.getBoundingClientRect().height > size * rem * 1.5);
+  while ((document.querySelector(".copy").getBoundingClientRect().top < ceiling || wraps()) && size > 2.75) {
     size -= 0.125;
     h1.style.fontSize = `${size}rem`;
   }

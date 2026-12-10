@@ -112,7 +112,8 @@ export const GLOW = {
  * read the same two objects the same way (tooling/videos, `neat:config`).
  */
 function siteObject(source, name) {
-    const start = source.indexOf(`const ${name} = {`);
+    // `const NAME = {` or `const NAME: SomeType = {`.
+    const start = source.search(new RegExp(`const ${name}(?::[^=]+)? = \\{`));
     if (start === -1) throw new Error(`NeatBackground.tsx no longer declares ${name}`);
     const open = source.indexOf("{", start);
     let depth = 0;
@@ -140,6 +141,30 @@ export const RIBBON = {
 };
 /** The canvas opacity the register asks for; the card applies it in CSS. */
 export const RIBBON_OPACITY = LIT.opacity;
+
+/**
+ * The ribbon's colours for a route: `paletteForPath` in `NeatBackground.tsx`,
+ * read from the same `PAGE_PALETTES` and `RIBBON_PALETTES`. Until 2026-12-10
+ * every card drew `NEAT_BASE_CONFIG`'s own colours (dawn, with its orange),
+ * while the home page draws `origin` and other pages their own palettes, so a
+ * card did not look like the page it previews.
+ */
+const RIBBON_PALETTES = siteObject(NEAT_SOURCE, "RIBBON_PALETTES");
+const PAGE_PALETTES = siteObject(NEAT_SOURCE, "PAGE_PALETTES");
+const DEFAULT_PALETTE = /const DEFAULT_PALETTE: RibbonPalette = "(\w+)"/.exec(NEAT_SOURCE)?.[1];
+if (!DEFAULT_PALETTE || !RIBBON_PALETTES[DEFAULT_PALETTE]) throw new Error("NeatBackground.tsx has no DEFAULT_PALETTE among RIBBON_PALETTES");
+
+export function ribbonPaletteFor(pathname) {
+    let name = PAGE_PALETTES[pathname];
+    if (!name) {
+        for (const [pattern, palette] of Object.entries(PAGE_PALETTES)) {
+            if (pattern.endsWith("*") && pathname.startsWith(pattern.slice(0, -1))) { name = palette; break; }
+        }
+    }
+    const colors = RIBBON_PALETTES[name ?? DEFAULT_PALETTE];
+    if (!colors) throw new Error(`PAGE_PALETTES names "${name}", which RIBBON_PALETTES does not have`);
+    return colors.map((color) => ({ color, enabled: true }));
+}
 
 /**
  * FNV-1a, the same hash `NeatBackground.tsx` uses on pathnames
@@ -331,7 +356,7 @@ export async function openCardRenderer() {
             cmd: card.cmd ?? null,
             // `art: "field"` is the blog's artwork; everything else is a hero.
             art: card.art === "field" ? "field" : "ribbon",
-            glow: card.art === "field" ? { ...GLOW, ...seatFor(card.route) } : { ...RIBBON, ...ribbonSeatFor(card.route) },
+            glow: card.art === "field" ? { ...GLOW, ...seatFor(card.route) } : { ...RIBBON, ...ribbonSeatFor(card.route), colors: ribbonPaletteFor(card.route) },
             opacity: card.art === "field" ? 1 : RIBBON_OPACITY,
         };
         // `</` cannot appear inside the JSON island, or a title could close the
@@ -351,7 +376,11 @@ export async function openCardRenderer() {
             const buffer = await page.screenshot({ type: "png" });
             const stats = await page.evaluate(IMAGE_STATS, `data:image/png;base64,${buffer.toString("base64")}`);
             // Barely above a flat fill: this asks "did the shader run at all".
-            if (stats.range < 25 || stats.chroma < 8) return { why: `flat ${JSON.stringify(stats)}` };
+            // Chroma 5, not 8: a flat fill of the #08090A ground plus the mark
+            // measures about 3.5, and the graphite palette's comparison cards,
+            // nearly grey by design, measure 7.4-7.8 since each card draws its
+            // page's palette.
+            if (stats.range < 25 || stats.chroma < 5) return { why: `flat ${JSON.stringify(stats)}` };
             return { buffer, stats };
         } finally {
             await page.close();

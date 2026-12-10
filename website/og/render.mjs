@@ -8,12 +8,12 @@
  * It no longer writes `teaser.png` / `twitter_teaser.png`: those belong to
  * `scripts/og/render.mjs`, and this run used to overwrite them as a side effect.
  *
- * The copy is the home hero's, read from the i18n source the hero reads
- * (`src/i18n/en.ts`): the badge as the eyebrow, `hero.title.part1` and `part2`
- * as the headline's two lines, `hero.subtitle` under it, and the install
- * command from `HomeContent.astro`. The card's previous tagline outlived the
- * hero it was written for; reading the source is what keeps it from doing that
- * again.
+ * The copy is the home hero's headline, read from the i18n source the hero
+ * reads (`src/i18n/en.ts`): `hero.title.part1` and `part2` as its two lines,
+ * and nothing else. The badge, the subtitle and the install command were on it
+ * until 2026-12-10 and made it too busy to read at thumbnail size (Francesco:
+ * "too much going on there"). The card's previous tagline outlived the hero it
+ * was written for; reading the source is what keeps it from doing that again.
  *
  * The page is captured at deviceScaleFactor 2 and downsampled with Lanczos:
  * the mark is 64 flat-fill facets meeting along long diagonals, and almost all
@@ -41,20 +41,9 @@ function copy(key) {
     return JSON.parse(`"${m[1]}"`);
 }
 
-// The hero's command is `CliInitBar.astro`'s default since the bar replaced the
-// constant `HomeContent.astro` used to carry; this script still looked for the
-// constant and could not run.
-const bar = readFileSync(join(site, "src", "components", "CliInitBar.astro"), "utf8");
-const install = /const DEFAULT_COMMAND = "([^"]+)"/.exec(bar)?.[1];
-if (!install) throw new Error("CliInitBar.astro has no DEFAULT_COMMAND");
-
 const card = {
     route: "/",
-    eyebrow: copy("hero.badge"),
     title: `${copy("hero.title.part1")}\n${copy("hero.title.part2")}`,
-    // Trusted, in-repo markup: the hero sets its `<strong>`s bright.
-    subHtml: copy("hero.subtitle"),
-    cmd: install,
 };
 
 const target = { file: "social-preview.png", width: 1280, height: 640 };

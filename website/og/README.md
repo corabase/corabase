@@ -56,8 +56,14 @@ missing). `og/render.mjs` also needs ImageMagick's `magick`.
   `\n` in a title is a line of its own, as the home hero's two lines are.
 - **The copy is the page's.** Route cards keep their eyebrow, headline and
   subtitle in `CARDS`; the home card's headline is the hero's H1. The social
-  preview reads the hero's badge, headline and subtitle from `src/i18n/en.ts`
-  and the install command from `CliInitBar.astro` at render time.
+  preview is the hero's two-line headline alone, read from `src/i18n/en.ts` at
+  render time: no eyebrow, subtitle or command, so it reads at thumbnail size.
+  A card with no eyebrow drops the row, and a title written as lines steps
+  down until no line wraps.
+- **Each card draws its page's ribbon palette.** `ribbonPaletteFor` reads
+  `PAGE_PALETTES` and `RIBBON_PALETTES` from `NeatBackground.tsx`, so the home
+  card and the social preview are in `origin`, the home page's colours, and a
+  comparison card in `graphite`. Until 2026-12-10 every card drew dawn.
 - **The social preview is captured at `deviceScaleFactor: 2` and downsampled with
   Lanczos.** The mark is 64 flat fills meeting along long diagonals, so nearly all
   of its antialiasing is blend colour between two facets. Never put a colour
