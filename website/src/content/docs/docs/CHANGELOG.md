@@ -7,6 +7,10 @@ description: Every released change to Corabase — new features, fixes, and the 
 
 ## [Unreleased]
 
+### Fixed
+
+- **A filter set right after switching the view mode stays set.** react-router can commit the view mode's navigation seconds after the click on a busy page, and the table applied the filters that late location carried, which were from before the click. So a filter preset clicked in that window switched itself off, and the next click on it switched it back on. The same went for a sort, a search or a cleared filter. The table now ignores a location older than the address bar. Back, Forward and links still apply theirs.
+
 ## [0.42.0] - 2026-12-10
 
 ### Breaking

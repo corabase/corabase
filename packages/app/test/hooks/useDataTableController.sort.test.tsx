@@ -29,6 +29,11 @@ state: null,
 key: "k" };
 jest.mock("react-router", () => ({ useLocation: () => mockLocation }));
 
+function navigateTo(search: string) {
+    window.history.pushState(null, "", `${mockLocation.pathname}${search}`);
+    mockLocation.search = search;
+}
+
 jest.mock("../../src/hooks", () => ({
     useCorabaseContext: () => ({})
 }));
@@ -101,11 +106,12 @@ fixedFilter: filter
 collection,
 updateUrl: true
         }));
-        mockLocation.search = "?__sort=email&__sort_order=desc";
+        // A navigation moves the address bar, then react-router's location.
+        navigateTo("?__sort=email&__sort_order=desc");
         rerender();
         expect(result.current.sortBy).toEqual([["email", "desc"]]);
 
-        mockLocation.search = "?__view=list";
+        navigateTo("?__view=list");
         rerender();
         expect(result.current.sortBy).toEqual([["is_vip", "desc"], ["lifetime_value", "desc"]]);
     });

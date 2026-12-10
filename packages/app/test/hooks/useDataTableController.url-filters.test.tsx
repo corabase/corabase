@@ -210,6 +210,8 @@ updateUrl: true }));
 collection,
 updateUrl: true }));
         act(() => result.current.setFilterValues!({ status: ["==", "new"] }));
+        // Back moves the address bar first; react-router's location follows.
+        window.history.pushState(null, "", "/c/leads?status_op=%3D%3D&status_value=done");
         mockLocation.search = "?status_op=%3D%3D&status_value=done";
         rerender();
         expect(result.current.filterValues).toEqual({ status: ["==", "done"] });
