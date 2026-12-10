@@ -134,7 +134,7 @@ the exposed set, and `diagnostics.degraded` is how a consumer tells "nothing was
 
 `--format agent` prints one JSON document for a coding agent that fixes what it finds. Every
 finding names its check id and failing object (`target.table`, `target.policy`, …) and carries
-a `remediation`: `apply` (`sql`; <span class="since-badge" data-since="0.42">Since 0.42</span> `corabase-config` when Corabase re-makes the policy from a
+a `remediation`: `apply` (`sql`; `corabase-config` when Corabase re-makes the policy from a
 table's `rls` at every boot; or `manual`), runnable `sql` written per check, the
 `placeholders` to fill in first, and `corabase` — the same fix as the table's `rls`, with a
 `defineTable(…, { rls })` excerpt for `backend/schema/`, or why rules cannot express it. Since

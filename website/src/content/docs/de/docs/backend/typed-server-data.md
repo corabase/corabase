@@ -1,11 +1,9 @@
 ---
-sourceHash: 5badaf228bcb9e66
+sourceHash: fa8fff56493a8ab9
 title: Typisierte serverseitige Daten
 sidebar_label: Typisierte serverseitige Daten
 description: "Registrieren Sie Ihren generierten Database-Typ einmalig, und context.data, corabase.dataAsAdmin sowie das corabase, das eine Funktion oder ein Cron erhält, werden davon typisiert: Zeilen, Filter, Sortierungen, Includes und Schreib-Inputs."
 ---
-
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 Der Browser-Client wird typisiert, indem Sie Ihre generierte `Database` an
 `createCorabaseClient<Database>()` übergeben (siehe [Generierung des typisierten SDKs](/docs/sdk#typed-sdk-generation)).

@@ -1,5 +1,5 @@
 ---
-sourceHash: b26e4f253444229c
+sourceHash: 446d754fbaf6a351
 slug: de/docs/compatibility
 title: Kompatibilität
 description: Was Corabase über Versionen hinweg verspricht und was nicht – die sechs versionierten Verträge, wie jeder einzelne fehlschlägt und was sich in einem Minor-Release noch ändern kann.
@@ -123,7 +123,6 @@ dieser Version gilt also für Sie, und der Hinweis zum vorherigen Release beschr
 das stabile Release, von dem Sie gekommen sind.
 
 ## Die versionierten Verträge
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 Die untenstehenden Werte werden aus dem Quellcode ausgelesen; betrachten Sie die
 Dateireferenzen als maßgebliche Wahrheit und diese Tabelle als Übersicht.
@@ -144,7 +143,7 @@ grep -n "AUTH_SCHEMA_VERSION =" packages/server-postgres/src/auth/schema-version
 
 ### 1 — `corabase` in `corabase.json`
 
-<span class="since-badge" data-since="0.42">Seit 0.42</span> Ein SemVer-Bereich, ähnlich zu lesen wie `engines` in einer `package.json`: welche
+Ein SemVer-Bereich, ähnlich zu lesen wie `engines` in einer `package.json`: welche
 Runtime-Versionen dieses Projekt akzeptiert. Er heißt bewusst `corabase` und nicht
 `runtime`, da `runtime` bei einer App bereits angibt, *wer den Prozess besitzt*
 (`managed` | `custom`). Ein Manifest

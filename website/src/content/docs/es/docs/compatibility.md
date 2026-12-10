@@ -1,5 +1,5 @@
 ---
-sourceHash: b26e4f253444229c
+sourceHash: 446d754fbaf6a351
 slug: es/docs/compatibility
 title: Compatibilidad
 description: Lo que Corabase promete entre versiones y lo que no — los seis contratos versionados, cómo falla cada uno y qué puede seguir cambiando en una versión menor.
@@ -119,7 +119,6 @@ versión se aplica a ti, y la nota sobre la versión anterior describe la versi�
 estable de la que provienes.
 
 ## Los contratos versionados
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 Los valores a continuación se leen desde el código fuente; considera las referencias
 de archivo como la verdad y esta tabla como el mapa.
@@ -140,7 +139,7 @@ grep -n "AUTH_SCHEMA_VERSION =" packages/server-postgres/src/auth/schema-version
 
 ### 1 — `corabase` en `corabase.json`
 
-<span class="since-badge" data-since="0.42">Desde 0.42</span> Un rango semver, leído como `engines` en un `package.json`: qué versiones del runtime
+Un rango semver, leído como `engines` en un `package.json`: qué versiones del runtime
 acepta este proyecto. Llamado `corabase` en lugar de `runtime` deliberadamente, porque
 `runtime` ya significa *quién es el dueño del proceso* (`managed` | `custom`) en una aplicación. Un
 manifiesto escrito antes del cambio de nombre a Corabase dice `rebase`, y se sigue leyendo.

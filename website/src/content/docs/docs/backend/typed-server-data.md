@@ -4,8 +4,6 @@ sidebar_label: Typed server-side data
 description: "Register your generated Database type once, and context.data, corabase.dataAsAdmin and the corabase a function or cron receives are typed from it: rows, filters, sorts, includes and write inputs."
 ---
 
-<span class="since-badge" data-since="0.42">Since 0.42</span>
-
 The browser client is typed by passing your generated `Database` to
 `createCorabaseClient<Database>()` (see [Typed SDK Generation](/docs/sdk#typed-sdk-generation)).
 The server-side data surfaces have no such call to pass it to:

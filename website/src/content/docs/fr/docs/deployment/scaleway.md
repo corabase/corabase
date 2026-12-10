@@ -1,5 +1,5 @@
 ---
-sourceHash: 96b6abaac65745e2
+sourceHash: 0c740c201d81fc79
 title: Déployer Corabase sur Scaleway
 description: Découvrez comment déployer Corabase sur Scaleway pour une infrastructure cloud sécurisée et basée en France à l'aide de Serverless Containers.
 sidebar_label: Scaleway
@@ -34,7 +34,7 @@ cora build
 Serverless Containers télécharge l'image depuis un registre, intégrez donc le bundle dans une image dérivée. Trois lignes suffisent, et cela fige exactement ce qui s'exécute :
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.41.0
+FROM corabase/server:0.42.0
 COPY dist-bundle /bundle
 ```
 

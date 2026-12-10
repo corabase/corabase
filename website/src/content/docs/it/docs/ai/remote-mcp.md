@@ -1,5 +1,5 @@
 ---
-sourceHash: 87227d569afb1810
+sourceHash: 7d26bb4ea7bd15a5
 title: L'endpoint MCP remoto
 sidebar_label: Endpoint MCP remoto
 description: Espone MCP da un backend distribuito su /mcp, consentendo alle persone che usano la tua app di connettere Claude o Cursor a proprio nome — OAuth con schermata di consenso, diciassette tool sotto tre scope, ogni chiamata soggetta alla propria row-level security.
@@ -34,7 +34,6 @@ Una richiesta a un alias riceve documenti, un issuer e una challenge che specifi
 `cora dev` è l'unica eccezione: attiva `/mcp` per il server che avvia, e tale server indica il proprio indirizzo, `http://localhost:<port>`, come URL pubblico, quindi non c'è nulla da configurare. Una riga `CORABASE_MCP_ENABLED` nella shell o in `.env` ha comunque la precedenza, incluso `false`. Il banner di sviluppo stampa l'endpoint su una riga `MCP:` una volta montato.
 
 ## Connettere un client
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 ```bash
 cora mcp connect            # pick the clients to connect, from a list
@@ -95,8 +94,6 @@ Ogni richiesta a `/mcp` rilegge l'account dell'utente. Un account eliminato o di
 Un limite. La disconnessione di un client (`DELETE /api/oauth/grants/:clientId`, effettuata con la sessione dell'utente) revoca immediatamente i suoi refresh token, ma un token di accesso già emesso continua a funzionare fino alla sua scadenza, entro un'ora.
 
 ## I tuoi tool personalizzati
-
-<span class="since-badge" data-since="0.42">Dalla versione 0.42</span>
 
 Un backend può esporre tool scritti autonomamente, con codice eseguito sul server a nome dell'utente che si è connesso. Sono disponibili due opzioni, che si differenziano per il comportamento applicato ai diciassette tool per i dati:
 

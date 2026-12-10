@@ -1,5 +1,5 @@
 ---
-sourceHash: 413238c8fe608f19
+sourceHash: 52dff9c1a71fdec1
 title: Corabase non supporta X
 sidebar_label: Estendere il server
 description: La scala di estensione lato server — dichiarazione, hook di tabella, funzione personalizzata, rotte personalizzate, server personalizzato, eject — con ciò che ciascun livello può e non può raggiungere.
@@ -22,7 +22,6 @@ dello schema, dall'SDK generato e dal pannello di amministrazione. Nel momento i
 della piattaforma non raggiungeranno più il tuo progetto. Quindi sali solo fino a dove è strettamente necessario.
 
 ## La scala
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 | # | Gradino | Cosa raggiunge | Cosa **non** raggiunge | Costo di questa scelta |
 |---|---|---|---|---|
@@ -153,7 +152,6 @@ nascosta — lasciando poi fallire l'inserimento sul vincolo del database.
   connessione del pool. Qualsiasi comunicazione con terze parti appartiene alla coda dei job.
 
 ## 3. Funzioni personalizzate
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 **Ambito:** un singolo URL sotto `/api/functions`.
 

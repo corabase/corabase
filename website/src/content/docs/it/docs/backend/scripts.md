@@ -1,5 +1,5 @@
 ---
-sourceHash: 78b2d66e65921eb5
+sourceHash: 479922c1f1e745c5
 title: Script e la console
 sidebar_label: Script e la console
 description: Apri i dati di un progetto da uno script, un test o un REPL con openCorabase, oppure dal terminale con cora console. Nessun server, nessuna modifica allo schema.
@@ -15,7 +15,6 @@ Per esaminare alcune righe, correggerne una, provare un filtro o verificare cosa
 Entrambi aprono il database senzaチェーンmodificarlo: non viene creata alcuna tabella, ruolo, trigger o funzione. Il metodo `close()` di uno script termina ciò che `openCorabase` ha aperto. Sul database di sviluppo gestito, `cora console` avvia il database se non è in esecuzione e lo lascia attivo al termine, come fanno i comandi `cora db`; `cora db stop` lo arresta. L'oggetto dispone del vocabolario che una [funzione personalizzata](/docs/backend/custom-functions/) riceve dal server, `dataAsAdmin` e `sql`, quindi uno snippet può passare da una funzione a uno script e alla console senza alcuna modifica.
 
 ## `cora console`
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 Eseguilo nel tuo progetto:
 
@@ -67,7 +66,6 @@ Un database che la console non riesce ad aprire viene segnalato una sola volta e
 | `--docker` | Usa il database da docker compose, avviandolo se necessario |
 
 ## `openCorabase`
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 `openCorabase` del pacchetto `@corabase/server-postgres` è ciò che la console richiama. Usalo in uno script, in un seed, in una correzione di dati o in un test. In un progetto generato tramite scaffold, posiziona lo script all'interno di `backend/`, ad esempio `backend/scripts/publish-drafts.ts`: il workspace del backend è infatti quello che dipende da `@corabase/server-postgres`, e uno script nella cartella root `scripts/` non potrebbe importarlo.
 

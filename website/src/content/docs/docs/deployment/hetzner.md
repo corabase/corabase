@@ -112,7 +112,7 @@ ssh root@<server-ip> 'cd /opt/my-app && docker compose restart api'
 
 Copying a directory to a box by hand is fine for one server. Past that, use one of the shapes that do not involve it:
 
-- **Bake it into an image.** `FROM corabase/server:0.41.0`, then `COPY --chown=node:node dist-bundle /bundle`, and deploy by changing a tag.
+- **Bake it into an image.** `FROM corabase/server:0.42.0`, then `COPY --chown=node:node dist-bundle /bundle`, and deploy by changing a tag.
 - **Serve it over HTTP.** Set `CORABASE_BUNDLE_URL` and the runtime fetches and unpacks the bundle on every start. The Terraform module below does this, and the Helm chart uses the same mechanism.
 
 ## Terraform
@@ -121,11 +121,11 @@ The `terraform-hcloud-corabase` module provisions the server, a firewall, a stab
 
 The module is not on the Terraform Registry. Use it from the Corabase repository, pinned to a release:
 
-<span class="since-badge" data-since="0.42">Since 0.42</span> Up to 0.41 the module lived at `//infra/terraform-hcloud-rebase`, so a `ref` of `v0.41.0` or earlier needs that path. A state created with the block named `module "rebase"` moves without a destroy once you add a `moved` block with `from = module.rebase` and `to = module.corabase`.
+Up to 0.41 the module lived at `//infra/terraform-hcloud-rebase`, so a `ref` of `v0.41.0` or earlier needs that path. A state created with the block named `module "rebase"` moves without a destroy once you add a `moved` block with `from = module.rebase` and `to = module.corabase`.
 
 ```hcl
 module "corabase" {
-  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.41.0"
+  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.42.0"
 
   domain          = "api.example.com"
   cors_origins    = ["https://app.example.com"]
@@ -133,7 +133,7 @@ module "corabase" {
   admin_email     = "you@example.com"
 
   bundle_url      = "https://storage.example.com/bundles/app-1.4.0.tar.gz"
-  runtime_version = "0.41.0" # required with bundle_url: `latest` is refused at plan
+  runtime_version = "0.42.0" # required with bundle_url: `latest` is refused at plan
 
   s3_bucket            = "example-uploads"
   s3_access_key_id     = var.s3_access_key_id

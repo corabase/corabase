@@ -1,11 +1,9 @@
 ---
-sourceHash: 5badaf228bcb9e66
+sourceHash: fa8fff56493a8ab9
 title: Dati server-side tipizzati
 sidebar_label: Dati server-side tipizzati
 description: "Registra il tipo Database generato una sola volta, e context.data, corabase.dataAsAdmin e l'istanza di corabase ricevuta da una funzione o un cron saranno tipizzati a partire da esso: righe, filtri, ordinamenti, include e input di scrittura."
 ---
-
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 Il client browser viene tipizzato passando il tuo `Database` generato a
 `createCorabaseClient<Database>()` (vedi [Generazione SDK tipizzato](/docs/sdk#typed-sdk-generation)).

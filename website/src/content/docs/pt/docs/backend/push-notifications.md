@@ -1,5 +1,5 @@
 ---
-sourceHash: c0532969a0e52f15
+sourceHash: a06884087565a546
 title: Notificações push
 sidebar_label: Notificações push
 description: Web Push para os navegadores dos seus usuários — Chrome, Firefox, Edge e Safari no iPhone, iPad e Mac — enviados a partir de funções e cron jobs com corabase.push.
@@ -123,7 +123,6 @@ const subscription = await client.push.getSubscription(); // null now
 ```
 
 ## Enviando
-<span class="since-badge" data-since="0.42">A partir do 0.42</span>
 
 `corabase.push` está disponível em functions, cron jobs, table hooks e job handlers, assim como `corabase.email`.
 
@@ -155,7 +154,6 @@ export default defineCron({
 O envio é resolvido assim que todos os serviços de push tiverem respondido, portanto, use `await` quando o resultado for importante, ou passe-o para `waitUntil` em uma função para responder à requisição primeiro.
 
 ### Uma mensagem no idioma de cada navegador
-<span class="since-badge" data-since="0.42">A partir do 0.42</span>
 
 Passe uma função em vez de um objeto, e ela será chamada uma vez para cada navegador com a respectiva inscrição:
 
@@ -185,7 +183,6 @@ await corabase.push.sendToUser("user-123", (subscription) => ({
 O payload pode ter no máximo 3993 bytes em formato JSON, o limite do Web Push. Um tamanho maior lança um erro antes que algo seja enviado, assim como uma opção inválida.
 
 ### Quem está com as notificações ativadas
-<span class="since-badge" data-since="0.42">A partir do 0.42</span>
 
 ```typescript
 import { corabase } from "@corabase/server";
@@ -199,7 +196,6 @@ const browsers = await corabase.push.subscriptionsOf("user-123");
 `corabase.push.isConfigured()` retorna `false` quando o push está desativado ou não possui chaves. Verifique isso antes de enviar caso o seu código possa continuar sem o push.
 
 ## Seus próprios dados por navegador
-<span class="since-badge" data-since="0.42">A partir do 0.42</span>
 
 O Corabase armazena o que precisa para entregar a mensagem e nada mais. Para configurações personalizadas por navegador, como um horário de lembrete, mantenha uma tabela indexada pelo ID da inscrição. `subscribe()` retorna esse ID no navegador, e `subscriptionsOf()` o retorna no servidor.
 

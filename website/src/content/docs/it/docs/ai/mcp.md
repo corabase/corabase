@@ -1,5 +1,5 @@
 ---
-sourceHash: ea07ceb395c19d88
+sourceHash: 1947c0c7fadcdd29
 title: MCP Server
 sidebar_label: MCP Server
 description: "Connetti Claude Code, Cursor, Gemini CLI o qualsiasi client MCP a un progetto Corabase: i 53 tool che espone, le credenziali con cui si autentica e il loopback gate posto tra un agente e la produzione."
@@ -554,7 +554,7 @@ non locale, è documentato nel [riferimento dei tool MCP](/docs/ai/mcp-tool-refe
 
 ## Resources
 
-<span class="since-badge" data-since="0.42">Dalla 0.42</span> Oltre ai tool, il server espone risorse MCP per consentire a un client di recuperare il
+Oltre ai tool, il server espone risorse MCP per consentire a un client di recuperare il
 contesto del progetto senza consumare una chiamata a un tool:
 
 | URI | Description |

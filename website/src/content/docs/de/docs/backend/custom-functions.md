@@ -1,5 +1,5 @@
 ---
-sourceHash: 21102c5140115074
+sourceHash: 7e0b00fb15558f05
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Fügen Sie benutzerdefinierte Hono-API-Endpunkte neben Ihren Corabase-CRUD-Routen hinzu. Automatisch aus einem Verzeichnis erkannt, mit vollem Zugriff auf die Backend-Instanz.
@@ -172,7 +172,7 @@ export default function () {
 }
 ```
 
-<span class="since-badge" data-since="0.42">Seit 0.42</span> `defineFunction` gibt genau die Hono-App zurück, die diese manuell erstellen, sodass die drei Varianten austauschbar sind. Es erspart Ihnen die Deklaration von `Hono<HonoEnv>` und stellt Ihnen das `corabase`-Singleton im Callback bereit.
+`defineFunction` gibt genau die Hono-App zurück, die diese manuell erstellen, sodass die drei Varianten austauschbar sind. Es erspart Ihnen die Deklaration von `Hono<HonoEnv>` und stellt Ihnen das `corabase`-Singleton im Callback bereit.
 
 ---
 
@@ -296,7 +296,7 @@ Wenn eine externe Anfrage den Service-Key über den Authorization-Header (`Autho
 
 ### Interne Selbst-Authentifizierung
 
-<span class="since-badge" data-since="0.42">Seit 0.42</span> Wenn Sie keinen `CORABASE_SERVICE_KEY` konfiguriert haben, generiert Corabase einen zufälligen **internen Schlüssel pro Boot-Vorgang**. Das `corabase`-Singleton verwendet diesen Schlüssel automatisch beim Aufruf der servereigenen Control-Plane-APIs (wie `corabase.auth` oder `corabase.storage`). Das bedeutet, dass Ihre serverseitige Logik auch ohne manuell konfigurierten Service-Key jederzeit administrative Aufgaben ausführen kann.
+Wenn Sie keinen `CORABASE_SERVICE_KEY` konfiguriert haben, generiert Corabase einen zufälligen **internen Schlüssel pro Boot-Vorgang**. Das `corabase`-Singleton verwendet diesen Schlüssel automatisch beim Aufruf der servereigenen Control-Plane-APIs (wie `corabase.auth` oder `corabase.storage`). Das bedeutet, dass Ihre serverseitige Logik auch ohne manuell konfigurierten Service-Key jederzeit administrative Aufgaben ausführen kann.
 
 ## Zugriff auf Datenbank & Services
 
@@ -388,7 +388,7 @@ Aus einem Skript heraus bietet [`openCorabase`](/docs/backend/embedding-postgres
 
 #### `corabase.sqlAsAdmin()` – SQL als Service-Identität
 
-<span class="since-badge" data-since="0.42">Seit 0.42</span> Eine Funktion, die eigene Regeln (ein Ticket pro Tag, eine Zeitprüfung) über Tabellen erzwingt, die nur Admins lesen dürfen, kann `getSql(c)` nicht nutzen: Der Aufrufer bräuchte Richtlinien, die ihn zulassen, und dieselben Richtlinien würden die Tabellen auch in der öffentlichen Daten-API öffnen. `corabase.sqlAsAdmin` führt das Statement als `{ uid: "service", roles: ["admin"] }` aus – die Identität, die auch `corabase.dataAsAdmin` nutzt –, unter derselben Row-Level Security:
+Eine Funktion, die eigene Regeln (ein Ticket pro Tag, eine Zeitprüfung) über Tabellen erzwingt, die nur Admins lesen dürfen, kann `getSql(c)` nicht nutzen: Der Aufrufer bräuchte Richtlinien, die ihn zulassen, und dieselben Richtlinien würden die Tabellen auch in der öffentlichen Daten-API öffnen. `corabase.sqlAsAdmin` führt das Statement als `{ uid: "service", roles: ["admin"] }` aus – die Identität, die auch `corabase.dataAsAdmin` nutzt –, unter derselben Row-Level Security:
 
 ```typescript
 import { defineFunction, corabase } from "@corabase/server/functions";
@@ -480,7 +480,7 @@ Auf eine eigene Seite verschoben: [Hintergrundaufgaben](/docs/backend/background
 
 ## Laufzeit-Portabilität
 
-<span class="since-badge" data-since="0.42">Seit 0.42</span> Eine Custom Function ist eine Hono-App. Ob sie außerhalb eines Node-Prozesses ausgeführt werden kann, hängt also davon ab, was ihre eigene Datei importiert. `corabase.sql()`, ein direkt importierter Datenbank-Client und Node-Built-ins binden sie an Node; der Rest von `corabase` und der Web-Plattform tun dies nicht, und keines von beiden führt heute zu Fehlern. Unter [Laufzeit-Portabilität](/docs/backend/runtime-portability/) ist aufgelistet, was portabel ist, wie `cora build` und `cora doctor` dies melden und wie Sie nach Laufzeitumgebung verzweigen.
+Eine Custom Function ist eine Hono-App. Ob sie außerhalb eines Node-Prozesses ausgeführt werden kann, hängt also davon ab, was ihre eigene Datei importiert. `corabase.sql()`, ein direkt importierter Datenbank-Client und Node-Built-ins binden sie an Node; der Rest von `corabase` und der Web-Plattform tun dies nicht, und keines von beiden führt heute zu Fehlern. Unter [Laufzeit-Portabilität](/docs/backend/runtime-portability/) ist aufgelistet, was portabel ist, wie `cora build` und `cora doctor` dies melden und wie Sie nach Laufzeitumgebung verzweigen.
 
 ## Reihenfolge der Routen-Registrierung
 

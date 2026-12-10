@@ -1,5 +1,5 @@
 ---
-sourceHash: 21102c5140115074
+sourceHash: 7e0b00fb15558f05
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Aggiungi endpoint API Hono personalizzati insieme alle tue route CRUD di Corabase. Individuazione automatica da una directory, con accesso completo all'istanza backend.
@@ -180,7 +180,7 @@ export default function () {
 }
 ```
 
-<span class="since-badge" data-since="0.42">Dalla 0.42</span> `defineFunction` restituisce esattamente l'app Hono che questi esempi costruiscono manualmente, quindi i tre approcci sono intercambiabili. Ti evita di dover dichiarare `Hono<HonoEnv>` e ti fornisce il singleton `corabase` nella callback.
+`defineFunction` restituisce esattamente l'app Hono che questi esempi costruiscono manualmente, quindi i tre approcci sono intercambiabili. Ti evita di dover dichiarare `Hono<HonoEnv>` e ti fornisce il singleton `corabase` nella callback.
 
 ---
 
@@ -304,7 +304,7 @@ Quando una richiesta esterna trasmette la service key tramite l'header Authoriza
 
 ### Auto-autenticazione interna
 
-<span class="since-badge" data-since="0.42">Dalla 0.42</span> Se non hai configurato una `CORABASE_SERVICE_KEY`, Corabase genera una **chiave interna casuale a ogni avvio**. Il singleton `corabase` utilizza automaticamente questa chiave per effettuare chiamate alle API del piano di controllo del server stesso (come `corabase.auth` o `corabase.storage`). In questo modo, la tua logica lato server può sempre svolgere operazioni amministrative anche in assenza di una service key configurata manualmente.
+Se non hai configurato una `CORABASE_SERVICE_KEY`, Corabase genera una **chiave interna casuale a ogni avvio**. Il singleton `corabase` utilizza automaticamente questa chiave per effettuare chiamate alle API del piano di controllo del server stesso (come `corabase.auth` o `corabase.storage`). In questo modo, la tua logica lato server può sempre svolgere operazioni amministrative anche in assenza di una service key configurata manualmente.
 
 ## Accesso al Database e ai Servizi
 
@@ -396,7 +396,7 @@ Da uno script, [`openCorabase`](/docs/backend/embedding-postgres-driver/) ti met
 
 #### `corabase.sqlAsAdmin()` — SQL con identità di servizio
 
-<span class="since-badge" data-since="0.42">Dalla 0.42</span> Una funzione che applica regole proprie (un ticket al giorno, una verifica temporale) su tabelle che solo gli amministratori possono leggere non può utilizzare `getSql(c)`: il chiamante necessiterebbe di criteri che gli concedano l'accesso, e quegli stessi criteri esporrebbero le tabelle anche sulle data API pubbliche. `corabase.sqlAsAdmin` esegue l'istruzione come `{ uid: "service", roles: ["admin"] }`, l'identità impiegata da `corabase.dataAsAdmin`, mantenendo la medesima row-level security:
+Una funzione che applica regole proprie (un ticket al giorno, una verifica temporale) su tabelle che solo gli amministratori possono leggere non può utilizzare `getSql(c)`: il chiamante necessiterebbe di criteri che gli concedano l'accesso, e quegli stessi criteri esporrebbero le tabelle anche sulle data API pubbliche. `corabase.sqlAsAdmin` esegue l'istruzione come `{ uid: "service", roles: ["admin"] }`, l'identità impiegata da `corabase.dataAsAdmin`, mantenendo la medesima row-level security:
 
 ```typescript
 import { defineFunction, corabase } from "@corabase/server/functions";
@@ -488,7 +488,7 @@ Spostato in una pagina dedicata: [Elaborazioni in background](/docs/backend/back
 
 ## Portabilità del runtime
 
-<span class="since-badge" data-since="0.42">Dalla 0.42</span> Una custom function è a tutti gli effetti un'applicazione Hono; pertanto, la possibilità di eseguirla su un ambiente diverso da un processo Node dipende unicamente da ciò che il file stesso importa. L'uso di `corabase.sql()`, l'importazione diretta di client per database e l'accesso a moduli nativi di Node vincolano la funzione a quest'ultimo; il resto di `corabase` e le API della piattaforma web standard sono indipendenti, e a oggi nulla fallisce per la presenza di uno o dell'altro. La pagina [Portabilità del runtime](/docs/backend/runtime-portability/) descrive in dettaglio le componenti portabili, le modalità di segnalazione di `cora build` e `cora doctor`, nonché le tecniche per differenziare il comportamento in base al runtime in uso.
+Una custom function è a tutti gli effetti un'applicazione Hono; pertanto, la possibilità di eseguirla su un ambiente diverso da un processo Node dipende unicamente da ciò che il file stesso importa. L'uso di `corabase.sql()`, l'importazione diretta di client per database e l'accesso a moduli nativi di Node vincolano la funzione a quest'ultimo; il resto di `corabase` e le API della piattaforma web standard sono indipendenti, e a oggi nulla fallisce per la presenza di uno o dell'altro. La pagina [Portabilità del runtime](/docs/backend/runtime-portability/) descrive in dettaglio le componenti portabili, le modalità di segnalazione di `cora build` e `cora doctor`, nonché le tecniche per differenziare il comportamento in base al runtime in uso.
 
 ## Ordine di registrazione delle route
 

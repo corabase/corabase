@@ -1,5 +1,5 @@
 ---
-sourceHash: e655e231f7cb898d
+sourceHash: dbc1ea64daf97594
 title: Ramificación de bases de datos
 sidebar_label: Branching
 description: Cree ramas de bases de datos aisladas para desarrollo, staging y pruebas utilizando CREATE DATABASE ... TEMPLATE de PostgreSQL — copias instantáneas de fidelidad total sin tiempo de inactividad.
@@ -224,7 +224,6 @@ postgresql://user:pass@localhost:5432/rb_dev_sandbox
 ---
 
 ## Revisar y fusionar una rama
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 Una rama es el lugar donde un agente, o una migración de la que no esté seguro, puede modificar una base de datos sin tocar la real. Antes de que cualquiera de esos cambios llegue a la base de datos a partir de la cual se creó la rama, puede ver qué cambió y fusionarlo desde [Studio](/docs/studio/): abra **Branches** y elija una.
 

@@ -2104,7 +2104,7 @@ type ResolvePolicyTable
 type RestCodec
 type ResumableUploadOutcome
 type ResumableUploadSend
-type RoutableSdkData { table }
+type RoutableSdkData { batch, table }
 type SchemaBuilderName
 type TableCategory
 type TableHookName

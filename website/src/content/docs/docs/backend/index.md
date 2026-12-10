@@ -289,7 +289,6 @@ The rest of `CorabaseBackendConfig` is either documented on its own page (`auth`
 disagree with the runtime about what this process is.
 
 ## The Backend Instance
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 `initializeCorabaseBackend` returns the backend it built, already mounted and
 started. Its type is `CorabaseBackendInstance`, which is `CorabaseBackend`, the

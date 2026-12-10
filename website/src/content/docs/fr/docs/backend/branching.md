@@ -1,5 +1,5 @@
 ---
-sourceHash: e655e231f7cb898d
+sourceHash: dbc1ea64daf97594
 title: Branching de base de données
 sidebar_label: Branching
 description: Créez des branches de base de données isolées pour le développement, le staging et les tests à l'aide de CREATE DATABASE ... TEMPLATE de PostgreSQL — des copies instantanées et fidèles à 100 % sans interruption de service.
@@ -269,7 +269,6 @@ postgresql://user:pass@localhost:5432/rb_dev_sandbox
 ---
 
 ## Examiner et fusionner une branche
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 Une branche est l'endroit où un agent, ou une migration dont vous n'êtes pas certain, peut modifier une
 base de données sans toucher à la vraie. Avant que quoi que ce soit n'atteigne la base de données

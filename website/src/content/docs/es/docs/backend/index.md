@@ -1,5 +1,5 @@
 ---
-sourceHash: 62db436d94913fe8
+sourceHash: f92b41f7014e6068
 title: Descripción general del Backend
 sidebar_label: Backend
 description: El backend de Corabase proporciona un servidor completo con API REST, autenticación, almacenamiento, tiempo real mediante WebSockets e historial de entidades — todo inicializado con una única llamada a función.
@@ -290,7 +290,6 @@ El resto de `CorabaseBackendConfig` está documentado en su página correspondie
 con el runtime sobre el rol del proceso.
 
 ## La instancia del Backend
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 `initializeCorabaseBackend` devuelve el backend que ha construido, ya montado y
 en funcionamiento. Su tipo es `CorabaseBackendInstance`, que extiende de `CorabaseBackend`, el

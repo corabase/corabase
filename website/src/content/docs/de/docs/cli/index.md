@@ -1,5 +1,5 @@
 ---
-sourceHash: 0572835531c19dfc
+sourceHash: 0bb82c686972d773
 title: CLI-Referenz
 sidebar_label: CLI
 description: Corabase-CLI-Befehle für Projektinitialisierung, Schemagenerierung, Datenbankmigrationen und SDK-Generierung.
@@ -162,7 +162,7 @@ Jeder Befehl wird unter [Datenbank-Befehle](/docs/cli/database/) beschrieben, ei
 
 ### `cora console`
 
-<span class="since-badge" data-since="0.42">Seit 0.42</span> Eine Node-REPL mit geöffneten Projektdaten oder ein einzelnes Snippet, das mit `-e` ausgeführt wird:
+Eine Node-REPL mit geöffneten Projektdaten oder ein einzelnes Snippet, das mit `-e` ausgeführt wird:
 
 ```bash
 cora console

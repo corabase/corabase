@@ -179,7 +179,7 @@ export default function () {
 }
 ```
 
-<span class="since-badge" data-since="0.42">Since 0.42</span> `defineFunction` returns exactly the Hono app these build by hand, so the three are interchangeable. It saves you declaring `Hono<HonoEnv>` and hands you the `corabase` singleton in the callback.
+`defineFunction` returns exactly the Hono app these build by hand, so the three are interchangeable. It saves you declaring `Hono<HonoEnv>` and hands you the `corabase` singleton in the callback.
 
 ---
 
@@ -303,7 +303,7 @@ When an external request passes the service key via the Authorization header (`A
 
 ### Internal Self-Authentication
 
-<span class="since-badge" data-since="0.42">Since 0.42</span> If you haven't configured a `CORABASE_SERVICE_KEY`, Corabase generates a random **internal per-boot key**. The `corabase` singleton uses this key automatically when calling the server's own control-plane APIs (like `corabase.auth` or `corabase.storage`). This means your server-side logic can always perform administrative tasks even without a manually configured service key.
+If you haven't configured a `CORABASE_SERVICE_KEY`, Corabase generates a random **internal per-boot key**. The `corabase` singleton uses this key automatically when calling the server's own control-plane APIs (like `corabase.auth` or `corabase.storage`). This means your server-side logic can always perform administrative tasks even without a manually configured service key.
 
 ## Accessing the Database & Services
 
@@ -395,7 +395,7 @@ From a script, [`openCorabase`](/docs/backend/embedding-postgres-driver/) gives 
 
 #### `corabase.sqlAsAdmin()` — SQL as the service identity
 
-<span class="since-badge" data-since="0.42">Since 0.42</span> A function that enforces its own rules (one ticket a day, a timing check) over tables only admins may read cannot use `getSql(c)`: the caller would need policies that admit them, and those same policies would open the tables on the public data API too. `corabase.sqlAsAdmin` runs the statement as `{ uid: "service", roles: ["admin"] }`, the identity `corabase.dataAsAdmin` uses, under the same row-level security:
+A function that enforces its own rules (one ticket a day, a timing check) over tables only admins may read cannot use `getSql(c)`: the caller would need policies that admit them, and those same policies would open the tables on the public data API too. `corabase.sqlAsAdmin` runs the statement as `{ uid: "service", roles: ["admin"] }`, the identity `corabase.dataAsAdmin` uses, under the same row-level security:
 
 ```typescript
 import { defineFunction, corabase } from "@corabase/server/functions";
@@ -487,7 +487,7 @@ Moved to its own page: [Background Work](/docs/backend/background-work/).
 
 ## Runtime portability
 
-<span class="since-badge" data-since="0.42">Since 0.42</span> A custom function is a Hono app, so whether it could run somewhere other than a Node process comes down to what its own file imports. `corabase.sql()`, a directly imported database client and Node built-ins tie it to Node; the rest of `corabase` and the web platform do not, and nothing fails today because of either. [Runtime portability](/docs/backend/runtime-portability/) lists what is portable, how `cora build` and `cora doctor` report it, and how to branch on the runtime.
+A custom function is a Hono app, so whether it could run somewhere other than a Node process comes down to what its own file imports. `corabase.sql()`, a directly imported database client and Node built-ins tie it to Node; the rest of `corabase` and the web platform do not, and nothing fails today because of either. [Runtime portability](/docs/backend/runtime-portability/) lists what is portable, how `cora build` and `cora doctor` report it, and how to branch on the runtime.
 
 ## Route Registration Order
 

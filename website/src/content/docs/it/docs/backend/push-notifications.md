@@ -1,5 +1,5 @@
 ---
-sourceHash: c0532969a0e52f15
+sourceHash: a06884087565a546
 title: Notifiche push
 sidebar_label: Notifiche push
 description: Web Push per i browser dei tuoi utenti — Chrome, Firefox, Edge e Safari su iPhone, iPad e Mac — inviate da funzioni e cron job con corabase.push.
@@ -123,7 +123,6 @@ const subscription = await client.push.getSubscription(); // null now
 ```
 
 ## Invio
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 `corabase.push` è disponibile in funzioni, cron job, hook di tabella e gestori di job, proprio come `corabase.email`.
 
@@ -155,7 +154,6 @@ export default defineCron({
 L'operazione di invio si risolve una volta che ciascun servizio push ha risposto; pertanto, usa `await` se il risultato è importante, oppure passala a `waitUntil` all'interno di una funzione per rispondere prima alla richiesta.
 
 ### Un messaggio nella lingua di ciascun browser
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 Passa una funzione anziché un oggetto, e verrà chiamata una volta per ciascun browser con quella sottoscrizione:
 
@@ -185,7 +183,6 @@ await corabase.push.sendToUser("user-123", (subscription) => ({
 Il payload può essere al massimo di 3993 byte in formato JSON, il limite di Web Push. Un payload di dimensioni superiori genera un errore prima dell'invio, così come un'opzione non valida.
 
 ### Chi ha le notifiche attive
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 ```typescript
 import { corabase } from "@corabase/server";
@@ -199,7 +196,6 @@ const browsers = await corabase.push.subscriptionsOf("user-123");
 `corabase.push.isConfigured()` restituisce `false` quando il push è disattivato o non ha chiavi configurate. Verificalo prima dell'invio se il tuo codice può procedere anche senza push.
 
 ## Dati personalizzati per browser
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 Corabase memorizza ciò di cui ha bisogno per recapitare un messaggio e nient'altro. Per memorizzare impostazioni personalizzate per browser, come l'orario di un promemoria, mantieni una tabella la cui chiave primaria sia l'id di sottoscrizione. `subscribe()` restituisce tale id nel browser e `subscriptionsOf()` lo restituisce sul server.
 

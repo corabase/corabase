@@ -1,5 +1,5 @@
 ---
-sourceHash: 69d4e516d5972419
+sourceHash: 0a057c5551044c4a
 title: Integrazione Server Personalizzato
 sidebar_label: Server personalizzato
 description: Costruisci il backend di Corabase da componenti pubblici nel tuo server — createCorabaseBackend, i suoi gruppi di route, mount, attachRealtime e start — oppure incorpora il driver Postgres in Express.
@@ -339,7 +339,6 @@ Per uno script che necessita unicamente dei dati, [`openCorabase`](/docs/backend
 apre il database senza dover compilare l'intero backend.
 
 ## Diversi backend in un unico processo
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 `createCorabaseBackend` non scrive variabili globali di processo. Ciascun backend mantiene il proprio
 stato in `backend.services`, pertanto due backend nello stesso processo rimangono isolati: ciascuno

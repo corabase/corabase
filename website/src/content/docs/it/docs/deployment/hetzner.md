@@ -1,5 +1,5 @@
 ---
-sourceHash: 8364bb4812f94de4
+sourceHash: 7ad9554d8a67caa4
 title: Deploy di Corabase su Hetzner Cloud
 description: Esegui il deploy di un progetto Corabase su un server Hetzner Cloud con il proprio file Docker Compose e Caddy per HTTPS, oppure effettua il provisioning con Terraform, per un hosting basato nell'UE.
 sidebar_label: Hetzner Cloud
@@ -113,7 +113,7 @@ ssh root@<server-ip> 'cd /opt/my-app && docker compose restart api'
 
 Copiare manualmente una directory sulla macchina è sufficiente per un singolo server. Se le esigenze aumentano, prendi in considerazione approcci alternativi:
 
-- **Includi il bundle nell'immagine.** `FROM corabase/server:0.41.0`, seguito da `COPY --chown=node:node dist-bundle /bundle`, distribuendo poi tramite l'aggiornamento del tag dell'immagine.
+- **Includi il bundle nell'immagine.** `FROM corabase/server:0.42.0`, seguito da `COPY --chown=node:node dist-bundle /bundle`, distribuendo poi tramite l'aggiornamento del tag dell'immagine.
 - **Distribuisci via HTTP.** Imposta `CORABASE_BUNDLE_URL`: il runtime scaricherà ed estrarrà il bundle a ogni avvio. Il modulo Terraform descritto di seguito adotta questo metodo, e anche l'Helm chart sfrutta lo stesso meccanismo.
 
 ## Terraform
@@ -122,11 +122,11 @@ Il modulo `terraform-hcloud-corabase` effettua il provisioning del server, di un
 
 Il modulo non è pubblicato sul Terraform Registry. È possibile utilizzarlo direttamente dal repository di Corabase, fissando la versione con un tag di release:
 
-<span class="since-badge" data-since="0.42">Dalla 0.42</span> Fino alla 0.41 il modulo si trovava in `//infra/terraform-hcloud-rebase`, quindi un `ref` `v0.41.0` o precedente richiede quel percorso. Uno state creato con il blocco `module "rebase"` si sposta senza destroy aggiungendo un blocco `moved` con `from = module.rebase` e `to = module.corabase`.
+Fino alla 0.41 il modulo si trovava in `//infra/terraform-hcloud-rebase`, quindi un `ref` `v0.41.0` o precedente richiede quel percorso. Uno state creato con il blocco `module "rebase"` si sposta senza destroy aggiungendo un blocco `moved` con `from = module.rebase` e `to = module.corabase`.
 
 ```hcl
 module "corabase" {
-  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.41.0"
+  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.42.0"
 
   domain          = "api.example.com"
   cors_origins    = ["https://app.example.com"]
@@ -134,7 +134,7 @@ module "corabase" {
   admin_email     = "you@example.com"
 
   bundle_url      = "https://storage.example.com/bundles/app-1.4.0.tar.gz"
-  runtime_version = "0.41.0" # required with bundle_url: `latest` is refused at plan
+  runtime_version = "0.42.0" # required with bundle_url: `latest` is refused at plan
 
   s3_bucket            = "example-uploads"
   s3_access_key_id     = var.s3_access_key_id

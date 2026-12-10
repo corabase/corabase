@@ -1,5 +1,5 @@
 ---
-sourceHash: 0572835531c19dfc
+sourceHash: 0bb82c686972d773
 title: Referencia de la CLI
 sidebar_label: CLI
 description: Comandos de la CLI de Corabase para la inicialización de proyectos, generación de esquemas, migraciones de bases de datos y generación del SDK.
@@ -226,7 +226,7 @@ profundidad en [Generación de esquemas](/docs/cli/schema/).
 
 ### `cora console`
 
-<span class="since-badge" data-since="0.42">Desde 0.42</span> Un REPL de Node con los datos del proyecto disponibles, o un fragmento ejecutado con `-e`:
+Un REPL de Node con los datos del proyecto disponibles, o un fragmento ejecutado con `-e`:
 
 ```bash
 cora console

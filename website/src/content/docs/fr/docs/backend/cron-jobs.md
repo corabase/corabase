@@ -1,5 +1,5 @@
 ---
-sourceHash: e69081202e31eca4
+sourceHash: 979cf00ea33f9dc8
 title: Tâches Cron
 sidebar_label: Tâches Cron
 description: Planifiez des tâches d'arrière-plan récurrentes avec le système de tâches cron intégré de Corabase. Définissez des tâches sous forme de fichiers TypeScript, surveillez-les dans Studio et gérez-les via l'API REST.
@@ -396,7 +396,6 @@ La ligne d'une exécution et son décompte sont écrits en une seule instruction
 Une fois par heure, et lors de son démarrage, le planificateur supprime les lignes d'historique antérieures à 30 jours et comptabilise toute exécution qui ne l'est pas encore, les deux opérations s'effectuant par lots de 5 000 lignes. Un historique écrit avant la version 0.24 est comptabilisé lors du premier de ces nettoyages, en dehors du chemin de démarrage. Tant qu'il n'est pas terminé, un listing ajoute les exécutions qu'il n'a pas encore comptées aux compteurs, afin que les chiffres ne changent pas lors d'une mise à niveau. Il en va de même pour une exécution qu'un serveur plus ancien consigne lors d'un déploiement progressif (rolling deploy).
 
 ## Exemple : Tâche de nettoyage quotidienne
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 ```typescript
 // backend/crons/cleanup-sessions.ts

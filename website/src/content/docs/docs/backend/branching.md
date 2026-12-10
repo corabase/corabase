@@ -269,7 +269,6 @@ postgresql://user:pass@localhost:5432/rb_dev_sandbox
 ---
 
 ## Reviewing and merging a branch
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 A branch is where an agent, or a migration you are not sure of, can change a
 database without touching the real one. Before any of it reaches the database

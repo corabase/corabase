@@ -6,7 +6,7 @@ Caddy, and state on a volume that outlives the host.
 
 ```hcl
 module "corabase" {
-  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.41.0"
+  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.42.0"
 
   domain          = "api.example.com"
   cors_origins    = ["https://app.example.com"]
@@ -14,7 +14,7 @@ module "corabase" {
   admin_email     = "you@example.com"
 
   bundle_url      = "https://storage.example.com/bundles/app-1.4.0.tar.gz"
-  runtime_version = "0.41.0"
+  runtime_version = "0.42.0"
 
   s3_bucket            = "example-uploads"
   s3_access_key_id     = var.s3_access_key_id
@@ -81,7 +81,7 @@ volume, so a restart costs a manifest check rather than a re-download and an
 **`image`** — an image with the bundle already inside:
 
 ```dockerfile
-FROM corabase/server:0.41.0
+FROM corabase/server:0.42.0
 COPY dist-bundle /bundle
 ```
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 413238c8fe608f19
+sourceHash: 52dff9c1a71fdec1
 title: Corabase unterstützt X nicht
 sidebar_label: Server erweitern
 description: Die serverseitige Erweiterungsleiter – Deklaration, Tabellen-Hook, benutzerdefinierte Funktion, eigene Routen, eigener Server, Eject – und worauf die jeweilige Stufe zugreifen kann und worauf nicht.
@@ -22,7 +22,6 @@ liegt die Boot-Sequenz in Ihrer Hand, und Plattform-Laufzeitaktualisierungen err
 Ihr Projekt nicht mehr. Klettern Sie also nur so weit, wie es unbedingt nötig ist.
 
 ## Die Leiter
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 | # | Stufe | Erreicht | Erreicht **nicht** | Kosten dieser Stufe |
 |---|---|---|---|---|
@@ -151,7 +150,6 @@ dazu führen würde, dass der Insert-Vorgang stattdessen am Constraint scheitert
   eine gepoolte Verbindung offen. Alles, was mit Drittanbietern kommuniziert, gehört in die Queue.
 
 ## 3. Benutzerdefinierte Funktionen
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 **Geltungsbereich:** eine URL unter `/api/functions`.
 

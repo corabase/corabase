@@ -338,7 +338,6 @@ For a script that only needs the data, [`openCorabase`](/docs/backend/scripts/)
 opens the database without building a backend at all.
 
 ## Several backends in one process
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 `createCorabaseBackend` writes no process global. Each backend holds its own
 state in `backend.services`, so two of them in one process stay two: each

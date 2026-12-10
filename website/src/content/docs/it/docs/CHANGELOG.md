@@ -11,6 +11,8 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-10
+
 ### Breaking
 
 - **The rls-check JSON output names the platform Corabase.** `snapshot.platform` is `"corabase"` (was `"rebase"`), `remediation.apply` is `corabase-config` (was `rebase-config`), and the rule a fix needs is in `remediation.corabase`. `remediation.rebase` is still emitted beside it, with the same value.

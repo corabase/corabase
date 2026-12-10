@@ -1,5 +1,5 @@
 ---
-sourceHash: 613a99e6d6b09cdb
+sourceHash: 5fc0e7162c1c63ed
 title: Autoalojamiento
 sidebar_label: Autoalojamiento
 description: Ejecuta Corabase en cualquier lugar con la imagen oficial del runtime y el bundle de tu proyecto — Docker Compose, Fly, Railway o un VPS estándar.
@@ -84,7 +84,7 @@ Dado que ya están allí, puedes montar el bundle en modo solo lectura; vale la 
 Para un despliegue real, es preferible empaquetar ambos dentro de una imagen, lo que también fija con exactitud lo que se ejecuta:
 
 ```dockerfile
-FROM corabase/server:0.41.0
+FROM corabase/server:0.42.0
 COPY dist-bundle /bundle
 ```
 
@@ -201,7 +201,7 @@ El runtime es un contenedor ordinario que escucha en `$PORT`, por lo que cualqui
 
 ```toml
 [build]
-  dockerfile = "Dockerfile"   # FROM corabase/server:0.41.0 + COPY dist-bundle /bundle
+  dockerfile = "Dockerfile"   # FROM corabase/server:0.42.0 + COPY dist-bundle /bundle
 
 [http_service]
   internal_port = 8080
@@ -217,7 +217,6 @@ Usa el formato de imagen derivada mostrado arriba para que el bundle se distribu
 Apunta el servicio a la imagen derivada, configura las variables de entorno y define la ruta del health check en `/livez`.
 
 ### Un VPS estándar
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 ```bash
 npm install -g @corabase/server @corabase/server-postgres
@@ -332,7 +331,7 @@ Todo lo anterior consiste en un único contenedor que sirve todo el proyecto, qu
 ## Actualización
 
 ```yaml
-image: corabase/server:0.41.0
+image: corabase/server:0.42.0
 ```
 
 Reinicia. Tu bundle no cambia. Dentro de una misma versión principal del contrato del runtime, un bundle que haya sido validado seguirá funcionando; consulta [Compatibility](/docs/architecture/runtime-and-bundles/#compatibility).

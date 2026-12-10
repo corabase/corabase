@@ -1,5 +1,5 @@
 ---
-sourceHash: 78b2d66e65921eb5
+sourceHash: 479922c1f1e745c5
 title: Skripte und die Konsole
 sidebar_label: Skripte und die Konsole
 description: Öffnen Sie die Daten eines Projekts aus einem Skript, einem Test oder einer REPL mit openCorabase oder aus dem Terminal mit cora console. Kein Server, keine Schemaänderungen.
@@ -15,7 +15,6 @@ Um einige Zeilen anzusehen, eine zu korrigieren, einen Filter auszuprobieren ode
 Beide öffnen die Datenbank, ohne sie zu verändern: Es werden weder Tabellen, Rollen, Trigger noch Funktionen erstellt. Das `close()` eines Skripts beendet das, was `openCorabase` geöffnet hat. Auf der verwalteten Entwicklungsdatenbank startet `cora console` diese Datenbank, wenn sie nicht läuft, und lässt sie danach weiterlaufen, wie es auch die `cora db`-Befehle tun; `cora db stop` stoppt sie. Das Objekt verfügt über das gleiche Vokabular, das eine [benutzerdefinierte Funktion](/docs/backend/custom-functions/) vom Server erhält, `dataAsAdmin` und `sql`, sodass ein Code-Snippet unverändert zwischen einer Funktion, einem Skript und der Konsole verschoben werden kann.
 
 ## `cora console`
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 Führen Sie es in Ihrem Projekt aus:
 
@@ -67,7 +66,6 @@ Eine Datenbank, die von der Konsole nicht geöffnet werden kann, wird einmalig g
 | `--docker` | Verwendet die Datenbank aus Docker Compose und startet sie bei Bedarf |
 
 ## `openCorabase`
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 `openCorabase` aus `@corabase/server-postgres` ist die Funktion, die von der Konsole aufgerufen wird. Verwenden Sie sie in einem Skript, einem Seed-Skript, einer Datenbereinigung oder einem Test. Legen Sie das Skript in einem per Scaffold erstellten Projekt unter `backend/` ab, beispielsweise `backend/scripts/publish-drafts.ts`: Der Backend-Workspace ist derjenige, der von `@corabase/server-postgres` abhängt, und ein Skript im Stammordner `scripts/` kann dieses Paket nicht importieren.
 

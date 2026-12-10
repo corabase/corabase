@@ -1,5 +1,5 @@
 ---
-sourceHash: 21102c5140115074
+sourceHash: 7e0b00fb15558f05
 title: Fonctions personnalisées
 sidebar_label: Fonctions personnalisées
 description: Ajoutez des points de terminaison d'API Hono personnalisés aux côtés de vos routes CRUD Corabase. Détectés automatiquement à partir d'un répertoire, avec un accès complet à l'instance backend.
@@ -172,7 +172,7 @@ export default function () {
 }
 ```
 
-<span class="since-badge" data-since="0.42">Depuis 0.42</span> `defineFunction` renvoie exactement l'application Hono que ces variantes construisent manuellement, les trois approches sont donc interchangeables. Elle vous évite de déclarer `Hono<HonoEnv>` et vous transmet le singleton `corabase` dans le callback.
+`defineFunction` renvoie exactement l'application Hono que ces variantes construisent manuellement, les trois approches sont donc interchangeables. Elle vous évite de déclarer `Hono<HonoEnv>` et vous transmet le singleton `corabase` dans le callback.
 
 ---
 
@@ -296,7 +296,7 @@ Lorsqu'une requête externe transmet la clé de service via l'en-tête Authoriza
 
 ### Auto-authentification interne
 
-<span class="since-badge" data-since="0.42">Depuis 0.42</span> Si vous n'avez pas configuré de `CORABASE_SERVICE_KEY`, Corabase génère une **clé interne aléatoire par démarrage**. Le singleton `corabase` utilise cette clé automatiquement lors de l'appel aux API du plan de contrôle du serveur lui-même (comme `corabase.auth` ou `corabase.storage`). Cela signifie que votre logique côté serveur peut toujours effectuer des tâches administratives, même sans clé de service configurée manuellement.
+Si vous n'avez pas configuré de `CORABASE_SERVICE_KEY`, Corabase génère une **clé interne aléatoire par démarrage**. Le singleton `corabase` utilise cette clé automatiquement lors de l'appel aux API du plan de contrôle du serveur lui-même (comme `corabase.auth` ou `corabase.storage`). Cela signifie que votre logique côté serveur peut toujours effectuer des tâches administratives, même sans clé de service configurée manuellement.
 
 ## Accéder à la base de données et aux services
 
@@ -388,7 +388,7 @@ Depuis un script, [`openCorabase`](/docs/backend/embedding-postgres-driver/) vou
 
 #### `corabase.sqlAsAdmin()` — SQL en tant qu'identité de service
 
-<span class="since-badge" data-since="0.42">Depuis 0.42</span> Une fonction qui applique ses propres règles (un ticket par jour, un contrôle d'horodatage) sur des tables que seuls les administrateurs peuvent lire ne peut pas utiliser `getSql(c)` : l'appelant aurait besoin de politiques qui l'autorisent, et ces mêmes politiques ouvriraient également les tables sur l'API de données publique. `corabase.sqlAsAdmin` exécute l'instruction en tant que `{ uid: "service", roles: ["admin"] }`, l'identité utilisée par `corabase.dataAsAdmin`, sous la même sécurité au niveau des lignes :
+Une fonction qui applique ses propres règles (un ticket par jour, un contrôle d'horodatage) sur des tables que seuls les administrateurs peuvent lire ne peut pas utiliser `getSql(c)` : l'appelant aurait besoin de politiques qui l'autorisent, et ces mêmes politiques ouvriraient également les tables sur l'API de données publique. `corabase.sqlAsAdmin` exécute l'instruction en tant que `{ uid: "service", roles: ["admin"] }`, l'identité utilisée par `corabase.dataAsAdmin`, sous la même sécurité au niveau des lignes :
 
 ```typescript
 import { defineFunction, corabase } from "@corabase/server/functions";
@@ -480,7 +480,7 @@ Déplacé sur sa propre page : [Travail en arrière-plan](/docs/backend/backgrou
 
 ## Portabilité du runtime
 
-<span class="since-badge" data-since="0.42">Depuis 0.42</span> Une fonction personnalisée est une application Hono ; ainsi, sa capacité à s'exécuter ailleurs que dans un processus Node dépend de ce que son fichier importe. `corabase.sql()`, un client de base de données importé directement et les modules internes de Node la lient à Node ; le reste de `corabase` et la plateforme web ne le font pas, et rien n'échoue aujourd'hui à cause de l'un ou de l'autre. [Portabilité du runtime](/docs/backend/runtime-portability/) détaille ce qui est portable, la façon dont `cora build` et `cora doctor` le signalent, et comment adapter le code selon le runtime.
+Une fonction personnalisée est une application Hono ; ainsi, sa capacité à s'exécuter ailleurs que dans un processus Node dépend de ce que son fichier importe. `corabase.sql()`, un client de base de données importé directement et les modules internes de Node la lient à Node ; le reste de `corabase` et la plateforme web ne le font pas, et rien n'échoue aujourd'hui à cause de l'un ou de l'autre. [Portabilité du runtime](/docs/backend/runtime-portability/) détaille ce qui est portable, la façon dont `cora build` et `cora doctor` le signalent, et comment adapter le code selon le runtime.
 
 ## Ordre d'enregistrement des routes
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 87227d569afb1810
+sourceHash: 7d26bb4ea7bd15a5
 title: Der Remote-MCP-Endpunkt
 sidebar_label: Remote-MCP-Endpunkt
 description: Stellen Sie MCP von einem bereitgestellten Backend unter /mcp bereit, sodass Nutzer Ihrer App Claude oder Cursor in ihrem eigenen Namen verbinden können – OAuth mit Zustimmungsbildschirm, siebzehn Tools unter drei Scopes, jeder Aufruf unter deren eigener Row-Level Security.
@@ -47,7 +47,6 @@ in der Shell oder in `.env` entscheidet weiterhin, einschließlich `false`. Das 
 gibt den Endpunkt in einer `MCP:`-Zeile aus, sobald er gemountet wurde.
 
 ## Einen Client verbinden
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 ```bash
 cora mcp connect            # pick the clients to connect, from a list
@@ -245,8 +244,6 @@ eigenen Sitzung der Person) widerruft dessen Refresh-Tokens sofort, aber ein ber
 funktioniert weiterhin, bis es abläuft (innerhalb einer Stunde).
 
 ## Ihre eigenen Tools
-
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 Ein Backend kann Tools bereitstellen, die es selbst implementiert, mit Code, der auf dem Server
 als die verbundene Person ausgeführt wird. Es gibt zwei Optionen, und sie unterscheiden sich darin,

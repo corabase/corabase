@@ -1,5 +1,5 @@
 ---
-sourceHash: 78b2d66e65921eb5
+sourceHash: 479922c1f1e745c5
 title: Scripts et la console
 sidebar_label: Scripts et la console
 description: Ouvrez les données d'un projet depuis un script, un test ou un REPL avec openCorabase, ou depuis le terminal avec cora console. Aucun serveur, aucune modification de schéma.
@@ -26,7 +26,6 @@ et la laisse active par la suite, tout comme le font les commandes `cora db` ;
 fonction à un script ou à la console sans aucune modification.
 
 ## `cora console`
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 Exécutez-le dans votre projet :
 
@@ -100,7 +99,6 @@ client ou arrêtez `cora dev` et réessayez.
 | `--docker` | Utilise la base de données provenant de docker compose, en la démarrant si nécessaire |
 
 ## `openCorabase`
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 `openCorabase` du paquet `@corabase/server-postgres` est ce que la console
 appelle. Utilisez-le dans un script, un seed, une correction de données ou un

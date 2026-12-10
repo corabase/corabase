@@ -1,5 +1,5 @@
 ---
-sourceHash: 62db436d94913fe8
+sourceHash: f92b41f7014e6068
 title: Panoramica del backend
 sidebar_label: Backend
 description: Il backend di Corabase fornisce un server completo con API REST, autenticazione, storage, WebSocket in tempo reale e cronologia delle entità — tutto inizializzato con una singola chiamata di funzione.
@@ -243,7 +243,6 @@ Cinque di queste opzioni possono passare facilmente inosservate e modificano com
 Il resto di `CorabaseBackendConfig` è documentato nella rispettiva pagina dedicata (`auth`, `storage`, `jobs`, `hooks`, `liveSchema`, `rlsAudit`, `schemaTables`) o contrassegnato come `@internal`: `bootstrappers`, `provisioningDriverResult`, `provisionSchema`, `corsHandled`, `functionsSelection`, `functionsUpstream` e `runtimeVersion` vengono compilati da `bootFromBundle` a partire dall'ambiente, e passarli manualmente rischia di generare discrepanze con il runtime su quale sia il ruolo del processo.
 
 ## L'istanza del backend
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 `initializeCorabaseBackend` restituisce il backend appena creato, già montato e avviato. Il suo tipo è `CorabaseBackendInstance`, che corrisponde a `CorabaseBackend`, il tipo restituito da `createCorabaseBackend`:
 

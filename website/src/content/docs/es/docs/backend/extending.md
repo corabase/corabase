@@ -1,5 +1,5 @@
 ---
-sourceHash: 413238c8fe608f19
+sourceHash: 52dff9c1a71fdec1
 title: Corabase no hace X
 sidebar_label: Extender el servidor
 description: La escala de extensiones del lado del servidor — declaración, hook de tabla, función personalizada, tus propias rutas, tu propio servidor, eject — con lo que cada uno puede y no puede alcanzar.
@@ -22,7 +22,6 @@ de esquemas, el SDK generado y el panel de administración. Para cuando llegas a
 entorno de ejecución de la plataforma ya no llegarán a tu proyecto. Así que sube solo hasta donde sea necesario.
 
 ## La escala
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 | # | Peldaño | Alcanza | **No** alcanza | Coste de estar aquí |
 |---|---|---|---|---|
@@ -153,7 +152,6 @@ posee — provocando que la inserción falle en la restricción (constraint) de 
   del pool con ella. Cualquier cosa que se comunique con un tercero debe ir en la cola.
 
 ## 3. Funciones personalizadas
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 **Alcance:** una URL bajo `/api/functions`.
 

@@ -477,7 +477,6 @@ auth: {
 Clients authenticate with the `Authorization: Bearer <service-key>` header. 
 
 ### Internal Per-Boot Key
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 If `CORABASE_SERVICE_KEY` is not provided in your configuration, Corabase automatically generates a random **internal per-boot key**. 
 

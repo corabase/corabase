@@ -1,5 +1,5 @@
 ---
-sourceHash: ea07ceb395c19d88
+sourceHash: 1947c0c7fadcdd29
 title: MCP-Server
 sidebar_label: MCP-Server
 description: Verbinden Sie Claude Code, Cursor, die Gemini-CLI oder einen beliebigen MCP-Client mit einem Corabase-Projekt – die 53 bereitgestellten Tools, die Zugangsdaten für die Authentifizierung und das Loopback-Gate, das zwischen einem Agenten und der Produktionsumgebung steht.
@@ -605,7 +605,7 @@ Gate es bei einem nicht-lokalen Ziel verweigert, finden Sie in der
 
 ## Ressourcen
 
-<span class="since-badge" data-since="0.42">Seit 0.42</span> Neben Tools stellt der Server auch MCP-Ressourcen bereit, sodass ein Client
+Neben Tools stellt der Server auch MCP-Ressourcen bereit, sodass ein Client
 Projektkontext abrufen kann, ohne einen Tool-Aufruf zu verbrauchen:
 
 | URI | Beschreibung |

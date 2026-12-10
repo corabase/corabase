@@ -1,5 +1,5 @@
 ---
-sourceHash: 413238c8fe608f19
+sourceHash: 52dff9c1a71fdec1
 title: Corabase ne fait pas X
 sidebar_label: Étendre le serveur
 description: L'échelle d'extension côté serveur — déclaration, hook de table, fonction personnalisée, vos propres routes, votre propre serveur, eject — avec ce que chacun peut et ne peut pas atteindre.
@@ -22,7 +22,6 @@ de schéma, le SDK généré et le panneau d'administration. Lorsque vous atteig
 n'atteignent plus votre projet. Grimpez donc uniquement jusqu'au niveau strictement nécessaire.
 
 ## L'échelle
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 | # | Barreau | Atteint | N'atteint **pas** | Coût d'être ici |
 |---|---|---|---|---|
@@ -153,7 +152,6 @@ dans une ligne masquée — menant l'insertion à échouer sur la contrainte à 
   connexion du pool. Tout ce qui communique avec un service tiers doit aller dans la file.
 
 ## 3. Fonctions personnalisées
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 **Portée :** une URL sous `/api/functions`.
 

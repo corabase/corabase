@@ -1,5 +1,5 @@
 ---
-sourceHash: e655e231f7cb898d
+sourceHash: dbc1ea64daf97594
 title: Database Branching
 sidebar_label: Branching
 description: Crea branch di database isolati per sviluppo, staging e test utilizzando CREATE DATABASE ... TEMPLATE di PostgreSQL — copie istantanee e ad alta fedeltà con zero tempi di inattività.
@@ -224,7 +224,6 @@ postgresql://user:pass@localhost:5432/rb_dev_sandbox
 ---
 
 ## Revisione e merge di un branch
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 Un branch è l'ambiente in cui un agent, o una migrazione di cui non sei sicuro, può modificare un database senza toccare quello reale. Prima che qualsiasi modifica raggiunga il database da cui è stato creato il branch, puoi vedere cosa è cambiato ed eseguirne il merge da [Studio](/docs/studio/): apri **Branches** e selezionane uno.
 

@@ -1,11 +1,9 @@
 ---
-sourceHash: 5badaf228bcb9e66
+sourceHash: fa8fff56493a8ab9
 title: Données côté serveur typées
 sidebar_label: Données côté serveur typées
 description: "Enregistrez votre type Database généré une seule fois, et context.data, corabase.dataAsAdmin ainsi que le corabase reçu par une fonction ou un cron sont typés à partir de celui-ci : lignes, filtres, tris, includes et entrées d'écriture."
 ---
-
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 Le client navigateur est typé en passant votre `Database` générée à
 `createCorabaseClient<Database>()` (voir [Génération du SDK typé](/docs/sdk#typed-sdk-generation)).

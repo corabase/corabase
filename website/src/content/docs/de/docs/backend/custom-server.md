@@ -1,5 +1,5 @@
 ---
-sourceHash: 69d4e516d5972419
+sourceHash: 0a057c5551044c4a
 title: Eigene Server-Integration
 sidebar_label: Eigener Server
 description: Erstellen Sie das Corabase-Backend aus öffentlichen Bausteinen in Ihrem eigenen Server – createCorabaseBackend, dessen Routengruppen, mount, attachRealtime und start – oder binden Sie den Postgres-Treiber in Express ein.
@@ -339,7 +339,6 @@ Für ein Skript, das lediglich Daten benötigt, öffnet [`openCorabase`](/docs/b
 die Datenbank, ohne überhaupt ein Backend zu erstellen.
 
 ## Mehrere Backends in einem Prozess
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 `createCorabaseBackend` schreibt keine Prozess-Globals. Jedes Backend verwaltet seinen eigenen
 Zustand in `backend.services`, sodass zwei Backends in einem Prozess getrennt bleiben: Jedes

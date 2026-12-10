@@ -1,5 +1,5 @@
 ---
-sourceHash: 8364bb4812f94de4
+sourceHash: 7ad9554d8a67caa4
 title: Corabase auf Hetzner Cloud bereitstellen
 description: Stellen Sie ein Corabase-Projekt auf einem einzelnen Hetzner-Cloud-Server mit eigener Docker-Compose-Datei und Caddy für HTTPS bereit oder provisionieren Sie es mit Terraform für Hosting in der EU.
 sidebar_label: Hetzner Cloud
@@ -113,7 +113,7 @@ ssh root@<server-ip> 'cd /opt/my-app && docker compose restart api'
 
 Das manuelle Kopieren eines Verzeichnisses auf einen Server ist für eine einzelne Instanz völlig in Ordnung. Darüber hinaus sollten Sie Ansätze wählen, die ohne diesen Schritt auskommen:
 
-- **In ein Image packen:** `FROM corabase/server:0.41.0`, danach `COPY --chown=node:node dist-bundle /bundle`, und die Bereitstellung über das Ändern eines Tags durchführen.
+- **In ein Image packen:** `FROM corabase/server:0.42.0`, danach `COPY --chown=node:node dist-bundle /bundle`, und die Bereitstellung über das Ändern eines Tags durchführen.
 - **Über HTTP bereitstellen:** Setzen Sie `CORABASE_BUNDLE_URL`, und die Runtime lädt das Bundle bei jedem Start herunter und entpackt es. Das unten stehende Terraform-Modul verfährt so, und das Helm-Chart nutzt denselben Mechanismus.
 
 ## Terraform
@@ -122,11 +122,11 @@ Das Modul `terraform-hcloud-corabase` provisioniert den Server, eine Firewall, e
 
 Das Modul befindet sich nicht in der Terraform Registry. Verwenden Sie es direkt aus dem Corabase-Repository, fixiert auf ein Release:
 
-<span class="since-badge" data-since="0.42">Seit 0.42</span> Bis 0.41 lag das Modul unter `//infra/terraform-hcloud-rebase`; ein `ref` von `v0.41.0` oder älter braucht diesen Pfad. Ein State, der mit dem Block `module "rebase"` angelegt wurde, zieht ohne Destroy um, sobald Sie einen `moved`-Block mit `from = module.rebase` und `to = module.corabase` ergänzen.
+Bis 0.41 lag das Modul unter `//infra/terraform-hcloud-rebase`; ein `ref` von `v0.41.0` oder älter braucht diesen Pfad. Ein State, der mit dem Block `module "rebase"` angelegt wurde, zieht ohne Destroy um, sobald Sie einen `moved`-Block mit `from = module.rebase` und `to = module.corabase` ergänzen.
 
 ```hcl
 module "corabase" {
-  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.41.0"
+  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.42.0"
 
   domain          = "api.example.com"
   cors_origins    = ["https://app.example.com"]
@@ -134,7 +134,7 @@ module "corabase" {
   admin_email     = "you@example.com"
 
   bundle_url      = "https://storage.example.com/bundles/app-1.4.0.tar.gz"
-  runtime_version = "0.41.0" # required with bundle_url: `latest` is refused at plan
+  runtime_version = "0.42.0" # required with bundle_url: `latest` is refused at plan
 
   s3_bucket            = "example-uploads"
   s3_access_key_id     = var.s3_access_key_id

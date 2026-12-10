@@ -1,5 +1,5 @@
 ---
-sourceHash: 78b2d66e65921eb5
+sourceHash: 479922c1f1e745c5
 title: Scripts y la Consola
 sidebar_label: Scripts y la Consola
 description: Abra los datos de un proyecto desde un script, una prueba o un REPL con openCorabase, o desde la terminal con cora console. Sin servidor, sin cambios en el esquema.
@@ -24,7 +24,6 @@ obtiene del servidor, `dataAsAdmin` y `sql`, por lo que un fragmento de código
 se traslada entre una función, un script y la consola sin cambios.
 
 ## `cora console`
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 Ejecútelo en su proyecto:
 
@@ -96,7 +95,6 @@ otro cliente o detenga `cora dev` y ejecútelo de nuevo.
 | `--docker` | Usa la base de datos de docker compose, iniciándola si es necesario |
 
 ## `openCorabase`
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 `openCorabase` de `@corabase/server-postgres` es lo que llama la consola. Úselo
 en un script, un seed, una corrección de datos o una prueba. En un proyecto

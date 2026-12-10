@@ -1,5 +1,5 @@
 ---
-sourceHash: e69081202e31eca4
+sourceHash: 979cf00ea33f9dc8
 title: Cron Jobs
 sidebar_label: Cron Jobs
 description: Programa tareas en segundo plano recurrentes con el sistema de cron jobs integrado de Corabase. Define tareas como archivos TypeScript, monitorízalas en Studio y gestiónalas a través de la API REST.
@@ -397,7 +397,6 @@ La fila de una ejecución y su recuento se escriben en una sola sentencia: la in
 Una vez por hora, y cuando se inicia, el programador elimina las filas del historial con más de 30 días y cuenta cualquier ejecución que aún no haya sido contabilizada, ambas operaciones en lotes de 5.000 filas. Un historial escrito antes de la versión 0.24 se contabiliza en el primero de estos barridos, fuera de la ruta de arranque. Hasta que finalice, un listado añade a los contadores las ejecuciones que aún no ha contado, de modo que los números no cambien durante la actualización. Lo mismo ocurre con una ejecución registrada por un servidor antiguo durante un despliegue progresivo (rolling deploy).
 
 ## Ejemplo: Tarea de limpieza diaria
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 ```typescript
 // backend/crons/cleanup-sessions.ts

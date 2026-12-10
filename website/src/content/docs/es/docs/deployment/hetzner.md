@@ -1,5 +1,5 @@
 ---
-sourceHash: 8364bb4812f94de4
+sourceHash: 7ad9554d8a67caa4
 title: Despliegue de Corabase en Hetzner Cloud
 description: Despliega un proyecto de Corabase en un único servidor de Hetzner Cloud con su propio archivo Docker Compose y Caddy para HTTPS, o aprovisiónalo con Terraform, para alojamiento basado en la UE.
 sidebar_label: Hetzner Cloud
@@ -113,7 +113,7 @@ ssh root@<server-ip> 'cd /opt/my-app && docker compose restart api'
 
 Copiar un directorio a una máquina manualmente está bien para un solo servidor. Más allá de eso, utiliza una de las alternativas que no lo requieran:
 
-- **Empaquétalo en una imagen.** `FROM corabase/server:0.41.0`, luego `COPY --chown=node:node dist-bundle /bundle`, y despliega cambiando una etiqueta.
+- **Empaquétalo en una imagen.** `FROM corabase/server:0.42.0`, luego `COPY --chown=node:node dist-bundle /bundle`, y despliega cambiando una etiqueta.
 - **Sírvelo a través de HTTP.** Configura `CORABASE_BUNDLE_URL` y el runtime descargará y descomprimirá el bundle en cada inicio. El módulo de Terraform más abajo hace esto, y el Helm chart utiliza el mismo mecanismo.
 
 ## Terraform
@@ -122,11 +122,11 @@ El módulo `terraform-hcloud-corabase` aprovisiona el servidor, un firewall, una
 
 El módulo no está en el Terraform Registry. Úsalo directamente desde el repositorio de Corabase, fijado a una versión:
 
-<span class="since-badge" data-since="0.42">Desde 0.42</span> Hasta la 0.41 el módulo estaba en `//infra/terraform-hcloud-rebase`, así que un `ref` de `v0.41.0` o anterior necesita esa ruta. Un estado creado con el bloque `module "rebase"` se traslada sin destroy en cuanto añades un bloque `moved` con `from = module.rebase` y `to = module.corabase`.
+Hasta la 0.41 el módulo estaba en `//infra/terraform-hcloud-rebase`, así que un `ref` de `v0.41.0` o anterior necesita esa ruta. Un estado creado con el bloque `module "rebase"` se traslada sin destroy en cuanto añades un bloque `moved` con `from = module.rebase` y `to = module.corabase`.
 
 ```hcl
 module "corabase" {
-  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.41.0"
+  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.42.0"
 
   domain          = "api.example.com"
   cors_origins    = ["https://app.example.com"]
@@ -134,7 +134,7 @@ module "corabase" {
   admin_email     = "you@example.com"
 
   bundle_url      = "https://storage.example.com/bundles/app-1.4.0.tar.gz"
-  runtime_version = "0.41.0" # required with bundle_url: `latest` is refused at plan
+  runtime_version = "0.42.0" # required with bundle_url: `latest` is refused at plan
 
   s3_bucket            = "example-uploads"
   s3_access_key_id     = var.s3_access_key_id

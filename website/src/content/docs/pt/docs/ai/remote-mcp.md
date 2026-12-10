@@ -1,5 +1,5 @@
 ---
-sourceHash: 87227d569afb1810
+sourceHash: 7d26bb4ea7bd15a5
 title: O Endpoint MCP Remoto
 sidebar_label: Endpoint MCP remoto
 description: Disponibilize o MCP a partir de um backend implantado em /mcp, para que as pessoas que usam seu aplicativo possam conectar o Claude ou o Cursor como elas mesmas — OAuth com uma tela de consentimento, dezessete ferramentas em três escopos, cada chamada sob sua própria segurança em nível de linha (RLS).
@@ -34,7 +34,6 @@ Uma requisição para um alias recebe documentos, um emissor (issuer) e um desaf
 `cora dev` é a única exceção: ele ativa o `/mcp` para o servidor que inicia, e esse servidor define seu próprio endereço, `http://localhost:<port>`, como a URL pública, então não há nada a configurar. Uma linha `CORABASE_MCP_ENABLED` no shell ou no `.env` ainda tem precedência, incluindo `false`. O banner de dev exibe o endpoint em uma linha `MCP:` assim que ele for montado.
 
 ## Conectando um cliente
-<span class="since-badge" data-since="0.42">A partir do 0.42</span>
 
 ```bash
 cora mcp connect            # pick the clients to connect, from a list
@@ -93,8 +92,6 @@ Cada requisição para `/mcp` relê a conta da pessoa. Uma conta excluída ou de
 Uma limitação. Desconectar um cliente (`DELETE /api/oauth/grants/:clientId`, com a própria sessão da pessoa) revoga seus tokens de atualização (refresh tokens) imediatamente, mas um token de acesso já emitido continua funcionando até expirar, dentro do prazo de uma hora.
 
 ## Suas próprias ferramentas
-
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 Um backend pode disponibilizar ferramentas escritas por ele mesmo, com código executado no servidor como a pessoa conectada. Há duas opções, e elas diferem no que acontece com as dezessete ferramentas de dados:
 

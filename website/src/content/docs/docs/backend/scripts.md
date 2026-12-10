@@ -23,7 +23,6 @@ server, `dataAsAdmin` and `sql`, so a snippet moves between a function, a script
 and the console unchanged.
 
 ## `cora console`
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 Run it in your project:
 
@@ -94,7 +93,6 @@ client or stop `cora dev` and run it again.
 | `--docker` | Use the database from docker compose, starting it if needed |
 
 ## `openCorabase`
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 `openCorabase` from `@corabase/server-postgres` is what the console calls. Use
 it in a script, a seed, a data fix or a test. In a scaffolded project, put the

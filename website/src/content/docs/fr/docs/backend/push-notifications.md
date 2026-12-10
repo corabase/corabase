@@ -1,5 +1,5 @@
 ---
-sourceHash: c0532969a0e52f15
+sourceHash: a06884087565a546
 title: Notifications push
 sidebar_label: Notifications push
 description: Web Push vers les navigateurs de vos utilisateurs — Chrome, Firefox, Edge et Safari sur iPhone, iPad et Mac — envoyé depuis des fonctions et des tâches cron avec corabase.push.
@@ -123,7 +123,6 @@ const subscription = await client.push.getSubscription(); // null now
 ```
 
 ## Envoi
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 `corabase.push` est disponible dans les fonctions, les tâches cron, les hooks de table et les gestionnaires de jobs (job handlers), tout comme `corabase.email`.
 
@@ -155,7 +154,6 @@ export default defineCron({
 Un envoi se résout une fois que chaque service de push a répondu ; utilisez donc `await` lorsque le résultat importe, ou transmettez-le à `waitUntil` dans une fonction pour répondre d'abord à la requête.
 
 ### Un message dans la langue de chaque navigateur
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 Passez une fonction au lieu d'un objet, et elle sera appelée une fois par navigateur avec cet abonnement :
 
@@ -185,7 +183,6 @@ await corabase.push.sendToUser("user-123", (subscription) => ({
 Une charge utile ne doit pas dépasser 3993 octets en JSON, ce qui constitue la limite de Web Push. Une charge plus volumineuse lève une erreur avant tout envoi, tout comme une option non valide.
 
 ### Qui a activé les notifications
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 ```typescript
 import { corabase } from "@corabase/server";
@@ -199,7 +196,6 @@ const browsers = await corabase.push.subscriptionsOf("user-123");
 `corabase.push.isConfigured()` vaut `false` lorsque le push est désactivé ou n'a pas de clés. Vérifiez-le avant d'envoyer si votre code peut continuer à fonctionner sans le push.
 
 ## Vos propres données par navigateur
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 Corabase stocke ce dont il a besoin pour distribuer un message et rien d'autre. Pour vos propres paramètres par navigateur, comme une heure de rappel, conservez une table indexée par l'identifiant d'abonnement. `subscribe()` renvoie cet identifiant dans le navigateur, et `subscriptionsOf()` le renvoie sur le serveur.
 

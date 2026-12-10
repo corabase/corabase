@@ -426,7 +426,6 @@ A run's row and its count are written in one statement: the insert into `cron_lo
 Once an hour, and when it starts, the scheduler deletes the history rows older than 30 days and counts any run that is not counted yet, both in batches of 5,000 rows. A history written before 0.24 is counted by the first of these sweeps, off the boot path. Until it has finished, a listing adds the runs it has not counted yet to the counters, so the numbers do not change on upgrade. The same goes for a run an older server logs during a rolling deploy.
 
 ## Example: Daily Cleanup Job
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 ```typescript
 // backend/crons/cleanup-sessions.ts

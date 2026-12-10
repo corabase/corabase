@@ -1,5 +1,5 @@
 ---
-sourceHash: c0532969a0e52f15
+sourceHash: a06884087565a546
 title: Push-Benachrichtigungen
 sidebar_label: Push-Benachrichtigungen
 description: Web Push an die Browser Ihrer Benutzer – Chrome, Firefox, Edge und Safari auf iPhone, iPad und Mac – gesendet aus Funktionen und Cron-Jobs mit corabase.push.
@@ -149,7 +149,6 @@ const subscription = await client.push.getSubscription(); // null now
 ```
 
 ## Senden
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 `corabase.push` ist in Funktionen, Cron-Jobs, Tabellen-Hooks und Job-Handlern
 verfügbar, ähnlich wie `corabase.email`.
@@ -186,7 +185,6 @@ wenn das Ergebnis wichtig ist, oder übergeben Sie den Vorgang an `waitUntil` in
 zuerst zu beantworten.
 
 ### Eine Nachricht in der Sprache des jeweiligen Browsers
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 Übergeben Sie eine Funktion anstelle eines Objekts; diese wird einmal pro Browser mit
 diesem Abonnement aufgerufen:
@@ -218,7 +216,6 @@ Eine Payload darf als JSON maximal 3993 Bytes groß sein (das Limit von Web Push
 Fehler, bevor etwas gesendet wird, ebenso wie eine ungültige Option.
 
 ### Wer Benachrichtigungen aktiviert hat
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 ```typescript
 import { corabase } from "@corabase/server";
@@ -235,7 +232,6 @@ Safari, `*.notify.windows.com` für Edge.
 Sie dies vor dem Senden, falls Ihr Code auch ohne Push fortfahren kann.
 
 ## Eigene Daten pro Browser
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 Corabase speichert nur, was für die Zustellung einer Nachricht erforderlich ist, und nichts weiter. Für eigene
 Einstellungen pro Browser, wie beispielsweise eine Erinnerungszeit, führen Sie eine Tabelle, die den

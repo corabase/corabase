@@ -21,7 +21,6 @@ planner, the generated SDK and the admin panel. By the time you reach
 longer reach your project. So climb only as far as you have to.
 
 ## The ladder
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 | # | Rung | Reaches | Does **not** reach | Cost of being here |
 |---|---|---|---|---|
@@ -152,7 +151,6 @@ holds — leaving the insert to fail on the constraint instead.
   connection with it. Anything that talks to a third party belongs on the queue.
 
 ## 3. Custom functions
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 **Scope:** one URL under `/api/functions`.
 

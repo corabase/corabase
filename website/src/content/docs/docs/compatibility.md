@@ -114,7 +114,6 @@ everything that had reached `main` when it was built, so a badge naming its
 version applies to you, and the note about the release before describes the stable release you came from.
 
 ## The versioned contracts
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 The values below are read from source; treat the file references as the truth
 and this table as the map.
@@ -135,7 +134,7 @@ grep -n "AUTH_SCHEMA_VERSION =" packages/server-postgres/src/auth/schema-version
 
 ### 1 — `corabase` in `corabase.json`
 
-<span class="since-badge" data-since="0.42">Since 0.42</span> A semver range, read like `engines` in a `package.json`: which runtime versions
+A semver range, read like `engines` in a `package.json`: which runtime versions
 this project accepts. Named `corabase` rather than `runtime` deliberately, because
 `runtime` already means *who owns the process* (`managed` | `custom`) on an app. A
 manifest written before the rename to Corabase says `rebase`, which is still read.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 413238c8fe608f19
+sourceHash: 52dff9c1a71fdec1
 title: O Corabase não faz X
 sidebar_label: Estendendo o servidor
 description: A escada de extensão do lado do servidor — declaração, hook de tabela, função customizada, suas próprias rotas, seu próprio servidor, eject — com o que cada um pode e não pode alcançar.
@@ -22,7 +22,6 @@ de schema, pelo SDK gerado e pelo painel administrativo. No momento em que você
 da plataforma deixam de alcançar seu projeto. Portanto, suba apenas até onde for estritamente necessário.
 
 ## A escada
-<span class="since-badge" data-since="0.42">A partir do 0.42</span>
 
 | # | Degrau | Alcança | **Não** alcança | Custo de estar aqui |
 |---|---|---|---|---|
@@ -153,7 +152,6 @@ contém — fazendo com que a inserção falhe na restrição (constraint) em ve
   do pool ocupada com ela. Qualquer coisa que se comunique com terceiros pertence à fila.
 
 ## 3. Funções customizadas
-<span class="since-badge" data-since="0.42">A partir do 0.42</span>
 
 **Escopo:** uma URL sob `/api/functions`.
 

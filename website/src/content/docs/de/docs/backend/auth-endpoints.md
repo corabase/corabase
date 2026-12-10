@@ -1,5 +1,5 @@
 ---
-sourceHash: 8284d4b20a7e441f
+sourceHash: 3fbdb14bff701d3d
 title: Auth-Endpunkte und Tokens
 sidebar_label: Auth-Endpunkte
 description: Die Authentifizierungs-Routen, die das Corabase-Backend bereitstellt, ihre Antwortformate, Multi-Faktor-Authentifizierung, der Datenbankkontext für Policies, JWKS und Service-Keys.
@@ -474,7 +474,6 @@ auth: {
 Clients authentifizieren sich mit dem Header `Authorization: Bearer <service-key>`. 
 
 ### Interner Schlüssel pro Serverstart (Per-Boot Key)
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 Wenn `CORABASE_SERVICE_KEY` nicht in Ihrer Konfiguration angegeben ist, generiert Corabase automatisch einen zufälligen **internen Per-Boot-Schlüssel**. 
 

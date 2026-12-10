@@ -1,5 +1,5 @@
 ---
-sourceHash: e69081202e31eca4
+sourceHash: 979cf00ea33f9dc8
 title: Tarefas Cron
 sidebar_label: Tarefas Cron
 description: Agende tarefas recorrentes em segundo plano com o sistema de cron jobs integrado do Corabase. Defina tarefas como arquivos TypeScript, monitore-as no Studio e gerencie-as por meio da API REST.
@@ -427,7 +427,6 @@ A linha de uma execução e sua contagem são gravadas em uma única instrução
 Uma vez por hora, e quando inicializa, o agendador exclui as linhas de histórico com mais de 30 dias e contabiliza qualquer execução que ainda não tenha sido contada, ambas as ações em lotes de 5.000 linhas. Um histórico gravado antes da versão 0.24 é contabilizado pela primeira dessas varreduras, fora do caminho crítico de inicialização. Até que ela termine, uma listagem adiciona as execuções ainda não computadas aos contadores, de modo que os números não se alterem na atualização. O mesmo vale para uma execução que um servidor mais antigo registre durante um deploy contínuo (rolling deploy).
 
 ## Exemplo: Tarefa de Limpeza Diária
-<span class="since-badge" data-since="0.42">A partir do 0.42</span>
 
 ```typescript
 // backend/crons/cleanup-sessions.ts

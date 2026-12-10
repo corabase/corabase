@@ -1,5 +1,5 @@
 ---
-sourceHash: e69081202e31eca4
+sourceHash: 979cf00ea33f9dc8
 title: Cron Job
 sidebar_label: Cron Job
 description: Pianifica attività ricorrenti in background con il sistema di cron job integrato di Corabase. Definisci i job come file TypeScript, monitorali in Studio e gestiscili tramite l'API REST.
@@ -396,7 +396,6 @@ La riga dell'esecuzione e il relativo conteggio vengono scritti in un'unica istr
 Una volta ogni ora e al suo avvio, lo scheduler elimina le righe della cronologia più vecchie di 30 giorni e conteggia le esecuzioni non ancora conteggiate, entrambe le operazioni in batch di 5.000 righe. Una cronologia scritta prima della versione 0.24 viene conteggiata dalla prima di queste scansioni di pulizia, al di fuori del percorso di boot. Fino al suo completamento, l'elenco somma ai contatori le esecuzioni non ancora conteggiate, garantendo che i numeri non subiscano variazioni durante l'aggiornamento. Lo stesso vale per le esecuzioni registrate da un server precedente durante un rolling deploy.
 
 ## Esempio: Job di pulizia giornaliero
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 ```typescript
 // backend/crons/cleanup-sessions.ts

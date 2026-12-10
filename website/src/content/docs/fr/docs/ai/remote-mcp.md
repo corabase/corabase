@@ -1,5 +1,5 @@
 ---
-sourceHash: 87227d569afb1810
+sourceHash: 7d26bb4ea7bd15a5
 title: Le point de terminaison MCP distant
 sidebar_label: Point de terminaison MCP distant
 description: Servez MCP depuis un backend déployé sur /mcp, afin que les utilisateurs de votre application puissent connecter Claude ou Cursor en leur propre nom — OAuth avec écran de consentement, dix-sept outils sous trois portées, chaque appel sous leur propre sécurité au niveau des lignes.
@@ -34,7 +34,6 @@ Une requête vers un alias reçoit des documents, un émetteur (issuer) et un ch
 `cora dev` est la seule exception : il active `/mcp` pour le serveur qu'il démarre, et ce serveur désigne sa propre adresse, `http://localhost:<port>`, comme URL publique, il n'y a donc rien à configurer. Une ligne `CORABASE_MCP_ENABLED` dans le shell ou dans `.env` reste prioritaire pour décider, y compris pour `false`. La bannière de développement affiche l'endpoint sur une ligne `MCP:` une fois qu'il est monté.
 
 ## Connecter un client
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 ```bash
 cora mcp connect            # pick the clients to connect, from a list
@@ -94,8 +93,6 @@ Chaque requête vers `/mcp` relit le compte de l'utilisateur. Un compte supprim�
 Une limite : déconnecter un client (`DELETE /api/oauth/grants/:clientId`, avec la propre session de la personne) révoque immédiatement ses jetons de rafraîchissement, mais un jeton d'accès déjà émis continue de fonctionner jusqu'à son expiration, dans un délai d'une heure.
 
 ## Vos propres outils
-
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 Un backend peut servir des outils qu'il écrit lui-même, avec du code qui s'exécute sur le serveur en tant que la personne connectée. Il existe deux options, qui diffèrent par ce qu'il advient des dix-sept outils de données :
 

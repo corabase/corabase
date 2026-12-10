@@ -225,7 +225,7 @@ depth on [Schema Generation](/docs/cli/schema/).
 
 ### `cora console`
 
-<span class="since-badge" data-since="0.42">Since 0.42</span> A Node REPL with the project's data open, or one snippet run with `-e`:
+A Node REPL with the project's data open, or one snippet run with `-e`:
 
 ```bash
 cora console

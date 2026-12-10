@@ -48,7 +48,6 @@ in the shell or in `.env` still decides, `false` included. The dev banner
 prints the endpoint on an `MCP:` line once it has mounted.
 
 ## Connecting a client
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 ```bash
 cora mcp connect            # pick the clients to connect, from a list
@@ -251,8 +250,6 @@ person's own session) revokes its refresh tokens at once, but an access token
 already issued keeps working until it expires, within the hour.
 
 ## Your own tools
-
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 A backend can serve tools it writes itself, with code that runs on the server
 as the person who connected. There are two options, and they differ in what

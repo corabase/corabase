@@ -1,5 +1,5 @@
 ---
-sourceHash: b26e4f253444229c
+sourceHash: 446d754fbaf6a351
 slug: fr/docs/compatibility
 title: Compatibilité
 description: Ce que Corabase garantit d'une version à l'autre et ce qu'il ne garantit pas — les six contrats versionnés, la façon dont chacun échoue et ce qui peut encore changer dans une version mineure.
@@ -125,7 +125,6 @@ badge mentionnant sa version s'applique donc à vous, et la note sur la version
 précédente décrit la version stable dont vous provenez.
 
 ## Les contrats versionnés
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 Les valeurs ci-dessous sont extraites du code source ; considérez les références
 de fichiers comme la source de vérité et ce tableau comme le guide.
@@ -146,7 +145,7 @@ grep -n "AUTH_SCHEMA_VERSION =" packages/server-postgres/src/auth/schema-version
 
 ### 1 — `corabase` dans `corabase.json`
 
-<span class="since-badge" data-since="0.42">Depuis 0.42</span> Une plage semver, interprétée comme le champ `engines` d'un `package.json` : indique
+Une plage semver, interprétée comme le champ `engines` d'un `package.json` : indique
 quelles versions de runtime ce projet accepte. Nommé délibérément `corabase` plutôt
 que `runtime`, car `runtime` désigne déjà *l'entité qui possède le processus*
 (`managed` | `custom`) sur une application. Un manifeste

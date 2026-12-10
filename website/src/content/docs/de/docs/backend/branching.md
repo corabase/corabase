@@ -1,5 +1,5 @@
 ---
-sourceHash: e655e231f7cb898d
+sourceHash: dbc1ea64daf97594
 title: Datenbank-Branching
 sidebar_label: Branching
 description: Erstellen Sie isolierte Datenbank-Branches für Entwicklung, Staging und Tests mithilfe von PostgreSQLs CREATE DATABASE ... TEMPLATE – sofortige, originalgetreue Kopien ohne Ausfallzeiten.
@@ -224,7 +224,6 @@ postgresql://user:pass@localhost:5432/rb_dev_sandbox
 ---
 
 ## Einen Branch überprüfen und mergen
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 Auf einem Branch kann ein Agent oder eine Migration, bei der Sie sich nicht sicher sind, eine Datenbank ändern, ohne die tatsächliche Datenbank zu berühren. Bevor irgendetwas davon die Datenbank erreicht, aus der der Branch erstellt wurde, können Sie in [Studio](/docs/studio/) sehen, was geändert wurde, und es mergen: Öffnen Sie **Branches** und wählen Sie einen aus.
 

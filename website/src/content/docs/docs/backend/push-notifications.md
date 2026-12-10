@@ -148,7 +148,6 @@ const subscription = await client.push.getSubscription(); // null now
 ```
 
 ## Sending
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 `corabase.push` is there in functions, cron jobs, table hooks and job
 handlers, like `corabase.email`.
@@ -185,7 +184,6 @@ result matters, or hand it to `waitUntil` in a function to answer the request
 first.
 
 ### A message in each browser's language
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 Pass a function instead of an object, and it is called once per browser with
 that subscription:
@@ -217,7 +215,6 @@ A payload is at most 3993 bytes as JSON, Web Push's limit. A larger one throws
 before anything is sent, as does an invalid option.
 
 ### Who has notifications on
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 ```typescript
 import { corabase } from "@corabase/server";
@@ -234,7 +231,6 @@ Safari, `*.notify.windows.com` for Edge.
 it before sending if your code can carry on without push.
 
 ## Your own data per browser
-<span class="since-badge" data-since="0.42">Since 0.42</span>
 
 Corabase stores what it needs to deliver a message and nothing else. For your own
 settings per browser, such as a reminder hour, keep a table keyed by the

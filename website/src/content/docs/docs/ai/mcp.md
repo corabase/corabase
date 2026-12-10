@@ -554,7 +554,7 @@ target, is in the [MCP tool reference](/docs/ai/mcp-tool-reference).
 
 ## Resources
 
-<span class="since-badge" data-since="0.42">Since 0.42</span> Beyond tools, the server exposes MCP resources so a client can pull project
+Beyond tools, the server exposes MCP resources so a client can pull project
 context without spending a tool call:
 
 | URI | Description |

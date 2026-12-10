@@ -1,11 +1,9 @@
 ---
-sourceHash: 5badaf228bcb9e66
+sourceHash: fa8fff56493a8ab9
 title: Datos tipados del lado del servidor
 sidebar_label: Datos tipados del lado del servidor
 description: "Registra tu tipo Database generado una sola vez, y context.data, corabase.dataAsAdmin y el corabase que recibe una función o cron se tiparán a partir de él: filas, filtros, ordenamientos, includes y datos de entrada de escritura."
 ---
-
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 El cliente del navegador se tipa pasando tu `Database` generada a
 `createCorabaseClient<Database>()` (consulta [Generación de SDK tipado](/docs/sdk#typed-sdk-generation)).

@@ -1,5 +1,5 @@
 ---
-sourceHash: 8284d4b20a7e441f
+sourceHash: 3fbdb14bff701d3d
 title: Points de terminaison d'authentification et jetons
 sidebar_label: Points de terminaison d'authentification
 description: Les routes d'authentification montées par le backend Corabase, la structure de leurs réponses, l'authentification multifacteur, le contexte de base de données vu par une stratégie, JWKS et clés de service.
@@ -478,7 +478,6 @@ auth: {
 Les clients s'authentifient au moyen de l'en-tête `Authorization: Bearer <service-key>`.
 
 ### Clé interne générée à chaque démarrage
-<span class="since-badge" data-since="0.42">Depuis 0.42</span>
 
 Si `CORABASE_SERVICE_KEY` n'est pas renseignée dans votre configuration, Corabase génère automatiquement une **clé interne aléatoire à chaque démarrage**.
 

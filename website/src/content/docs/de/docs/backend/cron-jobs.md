@@ -1,5 +1,5 @@
 ---
-sourceHash: e69081202e31eca4
+sourceHash: 979cf00ea33f9dc8
 title: Cron-Jobs
 sidebar_label: Cron-Jobs
 description: Planen Sie wiederkehrende Hintergrundaufgaben mit dem integrierten Cron-Job-System von Corabase. Definieren Sie Jobs als TypeScript-Dateien, überwachen Sie sie in Studio und verwalten Sie sie über die REST-API.
@@ -396,7 +396,6 @@ Die Zeile eines Durchlaufs und seine Zählung werden in einem einzigen Statement
 Einmal pro Stunde sowie beim Start löscht der Scheduler Verlaufseinträge, die älter als 30 Tage sind, und zählt alle Durchläufe, die noch nicht gezählt wurden, beides in Batches von 5.000 Zeilen. Ein vor Version 0.24 geschriebener Verlauf wird beim ersten dieser Durchläufe außerhalb des Boot-Pfads gezählt. Bis dieser Vorgang abgeschlossen ist, rechnet eine Auflistung die noch nicht gezählten Durchläufe zu den Zählern hinzu, sodass sich die Zahlen bei einem Upgrade nicht ändern. Dasselbe gilt für einen Durchlauf, den ein älterer Server während eines Rolling Deployments protokolliert.
 
 ## Beispiel: Täglicher Bereinigungs-Job
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 ```typescript
 // backend/crons/cleanup-sessions.ts

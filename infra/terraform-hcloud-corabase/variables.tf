@@ -33,7 +33,7 @@ variable "image" {
   description = <<-EOT
     A container image with the bundle already baked in:
 
-        FROM corabase/server:0.41.0
+        FROM corabase/server:0.42.0
         COPY dist-bundle /bundle
 
     Preferred for production — the deployment then has no runtime dependency on

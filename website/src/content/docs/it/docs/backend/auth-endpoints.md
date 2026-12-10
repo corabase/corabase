@@ -1,5 +1,5 @@
 ---
-sourceHash: 8284d4b20a7e441f
+sourceHash: 3fbdb14bff701d3d
 title: Endpoint di autenticazione e token
 sidebar_label: Endpoint di autenticazione
 description: Le route di autenticazione montate dal backend Corabase, la struttura delle loro risposte, l'autenticazione a più fattori, il contesto del database visualizzato da una policy, JWKS e chiavi di servizio.
@@ -490,7 +490,6 @@ auth: {
 I client si autenticano con l'header `Authorization: Bearer <service-key>`. 
 
 ### Chiave interna generata a ogni avvio (Per-Boot Key)
-<span class="since-badge" data-since="0.42">Dalla 0.42</span>
 
 Se `CORABASE_SERVICE_KEY` non è specificata nella configurazione, Corabase genera automaticamente una chiave casuale **interna per ciascun avvio (per-boot key)**. 
 

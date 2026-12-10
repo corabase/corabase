@@ -1,5 +1,5 @@
 ---
-sourceHash: e655e231f7cb898d
+sourceHash: dbc1ea64daf97594
 title: Branching de Banco de Dados
 sidebar_label: Branching
 description: Crie branches de banco de dados isoladas para desenvolvimento, homologação e testes usando o CREATE DATABASE ... TEMPLATE do PostgreSQL — cópias instantâneas e de total fidelidade sem tempo de inatividade.
@@ -224,7 +224,6 @@ postgresql://user:pass@localhost:5432/rb_dev_sandbox
 ---
 
 ## Revisão e merge de uma branch
-<span class="since-badge" data-since="0.42">A partir do 0.42</span>
 
 Uma branch é onde um agente, ou uma migração sobre a qual você tem dúvidas, pode alterar um banco de dados sem mexer no banco real. Antes que qualquer alteração chegue ao banco de dados a partir do qual a branch foi criada, você pode ver o que mudou e fazer o merge a partir do [Studio](/docs/studio/): abra **Branches** e escolha uma.
 

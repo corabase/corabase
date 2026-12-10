@@ -1,5 +1,5 @@
 ---
-sourceHash: 05eba47e11534e9b
+sourceHash: 35838c1819cbab1c
 slug: pt/docs/rls-check
 title: rls-check
 description: Audite a segurança em nível de linha (RLS) em qualquer banco de dados PostgreSQL — Supabase, Neon, RDS ou seu próprio servidor. Somente leitura, sem necessidade de cadastro ou do Corabase.
@@ -135,7 +135,7 @@ do conjunto exposto, e `diagnostics.degraded` é como o consumidor diferencia "n
 
 `--format agent` imprime um documento JSON voltado a um agente de código para que ele corrija o que encontrar. Toda
 ocorrência indica seu check id e o objeto com falha (`target.table`, `target.policy`, …) e traz
-uma `remediation`: `apply` (`sql`; <span class="since-badge" data-since="0.42">A partir do 0.42</span> `corabase-config` quando o Corabase recria a política a partir do
+uma `remediation`: `apply` (`sql`; `corabase-config` quando o Corabase recria a política a partir do
 `rls` de uma tabela a cada inicialização; ou `manual`), um `sql` executável escrito por verificação, os
 `placeholders` para preencher primeiro, e `corabase` — a mesma correção no formato de `rls` da tabela, com um
 trecho de `defineTable(…, { rls })` para `backend/schema/`, ou a explicação do porquê as regras não podem expressá-la. Desde

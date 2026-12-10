@@ -1,5 +1,5 @@
 ---
-sourceHash: 2eef1d913df1377a
+sourceHash: e79d02f7be5cd6d1
 title: Deploy do Corabase na Hostman
 description: Faça o deploy de um projeto cora init na Hostman — App Platform com PostgreSQL Gerenciado e armazenamento S3, ou um servidor em nuvem com o arquivo Compose do seu próprio projeto.
 sidebar_label: Hostman
@@ -64,7 +64,7 @@ COPY . .
 RUN npx -y pnpm@11 install --frozen-lockfile && npx -y pnpm@11 run build
 
 # The published runtime, with nothing added but the bundle
-FROM corabase/server:0.41.0
+FROM corabase/server:0.42.0
 COPY --from=build --chown=node:node /app/dist-bundle /bundle
 ```
 

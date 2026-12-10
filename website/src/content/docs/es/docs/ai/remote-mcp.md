@@ -1,5 +1,5 @@
 ---
-sourceHash: 87227d569afb1810
+sourceHash: 7d26bb4ea7bd15a5
 title: El endpoint remoto de MCP
 sidebar_label: Endpoint remoto de MCP
 description: Sirve MCP desde un backend desplegado en /mcp, para que las personas que usan tu app puedan conectar Claude o Cursor como ellas mismas — OAuth con pantalla de consentimiento, diecisiete herramientas bajo tres alcances, cada llamada bajo su propia seguridad a nivel de fila.
@@ -49,7 +49,6 @@ en la terminal o en `.env` sigue teniendo prioridad, incluido `false`. El banner
 imprime el endpoint en una línea `MCP:` una vez que se ha montado.
 
 ## Conectar un cliente
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 ```bash
 cora mcp connect            # pick the clients to connect, from a list
@@ -248,8 +247,6 @@ propia sesión de la persona) revoca sus tokens de actualización de inmediato, 
 ya emitido sigue funcionando hasta que caduque, dentro de un plazo máximo de una hora.
 
 ## Tus propias herramientas
-
-<span class="since-badge" data-since="0.42">Desde 0.42</span>
 
 Un backend puede servir herramientas que programe por sí mismo, con código que se ejecuta en el servidor
 como la persona que se conectó. Hay dos opciones, y se diferencian en lo que

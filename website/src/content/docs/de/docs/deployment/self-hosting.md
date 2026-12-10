@@ -1,5 +1,5 @@
 ---
-sourceHash: 613a99e6d6b09cdb
+sourceHash: 5fc0e7162c1c63ed
 title: Self-Hosting
 sidebar_label: Self-Hosting
 description: Führen Sie Corabase überall mit dem offiziellen Runtime-Image und Ihrem Projekt-Bundle aus – Docker Compose, Fly, Railway oder auf einem einfachen VPS.
@@ -84,7 +84,7 @@ Da sie bereits vorhanden sind, können Sie das Bundle schreibgeschützt (read-on
 Für einen echten Produktiveinsatz empfiehlt es sich, beides in ein Image zu packen, was zudem exakt festlegt, was ausgeführt wird:
 
 ```dockerfile
-FROM corabase/server:0.41.0
+FROM corabase/server:0.42.0
 COPY dist-bundle /bundle
 ```
 
@@ -200,7 +200,7 @@ Die Runtime ist ein gewöhnlicher Container, der auf `$PORT` lauscht, sodass all
 
 ```toml
 [build]
-  dockerfile = "Dockerfile"   # FROM corabase/server:0.41.0 + COPY dist-bundle /bundle
+  dockerfile = "Dockerfile"   # FROM corabase/server:0.42.0 + COPY dist-bundle /bundle
 
 [http_service]
   internal_port = 8080
@@ -216,7 +216,6 @@ Verwenden Sie die oben gezeigte abgeleitete Image-Form, damit das Bundle mit der
 Verweisen Sie den Dienst auf das abgeleitete Image, setzen Sie die Umgebungsvariablen und legen Sie den Healthcheck-Pfad auf `/livez` fest.
 
 ### Ein einfacher VPS
-<span class="since-badge" data-since="0.42">Seit 0.42</span>
 
 ```bash
 npm install -g @corabase/server @corabase/server-postgres
@@ -331,7 +330,7 @@ Alles oben Beschriebene läuft in einem einzigen Container, der das gesamte Proj
 ## Upgrade durchführen
 
 ```yaml
-image: corabase/server:0.41.0
+image: corabase/server:0.42.0
 ```
 
 Starten Sie den Container neu. Ihr Bundle bleibt unverändert. Innerhalb einer Major-Version des Runtime-Contracts funktioniert ein zuvor validiertes Bundle weiterhin – siehe [Kompatibilität](/docs/architecture/runtime-and-bundles/#compatibility).
