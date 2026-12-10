@@ -419,6 +419,18 @@ export function jsonNodeProperty(node: JsonShape): PostgresProperty {
         case "geopoint":
             return compact({ ...base, type: "geopoint" as const });
         case "object": {
+            // `json.object({}, { additional: true })` names no key and takes
+            // any: a bag of free keys. As a group it has no field to draw, so
+            // the form and the cell's popup showed nothing while the table's
+            // preview listed every key. It is the key-value editor's shape —
+            // a `keyValue` map lifts to exactly this.
+            if (node.additional && Object.keys(node.fields).length === 0) {
+                return compact<MapProperty>({
+                    ...freeFormJson(),
+                    ...base,
+                    defaultValue: nodeDefault(node.default, isRecord)
+                });
+            }
             const { properties, propertiesOrder } = nodeProperties(node.fields);
             return compact<MapProperty>({
                 ...base,

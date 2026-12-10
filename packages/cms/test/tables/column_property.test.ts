@@ -47,6 +47,8 @@ describe("widget per column type", () => {
         ["jsonb without a shape", { kind: "jsonb" }, {}, "key_value"],
         ["json without a shape", { kind: "json" }, {}, "key_value"],
         ["jsonb geopoint", { kind: "jsonb" }, { semantic: "geopoint" }, "geopoint"],
+        ["jsonb json.object({}, { additional: true })", { kind: "jsonb" }, { json: { kind: "object", fields: {}, additional: true } }, "key_value"],
+        ["jsonb json.object({ a }, { additional: true })", { kind: "jsonb" }, { json: { kind: "object", fields: { a: { kind: "string" } }, additional: true } }, "group"],
         ["storage", { kind: "text" }, { storage: { path: "files/" } }, "file_upload"],
         ["vector", { kind: "vector", dimensions: 3 }, {}, "vector_input"],
         ["bytea", { kind: "bytea" }, {}, "binary"],
@@ -140,6 +142,11 @@ describe("what each type states", () => {
         expect(project(column("e", { kind: "vector", dimensions: 3 }, { vectorIndex: { method: "hnsw", metric: ["cosine", "ip"], m: 16 } })))
             .toMatchObject({ type: "vector", dimensions: 3, index: { method: "hnsw", distance: ["cosine", "inner_product"], m: 16 } });
         expect(project(column("e", { kind: "vector", dimensions: 3 }, { vectorIndex: false }))).toMatchObject({ index: false });
+    });
+
+    it("an object of free keys is the key-value editor, not a group with no field", () => {
+        expect(project(column("properties", { kind: "jsonb" }, { json: { kind: "object", fields: {}, additional: true } })))
+            .toEqual({ type: "map", name: "Properties", columnType: "jsonb", keyValue: true });
     });
 
     it("jsonb without a shape keeps its column type", () => {
