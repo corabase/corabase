@@ -956,9 +956,9 @@ jobs:
       # It runs LAST, after npm, the images, the tag and the chart, because it
       # can only test what exists on the registry. So it cannot prevent a bad
       # publish — it reports one, loudly, while the release is still in
-      # somebody's hands. The npm view retry is not optional: a package is
-      # visible to `npm publish` before it is visible to the CDN a fresh install
-      # reads from.
+      # somebody's hands. The wait is not optional: a package is listed by
+      # `npm view` minutes before its tarball can be downloaded by a fresh
+      # install.
       - name: Smoke — install the published CLI and read a collection
         if: ${{ !inputs.dry_run }}
         env:
@@ -975,25 +975,14 @@ jobs:
           # GitHub Release included. The old loop also fell through to `npx`
           # after its last attempt instead of failing.
           #
-          # `--prefer-online` so each poll asks the registry. Without it, npm
-          # can answer from a copy it cached before the version appeared, and
-          # keep answering from it for minutes.
-          PACKAGES="$(node tooling/scripts/publishable-packages.mjs)"
-          for attempt in $(seq 1 20); do
-            missing=""
-            for pkg in $PACKAGES; do
-              if [ "$(npm view --prefer-online "${pkg}@${VERSION}" version 2>/dev/null)" != "$VERSION" ]; then
-                missing="${missing} ${pkg}"
-              fi
-            done
-            [ -z "$missing" ] && break
-            if [ "$attempt" = "20" ]; then
-              echo "::error::Still not visible on npm at ${VERSION} after 20 attempts:${missing}"
-              exit 1
-            fi
-            echo "waiting for${missing} at ${VERSION} (${attempt}/20)…"
-            sleep 15
-          done
+          # And wait until each one DOWNLOADS, not until `npm view` lists it.
+          # 0.32.0 (`cli`) and 0.42.0 (`cli`, `server-postgres`) both passed a
+          # wait on `npm view`, then `npx` hit a 404 on those tarballs, which
+          # stayed 404 for about 12 minutes after npm listed them. The wait
+          # allows 20 minutes.
+          # shellcheck disable=SC2046 # one argument per package name
+          node tooling/scripts/wait-for-npm-tarballs.mjs --version "$VERSION" \
+            $(node tooling/scripts/publishable-packages.mjs)
 
           cd "$(mktemp -d)"
 
@@ -1003,9 +992,9 @@ jobs:
           # `npx` scaffolds an npm project (init follows the tool that started
           # it), so this installs and runs it the way its next steps say.
           #
-          # Retried: `npm view` seeing a version does not mean its tarball is
-          # served yet. 0.34.1 passed the wait above and then 404'd on
-          # studio-0.34.1.tgz seconds later, failing a release that was fine.
+          # Retried as a backstop: 0.34.1 passed the old `npm view` wait and
+          # then 404'd on studio-0.34.1.tgz seconds later, failing a release
+          # that was fine. The wait above now asks for the tarballs themselves.
           for attempt in $(seq 1 6); do
             npm install && break
             if [ "$attempt" = "6" ]; then
