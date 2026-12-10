@@ -80,6 +80,45 @@ function run(args, { capture = false, signal } = {}) {
     });
 }
 
+/* ── the voice, cleaned ───────────────────────────────────────────────── */
+
+/**
+ * THE VOICE CHAIN. The take's sound used to go into the film raw, and on
+ * 12-09 that read as bad: the Carbon at full gain gave a voice at -9 LUFS
+ * peaking over 0 dBFS, a room at -33 dB between words, and rumble below
+ * 100 Hz. In order: a 24 dB/octave high-pass at 90 Hz (the rumble: -28 dB
+ * under 60 Hz becomes -46), a light denoise, a gentle expander that lowers
+ * the room between words by up to 14 dB (it never closes), 3 dB less mud at
+ * 250 Hz, 2 dB of presence at 5 kHz, and a 2.5:1 compressor. Then the gain
+ * that puts the take at LOUDNESS (measured in a first pass, so nothing
+ * pumps) and a limiter at -1.5 dBFS so no word clips.
+ */
+const VOICE = [
+    "highpass=f=90:p=2", "highpass=f=90:p=2",
+    "afftdn=nf=-30:nr=20",
+    "agate=threshold=0.04:ratio=3:range=0.2:attack=4:release=250:knee=3",
+    "equalizer=f=250:t=o:w=1:g=-3",
+    "equalizer=f=5000:t=o:w=1.5:g=2",
+    "acompressor=threshold=-24dB:ratio=2.5:attack=10:release=180",
+].join(",");
+const LOUDNESS = -16;
+
+/** The whole voice chain for this recording: VOICE, its loudness gain, the limiter. */
+function voiceChain(source, signal) {
+    return new Promise((resolve, reject) => {
+        const child = spawn(FFMPEG, ["-hide_banner", "-i", source, "-vn", "-af", `${VOICE},ebur128`, "-f", "null", "-"], { stdio: ["ignore", "ignore", "pipe"], signal });
+        let err = "";
+        child.stderr.on("data", (c) => (err = (err + c).slice(-4000)));
+        child.on("error", reject);
+        child.on("close", (code) => {
+            const measured = [...err.matchAll(/^\s+I:\s+(-?[\d.]+) LUFS/gm)].pop();
+            if (code !== 0 || !measured) return reject(new Error(`measuring the voice failed (${code}): ${err}`));
+            const gain = Math.max(-20, Math.min(30, LOUDNESS - Number(measured[1])));
+            resolve(`${VOICE},volume=${gain.toFixed(2)}dB,alimiter=limit=0.84:attack=2:release=50:level=false,aresample=48000`);
+        });
+    });
+}
+
 /* ── speech in the recording ─────────────────────────────────────────── */
 
 /** Level of every 10 ms of the take, dBFS. */
@@ -335,11 +374,15 @@ export async function processTake(id, { log = console.log, signal, cut = true } 
     const lag = Number(live.video?.latencyMs);
     const shift = Number.isFinite(lag) && lag > 0 && lag < 1000 ? lag / 1000 : 0;
     log(`${id}: encoding the take for the film…${shift ? ` (the phone's picture moved ${Math.round(shift * 1000)} ms earlier to meet the sound)` : ""}`);
+    const cleaned = await voiceChain(source, signal).catch((err) => {
+        check();
+        throw err;
+    });
     await run([
         "-y", "-i", source,
         ...(shift
-            ? ["-filter_complex", `[0:v]trim=start=${shift.toFixed(3)},setpts=PTS-${shift.toFixed(3)}/TB,fps=30,format=yuv420p[v]`, "-map", "[v]", "-map", "0:a"]
-            : ["-vf", "fps=30,format=yuv420p"]),
+            ? ["-filter_complex", `[0:v]trim=start=${shift.toFixed(3)},setpts=PTS-${shift.toFixed(3)}/TB,fps=30,format=yuv420p[v];[0:a]${cleaned}[a]`, "-map", "[v]", "-map", "[a]"]
+            : ["-vf", "fps=30,format=yuv420p", "-af", cleaned]),
         "-c:v", "libx264", "-preset", "medium", "-crf", "17",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
         "-movflags", "+faststart",
@@ -350,7 +393,9 @@ export async function processTake(id, { log = console.log, signal, cut = true } 
     });
     check();
     log(`${id}: finding the speech in it…`);
-    const pcm = await run(["-i", video, "-vn", "-ac", "1", "-ar", String(RATE), "-f", "s16le", "pipe:1"], { capture: true, signal }).catch((err) => {
+    /* Speech is found in the raw recording: the cleaned voice's expander
+       moves the room level the detector measures against. */
+    const pcm = await run(["-i", source, "-vn", "-ac", "1", "-ar", String(RATE), "-f", "s16le", "pipe:1"], { capture: true, signal }).catch((err) => {
         check();
         throw err;
     });
