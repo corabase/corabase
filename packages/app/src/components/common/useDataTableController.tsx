@@ -189,6 +189,17 @@ export function useDataTableController<M extends Record<string, any> = any, USER
     // everything the state can: an absent filter param reads back as "the
     // collection's default", so a default the user had cleared came straight
     // back on the next click.
+    //
+    // Nor on a location older than the address bar. react-router writes a
+    // navigation's history entry at once but hands its `location` to React in
+    // a transition, and on a busy page that render can commit seconds later.
+    // In between, this hook may have rewritten the address bar with the user's
+    // next change, which react-router never sees. The location that finally
+    // arrives carries the list state from before that change, and applying it
+    // undid the change: switch the view mode, click a filter preset, and the
+    // view mode's late location switched the preset off again, so the next
+    // click on it switched it back on. A real Back, Forward or link moves the
+    // address bar first, so its location and the address bar agree.
     const lastSyncedSearchRef = React.useRef<string>(location.search);
     const lastWrittenListStateRef = React.useRef<string | undefined>(undefined);
     useEffect(() => {
@@ -199,9 +210,12 @@ export function useDataTableController<M extends Record<string, any> = any, USER
         if (lastSyncedSearchRef.current === location.search) return;
         lastSyncedSearchRef.current = location.search;
 
+        const urlListState = listStateOf(location.search);
+        if (urlListState !== listStateOf(window.location.search)) return;
+        if (urlListState === lastWrittenListStateRef.current) return;
+
         const { filterValues: urlFilterValues, sortBy: urlSortBy } = parseFilterAndSort(location.search);
         const urlSearchString = parseSearchString(location.search);
-        if (encodeListState(urlFilterValues, urlSortBy, urlSearchString) === lastWrittenListStateRef.current) return;
 
         setFilterValues(applyFixedFilter<Extract<keyof M, string> | (string & {})>(urlFilterValues ?? defaultFilter, fixedFilter));
         if (urlSortBy && fixedFilter && !checkFilterCombination(fixedFilter, urlSortBy)) {
@@ -633,6 +647,16 @@ function encodeListState(filterValues: FilterValues<string> | undefined,
     searchString: string | undefined): string {
     const search = searchString ? `search=${encodeURIComponent(searchString)}` : "";
     return [encodeFilterAndSort(filterValues, sortBy), search].filter(Boolean).join("&");
+}
+
+/**
+ * The list state a query string carries, in that canonical spelling: two query
+ * strings that differ only in encoding, order or other params (`__view`) read
+ * the same.
+ */
+function listStateOf(search: string): string {
+    const { filterValues, sortBy } = parseFilterAndSort(search);
+    return encodeListState(filterValues, sortBy, parseSearchString(search));
 }
 
 function parseSearchString(search: string): string | undefined {
