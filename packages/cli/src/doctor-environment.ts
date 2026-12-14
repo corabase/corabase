@@ -53,7 +53,7 @@ export interface AtlasBinaryState {
  * Atlas version). `tooling/scripts/check-templates.mjs` holds it to that range,
  * beside the same constant in `@corabase/server-postgres`.
  */
-export const ATLAS_WINDOWS_VERSION = "1.2.3";
+export const ATLAS_WINDOWS_VERSION = "1.4.4";
 
 /** `@ariga/atlas` added as a dev dependency where the project keeps it. */
 function atlasAddCommand(manager: string, workspaceDir: string | null | undefined): string {

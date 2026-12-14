@@ -24,8 +24,23 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const DIST = path.join(ROOT, "packages", "server-postgres", "dist");
 const ENTRY = path.join(DIST, "index.es.js");
 
-/** rolldown's region comment for a file of the execa package. */
-const EXECA = /^\/\/#region \S*\/node_modules\/execa\//m;
+/**
+ * A file of the execa package, as a chunk names it: rolldown's region comment,
+ * which rolldown 1.4 stopped writing, or a path in the chunk's sourcemap.
+ */
+const EXECA_REGION = /^\/\/#region \S*\/node_modules\/execa\//m;
+const EXECA_SOURCE = /\/node_modules\/execa\//;
+
+function hasMap(file) {
+    return existsSync(`${file}.map`);
+}
+
+function carriesExeca(file) {
+    if (EXECA_REGION.test(readFileSync(file, "utf8"))) return true;
+    if (!hasMap(file)) return false;
+    const { sources = [] } = JSON.parse(readFileSync(`${file}.map`, "utf8"));
+    return sources.some(source => EXECA_SOURCE.test(source));
+}
 const STATIC_IMPORT = /^(?:import|export)\b[^;]*?\bfrom\s*["'](\.{1,2}\/[^"']+\.js)["']|^import\s*["'](\.{1,2}\/[^"']+\.js)["']/gm;
 
 function staticClosure(entry) {
@@ -45,14 +60,18 @@ function staticClosure(entry) {
 const built = existsSync(ENTRY);
 
 test("server-postgres: execa is in the built dist, so the marker this gate looks for is real", { skip: !built && "not built" }, () => {
-    const carriers = readdirSync(DIST).filter(name => name.endsWith(".js") && EXECA.test(readFileSync(path.join(DIST, name), "utf8")));
-    assert.ok(carriers.length > 0, "no file in packages/server-postgres/dist carries execa's region comment; update the marker");
+    const carriers = readdirSync(DIST).filter(name => name.endsWith(".js") && carriesExeca(path.join(DIST, name)));
+    assert.ok(carriers.length > 0, "no file in packages/server-postgres/dist carries execa's region comment or names it in its sourcemap; update the marker");
 });
 
 test("server-postgres: importing the driver does not load execa", { skip: !built && "not built" }, () => {
     const files = staticClosure(ENTRY);
     assert.ok(files.length > 1);
-    const offenders = files.filter(file => EXECA.test(readFileSync(file, "utf8")));
+    // A chunk with neither marker would pass unread, so every one on the path needs its
+    // map, except rolldown's own runtime helpers, which come from no module.
+    const unreadable = files.filter(file => !hasMap(file) && !path.basename(file).startsWith("rolldown-runtime-"));
+    assert.deepEqual(unreadable.map(file => path.relative(ROOT, file)), [], "these files load with the driver and have no sourcemap to read");
+    const offenders = files.filter(carriesExeca);
     assert.deepEqual(
         offenders.map(file => path.relative(ROOT, file)),
         [],

@@ -113,6 +113,12 @@ export function linkLocalPackages(projectPath: string) {
     const resolvePaths = [path.join(repoRoot, "packages", "server")];
     const honoPath = getPackageDir("hono", resolvePaths);
     const drizzlePath = getPackageDir("drizzle-orm", resolvePaths);
+    // vite is an optional peer of `@corabase/app`, so a registry install shares
+    // the project's copy. Linked from the working tree, `@corabase/app/vitePlugin`
+    // is typed against the copy in `packages/app` instead, and when vite ships a
+    // patch the frontend's `plugins: [...]` mixes two `Plugin` types and tsc
+    // fails with TS2321 (excessive stack depth). Same cure as hono.
+    const vitePath = getPackageDir("vite", [path.join(repoRoot, "packages", "app")]);
 
     for (const pkgPath of pkgPaths) {
         if (!fs.existsSync(pkgPath)) continue;
@@ -131,6 +137,7 @@ export function linkLocalPackages(projectPath: string) {
             }
             if (name === "hono") return `link:${honoPath}`;
             if (name === "drizzle-orm") return `link:${drizzlePath}`;
+            if (name === "vite") return `link:${vitePath}`;
             return undefined;
         };
 

@@ -6,6 +6,10 @@
 
 - **A filter set right after switching the view mode stays set.** react-router can commit the view mode's navigation seconds after the click on a busy page, and the table applied the filters that late location carried, which were from before the click. So a filter preset clicked in that window switched itself off, and the next click on it switched it back on. The same went for a sort, a search or a cleared filter. The table now ignores a location older than the address bar. Back, Forward and links still apply theirs.
 
+### Security
+
+- **Dependencies are raised to their newest release in the same major, which clears the published advisories that reach shipped code.** `@corabase/server` and `@corabase/server-postgres` take `ws` 8.23.2: a peer that flooded pings while not reading made the server buffer pongs until it ran out of memory, and realtime sockets answer pings before they authenticate. `@corabase/firebase` takes `react-router` 8.5.4 (polynomial route matching on a crafted path) and accepts `firebase` 13. `@corabase/mcp` takes `@modelcontextprotocol/server` 2.5.0, which resolves `zod` 4.6.7 (memory exhaustion on oversized collections). `execa` now resolves `cross-spawn` 7.1.2 (command injection on Windows). New scaffolds start from `ws` ^8.23.2, `zod` ^4.6.7, `react-router` ^8.5.4, `react` ^19.3.1, `vite` ^8.4.2 and `@ariga/atlas` ^1.4.4, and the Windows guide and `cora doctor` point at the Atlas 1.4.4 Windows binary.
+
 ## [0.42.0] - 2026-12-10
 
 ### Breaking

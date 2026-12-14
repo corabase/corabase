@@ -1,5 +1,5 @@
 ---
-sourceHash: b6cfb3bd9297154c
+sourceHash: 0296d2fc7ecba45b
 title: Windows
 sidebar_label: Windows
 description: Instale e execute um projeto Corabase no Windows — o que funciona nativamente, a única ferramenta (Atlas) que precisa de seu próprio binário do Windows para db push, db generate e db migrate, e quando usar o WSL2 em vez disso.
@@ -38,7 +38,7 @@ Baixe o binário do Windows do Atlas, salve-o como `atlas.exe` e adicione sua pa
 ```powershell
 $dir = "$env:LOCALAPPDATA\Programs\atlas"
 New-Item -ItemType Directory -Force $dir | Out-Null
-Invoke-WebRequest https://release.ariga.io/atlas/atlas-windows-amd64-v1.2.3.exe -OutFile "$dir\atlas.exe"
+Invoke-WebRequest https://release.ariga.io/atlas/atlas-windows-amd64-v1.4.4.exe -OutFile "$dir\atlas.exe"
 [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
 ```
 
@@ -48,7 +48,7 @@ Abra um novo terminal para que ele reconheça o novo `PATH` e verifique:
 atlas version
 ```
 
-A versão 1.2.3 é a versão mais antiga que o scaffold aceita (`"@ariga/atlas": "^1.2.3"`). No Linux e macOS, a instalação obtém a versão 1.x mais recente, portanto, qualquer versão 1.x posterior também funcionará aqui: basta alterar a versão na URL. Apenas uma compilação x64 é publicada; o Windows on Arm a executa por meio de emulação.
+A versão 1.4.4 é a versão mais antiga que o scaffold aceita (`"@ariga/atlas": "^1.4.4"`). No Linux e macOS, a instalação obtém a versão 1.x mais recente, portanto, qualquer versão 1.x posterior também funcionará aqui: basta alterar a versão na URL. Apenas uma compilação x64 é publicada; o Windows on Arm a executa por meio de emulação.
 
 A CLI procura primeiro em `node_modules/.bin` e depois consulta o Windows (`where atlas`), portanto, assim que `atlas.exe` estiver no `PATH`, os três comandos irão encontrá-lo:
 
@@ -65,7 +65,7 @@ Um projeto gerado por uma versão mais antiga do `@corabase/cli` declara `@ariga
 ```json
 {
     "optionalDependencies": {
-        "@ariga/atlas": "^1.2.3"
+        "@ariga/atlas": "^1.4.4"
     }
 }
 ```

@@ -1,5 +1,5 @@
 ---
-sourceHash: b6cfb3bd9297154c
+sourceHash: 0296d2fc7ecba45b
 title: Windows
 sidebar_label: Windows
 description: Installa ed esegui un progetto Corabase su Windows — cosa funziona nativamente, l'unico strumento (Atlas) che necessita del proprio binario per Windows per db push, db generate e db migrate, e quando usare invece WSL2.
@@ -50,7 +50,7 @@ al `PATH` del tuo utente. In PowerShell:
 ```powershell
 $dir = "$env:LOCALAPPDATA\Programs\atlas"
 New-Item -ItemType Directory -Force $dir | Out-Null
-Invoke-WebRequest https://release.ariga.io/atlas/atlas-windows-amd64-v1.2.3.exe -OutFile "$dir\atlas.exe"
+Invoke-WebRequest https://release.ariga.io/atlas/atlas-windows-amd64-v1.4.4.exe -OutFile "$dir\atlas.exe"
 [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
 ```
 
@@ -60,7 +60,7 @@ Apri un nuovo terminale, in modo che rilevi il nuovo `PATH`, e verificalo:
 atlas version
 ```
 
-La versione 1.2.3 è la versione minima accettata dallo scaffold (`"@ariga/atlas": "^1.2.3"`).
+La versione 1.4.4 è la versione minima accettata dallo scaffold (`"@ariga/atlas": "^1.4.4"`).
 Su Linux e macOS l'installazione scarica la versione 1.x più recente, quindi anche qualsiasi versione 1.x
 successiva funzionerà qui: basta sostituire la versione nell'URL. È pubblicata solo una build x64;
 Windows on Arm la esegue tramite emulazione.
@@ -84,7 +84,7 @@ in `backend/package.json`:
 ```json
 {
     "optionalDependencies": {
-        "@ariga/atlas": "^1.2.3"
+        "@ariga/atlas": "^1.4.4"
     }
 }
 ```

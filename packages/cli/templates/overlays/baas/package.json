@@ -22,8 +22,8 @@
         "@corabase/cli": "workspace:*",
         "@corabase/mcp": "workspace:*",
         "@corabase/types": "workspace:*",
-        "@types/node": "^22.19.4",
-        "tsx": "^4.20.6",
+        "@types/node": "^22.20.8",
+        "tsx": "^4.23.15",
         "typescript": "^6.0.3"
     },
     "dependencies": {

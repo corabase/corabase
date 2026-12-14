@@ -23,7 +23,7 @@
     "devDependencies": {
         "@corabase/cli": "workspace:*",
         "@corabase/types": "workspace:*",
-        "concurrently": "^10.0.4",
+        "concurrently": "^10.1.0",
         "typescript": "^6.0.3"
     },
     "engines": {

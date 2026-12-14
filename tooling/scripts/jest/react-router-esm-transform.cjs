@@ -17,6 +17,9 @@
  * says, so ts-jest cannot help here at all; we transpile those directly,
  * handing TypeScript a `.js` filename so it emits CommonJS.
  *
+ * The `.js` path also covers `@remix-run/route-pattern`, which react-router 8.5
+ * matches paths with: a `"type": "module"` package of plain ESM `.js`.
+ *
  * The packages' own `.ts`/`.tsx` keep using plain ts-jest. This is reachable
  * from a package only if its `transformIgnorePatterns` lifts the relevant
  * packages out of the blanket `node_modules` exclusion.

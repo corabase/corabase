@@ -38,12 +38,12 @@
     "@corabase/ui": "workspace:*",
     "@corabase/utils": "workspace:*",
     "@types/dagre": "0.7.54",
-    "@xyflow/react": "12.11.2",
+    "@xyflow/react": "12.12.1",
     "dagre": "0.8.5",
     "monaco-editor": "^0.56.0",
     "pgsql-ast-parser": "12.0.2",
     "prism-react-renderer": "^2.4.1",
-    "react-dropzone": "^19.1.1"
+    "react-dropzone": "^19.3.0"
   },
   "peerDependencies": {
     "react": "^19.2.7",
@@ -81,22 +81,22 @@
     ]
   },
   "devDependencies": {
-    "@jest/globals": "^30.4.1",
-    "@tailwindcss/vite": "^4.3.3",
-    "@testing-library/jest-dom": "^7.0.0",
-    "@testing-library/react": "^16.3.2",
+    "@jest/globals": "^30.5.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.1.2",
-    "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^6.0.4",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "babel-plugin-react-compiler": "19.0.0-beta-ebf51a3-20250411",
-    "jest": "^30.4.2",
-    "react-router": "^8.3.0",
-    "tailwindcss": "^4.3.3",
-    "ts-jest": "^29.4.12",
+    "jest": "^30.5.2",
+    "react-router": "^8.5.4",
+    "tailwindcss": "^4.3.5",
+    "ts-jest": "^29.4.15",
     "typescript": "^6.0.3",
-    "vite": "^8.1.5"
+    "vite": "^8.4.2"
   },
   "files": [
     "dist"

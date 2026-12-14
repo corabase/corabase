@@ -47,14 +47,14 @@
     "@corabase/types": "workspace:*"
   },
   "devDependencies": {
-    "@jest/globals": "^30.4.1",
+    "@jest/globals": "^30.5.2",
     "@corabase/types": "workspace:*",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.1.2",
-    "jest": "^30.4.2",
-    "ts-jest": "^29.4.12",
+    "@types/node": "^26.6.12",
+    "jest": "^30.5.2",
+    "ts-jest": "^29.4.15",
     "typescript": "^6.0.3",
-    "vite": "^8.1.5"
+    "vite": "^8.4.2"
   },
   "exports": {
     ".": {

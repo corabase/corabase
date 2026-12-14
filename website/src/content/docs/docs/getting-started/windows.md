@@ -49,7 +49,7 @@ your user `PATH`. In PowerShell:
 ```powershell
 $dir = "$env:LOCALAPPDATA\Programs\atlas"
 New-Item -ItemType Directory -Force $dir | Out-Null
-Invoke-WebRequest https://release.ariga.io/atlas/atlas-windows-amd64-v1.2.3.exe -OutFile "$dir\atlas.exe"
+Invoke-WebRequest https://release.ariga.io/atlas/atlas-windows-amd64-v1.4.4.exe -OutFile "$dir\atlas.exe"
 [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
 ```
 
@@ -59,7 +59,7 @@ Open a new terminal, so it picks up the new `PATH`, and check it:
 atlas version
 ```
 
-Version 1.2.3 is the oldest release the scaffold accepts (`"@ariga/atlas": "^1.2.3"`).
+Version 1.4.4 is the oldest release the scaffold accepts (`"@ariga/atlas": "^1.4.4"`).
 On Linux and macOS the install takes the newest 1.x, so any later 1.x release
 works here too: swap the version in the URL. Only an x64 build is published;
 Windows on Arm runs it under emulation.
@@ -84,7 +84,7 @@ in `backend/package.json`:
 ```json
 {
     "optionalDependencies": {
-        "@ariga/atlas": "^1.2.3"
+        "@ariga/atlas": "^1.4.4"
     }
 }
 ```

@@ -59,6 +59,9 @@ const SHIPPING_FORMS: Record<string, string> = {
     "side-effect": "frontend/src/main.ts",
     "export-from": "frontend/src/main.ts",
     "dynamic-literal": "frontend/src/main.ts",
+    // `const p = "…"; import(p)`: Vite 8.4's rolldown folds the constant into
+    // the import, so this ships like the literal form (it did not before).
+    "dynamic-variable": "frontend/src/main.ts",
     "package-name-preserve-symlinks": "frontend/src/main.ts"
 };
 
@@ -107,13 +110,13 @@ const FOREIGN_REFERENCE_FORMS = ["outside-new-url", "node-modules-new-url"];
 const SMALL_INLINED_FORMS = ["html-poster-small", "html-unquoted-small", "html-meta-small", "css-image-set-small"];
 
 /**
- * Forms the bundler does not follow: `createRequire(…)(path)`, `import(variable)`,
+ * Forms the bundler does not follow: `createRequire(…)(path)`,
  * a computed `new URL(…)` and `import.meta.resolve(…)`
  * put no backend code in the bundle (the control proves it), so there is
  * nothing to refuse. In a browser they fail at runtime.
  */
 const NON_SHIPPING_FORMS = [
-    "create-require", "dynamic-variable",
+    "create-require",
     // SEC-FIX-3: `new URL` over a concatenation or a variable, and
     // `import.meta.resolve`, are not assets to Vite: nothing is copied.
     "new-url-concat", "new-url-variable", "meta-resolve"

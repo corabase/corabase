@@ -11,19 +11,19 @@
     "start:dev": "tsx src/index.ts"
   },
   "dependencies": {
-    "@ariga/atlas": "^1.2.3",
-    "@aws-sdk/client-s3": "^3.1096.0",
-    "@hono/node-server": "^2.1.6",
+    "@ariga/atlas": "^1.4.4",
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@hono/node-server": "^2.1.11",
     "@corabase/server": "workspace:*",
     "@corabase/server-postgres": "workspace:*",
     "dotenv": "^17.4.2",
-    "drizzle-orm": "^0.45.2",
-    "hono": "^4.13.16",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.24",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.1.2",
-    "tsx": "^4.23.1",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.15",
     "typescript": "^6.0.3"
   },
   "gitHead": "e42be25c08d53e4b59790f8619ba848cce455363",

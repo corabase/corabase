@@ -90,6 +90,10 @@ allowBuilds:
   '@ariga/atlas': true
   '@firebase/util': true
   '@google/genai': false
+  # jest-haste-map (jest 30.5+) pulls this in. Its install script only compiles
+  # from source when no prebuilt `@parcel/watcher-<platform>` binary matches,
+  # and every platform this repo builds on has one, so the script stays off.
+  '@parcel/watcher': false
   cpu-features: true
   # Deliberately off. esbuild's postinstall replaces its `bin/esbuild` JS shim
   # with the native binary as a startup optimisation — but pnpm has already

@@ -1,5 +1,5 @@
 ---
-sourceHash: b6cfb3bd9297154c
+sourceHash: 0296d2fc7ecba45b
 title: Windows
 sidebar_label: Windows
 description: Ein Corabase-Projekt unter Windows installieren und ausführen – was nativ funktioniert, das eine Tool (Atlas), das eine eigene Windows-Binärdatei für db push, db generate und db migrate benötigt, und wann stattdessen WSL2 verwendet werden sollte.
@@ -50,7 +50,7 @@ zu Ihrem Benutzer-`PATH` hinzu. In PowerShell:
 ```powershell
 $dir = "$env:LOCALAPPDATA\Programs\atlas"
 New-Item -ItemType Directory -Force $dir | Out-Null
-Invoke-WebRequest https://release.ariga.io/atlas/atlas-windows-amd64-v1.2.3.exe -OutFile "$dir\atlas.exe"
+Invoke-WebRequest https://release.ariga.io/atlas/atlas-windows-amd64-v1.4.4.exe -OutFile "$dir\atlas.exe"
 [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
 ```
 
@@ -60,7 +60,7 @@ Invoke-WebRequest https://release.ariga.io/atlas/atlas-windows-amd64-v1.2.3.exe 
 atlas version
 ```
 
-Version 1.2.3 ist die älteste Version, die das Scaffold akzeptiert (`"@ariga/atlas": "^1.2.3"`).
+Version 1.4.4 ist die älteste Version, die das Scaffold akzeptiert (`"@ariga/atlas": "^1.4.4"`).
 Unter Linux und macOS verwendet die Installation die neueste 1.x-Version, daher funktioniert hier auch
 jede neuere 1.x-Version: Ersetzen Sie einfach die Version in der URL. Es wird nur ein x64-Build veröffentlicht;
 Windows on Arm führt ihn unter Emulation aus.
@@ -85,7 +85,7 @@ Ein Projekt, das mit einer älteren Version von `@corabase/cli` erstellt wurde, 
 ```json
 {
     "optionalDependencies": {
-        "@ariga/atlas": "^1.2.3"
+        "@ariga/atlas": "^1.4.4"
     }
 }
 ```

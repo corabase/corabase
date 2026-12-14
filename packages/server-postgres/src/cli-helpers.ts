@@ -218,7 +218,7 @@ export function describeDevAddCommand(
  * the oldest release that range accepts. A pinned URL keeps the advice
  * reproducible; `tooling/scripts/check-templates.mjs` holds it to the range.
  */
-export const ATLAS_WINDOWS_VERSION = "1.2.3";
+export const ATLAS_WINDOWS_VERSION = "1.4.4";
 
 /**
  * How to install Atlas on Windows, as lines for the terminal.
