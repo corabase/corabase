@@ -10,9 +10,9 @@ export interface AuthorSocials {
 export interface Author {
     name: string;
     title: string;
-    url: string;
-    image_url: string;
-    email: string;
+    url?: string;
+    image_url?: string;
+    email?: string;
     socials?: AuthorSocials;
 }
 
