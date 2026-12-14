@@ -500,7 +500,7 @@ export function StudioHomePage({
                             <span className="text-xs font-mono text-text-secondary dark:text-text-secondary-dark">
                                 app.ts
                             </span>
-                            <span className="text-[11px] font-mono text-text-disabled dark:text-text-disabled-dark">
+                            <span className="text-xs font-mono text-text-disabled dark:text-text-disabled-dark">
                                 TypeScript
                             </span>
                         </div>
