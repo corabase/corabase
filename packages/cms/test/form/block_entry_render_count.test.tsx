@@ -81,6 +81,9 @@ function renderForm(properties: PostgresProperties, values: Row) {
 }
 
 describe("a block array the user is not typing into", () => {
+    // Sixty entries rendered and three keystrokes under jsdom: 16 s on one CI
+    // runner and over the package's 30 s default on another (December 2026),
+    // so it gets the time its sibling, keystroke_render_count, already has.
     it("does not re-render its entries", async () => {
         const properties: PostgresProperties = {
             title: { type: "string", name: "Title" },
@@ -111,5 +114,5 @@ describe("a block array the user is not typing into", () => {
             expect(mockChips.n).toBe(0);
         }
         expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("txxx");
-    });
+    }, 120_000);
 });
