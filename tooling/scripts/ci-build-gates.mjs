@@ -121,6 +121,14 @@ failure, in a wave. 0.13.0 removed two exports from it with nothing here to
 notice. Reads dist/index.d.ts, hence after the build.`
     },
     {
+        run: "check:surfaces:exports",
+        why: `The exports of \`@corabase/cms\`, \`app\`, \`ui\`, \`studio\` and
+\`server-postgres\`, which \`check:api-surface\` does not read, as a baseline in
+\`contracts/surfaces/exports.txt\`. Report mode, like \`check:surfaces\`: it
+warns when a commit changed them without banking the file. Reads each entry
+point's built .d.ts, hence after the build.`
+    },
+    {
         run: "check:docs-imports",
         why: `Documentation is the one consumer of the API that is never compiled. A
 skill can instruct people to import a deleted symbol indefinitely and

@@ -373,7 +373,17 @@ function pathResolves(documented, mounted) {
 const methodMatches = (documented, mounted) =>
     mounted === "ALL" || mounted === documented || (documented === "HEAD" && mounted === "GET");
 
-export function checkEndpointIndex(root = DEFAULT_ROOT) {
+/**
+ * The routes the server registers, read statically: `{method, path}` for each,
+ * and the findings about the scan itself (an unmapped router, a stale MOUNTS
+ * entry, a data API the generator no longer matches).
+ *
+ * Its own function because two gates read it: {@link checkEndpointIndex}
+ * compares it with the docs, and `tooling/scripts/surfaces.mjs` keeps it as the
+ * HTTP route baseline, where removing a route from the code and the docs
+ * together is still a removal.
+ */
+export function collectRoutes(root = DEFAULT_ROOT) {
     const findings = [];
 
     // ── the map covers every router in the server ─────────────────────────
@@ -487,6 +497,12 @@ export function checkEndpointIndex(root = DEFAULT_ROOT) {
         throw new Error("Extracted no routes at all — the guard is checking nothing.");
     }
 
+    return { routes, routeSpecs, findings, modules: receivers.size };
+}
+
+export function checkEndpointIndex(root = DEFAULT_ROOT) {
+    const { routes, routeSpecs, findings, modules } = collectRoutes(root);
+
     // ── every one of them is in the table, under its own method ───────────
     //
     // Keyed `METHOD path`, and read from the table's rows. This used to collect
@@ -590,7 +606,7 @@ export function checkEndpointIndex(root = DEFAULT_ROOT) {
         }
     }
 
-    return { findings, routes: routes.size, modules: receivers.size, paramRows, reserved: reserved.size, endpointRows };
+    return { findings, routes: routes.size, modules, paramRows, reserved: reserved.size, endpointRows };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

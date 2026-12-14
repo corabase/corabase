@@ -538,6 +538,17 @@ reads source (TSX_TSCONFIG_PATH maps @corabase/* onto src), so a stale
 dist cannot make it pass.`
     },
     {
+        run: "check:surfaces",
+        why: `Every public surface \`check:api-surface\` does not read — HTTP routes,
+query grammar and error codes; headers, cookies, socket frames and database
+names; the CLI's commands, flags, JSON error codes and exit codes;
+\`corabase.json\` keys; environment variables — as committed baselines in
+\`contracts/surfaces/\`. Report mode until the 1.0 surface is decided: it
+warns when a commit changed one without banking the baseline, and fails only
+when a scanner reads nothing. Reads source (TSX_TSCONFIG_PATH maps
+@corabase/* onto src), so it runs before the build.`
+    },
+    {
         run: "check:portable-core",
         why: `What the request path depends on Node for. A ratchet, not a wall: the
 baseline may shrink and may never grow, so a branch that puts a new

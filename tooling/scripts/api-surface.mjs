@@ -84,7 +84,7 @@ const EXTRA_ENTRY_POINTS = [
     {
         pkg: "@corabase/server/functions",
         dts: "packages/server/dist/functions/index.d.ts",
-        mustHaveMembers: ["rebase"]
+        mustHaveMembers: ["corabase"]
     },
     // What every `backend/schema/*.ts` imports: the table builders. A tenant's
     // schema module is evaluated by the runtime image's copy of the server, so
@@ -116,9 +116,12 @@ const EXTRA_ENTRY_POINTS = [
  * function and cron imports, so the one entry that must never be empty is the
  * one that was empty. If a TypeScript upgrade breaks the resolution again, this
  * fails loudly instead of quietly recording a bare name.
+ *
+ * The singleton is `corabase` since the rename (0.39); `rebase` is its
+ * deprecated alias, so the floor names the one that stays.
  */
 const MUST_HAVE_MEMBERS = {
-    "@corabase/server": ["rebase"],
+    "@corabase/server": ["corabase"],
     "@corabase/types": ["CronJobContext"]
 };
 

@@ -1,0 +1,473 @@
+/**
+ * Baselines for every public surface `check:api-surface` does not cover.
+ *
+ * `check:api-surface` pins the export names of eight entry points. Everything
+ * else a project or a caller depends on had no baseline at all: the HTTP
+ * routes, the query grammar and the error codes; the headers, cookies, socket
+ * frames and database names on the wire; the CLI's commands, flags, JSON error
+ * codes and exit codes; the keys of `corabase.json`; the environment variables;
+ * and the exports of the admin packages. Removing any of them passed CI.
+ *
+ * Each surface is rendered from the code, never written by hand, into
+ * `contracts/surfaces/<name>.txt`:
+ *
+ *   - `http`        routes, query parameters and operators, API error codes
+ *   - `wire`        headers, cookies, socket frames, database names
+ *   - `cli`         commands, flags, `--json` error codes, exit codes
+ *   - `config`      `corabase.json` key paths, from its published schema
+ *   - `env`         every environment variable the shipped code reads
+ *   - `deprecated`  `@deprecated` aliases TypeScript cannot see (see below)
+ *   - `exports`     `cms`, `app`, `ui`, `studio`, `server-postgres`, read from
+ *                   the built `.d.ts` (`--exports`, after the build)
+ *
+ * Every surface is in REPORT mode until the 1.0 surface is decided (the
+ * `enforced` flag below): a local run writes the baseline, removals included,
+ * so a cut is in the same diff as the change that made it; a CI run warns when
+ * the committed baseline is behind the code. Nothing fails yet, except a
+ * scanner that finds nothing, which means the gate is checking nothing.
+ * Turning a surface's `enforced` on makes a removal fail until
+ * `pnpm write:surfaces` banks it.
+ *
+ * `deprecated` is the one list meant to shrink to nothing: each line is an
+ * alias written `/** @deprecated *\/ export { A as B }`, where the tag sits on
+ * an export specifier and TypeScript never reads it, so no editor shows the
+ * strike-through the tag promises.
+ *
+ *     pnpm check:surfaces              # the source-read surfaces
+ *     pnpm check:surfaces:exports      # the built exports (after the build)
+ *     pnpm write:surfaces              # bank both on purpose
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { RESERVED_QUERY_KEYS } from "../../packages/common/src/data/filter-dialect";
+import * as types from "../../packages/types/src/index";
+import { REST_TO_CANONICAL } from "../../packages/types/src/types/filter-operators";
+import { extractSurface, staleDistMessage, staleTargets } from "./api-surface.mjs";
+import { collectRoutes } from "./docs-verify/check-endpoint-index.mjs";
+import { collectErrorCodes } from "./docs-verify/check-error-codes.mjs";
+import {
+    braced, cliFlags, compareSurface, configKeyPaths, decide, deprecatedReexports,
+    envNames, renderSurface, sourceFiles, stripComments
+} from "./surfaces-lib.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const OUT = path.join(ROOT, "contracts", "surfaces");
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+const rel = (abs: string) => path.relative(ROOT, abs);
+
+interface Section { name: string; lines: string[] }
+interface Surface {
+    name: string;
+    title: string;
+    intro: string;
+    /** Report mode while false. Flip per surface once its 1.0 shape is decided. */
+    enforced: boolean;
+    built?: boolean;
+    collect: () => Promise<Section[]> | Section[];
+}
+
+/** The packages whose code ships: every `packages/*` with a `src`. */
+const PACKAGE_DIRS = fs.readdirSync(path.join(ROOT, "packages"))
+    .filter(name => fs.existsSync(path.join(ROOT, "packages", name, "src")))
+    .sort();
+
+function nonEmpty(surface: string, section: string, lines: string[]): string[] {
+    if (lines.length === 0) {
+        throw new Error(`surfaces: ${surface} / ${section} read nothing — the scanner no longer matches the code, so it is checking nothing.`);
+    }
+    return lines;
+}
+
+// ── http ────────────────────────────────────────────────────────────────────
+
+function collectHttp(): Section[] {
+    const { routeSpecs } = collectRoutes(ROOT) as { routeSpecs: { method: string; path: string }[] };
+    const routes = routeSpecs.map(r => `${r.method} ${r.path}`);
+    const query = [
+        ...[...RESERVED_QUERY_KEYS].map(key => `?${key}`),
+        ...Object.keys(REST_TO_CANONICAL).map(op => `?<column>=${op}.<value>`)
+    ];
+    const { codes, families } = collectErrorCodes(ROOT) as {
+        codes: Map<string, { statuses: Map<number, string[]> }>;
+        families: Map<string, string[]>;
+    };
+    const errors = [
+        ...[...codes].map(([code, { statuses }]) => {
+            const list = [...statuses.keys()].sort((a, b) => a - b);
+            return list.length ? `${code} ${list.join(" / ")}` : code;
+        }),
+        ...[...families.keys()].map(prefix => `${prefix}* (family)`)
+    ];
+    return [
+        { name: "routes",
+lines: nonEmpty("http", "routes", routes) },
+        { name: "query",
+lines: nonEmpty("http", "query", query) },
+        { name: "errors",
+lines: nonEmpty("http", "errors", errors) }
+    ];
+}
+
+// ── wire ────────────────────────────────────────────────────────────────────
+
+const legacy = (name: string) => /^(x-rebase-|__rb_|rebase_|rebase$|REBASE_)/.test(name) ? `${name} (legacy)` : name;
+
+/**
+ * `x-` headers that belong to someone else: a proxy's, or a vendor API this
+ * code calls. Every other `x-` literal is one Corabase sends or reads.
+ */
+const FOREIGN_HEADER = /^x-(forwarded-|real-ip$|amz-|github-)/;
+
+function collectWire(): Section[] {
+    const headers = new Set<string>();
+    for (const [key, value] of Object.entries(types)) {
+        if (/_HEADER$/.test(key) && typeof value === "string") headers.add(value.toLowerCase());
+    }
+    const cookies = new Set<string>();
+    const database = new Set<string>();
+    for (const pkg of PACKAGE_DIRS) {
+        for (const file of sourceFiles(path.join(ROOT, "packages", pkg, "src"))) {
+            const text = stripComments(fs.readFileSync(file, "utf8"));
+            for (const m of text.matchAll(/["'`](x-[a-z0-9-]*[a-z0-9])["'`]/g)) if (!FOREIGN_HEADER.test(m[1])) headers.add(m[1]);
+            for (const m of text.matchAll(/["'`](__(?:rb|cora|corabase)_[a-z0-9_]+)["'`]/g)) cookies.add(m[1]);
+            // A name this framework creates in a customer's database: roles,
+            // the schema, CDC triggers, publications, notify channels.
+            for (const m of text.matchAll(/\bconst\s+[A-Z][A-Z0-9_]*\s*(?::\s*string\s*)?=\s*"((?:cora|rebase)(?:_[a-z0-9_]+)?)"/g)) database.add(m[1]);
+        }
+    }
+    const socket = read("packages/server-postgres/src/websocket.ts");
+    const inbound = new Set<string>();
+    for (const m of stripComments(socket).matchAll(/\bcase\s+"([A-Za-z_]+)":|\btype\s*===\s*"([A-Za-z_]+)"/g)) inbound.add(m[1] ?? m[2]);
+    const outbound = new Set<string>();
+    for (const m of stripComments(socket).matchAll(/\btype:\s*"([A-Z][A-Z_]+)"/g)) outbound.add(m[1]);
+    const frames = stripComments(read("packages/types/src/types/websockets.ts"));
+    for (const m of frames.matchAll(/extends WebSocketMessage\s*\{\s*type:\s*([^;]+);/g)) {
+        for (const literal of m[1].matchAll(/"([A-Za-z_]+)"/g)) outbound.add(literal[1]);
+    }
+    return [
+        { name: "headers",
+lines: nonEmpty("wire", "headers", [...headers].map(legacy)) },
+        { name: "cookies and browser storage keys",
+lines: nonEmpty("wire", "cookies", [...cookies].map(legacy)) },
+        { name: "socket frames in",
+lines: nonEmpty("wire", "socket frames in", [...inbound]) },
+        { name: "socket frames out",
+lines: nonEmpty("wire", "socket frames out", [...outbound]) },
+        { name: "database names",
+lines: nonEmpty("wire", "database names", [...database].map(legacy)) }
+    ];
+}
+
+// ── cli ─────────────────────────────────────────────────────────────────────
+
+/** The arguments of the call whose \`(\` is at \`open\`, split at top-level commas. */
+function topLevelArguments(source: string, open: number): string[] {
+    const args: string[] = [];
+    let depth = 0, quote = "", start = open + 1;
+    for (let i = open; i < source.length; i++) {
+        const ch = source[i];
+        if (quote) {
+            if (ch === "\\") i++;
+            else if (ch === quote) quote = "";
+            continue;
+        }
+        if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+        else if ("([{".includes(ch)) depth++;
+        else if (")]}".includes(ch)) {
+            if (--depth === 0) { args.push(source.slice(start, i)); break; }
+        } else if (ch === "," && depth === 1) { args.push(source.slice(start, i)); start = i + 1; }
+    }
+    return args;
+}
+
+async function collectCli(): Promise<Section[]> {
+    const cliDir = path.join(ROOT, "packages/cli/src");
+    const cliTs = read("packages/cli/src/cli.ts");
+    const commandList = /const namespacedCommands\s*=\s*\[([^\]]*)\]/.exec(cliTs);
+    if (!commandList) throw new Error("surfaces: `namespacedCommands` is no longer a literal in packages/cli/src/cli.ts");
+    const commands = new Set([...commandList[1].matchAll(/"([^"]+)"/g)].map(m => `cora ${m[1]}`));
+
+    // A group's subcommands, from the list its dispatch reads.
+    for (const m of cliTs.matchAll(/case\s+"([a-z-]+)":\s*return\s*\{\s*subcommands:\s*\(await import\("([^"]+)"\)\)\.([A-Z_]+)/g)) {
+        const mod: Record<string, unknown> = await import(path.join(cliDir, `${m[2]}.ts`));
+        const list = mod[m[3]];
+        if (!Array.isArray(list) || list.length === 0) throw new Error(`surfaces: ${m[3]} in ${m[2]} is not a list of subcommands`);
+        for (const sub of list) commands.add(`cora ${m[1]} ${String(sub)}`);
+    }
+    const cloud: { CLOUD_GROUP_NAMES?: readonly string[]; GROUP_ALIASES?: Record<string, string> } =
+        await import(path.join(cliDir, "commands/cloud/index.ts"));
+    for (const group of nonEmpty("cli", "cloud groups", [...(cloud.CLOUD_GROUP_NAMES ?? [])])) commands.add(`cora cloud ${group}`);
+    for (const [alias, group] of Object.entries(cloud.GROUP_ALIASES ?? {})) commands.add(`cora cloud ${alias} = ${group}`);
+
+    const files = sourceFiles(cliDir, [".ts"]);
+    const texts = new Map(files.map(f => [f, fs.readFileSync(f, "utf8")]));
+    const resolveNamed = (name: string): string | undefined => {
+        for (const text of texts.values()) {
+            const clean = stripComments(text);
+            const declared = new RegExp(`export\\s+const\\s+${name}\\b[^=]*=\\s*\\{`).exec(clean);
+            if (declared) return braced(clean, declared.index + declared[0].length - 1);
+        }
+        return undefined;
+    };
+    const flags: string[] = [];
+    for (const [file, text] of texts) {
+        for (const [command, flag, value] of cliFlags(text, rel(file), resolveNamed)) {
+            flags.push(`cora ${command} ${flag} ${value}`);
+        }
+    }
+    // Every cloud command also takes the family's global flags
+    // (`parseCloudArgs` merges them in): one line each, not one per command.
+    const globalCloud = resolveNamed("GLOBAL_CLOUD_FLAGS");
+    if (globalCloud === undefined) throw new Error("surfaces: GLOBAL_CLOUD_FLAGS is no longer exported from the CLI");
+    for (const m of globalCloud.matchAll(/"(--?[a-zA-Z][a-zA-Z0-9-]*)"\s*:\s*("[^"]+"|\[[A-Za-z]+\]|[A-Za-z.]+)/g)) {
+        flags.push(`cora cloud <any> ${m[1]} ${m[2].replace(/"/g, "")}`);
+    }
+    const rootFlags = /export const ROOT_FLAGS\s*=\s*\{/.exec(cliTs);
+    if (!rootFlags) throw new Error("surfaces: ROOT_FLAGS is no longer declared in packages/cli/src/cli.ts");
+    for (const m of braced(cliTs, rootFlags.index + rootFlags[0].length - 1).matchAll(/"(--?[a-z-]+)"\s*:\s*("[^"]+"|[A-Za-z]+)/g)) {
+        flags.push(`cora ${m[1]} ${m[2].replace(/"/g, "")}`);
+    }
+
+    const jsonCodes = new Set<string>();
+    const exitCodes = new Set<string>();
+    for (const text of texts.values()) {
+        const clean = stripComments(text);
+        // The two emitters of the JSON error envelope: \`failAsJson(message,
+        // code, …)\` and the cloud family's \`fail(message, hint, code)\`. A
+        // message or a hint is a sentence; the code is one lowercase word.
+        for (const call of clean.matchAll(/\b(?:failAsJson|fail)\(/g)) {
+            // The arguments after the first, split at top-level commas: a code
+            // is a whole argument (\`"usage"\`, \`code ?? "error"\`), never a
+            // word inside a message's template or a ternary.
+            for (const arg of topLevelArguments(clean, call.index + call[0].length - 1).slice(1)) {
+                const lit = /^(?:[\w.]+\s*\?\?\s*)?"([a-z][a-z0-9]*(?:_[a-z0-9]+)*)"$/.exec(arg.trim());
+                if (lit) jsonCodes.add(lit[1]);
+            }
+        }
+        for (const m of clean.matchAll(/\bcode:\s*(?:\w+\s*\?\?\s*)?"([a-z][a-z0-9]*(?:_[a-z0-9]+)*)"/g)) jsonCodes.add(m[1]);
+        for (const m of clean.matchAll(/process\.exit(?:Code\s*=\s*|\()\s*(\d+)/g)) exitCodes.add(`exit ${m[1]}`);
+    }
+    return [
+        { name: "commands",
+lines: nonEmpty("cli", "commands", [...commands]) },
+        { name: "flags",
+lines: nonEmpty("cli", "flags", flags) },
+        { name: "json error codes",
+lines: nonEmpty("cli", "json error codes", [...jsonCodes]) },
+        { name: "exit codes",
+lines: nonEmpty("cli", "exit codes", [...exitCodes]) }
+    ];
+}
+
+// ── config, env, deprecated ─────────────────────────────────────────────────
+
+function collectConfig(): Section[] {
+    const schema = JSON.parse(read("website/public/schemas/corabase.json"));
+    return [{ name: "corabase.json",
+lines: nonEmpty("config", "corabase.json", configKeyPaths(schema)) }];
+}
+
+function collectEnv(): Section[] {
+    const names = new Set<string>();
+    const files = [
+        ...PACKAGE_DIRS.flatMap(pkg => sourceFiles(path.join(ROOT, "packages", pkg, "src"), [".ts", ".tsx", ".mts", ".mjs", ".js"])),
+        ...sourceFiles(path.join(ROOT, "infra/docker"), [".mjs", ".js", ".ts"])
+    ];
+    for (const file of files) {
+        const text = fs.readFileSync(file, "utf8");
+        const envSchemaModule = /(^|\/)env\.ts$/.test(file) && text.includes("z.object(");
+        for (const name of envNames(text, { envSchemaModule })) names.add(name);
+    }
+    return [{ name: "variables",
+lines: nonEmpty("env", "variables", [...names].map(legacy)) }];
+}
+
+function collectDeprecated(): Section[] {
+    const lines: string[] = [];
+    for (const pkg of PACKAGE_DIRS) {
+        for (const file of sourceFiles(path.join(ROOT, "packages", pkg, "src"))) {
+            for (const [alias, target] of deprecatedReexports(fs.readFileSync(file, "utf8"))) {
+                lines.push(`@corabase/${pkg}: ${alias} → ${target}`);
+            }
+        }
+    }
+    return [{ name: "aliases editors do not see as deprecated",
+lines }];
+}
+
+// ── exports (built) ─────────────────────────────────────────────────────────
+
+/** The admin packages, and the one driver package, `check:api-surface` does not read. */
+const EXPORT_PACKAGES = ["app", "cms", "server-postgres", "studio", "ui"];
+
+function exportTargets(): { pkg: string; dts: string }[] {
+    const targets: { pkg: string; dts: string }[] = [];
+    for (const name of EXPORT_PACKAGES) {
+        const manifest = JSON.parse(read(`packages/${name}/package.json`));
+        for (const [sub, entry] of Object.entries<unknown>(manifest.exports ?? {})) {
+            const typesPath = typeof entry === "object" && entry !== null
+                ? (entry as { types?: unknown }).types ?? ((entry as { import?: { types?: unknown } }).import?.types)
+                : undefined;
+            if (typeof typesPath !== "string" || !typesPath.endsWith(".d.ts")) continue;
+            targets.push({
+                pkg: `@corabase/${name}${sub === "." ? "" : sub.slice(1)}`,
+                dts: path.posix.join("packages", name, typesPath)
+            });
+        }
+    }
+    return targets;
+}
+
+function collectExports(): Section[] {
+    return exportTargets().map(target => ({
+        name: target.pkg,
+        lines: nonEmpty("exports", target.pkg, String(extractSurface(target)).split("\n").filter(line => line.trim() && !line.startsWith("#")))
+    }));
+}
+
+// ── the surfaces ────────────────────────────────────────────────────────────
+
+const SURFACES: Surface[] = [
+    {
+        name: "http",
+enforced: false,
+collect: collectHttp,
+        title: "HTTP surface: routes, query grammar, error codes.",
+        intro: `
+Routes are every route the server registers (the scan \`check:endpoint-index\`
+uses); a data-driven family (a table's CRUD, a project's functions) is one
+line. Query is the reserved parameters and the filter operators. Errors are the
+API error codes with every status each is raised with.`
+    },
+    {
+        name: "wire",
+enforced: false,
+collect: collectWire,
+        title: "Wire names: headers, cookies, socket frames, database names.",
+        intro: `
+Names a deployed client, proxy or database already holds. (legacy) marks a
+pre-Corabase spelling that is still written or read.`
+    },
+    {
+        name: "cli",
+enforced: false,
+collect: collectCli,
+        title: "CLI surface: commands, flags, --json error codes, exit codes.",
+        intro: `
+A flag line is \`cora <command> <flag> <type>\`, or \`<flag> <other flag>\` for an
+alias. Commands are the dispatch list, each group's subcommands and the cloud
+groups.`
+    },
+    {
+        name: "config",
+enforced: false,
+collect: collectConfig,
+        title: "corabase.json: every key path the published schema accepts.",
+        intro: `
+Read from website/public/schemas/corabase.json, the schema editors validate
+against. <name> is a key the project chooses.`
+    },
+    {
+        name: "env",
+enforced: false,
+collect: collectEnv,
+        title: "Environment variables the shipped code reads.",
+        intro: `
+From every package's src and the runtime image's entrypoint. Public and
+internal names are not told apart yet: that is the registry this list is the
+start of. (legacy) is a REBASE_ name, copied to its CORABASE_ twin.`
+    },
+    {
+        name: "deprecated",
+enforced: false,
+collect: collectDeprecated,
+        title: "Deprecated aliases TypeScript does not report.",
+        intro: `
+Each is written \`/** @deprecated */ export { Target as Alias }\`. The tag sits on
+an export specifier, which TypeScript does not read, so no editor marks the
+alias deprecated. This list should only shrink: declare the alias as its own
+\`const\` or \`type\` with the tag, or remove it.`
+    },
+    {
+        name: "exports",
+enforced: false,
+built: true,
+collect: collectExports,
+        title: "Exports of the admin packages and the Postgres driver.",
+        intro: `
+Rendered like contracts/server.api.txt, from each entry point's built .d.ts:
+\`kind Name { members }\`. check:api-surface guards the runtime packages; these
+are the ones it does not read.`
+    }
+];
+
+// ── run ─────────────────────────────────────────────────────────────────────
+
+const args = process.argv.slice(2);
+const write = args.includes("--write");
+const strict = args.includes("--strict");
+const ci = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
+const onlyIndex = args.indexOf("--only");
+const only = onlyIndex >= 0 ? args[onlyIndex + 1] : undefined;
+const wantBuilt = args.includes("--exports") || (write && !args.includes("--source"));
+const wantSource = !args.includes("--exports");
+
+const selected = SURFACES.filter(s =>
+    (only ? s.name === only : true) && (s.built ? wantBuilt : wantSource)
+);
+if (selected.length === 0) {
+    console.error(`surfaces: nothing selected (${args.join(" ") || "no arguments"}).`);
+    process.exit(1);
+}
+if (selected.some(s => s.built)) {
+    const stale = staleTargets(exportTargets().map(target => ({ ...target, mustHaveMembers: [] })));
+    if (stale.length) {
+        console.error(staleDistMessage(stale));
+        process.exit(1);
+    }
+}
+
+const SHOW = 30;
+let failed = false;
+fs.mkdirSync(OUT, { recursive: true });
+for (const surface of selected) {
+    const file = path.join(OUT, `${surface.name}.txt`);
+    const text = renderSurface({ title: surface.title,
+intro: surface.intro,
+sections: await surface.collect() });
+    const baseline = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    const diff = compareSurface(baseline, text);
+    const verdict = decide(diff, { enforced: surface.enforced,
+ci,
+write,
+strict });
+    const mode = surface.enforced ? "enforced" : "report";
+    const lines = text.split("\n").filter(l => l && !l.startsWith("#") && !l.startsWith("## ")).length;
+
+    if (!diff.removed.length && !diff.added.length) {
+        if (baseline !== text && !ci) fs.writeFileSync(file, text); // a header-only change
+        console.log(`✓ ${surface.name}: ${lines} lines, unchanged (${mode})`);
+        continue;
+    }
+    console.log(`${verdict.fail ? "✗" : "•"} ${surface.name}: ${lines} lines, ${diff.removed.length} removed or changed, ${diff.added.length} added (${mode})`);
+    for (const key of diff.removed.slice(0, SHOW)) console.log(`    - ${key}`);
+    if (diff.removed.length > SHOW) console.log(`    … and ${diff.removed.length - SHOW} more removed`);
+    for (const key of diff.added.slice(0, verdict.fail ? 0 : 10)) console.log(`    + ${key}`);
+    if (!verdict.fail && diff.added.length > 10) console.log(`    … and ${diff.added.length - 10} more added`);
+
+    if (verdict.bank) {
+        fs.writeFileSync(file, text);
+        console.log(`    wrote ${rel(file)}: commit it with the change`);
+    }
+    if (verdict.warn) {
+        const removed = diff.removed.length ? ` Removed or changed: ${diff.removed.slice(0, 10).join("; ")}${diff.removed.length > 10 ? "; …" : ""}.` : "";
+        console.log(`::warning file=${rel(file)},title=${surface.name} baseline is behind the code::${diff.removed.length} removed or changed, ${diff.added.length} added, not committed. Run \`pnpm write:surfaces\` and commit ${rel(file)}.${removed}`);
+    }
+    if (verdict.fail) {
+        failed = true;
+        console.log(`    ${surface.name} is enforced: a removal is a break. Put it back, or bank it on purpose with \`pnpm write:surfaces\`.`);
+    }
+}
+process.exit(failed ? 1 : 0);
