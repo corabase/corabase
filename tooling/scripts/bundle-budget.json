@@ -2,35 +2,34 @@
     "targets": {
         "app/frontend/dist": {
             "chunks": {
-                "corabase-core": 560285,
-                "corabase-ui": 329016,
-                "index": 246134,
-                "vendor-react-dom": 178416,
-                "corabase-client": 119247,
-                "vendor-dnd": 49885,
-                "vendor-lucide": 19083,
-                "corabase-common": 2584,
-                "rolldown-runtime": 1084,
+                "corabase-core": 578702,
+                "corabase-ui": 323850,
+                "index": 244184,
+                "vendor-react-dom": 206315,
+                "corabase-client": 119656,
+                "vendor-dnd": 49822,
+                "vendor-lucide": 19427,
+                "corabase-common": 2563,
+                "rolldown-runtime": 1169,
                 "useSidePanel": 664,
-                "vendor-react-router": 359,
-                "identity": 145
+                "vendor-react-router": 363
             },
-            "totalBytes": 1506902,
-            "totalGzipBytes": 470611
+            "totalBytes": 1546715,
+            "totalGzipBytes": 483525
         },
         "sdk-minimal": {
             "chunks": {
-                "sdk-minimal": 140487
+                "sdk-minimal": 142585
             },
-            "totalBytes": 140487,
-            "totalGzipBytes": 42457
+            "totalBytes": 142585,
+            "totalGzipBytes": 43157
         },
         "cms-shell": {
             "chunks": {
-                "cms-shell": 839367
+                "cms-shell": 843296
             },
-            "totalBytes": 839367,
-            "totalGzipBytes": 276708
+            "totalBytes": 843296,
+            "totalGzipBytes": 275388
         }
     }
 }
