@@ -6,6 +6,7 @@ import { act, render } from "@testing-library/react";
 import { createBrowserRouter, useLocation, useSearchParams } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import type { AdminCollection, EntityTableController } from "@corabase/cms-types";
+import type { FilterValues } from "@corabase/types";
 
 /**
  * react-router writes a navigation's history entry at once, but hands the new
@@ -63,7 +64,7 @@ const collection: AdminCollection = {
     properties: {}
 };
 
-const SHIPPED = { status: ["==", "shipped"] as [string, unknown] };
+const SHIPPED: FilterValues<string> = { status: ["==", "shipped"] };
 
 let controller: EntityTableController;
 let committedSearch = "";
