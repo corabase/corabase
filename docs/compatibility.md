@@ -34,7 +34,7 @@ publication.
 
 ## Readiness by subsystem
 
-**Last revised 14 September 2026, against 0.21.0.** Re-read it at each minor; a
+**Last revised 15 December 2026, against 0.42.0.** Re-read it at each minor; a
 rating that has not moved in three releases is either settled or forgotten, and
 this note is here so the difference gets checked.
 
@@ -52,9 +52,9 @@ The three ratings mean:
 
 | Subsystem | Rating | What the rating rests on |
 |---|---|---|
-| REST API + generated SDK | Stable | The wire contract is versioned and gated; `client-sdk-e2e` drives register → sign-in → RLS-scoped reads → refresh → storage → realtime end to end |
+| REST API + generated SDK | Stable | Routes, query names, headers and cookies have a baseline (`contracts/surfaces/http.txt` and `wire.txt`, in report mode until 1.0; see [The gates that hold these](#the-gates-that-hold-these)); `client-sdk-e2e` drives register → sign-in → RLS-scoped reads → refresh → storage → realtime end to end |
 | Auth — email/password, OAuth, OIDC, magic link, one-time code | Stable | Twelve OAuth providers ship. The auth schema is a versioned contract, stamped and checked at boot |
-| Auth — MFA (TOTP) | Beta | Enrolment, verification and recovery work and are tested. Key rotation is implemented for the encryption key; there is no admin surface for resetting a locked-out user's factor |
+| Auth — MFA (TOTP) | Beta | Enrolment, verification and recovery work and are tested. Key rotation is implemented for the encryption key, and an admin resets a locked-out user's factor from Studio's user actions (`DELETE /api/admin/users/:uid/mfa`) |
 | Row-level security | Stable | The wedge of the product. `pnpm rls:check` audits a live database against fifteen checks, and the RLS e2e suite runs on every push |
 | Storage | Stable | Local, S3 and GCS. Default-deny in production since 0.17.0, and the scaffold ships an authorize hook |
 | Realtime | **Beta** | Every frame is a read under its subscriber's own RLS scope. Sockets of one user on one list share that read, and a list filtered on a column of the row (`where owner == me`) is only asked when a write can reach it: 5,000 users each watching their own rows cost **one** read per write, ~305 ms to deliver (measured, `tooling/scripts/bench-realtime-fanout.mts`). The limit is a list that RLS alone narrows: one read per distinct user per write, so 5,000 users on the same unfiltered list is 5,000 reads and ~2.6 s for the fan-out to finish. Correct at any scale; filter on the column the policy reads to stay at one read |
@@ -109,6 +109,131 @@ A canary is a build of `main` numbered as the release it is heading for:
 everything that had reached `main` when it was built, so a badge naming its
 version applies to you, and the note about the release before describes the stable release you came from.
 
+## What 1.0 promises
+
+At 1.0 the authored API stops changing in minors. This section says which part
+of it: a few hundred names and wire shapes, close to what our own apps, the
+examples, the docs and the agent skills already use. Everything else is declared
+experimental or internal before 1.0, so nobody builds on it by accident. Until
+1.0 ships, [the 0.x promise](#the-0x-promise) above still holds.
+
+### Package by package
+
+The release script versions every package together, so every package becomes
+1.0.0. The version number is shared; the promise is not.
+
+| Package | 1.0 promise |
+|---|---|
+| `@corabase/server` | **Frozen**, the curated names below, on the root, `/functions` and `/schema` |
+| `@corabase/server-postgres` | **Frozen**, the curated names below |
+| `@corabase/client` | **Frozen**, except the admin-plane SDK (users, keys, backups, schema, cron), which is **experimental** |
+| `@corabase/app` (with `/vitePlugin`) | **Frozen**, the curated names below |
+| `@corabase/cms` | **Frozen**, the curated names below |
+| `@corabase/ui` | **Frozen**: about 45 components by name and props, `cls`, `ErrorBoundary`, `Icon` and the token role names in `theme.css` |
+| `@corabase/studio` | **Frozen**: `CorabaseStudio` and its config |
+| `@corabase/rls-check` | **Frozen**: the binary's flags, exit codes and a versioned JSON result |
+| `@corabase/cli` | **Frozen**: the commands and documented flags listed below. `cora cloud` is **experimental**. The package's JavaScript exports are **internal** |
+| `@corabase/firebase` | **Experimental** |
+| `@corabase/plugin-ai`, `@corabase/plugin-insights`, `@corabase/plugin-review` | **Experimental** |
+| `@corabase/mcp` | **Internal** as a JavaScript API; its tools are outside the promise |
+| `@corabase/types`, `@corabase/cms-types`, `@corabase/common`, `@corabase/utils`, `@corabase/codegen`, `@corabase/inference`, `@corabase/forms` | **Internal**: no import-level promise. Import what you need from the frozen packages, which re-export it |
+| `@corabase/server/esm-resolve-cache`, `@corabase/app/debug`, `@corabase/cms/editor`, `/collection_editor_ui` and `/mcp-view` | **Internal**: entry points our own runtime image, Studio and saved apps use |
+
+The three meanings:
+
+- **Frozen**: a name or shape listed here is not removed, renamed or changed in
+  meaning before 2.0. New names may be added in any minor.
+- **Experimental**: shipped and usable, and may change in a minor with a
+  changelog entry.
+- **Internal**: shared between our own packages. Any release may change it.
+  `@corabase/types`, `common` and `utils` are internal to you, but the runtime
+  image swaps them in under every deployed app, so we still gate their exports
+  (`check:api-surface`): a removal there would break a deployed bundle at boot.
+
+### Hono and zod are part of the contract
+
+`defineFunction` takes and returns a `Hono<HonoEnv>` app, and the root
+re-exports zod's `z`. Corabase does not wrap either library: both are **pinned
+contracts**. The major of Hono and of zod that 1.0 ships with is part of the 1.x
+promise, and moving either to a new major is a Corabase major. The drizzle auth
+tables are internal.
+
+### The frozen names
+
+| Surface | Frozen | Outside the promise |
+|---|---|---|
+| Schema (`@corabase/server/schema`) | `defineTable`, `defineAuthTable`, `defineView`, `defineRpc`, `col.*` and its builders, `json.*`, `rel.*`, `pgEnum`, `sql`, `policy.*`, table hooks, `.transform()`, `InferRow`, `InferInsert`, `InferUpdate`, `database`, `bucket`, `queue`, `topic`, `StorageAuthorize`, `composeTableHooks` | Brand constants, `LEGACY_*` rewriters |
+| Functions (`@corabase/server/functions`) | `defineFunction`, `defineCron`, `corabase`, `logger`, the `get*`, `has*`, `is*` and `require*` auth helpers, `getSql`, `getSignal`, `rateLimit`, `getEnv`, `requireEnv`, `waitUntil`, `ApiError` | `HonoEnv` internals |
+| Server root (`@corabase/server`) | `initializeCorabaseBackend`, `createCorabaseBackend`, `CorabaseBackendOptions`, `loadEnv`, the OAuth provider factories, `createCustomAuthAdapter`, the storage controllers, `createEmailService`, the jobs API, the MCP tool types | The driver contract (moving to `@corabase/server/driver`), test helpers (moving to `@corabase/server/testing`), bundle, boot, pod, metrics and probe code |
+| Postgres (`@corabase/server-postgres`) | `createPostgresAdapter`, `createPostgresDatabaseConnection`, `openCorabase`, `postgresDriverConfigFromEnv` | CLI helpers, the drizzle auth tables, CDC and branching internals |
+| HTTP | Auth routes; data routes (list, query, count, get with `ETag`, create, update with `If-Match`, delete, bulk, batch, nested); storage routes; functions and RPC; realtime frames; `/health`, `/livez`, JWKS; the REST error envelope and `{data, meta}` | `/api/admin/*`, Studio's socket frames |
+| Client SDK (`@corabase/client`) | `createCorabaseClient` and its options, table CRUD and the query builder, `listen` and `observe`, the auth core (`signUp`, `signInWithEmail`, `signInWithOAuth`, `signOut`, the session), storage, `functions.invoke`, `rpc`, `batch`, `realtime.channel`, the offline config, and the generated `database.types.ts` | The admin plane (users, keys, backups, schema, cron), the Apple JS helpers, `@corabase/codegen` |
+| Admin (`@corabase/app`, `@corabase/cms`) | `Corabase`, `CorabaseAuth`, `CorabaseCMS`, `CorabaseShell`, `customizeTable` and its option types, the row hooks (`useRows`, `useRow`, `useRowWrites`, `useRowCount`, `useAggregate`), `CollectionPanel`, the record form and detail components, the built-in actions, one slot mechanism, one `FieldProps`, `CorabasePlugin`, the vite plugin's five functions | Context objects (use the `use*` hooks), `cms-types` as a package, `forms`, `app/debug`, saved apps |
+| UI kit (`@corabase/ui`) | About 45 components (names and props), `cls`, `ErrorBoundary`, `Icon`, the token role names | Class output, mixins, icons by name, charts, `VirtualTable` internals |
+| CLI | `init`, `dev`, `build`, `start`, `upgrade`, `schema generate`, `schema introspect`, `schema stale`, `db push`, `db generate`, `db migrate`, `generate-sdk`, `doctor`, `verify`, `status`, `skills install`, and their documented flags | `cora cloud`; the data, users, logs and console commands; `eject`; `db branch` |
+| Config and environment | `corabase.json` keys (`$schema`, `corabase`, `apps.*`, `telemetry`), the fixed project paths, about 30 environment variables (`DATABASE_URL`, `JWT_*`, `CORABASE_SERVICE_KEY`, `STORAGE_TYPE` with `S3_*` and `GCS_*`, `SMTP_*` and others), the `cora` schema, the roles `cora_user`, `cora_admin` and `cora_admin_request`, the `x-corabase-*` headers | Internal `CORABASE_*` plumbing |
+
+Before 1.0 each barrel is cut down to these names, and every frozen surface gets
+an enforced baseline, so a removal fails CI (see
+[The gates that hold these](#the-gates-that-hold-these)).
+
+### Deprecation: two releases for every removal
+
+A renamed or moved public name keeps its old spelling for at least one minor,
+as a declaration tagged `@deprecated` that names the replacement, so your editor
+strikes it through. A deprecated function also logs a warning once per process.
+The removal lands in a later release, never in the one that deprecates. Anything
+still deprecated when 1.0 ships stays until 2.0.
+
+### Names from before the rename
+
+Corabase was called Rebase until 0.39. Corabase no longer writes the old names,
+and reads each of these through 1.x, logging a warning once per process. They
+are removed in 2.0:
+
+- `REBASE_*` environment variables, read as their `CORABASE_*` names
+- a `rebase.json` project file, read as `corabase.json`
+- the `rebase` binary, which runs `cora`
+- the `"rebase"` key in `corabase.json`, read as `"corabase"`
+- the `rebase_*` MCP tool names, answered as their `corabase_*` names
+- the `x-rebase-*` request headers, read beside `x-corabase-*`
+- `rebase-storage:` file references, which stay in the rows that hold them and
+  always resolve
+
+The `Rebase*` code aliases (`RebaseClient`, the `rebase` singleton and the rest)
+are deprecated declarations until the 1.0 release candidate, which removes them.
+Names a database already holds (the `rebase` compatibility schema, stamps in
+existing rows, derived names) are never renamed: see contract 6 below.
+
+### Decided as they are
+
+The API audit found shapes that no decision changes. Each is frozen as it is at
+1.0, or outside the promise where the table above says so:
+
+| Finding | At 1.0 |
+|---|---|
+| `count`, `aggregate`, `query` and `bulk` share the `/:slug/:id` space, so a row whose text key is one of those words cannot be read by id | Frozen as is |
+| OAuth provider ids mount at `/auth/<id>` with no reserved-name check | Frozen as is |
+| Three SQL doors, where `corabase.sql` bypasses RLS under the plainest name and `sqlAsAdmin` and `getSql(c)` run under it | Frozen as is |
+| Seven flat `storage*` options beside the nested `jobs`, `push`, `mcp` and `history` in `CorabaseBackendOptions` | Frozen as is |
+| `setDefaultBackend`, `configureJwt` and `configureAccess` on the server root | Outside the promise |
+| `_setCorabaseMock` on the server root | Outside the promise: a test helper, moving to `@corabase/server/testing` |
+| Option types nothing exports (`RenditionCacheConfig` and others) | Frozen as is |
+| `CorabaseApiError` as both an interface and a class | Frozen as is |
+| The `tables` option meaning authored tables in one place and compiled tables in another | Frozen as is |
+| `@corabase/server/esm-resolve-cache` as an entry point | Outside the promise |
+| `signInWithLinkedin` beside `signInWithGitHub` | Frozen as is |
+| `cron.toggleJob(id, enabled)` | Outside the promise (admin plane) |
+| The client guessing slugs when it is given no `tables` | Frozen as is |
+| Plugin hooks that are never called (`modifyCollectionAsync`, `onCollectionChange`) | Frozen as is |
+| `sort` in `customizeTable` beside `orderBy` in `CollectionPanel` | Frozen as is |
+| `FormContext.formex`, which hands a custom field the `@corabase/forms` controller | Frozen as is |
+| `any` in published types | Frozen as is |
+| `--json` on a pipe following three rules | Frozen as is |
+| Commands with two spellings (`auth reset-password` and `users reset-password`, `cron` and `cloud cron`) | Frozen as is |
+| `ALLOW_REGISTRATION` beside `DISABLE_SELF_REGISTRATION` | Frozen as is |
+| `rls-check`'s flags, exit codes and JSON result; the UI kit's components and props; the token role names in `theme.css` | Frozen, with no gate yet |
+
 ## The versioned contracts
 
 The values below are read from source; treat the file references as the truth
@@ -121,9 +246,9 @@ grep -n "AUTH_SCHEMA_VERSION =" packages/server-postgres/src/auth/schema-version
 
 | # | Contract | Declared in | Checked in | Compatibility direction |
 |---|---|---|---|---|
-| 1 | `corabase` range in `corabase.json` | the user's project | CLI at build | project states which runtimes it accepts |
+| 1 | `corabase` range in `corabase.json` | the user's project | Corabase Cloud's deploy intake only: neither the CLI nor a self-hosted runtime evaluates the range | project states which runtimes it accepts |
 | 2 | `BUNDLE_FORMAT_VERSION` | `packages/types/src/types/project_manifest.ts` | `packages/server/src/boot/bundle.ts` | **backward compatible** where the layout allows — format 3 refuses formats 1 and 2 |
-| 3 | `RUNTIME_CONTRACT_VERSION` | same file | same file | **exact match, both directions** |
+| 3 | `RUNTIME_CONTRACT_VERSION` | same file | same file | **stays 1** — the runtime adapts to every bundle built for 1; only a bundle from before 0.40 is refused |
 | 4 | `AUTH_SCHEMA_VERSION` | `packages/server-postgres/src/auth/schema-version.ts` | at boot, against `cora.schema_meta` | **forward only** — new runtime migrates old databases |
 | 5 | `manifest.schemaVersion` | emitted by `cora build` | sent by the SDK as `x-corabase-schema` when configured | advisory — identifies which schema a client was built against |
 | 6 | Derived database identifiers | `contracts/derived-names.txt` | `pnpm check:derived-names` | **frozen** — a name a release emitted is never re-derived |
@@ -165,22 +290,22 @@ refusal to start.
 The bundle↔runtime contract major. Distinct from the `@corabase/server` package
 version, which may release any number of minors and patches while this stays put.
 
-**Read this before touching it.** The check is `!==`, not `>`:
+**It stays at 1, and is never bumped.** Contract 1 is the promise that every
+runtime image runs every bundle already deployed on it. When a framework change
+would break an older bundle on a newer image, the image adapts to the bundle it
+loads (it reads the bundle's own versions and behaves accordingly); it never
+refuses or crash-loops a bundle built for contract 1. A change that an old bundle
+cannot survive is designed again until it can, or takes `BUNDLE_FORMAT_VERSION`
+for a layout change, never this number.
 
-> a bundle targeting contract *N* runs **only** on a runtime implementing *N*
-
-so bumping it invalidates **every bundle ever built**, all at once, until each
-is rebuilt. That is the intended severity — it is the "nothing old can run here"
-lever — but it means a bump is a fleet-wide migration, not a release note. For
-the managed tier it must be sequenced with a rebuild of every tenant's bundle.
-
-If a change is *additive* and old bundles would still be correct, it wants
-`BUNDLE_FORMAT_VERSION` (or nothing at all), not this. 0.31 bumped it to 2,
-with bundle format 3: the schema model changed, and every tenant's bundle is
-rebuilt from migrated source. 0.40.0 bumped it to 3, when the database side
-moved to `cora`. 0.41.0 restarted Corabase's line at 1 for the same contract, so
-a bundle that says 3 is read as 1 — the one exception to `!==` — and a bundle of
-contract 2 is refused and told to rebuild with `cora build`.
+Its history explains the two numbers a runtime still recognises. 0.31 moved to
+contract 2 with bundle format 3, when the schema model changed and every
+tenant's bundle was rebuilt from migrated source. 0.40.0 called Corabase's first
+contract 3, when the database side moved to `cora`. 0.41.0 restarted Corabase's
+line at 1 for the same contract, so a bundle that says 3 is read as 1. A bundle
+of contract 2 was built before 0.40, against a database side still named
+`rebase`, and is the one bundle refused: the message tells its owner to rebuild
+with `cora build`.
 
 ### 4 — `AUTH_SCHEMA_VERSION` (currently 2)
 
@@ -338,12 +463,14 @@ later must not end up with two schemas.
 
 Said plainly, so nobody infers a promise that was never made:
 
-- The authored TypeScript API — `defineTable` and `customizeTable`, `initializeCorabaseBackend`
+- Before 1.0, the authored TypeScript API — `defineTable` and `customizeTable`, `initializeCorabaseBackend`
   options, admin props, SDK method names. 0.31 replaced collections with tables in a
   minor, with a codemod that proves the generated SQL unchanged. Breaking changes land in minors and
-  are announced in the changelog.
-- `@corabase/studio`, `@corabase/mcp`, `@corabase/inference`,
-  `@corabase/plugin-*` — these move fastest and have the fewest consumers.
+  are announced in the changelog. From 1.0, the names in
+  [What 1.0 promises](#what-10-promises) are frozen.
+- `@corabase/studio` beyond `CorabaseStudio` and its config, `@corabase/mcp`,
+  `@corabase/inference`, `@corabase/plugin-*` — these move fastest and have the
+  fewest consumers.
 - Anything under a package's `src/` that is not re-exported from its barrel.
   `packages/client/src/index.ts` carries a note explaining that its export list
   is curated precisely so an internal export cannot become public by accident.
@@ -365,8 +492,10 @@ None of the above is a convention — each has a test that fails when it breaks:
 | `tests/e2e/tests/client-sdk-e2e.ts` | the end-user path: register → sign in → RLS-scoped reads → refresh → storage → realtime |
 | `pnpm check:derived-names` | every column, constraint, junction, enum and policy name the framework derives — and that boot and `db push` derive them identically |
 | `pnpm rls:check` | the generated schema's policies |
-| `pnpm check:api-surface` | every export, and its members, of the five packages the image supplies — `@corabase/server`, `types`, `client`, `common`, `utils` — plus the `@corabase/server/functions` entry point, against the six sections of `contracts/server.api.txt`. These are the packages `infra/docker/entrypoint.mjs` symlinks over a deployed bundle's own copies, so removing an export from one is not a compile error for anyone — it is a boot failure across the fleet, during a rollout nobody asked for |
-| `pnpm test:gates` | the gates' own tests, over fixtures — forty-seven files, `check:api-surface` and the release-bump check below among them — so a gate that stops seeing what it guards fails here. `check:api-surface` spent its whole life unable to see a member disappear from `const corabase` |
+| `pnpm check:api-surface` | every export, and its members, of the five packages the image supplies — `@corabase/server`, `types`, `client`, `common`, `utils` — plus three subpaths, `@corabase/server/functions`, `@corabase/server/schema` and `@corabase/common/migrate`, against the eight sections of `contracts/server.api.txt`. These are the packages `infra/docker/entrypoint.mjs` symlinks over a deployed bundle's own copies, so removing an export from one is not a compile error for anyone — it is a boot failure across the fleet, during a rollout nobody asked for |
+| `pnpm check:surfaces` | a baseline per public surface in `contracts/surfaces/`: `http.txt` (routes, query names, error codes), `wire.txt` (headers, cookies, socket frames, roles), `cli.txt` (commands and flags), `config.txt` (`corabase.json` keys), `env.txt` (environment variables) and `deprecated.txt` (aliases editors cannot see). Report mode until each surface is settled for 1.0: a change is written into the file and warned about in CI. See [Not yet gated](#not-yet-gated) |
+| `pnpm check:surfaces:exports` | the built `.d.ts` exports of `@corabase/app`, `cms`, `server-postgres`, `studio` and `ui`, against `contracts/surfaces/exports.txt`, in report mode like the above. It runs after the build and refuses a stale `dist` |
+| `pnpm test:gates` | the gates' own tests, over fixtures — eighty files, `check:api-surface` and the release-bump check below among them — so a gate that stops seeing what it guards fails here. `check:api-surface` spent its whole life unable to see a member disappear from `const corabase` |
 | `node tooling/scripts/check-release-bump.mjs` | that the bump level a release ships under matches what the release did to the baselines above — run by `publish.yml` before the changelog is stamped |
 | saas CI | the control plane built against this repo's `main`, on its own pushes and nightly |
 
@@ -379,23 +508,21 @@ backfilled after the fact.
 The table above is what holds. These are the parts of the policy nothing holds
 yet, listed so that nobody reads a promise into them:
 
-- **No deprecation or support window.** While Corabase is `0.x` there is no written
-  rule for how long a deprecated export survives before removal, or how long an
-  older minor receives fixes. Security fixes land on the latest minor only.
-- **The HTTP wire format has no gate.** No `check:*` script diffs request and
-  response shapes against a baseline the way `check:api-surface` diffs exports; a
-  changed response shape is caught only by an e2e suite that happens to read it.
-- **CLI flags have no compatibility baseline.** The docs verifier fails when a
-  flag the skills, the examples or the marketing site use disappears; nothing
-  notices any other flag going, or a flag changing meaning.
+- **The new baselines only report.** `check:surfaces` and
+  `check:surfaces:exports` cover the HTTP wire format (routes, query names,
+  error codes), headers, cookies and socket frames, CLI commands and flags,
+  `corabase.json` keys, environment variables and the admin packages' exports.
+  Until a surface is switched to enforced, a removal is written into its
+  baseline and CI only warns, so the diff shows it but nothing stops it. Each
+  is enforced before 1.0. They pin names, not shapes: a changed response body is
+  still caught only by an e2e suite that happens to read it.
+- **Fixes reach the latest minor only.** No older minor receives fixes,
+  security fixes included. The deprecation window is the two-release rule in
+  [What 1.0 promises](#what-10-promises).
 - **A CI release records neither corpus.** The publish workflow records no bundle
   fixture and no schema snapshot; only the local release script tries, and it
   warns rather than stops when it cannot. 0.18 through 0.21 have no recorded
   project snapshot.
-- **The export surface is a gate, not a contract.** Whether the runtime-provided
-  packages' public exports become a seventh numbered contract — declared as the
-  `check:api-surface` baseline, compatible additively within a contract major —
-  is an open decision.
 
 ## Changing a contract
 
@@ -404,8 +531,7 @@ yet, listed so that nobody reads a promise into them:
    `@corabase/server`, or a member of one, is none of the six and is the single
    most dangerous change in the repository, because the code it breaks is already
    built and will not be recompiled. `pnpm check:api-surface` is what holds that
-   line; whether it becomes a seventh numbered contract is an open decision (see
-   *Not yet gated*, above).
+   line, and [What 1.0 promises](#what-10-promises) says which names are frozen.
 2. Add a fixture or snapshot for the **old** shape first, and watch it pass.
 3. Make the change and bump the constant.
 4. Confirm the old fixture still passes, or that it now fails *with the message
