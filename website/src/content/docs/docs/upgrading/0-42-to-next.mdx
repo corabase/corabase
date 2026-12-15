@@ -1,0 +1,42 @@
+---
+slug: docs/upgrading/0-42-to-next
+title: Upgrading 0.42 to the next release
+sidebar_label: 0.42 → next
+description: The breaking changes the next release carries for an app on 0.42 — new storage references are written as corabase-storage:, and STORAGE_REFERENCE_SCHEME is no longer exported.
+---
+
+# Upgrading 0.42 → next
+
+Nothing here is released yet. These are the `### Breaking` entries the next
+release carries for an app on 0.42.
+
+---
+
+## 153. Storage references are written as corabase-storage:, and STORAGE_REFERENCE_SCHEME is gone
+
+**Who this hits:** code that imports `STORAGE_REFERENCE_SCHEME` from
+`@corabase/client`, or that finds storage references in text by matching the
+string `rebase-storage:` itself.
+
+**What changed:** `storageReference()` writes `corabase-storage:posts/cover.png`
+where it wrote `rebase-storage:posts/cover.png`, and the admin panel's editor
+stores new images that way. `STORAGE_REFERENCE_SCHEME`, which named the old
+scheme, is no longer exported; `CORABASE_STORAGE_REFERENCE_SCHEME` names the one
+written now. Every reader in Corabase still takes both schemes, so text you
+stored before keeps resolving, and nothing rewrites it.
+
+**The symptom you would see:** a compile error on the import, or a check of
+your own that matches `rebase-storage:` and misses a reference written after
+the upgrade.
+
+**What to do:** test a value with `isStorageReference`, find references in text
+with `storageTargetsInText`, and parse one with `parseStorageReference`. All
+three take both schemes:
+
+```typescript
+import { isStorageReference, parseStorageReference } from "@corabase/client";
+
+if (isStorageReference(src)) {
+    const target = parseStorageReference(src); // { key, storageId? }
+}
+```
