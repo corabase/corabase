@@ -15,9 +15,10 @@ import {
     CorabaseApiError,
     type RealtimeConnectionState
 } from "@corabase/types";
-import { buildCompositeId, COMPOSITE_ID_SEPARATOR, warnDeprecated, withETag, type PrimaryKeyInfo } from "@corabase/common";
+import { buildCompositeId, COMPOSITE_ID_SEPARATOR, withETag, type PrimaryKeyInfo } from "@corabase/common";
 import { unref } from "@corabase/utils";
 import { readSqlScriptResult } from "./sql-script";
+import { CLIENT_IDENTIFIER } from "./version";
 import type { SqlScriptResult } from "@corabase/types";
 
 
@@ -992,7 +993,11 @@ export class CorabaseWebSocketClient {
             const message = {
                 type: "AUTHENTICATE",
                 requestId,
-                payload: this.impersonate !== undefined ? { token, impersonate: this.impersonate } : { token }
+                // `client` is the `x-corabase-client` header a browser socket
+                // cannot send: which SDK is calling.
+                payload: this.impersonate !== undefined
+                    ? { token, impersonate: this.impersonate, client: CLIENT_IDENTIFIER }
+                    : { token, client: CLIENT_IDENTIFIER }
             };
 
             if (!this.isConnected || !this.ws) {

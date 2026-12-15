@@ -62,7 +62,7 @@ describe("a large upload from the SDK", () => {
 
     /**
      * The SDK over `apps` in turn (one per request, round-robin: a load balancer), and what each request was.
-     * `answerOnly` keeps one name of the stored-object header and drops the other, as a server on one side of the rename would.
+     * `answerOnly` names the stored-object header as a server on one side of the rename would.
      */
     function sdk(apps: Hono<HonoEnv>[], answerOnly?: "Corabase-Upload-Result" | "Rebase-Upload-Result") {
         const seen: string[] = [];
@@ -77,7 +77,11 @@ describe("a large upload from the SDK", () => {
                 return Promise.resolve(app.request(url, init)).then(response => {
                     if (!answerOnly) return response;
                     const headers = new Headers(response.headers);
-                    headers.delete(answerOnly === "Corabase-Upload-Result" ? "Rebase-Upload-Result" : "Corabase-Upload-Result");
+                    // This server answers under the Corabase name; a server from
+                    // before the rename answered under the old one only.
+                    const value = headers.get("Corabase-Upload-Result");
+                    headers.delete("Corabase-Upload-Result");
+                    if (value !== null) headers.set(answerOnly, value);
                     return new Response(response.body, { status: response.status, headers });
                 });
             }
@@ -145,6 +149,16 @@ describe("a large upload from the SDK", () => {
         expect(fired("videos/a.mp4")).toEqual([expect.objectContaining({ size: 20 * MiB, contentType: "video/mp4" })]);
     });
 
+    it("answers the stored object under its Corabase name only", async () => {
+        const app = server();
+        const res = await app.request("/api/storage/tus", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}`, "Tus-Resumable": "1.0.0", "Upload-Length": "10", "Upload-Metadata": `key ${btoa("probe.bin")}` }
+        });
+        expect(res.headers.get("Corabase-Upload-Result")).toBe("on-complete");
+        expect(res.headers.get("Rebase-Upload-Result")).toBeNull();
+    });
+
     it.each(["Corabase-Upload-Result", "Rebase-Upload-Result"] as const)(
         "gets the stored object from a server that answers it only as %s",
         async (name) => {
@@ -191,7 +205,8 @@ describe("a large upload from the SDK", () => {
         app.post("/api/storage/tus", (c) => c.body(null, 201));
         const res = await app.request("/api/storage/tus", { method: "POST", headers: { Origin: "http://localhost:5173" } });
         const exposed = (res.headers.get("access-control-expose-headers") ?? "").split(",").map(name => name.trim().toLowerCase());
-        expect(exposed).toEqual(expect.arrayContaining(["location", "upload-offset", "corabase-upload-result", "rebase-upload-result"]));
+        expect(exposed).toEqual(expect.arrayContaining(["location", "upload-offset", "corabase-upload-result"]));
+        expect(exposed).not.toContain("rebase-upload-result");
     });
 });
 

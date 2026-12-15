@@ -1646,6 +1646,15 @@ export interface CorabaseProjectContract {
 export const SCHEMA_VERSION_HEADER = "x-corabase-schema";
 
 /**
+ * Header naming the SDK that sent a request: `js/<version>` from
+ * `@corabase/client`. A server reads and logs it and never refuses a request
+ * for it; it is how a server can tell which clients still call it once a wire
+ * shape changes. A browser socket cannot send headers, so the realtime socket
+ * carries the same value as `client` in its `AUTHENTICATE` frame.
+ */
+export const CLIENT_VERSION_HEADER = "x-corabase-client";
+
+/**
  * The schema header before the rename to Corabase. A server still reads it from
  * an older client; nothing sends it any more.
  */

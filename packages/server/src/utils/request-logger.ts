@@ -14,6 +14,7 @@
  */
 import type { Context, MiddlewareHandler } from "hono";
 import { routePath } from "hono/route";
+import { CLIENT_VERSION_HEADER } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
 import { logger as log } from "./logger";
 import { hostEnv } from "./host";
@@ -96,6 +97,14 @@ export function requestLogger(options?: RequestLoggerOptions): MiddlewareHandler
 
         if (contentLength) {
             data.contentLength = parseInt(contentLength, 10);
+        }
+
+        // Which SDK sent it (`js/0.43.0`), when it said: how a server tells
+        // which clients still call it before a wire shape changes. Only read
+        // and logged; nothing is refused for it.
+        const client = c.req.header(CLIENT_VERSION_HEADER);
+        if (client) {
+            data.client = client.slice(0, 64);
         }
 
         // Extract the user id from context if auth middleware ran.

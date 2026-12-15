@@ -47,6 +47,14 @@ const SAFELISTED = new Set([
     "cache-control", "content-language", "content-length", "content-type", "expires", "last-modified", "pragma"
 ]);
 
+/**
+ * Names the client still reads as a fallback, for a server from before the
+ * rename to Corabase that sent only them. No server of this release sends
+ * them, so there is nothing to expose; the fallback is for the older server,
+ * whose own CORS config exposed them.
+ */
+const LEGACY_FALLBACKS = new Set(["rebase-upload-result"]);
+
 function headersTheClientReads(): string[] {
     const names = new Set<string>();
     const walk = (dir: string) => {
@@ -66,7 +74,7 @@ function headersTheClientReads(): string[] {
     for (const match of fs.readFileSync(RESUMABLE_UPLOAD_SRC, "utf-8").matchAll(RESUMABLE_HEADER_READ)) {
         names.add(match[1].toLowerCase());
     }
-    return [...names].filter(name => !SAFELISTED.has(name)).sort();
+    return [...names].filter(name => !SAFELISTED.has(name) && !LEGACY_FALLBACKS.has(name)).sort();
 }
 
 describe("CORS exposes every response header the SDK reads", () => {
@@ -76,7 +84,7 @@ describe("CORS exposes every response header the SDK reads", () => {
         // A pattern that silently matched nothing would make every assertion
         // below vacuous. These three are read today, and losing any of them is
         // the bug this file exists for.
-        expect(read).toEqual(expect.arrayContaining(["etag", "retry-after", "x-request-id", "location", "upload-offset", "corabase-upload-result", "rebase-upload-result"]));
+        expect(read).toEqual(expect.arrayContaining(["etag", "retry-after", "x-request-id", "location", "upload-offset", "corabase-upload-result"]));
     });
 
     it("the runtime's CORS config names each one", async () => {

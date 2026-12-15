@@ -1,5 +1,6 @@
 import { describe, it, expect } from "@jest/globals";
-import { SCHEMA_VERSION_HEADER } from "@corabase/types";
+import { CLIENT_VERSION_HEADER, SCHEMA_VERSION_HEADER } from "@corabase/types";
+import { CLIENT_IDENTIFIER, CLIENT_VERSION } from "./version";
 import { createTransport } from "./transport";
 
 /**
@@ -18,6 +19,13 @@ import { createTransport } from "./transport";
  * the next edit.
  */
 describe("transport identity headers", () => {
+    it("says which SDK is calling, on every request: x-corabase-client: js/<version>", () => {
+        expect(CLIENT_VERSION_HEADER).toBe("x-corabase-client");
+        expect(CLIENT_IDENTIFIER).toBe(`js/${CLIENT_VERSION}`);
+        expect(createTransport({}).getHeaders()[CLIENT_VERSION_HEADER]).toBe(CLIENT_IDENTIFIER);
+        expect(createTransport({ token: "t", schemaVersion: "v2:x" }).getHeaders()[CLIENT_VERSION_HEADER]).toBe(CLIENT_IDENTIFIER);
+    });
+
     it("sends the schema version it was generated against", () => {
         const headers = createTransport({ schemaVersion: "v1:deadbeefdeadbeef" }).getHeaders();
         expect(headers[SCHEMA_VERSION_HEADER]).toBe("v1:deadbeefdeadbeef");

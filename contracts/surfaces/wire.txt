@@ -7,6 +7,7 @@
 ## headers
 x-corabase-access
 x-corabase-auth-flow
+x-corabase-client
 x-corabase-deployment
 x-corabase-impersonate
 x-corabase-probe
@@ -26,11 +27,11 @@ x-rebase-schema (legacy)
 x-rebase-simulate-api-key-id (legacy)
 x-rebase-simulate-role (legacy)
 x-rebase-simulate-user-id (legacy)
-x-rebase-simulated-context (legacy)
 x-refresh-token
 
 ## cookies and browser storage keys
 __corabase_history
+__corabase_refresh
 __corabase_test__
 __rb_refresh (legacy)
 

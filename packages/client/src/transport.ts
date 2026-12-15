@@ -1,4 +1,5 @@
-import { AggregateParams, type FilterCondition, FindParams as TypesFindParams, impersonationHeaders, type IncludeSpec, type LogicalCondition, CorabaseApiError, SCHEMA_VERSION_HEADER } from "@corabase/types";
+import { AggregateParams, type FilterCondition, FindParams as TypesFindParams, impersonationHeaders, type IncludeSpec, type LogicalCondition, CorabaseApiError, CLIENT_VERSION_HEADER, SCHEMA_VERSION_HEADER } from "@corabase/types";
+import { CLIENT_IDENTIFIER } from "./version";
 import { type IncludeNode, IncludeSpecError, normalizeInclude, RESERVED_QUERY_KEYS, resolveFindWindow, serializeFilter, serializeInclude, serializeLogicalCondition, serializeOrderBy } from "@corabase/common";
 
 // The canonical client error now lives in `@corabase/types` so every package
@@ -790,6 +791,7 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
     // that could overwrite the token would turn a caller's convenience into an
     // authentication bug.
     const defaultHeaders: Record<string, string> = {
+        [CLIENT_VERSION_HEADER]: CLIENT_IDENTIFIER,
         ...(config.headers ?? {}),
         ...(config.schemaVersion ? { [SCHEMA_VERSION_HEADER]: config.schemaVersion } : {}),
         ...(config.impersonate !== undefined ? impersonationHeaders(config.impersonate) : {})

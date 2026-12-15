@@ -205,7 +205,8 @@ are removed in 2.0:
   always resolve
 
 The `Rebase*` code aliases (`RebaseClient`, the `rebase` singleton and the rest)
-are deprecated declarations until the 1.0 release candidate, which removes them.
+are removed: import the `Corabase*` names. The CHANGELOG lists each one with its
+replacement.
 Names a database already holds (the `rebase` compatibility schema, stamps in
 existing rows, derived names) are never renamed: see contract 6 below.
 
@@ -229,7 +230,6 @@ The API audit found shapes that no decision changes. Each is frozen as it is at
 | `signInWithLinkedin` beside `signInWithGitHub` | Frozen as is |
 | `cron.toggleJob(id, enabled)` | Outside the promise (admin plane) |
 | The client guessing slugs when it is given no `tables` | Frozen as is |
-| Plugin hooks that are never called (`modifyCollectionAsync`, `onCollectionChange`) | Frozen as is |
 | `sort` in `customizeTable` beside `orderBy` in `CollectionPanel` | Frozen as is |
 | `FormContext.formex`, which hands a custom field the `@corabase/forms` controller | Frozen as is |
 | `any` in published types | Frozen as is |
@@ -380,13 +380,18 @@ every generated SDK reads as stale once.
 
 ### Who is calling
 
-Two more identifying signals, neither of which gates anything on its own:
+Three more identifying signals, none of which gates anything on its own:
 
 - **`GET /api/meta/schema-version`** is unauthenticated and answers with the
   project's `schemaVersion` *and* its `runtime` (`version` and `contract`). A
   CI job comparing its generated SDK against a live project needs no
   credentials, and neither does a client asking which runtime it is talking to.
-- **`User-Agent: corabase-cli/<version> rebase-cli/<version>`** goes on every `cora cloud` request.
+- **`x-corabase-client: js/<version>`** goes on every request `@corabase/client`
+  sends, and as `client` in the realtime socket's `AUTHENTICATE` frame. The
+  server logs it and refuses nothing for it. It is how a server can tell which
+  SDKs still call it before a wire shape changes; a request without it comes
+  from an SDK older than 0.43 or from something else.
+- **`User-Agent: corabase-cli/<version>`** goes on every `cora cloud` request.
   The control plane's wire format runs ahead of what is published to npm, so it
   needs to be able to answer an old client with `CLI_TOO_OLD` and the minimum
   version — which it can only do for a caller that says who it is.

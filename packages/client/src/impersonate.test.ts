@@ -1,5 +1,6 @@
 import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
 import { IMPERSONATE_HEADER, LEGACY_IMPERSONATE_HEADER } from "@corabase/types";
+import { CLIENT_IDENTIFIER } from "./version";
 import { createTransport } from "./transport";
 import { CorabaseWebSocketClient } from "./websocket";
 import { createCorabaseClient } from "./index";
@@ -52,8 +53,8 @@ describe("impersonate", () => {
     it("puts the uid on every HTTP request, beside the token", () => {
         const headers = createTransport({ token: "admin-token", impersonate: "user-b" }).getHeaders();
         expect(headers[IMPERSONATE_HEADER]).toBe("user-b");
-        // And under its old name, which a server from before the rename reads.
-        expect(headers[LEGACY_IMPERSONATE_HEADER]).toBe("user-b");
+        // Never under its old name: every server reads the Corabase one.
+        expect(headers[LEGACY_IMPERSONATE_HEADER]).toBeUndefined();
         expect(headers.Authorization).toBe("Bearer admin-token");
     });
 
@@ -72,7 +73,7 @@ describe("impersonate", () => {
         const stop = ws.listenCollection({ path: "notes" }, () => undefined, () => undefined);
         await settle();
 
-        expect(sent.find(m => m.type === "AUTHENTICATE")?.payload).toEqual({ token: "admin-token", impersonate: "user-b" });
+        expect(sent.find(m => m.type === "AUTHENTICATE")?.payload).toEqual({ token: "admin-token", impersonate: "user-b", client: CLIENT_IDENTIFIER });
         stop();
         ws.disconnect(true);
     });
@@ -87,7 +88,7 @@ describe("impersonate", () => {
         const stop = ws.listenCollection({ path: "notes" }, () => undefined, () => undefined);
         await settle();
 
-        expect(sent.find(m => m.type === "AUTHENTICATE")?.payload).toEqual({ token: "admin-token" });
+        expect(sent.find(m => m.type === "AUTHENTICATE")?.payload).toEqual({ token: "admin-token", client: CLIENT_IDENTIFIER });
         stop();
         ws.disconnect(true);
     });
@@ -113,7 +114,7 @@ describe("impersonate", () => {
 
             const stop = client.data.table("notes").listen({}, () => undefined, () => undefined);
             await settle();
-            expect(sent.find(m => m.type === "AUTHENTICATE")?.payload).toEqual({ token: "admin-token", impersonate: "user-b" });
+            expect(sent.find(m => m.type === "AUTHENTICATE")?.payload).toEqual({ token: "admin-token", impersonate: "user-b", client: CLIENT_IDENTIFIER });
 
             stop();
             client.close();

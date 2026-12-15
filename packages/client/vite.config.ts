@@ -1,6 +1,10 @@
+import { readFileSync } from "fs";
 import path from "path";
 
 import { defineConfig } from "vite";
+
+/** This package's version, which the SDK sends as `x-corabase-client: js/<version>` (`src/version.ts`). */
+const { version } = JSON.parse(readFileSync(path.resolve(__dirname, "package.json"), "utf-8")) as { version: string };
 
 const isExternal = (id: string) => {
     if (id.startsWith(".") || path.isAbsolute(id)) return false;
@@ -9,6 +13,9 @@ const isExternal = (id: string) => {
 };
 
 export default defineConfig(() => ({
+    define: {
+        __CORABASE_CLIENT_VERSION__: JSON.stringify(version)
+    },
     esbuild: {
         logOverride: { "this-is-undefined-in-esm": "silent" }
     },

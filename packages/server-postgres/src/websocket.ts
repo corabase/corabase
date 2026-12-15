@@ -176,6 +176,12 @@ interface ClientSession {
      * administrator, or a disabled target, ends the session.
      */
     impersonate?: string;
+    /**
+     * Which SDK opened the socket, as its `AUTHENTICATE` frame said
+     * (`js/<version>`): the `x-corabase-client` header a browser socket cannot
+     * send. Read and logged only; nothing is refused for it.
+     */
+    client?: string;
     /** When `user` was last confirmed against the credential, in ms. */
     checkedAt: number;
     /** After a check the auth store could not answer: no channel frame asks again before this, in ms. */
@@ -1296,7 +1302,7 @@ fetchAllowanceAt: Date.now() });
                 }
 
                 if (type === "AUTHENTICATE") {
-                    const { token, impersonate } = payload || {};
+                    const { token, impersonate, client } = payload || {};
                     if (!token) {
                         sendError("AUTH_ERROR", "INVALID_INPUT", "Token is required");
                         return;
@@ -1374,6 +1380,7 @@ fetchAllowanceAt: Date.now() });
                             // the instant it does.
                             session.credential = token;
                             session.impersonate = impersonate;
+                            session.client = typeof client === "string" ? client.slice(0, 64) : undefined;
                             session.checkedAt = Date.now();
                             scheduleExpiry(clientId, token);
                             // What this socket already holds open — a session
@@ -1389,7 +1396,7 @@ fetchAllowanceAt: Date.now() });
                             payload: { uid: verifiedUser.uid,
 roles: verifiedUser.roles }
                         }));
-                        wsDebug(`🔐 [WebSocket Server] Client ${clientId} authenticated as ${verifiedUser.uid}`);
+                        wsDebug(`🔐 [WebSocket Server] Client ${clientId} authenticated as ${verifiedUser.uid}${session?.client ? ` (${session.client})` : ""}`);
                     } else {
                         wsDebug(`[WS] replying AUTH_ERROR for requestId ${requestId} (invalid token)`);
                         sendError("AUTH_ERROR", "INVALID_TOKEN", "Invalid or expired token");

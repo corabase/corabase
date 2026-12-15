@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Breaking
+
+- **`STORAGE_REFERENCE_SCHEME` is no longer exported from `@corabase/client`.** It named `rebase-storage:`, the scheme storage references were written with before this release. References are now written as `corabase-storage:` (`CORABASE_STORAGE_REFERENCE_SCHEME`), and every reader still takes both, so text you stored keeps resolving. To test a value, use `isStorageReference`, which takes both schemes.
+
+### Added
+
+- **The SDK says which version is calling.** `@corabase/client` sends `x-corabase-client: js/<version>` on every request, and the same value as `client` in the realtime socket's `AUTHENTICATE` frame (a browser socket cannot send headers). The server logs it with the request and never refuses a request for it. The runtime's CORS allows any requested header, so nothing changes there; a backend with its own `cors()` and a fixed `allowHeaders` list must add `x-corabase-client`, or a browser on another origin refuses every SDK request.
+
+### Changed
+
+- **Corabase no longer writes names from before the rename; it still reads them.** New storage references are written as `corabase-storage:` (stored `rebase-storage:` references keep resolving everywhere). The SDK and the admin panel send only the `x-corabase-*` request headers (simulation, impersonation, auth flow, schema, saved app); a server still reads an `x-rebase-*` header from an older client and logs once per process that it did. The server no longer sends `X-Rebase-Simulated-Context`, `Rebase-Upload-Result` or `x-rebase-schema`, nor exposes them in CORS; every SDK since 0.39 reads the Corabase names. The CLI's `User-Agent` is `corabase-cli/<version>`. The refresh cookie is now also read as `__corabase_refresh`; it is still written as `__rb_refresh`, and the next release writes the new name, so a rolling deploy or a rollback signs nobody out. A project that set `cookieName` is not affected.
+
 ### Fixed
 
 - **A filter set right after switching the view mode stays set.** react-router can commit the view mode's navigation seconds after the click on a busy page, and the table applied the filters that late location carried, which were from before the click. So a filter preset clicked in that window switched itself off, and the next click on it switched it back on. The same went for a sort, a search or a cleared filter. The table now ignores a location older than the address bar. Back, Forward and links still apply theirs.
