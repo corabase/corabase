@@ -81,12 +81,10 @@ export function BoardSortableList<T>({
         // The scrollbar stays: this is the only thing on the page that scrolls
         // vertically, and hiding it left a column of cards with no sign that
         // there were more below the fold.
-        "flex flex-col p-2 transition-opacity duration-100 transition-bg ease-linear w-full overflow-y-auto flex-1 min-h-0 rounded-md",
-        isDragging && isDragOverColumn
-            ? "bg-surface-active"
-            : isDragging
-                ? "bg-surface-field hover:bg-surface-hover"
-                : "bg-surface-field"
+        // No fill at rest: the column header and the cards' hairlines mark the
+        // lane. The tint appears only on the lane a dragged card would land in.
+        "flex flex-col p-2 transition-colors duration-100 ease-linear w-full overflow-y-auto flex-1 min-h-0 rounded-md",
+        isDragging && isDragOverColumn ? "bg-surface-active" : ""
     ), [isDragging, isDragOverColumn]);
 
     return (

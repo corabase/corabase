@@ -40,10 +40,10 @@ on screen with every card darker than the sheet it sat on.
 | Raised | `bg-surface-raised` | `#edeff3` | `#212429` | neutral buttons, chips, tiles inside a card, avatars, skeletons |
 | Raised hover | `hover:bg-surface-raised-hover` | `#e3e6eb` | `#292c32` | also badges, disabled slider parts |
 | Lifted | `bg-surface-lifted` | `#ffffff` | `#292c32` | the active segment on a track, a switch thumb |
-| Field | `bg-surface-field` | black 4.5% | white 6.5% | inputs, search, segmented tracks, kanban columns, neutral alerts. A field has no edge, so this fill is the whole box |
+| Field | `bg-surface-field` | black 4.5% | white 6.5% | inputs, search, segmented tracks, neutral alerts. A field has no edge, so this fill is the whole box. Not kanban columns: a column has no fill, its cards stand on the sheet |
 | Field hover | `hover:bg-surface-field-hover` | black 6.5% | white 9.5% | |
 | Hover | `hover:bg-surface-hover` | black 3.8% | white 6% | a transparent row, nav item, menu item, icon button |
-| Active | `bg-surface-active` | black 6.5% | white 9.5% | selected or checked item, slider track, drop target |
+| Active | `bg-surface-active` | black 6.5% | white 9.5% | selected or checked item, slider track, drop target (the kanban lane a dragged card is over) |
 | Scrim | `bg-surface-scrim` | black 40% | black 60% | dialog and sheet backdrops |
 | Well | `bg-surface-well` | `#f4f5f7` | `#090a0c` | an inset code well (a query, a log tail, a connection string): the one surface that goes down the ladder, darker than its card on purpose |
 | Hairline | `border-hairline` | black 7.5% | white 5% | cards on the sheet, dividers |

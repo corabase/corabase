@@ -68,13 +68,17 @@ export const BoardColumn = memo(function BoardColumn<T>({
 
     const dragListeners = allowReorder ? listeners : {};
 
+    // A column is not a box: its cards stand on the sheet, each with its own
+    // hairline, and the lane only tints while a card is dragged over it. A
+    // column picked up to reorder takes the sheet's fill so the columns it
+    // passes over do not show through it.
     const columnClassName = useMemo(() => cls(
-        "h-full w-80 min-w-80 mx-2 flex flex-col rounded-lg bg-surface-field",
-        isColumnBeingDragged ? "ring-2 ring-primary" : ""
+        "h-full w-80 min-w-80 mx-2 flex flex-col rounded-lg",
+        isColumnBeingDragged ? "bg-surface-sheet ring-2 ring-primary" : ""
     ), [isColumnBeingDragged]);
 
     const headerClassName = useMemo(() => cls(
-        "flex items-center justify-between px-2 rounded-t-lg transition-colors duration-150 ease-in-out",
+        "flex items-center justify-between px-2 rounded-lg transition-colors duration-150 ease-in-out",
         isColumnBeingDragged
             ? "bg-surface-active"
             : allowReorder ? "hover:bg-surface-hover cursor-grab" : ""
