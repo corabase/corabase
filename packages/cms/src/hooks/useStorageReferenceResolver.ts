@@ -6,7 +6,7 @@ import { useStorageSource, useStorageSources } from "@corabase/app";
  * Exchanges a storage reference for a URL to render now.
  *
  * Text that embeds a file — a markdown body's images — stores a
- * `rebase-storage:` reference rather than a URL, because a private object's
+ * `corabase-storage:` reference rather than a URL, because a private object's
  * URL carries a download token that expires in minutes. Every place the panel
  * renders such text asks this for the URL at that moment.
  *

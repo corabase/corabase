@@ -72,7 +72,7 @@ export type { PaginationErrorCode } from "@corabase/common";
 export { or, and, not, cond } from "@corabase/common";
 
 // Files named inside text — a markdown body's images. The text stores a
-// `rebase-storage:` reference, never a URL whose download token expires;
+// `corabase-storage:` reference, never a URL whose download token expires;
 // `resolveStorageReferences(text, client)` exchanges each one for a fresh URL
 // when the text is rendered.
 export {
@@ -80,7 +80,6 @@ export {
     storageReference,
     parseStorageReference,
     isStorageReference,
-    STORAGE_REFERENCE_SCHEME,
     CORABASE_STORAGE_REFERENCE_SCHEME,
     containsStorageReference,
     storageTargetOfDownloadUrl,

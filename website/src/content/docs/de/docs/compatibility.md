@@ -285,7 +285,7 @@ beschränkt:
   Ein CI-Job, der sein generiertes SDK mit einem Live-Projekt vergleicht, benötigt
   keine Zugangsdaten, ebenso wenig wie ein Client, der wissen möchte, mit welcher
   Runtime er kommuniziert.
-- **`User-Agent: corabase-cli/<version> rebase-cli/<version>`** wird bei jedem `cora cloud`-Request
+- **`User-Agent: corabase-cli/<version>`** wird bei jedem `cora cloud`-Request
   mitgesendet. Das Wire-Format der Control Plane entwickelt sich schneller als das,
   was auf npm veröffentlicht wird. Sie muss daher in der Lage sein, einem alten
   Client mit `CLI_TOO_OLD` und der Mindestversion zu antworten – was sie nur für

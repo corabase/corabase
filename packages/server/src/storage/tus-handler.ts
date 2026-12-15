@@ -113,15 +113,9 @@ const MAX_UPLOAD_SIZE = 5 * 1024 * 1024 * 1024;
  */
 export const UPLOAD_RESULT_HEADER = "Corabase-Upload-Result";
 
-/**
- * {@link UPLOAD_RESULT_HEADER} before the rename to Corabase, sent alongside it
- * so a client from before the rename still gets the stored object.
- */
-export const LEGACY_UPLOAD_RESULT_HEADER = "Rebase-Upload-Result";
-
-/** The stored-object header under both of its names. */
+/** The stored-object header. */
 function uploadResultHeaders(value: string): Record<string, string> {
-    return { [UPLOAD_RESULT_HEADER]: value, [LEGACY_UPLOAD_RESULT_HEADER]: value };
+    return { [UPLOAD_RESULT_HEADER]: value };
 }
 
 /** `Upload-Metadata` entries carrying the object's custom metadata, as `metadata_<name>` form fields do on `POST /upload`. */
@@ -587,8 +581,7 @@ export class TusHandler {
                 Location: location,
                 "Tus-Resumable": "1.0.0",
                 "Upload-Offset": "0",
-                [UPLOAD_RESULT_HEADER]: "on-complete",
-                [LEGACY_UPLOAD_RESULT_HEADER]: "on-complete"
+                [UPLOAD_RESULT_HEADER]: "on-complete"
             }
         });
     }

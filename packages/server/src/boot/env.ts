@@ -660,10 +660,7 @@ export const CORS_EXPOSED_HEADERS: readonly string[] = [
     "Upload-Offset",
     "Corabase-Upload-Result",
     // What an administrator's simulated request ran as (the RLS simulator).
-    "X-Corabase-Simulated-Context",
-    // Their names before the rename to Corabase, which a client from before it reads.
-    "Rebase-Upload-Result",
-    "X-Rebase-Simulated-Context"
+    "X-Corabase-Simulated-Context"
 ];
 
 /** What the runtime hands Hono's `cors()`. */

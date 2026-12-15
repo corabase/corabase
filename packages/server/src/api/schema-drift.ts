@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import { LEGACY_SCHEMA_VERSION_HEADER, SCHEMA_VERSION_HEADER } from "@corabase/types";
+import { warnLegacyHeader } from "../auth/identity-headers";
 import type { HonoEnv } from "./types";
 
 /**
@@ -46,7 +47,11 @@ export function createSchemaDriftDetector(
     let resolved = false;
 
     return async (c, next) => {
-        const declared = c.req.header(SCHEMA_VERSION_HEADER) ?? c.req.header(LEGACY_SCHEMA_VERSION_HEADER);
+        let declared = c.req.header(SCHEMA_VERSION_HEADER);
+        if (declared === undefined) {
+            declared = c.req.header(LEGACY_SCHEMA_VERSION_HEADER);
+            if (declared !== undefined) warnLegacyHeader(LEGACY_SCHEMA_VERSION_HEADER, SCHEMA_VERSION_HEADER);
+        }
         if (declared) {
             if (!resolved) {
                 serverVersion = resolveServerVersion();

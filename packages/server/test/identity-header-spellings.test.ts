@@ -16,7 +16,6 @@ import {
     LEGACY_SIMULATE_API_KEY_ID_HEADER,
     LEGACY_SIMULATE_ROLE_HEADER,
     LEGACY_SIMULATE_USER_ID_HEADER,
-    LEGACY_SIMULATED_CONTEXT_HEADER,
     SIMULATE_API_KEY_ID_HEADER,
     SIMULATE_ROLE_HEADER,
     SIMULATE_USER_ID_HEADER,
@@ -91,7 +90,7 @@ describe("identityHeader", () => {
 });
 
 describe.each(ROLE.map((role, i) => [role, USER[i]] as const))("simulating with %s", (roleHeader, userHeader) => {
-    it("runs an administrator's request as the simulated identity, and names it under both response headers", async () => {
+    it("runs an administrator's request as the simulated identity, and names it under the Corabase response header only", async () => {
         const { app, scopedFor } = build();
         const res = await app.request("/data", { headers: { Authorization: "Bearer admin-token", [roleHeader]: "customer", [userHeader]: "u_1" } });
         expect(res.status).toBe(200);
@@ -99,7 +98,7 @@ describe.each(ROLE.map((role, i) => [role, USER[i]] as const))("simulating with 
         expect(scopedFor.at(-1)).toMatchObject({ uid: "u_1", roles: ["customer"] });
         const named = parseSimulatedContext(res.headers.get(SIMULATED_CONTEXT_HEADER));
         expect(named).toMatchObject({ role: "customer", sub: "u_1" });
-        expect(res.headers.get(LEGACY_SIMULATED_CONTEXT_HEADER)).toBe(res.headers.get(SIMULATED_CONTEXT_HEADER));
+        expect(res.headers.get("x-rebase-simulated-context")).toBeNull();
     });
 
     it("refuses a non-administrator with 403, and never answers as them", async () => {

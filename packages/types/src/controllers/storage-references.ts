@@ -13,29 +13,24 @@ import type { StorageSource } from "./storage";
  * object's URL: that URL carries a download token which expires in minutes,
  * after which every reader of the text gets a 401 for an image that is still in
  * the bucket. It holds a reference instead,
- * `rebase-storage:posts/cover.png` (`?storageId=media` for a named source),
+ * `corabase-storage:posts/cover.png` (`?storageId=media` for a named source),
  * and whoever renders the text exchanges each reference for a fresh URL with
  * {@link resolveStorageReferences} — `resolveStorageReferences(text, client)`
  * from `@corabase/client` on a site.
  *
- * The scheme written keeps its name from before the rename to Corabase: text
- * stored today is read by admin panels, sites and orphan scans built against
- * older packages, which know only this one, and one that missed a reference
- * would show a broken image or let a scan count the object as an orphan.
- * Every reader here also takes {@link CORABASE_STORAGE_REFERENCE_SCHEME}, so a
- * later release can write that one once these readers are everywhere.
- *
- * @group Models
- */
-export const STORAGE_REFERENCE_SCHEME = "rebase-storage:";
-
-/**
- * The scheme's Corabase name, read wherever {@link STORAGE_REFERENCE_SCHEME}
- * is. Not written yet.
+ * {@link storageReference} writes this scheme. Every reader also takes
+ * {@link LEGACY_STORAGE_REFERENCE_SCHEME}, the name written before 0.43, which text
+ * stored earlier still holds and always will.
  *
  * @group Models
  */
 export const CORABASE_STORAGE_REFERENCE_SCHEME = "corabase-storage:";
+
+/**
+ * The scheme storage references were written with before 0.43. Text stored
+ * then keeps it, so every reader still takes it; nothing writes it any more.
+ */
+export const LEGACY_STORAGE_REFERENCE_SCHEME = "rebase-storage:";
 
 /**
  * Whether `text` names a storage reference under either scheme: the quick
@@ -44,12 +39,12 @@ export const CORABASE_STORAGE_REFERENCE_SCHEME = "corabase-storage:";
  * @group Models
  */
 export function containsStorageReference(text: string): boolean {
-    return text.includes(STORAGE_REFERENCE_SCHEME) || text.includes(CORABASE_STORAGE_REFERENCE_SCHEME);
+    return text.includes(LEGACY_STORAGE_REFERENCE_SCHEME) || text.includes(CORABASE_STORAGE_REFERENCE_SCHEME);
 }
 
 /** The scheme `value` starts with, if it is a storage reference. */
 function schemeOf(value: string): string | undefined {
-    if (value.startsWith(STORAGE_REFERENCE_SCHEME)) return STORAGE_REFERENCE_SCHEME;
+    if (value.startsWith(LEGACY_STORAGE_REFERENCE_SCHEME)) return LEGACY_STORAGE_REFERENCE_SCHEME;
     if (value.startsWith(CORABASE_STORAGE_REFERENCE_SCHEME)) return CORABASE_STORAGE_REFERENCE_SCHEME;
     return undefined;
 }
@@ -75,7 +70,7 @@ const encodeReferencePart = (part: string): string =>
 
 /**
  * A reference as it appears in text: the scheme, then the characters
- * {@link storageReference} writes. Kept beside {@link STORAGE_REFERENCE_SCHEME};
+ * {@link storageReference} writes. Kept beside {@link CORABASE_STORAGE_REFERENCE_SCHEME};
  * the test round-trips names chosen to break it.
  */
 const STORAGE_REFERENCE_PATTERN = /(?:rebase|corabase)-storage:[A-Za-z0-9\-._~%/?=&]+/g;
@@ -94,7 +89,7 @@ export function storageReference(key: string, storageId?: string | null): string
     const named = storageId && storageId !== DEFAULT_STORAGE_SOURCE_KEY
         ? `?storageId=${encodeReferencePart(storageId)}`
         : "";
-    return `${STORAGE_REFERENCE_SCHEME}${path}${named}`;
+    return `${CORABASE_STORAGE_REFERENCE_SCHEME}${path}${named}`;
 }
 
 /**
@@ -114,7 +109,7 @@ export function isStorageReference(value: string | null | undefined): value is s
  */
 export function parseStorageReference(value: string | null | undefined): StorageReferenceTarget | null {
     if (!isStorageReference(value)) return null;
-    const rest = value.slice((schemeOf(value) ?? STORAGE_REFERENCE_SCHEME).length);
+    const rest = value.slice((schemeOf(value) ?? CORABASE_STORAGE_REFERENCE_SCHEME).length);
     const queryAt = rest.indexOf("?");
     const rawPath = queryAt === -1 ? rest : rest.slice(0, queryAt);
     const query = queryAt === -1 ? "" : rest.slice(queryAt + 1);

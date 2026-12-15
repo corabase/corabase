@@ -106,7 +106,7 @@ export async function walkObjects(
  *
  * A file field stores a bare key, a `local://`, `s3://` or `gs://` URL with the
  * bucket, or — with `storeUrl` — a download URL; text stores
- * `rebase-storage:` references, and from before those, download URLs. Each
+ * `corabase-storage:` references (and `rebase-storage:`, their name before 0.43), and from before those, download URLs. Each
  * spelling yields the key it names, and a key under a leading `default/` is
  * also read without it, as the routes read it.
  */

@@ -51,17 +51,13 @@ export function cliVersion(): string {
 }
 
 /**
- * `corabase-cli/0.42.0 rebase-cli/0.42.0` — sent on every control-plane request.
+ * `corabase-cli/0.43.0` — sent on every control-plane request.
  *
  * The control plane needs it to answer `CLI_TOO_OLD` with a minimum version
  * instead of failing somewhere further in with a shape error. A client that
- * does not identify itself can only ever be refused generically.
- *
- * The second token is the product name the control plane parses the version
- * from (`rebase-cli/<version>`, at the start or after a space); it stays until
- * the control plane reads `corabase-cli/<version>`.
+ * does not identify itself can only ever be refused generically. The control
+ * plane also still reads the `rebase-cli/<version>` token an older CLI sends.
  */
 export function cliUserAgent(): string {
-    const version = cliVersion();
-    return `corabase-cli/${version} rebase-cli/${version}`;
+    return `corabase-cli/${cliVersion()}`;
 }

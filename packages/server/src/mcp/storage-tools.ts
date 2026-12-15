@@ -82,7 +82,7 @@ const SOURCE_ARG = {
 const PATH_ARG = {
     type: "string",
     description: "The object: its key (`uploads/a.png`), or the value a row stores for it — an s3://bucket/key, gs:// "
-        + "or local:// URL, or a rebase-storage: reference."
+        + "or local:// URL, or a corabase-storage: reference."
 };
 
 // ─── Resolving what a call names ────────────────────────────────────────────
@@ -94,7 +94,7 @@ interface NamedObject {
     source?: string;
 }
 
-/** What a `path` or `prefix` names: a key, a scheme URL with its bucket, or a `rebase-storage:` reference. */
+/** What a `path` or `prefix` names: a key, a scheme URL with its bucket, or a `corabase-storage:` reference. */
 function parseNamed(raw: string): NamedObject {
     const reference = parseStorageReference(raw);
     if (reference) return { key: reference.key, ...(reference.storageId !== undefined && { source: reference.storageId }) };

@@ -189,7 +189,7 @@ export const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
  * Configuration for httpOnly refresh-token cookies.
  */
 export interface CookieAuthConfig {
-    /** Cookie name (default: "__rb_refresh"). */
+    /** Cookie name (default: "__rb_refresh", also read as "__corabase_refresh"; see `refreshCookieNamesRead`). */
     cookieName?: string;
     /** Cookie domain. Omit to use the current domain. */
     domain?: string;

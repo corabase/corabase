@@ -285,7 +285,7 @@ soit à lui seul :
   le `schemaVersion` du projet *ainsi que* son `runtime` (`version` et `contract`).
   Un job de CI comparant son SDK généré avec un projet en production n'a pas besoin
   d'identifiants, tout comme un client souhaitant savoir à quel runtime il s'adresse.
-- **`User-Agent: corabase-cli/<version> rebase-cli/<version>`** accompagne chaque requête `cora cloud`.
+- **`User-Agent: corabase-cli/<version>`** accompagne chaque requête `cora cloud`.
   Le format réseau du plan de contrôle évolue plus vite que ce qui est publié sur
   npm, il doit donc pouvoir répondre `CLI_TOO_OLD` avec la version minimale requise
   à un client trop ancien — ce qu'il ne peut faire que pour un appelant qui

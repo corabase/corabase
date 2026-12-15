@@ -1646,9 +1646,8 @@ export interface CorabaseProjectContract {
 export const SCHEMA_VERSION_HEADER = "x-corabase-schema";
 
 /**
- * The schema header before the rename to Corabase. A server reads either; a
- * client sends both and a server answers with both, so a client and a server
- * on either side of the rename still compare stamps.
+ * The schema header before the rename to Corabase. A server still reads it from
+ * an older client; nothing sends it any more.
  */
 export const LEGACY_SCHEMA_VERSION_HEADER = "x-rebase-schema";
 

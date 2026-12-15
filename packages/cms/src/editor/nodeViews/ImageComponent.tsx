@@ -8,7 +8,7 @@ export const ImageComponent: React.FC<ReactNodeViewProps> = ({ node, view, getPo
     // If the node is selected
     const selected = view.state.selection.from === getPos();
 
-    // What is stored may be a `rebase-storage:` reference, which a browser
+    // What is stored may be a `corabase-storage:` reference, which a browser
     // cannot load; it is exchanged for a URL each time the image is shown. A
     // download URL saved before references is renewed the same way, and shown
     // as saved meanwhile.

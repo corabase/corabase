@@ -271,7 +271,7 @@ Dos señales de identificación adicionales, ninguna de las cuales bloquea nada 
   `schemaVersion` del proyecto *y* su `runtime` (`version` y `contract`). Un trabajo
   de CI que compare su SDK generado contra un proyecto en vivo no necesita
   credenciales, y tampoco las necesita un cliente que pregunte con qué runtime se está comunicando.
-- **`User-Agent: corabase-cli/<version> rebase-cli/<version>`** se incluye en cada petición a `cora cloud`.
+- **`User-Agent: corabase-cli/<version>`** se incluye en cada petición a `cora cloud`.
   El formato de red del plano de control avanza más rápido que lo publicado en npm,
   por lo que necesita ser capaz de responder a un cliente antiguo con `CLI_TOO_OLD`
   y la versión mínima requerida —lo cual solo puede hacer para un cliente que declare quién es.

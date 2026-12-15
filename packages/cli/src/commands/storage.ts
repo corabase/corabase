@@ -584,7 +584,7 @@ ${chalk.green.bold("Target options")}  ${chalk.gray("(every command)")}
 
 ${chalk.green.bold("Notes")}
   A file is unused when no string in any row of any table names it —
-  a key, a URL, a ${chalk.blue("rebase-storage:")} reference in text — whatever column
+  a key, a URL, a ${chalk.blue("corabase-storage:")} reference in text — whatever column
   or source holds it. Files newer than ${chalk.blue("--older-than")} are left out: the admin
   panel uploads a file before the row that names it is saved. Files named only
   by tables backend/schema does not declare are not seen: check before deleting.

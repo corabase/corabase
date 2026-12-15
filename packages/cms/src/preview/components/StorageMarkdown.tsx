@@ -12,7 +12,7 @@ const withoutReferences = (source: string) =>
     source.replace(/\((?:rebase|corabase)-storage:[^)\s]*/g, "(");
 
 /**
- * Markdown whose images may be stored as `rebase-storage:` references — what
+ * Markdown whose images may be stored as `corabase-storage:` references — what
  * the markdown editor writes for an uploaded image — rendered with a freshly
  * signed URL for each. Text saved before references holds the download URLs
  * themselves, their tokens expired; those are renewed the same way.

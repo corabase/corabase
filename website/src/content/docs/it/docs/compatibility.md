@@ -262,7 +262,7 @@ Altri due segnali identificativi, nessuno dei quali funge da gate da solo:
   del progetto *e* con il relativo `runtime` (`version` e `contract`). Un job di CI che confronta
   il proprio SDK generato con un progetto attivo non necessita di credenziali, così come un client
   che interroga il runtime con cui sta comunicando.
-- **`User-Agent: corabase-cli/<version> rebase-cli/<version>`** viene allegato a ogni richiesta `cora cloud`.
+- **`User-Agent: corabase-cli/<version>`** viene allegato a ogni richiesta `cora cloud`.
   Il wire format del control plane si evolve più rapidamente rispetto a quanto pubblicato su npm,
   pertanto deve poter rispondere a un client obsoleto con `CLI_TOO_OLD` e la versione minima —
   operazione possibile solo per un chiamante che dichiara la propria identità.

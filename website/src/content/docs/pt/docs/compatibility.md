@@ -281,7 +281,7 @@ por si só:
   CI comparando seu SDK gerado com um projeto em execução não precisa de
   credenciais, assim como um cliente perguntando com qual runtime está se
   comunicando.
-- **`User-Agent: corabase-cli/<version> rebase-cli/<version>`** é incluído em cada requisição para `cora cloud`.
+- **`User-Agent: corabase-cli/<version>`** é incluído em cada requisição para `cora cloud`.
   O formato de rede do plano de controle evolui à frente do que é publicado no
   npm, portanto, ele precisa ser capaz de responder a um cliente antigo com
   `CLI_TOO_OLD` e a versão mínima — o que só pode fazer para um chamador que se

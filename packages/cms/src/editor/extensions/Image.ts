@@ -8,7 +8,7 @@ export type UploadFn = (image: File) => Promise<string>;
 /**
  * Turns an image's stored `src` into one a browser can load.
  *
- * An uploaded image is stored as a `rebase-storage:` reference rather than a
+ * An uploaded image is stored as a `corabase-storage:` reference rather than a
  * URL — a private object's URL carries a token that expires in minutes — so
  * the editor asks for a URL each time it shows one.
  */

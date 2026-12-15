@@ -31,7 +31,7 @@ export type RichTextEditorProps = {
   handleImageUpload: (file: File) => Promise<string>,
   /**
    * Turns an image's stored `src` into a URL to show. `handleImageUpload`
-   * returns a `rebase-storage:` reference to keep in the text — a private
+   * returns a `corabase-storage:` reference to keep in the text — a private
    * object's URL expires — and the editor asks this for a URL to display it.
    */
   resolveImageSrc?: (src: string) => Promise<string | null | undefined>,

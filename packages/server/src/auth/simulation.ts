@@ -51,7 +51,6 @@ import {
     SIMULATE_ROLE_HEADER,
     SIMULATE_USER_ID_HEADER,
     SIMULATED_CONTEXT_HEADER,
-    LEGACY_SIMULATED_CONTEXT_HEADER,
     type AccessSimulation,
     type ApiKeyMasked,
     type DataDriver,
@@ -372,8 +371,6 @@ export function reportSimulatedContext(): MiddlewareHandler<HonoEnv> {
         });
         try {
             c.res.headers.set(SIMULATED_CONTEXT_HEADER, value);
-            // A client from before the rename reads the old name.
-            c.res.headers.set(LEGACY_SIMULATED_CONTEXT_HEADER, value);
         } catch {
             // An immutable response (a proxied fetch) keeps its headers.
         }

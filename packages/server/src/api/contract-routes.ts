@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import {
     RUNTIME_CONTRACT_VERSION,
-    LEGACY_SCHEMA_VERSION_HEADER,
     SCHEMA_VERSION_HEADER,
     type CorabaseProjectContract
 } from "@corabase/types";
@@ -60,8 +59,6 @@ export function createContractRoutes(config: ContractRoutesConfig): Hono<HonoEnv
         };
 
         c.header(SCHEMA_VERSION_HEADER, schemaVersion);
-
-        c.header(LEGACY_SCHEMA_VERSION_HEADER, schemaVersion);
         return c.json(contract);
     });
 
@@ -85,7 +82,6 @@ export function createContractRoutes(config: ContractRoutesConfig): Hono<HonoEnv
     router.get("/schema-version", (c) => {
         const schemaVersion = schemaVersionOf();
         c.header(SCHEMA_VERSION_HEADER, schemaVersion);
-        c.header(LEGACY_SCHEMA_VERSION_HEADER, schemaVersion);
         return c.json({
             schemaVersion,
             runtime: {

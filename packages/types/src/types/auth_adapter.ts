@@ -177,14 +177,6 @@ export const LEGACY_SIMULATE_API_KEY_ID_HEADER = "x-rebase-simulate-api-key-id";
 export const SIMULATED_CONTEXT_HEADER = "x-corabase-simulated-context";
 
 /**
- * {@link SIMULATED_CONTEXT_HEADER} before the rename to Corabase. A server sends
- * both, so a client from before the rename still reads it.
- *
- * @group Auth
- */
-export const LEGACY_SIMULATED_CONTEXT_HEADER = "x-rebase-simulated-context";
-
-/**
  * What an administrator asks a request to run as. Exactly one of these
  * shapes is honoured: a role (optionally with a uid), a uid alone (an existing
  * user, with their roles), or an API key id alone.
@@ -201,10 +193,9 @@ export interface AccessSimulation {
  * The request headers for an {@link AccessSimulation}. Empty when it asks for
  * nothing, so spreading it into a header set is always safe.
  *
- * Each header goes out under both spellings with the same value: a server
- * from before the rename to Corabase reads only `x-rebase-simulate-*`, and
- * would otherwise answer as the administrator rather than as the simulated
- * identity.
+ * Sent under the `x-corabase-*` names only. Every server a client can reach
+ * reads them (0.39 or later); a server still reads the `x-rebase-*` names an
+ * older client sends.
  *
  * @group Auth
  */
@@ -213,41 +204,34 @@ export function simulationHeaders(simulation: AccessSimulation | null | undefine
     const headers: Record<string, string> = {};
     if (simulation.role) {
         headers[SIMULATE_ROLE_HEADER] = simulation.role;
-        headers[LEGACY_SIMULATE_ROLE_HEADER] = simulation.role;
     }
     if (simulation.userId) {
         headers[SIMULATE_USER_ID_HEADER] = simulation.userId;
-        headers[LEGACY_SIMULATE_USER_ID_HEADER] = simulation.userId;
     }
     if (simulation.apiKeyId) {
         headers[SIMULATE_API_KEY_ID_HEADER] = simulation.apiKeyId;
-        headers[LEGACY_SIMULATE_API_KEY_ID_HEADER] = simulation.apiKeyId;
     }
     return headers;
 }
 
 /**
  * The request headers that ask for a request to run as the user `uid`
- * ({@link IMPERSONATE_HEADER}), under both spellings with the same value: a
- * server from before the rename to Corabase reads only
- * {@link LEGACY_IMPERSONATE_HEADER}.
+ * ({@link IMPERSONATE_HEADER}).
  *
  * @group Auth
  */
 export function impersonationHeaders(uid: string): Record<string, string> {
-    return { [IMPERSONATE_HEADER]: uid, [LEGACY_IMPERSONATE_HEADER]: uid };
+    return { [IMPERSONATE_HEADER]: uid };
 }
 
 /**
  * The request headers that ask the auth routes for the refresh token in the
- * body ({@link AUTH_FLOW_HEADER}: `json`), under both spellings: a server from
- * before the rename to Corabase reads only {@link LEGACY_AUTH_FLOW_HEADER}.
+ * body ({@link AUTH_FLOW_HEADER}: `json`).
  *
  * @group Auth
  */
 export const JSON_AUTH_FLOW_HEADERS: Readonly<Record<string, string>> = Object.freeze({
-    [AUTH_FLOW_HEADER]: "json",
-    [LEGACY_AUTH_FLOW_HEADER]: "json"
+    [AUTH_FLOW_HEADER]: "json"
 });
 
 /**

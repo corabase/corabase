@@ -23,6 +23,7 @@ import {
     SIMULATE_ROLE_HEADER,
     SIMULATE_USER_ID_HEADER
 } from "@corabase/types";
+import { warnDeprecated } from "@corabase/common";
 
 /** Reads one request header by name, `undefined` when absent. */
 export type HeaderReader = (name: string) => string | undefined;
@@ -44,7 +45,27 @@ export const LEGACY_IDENTITY_HEADERS: Readonly<Record<IdentityHeaderName, string
     [AUTH_FLOW_HEADER]: LEGACY_AUTH_FLOW_HEADER
 };
 
-/** The header's value under its `x-corabase-*` name, else under its old `x-rebase-*` one. */
+/**
+ * The header's value under its `x-corabase-*` name, else under its old
+ * `x-rebase-*` one, which is read through 1.x and says so once per process.
+ */
 export function identityHeader(read: HeaderReader, name: IdentityHeaderName): string | undefined {
-    return read(name) ?? read(LEGACY_IDENTITY_HEADERS[name]);
+    const current = read(name);
+    if (current !== undefined) return current;
+    const legacyName = LEGACY_IDENTITY_HEADERS[name];
+    const legacy = read(legacyName);
+    if (legacy !== undefined) warnLegacyHeader(legacyName, name);
+    return legacy;
+}
+
+/**
+ * Say, once per process and header, that a request sent a header under its
+ * name from before the rename to Corabase. The old name is read until 2.0.
+ */
+export function warnLegacyHeader(legacyName: string, name: string): void {
+    warnDeprecated(
+        `wire.${legacyName.toLowerCase()}`,
+        `a request sent the header \`${legacyName}\`, its name before the rename to Corabase. ` +
+        `It is read until 2.0; send \`${name}\`.`
+    );
 }

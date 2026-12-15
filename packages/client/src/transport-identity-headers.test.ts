@@ -23,15 +23,20 @@ describe("transport identity headers", () => {
         expect(headers[SCHEMA_VERSION_HEADER]).toBe("v1:deadbeefdeadbeef");
     });
 
+    it("sends the schema version under its Corabase name only", () => {
+        const headers = createTransport({ schemaVersion: "v1:deadbeefdeadbeef" }).getHeaders();
+        expect(headers).not.toHaveProperty("x-rebase-schema");
+    });
+
     it("sends nothing when no schema version is configured", () => {
         expect(createTransport({}).getHeaders()).not.toHaveProperty(SCHEMA_VERSION_HEADER);
     });
 
     it("sends caller-supplied defaults on every request — the CLI's User-Agent", () => {
         const headers = createTransport({
-            headers: { "User-Agent": "rebase-cli/0.17.3" }
+            headers: { "User-Agent": "corabase-cli/0.17.3" }
         }).getHeaders();
-        expect(headers["User-Agent"]).toBe("rebase-cli/0.17.3");
+        expect(headers["User-Agent"]).toBe("corabase-cli/0.17.3");
     });
 
     it("refuses to let a default header displace the token", () => {

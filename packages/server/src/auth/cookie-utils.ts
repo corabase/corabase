@@ -6,10 +6,25 @@ import { jwtOf, MAX_COOKIE_AGE_MS } from "./jwt";
 import { identityHeader } from "./identity-headers";
 
 /**
+ * The refresh cookie's default name, which this release still writes. Its name
+ * from before the rename to Corabase: a server of an older release reads only
+ * this one, so writing another during a rolling deploy or after a rollback
+ * would sign every browser out.
+ */
+export const DEFAULT_REFRESH_COOKIE_NAME = "__rb_refresh";
+
+/**
+ * The name the refresh cookie moves to. Read beside
+ * {@link DEFAULT_REFRESH_COOKIE_NAME} from this release on; the next release
+ * writes it and clears the old one, still reading both.
+ */
+export const NEXT_REFRESH_COOKIE_NAME = "__corabase_refresh";
+
+/**
  * Cookie auth helpers for httpOnly refresh tokens.
  */
 export function getCookieSettings(config: CookieAuthConfig | undefined) {
-    const COOKIE_NAME = config?.cookieName || "__rb_refresh";
+    const COOKIE_NAME = config?.cookieName || DEFAULT_REFRESH_COOKIE_NAME;
     const COOKIE_PATH = config?.path || "/";
     const COOKIE_SAMESITE = config?.sameSite || "Lax";
     const COOKIE_DOMAIN = config?.domain;
@@ -113,6 +128,16 @@ export function clearRefreshCookie(c: Context<HonoEnv>, cookieAuth: CookieAuthCo
 }
 
 /**
+ * The cookie names a refresh token is read under: the configured name alone
+ * when a project set `cookieName`, else the name written now and the one it
+ * moves to.
+ */
+export function refreshCookieNamesRead(config: CookieAuthConfig | undefined): string[] {
+    if (config?.cookieName) return [config.cookieName];
+    return [DEFAULT_REFRESH_COOKIE_NAME, NEXT_REFRESH_COOKIE_NAME];
+}
+
+/**
  * Read the refresh token from the request — cookie first, then body fallback.
  * A json-flow request is read from the body alone (see `cookieConfigFor`).
  *
@@ -126,15 +151,14 @@ export function clearRefreshCookie(c: Context<HonoEnv>, cookieAuth: CookieAuthCo
 export function readRefreshToken(c: Context<HonoEnv>, body: { refreshToken?: string }, cookieAuth: CookieAuthConfig | undefined): string | undefined {
     const config = cookieConfigFor(c, cookieAuth);
     if (config) {
-        const settings = getCookieSettings(config);
-        const cookieHeader = c.req.header("cookie") || "";
-        const prefix = `${settings.name}=`;
-        const cookies = cookieHeader.split(";");
-        for (const part of cookies) {
-            const trimmed = part.trim();
-            if (trimmed.startsWith(prefix)) {
-                const fromCookie = decodeCookieValue(trimmed.slice(prefix.length));
-                if (fromCookie) return fromCookie;
+        const cookies = (c.req.header("cookie") || "").split(";").map(part => part.trim());
+        for (const name of refreshCookieNamesRead(config)) {
+            const prefix = `${name}=`;
+            for (const part of cookies) {
+                if (part.startsWith(prefix)) {
+                    const fromCookie = decodeCookieValue(part.slice(prefix.length));
+                    if (fromCookie) return fromCookie;
+                }
             }
         }
     }

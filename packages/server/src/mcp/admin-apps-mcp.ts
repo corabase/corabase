@@ -32,6 +32,7 @@ import type { HonoEnv } from "../api/types.js";
 import { createMcpRoutes, type McpRoutesConfig } from "./mcp-routes.js";
 import type { McpCaller } from "./mcp-tools.js";
 import { savedAppStore, SavedAppError } from "../apps/saved-apps.js";
+import { warnLegacyHeader } from "../auth/identity-headers.js";
 
 /** Where it is mounted, under `basePath`. */
 export const ADMIN_APPS_MCP_PATH = "/admin/apps/mcp";
@@ -66,7 +67,11 @@ export function createAdminAppsMcpRoutes(config: AdminAppsMcpConfig): Hono<HonoE
             if (!user) return { refusal: "Sign in to the admin panel to open saved apps." };
             if (user.isAnonymous) return { refusal: "An anonymous session cannot open saved apps." };
             const roles = [...(user.roles ?? [])];
-            const appId = request.header(SAVED_APP_HEADER) ?? request.header(LEGACY_SAVED_APP_HEADER);
+            let appId = request.header(SAVED_APP_HEADER);
+            if (appId === undefined) {
+                appId = request.header(LEGACY_SAVED_APP_HEADER);
+                if (appId !== undefined) warnLegacyHeader(LEGACY_SAVED_APP_HEADER, SAVED_APP_HEADER);
+            }
             if (appId === undefined) {
                 return { uid: user.uid, roles, scopes: ADMIN_PANEL_SCOPES, clientId: "admin-panel" };
             }

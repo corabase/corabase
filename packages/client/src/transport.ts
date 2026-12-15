@@ -1,4 +1,4 @@
-import { AggregateParams, type FilterCondition, FindParams as TypesFindParams, impersonationHeaders, LEGACY_SCHEMA_VERSION_HEADER, type IncludeSpec, type LogicalCondition, CorabaseApiError, SCHEMA_VERSION_HEADER } from "@corabase/types";
+import { AggregateParams, type FilterCondition, FindParams as TypesFindParams, impersonationHeaders, type IncludeSpec, type LogicalCondition, CorabaseApiError, SCHEMA_VERSION_HEADER } from "@corabase/types";
 import { type IncludeNode, IncludeSpecError, normalizeInclude, RESERVED_QUERY_KEYS, resolveFindWindow, serializeFilter, serializeInclude, serializeLogicalCondition, serializeOrderBy } from "@corabase/common";
 
 // The canonical client error now lives in `@corabase/types` so every package
@@ -102,8 +102,7 @@ export interface CorabaseClientConfig {
      */
     anonymous?: boolean;
     /**
-     * The schema this client was generated against, sent as `x-corabase-schema`
-     * (and as `x-rebase-schema`, which a server from before the rename reads).
+     * The schema this client was generated against, sent as `x-corabase-schema`.
      *
      * `cora generate-sdk` writes the value into `schema.meta.ts` as
      * `SCHEMA_VERSION`; pass it here and every request carries it. Advisory —
@@ -121,7 +120,7 @@ export interface CorabaseClientConfig {
      * Headers added to every request, beneath any per-request `headers`.
      *
      * For identifying the caller, not for authenticating it — the CLI uses it
-     * to send `User-Agent: rebase-cli/<version>`, which is what a control plane
+     * to send `User-Agent: corabase-cli/<version>`, which is what a control plane
      * needs before it can refuse a CLI that is too old by name. `Authorization`
      * is not settable here; it always comes from the token.
      */
@@ -792,7 +791,7 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
     // authentication bug.
     const defaultHeaders: Record<string, string> = {
         ...(config.headers ?? {}),
-        ...(config.schemaVersion ? { [SCHEMA_VERSION_HEADER]: config.schemaVersion, [LEGACY_SCHEMA_VERSION_HEADER]: config.schemaVersion } : {}),
+        ...(config.schemaVersion ? { [SCHEMA_VERSION_HEADER]: config.schemaVersion } : {}),
         ...(config.impersonate !== undefined ? impersonationHeaders(config.impersonate) : {})
     };
 

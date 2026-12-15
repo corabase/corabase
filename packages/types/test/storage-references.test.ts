@@ -6,7 +6,7 @@ import {
     storageReferencesForDownloadUrls,
     storageTargetOfDownloadUrl,
     storageTargetsInText,
-    STORAGE_REFERENCE_SCHEME,
+    LEGACY_STORAGE_REFERENCE_SCHEME,
     CORABASE_STORAGE_REFERENCE_SCHEME,
     containsStorageReference
 } from "../src/controllers/storage-references";
@@ -30,7 +30,7 @@ describe("storage references", () => {
         "public/posts/a.png"
     ])("round-trips %s", (key) => {
         const reference = storageReference(key);
-        expect(reference.startsWith(STORAGE_REFERENCE_SCHEME)).toBe(true);
+        expect(reference.startsWith(CORABASE_STORAGE_REFERENCE_SCHEME)).toBe(true);
         expect(parseStorageReference(reference)).toEqual({ key });
     });
 
@@ -48,11 +48,11 @@ describe("storage references", () => {
         expect(isStorageReference("https://example.com/a.png")).toBe(false);
         expect(isStorageReference("posts/a.png")).toBe(false);
         expect(parseStorageReference("https://example.com/a.png")).toBeNull();
-        expect(parseStorageReference(`${STORAGE_REFERENCE_SCHEME}`)).toBeNull();
+        expect(parseStorageReference(`${LEGACY_STORAGE_REFERENCE_SCHEME}`)).toBeNull();
     });
 
     it("refuses a reference that would climb out of its prefix", () => {
-        expect(parseStorageReference(`${STORAGE_REFERENCE_SCHEME}posts/../secret.png`)).toBeNull();
+        expect(parseStorageReference(`${LEGACY_STORAGE_REFERENCE_SCHEME}posts/../secret.png`)).toBeNull();
     });
 });
 
@@ -77,7 +77,7 @@ describe("resolveStorageReferences", () => {
         });
 
         expect(asked.sort()).toEqual(["(default):posts/cover.png", "media:posts/clip.png"]);
-        expect(resolved).not.toContain(STORAGE_REFERENCE_SCHEME);
+        expect(resolved).not.toContain(LEGACY_STORAGE_REFERENCE_SCHEME);
         expect(resolved).toContain("![external](https://cdn.example.com/x.png)");
         expect(resolved.match(/posts\/cover\.png\?token=fresh-\d/g)).toHaveLength(2);
         expect(resolved).toContain(` "Cover")`);
@@ -224,9 +224,22 @@ describe("download URLs saved in text before references", () => {
     });
 });
 
-describe("a storage reference under its Corabase scheme", () => {
-    it("is read wherever the written scheme is, so a later release can write it", () => {
-        expect(storageReference("posts/a.png")).toBe("rebase-storage:posts/a.png");
+describe("a storage reference's two schemes", () => {
+    it("is written under the Corabase scheme", () => {
+        expect(storageReference("posts/a.png")).toBe("corabase-storage:posts/a.png");
+        expect(storageReference("posts/a.png", "media")).toBe("corabase-storage:posts/a.png?storageId=media");
+    });
+
+    it("is still read under the scheme written before 0.43, which stored text keeps", () => {
+        const old = `${LEGACY_STORAGE_REFERENCE_SCHEME}posts/old%20one.png?storageId=media`;
+        expect(old.startsWith("rebase-storage:")).toBe(true);
+        expect(isStorageReference(old)).toBe(true);
+        expect(parseStorageReference(old)).toEqual({ key: "posts/old one.png", storageId: "media" });
+        expect(containsStorageReference(`![x](${old})`)).toBe(true);
+        expect(parseStorageReference(`${LEGACY_STORAGE_REFERENCE_SCHEME}posts/../secret.png`)).toBeNull();
+    });
+
+    it("reads both in one text", () => {
         const reference = `${CORABASE_STORAGE_REFERENCE_SCHEME}posts/a%20b.png?storageId=media`;
         expect(isStorageReference(reference)).toBe(true);
         expect(parseStorageReference(reference)).toEqual({ key: "posts/a b.png", storageId: "media" });
