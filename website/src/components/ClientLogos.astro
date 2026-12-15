@@ -8,23 +8,9 @@
 // viewBox, and layout follows the attributes. If a logo file is replaced, read the
 // numbers back with `new Image()` rather than by parsing the markup.
 const INTRINSIC: Record<string, [number, number]> = {
-    "/img/logos/deardoc.webp": [290, 66],
-    "/img/logos/mm_logo.webp": [288, 71],
-    "/img/logos/proton_logo.svg": [710, 710],
-    "/img/logos/withu.png": [202, 39],
-    "/img/logos/social_income_logo.svg": [1493, 157],
-    "/img/logos/clario.svg": [139, 38],
-    "/img/logos/gearfocus_logo.svg": [300, 64],
-    "/img/logos/mindswitch_logo.svg": [300, 69],
-    "/img/logos/bitforge.svg": [300, 76],
-    "/img/logos/logo_somnio.webp": [346, 126],
-    "/img/logos/riverstone.webp": [220, 35],
-    "/img/logos/icodelabs.png": [230, 48],
-    "/img/logos/nfq.svg": [117, 34],
-    "/img/logos/fyc.svg": [204, 30],
-    "/img/logos/kodecreators.svg": [141, 44],
-    "/img/logos/viscap.svg": [300, 52],
-    "/img/logos/abacus.svg": [102, 30],
+    "/img/logos/google.svg": [272, 92],
+    "/img/logos/microsoft.svg": [338, 72],
+    "/img/logos/ikea.svg": [100, 40],
     "/img/logos/mm_logo_white.webp": [474, 116],
     "/img/logos/teamglobalexp.png": [411, 106],
     "/img/logos/azzurri.png": [1002, 93],
@@ -34,17 +20,7 @@ const INTRINSIC: Record<string, [number, number]> = {
     "/img/logos/swissmilk.svg": [300, 59],
     "/img/logos/shiftinc.svg": [300, 71],
     "/img/logos/recharge.svg": [300, 38],
-    "/img/logos/hubx.svg": [300, 79],
-    "/img/logos/bettha.svg": [87, 22],
-    "/img/logos/colearn.svg": [120, 30],
-    "/img/logos/teamdrs.svg": [108, 31],
-    "/img/logos/yalantis.svg": [116, 26],
-    "/img/logos/rush.svg": [219, 80],
-    "/img/logos/inoxoft.svg": [128, 30],
-    "/img/logos/nerdzlab.svg": [113, 30],
-    "/img/logos/polymorph.png": [244, 48],
-    "/img/logos/holition.svg": [222, 59],
-    "/img/logos/accurat.svg": [300, 27]
+    "/img/logos/hubx.svg": [300, 79]
 };
 
 // Shared by the server-rendered markup below AND the carousel script that swaps
@@ -86,187 +62,61 @@ const LOGO_IMG_CLASSES =
 // exactly the dead code that put a three-year-old pitch into llms.txt.
 type LogoProduct = "corabase" | "firecms" | "unknown";
 
-const allLogos = [
+// `text` draws a wordmark in type for a company with no usable logo file; no entry
+// uses it today, but the markup and the script both still handle it.
+interface Logo {
+    key: string;
+    product?: LogoProduct;
+    alt: string;
+    href: string;
+    src?: string;
+    text?: string;
+    invert: boolean;
+    height?: number;
+    type: "startups" | "agencies" | "companies";
+}
+
+// A logo earns its place by being a company a reader knows, or one that is plainly
+// established: listed, a national brand, a large operator. The wall is the
+// highest-trust spot on the page, and one unknown name makes a reader discount the
+// ones beside it. On 2026-12-15 the small agencies, early startups and a renamed
+// company (Proton Health is now Symphony) came off; their files stay in
+// public/img/logos. Order matters: the first five render before the script runs.
+const allLogos: Logo[] = [
     {
-        key: "deardoc",
-        alt: "DearDoc Logo",
-        href: "https://www.getdeardoc.com",
-        src: "/img/logos/deardoc.webp",
+        key: "google",
+        // Stated by the owner (2026-12-15): our products were used inside the company.
+        alt: "Google",
+        href: "https://www.google.com/",
+        src: "/img/logos/google.svg",
         invert: true,
-        height: 22,
-        type: "startups"
-    },
-    {
-        key: "medicalmotion",
-        // Verified: shipped on Corabase, and carried as a case study on the home page.
-        product: "corabase" as LogoProduct,
-        alt: "MedicalMotion Logo",
-        href: "https://medicalmotion.com",
-        src: "/img/logos/mm_logo_white.webp",
-        invert: false,
-        height: 36,
-        type: "startups"
-    },
-    {
-        key: "proton",
-        alt: "Proton Health",
-        href: "https://www.proton-health.com",
-        src: "/img/logos/proton_logo.svg",
-        invert: false,
-        height: 40,
-        type: "startups"
-    },
-    {
-        key: "withu",
-        alt: "WithU",
-        href: "https://www.withuapp.com//",
-        src: "/img/logos/withu.png",
-        invert: true,
-        height: 25,
-        type: "startups"
-    },
-    {
-        key: "socialincome",
-        alt: "Social Income",
-        href: "https://socialincome.org",
-        src: "/img/logos/social_income_logo.svg",
-        invert: false,
-        height: 40,
-        type: "startups"
-    },
-    {
-        key: "clario",
-        alt: "Clario",
-        href: "https://clario.co/",
-        src: "/img/logos/clario.svg",
-        invert: true,
-        height: 28,
-        type: "startups"
-    },
-    {
-        key: "gearfocus",
-        alt: "GearFocus",
-        href: "https://www.gearfocus.com/",
-        src: "/img/logos/gearfocus_logo.svg",
-        invert: true,
-        height: 36,
-        type: "startups"
-    },
-    {
-        key: "mindswitch",
-        alt: "Mindswitch",
-        href: "https://www.mindswitch.me/",
-        src: "/img/logos/mindswitch_logo.svg",
-        invert: true,
-        height: 36,
-        type: "startups"
-    },
-    {
-        key: "bitforge",
-        alt: "BitForge",
-        href: "https://bitforge.ch/",
-        src: "/img/logos/bitforge.svg",
-        invert: true,
-        height: 32,
-        type: "agencies"
-    },
-    {
-        key: "somnio",
-        alt: "Somnio Software",
-        href: "https://www.somniosoftware.com/",
-        src: "/img/logos/logo_somnio.webp",
-        invert: true,
-        height: 42,
-        type: "agencies"
-    },
-    {
-        key: "riverstone",
-        alt: "Riverstone",
-        href: "https://www.riverstonetech.com/",
-        src: "/img/logos/riverstone.webp",
-        invert: true,
-        height: 20,
-        type: "agencies"
-    },
-    {
-        key: "icodelabs",
-        alt: "ICode Labs",
-        href: "https://icodelabs.co/",
-        src: "/img/logos/icodelabs.png",
-        invert: true,
-        type: "agencies"
-    },
-    {
-        key: "nfq",
-        alt: "NFQ",
-        href: "https://www.nfq.com/",
-        src: "/img/logos/nfq.svg",
-        invert: true,
-        height: 28,
-        type: "agencies"
-    },
-    {
-        key: "fyc",
-        alt: "FYC Labs",
-        href: "https://fyclabs.com/",
-        src: "/img/logos/fyc.svg",
-        invert: true,
-        height: 42,
-        type: "agencies"
-    },
-    {
-        key: "kodecreators",
-        alt: "Kode Creators",
-        href: "https://kodecreators.com/",
-        src: "/img/logos/kodecreators.svg",
-        invert: true,
-        height: 32,
-        type: "agencies"
-    },
-    {
-        key: "viscap",
-        alt: "Viscap",
-        href: "https://www.viscapmedia.com/",
-        src: "/img/logos/viscap.svg",
-        invert: true,
-        height: 42,
-        type: "agencies"
-    },
-    {
-        key: "abacus",
-        alt: "Abacus",
-        href: "https://abacusplus.ba/",
-        src: "/img/logos/abacus.svg",
-        invert: true,
-        height: 32,
-        type: "agencies"
-    },
-    {
-        key: "teamglobalexpress",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "Team Global Express",
-        href: "https://teamglobalexp.com/",
-        src: "/img/logos/teamglobalexp.png",
-        invert: true,
-        height: 34,
+        height: 30,
         type: "companies"
     },
     {
-        key: "azzurri",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "Azzurri Group",
-        href: "https://www.azzurrigroup.co.uk/",
-        src: "/img/logos/azzurri.png",
-        invert: false,
-        height: 14,
+        key: "microsoft",
+        // Stated by the owner (2026-12-15): our products were used inside the company.
+        alt: "Microsoft",
+        href: "https://www.microsoft.com/",
+        src: "/img/logos/microsoft.svg",
+        invert: true,
+        height: 26,
+        type: "companies"
+    },
+    {
+        key: "ikea",
+        // Stated by the owner (2026-12-15): our products were used inside the company.
+        alt: "IKEA",
+        href: "https://www.ikea.com/",
+        src: "/img/logos/ikea.svg",
+        invert: true,
+        height: 30,
         type: "companies"
     },
     {
         key: "atecspine",
         // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
+        product: "firecms",
         alt: "ATEC Spine",
         href: "https://atecspine.com/",
         src: "/img/logos/atecspine.png",
@@ -275,20 +125,9 @@ const allLogos = [
         type: "companies"
     },
     {
-        key: "imerco",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "Imerco",
-        href: "https://www.imerco.dk/",
-        src: "/img/logos/imerco.svg",
-        invert: true,
-        height: 22,
-        type: "companies"
-    },
-    {
         key: "gft",
         // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
+        product: "firecms",
         alt: "GFT Technologies",
         href: "https://www.gft.com/",
         src: "/img/logos/gft.svg",
@@ -297,20 +136,20 @@ const allLogos = [
         type: "companies"
     },
     {
-        key: "swissmilk",
+        key: "teamglobalexpress",
         // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "Swissmilk",
-        href: "https://www.swissmilk.ch/",
-        src: "/img/logos/swissmilk.svg",
+        product: "firecms",
+        alt: "Team Global Express",
+        href: "https://teamglobalexp.com/",
+        src: "/img/logos/teamglobalexp.png",
         invert: true,
-        height: 26,
+        height: 34,
         type: "companies"
     },
     {
         key: "shift",
         // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
+        product: "firecms",
         alt: "SHIFT Inc.",
         href: "https://www.shiftinc.jp/",
         src: "/img/logos/shiftinc.svg",
@@ -319,9 +158,42 @@ const allLogos = [
         type: "companies"
     },
     {
+        key: "azzurri",
+        // FireCMS Cloud customer, verified from signup + project activity.
+        product: "firecms",
+        alt: "Azzurri Group",
+        href: "https://www.azzurrigroup.co.uk/",
+        src: "/img/logos/azzurri.png",
+        invert: false,
+        height: 14,
+        type: "companies"
+    },
+    {
+        key: "imerco",
+        // FireCMS Cloud customer, verified from signup + project activity.
+        product: "firecms",
+        alt: "Imerco",
+        href: "https://www.imerco.dk/",
+        src: "/img/logos/imerco.svg",
+        invert: true,
+        height: 22,
+        type: "companies"
+    },
+    {
+        key: "swissmilk",
+        // FireCMS Cloud customer, verified from signup + project activity.
+        product: "firecms",
+        alt: "Swissmilk",
+        href: "https://www.swissmilk.ch/",
+        src: "/img/logos/swissmilk.svg",
+        invert: true,
+        height: 26,
+        type: "companies"
+    },
+    {
         key: "recharge",
         // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
+        product: "firecms",
         alt: "Recharge.com",
         href: "https://www.recharge.com/",
         src: "/img/logos/recharge.svg",
@@ -332,7 +204,7 @@ const allLogos = [
     {
         key: "hubx",
         // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
+        product: "firecms",
         alt: "HubX",
         href: "https://hubx.co/",
         src: "/img/logos/hubx.svg",
@@ -341,134 +213,15 @@ const allLogos = [
         type: "startups"
     },
     {
-        key: "aumio",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "Aumio Health",
-        href: "https://www.aumio.com/",
-        text: "Aumio",
+        key: "medicalmotion",
+        // Verified: shipped on Corabase, and carried as a case study on the home page.
+        product: "corabase",
+        alt: "MedicalMotion Logo",
+        href: "https://medicalmotion.com",
+        src: "/img/logos/mm_logo_white.webp",
         invert: false,
+        height: 36,
         type: "startups"
-    },
-    {
-        key: "bettha",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "Bettha",
-        href: "https://bettha.com/",
-        src: "/img/logos/bettha.svg",
-        invert: false,
-        height: 26,
-        type: "startups"
-    },
-    {
-        key: "colearn",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "CoLearn",
-        href: "https://colearn.id/",
-        src: "/img/logos/colearn.svg",
-        invert: true,
-        height: 28,
-        type: "startups"
-    },
-    {
-        key: "drs",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "DRS",
-        href: "https://teamdrs.ai/",
-        src: "/img/logos/teamdrs.svg",
-        invert: false,
-        height: 30,
-        type: "startups"
-    },
-    {
-        key: "yalantis",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "Yalantis",
-        href: "https://yalantis.com/",
-        src: "/img/logos/yalantis.svg",
-        invert: true,
-        height: 26,
-        type: "agencies"
-    },
-    {
-        key: "rush",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "RUSH",
-        href: "https://rush.co.nz/",
-        src: "/img/logos/rush.svg",
-        invert: false,
-        height: 34,
-        type: "agencies"
-    },
-    {
-        key: "inoxoft",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "Inoxoft",
-        href: "https://inoxoft.com/",
-        src: "/img/logos/inoxoft.svg",
-        invert: false,
-        height: 28,
-        type: "agencies"
-    },
-    {
-        key: "nerdzlab",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "NerdzLab",
-        href: "https://nerdzlab.com/",
-        src: "/img/logos/nerdzlab.svg",
-        invert: false,
-        height: 30,
-        type: "agencies"
-    },
-    {
-        key: "polymorph",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "Polymorph",
-        href: "https://polymorph.co.za/",
-        src: "/img/logos/polymorph.png",
-        invert: false,
-        height: 26,
-        type: "agencies"
-    },
-    {
-        key: "holition",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "Holition",
-        href: "https://holition.com/",
-        src: "/img/logos/holition.svg",
-        invert: false,
-        height: 28,
-        type: "agencies"
-    },
-    {
-        key: "accurat",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "Accurat Tech",
-        href: "https://tech.accurat.it/",
-        src: "/img/logos/accurat.svg",
-        invert: true,
-        height: 13,
-        type: "agencies"
-    },
-    {
-        key: "200apps",
-        // FireCMS Cloud customer, verified from signup + project activity.
-        product: "firecms" as LogoProduct,
-        alt: "200Apps",
-        href: "https://www.200apps.com/",
-        text: "200Apps",
-        invert: false,
-        type: "agencies"
     }
 ];
 
