@@ -2,12 +2,10 @@
  * The driver publishes the write it is inside to `@corabase/server` through a
  * slot on `globalThis`, found by name. The two packages ship separately (the
  * runtime image supplies the server, a bundle brings this driver), so the name
- * is a wire name: a server from 0.40/0.41.0 reads
- * `rebase.server.ambientTransactionResolver`, a later one reads
- * `corabase.server.ambientTransactionResolver`. The driver writes both, or a
- * bundle built today loses "jobs and webhooks ride the write" on a 0.41 image.
- *
- * Each case reads ONE name, as that server version does.
+ * is a wire name: `corabase.server.ambientTransactionResolver`, which every
+ * server since 0.42 reads. A 0.40/0.41.0 server read only
+ * `rebase.server.ambientTransactionResolver`; no image that old runs a bundle
+ * built now, so the driver no longer writes it.
  */
 import { describe, it, expect } from "@jest/globals";
 import { Pool } from "pg";
@@ -29,22 +27,15 @@ function boundScope(): WriteTransactionScope {
 }
 
 describe("the ambient transaction slot, as the driver writes it", () => {
-    it("a 0.40/0.41.0 server (the pre-rename name) finds the write it is inside", async () => {
-        const scope = boundScope();
-        const seen = await runInWriteScope(scope, async () => resolveThrough("rebase.server.ambientTransactionResolver"));
-        expect(seen).toBe(scope);
-    });
-
     it("today's server finds the write it is inside", async () => {
         const scope = boundScope();
         const seen = await runInWriteScope(scope, async () => resolveThrough("corabase.server.ambientTransactionResolver"));
         expect(seen).toBe(scope);
     });
 
-    it("both names hold the same resolver, and it answers nothing outside a write", () => {
-        expect(Reflect.get(globalThis, Symbol.for("rebase.server.ambientTransactionResolver"))).toBe(currentWriteScope);
+    it("only the Corabase name holds the resolver, and it answers nothing outside a write", () => {
+        expect(Reflect.get(globalThis, Symbol.for("rebase.server.ambientTransactionResolver"))).toBeUndefined();
         expect(Reflect.get(globalThis, Symbol.for("corabase.server.ambientTransactionResolver"))).toBe(currentWriteScope);
-        expect(resolveThrough("rebase.server.ambientTransactionResolver")).toBeUndefined();
         expect(resolveThrough("corabase.server.ambientTransactionResolver")).toBeUndefined();
     });
 });
