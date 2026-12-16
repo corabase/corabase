@@ -1,10 +1,16 @@
 import React from "react";
-import type { AdminCollection, AnySlotContribution, CollectionWidgetsSlotProps, HomeCardWidgetSlotProps } from "@corabase/cms-types";
 import type { createCorabaseClient } from "@corabase/client";
 import type { FilterValues } from "@corabase/types";
-import { resolveEnumValues } from "@corabase/cms-types";
 import { useAggregate, useCorabaseClient, useRowCount } from "@corabase/app";
-import { useSidePanel, useUrlController } from "@corabase/cms";
+import {
+    resolveEnumValues,
+    useSidePanel,
+    useUrlController,
+    type AdminCollection,
+    type AnySlotContribution,
+    type CollectionWidgetsSlotProps,
+    type HomeCardWidgetSlotProps
+} from "@corabase/cms";
 import { BarChart, ChartCard, KpiGrid, KpiReadout, KpiTile, TimeSeriesChart, type Bar, type KpiProps } from "@corabase/ui";
 import { useInsightData, type InsightData } from "@corabase/plugin-insights";
 

@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo } from "react";
-import type { FieldProps } from "@corabase/cms";
-import type { ArrayProperty } from "@corabase/cms-types";
+import type { ArrayProperty, FieldProps } from "@corabase/cms";
 import { Typography, cls, defaultBorderMixin, fieldBackgroundMixin } from "@corabase/ui";
 
 import bodyFrontImg from "./assets/body_front.png";

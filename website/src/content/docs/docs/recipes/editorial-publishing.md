@@ -299,7 +299,7 @@ Then give `posts` an action that starts a draft from a published post, and add
 `draftChanges` to the `entityActions` of `postsCms`:
 
 ```typescript
-import type { TableEntityAction } from "@corabase/cms-types";
+import type { TableEntityAction } from "@corabase/cms";
 
 export const draftChanges: TableEntityAction = {
     key: "draft-changes",
@@ -405,7 +405,7 @@ shows the post as it will read before anyone saves it:
 
 ```tsx
 // frontend/src/editorial/PostPreview.tsx
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 
 type Block = { type: string; value?: Record<string, unknown> };
@@ -465,7 +465,7 @@ Keep it out of the drawer with `hideFromNavigation: true` in its
 ```tsx
 // frontend/src/editorial/EditorialNotes.tsx
 import { useState } from "react";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { useRowWrites, useRows } from "@corabase/app";
 import { Button, Container, TextField, Typography } from "@corabase/ui";
 

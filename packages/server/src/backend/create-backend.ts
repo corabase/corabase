@@ -208,7 +208,8 @@ import { createApiKeyPreAuth, createFunctionScopeGuard, createTusScopeGuard, res
 import type { KeyTargets } from "../auth/api-keys/key-grant";
 import { createPlatformTokenPreAuth, platformTokensFromEnv } from "../auth/platform-token";
 import { createRequireAuth } from "../auth/middleware";
-import { accessModelFromAuthTable, callerScopes, keyOwnerResolverFor, requireScope, requireScopeByMethod, type AccessControl, type KeyOwnerResolver } from "../auth/access";
+import { getScopes } from "../functions/context";
+import { accessModelFromAuthTable, keyOwnerResolverFor, requireScope, requireScopeByMethod, type AccessControl, type KeyOwnerResolver } from "../auth/access";
 import { createScopeRoutes } from "../auth/scope-routes";
 import { verifyCredentialAgainst, type VerifiedCredential } from "../auth/verify-credential";
 import { AUTH_CONFIG_LIMIT, createAuthLimiters, createDataRateLimiter, createDataRateLimitCheck, DEFAULT_FUNCTIONS_ANONYMOUS_LIMIT, requestClientAddress, type DataRateLimitConfig } from "../auth/rate-limiter";
@@ -3910,7 +3911,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         // `@corabase/server/functions` read it without importing the access
         // model, which that portable surface cannot.
         functionsRouter.use("/*", async (c, next) => {
-            if (c.get("user") && !c.get("scopes")) c.set("scopes", callerScopes(c));
+            if (c.get("user") && !c.get("scopes")) c.set("scopes", getScopes(c) ?? []);
             return next();
         });
 

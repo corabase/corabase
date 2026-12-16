@@ -1,5 +1,5 @@
 ---
-sourceHash: 3eac0dd8afc0b91b
+sourceHash: 8d0fb31edb1b07dd
 title: Configuration du stockage
 sidebar_label: Configuration du stockage
 description: Configurez les backends de stockage sur système de fichiers local, compatibles S3 ou GCS/Firebase Storage pour les téléversements de fichiers, les images et les médias.
@@ -232,7 +232,7 @@ La quantité de données d'un fichier que le serveur garde simultanément en mé
 Un projet peut disposer de plusieurs buckets. Déclarez chacun d'eux dans `backend/resources.ts` — l'emplacement unique lu par la plateforme, le runtime et la console :
 
 ```ts
-import { bucket } from "@corabase/types";
+import { bucket } from "@corabase/server/schema";
 
 export const uploads = bucket({ engine: "s3" });    // the default one
 export const media = bucket("media", { engine: "s3", label: "Media" });

@@ -1,5 +1,5 @@
 ---
-sourceHash: 862f5182b9fd6bcb
+sourceHash: 5afd1484d5be874d
 title: Personalizzazione dell'Admin
 sidebar_label: Personalizzazione dell'Admin
 description: Come personalizzare l'admin di Corabase — componenti di base, hook e punti di inserimento, con ricette testate per singleton, impostazioni per utente, azioni di massa, viste a calendario, dashboard e schermate di login personalizzate.
@@ -58,7 +58,7 @@ export const siteSettings = defineTable("site_settings", {
 // frontend/src/cms/site_settings.tsx
 import React from "react";
 import { customizeTable, RecordForm } from "@corabase/cms";
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 import type { siteSettings } from "../../../backend/schema/site_settings";
 

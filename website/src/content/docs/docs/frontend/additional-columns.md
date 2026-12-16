@@ -19,7 +19,7 @@ or in the `fields` a `RecordForm` or `RecordDetail` is given.
 // frontend/src/cms/products.tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { AdditionalFieldKey } from "@corabase/cms-types";
+import type { AdditionalFieldKey } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
 
 export const productsCms = customizeTable<typeof products>("products", {

@@ -377,7 +377,7 @@ export function createPlatformTokenPreAuth(config: PlatformTokenConfig | undefin
             return errorHandler(new ApiError(401, "INVALID_PLATFORM_TOKEN", verified.refusal, undefined, true), c) as Response;
         }
 
-        // No roles: RLS knows nobody by this uid, and `callerScopes` reads the
+        // No roles: RLS knows nobody by this uid, and `getScopes` reads the
         // narrowed list below rather than deriving one from roles.
         c.set("user", { uid: `platform:${verified.subject}`, roles: [] });
         c.set("scopes", verified.scopes);

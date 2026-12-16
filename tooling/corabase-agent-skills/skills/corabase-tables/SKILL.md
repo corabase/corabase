@@ -611,7 +611,7 @@ pair that keeps another table's totals in sync through `context.data`.
   (masked with the **target** table's `afterRead`). A value a caller must never
   see is better withheld with `.private()` or `.access({ read })`.
 - Several concerns on one table: `hooks: composeTableHooks(auditTrail, slugify)`
-  with `composeTableHooks` from `@corabase/common`.
+  with `composeTableHooks` from `@corabase/server/schema`.
 - Hooks for **every** table: `export const hooks: TableHooks = { … }` from
   `backend/hooks.ts` (the `hooks` option of `initializeCorabaseBackend` when
   ejected). They run before each table's own hooks, which run before column
@@ -805,7 +805,7 @@ reference declared in `backend/resources.ts`:
 
 ```ts no-verify
 // backend/resources.ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 export const warehouse = database("warehouse");   // DATABASE_URL__WAREHOUSE
 
 // backend/schema/orders.ts

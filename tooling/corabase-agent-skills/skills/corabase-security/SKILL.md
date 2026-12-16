@@ -298,7 +298,7 @@ them is fire-and-forget.
 The set exported from `backend/hooks.ts` runs first, then the `hooks` declared
 on the table, then each column's `.transform()`. All three are the same
 mechanism at different scopes, which is why they share one type. Several sets
-at one scope combine with `composeTableHooks(a, b)` from `@corabase/common`.
+at one scope combine with `composeTableHooks(a, b)` from `@corabase/server/schema`.
 
 The auth system's own writes to the users table (sign-up, OAuth sign-in, an
 admin's user management) run none of these; they run the auth hooks

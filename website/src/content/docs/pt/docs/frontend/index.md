@@ -1,5 +1,5 @@
 ---
-sourceHash: 37daaec4fb0df212
+sourceHash: 539f65e7d736c38f
 title: Visão Geral do Frontend
 sidebar_label: Frontend
 description: "Construa e personalize o painel — Corabase CMS e Corabase Studio — com React: controllers, scaffold, roteamento e visualizações."
@@ -372,7 +372,7 @@ Adicione visualizações de navegação de nível superior para dashboards, ferr
 bloco `admin` aninhado:
 
 ```tsx
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 
 const views: AppView[] = [
     {

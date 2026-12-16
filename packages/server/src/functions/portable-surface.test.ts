@@ -37,6 +37,7 @@ import {
     waitUntil
 } from "./index";
 import { pendingBackgroundWork, drainBackgroundWork, _resetBackgroundWork } from "./wait-until";
+import { defaultAccessControl, setDefaultAccessControl } from "../auth/access-default";
 
 /**
  * Stand-in for what the auth middleware leaves behind. Deliberately mimics the
@@ -239,6 +240,19 @@ describe("route guards", () => {
     });
 
     it("requireScope checks the scope on the target the request names", async () => {
+        // An app scope must be declared by the backend answering, or by the
+        // process default on a route outside any backend; one nobody declares
+        // is answered 500 SCOPE_NOT_DECLARED.
+        const before = defaultAccessControl();
+        setDefaultAccessControl({ model: { roles: {}, scopes: { "project:deploy": { label: "Deploy", target: "project" } } } });
+        try {
+            await checkTargets();
+        } finally {
+            setDefaultAccessControl(before);
+        }
+    });
+
+    async function checkTargets() {
         const narrowed = appWith({ uid: "u1", roles: [] }, { scopes: ["project:deploy:p1"] });
         narrowed.post("/:project", requireScope("project:deploy", c => c.req.param("project")), c => c.text("ok"));
         expect((await narrowed.request("/p1", { method: "POST" })).status).toBe(200);
@@ -247,7 +261,7 @@ describe("route guards", () => {
         const body = await refused.json();
         expect(body.error.code).toBe("SCOPE_MISSING");
         expect(body.error.details.requiredScope).toBe("project:deploy:p2");
-    });
+    }
 
     it("requireScope separates 401 from 403, and 500 when nothing resolved the caller", async () => {
         const anonymous = appWith(undefined, { driver: fakeDataDriver() });

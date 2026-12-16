@@ -1,5 +1,5 @@
 ---
-sourceHash: 5ca4ea54391f6fcf
+sourceHash: 8e05cd0ccd123155
 title: Formular-Layout
 sidebar_label: Formular-Layout
 description: "Gestalten Sie das Formular eines Datensatzes: Feldbreiten in einem vierspaltigen Raster, betitelte und einklappbare Abschnitte, die Metadaten-Leiste und eine Komponente, die das generierte Formular ersetzt."
@@ -117,7 +117,7 @@ Speichern und Verwerfen in der Leiste des Datensatzes bei, während dieser auf d
 ```tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 
 function OrderForm({ row, modifiedValues }: EntityCustomViewParams) {

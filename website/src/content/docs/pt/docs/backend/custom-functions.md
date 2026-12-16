@@ -1,5 +1,5 @@
 ---
-sourceHash: 75c0fd33b1f4a496
+sourceHash: 0833c53904f084ba
 title: Funções Personalizadas
 sidebar_label: Funções Personalizadas
 description: Adicione endpoints de API Hono personalizados junto às suas rotas CRUD do Corabase. Descoberta automática a partir de um diretório, com acesso total à instância do backend.
@@ -515,7 +515,7 @@ const instance = await initializeCorabaseBackend({ app, /* ... */ });
 ```
 
 :::caution
-Rotas que você adiciona ao seu próprio app dessa forma estão **fora** de qualquer roteador do Corabase, portanto nenhum middleware de autenticação foi executado nelas e `getDriver(c)` não estará definido. Proteja essas rotas com `requireAuth` / `requireAdmin` importados de **`@corabase/server`** — a raiz do pacote — que verificam o token por conta própria. Os guards no subcaminho `/functions` leem uma identidade que um roteador do Corabase já resolveu e responderão com 500 em vez de fingir que uma existe.
+Rotas que você adiciona ao seu próprio app dessa forma estão **fora** de qualquer roteador do Corabase, portanto nenhum middleware de autenticação foi executado nelas e `getDriver(c)` não estará definido. Proteja essas rotas com `requireAuth` / `requireAdmin`, de `@corabase/server` ou de `@corabase/server/functions` (são as mesmas funções): onde nenhum roteador resolveu o chamador, eles verificam o token bearer com as chaves do backend. Só onde nada no processo pode verificar um (nenhum backend, nenhum `configureJwt()`) respondem com 500 `AUTH_MIDDLEWARE_MISSING` em vez de fingir que um chamador existe.
 :::
 
 ## Exemplo: Manipulador de Webhook

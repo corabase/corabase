@@ -4,7 +4,7 @@ import type { ReadQuery, TableDescriptor, TableHooks } from "@corabase/types";
 
 import { createCallContext } from "../../src";
 import { compileTables } from "../../src/schema/compile-tables";
-import { composeTableHooks } from "../../src/schema/compose-hooks";
+import { composeTableHooks } from "@corabase/types";
 
 /**
  * `composeTableHooks` combines sets of table hooks the way the backend combines

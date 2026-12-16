@@ -1,5 +1,5 @@
 ---
-sourceHash: 5ca4ea54391f6fcf
+sourceHash: 8e05cd0ccd123155
 title: Layout do Formulário
 sidebar_label: Layout do Formulário
 description: "Organize o formulário de um registro: larguras de campos em uma grade de quatro colunas, seções com título e recolhíveis, a barra lateral de metadados e um componente que substitui o formulário gerado."
@@ -85,7 +85,7 @@ Cada entrada é verificada em relação à tabela. Uma entrada que o servidor n�
 ```tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 
 function OrderForm({ row, modifiedValues }: EntityCustomViewParams) {

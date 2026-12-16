@@ -30,7 +30,7 @@ A custom field is a React component that receives `FieldProps`:
 // frontend/src/fields/ColorPickerField.tsx
 import React from "react";
 import type { FieldProps } from "@corabase/cms";
-import type { StringProperty } from "@corabase/cms-types";
+import type { StringProperty } from "@corabase/cms";
 
 export function ColorPickerField({ value, setValue, error, showError, minimalistView }: FieldProps<StringProperty>) {
     return (
@@ -95,7 +95,7 @@ A custom field can read the whole record as it is being edited:
 ```tsx
 import React from "react";
 import type { FieldProps } from "@corabase/cms";
-import type { NumberProperty } from "@corabase/cms-types";
+import type { NumberProperty } from "@corabase/cms";
 
 export function PriceWithTaxField({ value, setValue, context }: FieldProps<NumberProperty>) {
     const taxRate = Number(context.values.taxRate ?? 0.1);
@@ -129,7 +129,7 @@ set. Keep it compact there, as `ColorPickerField` does above.
 ```tsx
 // frontend/src/fields/ColorPreview.tsx
 import React from "react";
-import type { FieldPreviewProps } from "@corabase/cms-types";
+import type { FieldPreviewProps } from "@corabase/cms";
 
 export function ColorPreview({ value }: FieldPreviewProps) {
     const color = typeof value === "string" ? value : "transparent";

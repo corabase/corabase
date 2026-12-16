@@ -1,4 +1,4 @@
-import type { CorabaseContext } from "@corabase/cms-types";
+import type { CorabaseContext } from "@corabase/cms";
 
 /**
  * Helpers for the sample entity actions declared across `cms/*`.

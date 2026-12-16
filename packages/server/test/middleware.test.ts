@@ -277,10 +277,11 @@ iat: expect.any(Number),
 
             record(await requireAdmin(c, nextFn));
 
+            // requireAdmin verifies the bearer token itself, as requireAuth does.
             expect(getStatus()).toBe(401);
             expect(await getBody()).toEqual({
                 error: {
-                    message: "User not authenticated. requireAuth middleware is missing?",
+                    message: "Authorization header missing or invalid",
                     code: "UNAUTHORIZED"
                 }
             });

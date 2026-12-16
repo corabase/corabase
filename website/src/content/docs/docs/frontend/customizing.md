@@ -57,7 +57,7 @@ export const siteSettings = defineTable("site_settings", {
 // frontend/src/cms/site_settings.tsx
 import React from "react";
 import { customizeTable, RecordForm } from "@corabase/cms";
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 import type { siteSettings } from "../../../backend/schema/site_settings";
 

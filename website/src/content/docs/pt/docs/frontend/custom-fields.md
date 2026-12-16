@@ -1,5 +1,5 @@
 ---
-sourceHash: bf2617ba473dcee0
+sourceHash: 27a3ef51e1859d6e
 title: Campos Personalizados
 sidebar_label: Campos Personalizados
 description: Crie campos de formulário personalizados para edição de entidades com acesso total ao contexto do formulário, valores da entidade e hooks do Corabase.
@@ -31,7 +31,7 @@ Um campo personalizado é um componente React que recebe `FieldProps`:
 // frontend/src/fields/ColorPickerField.tsx
 import React from "react";
 import type { FieldProps } from "@corabase/cms";
-import type { StringProperty } from "@corabase/cms-types";
+import type { StringProperty } from "@corabase/cms";
 
 export function ColorPickerField({ value, setValue, error, showError, minimalistView }: FieldProps<StringProperty>) {
     return (
@@ -96,7 +96,7 @@ Um campo personalizado pode ler todo o registro enquanto ele está sendo editado
 ```tsx
 import React from "react";
 import type { FieldProps } from "@corabase/cms";
-import type { NumberProperty } from "@corabase/cms-types";
+import type { NumberProperty } from "@corabase/cms";
 
 export function PriceWithTaxField({ value, setValue, context }: FieldProps<NumberProperty>) {
     const taxRate = Number(context.values.taxRate ?? 0.1);
@@ -130,7 +130,7 @@ O `Preview` renderiza o valor fora do formulário. Ele recebe `FieldPreviewProps
 ```tsx
 // frontend/src/fields/ColorPreview.tsx
 import React from "react";
-import type { FieldPreviewProps } from "@corabase/cms-types";
+import type { FieldPreviewProps } from "@corabase/cms";
 
 export function ColorPreview({ value }: FieldPreviewProps) {
     const color = typeof value === "string" ? value : "transparent";

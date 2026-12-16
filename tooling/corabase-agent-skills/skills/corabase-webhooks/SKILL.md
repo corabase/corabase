@@ -416,7 +416,7 @@ The most common pattern is to wire the dispatcher into a table's hooks so webhoo
 ```typescript
 // Server-only: call once with what `initializeCorabaseBackend` returned.
 import type { TableHooks } from "@corabase/server/schema";
-import { composeTableHooks } from "@corabase/common";
+import { composeTableHooks } from "@corabase/server/schema";
 import { WebhookDispatcher, type CorabaseBackendInstance } from "@corabase/server";
 import { orders } from "../schema/orders";
 

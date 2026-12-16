@@ -1,5 +1,5 @@
 ---
-sourceHash: 4177629c2788dd0e
+sourceHash: 08fc1eb2bab0e194
 title: Colonnes supplémentaires
 sidebar_label: Colonnes supplémentaires
 description: Ajoutez des colonnes calculées/virtuelles aux tables de collection qui dérivent des valeurs à partir des données de l'entité.
@@ -17,7 +17,7 @@ Une colonne calculée appartient à la table. L'enregistrement affiche déjà le
 // frontend/src/cms/products.tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { AdditionalFieldKey } from "@corabase/cms-types";
+import type { AdditionalFieldKey } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
 
 export const productsCms = customizeTable<typeof products>("products", {

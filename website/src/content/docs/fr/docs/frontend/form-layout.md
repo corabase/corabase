@@ -1,5 +1,5 @@
 ---
-sourceHash: 5ca4ea54391f6fcf
+sourceHash: 8e05cd0ccd123155
 title: Disposition du formulaire
 sidebar_label: Disposition du formulaire
 description: "Organisez le formulaire d'un enregistrement : largeurs de champs sur une grille à quatre colonnes, sections titrées et repliables, rail de métadonnées et composant remplaçant le formulaire généré."
@@ -85,7 +85,7 @@ Chaque entrée est vérifiée par rapport à la table. Une entrée que le serveu
 ```tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 
 function OrderForm({ row, modifiedValues }: EntityCustomViewParams) {

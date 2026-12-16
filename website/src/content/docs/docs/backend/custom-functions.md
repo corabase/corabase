@@ -514,7 +514,7 @@ const instance = await initializeCorabaseBackend({ app, /* ... */ });
 ```
 
 :::caution
-Routes you add to your own app that way are **outside** every Corabase router, so no auth middleware has run on them and `getDriver(c)` is unset. Guard those with `requireAuth` / `requireAdmin` imported from **`@corabase/server`** — the package root — which verify the token themselves. The guards on the `/functions` subpath read an identity a Corabase router has already resolved, and will answer 500 rather than pretend one exists.
+Routes you add to your own app that way are **outside** every Corabase router, so no auth middleware has run on them and `getDriver(c)` is unset. Guard those with `requireAuth` / `requireAdmin`, from `@corabase/server` or `@corabase/server/functions` (the same functions): where no router resolved the caller, they verify the bearer token with the backend's keys. Only where nothing in the process can verify one (no backend, no `configureJwt()`) do they answer 500 `AUTH_MIDDLEWARE_MISSING` rather than pretend a caller exists.
 :::
 
 ## Example: Webhook Handler

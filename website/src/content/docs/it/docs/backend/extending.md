@@ -1,5 +1,5 @@
 ---
-sourceHash: 52dff9c1a71fdec1
+sourceHash: 2310e22a17713704
 title: Corabase non supporta X
 sidebar_label: Estendere il server
 description: La scala di estensione lato server — dichiarazione, hook di tabella, funzione personalizzata, rotte personalizzate, server personalizzato, eject — con ciò che ciascun livello può e non può raggiungere.
@@ -196,8 +196,9 @@ Una rotta registrata in questo modo si trova **all'esterno** di ogni router di C
 `requireAuth` importato da **`@corabase/server`** — la radice del pacchetto — che
 verifica il token autonomamente, poi usa `requireAdmin` o `requireScope` dallo stesso
 import per stabilire cosa il chiamante può fare. I guard esportati da
-`@corabase/server/functions` leggono un'identità già risolta da un router di Corabase,
-e restituiranno un errore 500 anziché fingere che ne esista una.
+`@corabase/server/functions` sono le stesse funzioni. Solo in un processo in cui nulla
+può verificare un token (nessun backend, nessun `configureJwt()`) restituiscono un errore
+500 `AUTH_MIDDLEWARE_MISSING` anziché fingere che esista un chiamante.
 :::
 
 Un'insidia di Hono da tenere presente, poiché silenziosa: `app.use("/*", guard)` protegge

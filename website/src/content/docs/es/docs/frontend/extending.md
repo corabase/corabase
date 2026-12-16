@@ -1,5 +1,5 @@
 ---
-sourceHash: 19f20bf855b90c98
+sourceHash: 670c80ae70efd379
 title: Extender Corabase
 sidebar_label: Extender Corabase
 description: "Una guía de decisión para elegir el mecanismo de extensión adecuado: plugins, slots, reemplazos de componentes, vistas de entidad, acciones y más."
@@ -176,7 +176,7 @@ function MapView({ tableController, onRowClick }: CollectionCustomViewParams) {
 Las filas son las del servidor, con la misma estructura que devuelve `useRows`: fechas como cadenas ISO, un `belongsTo` como su columna de clave foránea y una relación que la vista cargó anidada bajo su nombre. Una fila tiene una columna `id` solo donde su tabla la tenga; su id está junto a ella, `tableController.ids[i]` para `tableController.rows[i]`. `highlightedIds` son los identificadores de las filas que la vista dibuja como seleccionadas, y `selectionController` también maneja identificadores y filas:
 
 ```tsx
-import type { CollectionCustomViewParams } from "@corabase/cms-types";
+import type { CollectionCustomViewParams } from "@corabase/cms";
 import { Card, Typography } from "@corabase/ui";
 
 function CardsView({ tableController, highlightedIds, onRowClick }: CollectionCustomViewParams) {

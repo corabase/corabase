@@ -1,5 +1,5 @@
 ---
-sourceHash: 2fce6bc1bba7a564
+sourceHash: 82ffe7ea1d331e43
 title: Entity Views
 sidebar_label: Entity Views
 description: Aggiungi schede e viste personalizzate alle pagine di dettaglio delle entità per anteprime, analisi, dati correlati o UI personalizzata.
@@ -42,7 +42,7 @@ Una vista registrata viene mostrata solo sulle tabelle che ne specificano la chi
 ```tsx
 // frontend/src/components/ArticlePreview.tsx
 import React from "react";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 
 export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) {
     // modifiedValues has the unsaved, live form values; row is the saved

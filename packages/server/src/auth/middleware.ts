@@ -1,9 +1,12 @@
 import { MiddlewareHandler, Context } from "hono";
 import { accessTokenRefusalError, judgeAccessToken, type AccessJudgeRepository } from "./token-revocation";
-import { ANONYMOUS_USER_ID, DataDriver, hasAdminRole, isPublicStorageKey } from "@corabase/types";
+import { ANONYMOUS_USER_ID, DataDriver, isPublicStorageKey } from "@corabase/types";
 import { jwtOf, processJwtService, AccessTokenPayload, type DownloadTokenPayload, type JwtService } from "./jwt";
 import type { HonoEnv } from "../api/types";
-import { ApiError, errorHandler, isDatabaseUnreachable } from "../api/errors";
+import { ApiError, isDatabaseUnreachable } from "../api/errors";
+import { refuse } from "../api/refuse";
+import { installCallerVerifier, type CallerVerifier } from "../functions/caller-verifier";
+import { requireAuth, requireAdmin } from "../functions/guards";
 import { warnIfDatabaseClosed } from "../api/closed-database";
 import { scopeDataDriver } from "./rls-scope";
 import { safeCompare } from "./crypto-utils";
@@ -80,33 +83,18 @@ export interface AuthMiddlewareOptions {
     apiKeyStore?: ApiKeyStore;
 }
 
-/**
- * Answer a refusal with the canonical envelope, through the same formatter
- * every route uses.
- *
- * These middlewares used to hand-build `c.json({ error: { message, code } },
- * 401)` — seven near-copies of it, which is how they came to omit `requestId`
- * while every other error on the server carried it: the one string a bug report
- * quotes was missing from precisely the errors an app hits most. It also meant
- * a routine 401 (a client refreshing before it knows whether a session exists)
- * logged like an incident, because `ApiError.expected` never reached the
- * logger.
- *
- * `errorHandler` is *called* rather than thrown to. A throw only becomes an
- * envelope where an `onError` is registered, and these middlewares are mounted
- * by callers this package does not control — `defineFunction` hands users a
- * Hono app and invites them to put `requireAuth` on a route of it. Making the
- * status depend on the mount point would turn a 401 into a 500 for exactly
- * those callers. Calling the formatter directly gets the envelope with none of
- * that.
- */
-export function refuse(c: Context<HonoEnv>, error: ApiError): Response {
-    return errorHandler(error, c) as Response;
-}
+// `refuse` lives in `../api/refuse`, so the portable guards in
+// `../functions` answer through it too.
+export { refuse };
 
 /**
- * Hono middleware that requires a valid JWT token via Authorization header.
- * Returns 401 if token is missing or invalid.
+ * Verify the request's `Authorization: Bearer` JWT, with the backend answering
+ * the request (`services.jwt`) or the process default, and set `user`.
+ * Answers 401 when the header is missing or the token does not verify.
+ *
+ * The server's own routes mount this. The public `requireAuth` (one
+ * implementation, in `../functions/guards`) reaches the same check through
+ * {@link verifyCaller}, installed below.
  *
  * **Security:** Tokens are only accepted via the `Authorization: Bearer`
  * header. Query-string tokens (`?token=`) are intentionally NOT accepted
@@ -114,14 +102,19 @@ export function refuse(c: Context<HonoEnv>, error: ApiError): Response {
  * browser history. Use {@link queryTokenAuth} on routes that legitimately
  * need query-string tokens (e.g. storage file serving for `<img src>`).
  */
-export const requireAuth: MiddlewareHandler<HonoEnv> = async (
+export const bearerTokenAuth: MiddlewareHandler<HonoEnv> = async (
     c,
     next
 ) => {
     // A prior middleware (queryTokenAuth, API-key pre-auth) may have already
     // resolved the user — respect it instead of re-parsing the token as a JWT.
     if (c.get("user")) return next();
+    const outcome = await verifyBearer(c);
+    return outcome === "verified" ? next() : outcome;
+};
 
+/** The check itself: the user set, or the refusal to send. */
+async function verifyBearer(c: Context<HonoEnv>): Promise<"verified" | Response> {
     const token = extractBearerToken(c.req.header("authorization"));
 
     if (token === undefined) {
@@ -135,8 +128,26 @@ export const requireAuth: MiddlewareHandler<HonoEnv> = async (
     }
 
     c.set("user", payload);
-    return next();
+    return "verified";
+}
+
+/**
+ * The verifier the portable guards ask when no auth middleware resolved the
+ * caller: the request's own backend first (`services`, through `jwtOf`), then
+ * the process default (`configureJwt`, `setDefaultBackend`). When neither has
+ * a signing key, the guards answer 500 `AUTH_MIDDLEWARE_MISSING`.
+ */
+export const verifyCaller: CallerVerifier = {
+    canVerify: (c) => jwtOf(c).isConfigured(),
+    verify: verifyBearer
 };
+
+// Installed as this module loads: wherever the server's code is, the guards
+// exported from `@corabase/server/functions` verify tokens with it.
+installCallerVerifier(verifyCaller);
+
+// The route guards have one implementation, in `../functions/guards`.
+export { requireAuth, requireAdmin };
 
 /**
  * Factory that creates a requireAuth middleware with optional service key support.
@@ -181,7 +192,7 @@ export function createRequireAuth(options?: {
     // that passed them without one — which reads as "the fresh-role check is
     // wired" at the call site and behaves as if it were not.
     if (!options?.serviceKey && !options?.resolveRoles && !options?.revocationRepo) {
-        return requireAuth;
+        return bearerTokenAuth;
     }
 
     const key = options.serviceKey;
@@ -252,36 +263,6 @@ roles: ["admin"] } as AccessTokenPayload);
         return next();
     };
 }
-
-/**
- * Middleware that requires the user to hold the `admin` role, which holds
- * every scope. Must be used AFTER requireAuth or on a route where user is
- * guaranteed.
- *
- * Prefer `requireScope` from `./access` for anything a scope names: a scope
- * can be granted to a narrower role and to a key, and `admin` cannot.
- */
-export const requireAdmin: MiddlewareHandler<HonoEnv> = async (
-    c,
-    next
-) => {
-    const user = c.get("user");
-    if (!user) {
-        return refuse(c, ApiError.unauthorized("User not authenticated. requireAuth middleware is missing?"));
-    }
-
-    const roles = typeof user === "object" && user !== null && "roles" in user && Array.isArray(user.roles)
-        ? user.roles.filter((role): role is string => typeof role === "string")
-        : [];
-    const isAdmin = hasAdminRole(roles);
-
-    if (!isAdmin) {
-        return refuse(c, ApiError.forbidden("Admin privileges required for this operation"));
-    }
-
-    return next();
-};
-
 
 /**
  * Middleware that optionally extracts user from JWT via Authorization header.

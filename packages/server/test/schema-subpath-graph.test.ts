@@ -89,10 +89,10 @@ describe("@corabase/server/schema", () => {
         expect(loaded.urls.some(url => url.startsWith(typesSource))).toBe(true);
     });
 
-    it("exports the builders, `defineRpc`, Drizzle's `pgEnum` and `sql`, and `policy`", () => {
-        // `PgEnum` and `SqlTemplate` are types: nothing at run time.
+    it("exports the builders, `defineRpc`, Drizzle's `pgEnum` and `sql`, `policy`, the resource declarations and `composeTableHooks`", () => {
+        // `PgEnum`, `SqlTemplate` and `StorageAuthorize` are types: nothing at run time.
         expect(loaded.exported).toEqual([
-            "col", "defineAuthTable", "defineRpc", "defineTable", "defineView", "isAuthTableDef", "isRpcDef", "isTableDef", "isViewDef", "json", "pgEnum", "policy", "rel", "sql"
+            "bucket", "col", "composeTableHooks", "database", "defineAuthTable", "defineRpc", "defineTable", "defineView", "isAuthTableDef", "isRpcDef", "isTableDef", "isViewDef", "json", "pgEnum", "policy", "queue", "rel", "sql", "topic"
         ]);
     });
 });

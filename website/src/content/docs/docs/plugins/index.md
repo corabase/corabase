@@ -65,7 +65,7 @@ To follow a collection's rows, subscribe from `onMount` and
 unsubscribe in `onUnmount`:
 
 ```tsx
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 
 let stopListening: (() => void) | undefined;
 
@@ -144,7 +144,7 @@ customization controller `<Corabase>` provides. See
 Here's a minimal plugin that adds a toolbar action to every collection:
 
 ```tsx
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 
 function useMyPlugin(): CorabasePlugin {
     return {
@@ -177,7 +177,7 @@ guard returns `false` for the field, passes it on unchanged. A wrapper that
 renders `Field` therefore keeps every wrapper before it:
 
 ```tsx
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 import { Typography } from "@corabase/ui";
 
 const descriptionPlugin: CorabasePlugin = {
@@ -287,7 +287,7 @@ from what came back:
 import { useEffect, useMemo, useState } from "react";
 import { Corabase, useCorabaseAuthController } from "@corabase/app";
 import { CorabaseCMS, CorabaseShell } from "@corabase/cms";
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 import { CircularProgressCenter } from "@corabase/ui";
 
 export function App() {

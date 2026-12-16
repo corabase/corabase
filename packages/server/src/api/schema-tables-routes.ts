@@ -6,7 +6,7 @@ import {
 } from "@corabase/types";
 import type { HonoEnv } from "./types";
 import { ApiError } from "./errors";
-import { callerScopes } from "../auth/access";
+import { getScopes } from "../functions/context";
 import type { TableRegistry } from "../schema/table-registry";
 import {
     compileServedPolicies,
@@ -178,7 +178,7 @@ export function schemaCallerOf(c: Context<HonoEnv>): SchemaCaller {
     const narrowed = c.get("scopes");
     return narrowed
         ? { kind: "credential", roles: rolesOf(c), scopes: narrowed }
-        : { kind: "person", roles: rolesOf(c), scopes: callerScopes(c) };
+        : { kind: "person", roles: rolesOf(c), scopes: getScopes(c) ?? [] };
 }
 
 /** Whether an `If-None-Match` header names this tag (or `*`). */

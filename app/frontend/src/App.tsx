@@ -2,7 +2,6 @@ import React from "react";
 import "@fontsource/jetbrains-mono";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/instrument-sans";
-import type { AnalyticsEvent } from "@corabase/cms-types";
 
 // Global gtag function injected by the GA4 script in index.html, on demo.corabase.dev only
 declare function gtag(...args: unknown[]): void;
@@ -15,8 +14,7 @@ import { Corabase, CorabaseAuth } from "@corabase/app";
 const UIReferenceView = React.lazy(() =>
     import("@corabase/app/debug").then((m) => ({ default: m.UIReferenceView }))
 );
-import { CorabaseCMS, CorabaseShell } from "@corabase/cms";
-import type { CorabasePlugin } from "@corabase/cms-types";
+import { CorabaseCMS, CorabaseShell, type AnalyticsEvent, type CorabasePlugin } from "@corabase/cms";
 import { useDataEnhancementPlugin } from "@corabase/plugin-ai";
 import { insightSlots } from "./InsightSlots";
 import { CorabaseStudio } from "@corabase/studio";

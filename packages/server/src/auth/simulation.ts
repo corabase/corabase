@@ -307,7 +307,7 @@ export async function applySimulation(
 
     const identity = decision.granted;
     // A simulated anonymous caller has no session, as a real one has none: no
-    // `user`, so a function's `requireAuth` refuses it and `callerScopes`
+    // `user`, so a function's `requireAuth` refuses it and `getScopes`
     // gives it nothing. As a user it was let through both, and the simulator
     // over-reported what anonymous callers reach. Only the driver is anonymous.
     c.set("user", identity.uid === ANONYMOUS_USER_ID

@@ -1,5 +1,5 @@
 ---
-sourceHash: 19f20bf855b90c98
+sourceHash: 670c80ae70efd379
 title: Étendre Corabase
 sidebar_label: Étendre Corabase
 description: Un guide de décision pour choisir le bon mécanisme d'extension — plugins, slots, surcharges de composants, vues d'entités, actions, et plus encore.
@@ -176,7 +176,7 @@ function MapView({ tableController, onRowClick }: CollectionCustomViewParams) {
 Les lignes proviennent du serveur, selon la structure renvoyée par `useRows` : les dates sous forme de chaînes ISO, une relation belongsTo sous forme de colonne de clé étrangère, et une relation chargée par la vue imbriquée sous son nom. Une ligne ne possède une colonne `id` que si sa table en a une ; son identifiant est disponible à côté, `tableController.ids[i]` correspondant à `tableController.rows[i]`. `highlightedIds` contient les identifiants des lignes que la vue affiche comme sélectionnées, et `selectionController` manipule également les identifiants et les lignes :
 
 ```tsx
-import type { CollectionCustomViewParams } from "@corabase/cms-types";
+import type { CollectionCustomViewParams } from "@corabase/cms";
 import { Card, Typography } from "@corabase/ui";
 
 function CardsView({ tableController, highlightedIds, onRowClick }: CollectionCustomViewParams) {

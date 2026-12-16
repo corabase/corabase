@@ -32,14 +32,32 @@ export type {
 export type {
     AdditionalFieldKey,
     AdminCollection,
+    AnalyticsEvent,
+    AnySlotContribution,
     AppView,
+    ArrayProperty,
     AuthControllerExtended,
     CollectionActionsProps,
     CollectionCustomView,
     CollectionCustomViewParams,
+    CollectionWidgetsSlotProps,
+    CorabaseContext,
+    CorabasePlugin,
     EntityAction,
-    OverridableComponentName
+    EntityCustomViewParams,
+    EntityFieldSlotProps,
+    EnumValueConfig,
+    FieldPreviewProps,
+    HomeCardWidgetSlotProps,
+    NavigationSlotProps,
+    NumberProperty,
+    OverridableComponentName,
+    Property,
+    StringProperty,
+    TableEntityAction
 } from "@corabase/cms-types";
+// What a custom field or preview reads an enum column's values through.
+export { resolveEnumValues } from "@corabase/cms-types";
 
 // Components — explicitly listed to avoid conflicts with ./types re-exports
 export {

@@ -1,5 +1,5 @@
 ---
-sourceHash: 37daaec4fb0df212
+sourceHash: 539f65e7d736c38f
 title: Panoramica del Frontend
 sidebar_label: Frontend
 description: "Costruisci e personalizza il pannello — Corabase CMS e Corabase Studio — con React: controller, scaffold, routing e viste."
@@ -288,7 +288,7 @@ const adminModeController = useBuildAdminModeController();
 Aggiungi viste di navigazione di primo livello per dashboard, strumenti o pagine personalizzate. Un oggetto `AppView` ha una struttura piatta — tutte le opzioni si trovano al livello principale, senza blocchi `admin` annidati:
 
 ```tsx
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 
 const views: AppView[] = [
     {

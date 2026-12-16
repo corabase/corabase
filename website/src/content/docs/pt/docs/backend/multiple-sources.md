@@ -1,5 +1,5 @@
 ---
-sourceHash: 055b86ee42752221
+sourceHash: fdbc89ebcf589e6d
 title: Múltiplos Bancos de Dados e Buckets
 sidebar_label: Múltiplas Fontes
 description: Direcione tabelas para diferentes bancos de dados e colunas de armazenamento para diferentes buckets, e configure cada um a partir do ambiente.
@@ -23,7 +23,7 @@ algo para você importar —, mas a declaração é o que realmente os registra.
 
 ```ts
 // backend/resources.ts
-import { bucket, database, queue, topic } from "@corabase/types";
+import { bucket, database, queue, topic } from "@corabase/server/schema";
 
 /** The project's database. Reads DATABASE_URL, as it always did. */
 export const main = database();
@@ -358,7 +358,7 @@ de `backend/storage.ts` — uma função, pois nenhuma variável de ambiente pod
 
 ```ts
 // backend/storage.ts
-import type { StorageAuthorize } from "@corabase/types";
+import type { StorageAuthorize } from "@corabase/server/schema";
 
 export const storageAuthorize: StorageAuthorize = async ({ key, user, operation }) => {
     if (!user) return false;

@@ -33,7 +33,7 @@ Its header says the markup and classes are copied from the source files they nam
 `/debug/ui` is not a framework route: the Corabase repository's own app registers the reference as a hidden custom view. Do the same in yours while you work:
 
 ```tsx
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 import { UIReferenceView } from "@corabase/app/debug";
 
 // <CorabaseCMS tableCustomizations={tableCustomizations} views={[uiReference]} />

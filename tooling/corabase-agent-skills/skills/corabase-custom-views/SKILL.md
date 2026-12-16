@@ -105,7 +105,7 @@ Register it in the screens list:
 
 ```tsx
 // frontend/src/views/index.ts
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 import { ReviewQueueView } from "./ReviewQueueView";
 
 export const views: AppView[] = [
@@ -184,7 +184,7 @@ The component receives `EntityCustomViewParams`:
 
 ```tsx
 // frontend/src/views/AuditTrailView.tsx
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { Button, Card, Chip, Typography } from "@corabase/ui";
 
 export function AuditTrailView({ collection, row, id, modifiedValues, formContext }: EntityCustomViewParams) {
@@ -260,7 +260,7 @@ as the server sends it, …).
 ```tsx
 // frontend/src/fields/RatingField.tsx
 import type { FieldProps } from "@corabase/cms";
-import type { NumberProperty } from "@corabase/cms-types";
+import type { NumberProperty } from "@corabase/cms";
 import { Button, Typography } from "@corabase/ui";
 
 const MAX = 5;
@@ -286,7 +286,7 @@ export default function RatingField({ value, setValue, property, disabled }: Fie
 
 ```tsx
 // frontend/src/fields/RatingPreview.tsx
-import type { FieldPreviewProps } from "@corabase/cms-types";
+import type { FieldPreviewProps } from "@corabase/cms";
 import { Typography } from "@corabase/ui";
 
 export default function RatingPreview({ value }: FieldPreviewProps) {

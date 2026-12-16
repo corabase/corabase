@@ -1,5 +1,5 @@
 ---
-sourceHash: f05910ef11b242db
+sourceHash: 5f5b745b2f622490
 title: "Receta: Publicación editorial"
 sidebar_label: Publicación editorial
 description: "Gestione un blog o una sala de redacción en Corabase: redactores y editores, revisión, publicación programada, borradores de publicaciones activas, lanzamientos, vistas previas, traducciones, una biblioteca de medios, bloques de contenido, feeds, notas editoriales y una importación de WordPress."
@@ -300,7 +300,7 @@ Luego, asigne a `posts` una acción que inicie un borrador a partir de una publi
 `draftChanges` a los `entityActions` de `postsCms`:
 
 ```typescript
-import type { TableEntityAction } from "@corabase/cms-types";
+import type { TableEntityAction } from "@corabase/cms";
 
 export const draftChanges: TableEntityAction = {
     key: "draft-changes",
@@ -397,7 +397,7 @@ muestra la publicación tal como se leerá antes de que alguien la guarde:
 
 ```tsx
 // frontend/src/editorial/PostPreview.tsx
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 
 type Block = { type: string; value?: Record<string, unknown> };
@@ -457,7 +457,7 @@ Manténgala fuera del menú lateral con `hideFromNavigation: true` en su
 ```tsx
 // frontend/src/editorial/EditorialNotes.tsx
 import { useState } from "react";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { useRowWrites, useRows } from "@corabase/app";
 import { Button, Container, TextField, Typography } from "@corabase/ui";
 

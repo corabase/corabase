@@ -1,5 +1,5 @@
 ---
-sourceHash: a49096e677886d0a
+sourceHash: 3697d76d35519365
 title: Betrieb auf einer bestehenden oder geteilten Datenbank
 sidebar_label: Bestehende oder geteilte Datenbank
 description: Führen Sie Corabase auf einer PostgreSQL-Datenbank aus, die es nicht selbst besitzt – ein mit anderen Apps geteilter Cluster, ein zweites Corabase-Projekt, Supabase oder eine von einem DBA abgesicherte Datenbank – mit den rls-Einstellungen, cora doctor --database und cora db request-role migrate.
@@ -78,7 +78,7 @@ Auf einer Corabase-Datenbank liest es die Request-Rolle auf dieselbe Weise; gebe
 Legen Sie diese in der Datenbankdeklaration in `backend/resources.ts` fest:
 
 ```ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 
 export const main = database({
     rls: {
@@ -164,7 +164,7 @@ Policies, die mit `auth.uid()` darauf abgestimmt sind. Damit diese Policies unve
 Corabase-Anfragen gelten:
 
 ```ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 
 export const main = database({
     rls: {

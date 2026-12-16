@@ -16,7 +16,7 @@ outside workflow. They are declared per table in `customizeTable`, and
 // frontend/src/cms/products.tsx
 import React from "react";
 import { customizeTable, updateRecord, resolveSelection } from "@corabase/cms";
-import type { CollectionActionsProps } from "@corabase/cms-types";
+import type { CollectionActionsProps } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
 
 function PublishSelected({ selectionController, collection, context }: CollectionActionsProps) {

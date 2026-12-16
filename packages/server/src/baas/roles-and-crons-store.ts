@@ -14,7 +14,8 @@ import {
 } from "@corabase/types";
 import { ApiError, errorHandler } from "../api/errors";
 import type { HonoEnv } from "../api/types";
-import { callerScopes, hasScope, scopeMissing } from "../auth/access";
+import { getScopes, hasScope } from "../functions/context";
+import { scopeMissing } from "../functions/guards";
 import type { CronScheduler } from "../cron/cron-scheduler";
 import { validateCronExpression } from "../cron/cron-scheduler";
 import { createOutboundPost } from "../services/outbound-post";
@@ -207,7 +208,7 @@ export function createRolesAdminRoutes(
                 { problems }
             );
         }
-        const beyond = scopesBeyond([...new Set([...scopes, ...(current?.scopes ?? [])])], callerScopes(c));
+        const beyond = scopesBeyond([...new Set([...scopes, ...(current?.scopes ?? [])])], getScopes(c) ?? []);
         if (beyond.length > 0) {
             throw new ApiError(403, "ROLE_EXCEEDS_CALLER",
                 `Role "${name}" ${current ? "holds or would hold" : "would hold"} ${beyond.join(", ")}, which you do not, so you cannot define it.`,

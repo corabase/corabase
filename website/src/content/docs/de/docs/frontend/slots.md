@@ -1,5 +1,5 @@
 ---
-sourceHash: bd27af0cfd668bfd
+sourceHash: 937fba04634ac70f
 title: Slots
 sidebar_label: Slots
 description: Referenz für alle in Corabase verfügbaren UI-Erweiterungspunkt-Slots – benannte Stellen, an denen Sie benutzerdefinierte Komponenten einfügen können.
@@ -120,10 +120,10 @@ Verwenden Sie für Filter-UI neben einer Tabelle `collection.toolbar` oder `coll
 
 ## Referenz der Slot-Props
 
-Alle Slot-Prop-Typen werden aus `@corabase/cms-types` exportiert und können für typsichere Slot-Komponenten importiert werden:
+Alle Slot-Prop-Typen werden aus `@corabase/cms` exportiert und können für typsichere Slot-Komponenten importiert werden:
 
 ```typescript
-import type { CollectionActionsProps, NavigationSlotProps } from "@corabase/cms-types";
+import type { CollectionActionsProps, NavigationSlotProps } from "@corabase/cms";
 ```
 
 Jeder Props-Typ bietet Zugriff auf den Kontext, der für die Position des Slots relevant ist – Sammlungsmetadaten, Entitätsdaten, Navigationsstatus und mehr. Die vollständigen Property-Details entnehmen Sie bitte den einzelnen Typdefinitionen.

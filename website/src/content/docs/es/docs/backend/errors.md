@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: 43288ced6854639d
 title: Códigos de error
 sidebar_label: Códigos de error
 description: Todos los códigos de error que un backend de Corabase puede devolver, con su estado HTTP, qué significan y qué hacer al respecto — además del envelope de respuesta, X-Request-ID y las reglas de details.
@@ -66,7 +66,7 @@ Enviar el suyo propio es la forma en que una traza sobrevive a un salto: una pas
 | `ANONYMOUS_AUTH_DISABLED` | 403 | El inicio de sesión anónimo está desactivado en este servidor. | Habilítelo o inicie sesión con una identidad real. |
 | `ANONYMOUS_NOT_ALLOWED` | 403 | Una sesión de invitado intentó aprobar un inicio de sesión de dispositivo. Un invitado no tiene una cuenta que vincular a un dispositivo. | Inicie sesión con una cuenta y luego apruébelo. |
 | `API_KEY_SELF_MANAGEMENT_FORBIDDEN` | 403 | Una clave de API intentó listar, crear, modificar o revocar claves de API, ya sean de su propio tipo o personales. | Gestione las claves como una persona que posea `keys:write`, o con la clave de servicio. |
-| `AUTH_MIDDLEWARE_MISSING` | 500 | Se ejecutó una ruta protegida sin ningún middleware de autenticación de Corabase previo, por lo que nunca se evaluaron las credenciales del llamante. | Monte la aplicación a través del enrutador de funciones en lugar de hacerlo directamente sobre su propio servidor. |
+| `AUTH_MIDDLEWARE_MISSING` | 500 | Se ejecutó una ruta protegida sin ningún middleware de autenticación de Corabase previo, y nada en el proceso puede verificar un token: sin backend y sin `configureJwt()`. | Monte la aplicación a través del enrutador de funciones, o ejecútela en un proceso con un backend o `configureJwt()`. |
 | `BOOTSTRAP_ANONYMOUS` | 403 | Un llamante anónimo intentó inicializar el primer administrador. | Inicie sesión primero. |
 | `BOOTSTRAP_COMPLETED` | 403 | El primer administrador ya existe. | Pida a un administrador existente que conceda el rol. |
 | `BOOTSTRAP_NOT_FIRST_USER` | 403 | La inicialización (bootstrap) es solo para el primer usuario absoluto, y este no lo es. | Pida a un administrador existente que conceda el rol. |

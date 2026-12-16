@@ -1,5 +1,5 @@
 ---
-sourceHash: 9dccae3e083062ad
+sourceHash: 02a9a09e5f2e3d86
 title: Sistema de plugins
 sidebar_label: Plugins
 description: Extiende Corabase con plugins — inyecta componentes de interfaz de usuario, modifica colecciones, añade acciones a la barra de herramientas y crea constructores de campos personalizados.
@@ -68,7 +68,7 @@ Para seguir las filas de una colección, suscríbete desde `onMount` y
 cancela la suscripción en `onUnmount`:
 
 ```tsx
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 
 let stopListening: (() => void) | undefined;
 
@@ -149,7 +149,7 @@ Aquí tienes un plugin mínimo que añade una acción a la barra de herramientas
 colección:
 
 ```tsx
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 
 function useMyPlugin(): CorabasePlugin {
     return {
@@ -182,7 +182,7 @@ o cuyo guard `enabled` devuelva `false` para el campo, lo pasa sin cambios. Por 
 tanto, un wrapper que renderiza `Field` conserva todos los wrappers anteriores:
 
 ```tsx
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 import { Typography } from "@corabase/ui";
 
 const descriptionPlugin: CorabasePlugin = {
@@ -296,7 +296,7 @@ plugin a partir de lo recibido:
 import { useEffect, useMemo, useState } from "react";
 import { Corabase, useCorabaseAuthController } from "@corabase/app";
 import { CorabaseCMS, CorabaseShell } from "@corabase/cms";
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 import { CircularProgressCenter } from "@corabase/ui";
 
 export function App() {

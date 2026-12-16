@@ -116,7 +116,7 @@ Save and Discard in the record's bar while it is on screen.
 ```tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 
 function OrderForm({ row, modifiedValues }: EntityCustomViewParams) {

@@ -168,7 +168,7 @@ Both calls return a `CorabaseBackend`. `CorabaseBackendInstance`, the name
 | `getTableDescriptors()` / `getTableDescriptor(slug)` | `TableDescriptor[]` / `TableDescriptor \| undefined` | The compiled descriptors of the tables served — what `GET /api/schema/tables` serves |
 | `cronScheduler` | `CronScheduler \| undefined` | The cron job scheduler (if configured). Its jobs are registered at build; `start()` starts its timers |
 | `jobQueue` | `JobQueue \| undefined` | The durable job queue, when `jobs.enabled`. Enqueueing works at once; `start()` starts the workers |
-| `setTableHooks(slug, hooks)` | `void` | Attach hooks after the backend is built. It **replaces** the hooks the table declared — attach `composeTableHooks(declared, mine)` (from `@corabase/common`) to keep them |
+| `setTableHooks(slug, hooks)` | `void` | Attach hooks after the backend is built. It **replaces** the hooks the table declared — attach `composeTableHooks(declared, mine)` (from `@corabase/server/schema`) to keep them |
 | `healthCheck()` | `() => Promise<HealthCheckResult>` | Deep health check (verifies DB connectivity, returns latency) |
 | `shutdown(timeoutMs?, { server })` | `Promise<void>` | Graceful shutdown, default 15s budget. Closes the HTTP server only when it has one: the backend `initializeCorabaseBackend` returns closes the `server` it was given; one from `createCorabaseBackend` closes the server you pass as `{ server }` |
 

@@ -1,6 +1,8 @@
-import type { FilterValues, QueryNarrowing, TableHooks, TableRow, User } from "@corabase/types";
-
-import { toFilterTuples } from "../data/filter-conditions";
+import type { FilterValues } from "../types/filter-operators";
+import type { QueryNarrowing } from "../types/read_query";
+import type { User } from "../users/user";
+import type { TableHooks, TableRow } from "./hooks";
+import { toFilterTuples } from "../types/filter-conditions";
 
 /**
  * Combine several sets of table hooks into one set, run in the order given.
@@ -12,7 +14,7 @@ import { toFilterTuples } from "../data/filter-conditions";
  * other:
  *
  * ```ts
- * import { composeTableHooks } from "@corabase/common";
+ * import { composeTableHooks } from "@corabase/server/schema";
  *
  * export const posts = defineTable("posts", {
  *     // …

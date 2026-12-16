@@ -76,7 +76,7 @@ a Corabase database it reads the request role the same way; name it with
 Set them on the database declaration in `backend/resources.ts`:
 
 ```ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 
 export const main = database({
     rls: {
@@ -164,7 +164,7 @@ policies written against them with `auth.uid()`. To have those policies apply
 to Corabase's requests unchanged:
 
 ```ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 
 export const main = database({
     rls: {

@@ -130,10 +130,10 @@ filter sidebar for it to render into.
 
 ## Slot Props Reference
 
-All slot prop types are exported from `@corabase/cms-types` and can be imported for type-safe slot components:
+All slot prop types are exported from `@corabase/cms` and can be imported for type-safe slot components:
 
 ```typescript
-import type { CollectionActionsProps, NavigationSlotProps } from "@corabase/cms-types";
+import type { CollectionActionsProps, NavigationSlotProps } from "@corabase/cms";
 ```
 
 Each props type provides access to the context relevant to the slot's location — collection metadata, entity data, navigation state, and more. Refer to the individual type definitions for full property details.

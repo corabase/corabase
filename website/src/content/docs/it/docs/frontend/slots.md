@@ -1,5 +1,5 @@
 ---
-sourceHash: bd27af0cfd668bfd
+sourceHash: 937fba04634ac70f
 title: Slot
 sidebar_label: Slot
 description: Riferimento per tutti gli slot dei punti di estensione UI disponibili in Corabase — posizioni con nome in cui è possibile inserire componenti personalizzati.
@@ -131,10 +131,10 @@ barra laterale dei filtri in cui effettuare il rendering.
 
 ## Riferimento per le prop degli slot
 
-Tutti i tipi di prop degli slot sono esportati da `@corabase/cms-types` e possono essere importati per garantire componenti slot type-safe:
+Tutti i tipi di prop degli slot sono esportati da `@corabase/cms` e possono essere importati per garantire componenti slot type-safe:
 
 ```typescript
-import type { CollectionActionsProps, NavigationSlotProps } from "@corabase/cms-types";
+import type { CollectionActionsProps, NavigationSlotProps } from "@corabase/cms";
 ```
 
 Ciascun tipo di props fornisce l'accesso al contesto pertinente alla posizione dello slot — metadati della collezione, dati dell'entità, stato di navigazione e altro ancora. Fai riferimento alle definizioni dei singoli tipi per i dettagli completi sulle proprietà.

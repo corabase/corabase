@@ -30,7 +30,8 @@ import type { Context } from "hono";
 import type { CallerSqlOptions, DataDriver } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
 import type { ApiKeyMasked } from "../auth/api-keys/api-key-types";
-import { heldScopesGrant, holdsAdminRole } from "../auth/admin-roles";
+import { heldScopesGrant, holdsAdminRole, scopesHeldByRoles } from "../auth/admin-roles";
+import { processAccessControl } from "../auth/access-default";
 
 /**
  * The caller, as a custom function sees them.
@@ -165,16 +166,34 @@ export function isAdmin(c: CtxLike): boolean {
     return holdsAdminRole(getRoles(c));
 }
 
+/** Narrow whatever the middleware stored as the caller to the roles it carries. */
+function rolesOf(user: unknown): string[] {
+    if (typeof user !== "object" || user === null || !("roles" in user)) return [];
+    const roles = user.roles;
+    return Array.isArray(roles) ? roles.filter((role): role is string => typeof role === "string") : [];
+}
+
 /**
- * Everything the caller may do, as `resource:action[:target]` scope strings —
+ * Everything the caller may do, as `resource:action[:target]` scope strings:
  * the data plane, the app's own `auth.scopes`, and whatever their roles (or
- * their API key) hold. Empty for an anonymous request.
+ * their API key) hold.
  *
- * Resolved by the framework before the handler runs; `undefined` only when no
- * Corabase auth middleware ran (see {@link identityResolved}).
+ * A credential narrower than its person (an API key, an MCP token) set the
+ * list when it was verified, and that list is the answer. A person holds what
+ * their roles hold under the access model of the backend answering the request,
+ * or the process default on a route mounted outside any backend.
+ *
+ * `undefined` when there is no caller: an anonymous request, or one no Corabase
+ * auth middleware resolved (see {@link identityResolved}). Read it as
+ * `getScopes(c) ?? []` where no caller should hold nothing.
  */
 export function getScopes(c: CtxLike): string[] | undefined {
-    return read(c, "scopes");
+    const narrowed = read(c, "scopes");
+    if (narrowed) return narrowed;
+    const user = read(c, "user");
+    if (!user) return undefined;
+    const access = read(c, "services")?.access ?? processAccessControl;
+    return scopesHeldByRoles(rolesOf(user), access.model);
 }
 
 /**

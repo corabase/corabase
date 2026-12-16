@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: 43288ced6854639d
 title: Códigos de erro
 sidebar_label: Códigos de erro
 description: Todos os códigos de erro que um backend Corabase pode retornar, com seu status HTTP, o que significa e o que fazer a respeito — além do envelope de resposta, X-Request-ID e as regras de details.
@@ -90,7 +90,7 @@ o ID recebido. Leia o cabeçalho da resposta.
 | `ANONYMOUS_AUTH_DISABLED` | 403 | O login anônimo está desativado neste servidor. | Ative-o ou faça login com uma identidade real. |
 | `ANONYMOUS_NOT_ALLOWED` | 403 | Uma sessão de convidado tentou aprovar o login de um dispositivo. Um convidado não tem conta para vincular a um dispositivo. | Faça login com uma conta e depois aprove-o. |
 | `API_KEY_SELF_MANAGEMENT_FORBIDDEN` | 403 | Uma chave de API tentou listar, criar, alterar ou revogar chaves de API, sejam do seu próprio tipo ou pessoais. | Gerencie chaves como uma pessoa que possua `keys:write` ou utilizando a service key. |
-| `AUTH_MIDDLEWARE_MISSING` | 500 | Uma rota protegida foi executada sem nenhum middleware de autenticação do Corabase antes dela, portanto a credencial do chamador nunca foi inspecionada. | Monte a aplicação por meio do roteador de funções em vez de montá-la diretamente no seu próprio servidor. |
+| `AUTH_MIDDLEWARE_MISSING` | 500 | Uma rota protegida foi executada sem nenhum middleware de autenticação do Corabase antes dela, e nada no processo pode verificar um token: nenhum backend e nenhum `configureJwt()`. | Monte a aplicação por meio do roteador de funções, ou execute-a num processo com um backend ou `configureJwt()`. |
 | `BOOTSTRAP_ANONYMOUS` | 403 | O bootstrap do primeiro administrador foi tentado por um chamador anônimo. | Faça login primeiro. |
 | `BOOTSTRAP_COMPLETED` | 403 | O primeiro administrador já existe. | Peça a um administrador existente para conceder a role. |
 | `BOOTSTRAP_NOT_FIRST_USER` | 403 | O bootstrap é apenas para o primeiríssimo usuário, e este não é ele. | Peça a um administrador existente para conceder a role. |

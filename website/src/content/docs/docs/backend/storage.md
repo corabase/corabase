@@ -329,7 +329,7 @@ A project can have more than one bucket. Declare each one in `backend/resources.
 — the one place the platform, the runtime and the console all read:
 
 ```ts
-import { bucket } from "@corabase/types";
+import { bucket } from "@corabase/server/schema";
 
 export const uploads = bucket({ engine: "s3" });    // the default one
 export const media = bucket("media", { engine: "s3", label: "Media" });

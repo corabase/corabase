@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b0d6aa3d90b15ff
+sourceHash: 12a637999f4d32d6
 title: Hooks de tabla
 sidebar_label: Hooks de tabla
 description: "Ejecute código del lado del servidor en cada paso del ciclo de vida de una tabla con hooks: restrinja lecturas, enmascare campos, valide y complete escrituras, reaccione a guardados y eliminaciones, y transforme columnas individuales."
@@ -275,11 +275,11 @@ Los hooks también se pueden vincular después del arranque con `setTableHooks(s
 
 ## Combinar conjuntos de hooks
 
-Una tabla tiene un único objeto `hooks`. Cuando varias responsabilidades requieren un hook cada una — un generador de slugs, un registro de auditoría, un ámbito de inquilino (tenant) —, escriba cada una como su propio conjunto y combínelas con `composeTableHooks` de `@corabase/common`:
+Una tabla tiene un único objeto `hooks`. Cuando varias responsabilidades requieren un hook cada una — un generador de slugs, un registro de auditoría, un ámbito de inquilino (tenant) —, escriba cada una como su propio conjunto y combínelas con `composeTableHooks` de `@corabase/server/schema`:
 
 ```ts
 import { defineTable, col, type TableHooks } from "@corabase/server/schema";
-import { composeTableHooks } from "@corabase/common";
+import { composeTableHooks } from "@corabase/server/schema";
 
 const auditTrail: TableHooks = {
     afterSave: async ({ table, id, status, context }) => {

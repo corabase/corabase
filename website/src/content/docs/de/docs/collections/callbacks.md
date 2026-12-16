@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b0d6aa3d90b15ff
+sourceHash: 12a637999f4d32d6
 title: Tabellen-Hooks
 sidebar_label: Tabellen-Hooks
 description: "Führen Sie mit Hooks serverseitigen Code bei jedem Schritt des Lebenszyklus einer Tabelle aus: Lesevorgänge einschränken, Felder maskieren, Schreibvorgänge validieren und vervollständigen, auf Speicher- und Löschvorgänge reagieren und einzelne Spalten transformieren."
@@ -275,11 +275,11 @@ Hooks können auch nach dem Booten mit `setTableHooks(slug, hooks)` auf dem Back
 
 ## Hook-Sets kombinieren
 
-Eine Tabelle hat ein einzelnes `hooks`-Objekt. Wenn mehrere Anliegen jeweils einen Hook erfordern – ein Slug-Generator, ein Audit-Trail, ein Mandanten-Scope –, schreiben Sie jedes als eigenes Set und kombinieren Sie sie mit `composeTableHooks` aus `@corabase/common`:
+Eine Tabelle hat ein einzelnes `hooks`-Objekt. Wenn mehrere Anliegen jeweils einen Hook erfordern – ein Slug-Generator, ein Audit-Trail, ein Mandanten-Scope –, schreiben Sie jedes als eigenes Set und kombinieren Sie sie mit `composeTableHooks` aus `@corabase/server/schema`:
 
 ```ts
 import { defineTable, col, type TableHooks } from "@corabase/server/schema";
-import { composeTableHooks } from "@corabase/common";
+import { composeTableHooks } from "@corabase/server/schema";
 
 const auditTrail: TableHooks = {
     afterSave: async ({ table, id, status, context }) => {

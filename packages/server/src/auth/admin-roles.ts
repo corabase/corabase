@@ -8,10 +8,13 @@
  * (`ADMIN_ROLE`, `hasAdminRole`, `scopeGrants`). These are the same rules,
  * restated, and `test/admin-roles.test.ts` holds them equal.
  *
- * Everything else imports the `@corabase/types` versions — except
- * {@link scopeGuardProblem}, which both `requireScope` guards ask, so the root
- * one and the functions one refuse the same scope names in the same words.
+ * {@link scopesHeldByRoles} restates `scopesForRoles`, so the scopes reader in
+ * `/functions` answers what a person holds exactly as the server does.
+ *
+ * Everything else imports the `@corabase/types` versions, except
+ * {@link scopeGuardProblem}, which `requireScope` asks as a route registers.
  */
+import type { AccessModel } from "@corabase/types";
 
 /** The one built-in role. It holds every scope. */
 export const ADMIN_ROLE_NAME = "admin";
@@ -99,4 +102,24 @@ export function scopeGuardProblem(scope: string, target?: string, declared?: rea
             `Declare it under auth.scopes on the users table: "${name}": { label: "…" }.`;
     }
     return null;
+}
+
+/**
+ * Everything a set of roles holds under `model`: the data plane and the app's
+ * own scopes for everyone, every admin-plane scope for the admin role, and
+ * otherwise what each role lists. `scopesForRoles` from `@corabase/types`,
+ * restated for the portable surface; `test/admin-roles.test.ts` holds them
+ * equal.
+ */
+export function scopesHeldByRoles(roles: readonly string[] | null | undefined, model: AccessModel): string[] {
+    const held = new Set<string>([...BUILT_IN_SCOPE_NAMES.filter(scope => BUILT_IN_SCOPE_TARGETS[scope]), ...Object.keys(model.scopes)]);
+    if (holdsAdminRole(roles)) {
+        for (const scope of BUILT_IN_SCOPE_NAMES) if (!BUILT_IN_SCOPE_TARGETS[scope]) held.add(scope);
+        return [...held];
+    }
+    for (const role of roles ?? []) {
+        const definition = Object.prototype.hasOwnProperty.call(model.roles, role) ? model.roles[role] : undefined;
+        for (const scope of definition?.scopes ?? []) held.add(scope);
+    }
+    return [...held];
 }

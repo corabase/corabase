@@ -89,7 +89,7 @@ the ID you got. Read the response header.
 | `ANONYMOUS_AUTH_DISABLED` | 403 | Anonymous sign-in is off on this server. | Enable it, or sign in with a real identity. |
 | `ANONYMOUS_NOT_ALLOWED` | 403 | A guest session tried to approve a device sign-in. A guest has no account to lend a device. | Sign in with an account, then approve it. |
 | `API_KEY_SELF_MANAGEMENT_FORBIDDEN` | 403 | An API key tried to list, create, change or revoke API keys, its own kind or personal ones. | Manage keys as a person holding `keys:write`, or with the service key. |
-| `AUTH_MIDDLEWARE_MISSING` | 500 | A guarded route ran with no Corabase auth middleware before it, so the caller's credential was never looked at. | Mount the app through the functions router rather than onto your own server directly. |
+| `AUTH_MIDDLEWARE_MISSING` | 500 | A guarded route ran with no Corabase auth middleware before it, and nothing in the process can verify a token: no backend and no `configureJwt()`. | Mount the app through the functions router, or run it in a process with a backend or `configureJwt()`. |
 | `BOOTSTRAP_ANONYMOUS` | 403 | First-admin bootstrap was attempted by an anonymous caller. | Sign in first. |
 | `BOOTSTRAP_COMPLETED` | 403 | The first admin already exists. | Have an existing admin grant the role. |
 | `BOOTSTRAP_NOT_FIRST_USER` | 403 | Bootstrap is only for the very first user, and this is not it. | Have an existing admin grant the role. |

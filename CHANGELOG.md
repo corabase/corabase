@@ -36,6 +36,8 @@
 
 - **rls-check's agent report no longer carries `remediation.rebase`.** It was a copy of `remediation.corabase` under the name from before the rename; read `remediation.corabase`. `formatVersion` is 3. `--json` is unchanged.
 
+- **`callerScopes` is removed, and the auth guards are one implementation.** `callerScopes` was a second spelling of `getScopes`, which now computes the same list from the caller's roles where no API key narrowed it: write `getScopes(c) ?? []`. `requireAuth`, `requireAdmin`, `requireRole`, `requireScope` and `hasScope` from `@corabase/server` and from `@corabase/server/functions` are now the same functions (see Changed for what each import does differently). Two of the differences can change what a request gets: the root's `requireAdmin` used to answer 401 "requireAuth middleware is missing?" unless `requireAuth` ran first, and now verifies the bearer token itself; and in a process where nothing can verify a token (no backend, no `configureJwt()`), a guard on a route no Corabase router resolved answers 500 `AUTH_MIDDLEWARE_MISSING` instead of 401. See section 156 of the 0.42 → next upgrade page.
+
 - **Exports nothing used are out of the public API.** The 1.0 audit listed every export that no Corabase package, template, doc, skill or Corabase Cloud imports, and that no page documents. A type that a public signature names stays public, so you can still name every option, result and code you are handed.
   - **Taken out of the barrel** (`@corabase/ui`, `@corabase/studio`, `@corabase/app`, `@corabase/server-postgres`, whose code ships inside your bundle): import one and the build fails. The code behind each is unchanged.
     - `@corabase/ui`: `ArrowUpToLineIcon`, `CONTROL_HEIGHT`, `FileSearchIcon`, `ListViewColumnDef`, `MultiSelectContext`, `PortalContainerContextType`, `RefreshCcwIcon`, `SeriesColor`, `TICK_CLASSES`, `UndoIcon`, `VirtualTableSort`, `compactFormat`, `contrastRatio`, `controlHeightMixin`, `controlPaddingMixin`, `describeChange`, `formatNumber`, `niceTicks`, `resolveLucideIcon`, `useAutoComplete`
@@ -50,9 +52,25 @@
 
 - **The SDK says which version is calling.** `@corabase/client` sends `x-corabase-client: js/<version>` on every request, and the same value as `client` in the realtime socket's `AUTHENTICATE` frame (a browser socket cannot send headers). The server logs it with the request and never refuses a request for it. The runtime's CORS allows any requested header, so nothing changes there; a backend with its own `cors()` and a fixed `allowHeaders` list must add `x-corabase-client`, or a browser on another origin refuses every SDK request.
 
+- **`defineCron` is exported from `@corabase/server/functions`**, beside `defineFunction`, and stays edge-portable. The root keeps it.
+
+- **`@corabase/server/schema` exports what a resources file and a hooks file import:** `database`, `bucket`, `queue`, `topic` and their option and handle types, `StorageAuthorize` and its context types, and `composeTableHooks`. `@corabase/types` and `@corabase/common` keep them too.
+
+- **`@corabase/cms` re-exports the `@corabase/cms-types` names a CMS author imports:** `resolveEnumValues`, and the types `CorabasePlugin`, `CorabaseContext`, `AnalyticsEvent`, `FieldPreviewProps`, `TableEntityAction`, `EntityCustomViewParams`, `Property`, `StringProperty`, `NumberProperty`, `ArrayProperty`, `EnumValueConfig`, `AnySlotContribution`, `NavigationSlotProps`, `EntityFieldSlotProps`, `CollectionWidgetsSlotProps` and `HomeCardWidgetSlotProps`. A frontend no longer needs `@corabase/cms-types` as a dependency for them.
+
 ### Changed
 
 - **Corabase no longer writes names from before the rename; it still reads them.** New storage references are written as `corabase-storage:` (stored `rebase-storage:` references keep resolving everywhere). The SDK and the admin panel send only the `x-corabase-*` request headers (simulation, impersonation, auth flow, schema, saved app); a server still reads an `x-rebase-*` header from an older client and logs once per process that it did. The server no longer sends `X-Rebase-Simulated-Context`, `Rebase-Upload-Result` or `x-rebase-schema`, nor exposes them in CORS; every SDK since 0.39 reads the Corabase names. The CLI's `User-Agent` is `corabase-cli/<version>`. The refresh cookie is now also read as `__corabase_refresh`; it is still written as `__rb_refresh`, and the next release writes the new name, so a rolling deploy or a rollback signs nobody out. A project that set `cookieName` is not affected. Inside a deployment too: realtime, the job queue and schema reloads notify only `cora_cdc`, `cora_entity_changes`, `cora_channel_bus`, `cora_jobs` and `cora_schema_changed` (each still listens on its `rebase_*` name, so a 0.42 instance mid-rollout is heard; a self-hosted rolling upgrade straight from 0.41 or earlier misses realtime events until it finishes). The built-in auth adapter reports its id as `corabase-builtin`, Corabase's own tables are classified `corabase-internal`, process-wide slots and marks are set under their `@corabase`/`corabase.` symbols only, and `backend/sql` takes only the `cora_sql_files` lock.
+
+- **The guards from `@corabase/server/functions` verify a bearer token on a route no Corabase router resolved.** `requireAuth`, `requireAdmin`, `requireRole` and `requireScope` on your own Hono app used to answer 500 `AUTH_MIDDLEWARE_MISSING` there; in a process with a backend or `configureJwt()` they now verify the token with that backend's keys (a route's own backend first, so a token from one backend is refused on another's routes) and answer 401 or let the caller through. Only where nothing can verify a token do they still answer 500.
+
+- **The scope helpers from `@corabase/server/functions` compute a person's scopes from their roles.** `getScopes` used to return `undefined` for a signed-in person with no API key, so `hasScope` and `requireScope` refused them; they now hold the data-plane and app scopes, the admin scopes for an admin, and the scopes each role lists, as the root's did.
+
+- **The scope guard from `@corabase/server/functions` checks that an app scope is declared.** `requireScope` with a scope that is neither built in nor in the access model's `scopes` answers 500 `SCOPE_NOT_DECLARED`, as the root's did, instead of 403. It verifies no token itself: on a route no Corabase router resolved, a caller with no identity gets 401 where it got 500, so put `requireAuth` in front of it.
+
+- **The role guard verifies a bearer token where no router resolved the caller.** `requireRole` does what `requireAuth` does there.
+
+- **A guard's refusal is written by the error handler.** The body is the usual `{ error: { code, message } }` envelope with the request id, and an app's `onError` sees it.
 
 ### Fixed
 

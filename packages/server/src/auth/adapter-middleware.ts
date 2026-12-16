@@ -120,7 +120,7 @@ function warnIfAdminFlagWithoutAdminRole(user: AuthenticatedUser): void {
 
 /** The request's `user` for an account the adapter recognised. */
 /**
- * The scopes the adapter named for this caller, where `callerScopes` and
+ * The scopes the adapter named for this caller, where `getScopes` and
  * `hasScope` read a credential's: `AuthenticatedUser.scopes` is what the
  * credential may do when the adapter says so, and absent means what the roles
  * hold. Dropped here, an adapter that granted an admin scope to a role other

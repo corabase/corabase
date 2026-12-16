@@ -56,7 +56,7 @@ export type HonoEnv = {
          * What the caller may do, when its credential is narrower than its
          * person — an API key or an MCP token. Absent for a person's own
          * session, who holds what their roles hold. Read it through
-         * `callerScopes` / `hasScope`, which fill in that second case.
+         * `getScopes` / `hasScope`, which fill in that second case.
          */
         scopes?: string[];
         /**
@@ -153,7 +153,7 @@ export type HonoEnv = {
          * so a group verifies tokens and checks scopes against its own
          * backend wherever it is mounted, and two backends mounted on one app
          * stay two. Absent on a route mounted outside any backend, where the
-         * helpers that read it (`requireScope`, `callerScopes`, `requireAuth`,
+         * helpers that read it (`requireScope`, `getScopes`, `requireAuth`,
          * …) answer for the process default. Set it yourself to make such a
          * route answer for a backend: `c.set("services", backend.services)`.
          */

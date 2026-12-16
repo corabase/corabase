@@ -41,7 +41,7 @@ share. A registered view shows only on the tables that name its key.
 ```tsx
 // frontend/src/components/ArticlePreview.tsx
 import React from "react";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 
 export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) {
     // modifiedValues has the unsaved, live form values; row is the saved

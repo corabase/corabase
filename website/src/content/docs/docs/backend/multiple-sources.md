@@ -22,7 +22,7 @@ you something to import — but the declaration is what registers them.
 
 ```ts
 // backend/resources.ts
-import { bucket, database, queue, topic } from "@corabase/types";
+import { bucket, database, queue, topic } from "@corabase/server/schema";
 
 /** The project's database. Reads DATABASE_URL, as it always did. */
 export const main = database();
@@ -357,7 +357,7 @@ from `backend/storage.ts` — a function, because no environment variable can ex
 
 ```ts
 // backend/storage.ts
-import type { StorageAuthorize } from "@corabase/types";
+import type { StorageAuthorize } from "@corabase/server/schema";
 
 export const storageAuthorize: StorageAuthorize = async ({ key, user, operation }) => {
     if (!user) return false;

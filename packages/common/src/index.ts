@@ -11,7 +11,8 @@ export * from "./data/query_builder";
 export * from "./data/paginate";
 export * from "./data/cursor";
 export * from "./data/include-spec";
-export * from "./data/filter-conditions";
+// Moved to `@corabase/types`, so `@corabase/server/schema` can serve `composeTableHooks`.
+export { toFilterTuples, type FilterTuple } from "@corabase/types";
 export * from "./data/filter-dialect";
 export * from "./data/sort-dialect";
 export * from "./table-classification";

@@ -56,7 +56,7 @@ export const hooks: TableHooks = {
 
 `hooks` takes one set. To keep several concerns apart, write each as its own
 set and pass `composeTableHooks(tenantScope, auditTrail)` from
-`@corabase/common`: they combine exactly as the tiers above do. See
+`@corabase/server/schema`: they combine exactly as the tiers above do. See
 [Combining hook sets](/docs/collections/callbacks/#combining-hook-sets).
 The same goes for `backend.setTableHooks(slug, hooks)`, which replaces the
 hooks a table declared: pass `composeTableHooks(declared, yours)` to keep them.

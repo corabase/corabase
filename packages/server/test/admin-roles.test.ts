@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "@jest/globals";
-import { ADMIN_ROLE, ADMIN_SCOPES, BUILT_IN_SCOPES, EMPTY_ACCESS_MODEL, SCOPE_TARGETS, hasAdminRole, scopeGrants, validateScopes } from "@corabase/types";
-import { ADMIN_ROLE_NAME, BUILT_IN_SCOPE_NAMES, heldScopesGrant, holdsAdminRole, scopeGuardProblem } from "../src/auth/admin-roles";
+import { ADMIN_ROLE, ADMIN_SCOPES, BUILT_IN_SCOPES, EMPTY_ACCESS_MODEL, SCOPE_TARGETS, hasAdminRole, scopeGrants, scopesForRoles, validateScopes, type AccessModel } from "@corabase/types";
+import { ADMIN_ROLE_NAME, BUILT_IN_SCOPE_NAMES, heldScopesGrant, holdsAdminRole, scopeGuardProblem, scopesHeldByRoles } from "../src/auth/admin-roles";
 import { configureAccess } from "../src/auth/access";
 import { createAuthRoutes } from "../src/auth/routes";
 import { fakeAuthRepository } from "./helpers/server-a-g1-fakes";
@@ -43,6 +43,22 @@ describe("the portable admin-role and scope rules", () => {
         [[], "logs:read", undefined]
     ])("match scopes the same: %j grants %s on %s", (held, scope, target) => {
         expect(heldScopesGrant(held, scope, target)).toBe(scopeGrants(held, scope, target));
+    });
+
+    const declared: AccessModel = {
+        roles: { support: { name: "Support", scopes: ["users:read", "project:deploy"] }, empty: { scopes: [] } },
+        scopes: { "project:deploy": { label: "Deploy", target: "project" } }
+    };
+    it.each([
+        [["admin"], EMPTY_ACCESS_MODEL],
+        [["admin"], declared],
+        [["support"], declared],
+        [["support", "empty", "unknown"], declared],
+        [[], declared],
+        [null, declared],
+        [["constructor"], declared]
+    ])("hold the same scopes for roles %j", (roles, model) => {
+        expect(scopesHeldByRoles(roles, model)).toEqual(scopesForRoles(roles, model));
     });
 
     it("list the same built-in scopes", () => {

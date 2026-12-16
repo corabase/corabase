@@ -33,7 +33,7 @@ import {
 } from "./column-limits";
 import { objectValidators, isNotModified, applyCacheHeaders, buildEntityTag } from "./cache-headers";
 import { parseRange, contentRange, unsatisfiableContentRange } from "./range";
-import { requireAuth as jwtRequireAuth, optionalAuth as jwtOptionalAuth, queryTokenAuth, fileTokenAuth, publicObjectAuth, refuse } from "../auth/middleware";
+import { bearerTokenAuth as jwtRequireAuth, optionalAuth as jwtOptionalAuth, queryTokenAuth, fileTokenAuth, publicObjectAuth, refuse } from "../auth/middleware";
 import { adapterRefusal } from "../auth/adapter-middleware";
 import { jwtOf, type JwtService } from "../auth/jwt";
 import { ApiError, declaredErrorAnswer, errorHandler } from "../api/errors";

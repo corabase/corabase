@@ -371,7 +371,7 @@ Add top-level navigation views for dashboards, tools, or custom pages. An
 nested `admin` block:
 
 ```tsx
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 
 const views: AppView[] = [
     {

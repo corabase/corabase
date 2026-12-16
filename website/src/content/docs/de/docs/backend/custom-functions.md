@@ -1,5 +1,5 @@
 ---
-sourceHash: 75c0fd33b1f4a496
+sourceHash: 0833c53904f084ba
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Fügen Sie benutzerdefinierte Hono-API-Endpunkte neben Ihren Corabase-CRUD-Routen hinzu. Automatisch aus einem Verzeichnis erkannt, mit vollem Zugriff auf die Backend-Instanz.
@@ -507,7 +507,7 @@ const instance = await initializeCorabaseBackend({ app, /* ... */ });
 ```
 
 :::caution
-Routen, die Sie Ihrer eigenen App auf diese Weise hinzufügen, liegen **außerhalb** jedes Corabase-Routers, sodass für sie keine Auth-Middleware ausgeführt wurde und `getDriver(c)` nicht gesetzt ist. Sichern Sie diese mit `requireAuth` / `requireAdmin` ab, die aus **`@corabase/server`** – dem Paket-Root – importiert werden, da diese das Token selbst verifizieren. Die Guards auf dem Subpfad `/functions` lesen eine Identität aus, die bereits von einem Corabase-Router aufgelöst wurde, und antworten mit 500, anstatt vorzutäuschen, dass eine existiert.
+Routen, die Sie Ihrer eigenen App auf diese Weise hinzufügen, liegen **außerhalb** jedes Corabase-Routers, sodass für sie keine Auth-Middleware ausgeführt wurde und `getDriver(c)` nicht gesetzt ist. Sichern Sie diese mit `requireAuth` / `requireAdmin` ab, aus `@corabase/server` oder `@corabase/server/functions` (es sind dieselben Funktionen): Wo kein Router den Aufrufer aufgelöst hat, verifizieren sie das Bearer-Token mit den Schlüsseln des Backends. Nur wo nichts im Prozess eines verifizieren kann (kein Backend, kein `configureJwt()`), antworten sie mit 500 `AUTH_MIDDLEWARE_MISSING`, anstatt vorzutäuschen, dass ein Aufrufer existiert.
 :::
 
 ## Beispiel: Webhook-Handler

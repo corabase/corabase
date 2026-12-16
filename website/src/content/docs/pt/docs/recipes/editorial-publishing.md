@@ -1,5 +1,5 @@
 ---
-sourceHash: f05910ef11b242db
+sourceHash: 5f5b745b2f622490
 title: "Receita: Publicação editorial"
 sidebar_label: Publicação editorial
 description: "Execute um blog ou redação no Corabase: redatores e editores, revisão, publicação agendada, rascunhos de posts ativos, lançamentos, pré-visualizações, traduções, biblioteca de mídia, blocos de conteúdo, feeds, notas editoriais e importação do WordPress."
@@ -300,7 +300,7 @@ Em seguida, crie uma ação em `posts` que inicia um rascunho a partir de um pos
 adicione `draftChanges` aos `entityActions` de `postsCms`:
 
 ```typescript
-import type { TableEntityAction } from "@corabase/cms-types";
+import type { TableEntityAction } from "@corabase/cms";
 
 export const draftChanges: TableEntityAction = {
     key: "draft-changes",
@@ -397,7 +397,7 @@ salvas, exibindo o post exatamente como ele será lido antes de qualquer salvame
 
 ```tsx
 // frontend/src/editorial/PostPreview.tsx
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 
 type Block = { type: string; value?: Record<string, unknown> };
@@ -457,7 +457,7 @@ Mantenha-a fora do menu lateral com `hideFromNavigation: true` em seu
 ```tsx
 // frontend/src/editorial/EditorialNotes.tsx
 import { useState } from "react";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { useRowWrites, useRows } from "@corabase/app";
 import { Button, Container, TextField, Typography } from "@corabase/ui";
 

@@ -177,7 +177,6 @@ export {
     httpMethodToOperation,
     requireScope,
     hasScope,
-    callerScopes,
     // Constant-time compare for static secrets — drivers checking a service key
     // must not fall back to ===.
     safeCompare,
@@ -377,13 +376,11 @@ export { createHistoryRoutes } from "./history";
 // See `functions/index.ts` for why that mattered enough to split.
 //
 // Everything portable is re-exported here as well, so that importing from the
-// root keeps working and so a Node-only project need not think about it. Two
-// names are not: `requireAuth` and `requireAdmin` already exist on this barrel
-// from `./auth`, exported for the data and admin routes, where the
-// token-parsing versions are the ones that must run. Inside a function the two
-// are equivalent — the identity is resolved before any handler — so a function
-// importing them from here behaves identically to one importing them from the
-// subpath.
+// root keeps working and so a Node-only project need not think about it. The
+// guards (`requireAuth`, `requireAdmin`, `requireScope`, `hasScope`) come in
+// through `./auth` above, and are the same functions: one implementation, in
+// `./functions/guards`. On a route no auth middleware resolved, they verify the
+// bearer token with the verifier `./auth/middleware` installs as it loads.
 // =============================================================================
 // Functions are values — `{ [name]: app }` — and `loadFunctions` reads a
 // directory into exactly that, so `functions: await loadFunctions(dir)` and

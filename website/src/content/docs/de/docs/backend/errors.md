@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: 43288ced6854639d
 title: Fehlercodes
 sidebar_label: Fehlercodes
 description: Jeder Fehlercode, den ein Corabase-Backend zurückgeben kann, samt HTTP-Status, Bedeutung und Maßnahme – plus Response-Envelope, X-Request-ID und Details-Regeln.
@@ -66,7 +66,7 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 | `ANONYMOUS_AUTH_DISABLED` | 403 | Die anonyme Anmeldung ist auf diesem Server deaktiviert. | Aktivieren Sie sie oder melden Sie sich mit einer echten Identität an. |
 | `ANONYMOUS_NOT_ALLOWED` | 403 | Eine Gast-Session hat versucht, ein Geräte-Login zu bestätigen. Ein Gast hat kein Konto, um ein Gerät zu autorisieren. | Melden Sie sich mit einem Konto an und genehmigen Sie es dann. |
 | `API_KEY_SELF_MANAGEMENT_FORBIDDEN` | 403 | Ein API-Schlüssel hat versucht, API-Schlüssel aufzulisten, zu erstellen, zu ändern oder zu widerrufen (seine eigene Art oder persönliche). | Verwalten Sie Schlüssel als Benutzer mit `keys:write` oder mit dem Service-Schlüssel. |
-| `AUTH_MIDDLEWARE_MISSING` | 500 | Eine geschützte Route wurde ohne Corabase-Auth-Middleware ausgeführt, sodass die Anmeldedaten des Aufrufers nie überprüft wurden. | Binden Sie die App über den Functions-Router statt direkt in Ihren eigenen Server ein. |
+| `AUTH_MIDDLEWARE_MISSING` | 500 | Eine geschützte Route wurde ohne Corabase-Auth-Middleware ausgeführt, und nichts im Prozess kann ein Token verifizieren: kein Backend und kein `configureJwt()`. | Binden Sie die App über den Functions-Router ein, oder betreiben Sie sie in einem Prozess mit Backend oder `configureJwt()`. |
 | `BOOTSTRAP_ANONYMOUS` | 403 | Erst-Admin-Bootstrap wurde von einem anonymen Aufrufer versucht. | Melden Sie sich zuerst an. |
 | `BOOTSTRAP_COMPLETED` | 403 | Der erste Admin existiert bereits. | Lassen Sie die Rolle von einem bestehenden Admin vergeben. |
 | `BOOTSTRAP_NOT_FIRST_USER` | 403 | Bootstrap ist nur für den allerersten Benutzer gedacht, und dies ist nicht dieser Benutzer. | Lassen Sie die Rolle von einem bestehenden Admin vergeben. |

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5ca4ea54391f6fcf
+sourceHash: 8e05cd0ccd123155
 title: Layout del form
 sidebar_label: Layout del form
 description: "Organizza il form di un record: larghezze dei campi su una griglia a quattro colonne, sezioni con titolo e comprimibili, la barra laterale dei metadati e un componente che sostituisce il form generato."
@@ -85,7 +85,7 @@ Ogni voce viene verificata rispetto alla tabella. Le voci che il server non invi
 ```tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 
 function OrderForm({ row, modifiedValues }: EntityCustomViewParams) {

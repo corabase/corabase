@@ -1,5 +1,5 @@
 ---
-sourceHash: 52dff9c1a71fdec1
+sourceHash: 2310e22a17713704
 title: O Corabase não faz X
 sidebar_label: Estendendo o servidor
 description: A escada de extensão do lado do servidor — declaração, hook de tabela, função customizada, suas próprias rotas, seu próprio servidor, eject — com o que cada um pode e não pode alcançar.
@@ -196,8 +196,9 @@ Uma rota registrada dessa forma está **fora** de qualquer roteador do Corabase,
 `requireAuth` importado de **`@corabase/server`** — a raiz do pacote — que
 verifica o token por conta própria, e depois use `requireAdmin` ou `requireScope` da mesma
 importação para decidir o que o chamador pode fazer. Os guards exportados de
-`@corabase/server/functions` leem uma identidade que um roteador do Corabase já
-resolveu, e respondem com 500 em vez de fingir que uma existe.
+`@corabase/server/functions` são as mesmas funções. Só num processo onde nada
+pode verificar um token (nenhum backend, nenhum `configureJwt()`) respondem com 500
+`AUTH_MIDDLEWARE_MISSING` em vez de fingir que um chamador existe.
 :::
 
 Uma armadilha do Hono que vale a pena mencionar, porque é silenciosa: `app.use("/*", guard)` cobre

@@ -1,5 +1,5 @@
 ---
-sourceHash: 2fce6bc1bba7a564
+sourceHash: 82ffe7ea1d331e43
 title: Vues d'entités
 sidebar_label: Vues d'entités
 description: Ajoutez des onglets et des vues personnalisés aux pages de détail des entités pour des prévisualisations, des analyses, des données associées ou une interface utilisateur personnalisée.
@@ -42,7 +42,7 @@ plusieurs tables. Une vue enregistrée s'affiche uniquement sur les tables qui s
 ```tsx
 // frontend/src/components/ArticlePreview.tsx
 import React from "react";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 
 export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) {
     // modifiedValues has the unsaved, live form values; row is the saved

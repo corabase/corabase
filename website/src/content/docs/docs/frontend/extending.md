@@ -191,7 +191,7 @@ beside it, `tableController.ids[i]` for `tableController.rows[i]`.
 `selectionController` speaks ids and rows too:
 
 ```tsx
-import type { CollectionCustomViewParams } from "@corabase/cms-types";
+import type { CollectionCustomViewParams } from "@corabase/cms";
 import { Card, Typography } from "@corabase/ui";
 
 function CardsView({ tableController, highlightedIds, onRowClick }: CollectionCustomViewParams) {

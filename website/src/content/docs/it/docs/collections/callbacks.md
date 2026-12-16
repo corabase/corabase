@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b0d6aa3d90b15ff
+sourceHash: 12a637999f4d32d6
 title: Hook di tabella
 sidebar_label: Hook di tabella
 description: "Esegui codice lato server in ogni fase del ciclo di vita di una tabella con gli hook: restringi le letture, maschera campi, convalida e completa le scritture, reagisci a salvataggi ed eliminazioni e trasforma singole colonne."
@@ -356,11 +356,11 @@ backend. Questo **sostituisce** gli hook dichiarati dalla tabella; per aggiunger
 
 Una tabella possiede un solo oggetto `hooks`. Quando diverse funzionalità richiedono ciascuna un hook — un generatore
 di slug, un audit trail, un ambito multi-tenant — scrivi ciascuna come un set separato e
-combinali con `composeTableHooks` da `@corabase/common`:
+combinali con `composeTableHooks` da `@corabase/server/schema`:
 
 ```ts
 import { defineTable, col, type TableHooks } from "@corabase/server/schema";
-import { composeTableHooks } from "@corabase/common";
+import { composeTableHooks } from "@corabase/server/schema";
 
 const auditTrail: TableHooks = {
     afterSave: async ({ table, id, status, context }) => {

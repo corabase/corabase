@@ -1,5 +1,5 @@
 ---
-sourceHash: 37daaec4fb0df212
+sourceHash: 539f65e7d736c38f
 title: Frontend-Übersicht
 sidebar_label: Frontend
 description: "Erstellen und passen Sie das Panel an — Corabase CMS und Corabase Studio — mit React: Controller, Scaffold, Routing und Ansichten."
@@ -370,7 +370,7 @@ Fügen Sie Navigationsansichten auf oberster Ebene für Dashboards, Tools oder b
 verschachtelten `admin`-Block:
 
 ```tsx
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 
 const views: AppView[] = [
     {

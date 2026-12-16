@@ -355,11 +355,11 @@ backend. That **replaces** the hooks the table declared; to add to them, pass
 
 A table has one `hooks` object. When several concerns each want a hook — a slug
 generator, an audit trail, a tenant scope — write each as its own set and
-combine them with `composeTableHooks` from `@corabase/common`:
+combine them with `composeTableHooks` from `@corabase/server/schema`:
 
 ```ts
 import { defineTable, col, type TableHooks } from "@corabase/server/schema";
-import { composeTableHooks } from "@corabase/common";
+import { composeTableHooks } from "@corabase/server/schema";
 
 const auditTrail: TableHooks = {
     afterSave: async ({ table, id, status, context }) => {

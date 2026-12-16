@@ -1,5 +1,5 @@
 ---
-sourceHash: 5ca4ea54391f6fcf
+sourceHash: 8e05cd0ccd123155
 title: Diseño del formulario
 sidebar_label: Diseño del formulario
 description: "Organice el formulario de un registro: anchos de campo en una cuadrícula de cuatro columnas, secciones con título y plegables, la barra lateral de metadatos y un componente que reemplaza el formulario generado."
@@ -85,7 +85,7 @@ Cada entrada se verifica con respecto a la tabla. Cualquier entrada que el servi
 ```tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 
 function OrderForm({ row, modifiedValues }: EntityCustomViewParams) {

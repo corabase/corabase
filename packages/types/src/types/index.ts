@@ -1,5 +1,6 @@
 export * from "./entities";
 export * from "./filter-operators";
+export * from "./filter-conditions";
 
 export * from "./search";
 export * from "./relations";

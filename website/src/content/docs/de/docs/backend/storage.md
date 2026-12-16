@@ -1,5 +1,5 @@
 ---
-sourceHash: 3eac0dd8afc0b91b
+sourceHash: 8d0fb31edb1b07dd
 title: Speicher-Konfiguration
 sidebar_label: Speicher-Konfiguration
 description: Konfigurieren Sie lokales Dateisystem, S3-kompatible oder GCS/Firebase Storage-Backends für Datei-Uploads, Bilder und Medien.
@@ -230,7 +230,7 @@ Wie viel von einer Datei der Server gleichzeitig im Speicher hält, hängt vom Z
 Ein Projekt kann mehr als einen Bucket besitzen. Deklarieren Sie jeden einzelnen in `backend/resources.ts` — der zentralen Stelle, die Plattform, Runtime und Konsole gleichermaßen auslesen:
 
 ```ts
-import { bucket } from "@corabase/types";
+import { bucket } from "@corabase/server/schema";
 
 export const uploads = bucket({ engine: "s3" });    // the default one
 export const media = bucket("media", { engine: "s3", label: "Media" });

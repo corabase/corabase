@@ -1,5 +1,5 @@
 ---
-sourceHash: 4ad6e9020dfc62c3
+sourceHash: 9f9134a41510dd2e
 title: Outils Studio
 sidebar_label: Studio
 description: Corabase Studio fournit des outils de développement pour les requêtes SQL, les scripts JavaScript, la gestion des politiques RLS, un diagramme de schéma et l'exploration du stockage.
@@ -139,7 +139,7 @@ pas de bouton à bascule, aucun chargement différé.
 un outil Studio d'une vue CMS est le composant sur lequel il est enregistré :
 
 ```tsx
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 
 const queues: AppView = {
     slug: "queues",

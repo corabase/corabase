@@ -1,5 +1,5 @@
 ---
-sourceHash: 19f20bf855b90c98
+sourceHash: 670c80ae70efd379
 title: Corabase erweitern
 sidebar_label: Corabase erweitern
 description: Ein Entscheidungsleitfaden zur Auswahl des richtigen Erweiterungsmechanismus – Plugins, Slots, Komponenten-Overrides, Entity Views, Aktionen und mehr.
@@ -176,7 +176,7 @@ function MapView({ tableController, onRowClick }: CollectionCustomViewParams) {
 Die Zeilen stammen vom Server und haben die von `useRows` zurückgegebene Struktur: Daten als ISO-Strings, ein `belongsTo` als Fremdschlüssel-Spalte und eine Relation, die die Ansicht geladen hat, verschachtelt unter ihrem Namen. Eine Zeile enthält nur dann eine `id`-Spalte, wenn ihre Tabelle eine besitzt; ihre ID steht daneben, `tableController.ids[i]` für `tableController.rows[i]`. `highlightedIds` sind die IDs der Zeilen, die die Ansicht als ausgewählt darstellt, und der `selectionController` arbeitet ebenfalls mit IDs und Zeilen:
 
 ```tsx
-import type { CollectionCustomViewParams } from "@corabase/cms-types";
+import type { CollectionCustomViewParams } from "@corabase/cms";
 import { Card, Typography } from "@corabase/ui";
 
 function CardsView({ tableController, highlightedIds, onRowClick }: CollectionCustomViewParams) {

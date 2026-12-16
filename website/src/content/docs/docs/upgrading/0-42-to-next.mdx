@@ -122,6 +122,43 @@ script that prints or applies the rule from it finds nothing.
 
 ---
 
+## 156. callerScopes is gone, and the auth guards are one implementation
+
+**Who this hits:** code that imports `callerScopes` from `@corabase/server`; a
+route on your own Hono app guarded by `requireAdmin` from `@corabase/server`
+without `requireAuth` in front of it; and a process with no backend and no
+`configureJwt()` that guards routes no Corabase router resolved.
+
+**What changed:** `requireAuth`, `requireAdmin`, `requireRole`, `requireScope`
+and `hasScope` from `@corabase/server` and from `@corabase/server/functions`
+are the same functions now. Where a Corabase router resolved the caller they
+read that identity. Where none did, `requireAuth`, `requireAdmin` and
+`requireRole` verify the bearer token with the route's own backend (so a token
+from one backend is refused on another's routes); `requireScope` verifies none.
+Where nothing in the process can verify a token, they answer 500
+`AUTH_MIDDLEWARE_MISSING`. Scopes are computed from the caller's roles when no
+API key narrowed them, from either import. `callerScopes`, a second spelling of
+`getScopes`, is removed.
+
+**The symptom you would see:** a compile error on the `callerScopes` import; a
+`requireAdmin` route that answered 401 "requireAuth middleware is missing?"
+and now lets an administrator's token through; or a 500
+`AUTH_MIDDLEWARE_MISSING` where a process with no signing key answered 401.
+
+**What to do:** replace `callerScopes(c)` with `getScopes(c) ?? []`:
+
+```typescript
+import { getScopes } from "@corabase/server/functions";
+
+const held = getScopes(c) ?? [];
+```
+
+Keep `requireAuth` in front of `requireScope` on a route of your own. A
+process that guards routes outside the Corabase routers needs a backend, or
+`configureJwt()` with the signing key, before it can answer 401.
+
+---
+
 ## 157. Exports nothing used leave the public API
 
 **Who this hits:** code that imports one of the names the CHANGELOG lists

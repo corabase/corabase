@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: 43288ced6854639d
 title: Codici di errore
 sidebar_label: Codici di errore
 description: Tutti i codici di errore che un backend Corabase può restituire, con il rispettivo stato HTTP, il loro significato e cosa fare al riguardo — oltre all'envelope di risposta, X-Request-ID e le regole per details.
@@ -90,7 +90,7 @@ l'ID ricevuto. Leggi l'header di risposta.
 | `ANONYMOUS_AUTH_DISABLED` | 403 | L'accesso anonimo è disabilitato su questo server. | Abilitalo, oppure accedi con un'identità reale. |
 | `ANONYMOUS_NOT_ALLOWED` | 403 | Una sessione ospite ha tentato di approvare un accesso da dispositivo. Un ospite non ha un account da associare a un dispositivo. | Accedi con un account, quindi approva la richiesta. |
 | `API_KEY_SELF_MANAGEMENT_FORBIDDEN` | 403 | Una chiave API ha tentato di elencare, creare, modificare o revocare chiavi API, del suo stesso tipo o personali. | Gestisci le chiavi come utente in possesso di `keys:write`, o con la chiave di servizio. |
-| `AUTH_MIDDLEWARE_MISSING` | 500 | Una route protetta è stata eseguita senza il middleware di autenticazione Corabase a monte, quindi la credenziale del chiamante non è mai stata esaminata. | Esegui il mount dell'app tramite il router delle funzioni anziché direttamente sul tuo server. |
+| `AUTH_MIDDLEWARE_MISSING` | 500 | Una route protetta è stata eseguita senza il middleware di autenticazione Corabase a monte, e nulla nel processo può verificare un token: nessun backend e nessun `configureJwt()`. | Esegui il mount dell'app tramite il router delle funzioni, oppure eseguila in un processo con un backend o `configureJwt()`. |
 | `BOOTSTRAP_ANONYMOUS` | 403 | Il bootstrap del primo amministratore è stato tentato da un chiamante anonimo. | Effettua prima l'accesso. |
 | `BOOTSTRAP_COMPLETED` | 403 | Il primo amministratore esiste già. | Chiedi a un amministratore esistente di assegnare il ruolo. |
 | `BOOTSTRAP_NOT_FIRST_USER` | 403 | Il bootstrap è riservato esclusivamente al primissimo utente, e questo non lo è. | Chiedi a un amministratore esistente di assegnare il ruolo. |

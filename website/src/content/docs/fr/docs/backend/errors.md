@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: 43288ced6854639d
 title: Codes d'erreur
 sidebar_label: Codes d'erreur
 description: Chaque code d'erreur qu'un backend Corabase peut renvoyer, avec son statut HTTP, sa signification et la marche à suivre — ainsi que l'enveloppe de réponse, X-Request-ID et les règles applicables aux détails.
@@ -66,7 +66,7 @@ Envoyer votre propre identifiant permet à une trace de traverser un saut de ré
 | `ANONYMOUS_AUTH_DISABLED` | 403 | La connexion anonyme est désactivée sur ce serveur. | Activez-la, ou connectez-vous avec une véritable identité. |
 | `ANONYMOUS_NOT_ALLOWED` | 403 | Une session invité a tenté d'approuver une connexion par appareil. Un invité n'a pas de compte à associer à un appareil. | Connectez-vous avec un compte, puis approuvez la demande. |
 | `API_KEY_SELF_MANAGEMENT_FORBIDDEN` | 403 | Une clé API a tenté de lister, créer, modifier ou révoquer des clés API, qu'il s'agisse de sa propre catégorie ou de clés personnelles. | Gérez les clés en tant qu'utilisateur disposant de `keys:write`, ou avec la clé de service. |
-| `AUTH_MIDDLEWARE_MISSING` | 500 | Une route protégée a été exécutée sans middleware d'authentification Corabase en amont, les identifiants de l'appelant n'ont donc jamais été vérifiés. | Montez l'application via le routeur de fonctions plutôt que directement sur votre propre serveur. |
+| `AUTH_MIDDLEWARE_MISSING` | 500 | Une route protégée a été exécutée sans middleware d'authentification Corabase en amont, et rien dans le processus ne peut vérifier un jeton : aucun backend et aucun `configureJwt()`. | Montez l'application via le routeur de fonctions, ou exécutez-la dans un processus doté d'un backend ou de `configureJwt()`. |
 | `BOOTSTRAP_ANONYMOUS` | 403 | L'initialisation (bootstrap) du premier administrateur a été tentée par un appelant anonyme. | Connectez-vous d'abord. |
 | `BOOTSTRAP_COMPLETED` | 403 | Le premier administrateur existe déjà. | Demandez à un administrateur existant d'accorder le rôle. |
 | `BOOTSTRAP_NOT_FIRST_USER` | 403 | Le bootstrap est réservé au tout premier utilisateur, et il ne s'agit pas de celui-ci. | Demandez à un administrateur existant d'accorder le rôle. |

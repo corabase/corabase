@@ -1,5 +1,5 @@
 ---
-sourceHash: 52dff9c1a71fdec1
+sourceHash: 2310e22a17713704
 title: Corabase unterstützt X nicht
 sidebar_label: Server erweitern
 description: Die serverseitige Erweiterungsleiter – Deklaration, Tabellen-Hook, benutzerdefinierte Funktion, eigene Routen, eigener Server, Eject – und worauf die jeweilige Stufe zugreifen kann und worauf nicht.
@@ -194,8 +194,9 @@ Eine auf diese Weise registrierte Route liegt **außerhalb** aller Corabase-Rout
 `requireAuth` ab, importiert aus **`@corabase/server`** – dem Root-Paket –, das
 den Token selbst überprüft. Verwenden Sie anschließend `requireAdmin` oder `requireScope` aus demselben
 Import, um festzulegen, was der Aufrufer tun darf. Die aus
-`@corabase/server/functions` exportierten Guards lesen eine Identität aus, die ein Corabase-Router
-bereits aufgelöst hat, und antworten mit 500, anstatt vorzugeben, dass eine existiert.
+`@corabase/server/functions` exportierten Guards sind dieselben Funktionen. Nur in einem Prozess,
+in dem nichts ein Token verifizieren kann (kein Backend, kein `configureJwt()`), antworten sie mit
+500 `AUTH_MIDDLEWARE_MISSING`, anstatt vorzugeben, dass ein Aufrufer existiert.
 :::
 
 Eine Hono-Falle, die erwähnenswert ist, weil sie geräuschlos auftritt: `app.use("/*", guard)` deckt

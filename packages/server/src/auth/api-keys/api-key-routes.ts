@@ -17,7 +17,8 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { AccessModel } from "@corabase/types";
 import { ApiError, errorHandler } from "../../api/errors";
 import { createRequireAuth } from "../middleware";
-import { accessOf, callerScopes, requireScopeByMethod } from "../access";
+import { accessOf, requireScopeByMethod } from "../access";
+import { getScopes } from "../../functions/context";
 import type { HonoEnv } from "../../api/types";
 import type { ApiKeyStore } from "./api-key-store";
 import type { UpdateApiKeyRequest } from "./api-key-types";
@@ -159,7 +160,7 @@ export function createApiKeyRoutes(options: ApiKeyRouteOptions): Hono<HonoEnv> {
         const expires_at = readExpiresAt(body.expires_at, true) ?? null;
         const minter = caller(c);
 
-        assertScopesGrantable(scopes, callerScopes(c), model(c), targets);
+        assertScopesGrantable(scopes, getScopes(c) ?? [], model(c), targets);
         assertRolesGrantable(roles, minter.roles);
 
         const key = await store.createApiKey({
@@ -192,7 +193,7 @@ export function createApiKeyRoutes(options: ApiKeyRouteOptions): Hono<HonoEnv> {
         if (body.name !== undefined) updates.name = readName(body.name);
         if (body.scopes !== undefined) {
             updates.scopes = readScopesField(body.scopes);
-            assertScopesGrantable(updates.scopes, callerScopes(c), model(c), targets);
+            assertScopesGrantable(updates.scopes, getScopes(c) ?? [], model(c), targets);
         }
         if (body.roles !== undefined) {
             updates.roles = readRolesField(body.roles);
@@ -204,7 +205,7 @@ export function createApiKeyRoutes(options: ApiKeyRouteOptions): Hono<HonoEnv> {
         if (expiresAt !== undefined) updates.expires_at = expiresAt;
 
         // The key as it is, too: nobody changes a key that holds more than they do.
-        assertMayManageKey(await existingServiceKey(id), minter.roles, callerScopes(c));
+        assertMayManageKey(await existingServiceKey(id), minter.roles, getScopes(c) ?? []);
 
         const key = await store.updateApiKey(id, updates);
         if (!key) {
@@ -215,7 +216,7 @@ export function createApiKeyRoutes(options: ApiKeyRouteOptions): Hono<HonoEnv> {
 
     router.delete("/:id", async (c) => {
         // Nor revokes one: that is the integration an administrator runs on it.
-        assertMayManageKey(await existingServiceKey(c.req.param("id")), caller(c).roles, callerScopes(c));
+        assertMayManageKey(await existingServiceKey(c.req.param("id")), caller(c).roles, getScopes(c) ?? []);
         const revoked = await store.revokeApiKey(c.req.param("id"));
         if (!revoked) {
             throw ApiError.notFound("API key not found or already revoked");
@@ -310,7 +311,7 @@ export function createPersonalKeyRoutes(options: PersonalKeyRouteOptions): Hono<
         const expires_at = readExpiresAt(body.expires_at, true) ?? null;
         const me = caller(c);
 
-        assertScopesGrantable(scopes, callerScopes(c), model(c), targets);
+        assertScopesGrantable(scopes, getScopes(c) ?? [], model(c), targets);
 
         const key = await store.createApiKey({
             name,

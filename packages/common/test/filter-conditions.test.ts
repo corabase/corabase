@@ -1,4 +1,4 @@
-import { toFilterTuples } from "../src/data/filter-conditions";
+import { toFilterTuples } from "@corabase/types";
 
 /**
  * The `FilterValues` grammar has two shapes per field, and each driver used to

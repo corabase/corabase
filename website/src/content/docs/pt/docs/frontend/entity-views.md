@@ -1,5 +1,5 @@
 ---
-sourceHash: 2fce6bc1bba7a564
+sourceHash: 82ffe7ea1d331e43
 title: Visualizações de Entidade
 sidebar_label: Visualizações de Entidade
 description: Adicione abas e visualizações personalizadas às páginas de detalhes da entidade para pré-visualizações, métricas, dados relacionados ou interfaces personalizadas.
@@ -42,7 +42,7 @@ O `Builder` é o próprio componente, importado por valor:
 ```tsx
 // frontend/src/components/ArticlePreview.tsx
 import React from "react";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 
 export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) {
     // modifiedValues has the unsaved, live form values; row is the saved

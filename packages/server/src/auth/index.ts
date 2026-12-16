@@ -43,7 +43,7 @@ export type { OidcIdTokenClaims, VerifyOidcIdTokenOptions } from "./oidc-id-toke
 export { decideOAuthAutoLink, isRedirectUriAllowed } from "./oauth-signin-policy";
 export type { AutoLinkDecision, AutoLinkRefusal } from "./oauth-signin-policy";
 
-export { requireAuth, requireAdmin, optionalAuth, extractUserFromToken, createAuthMiddleware, queryTokenAuth, fileTokenAuth } from "./middleware";
+export { requireAuth, requireAdmin, bearerTokenAuth, optionalAuth, extractUserFromToken, createAuthMiddleware, queryTokenAuth, fileTokenAuth } from "./middleware";
 export type { AuthMiddlewareOptions, AuthResult } from "./middleware";
 
 
@@ -90,7 +90,7 @@ export { createApiKeyStore, createApiKeyRoutes, createPersonalKeyRoutes, isApiKe
 export type { ApiKey, ApiKeyKind, ApiKeyMasked, ApiKeyWithSecret, CreateApiKeyRequest, CreatePersonalKeyRequest, UpdateApiKeyRequest, ApiKeyStore, DataOperation, KeyTargets } from "./api-keys";
 
 // Scopes
-export { requireScope, requireScopeByMethod, hasScope, callerScopes, getAccessModel, configureAccess, accessModelFromAuthTable, AccessModelError } from "./access";
+export { requireScope, requireScopeByMethod, hasScope, getAccessModel, configureAccess, accessModelFromAuthTable, AccessModelError } from "./access";
 export type { KeyOwnerResolver } from "./access";
 
 // Auth Adapters

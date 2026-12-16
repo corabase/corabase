@@ -1,5 +1,5 @@
 ---
-sourceHash: 4ad6e9020dfc62c3
+sourceHash: 9f9134a41510dd2e
 title: Herramientas de Studio
 sidebar_label: Studio
 description: Corabase Studio proporciona herramientas para desarrolladores para consultas SQL, scripts en JavaScript, gestión de directivas RLS, un diagrama de esquema y exploración de almacenamiento.
@@ -151,7 +151,7 @@ en una herramienta de Studio en lugar de una vista del CMS es en qué componente
 está registrada:
 
 ```tsx
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 
 const queues: AppView = {
     slug: "queues",

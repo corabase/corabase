@@ -1,5 +1,5 @@
 ---
-sourceHash: 055b86ee42752221
+sourceHash: fdbc89ebcf589e6d
 title: Bases de données et buckets multiples
 sidebar_label: Sources multiples
 description: Acheminez des tables vers différentes bases de données et des colonnes de stockage vers différents buckets, et configurez chacun d'eux depuis l'environnement.
@@ -17,7 +17,7 @@ Placez-les dans `backend/resources.ts`. Les exporter est une bonne pratique — 
 
 ```ts
 // backend/resources.ts
-import { bucket, database, queue, topic } from "@corabase/types";
+import { bucket, database, queue, topic } from "@corabase/server/schema";
 
 /** The project's database. Reads DATABASE_URL, as it always did. */
 export const main = database();
@@ -251,7 +251,7 @@ La méthode pour définir ce que signifie l'accès pour votre projet est d'expor
 
 ```ts
 // backend/storage.ts
-import type { StorageAuthorize } from "@corabase/types";
+import type { StorageAuthorize } from "@corabase/server/schema";
 
 export const storageAuthorize: StorageAuthorize = async ({ key, user, operation }) => {
     if (!user) return false;

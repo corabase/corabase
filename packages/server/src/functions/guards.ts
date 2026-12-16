@@ -1,57 +1,74 @@
 /**
- * Route guards for custom functions.
+ * Route guards: `requireAuth`, `requireAdmin`, `requireRole`, `requireScope`.
  *
- * These decide access from the identity the platform already resolved. They do
- * **not** verify tokens, and that division is the point rather than a
- * limitation:
+ * One implementation of each. `@corabase/server` re-exports these same
+ * functions, so a guard behaves the same whichever entry it was imported from.
  *
- * - Verifying a token needs a signing key, constant-time comparison and a
- *   revocation lookup. That is host work, it belongs to the process that holds
- *   the secret, and it is the part of the stack that cannot be made
- *   runtime-neutral without rewriting it against WebCrypto.
- * - Deciding whether *this* caller may call *this* route is application work.
- *   It needs nothing but the resolved identity, so it costs nothing to make it
- *   portable — and it is the half that lives in user code.
+ * They decide access from the identity a Corabase auth middleware resolved,
+ * and carry no crypto of their own, which is what lets this module run on a
+ * host with no Node built-ins:
  *
- * Splitting there is what lets a function file compile and run unchanged on a
- * host with no Node built-ins, and it is why these live in
- * `@corabase/server/functions` while `verifyAccessToken` does not.
+ * 1. A caller is on the context: judge them (role, scope).
+ * 2. The middleware resolved the request as anonymous: 401.
+ * 3. Nothing resolved it (a route mounted outside the server's route groups):
+ *    `requireAuth`, `requireAdmin` and `requireRole` verify the bearer token
+ *    with the verifier the Node host installed (`./caller-verifier`), which
+ *    uses the request's own backend first and the process default second.
+ *    `requireScope` verifies nothing: it refuses with 401 and names
+ *    `requireAuth`.
+ * 4. Nothing can verify a token here, on an edge host or in a process with no
+ *    signing key configured: 500 `AUTH_MIDDLEWARE_MISSING`. That is a wiring
+ *    problem, and a 401 would send whoever is debugging it to check a token
+ *    nobody looked at.
  *
- * **Inside the functions router these are equivalent to the guards exported
- * from the package root.** Both auth middlewares resolve the identity before
- * any handler runs: a valid credential populates `user`, an invalid one is
- * rejected with 401 by the middleware itself, and a missing one leaves `user`
- * unset. So the root `requireAuth`'s token-parsing branch is unreachable from a
- * function, and removing it changes no outcome. The one difference is a handler
- * mounted **outside** the framework's router, where no middleware ran: the root
- * guard would parse the `Authorization` header itself, and these refuse the
- * request with a 500 that names the wiring problem. Fail-closed, and legible.
+ * Inside the functions router the identity is always resolved before any
+ * handler, so only steps 1 and 2 ever run there.
  *
  * @module
  */
 import type { Context, MiddlewareHandler } from "hono";
 import type { HonoEnv } from "../api/types";
-import { getUser, isAdmin, getRoles, identityResolved, hasScope } from "./context";
+import { ApiError } from "../api/errors";
+import { refuse } from "../api/refuse";
+import { getUser, isAdmin, getRoles, identityResolved, hasScope, getApiKey } from "./context";
+import { callerVerifier } from "./caller-verifier";
 import { scopeGuardProblem } from "../auth/admin-roles";
+import { processAccessControl } from "../auth/access-default";
 
 /**
- * The answer to "a guard ran, but no middleware had resolved anything".
+ * The answer to "a guard ran, no middleware had resolved anything, and nothing
+ * here can verify a token".
  *
  * Deliberately a 500 and not a 401. A 401 tells the caller their credential is
  * the problem, and here the caller's credential was never looked at — sending
  * them to check their token is sending them to the one place the answer is not.
  */
-function unresolvedIdentity(): { error: { message: string; code: string } } {
-    return {
-        error: {
-            message:
-                "This route's identity was never resolved: no Corabase auth middleware ran " +
-                "before the guard. A function loaded from the functions directory always " +
-                "has one. This usually means the Hono app was mounted onto your own " +
-                "server directly, bypassing the functions router.",
-            code: "AUTH_MIDDLEWARE_MISSING"
-        }
-    };
+function unresolvedIdentity(): ApiError {
+    return new ApiError(500, "AUTH_MIDDLEWARE_MISSING",
+        "This route's identity was never resolved: no Corabase auth middleware ran " +
+        "before the guard, and no token verifier is configured in this process. A function " +
+        "loaded from the functions directory always has one. This usually means the Hono app " +
+        "was mounted onto your own server directly, bypassing the functions router, on a host " +
+        "with no backend and no configureJwt().");
+}
+
+/** Whether a token on this request could be verified, by the request's backend or the process default. */
+function canVerify(c: Context<HonoEnv>): boolean {
+    return callerVerifier()?.canVerify(c) ?? false;
+}
+
+/**
+ * Find the caller: the one a middleware resolved, or, where none ran, the one
+ * the bearer token names. The `Response` is the refusal to send.
+ */
+async function identify(c: Context<HonoEnv>): Promise<"identified" | Response> {
+    if (getUser(c)) return "identified";
+    if (identityResolved(c)) return refuse(c, ApiError.unauthenticated("Authentication required"));
+    const verifier = callerVerifier();
+    if (!verifier || !verifier.canVerify(c)) return refuse(c, unresolvedIdentity());
+    const outcome = await verifier.verify(c);
+    if (outcome !== "verified") return outcome;
+    return getUser(c) ? "identified" : refuse(c, ApiError.unauthenticated("Authentication required"));
 }
 
 /**
@@ -71,48 +88,24 @@ function unresolvedIdentity(): { error: { message: string; code: string } } {
  * ```
  */
 export const requireAuth: MiddlewareHandler<HonoEnv> = async (c, next) => {
-    if (getUser(c)) return next();
-    if (!identityResolved(c)) return c.json(unresolvedIdentity(), 500);
-
-    return c.json({
-        error: {
-            message: "Authentication required",
-            code: "UNAUTHORIZED"
-        }
-    }, 401);
+    const identified = await identify(c);
+    return identified === "identified" ? next() : identified;
 };
 
 /**
  * Reject callers without the `admin` role with 403.
  *
- * Must come **after** {@link requireAuth}: on its own it answers 401 for an
- * anonymous caller, which is right, but pairing them keeps the two failures
- * distinguishable — 401 "who are you", 403 "not you".
+ * Finds the caller as {@link requireAuth} does, so it answers 401 for an
+ * anonymous caller on its own. Writing `requireAuth, requireAdmin` keeps the
+ * two failures readable at the route: 401 "who are you", 403 "not you".
  *
  * Prefer {@link requireScope} for anything an app declares a scope for: a
  * scope can be granted to a narrower role and to a key, and `admin` cannot.
  */
 export const requireAdmin: MiddlewareHandler<HonoEnv> = async (c, next) => {
-    const user = getUser(c);
-    if (!user) {
-        if (!identityResolved(c)) return c.json(unresolvedIdentity(), 500);
-        return c.json({
-            error: {
-                message: "Authentication required",
-                code: "UNAUTHORIZED"
-            }
-        }, 401);
-    }
-
-    if (!isAdmin(c)) {
-        return c.json({
-            error: {
-                message: "Admin privileges required for this operation",
-                code: "FORBIDDEN"
-            }
-        }, 403);
-    }
-
+    const identified = await identify(c);
+    if (identified !== "identified") return identified;
+    if (!isAdmin(c)) return refuse(c, ApiError.forbidden("Admin privileges required for this operation"));
     return next();
 };
 
@@ -139,26 +132,11 @@ export function requireRole(...roles: string[]): MiddlewareHandler<HonoEnv> {
 
     const allowed = new Set(roles);
     return async (c, next) => {
-        const user = getUser(c);
-        if (!user) {
-            if (!identityResolved(c)) return c.json(unresolvedIdentity(), 500);
-            return c.json({
-                error: {
-                    message: "Authentication required",
-                    code: "UNAUTHORIZED"
-                }
-            }, 401);
-        }
-
+        const identified = await identify(c);
+        if (identified !== "identified") return identified;
         if (!getRoles(c).some(role => allowed.has(role))) {
-            return c.json({
-                error: {
-                    message: `This operation requires one of these roles: ${roles.join(", ")}`,
-                    code: "FORBIDDEN"
-                }
-            }, 403);
+            return refuse(c, ApiError.forbidden(`This operation requires one of these roles: ${roles.join(", ")}`));
         }
-
         return next();
     };
 }
@@ -177,6 +155,10 @@ export function requireRole(...roles: string[]): MiddlewareHandler<HonoEnv> {
  * authorization at all: it narrows API keys and tokens. Decide whether the
  * person may act in the handler, as you would without it.
  *
+ * A guard, not an authenticator: it judges the caller an auth middleware (or
+ * {@link requireAuth} in front of it) identified, and a request with no caller
+ * is refused as unauthenticated, not as unscoped.
+ *
  * @example
  * ```ts
  * app.post("/deploy/:project", requireAuth, requireScope("project:deploy", c => c.req.param("project")), handler);
@@ -186,36 +168,55 @@ export function requireScope(
     scope: string,
     target?: string | ((c: Context<HonoEnv>) => string | undefined)
 ): MiddlewareHandler<HonoEnv> {
-    // The root guard's rule, from the same function: refused as the route is
-    // registered — which, in a function file, is as the backend loads it.
+    // Refused as the route is registered — in a function file, as the backend
+    // loads it — as an unknown scope in `auth.roles` is refused at boot: a
+    // guard no caller could ever pass is a mistake in the code.
     const problem = scopeGuardProblem(scope, typeof target === "string" ? target : undefined);
     if (problem) throw new Error(problem);
     return async (c, next) => {
-        if (!getUser(c)) {
-            if (!identityResolved(c)) return c.json(unresolvedIdentity(), 500);
-            return c.json({
-                error: {
-                    message: "Authentication required",
-                    code: "UNAUTHORIZED"
-                }
-            }, 401);
-        }
-        // An app scope is declared per backend; the one serving the function
-        // says which. One it does not declare nobody holds.
-        const declared = c.get("services")?.access.model.scopes;
-        const undeclared = declared ? scopeGuardProblem(scope, undefined, Object.keys(declared)) : null;
-        if (undeclared) return c.json({ error: { message: undeclared, code: "SCOPE_NOT_DECLARED" } }, 500);
+        if (!getUser(c)) return refuse(c, noCallerRefusal(c));
+        // An app scope is declared per backend, so only the one answering can
+        // say whether it exists. One it does not declare nobody holds, an
+        // administrator neither: a server mistake, said as one.
+        const declared = (c.get("services")?.access ?? processAccessControl).model.scopes;
+        const undeclared = scopeGuardProblem(scope, undefined, Object.keys(declared));
+        if (undeclared) return refuse(c, new ApiError(500, "SCOPE_NOT_DECLARED", undeclared));
         const resolvedTarget = typeof target === "function" ? target(c) : target;
-        if (!hasScope(c, scope, resolvedTarget)) {
-            const wanted = resolvedTarget !== undefined ? `${scope}:${resolvedTarget}` : scope;
-            return c.json({
-                error: {
-                    message: `This credential does not hold the "${wanted}" scope.`,
-                    code: "SCOPE_MISSING",
-                    details: { requiredScope: wanted }
-                }
-            }, 403);
-        }
+        if (!hasScope(c, scope, resolvedTarget)) return refuse(c, scopeMissing(c, scope, resolvedTarget));
         return next();
     };
+}
+
+/**
+ * The refusal for a guard that found no caller.
+ *
+ * `requireScope` judges the caller an auth middleware identified and verifies
+ * no token itself. A request that sent a credential to a route where no auth
+ * middleware ran never had it read, and "Authentication required" would send
+ * whoever holds a valid session to check it, so this names the wiring instead.
+ */
+function noCallerRefusal(c: Context<HonoEnv>): ApiError {
+    if (!identityResolved(c) && !canVerify(c)) return unresolvedIdentity();
+    if (c.req.header("authorization") !== undefined && c.get("driver") === undefined) {
+        return ApiError.unauthenticated(
+            "Authentication required: this request carries a credential, but nothing on this route verified it. " +
+            "requireScope judges the caller an auth middleware identified; put requireAuth in front of it — " +
+            "app.post(path, requireAuth, requireScope(scope), handler)."
+        );
+    }
+    return ApiError.unauthenticated("Authentication required");
+}
+
+/**
+ * The refusal for a missing scope, worded for whoever is holding the
+ * credential. `details.requiredScope` names it for clients that branch.
+ */
+export function scopeMissing(c: Context<HonoEnv>, scope: string, target?: string): ApiError {
+    const wanted = target !== undefined ? `${scope}:${target}` : scope;
+    const message = getApiKey(c) !== undefined
+        ? `This API key does not hold the "${wanted}" scope. Create a key that includes it.`
+        : c.get("scopes")
+            ? `This token does not hold the "${wanted}" scope. Reconnect and grant it.`
+            : `Your account does not hold the "${wanted}" scope. A role that lists it (auth.roles on the users table) grants it; the admin role holds every scope.`;
+    return new ApiError(403, "SCOPE_MISSING", message, { requiredScope: wanted });
 }

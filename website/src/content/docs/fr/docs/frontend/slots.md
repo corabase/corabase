@@ -1,5 +1,5 @@
 ---
-sourceHash: bd27af0cfd668bfd
+sourceHash: 937fba04634ac70f
 title: Slots
 sidebar_label: Slots
 description: Référence pour tous les slots de points d'extension d'interface utilisateur disponibles dans Corabase — des emplacements nommés où vous pouvez injecter des composants personnalisés.
@@ -120,10 +120,10 @@ Pour une interface de filtre à côté d'un tableau, utilisez `collection.toolba
 
 ## Référence des props des slots
 
-Tous les types de props de slot sont exportés depuis `@corabase/cms-types` et peuvent être importés pour typer vos composants de slot :
+Tous les types de props de slot sont exportés depuis `@corabase/cms` et peuvent être importés pour typer vos composants de slot :
 
 ```typescript
-import type { CollectionActionsProps, NavigationSlotProps } from "@corabase/cms-types";
+import type { CollectionActionsProps, NavigationSlotProps } from "@corabase/cms";
 ```
 
 Chaque type de props donne accès au contexte pertinent pour l'emplacement du slot — métadonnées de collection, données d'entité, état de la navigation, et bien plus encore. Reportez-vous aux définitions de types individuelles pour connaître l'ensemble des détails de chaque propriété.

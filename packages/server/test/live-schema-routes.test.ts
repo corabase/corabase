@@ -26,6 +26,9 @@ import { createLiveSchemaRoutes, type LiveSchemaRoutesConfig, type PreviewedSour
 import { TableSourceEditError, TableSourceEditor, type EditedSchema } from "../src/api/table-source-editor";
 import type { SchemaEditRepository } from "../src/schema-edit/apply-schema-change";
 import { configureAccess } from "../src/auth/access";
+import { configureJwt } from "../src/auth/jwt";
+// Installs the bearer-token verifier the guards reach, as the package root does.
+import "../src/auth/middleware";
 import { writeSchemaFixture } from "./helpers/schema-source-fixture";
 
 
@@ -451,6 +454,10 @@ describe("who may apply", () => {
     });
 
     it("refuses a caller with no identity at all", async () => {
+        // A deployment can verify tokens. With no signing key anywhere in the
+        // process, the guard answers 500 AUTH_MIDDLEWARE_MISSING instead
+        // (test/guard-no-verifier.test.ts).
+        configureJwt({ secret: "live-schema-routes-secret-0123456789abcdef" });
         const { post } = harness({ user: undefined });
         expect((await post("/plan", change)).status).toBe(403);
         expect((await post("/apply", change)).status).toBe(401);

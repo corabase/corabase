@@ -1,5 +1,5 @@
 ---
-sourceHash: 4ad6e9020dfc62c3
+sourceHash: 9f9134a41510dd2e
 title: Studio-Werkzeuge
 sidebar_label: Studio
 description: Corabase Studio bietet Entwicklerwerkzeuge für SQL-Abfragen, JavaScript-Scripting, RLS-Policy-Management, ein Schema-Diagramm und einen Storage-Browser.
@@ -149,7 +149,7 @@ Unterschied zwischen einem Studio-Werkzeug und einer CMS-Ansicht ist die Kompone
 an der es registriert wird:
 
 ```tsx
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 
 const queues: AppView = {
     slug: "queues",

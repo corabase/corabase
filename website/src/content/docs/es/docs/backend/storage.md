@@ -1,5 +1,5 @@
 ---
-sourceHash: 3eac0dd8afc0b91b
+sourceHash: 8d0fb31edb1b07dd
 title: Configuración de almacenamiento
 sidebar_label: Configuración de almacenamiento
 description: Configure backends de almacenamiento en sistema de archivos local, compatibles con S3 o GCS/Firebase Storage para la subida de archivos, imágenes y contenido multimedia.
@@ -230,7 +230,7 @@ La cantidad de un archivo que el servidor retiene a la vez depende de la vía de
 Un proyecto puede tener más de un bucket. Declare cada uno en `backend/resources.ts` — el único lugar que leen la plataforma, el runtime y la consola:
 
 ```ts
-import { bucket } from "@corabase/types";
+import { bucket } from "@corabase/server/schema";
 
 export const uploads = bucket({ engine: "s3" });    // the default one
 export const media = bucket("media", { engine: "s3", label: "Media" });

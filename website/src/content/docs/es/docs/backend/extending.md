@@ -1,5 +1,5 @@
 ---
-sourceHash: 52dff9c1a71fdec1
+sourceHash: 2310e22a17713704
 title: Corabase no hace X
 sidebar_label: Extender el servidor
 description: La escala de extensiones del lado del servidor — declaración, hook de tabla, función personalizada, tus propias rutas, tu propio servidor, eject — con lo que cada uno puede y no puede alcanzar.
@@ -196,8 +196,9 @@ Una ruta registrada de esta manera queda **fuera** de cualquier enrutador de Cor
 `requireAuth` importado desde **`@corabase/server`** —la raíz del paquete—, el cual
 verifica el token por sí mismo, y luego usa `requireAdmin` o `requireScope` desde la misma
 importación para decidir qué puede hacer el llamador. Los guards exportados desde
-`@corabase/server/functions` leen una identidad que un enrutador de Corabase ya ha
-resuelto, y responderán con un 500 en lugar de fingir que existe una.
+`@corabase/server/functions` son las mismas funciones. Solo en un proceso donde nada
+puede verificar un token (sin backend, sin `configureJwt()`) responden con un 500
+`AUTH_MIDDLEWARE_MISSING` en lugar de fingir que existe un llamador.
 :::
 
 Una trampa de Hono que vale la pena mencionar, porque es silenciosa: `app.use("/*", guard)` cubre

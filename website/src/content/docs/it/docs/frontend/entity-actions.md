@@ -1,5 +1,5 @@
 ---
-sourceHash: 20246fa957ab26e2
+sourceHash: 668a2ca0790f6f89
 title: Azioni sulle entità (Entity Actions)
 sidebar_label: Azioni sulle entità
 description: Aggiungi pulsanti di azione personalizzati alle entità per l'archiviazione, la pubblicazione, l'esportazione, la clonazione e altro ancora.
@@ -15,7 +15,7 @@ Le azioni sulle entità sono pulsanti presenti su un record: pubblicare, archivi
 // frontend/src/cms/products.tsx
 import React from "react";
 import { customizeTable, updateRecord, resolveSelection } from "@corabase/cms";
-import type { CollectionActionsProps } from "@corabase/cms-types";
+import type { CollectionActionsProps } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
 
 function PublishSelected({ selectionController, collection, context }: CollectionActionsProps) {

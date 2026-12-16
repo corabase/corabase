@@ -1,5 +1,5 @@
 import React from "react";
-import type { CollectionCustomViewParams, Property } from "@corabase/cms-types";
+import type { CollectionCustomViewParams, Property } from "@corabase/cms";
 import { CHIP_HUES, cls, getColorSchemeForKey, Typography } from "@corabase/ui";
 
 /**

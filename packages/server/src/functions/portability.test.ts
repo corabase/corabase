@@ -393,6 +393,7 @@ describe("the portable surface keeps its shape", () => {
         "requireAdmin",
         "requireRole",
         "requireScope",
+        "defineCron",
         "getEnv",
         "env",
         "requireEnv",

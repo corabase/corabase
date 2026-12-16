@@ -88,7 +88,7 @@ after one attempt with the reason; anything else is retried like any job. See
 
 `setTableHooks` **replaces** the hooks the `orders` table declares. If it
 declares some, keep them: pass `composeTableHooks(declared, { afterSave })`,
-with `composeTableHooks` from `@corabase/common` and `declared` the table's own
+with `composeTableHooks` from `@corabase/server/schema` and `declared` the table's own
 `hooks` (`orders.config.hooks`). See
 [Combining hook sets](/docs/collections/callbacks/#combining-hook-sets).
 

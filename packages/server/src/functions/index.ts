@@ -113,6 +113,14 @@ export type { FunctionUser, UserProfile } from "./context";
 // ── Route guards ─────────────────────────────────────────────────────────
 export { requireAuth, requireAdmin, requireRole, requireScope } from "./guards";
 
+// ── Scheduled jobs ───────────────────────────────────────────────────────
+/**
+ * Typed authoring helper for a `backend/crons/*.ts` file. The same function
+ * the package root exports; it imports types only, so a cron file needs
+ * nothing from the Node-only barrel.
+ */
+export { defineCron } from "../cron/define-cron";
+
 // ── Rate limits ──────────────────────────────────────────────────────────
 export { rateLimit, checkRateLimit, clientAddress } from "./rate-limit";
 export type { RateLimitOptions, CheckRateLimitOptions, FunctionRateLimit, RateLimitDecision } from "./rate-limit";

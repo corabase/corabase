@@ -1,5 +1,5 @@
 ---
-sourceHash: 055b86ee42752221
+sourceHash: fdbc89ebcf589e6d
 title: Database e bucket multipli
 sidebar_label: Più sorgenti
 description: Instrada le tabelle verso diversi database e le colonne di archiviazione verso diversi bucket, e configura ciascuno di essi dall'ambiente.
@@ -23,7 +23,7 @@ qualcosa da importare — ma è la dichiarazione che le registra.
 
 ```ts
 // backend/resources.ts
-import { bucket, database, queue, topic } from "@corabase/types";
+import { bucket, database, queue, topic } from "@corabase/server/schema";
 
 /** The project's database. Reads DATABASE_URL, as it always did. */
 export const main = database();
@@ -358,7 +358,7 @@ da `backend/storage.ts` — una funzione, poiché nessuna variabile d'ambiente p
 
 ```ts
 // backend/storage.ts
-import type { StorageAuthorize } from "@corabase/types";
+import type { StorageAuthorize } from "@corabase/server/schema";
 
 export const storageAuthorize: StorageAuthorize = async ({ key, user, operation }) => {
     if (!user) return false;

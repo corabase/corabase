@@ -1,6 +1,6 @@
 
 import React, { useEffect, useState } from "react";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { useStorageSource } from "@corabase/app";
 import { Container, Markdown, Typography } from "@corabase/ui";
 

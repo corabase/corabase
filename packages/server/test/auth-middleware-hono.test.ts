@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, jest } from "@jest/globals";
 import { Hono, Context } from "hono";
 import { configureJwt, generateAccessToken } from "../src/auth/jwt";
-import { requireAuth, optionalAuth, requireAdmin, createAuthMiddleware, createRequireAuth } from "../src/auth/middleware";
+import { requireAuth, bearerTokenAuth, optionalAuth, requireAdmin, createAuthMiddleware, createRequireAuth } from "../src/auth/middleware";
 import type { HonoEnv } from "../src/api/types";
 import type { ErrorResponse } from "../src/api/errors";
 import type { ScopeIdentity } from "../src/auth/rls-scope";
@@ -555,15 +555,16 @@ roles: ["admin"] })
     // ── createRequireAuth (standalone factory) ──────────────
     describe("createRequireAuth", () => {
         const SERVICE_KEY = "a-very-secure-service-key-that-is-at-least-32-characters-long";
-        it("returns the default requireAuth when no serviceKey is provided", async () => {
+        it("returns the bearer-token gate when no serviceKey is provided", async () => {
             const middleware = createRequireAuth();
-            // The returned function should be the original requireAuth
-            expect(middleware).toBe(requireAuth);
+            // A router's own gate verifies the token itself; it is not the
+            // public guard, which answers 500 where nothing can verify one.
+            expect(middleware).toBe(bearerTokenAuth);
         });
 
-        it("returns the default requireAuth when serviceKey is undefined", async () => {
+        it("returns the bearer-token gate when serviceKey is undefined", async () => {
             const middleware = createRequireAuth({ serviceKey: undefined });
-            expect(middleware).toBe(requireAuth);
+            expect(middleware).toBe(bearerTokenAuth);
         });
 
         it("authenticates with a valid service key", async () => {

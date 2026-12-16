@@ -1,5 +1,5 @@
 ---
-sourceHash: 19f20bf855b90c98
+sourceHash: 670c80ae70efd379
 title: Estendendo o Corabase
 sidebar_label: Estendendo o Corabase
 description: Um guia de decisão para escolher o mecanismo de extensão correto — plugins, slots, substituições de componentes, visualizações de entidades, ações e muito mais.
@@ -192,7 +192,7 @@ ao lado dela, `tableController.ids[i]` para `tableController.rows[i]`.
 `selectionController` também opera com ids e linhas:
 
 ```tsx
-import type { CollectionCustomViewParams } from "@corabase/cms-types";
+import type { CollectionCustomViewParams } from "@corabase/cms";
 import { Card, Typography } from "@corabase/ui";
 
 function CardsView({ tableController, highlightedIds, onRowClick }: CollectionCustomViewParams) {

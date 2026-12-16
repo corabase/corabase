@@ -13,7 +13,8 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { summarizeScopes } from "@corabase/types";
 import { errorHandler } from "../api/errors";
-import { accessOf, callerScopes } from "./access";
+import { accessOf } from "./access";
+import { getScopes } from "../functions/context";
 import { createRequireAuth } from "./middleware";
 import type { AccessJudgeRepository } from "./token-revocation";
 import type { HonoEnv } from "../api/types";
@@ -44,7 +45,7 @@ export function createScopeRoutes(options: ScopeRouteOptions): Hono<HonoEnv> {
     }));
     router.get("/", (c) => c.json({
         scopes: summarizeScopes(accessOf(c).model),
-        held: callerScopes(c)
+        held: getScopes(c) ?? []
     }));
     return router;
 }

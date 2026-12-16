@@ -1,5 +1,5 @@
 ---
-sourceHash: f05910ef11b242db
+sourceHash: 5f5b745b2f622490
 title: "Rezept: Redaktionelles Publizieren"
 sidebar_label: Redaktionelles Publizieren
 description: "Betreiben Sie einen Blog oder Newsroom auf Corabase: Autoren und Redakteure, Review-Prozesse, geplante Veröffentlichungen, Entwürfe von Live-Beiträgen, Releases, Vorschauen, Übersetzungen, eine Medienbibliothek, Inhaltsblöcke, Feeds, redaktionelle Notizen und ein WordPress-Import."
@@ -300,7 +300,7 @@ Fügen Sie `posts` dann eine Aktion hinzu, die einen Entwurf aus einem veröffen
 und ergänzen Sie `draftChanges` in den `entityActions` von `postsCms`:
 
 ```typescript
-import type { TableEntityAction } from "@corabase/cms-types";
+import type { TableEntityAction } from "@corabase/cms";
 
 export const draftChanges: TableEntityAction = {
     key: "draft-changes",
@@ -397,7 +397,7 @@ sodass der Beitrag so angezeigt werden kann, wie er nach dem Speichern aussehen 
 
 ```tsx
 // frontend/src/editorial/PostPreview.tsx
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 
 type Block = { type: string; value?: Record<string, unknown> };
@@ -457,7 +457,7 @@ dass die Tabelle in der Seitenleiste angezeigt wird.
 ```tsx
 // frontend/src/editorial/EditorialNotes.tsx
 import { useState } from "react";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { useRowWrites, useRows } from "@corabase/app";
 import { Button, Container, TextField, Typography } from "@corabase/ui";
 

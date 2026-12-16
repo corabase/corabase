@@ -23,12 +23,10 @@ import {
     ADMIN_ROLE,
     ADMIN_SCOPES,
     BUILT_IN_SCOPES,
-    EMPTY_ACCESS_MODEL,
     hasAdminRole,
     isDataPlaneScope,
     parseScope,
     roleNameProblem,
-    scopeGrants,
     scopesBeyond,
     scopesForRoles,
     validateScopes,
@@ -39,9 +37,10 @@ import {
 } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
 import { ApiError } from "../api/errors";
-import { refuse } from "./middleware";
-import { scopeGuardProblem } from "./admin-roles";
 import type { AuthRepository } from "./interfaces";
+import { defaultAccessControl, processAccessControl, setDefaultAccessControl } from "./access-default";
+import { requireScope, scopeMissing } from "../functions/guards";
+import { getScopes, hasScope } from "../functions/context";
 
 /** The account a personal key acts as, as it is now. Null when it no longer exists. */
 export type KeyOwnerResolver = (uid: string) => Promise<{ roles: string[] } | null>;
@@ -91,17 +90,9 @@ export interface AccessControl {
     readonly resolveKeyOwner?: KeyOwnerResolver;
 }
 
-/**
- * What the module-level API answers for: {@link getAccessModel},
- * {@link getKeyOwnerResolver}, and every scope check on a route mounted
- * outside any backend. Built-ins only until {@link configureAccess} or a
- * backend installed as the process default sets it.
- */
-let processAccess: AccessControl = { model: EMPTY_ACCESS_MODEL };
-
 /** The process default's access model. Built-ins only until one is configured. */
 export function getAccessModel(): AccessModel {
-    return processAccess.model;
+    return defaultAccessControl().model;
 }
 
 /**
@@ -109,7 +100,7 @@ export function getAccessModel(): AccessModel {
  * when personal keys are off there.
  */
 export function getKeyOwnerResolver(): KeyOwnerResolver | undefined {
-    return processAccess.resolveKeyOwner;
+    return defaultAccessControl().resolveKeyOwner;
 }
 
 /**
@@ -120,31 +111,11 @@ export function getKeyOwnerResolver(): KeyOwnerResolver | undefined {
  * its own.
  */
 export function configureAccess(options: { model: AccessModel; resolveKeyOwner?: KeyOwnerResolver }): void {
-    processAccess = { model: options.model, resolveKeyOwner: options.resolveKeyOwner };
+    setDefaultAccessControl({ model: options.model, resolveKeyOwner: options.resolveKeyOwner });
 }
 
-/** @internal The process default itself, to install another or to restore it. */
-export function defaultAccessControl(): AccessControl {
-    return processAccess;
-}
-
-/** @internal See {@link defaultAccessControl}. */
-export function setDefaultAccessControl(access: AccessControl): void {
-    processAccess = access;
-}
-
-/**
- * The process default as an {@link AccessControl} that follows it — what a
- * route or a key check built outside any backend falls back to.
- */
-export const processAccessControl: AccessControl = {
-    get model() {
-        return processAccess.model;
-    },
-    get resolveKeyOwner() {
-        return processAccess.resolveKeyOwner;
-    }
-};
+// The process default lives in a leaf the portable scopes reader can import.
+export { defaultAccessControl, setDefaultAccessControl, processAccessControl };
 
 /**
  * The access control serving this request: the backend's whose route group is
@@ -245,18 +216,6 @@ function rolesOf(user: unknown): string[] {
 }
 
 /**
- * Everything the caller of this request may do. Empty for a request with no
- * caller.
- */
-export function callerScopes(c: Context<HonoEnv>): string[] {
-    const narrowed = c.get("scopes");
-    if (narrowed) return narrowed;
-    const user = c.get("user");
-    if (!user) return [];
-    return scopesForRoles(rolesOf(user), accessOf(c).model);
-}
-
-/**
  * Whether this request's caller holds the `admin` role. The service key signs
  * in as one.
  */
@@ -264,90 +223,10 @@ export function callerIsAdmin(c: Context<HonoEnv>): boolean {
     return hasAdminRole(rolesOf(c.get("user")));
 }
 
-/** Does this request's caller hold `scope`, on `target` when one is given? */
-export function hasScope(c: Context<HonoEnv>, scope: string, target?: string): boolean {
-    return scopeGrants(callerScopes(c), scope, target);
-}
-
-/**
- * The refusal for a missing scope, worded for whoever is holding the
- * credential. `details.requiredScope` names it for clients that branch.
- */
-export function scopeMissing(c: Context<HonoEnv>, scope: string, target?: string): ApiError {
-    const wanted = target !== undefined ? `${scope}:${target}` : scope;
-    const viaKey = c.get("apiKey") !== undefined;
-    const message = viaKey
-        ? `This API key does not hold the "${wanted}" scope. Create a key that includes it.`
-        : c.get("scopes")
-            ? `This token does not hold the "${wanted}" scope. Reconnect and grant it.`
-            : `Your account does not hold the "${wanted}" scope. A role that lists it (auth.roles on the users table) grants it; the admin role holds every scope.`;
-    return new ApiError(403, "SCOPE_MISSING", message, { requiredScope: wanted });
-}
-
-/**
- * Refuse a request whose caller does not hold `scope`.
- *
- * `scope` is a built-in scope or one this backend declares under
- * `auth.scopes`. A name no caller could ever hold — not a scope name, a typo
- * of a built-in one (`data:raed`) — throws as the route is registered; an app
- * scope the backend answering does not declare is answered
- * `500 SCOPE_NOT_DECLARED`, naming the declaration to add.
- *
- * `target` narrows the check to one collection, bucket, function or app
- * resource, and may be read from the request. A guard, not an authenticator:
- * it judges the caller an auth middleware identified, so mount it after one —
- * `requireAuth`, or a route group's own. A request with no caller is refused
- * as unauthenticated, not as unscoped.
- *
- * @example
- * ```ts
- * app.post("/deploy/:project", requireAuth, requireScope("project:deploy", c => c.req.param("project")), handler);
- * ```
- */
-export function requireScope(
-    scope: string,
-    target?: string | ((c: Context<HonoEnv>) => string | undefined)
-): MiddlewareHandler<HonoEnv> {
-    // Refused as the route is registered, as an unknown scope in `auth.roles`
-    // is refused at boot: a guard no caller could ever pass is a mistake in
-    // the code, and answering every request 403 hid it.
-    const problem = scopeGuardProblem(scope, typeof target === "string" ? target : undefined);
-    if (problem) throw new Error(problem);
-    return async (c, next) => {
-        if (!c.get("user")) {
-            return refuse(c, noCallerRefusal(c));
-        }
-        // An app scope is declared per backend, so only the one answering can
-        // say whether it exists. One it does not declare nobody holds, an
-        // administrator neither: a server mistake, said as one.
-        const undeclared = scopeGuardProblem(scope, undefined, Object.keys(accessOf(c).model.scopes));
-        if (undeclared) return refuse(c, new ApiError(500, "SCOPE_NOT_DECLARED", undeclared));
-        const resolvedTarget = typeof target === "function" ? target(c) : target;
-        if (!hasScope(c, scope, resolvedTarget)) {
-            return refuse(c, scopeMissing(c, scope, resolvedTarget));
-        }
-        return next();
-    };
-}
-
-/**
- * The 401 for a guard that found no caller.
- *
- * A request that sent a credential, on a route where no auth middleware ran —
- * it sets `driver` for every caller, anonymous included — never had that
- * credential read. "Authentication required" sends whoever holds a valid
- * session to check it, so this names the wiring instead.
- */
-function noCallerRefusal(c: Context<HonoEnv>): ApiError {
-    if (c.req.header("authorization") !== undefined && c.get("driver") === undefined) {
-        return ApiError.unauthenticated(
-            "Authentication required: this request carries a credential, but nothing on this route verified it. " +
-            "requireScope judges the caller an auth middleware identified; put requireAuth in front of it — " +
-            "app.post(path, requireAuth, requireScope(scope), handler)."
-        );
-    }
-    return ApiError.unauthenticated("Authentication required");
-}
+// `requireScope`, `hasScope` and `scopeMissing` have one implementation, in
+// `../functions`: the root and `@corabase/server/functions` export the same
+// functions. Re-exported here for the server's own routes.
+export { requireScope, scopeMissing, hasScope };
 
 /**
  * Refuse a request unless its caller holds the scope for its HTTP method:
@@ -373,7 +252,7 @@ export function requireScopeByMethod(scopes: { read: string; write: string }): M
  * still cannot hand it out.
  */
 function beyondCaller(c: Context<HonoEnv>, roles: readonly string[]): string[] {
-    const beyond = scopesBeyond(scopesForRoles(roles, accessOf(c).model), callerScopes(c));
+    const beyond = scopesBeyond(scopesForRoles(roles, accessOf(c).model), getScopes(c) ?? []);
     if (hasAdminRole(roles) && !hasAdminRole(rolesOf(c.get("user")))) beyond.unshift(ADMIN_ROLE);
     return beyond;
 }

@@ -1,5 +1,5 @@
 ---
-sourceHash: 055b86ee42752221
+sourceHash: fdbc89ebcf589e6d
 title: Mehrere Datenbanken und Buckets
 sidebar_label: Mehrere Quellen
 description: Tabellen an verschiedene Datenbanken und Storage-Spalten an verschiedene Buckets weiterleiten und jede einzelne über die Umgebung konfigurieren.
@@ -23,7 +23,7 @@ Sie etwas zum Importieren –, aber die Deklaration selbst ist das, was sie regi
 
 ```ts
 // backend/resources.ts
-import { bucket, database, queue, topic } from "@corabase/types";
+import { bucket, database, queue, topic } from "@corabase/server/schema";
 
 /** The project's database. Reads DATABASE_URL, as it always did. */
 export const main = database();
@@ -350,7 +350,7 @@ aus `backend/storage.ts` – eine Funktion, da keine Umgebungsvariable ausdrück
 
 ```ts
 // backend/storage.ts
-import type { StorageAuthorize } from "@corabase/types";
+import type { StorageAuthorize } from "@corabase/server/schema";
 
 export const storageAuthorize: StorageAuthorize = async ({ key, user, operation }) => {
     if (!user) return false;

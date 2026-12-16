@@ -1,5 +1,5 @@
 ---
-sourceHash: a49096e677886d0a
+sourceHash: 3697d76d35519365
 title: Exécution sur une base de données existante ou partagée
 sidebar_label: Base de données existante ou partagée
 description: Exécutez Corabase sur une base de données PostgreSQL dont il n'est pas propriétaire — un cluster partagé avec d'autres applications, un second projet Corabase, Supabase ou une base de données verrouillée par un DBA — avec les paramètres rls, cora doctor --database et cora db request-role migrate.
@@ -89,7 +89,7 @@ enregistré.
 Définissez-les dans la déclaration de la base de données dans `backend/resources.ts` :
 
 ```ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 
 export const main = database({
     rls: {
@@ -183,7 +183,7 @@ politiques écrites pour ces rôles avec `auth.uid()`. Pour que ces politiques
 s'appliquent sans modification aux requêtes de Corabase :
 
 ```ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 
 export const main = database({
     rls: {

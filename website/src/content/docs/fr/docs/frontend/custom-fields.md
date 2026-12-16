@@ -1,5 +1,5 @@
 ---
-sourceHash: bf2617ba473dcee0
+sourceHash: 27a3ef51e1859d6e
 title: Champs personnalisés
 sidebar_label: Champs personnalisés
 description: Créez des champs de formulaire personnalisés pour l'édition d'entités avec un accès complet au contexte du formulaire, aux valeurs de l'entité et aux hooks Corabase.
@@ -32,7 +32,7 @@ Un champ personnalisé est un composant React qui reçoit `FieldProps` :
 // frontend/src/fields/ColorPickerField.tsx
 import React from "react";
 import type { FieldProps } from "@corabase/cms";
-import type { StringProperty } from "@corabase/cms-types";
+import type { StringProperty } from "@corabase/cms";
 
 export function ColorPickerField({ value, setValue, error, showError, minimalistView }: FieldProps<StringProperty>) {
     return (
@@ -98,7 +98,7 @@ modification :
 ```tsx
 import React from "react";
 import type { FieldProps } from "@corabase/cms";
-import type { NumberProperty } from "@corabase/cms-types";
+import type { NumberProperty } from "@corabase/cms";
 
 export function PriceWithTaxField({ value, setValue, context }: FieldProps<NumberProperty>) {
     const taxRate = Number(context.values.taxRate ?? 0.1);
@@ -133,7 +133,7 @@ reste compact dans ce contexte, comme le fait `ColorPickerField` ci-dessus.
 ```tsx
 // frontend/src/fields/ColorPreview.tsx
 import React from "react";
-import type { FieldPreviewProps } from "@corabase/cms-types";
+import type { FieldPreviewProps } from "@corabase/cms";
 
 export function ColorPreview({ value }: FieldPreviewProps) {
     const color = typeof value === "string" ? value : "transparent";

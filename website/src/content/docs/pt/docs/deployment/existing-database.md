@@ -1,5 +1,5 @@
 ---
-sourceHash: a49096e677886d0a
+sourceHash: 3697d76d35519365
 title: Executando em um banco de dados existente ou compartilhado
 sidebar_label: Banco de dados existente ou compartilhado
 description: Execute o Corabase em um banco de dados PostgreSQL que ele não possui — um cluster compartilhado com outros aplicativos, um segundo projeto Corabase, Supabase ou um banco de dados bloqueado por um DBA — com as configurações de rls, cora doctor --database e cora db request-role migrate.
@@ -80,7 +80,7 @@ especifique-a com `--request-role` quando ela ainda não estiver registrada.
 Defina-as na declaração do banco de dados em `backend/resources.ts`:
 
 ```ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 
 export const main = database({
     rls: {
@@ -171,7 +171,7 @@ políticas escritas para elas usando `auth.uid()`. Para que essas políticas se
 apliquem às requisições do Corabase sem alterações:
 
 ```ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 
 export const main = database({
     rls: {

@@ -1,5 +1,5 @@
 ---
-sourceHash: 862f5182b9fd6bcb
+sourceHash: 5afd1484d5be874d
 title: Personalizar el Admin
 sidebar_label: Personalizar el Admin
 description: Cómo personalizar el panel de administración de Corabase — bloques de construcción, hooks y ubicaciones, con recetas probadas para singletons, configuraciones por usuario, acciones en lote, vistas de calendario, paneles de control y pantallas de inicio de sesión personalizadas.
@@ -58,7 +58,7 @@ export const siteSettings = defineTable("site_settings", {
 // frontend/src/cms/site_settings.tsx
 import React from "react";
 import { customizeTable, RecordForm } from "@corabase/cms";
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 import type { siteSettings } from "../../../backend/schema/site_settings";
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 52dff9c1a71fdec1
+sourceHash: 2310e22a17713704
 title: Corabase ne fait pas X
 sidebar_label: Étendre le serveur
 description: L'échelle d'extension côté serveur — déclaration, hook de table, fonction personnalisée, vos propres routes, votre propre serveur, eject — avec ce que chacun peut et ne peut pas atteindre.
@@ -196,8 +196,9 @@ Une route enregistrée de cette manière est située **en dehors** de tout route
 `requireAuth` importé depuis **`@corabase/server`** — la racine du paquet — qui
 vérifie lui-même le jeton, puis `requireAdmin` ou `requireScope` depuis ce même
 import pour déterminer ce que l'appelant est autorisé à faire. Les gardes exportés depuis
-`@corabase/server/functions` lisent une identité déjà résolue par un routeur Corabase,
-et renverront une erreur 500 plutôt que de feindre qu'il en existe une.
+`@corabase/server/functions` sont les mêmes fonctions. Ce n'est que dans un processus où
+rien ne peut vérifier un jeton (aucun backend, aucun `configureJwt()`) qu'ils renvoient une
+erreur 500 `AUTH_MIDDLEWARE_MISSING` plutôt que de feindre qu'un appelant existe.
 :::
 
 Un piège classique de Hono à signaler, car il est silencieux : `app.use("/*", guard)` ne couvre

@@ -1,5 +1,5 @@
 ---
-sourceHash: 4a8766fa9b21cfb7
+sourceHash: ad2cf175b13568e7
 title: Hooks Globais de Backend
 sidebar_label: Hooks Globais
 description: "Aplique hooks de ciclo de vida transversais a todas as tabelas no nível do servidor: exporte hooks de backend/hooks.ts, no mesmo formato TableHooks que os hooks da própria tabela usam."
@@ -57,7 +57,7 @@ export const hooks: TableHooks = {
 
 `hooks` recebe um conjunto. Para manter várias responsabilidades separadas, escreva cada uma
 como seu próprio conjunto e passe `composeTableHooks(tenantScope, auditTrail)` de
-`@corabase/common`: eles se combinam exatamente como as camadas acima. Consulte
+`@corabase/server/schema`: eles se combinam exatamente como as camadas acima. Consulte
 [Combinando conjuntos de hooks](/docs/collections/callbacks/#combining-hook-sets).
 O mesmo vale para `backend.setTableHooks(slug, hooks)`, que substitui os
 hooks que uma tabela declarou: passe `composeTableHooks(declared, yours)` para mantê-los.

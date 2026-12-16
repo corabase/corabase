@@ -32,7 +32,7 @@ Transport values:
 
 ```ts
 // backend/resources.ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 
 export const analytics = database("analytics");   // DATABASE_URL__ANALYTICS
 ```

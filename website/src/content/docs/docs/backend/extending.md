@@ -195,8 +195,9 @@ A route registered this way is **outside** every Corabase router, so
 `requireAuth` imported from **`@corabase/server`** — the package root — which
 verifies the token itself, then `requireAdmin` or `requireScope` from the same
 import to decide what the caller may do. The guards exported from
-`@corabase/server/functions` read an identity a Corabase router has already
-resolved, and answer 500 rather than pretend one exists.
+`@corabase/server/functions` are the same functions. Only in a process where
+nothing can verify a token (no backend, no `configureJwt()`) do they answer
+500 `AUTH_MIDDLEWARE_MISSING` rather than pretend a caller exists.
 :::
 
 One Hono trap worth stating, because it is silent: `app.use("/*", guard)` covers

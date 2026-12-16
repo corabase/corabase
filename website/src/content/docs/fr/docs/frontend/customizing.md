@@ -1,5 +1,5 @@
 ---
-sourceHash: 862f5182b9fd6bcb
+sourceHash: 5afd1484d5be874d
 title: Personnaliser l'administration
 sidebar_label: Personnaliser l'administration
 description: Comment personnaliser l'administration Corabase — blocs de construction, hooks et emplacements, avec des recettes testées pour les singletons, les paramètres par utilisateur, les actions groupées, les vues calendrier, les tableaux de bord et les écrans de connexion personnalisés.
@@ -50,7 +50,7 @@ export const siteSettings = defineTable("site_settings", {
 // frontend/src/cms/site_settings.tsx
 import React from "react";
 import { customizeTable, RecordForm } from "@corabase/cms";
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 import type { siteSettings } from "../../../backend/schema/site_settings";
 

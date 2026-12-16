@@ -20,7 +20,7 @@ the same fact was stated in several places and nothing said which one won.
 
 ```ts
 // config/resources.ts
-import { bucket } from "@corabase/types";
+import { bucket } from "@corabase/server/schema";
 
 export const uploads = bucket({ engine: "s3" });                    // (default)
 export const media   = bucket("media", { engine: "s3", label: "Media" });

@@ -1,5 +1,5 @@
 ---
-sourceHash: a49096e677886d0a
+sourceHash: 3697d76d35519365
 title: Esecuzione su un database esistente o condiviso
 sidebar_label: Database esistente o condiviso
 description: Esegui Corabase su un database PostgreSQL di cui non è proprietario — un cluster condiviso con altre app, un secondo progetto Corabase, Supabase o un database bloccato da un DBA — con le impostazioni RLS, cora doctor --database e cora db request-role migrate.
@@ -80,7 +80,7 @@ database Corabase legge il ruolo di richiesta allo stesso modo; specificalo con
 Impostale nella dichiarazione del database in `backend/resources.ts`:
 
 ```ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 
 export const main = database({
     rls: {
@@ -169,7 +169,7 @@ scritte nei loro confronti mediante `auth.uid()`. Per fare in modo che tali poli
 si applichino senza modifiche alle richieste di Corabase:
 
 ```ts
-import { database } from "@corabase/types";
+import { database } from "@corabase/server/schema";
 
 export const main = database({
     rls: {

@@ -1,5 +1,5 @@
 ---
-sourceHash: f05910ef11b242db
+sourceHash: 5f5b745b2f622490
 title: "Ricetta: Pubblicazione editoriale"
 sidebar_label: Pubblicazione editoriale
 description: "Gestisci un blog o una redazione su Corabase: autori ed editor, revisione, pubblicazione programmata, bozze di post pubblicati, release, anteprime, traduzioni, libreria multimediale, blocchi di contenuto, feed, note editoriali e importazione da WordPress."
@@ -300,7 +300,7 @@ Quindi, assegna a `posts` un'azione che crei una bozza a partire da un post pubb
 `draftChanges` agli `entityActions` di `postsCms`:
 
 ```typescript
-import type { TableEntityAction } from "@corabase/cms-types";
+import type { TableEntityAction } from "@corabase/cms";
 
 export const draftChanges: TableEntityAction = {
     key: "draft-changes",
@@ -397,7 +397,7 @@ mostrando così il post come apparirà prima che venga salvato:
 
 ```tsx
 // frontend/src/editorial/PostPreview.tsx
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 
 type Block = { type: string; value?: Record<string, unknown> };
@@ -457,7 +457,7 @@ Escludila dal menu laterale (drawer) con `hideFromNavigation: true` nel relativo
 ```tsx
 // frontend/src/editorial/EditorialNotes.tsx
 import { useState } from "react";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { useRowWrites, useRows } from "@corabase/app";
 import { Button, Container, TextField, Typography } from "@corabase/ui";
 

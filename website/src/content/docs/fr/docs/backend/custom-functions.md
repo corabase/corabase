@@ -1,5 +1,5 @@
 ---
-sourceHash: 75c0fd33b1f4a496
+sourceHash: 0833c53904f084ba
 title: Fonctions personnalisées
 sidebar_label: Fonctions personnalisées
 description: Ajoutez des points de terminaison d'API Hono personnalisés aux côtés de vos routes CRUD Corabase. Détectés automatiquement à partir d'un répertoire, avec un accès complet à l'instance backend.
@@ -507,7 +507,7 @@ const instance = await initializeCorabaseBackend({ app, /* ... */ });
 ```
 
 :::caution
-Les routes que vous ajoutez ainsi à votre propre application sont **en dehors** de tout routeur Corabase ; aucun middleware d'authentification ne s'est donc exécuté sur elles et `getDriver(c)` n'est pas défini. Protégez-les avec `requireAuth` / `requireAdmin` importés depuis **`@corabase/server`** — la racine du package — qui vérifient le jeton par eux-mêmes. Les gardes du sous-chemin `/functions` lisent une identité qu'un routeur Corabase a déjà résolue, et répondront une erreur 500 plutôt que de feindre qu'il en existe une.
+Les routes que vous ajoutez ainsi à votre propre application sont **en dehors** de tout routeur Corabase ; aucun middleware d'authentification ne s'est donc exécuté sur elles et `getDriver(c)` n'est pas défini. Protégez-les avec `requireAuth` / `requireAdmin`, depuis `@corabase/server` ou `@corabase/server/functions` (ce sont les mêmes fonctions) : là où aucun routeur n'a résolu l'appelant, ils vérifient le jeton bearer avec les clés du backend. Ils ne répondent 500 `AUTH_MIDDLEWARE_MISSING`, plutôt que de feindre qu'un appelant existe, que là où rien dans le processus ne peut en vérifier un (aucun backend, aucun `configureJwt()`).
 :::
 
 ## Exemple : Gestionnaire de webhook

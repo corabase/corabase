@@ -1,11 +1,13 @@
 /**
- * The auth guard pairs, pinned before they are merged (API lock 1.0, WP5).
+ * The auth guards from `@corabase/server` and from
+ * `@corabase/server/functions`, pinned (API lock 1.0, WP5).
  *
- * Each guard has two exports: one from `@corabase/server` (the root, from
- * `src/auth/`) and one from `@corabase/server/functions` (`src/functions/`).
- * The root `requireAuth` verifies the bearer token itself; the `/functions`
- * one only reads an identity a Corabase auth middleware already resolved.
- * `src/index.ts` explains why both exist.
+ * They were two implementations, pinned here first; now both entries export
+ * one (`src/functions/guards.ts`). On a route no auth middleware resolved, the
+ * guards verify the bearer token with the verifier the server installs
+ * (`installCallerVerifier`), and answer 500 `AUTH_MIDDLEWARE_MISSING` only
+ * where nothing could verify one (`guard-no-verifier.test.ts`). Rows the
+ * merge changed say what they answered before.
  *
  * Every pair is driven through the same requests on two mounts:
  *
@@ -35,7 +37,6 @@ import {
     type HonoEnv,
     type CorabaseBackend
 } from "../src/index";
-import { callerScopes } from "../src/auth/access";
 import {
     defineFunction,
     requireAuth as fnRequireAuth,
@@ -96,11 +97,14 @@ describe("the guards on a plain Hono app, nothing in front", () => {
         return app.request("/", { headers });
     }
 
-    const ROOT: Record<GuardName, Record<Request, Outcome>> = {
+    // Root and /functions export the same guards now, so one table holds for
+    // both. Before the merge the /functions guards answered 500
+    // AUTH_MIDDLEWARE_MISSING to the four unresolved rows of every guard, and
+    // the root requireAdmin answered 401 to a valid token it did not verify.
+    const EXPECTED: Record<GuardName, Record<Request, Outcome>> = {
         requireAuth: {
             "none": [401, "UNAUTHORIZED"],
             "bad": [401, "UNAUTHORIZED"],
-            // The root guard verifies the token itself.
             "valid-admin": [200],
             "valid-editor": [200],
             "resolved-admin": [200],
@@ -108,69 +112,45 @@ describe("the guards on a plain Hono app, nothing in front", () => {
             "resolved-anonymous": [401, "UNAUTHORIZED"]
         },
         requireAdmin: {
-            // It reads the user `requireAuth` set; it verifies nothing.
             "none": [401, "UNAUTHORIZED"],
             "bad": [401, "UNAUTHORIZED"],
-            "valid-admin": [401, "UNAUTHORIZED"],
-            "valid-editor": [401, "UNAUTHORIZED"],
+            // Was 401 from the root: it verified nothing on its own.
+            "valid-admin": [200],
+            "valid-editor": [403, "FORBIDDEN"],
             "resolved-admin": [200],
             "resolved-editor": [403, "FORBIDDEN"],
             "resolved-anonymous": [401, "UNAUTHORIZED"]
         },
         requireScope: {
+            // It verifies no token: a guard, not an authenticator.
             "none": [401, "UNAUTHORIZED"],
             "bad": [401, "UNAUTHORIZED"],
             "valid-admin": [401, "UNAUTHORIZED"],
             "valid-editor": [401, "UNAUTHORIZED"],
             // Scopes computed from the roles: the admin role holds users:read.
+            // Was 403 from /functions, which read only a `scopes` list.
             "resolved-admin": [200],
             "resolved-editor": [403, "SCOPE_MISSING"],
             "resolved-anonymous": [401, "UNAUTHORIZED"]
         }
     };
 
-    const FN: Record<GuardName, Record<Request, Outcome>> = {
-        requireAuth: {
-            // Nothing resolved the identity: a wiring problem, said as a 500.
-            "none": [500, "AUTH_MIDDLEWARE_MISSING"],
-            "bad": [500, "AUTH_MIDDLEWARE_MISSING"],
-            "valid-admin": [500, "AUTH_MIDDLEWARE_MISSING"],
-            "valid-editor": [500, "AUTH_MIDDLEWARE_MISSING"],
-            "resolved-admin": [200],
-            "resolved-editor": [200],
-            "resolved-anonymous": [401, "UNAUTHORIZED"]
-        },
-        requireAdmin: {
-            "none": [500, "AUTH_MIDDLEWARE_MISSING"],
-            "bad": [500, "AUTH_MIDDLEWARE_MISSING"],
-            "valid-admin": [500, "AUTH_MIDDLEWARE_MISSING"],
-            "valid-editor": [500, "AUTH_MIDDLEWARE_MISSING"],
-            "resolved-admin": [200],
-            "resolved-editor": [403, "FORBIDDEN"],
-            "resolved-anonymous": [401, "UNAUTHORIZED"]
-        },
-        requireScope: {
-            "none": [500, "AUTH_MIDDLEWARE_MISSING"],
-            "bad": [500, "AUTH_MIDDLEWARE_MISSING"],
-            "valid-admin": [500, "AUTH_MIDDLEWARE_MISSING"],
-            "valid-editor": [500, "AUTH_MIDDLEWARE_MISSING"],
-            // Reads only the `scopes` the functions router resolves; with none
-            // set, an administrator holds nothing here.
-            "resolved-admin": [403, "SCOPE_MISSING"],
-            "resolved-editor": [403, "SCOPE_MISSING"],
-            "resolved-anonymous": [401, "UNAUTHORIZED"]
-        }
-    };
+    it("the root and /functions export the same guards", () => {
+        expect(rootRequireAuth).toBe(fnRequireAuth);
+        expect(rootRequireAdmin).toBe(fnRequireAdmin);
+        expect(rootRequireScope).toBe(fnRequireScope);
+        expect(rootHasScope).toBe(fnHasScope);
+    });
 
     const cases = (table: Record<GuardName, Record<Request, Outcome>>) =>
         (Object.keys(table) as GuardName[]).flatMap(guard =>
             (Object.keys(table[guard]) as Request[]).map(request => [guard, request, table[guard][request]] as const));
 
-    it.each(cases(ROOT))("root %s, %s → %j", async (guard, request, expected) => {
+    it.each(cases(EXPECTED))("root %s, %s → %j", async (guard, request, expected) => {
         expect(await outcome(await plain(GUARDS[guard].root(), request))).toEqual(expected);
     });
 
-    it.each(cases(FN))("/functions %s, %s → %j", async (guard, request, expected) => {
+    it.each(cases(EXPECTED))("/functions %s, %s → %j", async (guard, request, expected) => {
         expect(await outcome(await plain(GUARDS[guard].fn(), request))).toEqual(expected);
     });
 
@@ -186,46 +166,41 @@ describe("the guards on a plain Hono app, nothing in front", () => {
             });
             app.get("/", (c) => c.json({
                 getScopes: getScopes(c) ?? null,
-                callerScopes: callerScopes(c),
+                orEmpty: getScopes(c) ?? [],
                 rootHas: rootHasScope(c, SCOPE),
                 fnHas: fnHasScope(c, SCOPE)
             }));
             return app.request("/").then(res => res.json());
         }
 
-        it("no identity: getScopes undefined, callerScopes empty, neither holds anything", async () => {
-            expect(await read("none")).toEqual({ getScopes: null, callerScopes: [], rootHas: false, fnHas: false });
+        // `callerScopes(c)` is gone: `getScopes(c) ?? []` is what it answered.
+        it("no identity: getScopes undefined, nothing held", async () => {
+            expect(await read("none")).toEqual({ getScopes: null, orEmpty: [], rootHas: false, fnHas: false });
         });
 
         it("resolved as anonymous: the same", async () => {
-            expect(await read("resolved-anonymous")).toEqual({ getScopes: null, callerScopes: [], rootHas: false, fnHas: false });
+            expect(await read("resolved-anonymous")).toEqual({ getScopes: null, orEmpty: [], rootHas: false, fnHas: false });
         });
 
-        it("a resolved person with no scopes set: the root computes them from the roles, /functions reads none", async () => {
-            expect(await read("resolved-admin")).toEqual({
-                getScopes: null,
-                callerScopes: scopesForRoles(["admin"], EMPTY_ACCESS_MODEL),
-                rootHas: true,
-                fnHas: false
-            });
-            expect(await read("resolved-editor")).toEqual({
-                getScopes: null,
-                callerScopes: scopesForRoles(["editor"], EMPTY_ACCESS_MODEL),
-                rootHas: false,
-                fnHas: false
-            });
+        it("a resolved person with no scopes set: computed from the roles", async () => {
+            // Before the merge /functions' getScopes answered undefined here,
+            // and its hasScope false.
+            const admin = scopesForRoles(["admin"], EMPTY_ACCESS_MODEL);
+            expect(await read("resolved-admin")).toEqual({ getScopes: admin, orEmpty: admin, rootHas: true, fnHas: true });
+            const editor = scopesForRoles(["editor"], EMPTY_ACCESS_MODEL);
+            expect(await read("resolved-editor")).toEqual({ getScopes: editor, orEmpty: editor, rootHas: false, fnHas: false });
         });
 
         it("narrowed scopes set by a credential: both read the same list", async () => {
             expect(await read("resolved-editor", ["users:read"])).toEqual({
                 getScopes: ["users:read"],
-                callerScopes: ["users:read"],
+                orEmpty: ["users:read"],
                 rootHas: true,
                 fnHas: true
             });
             expect(await read("resolved-admin", ["data:read"])).toEqual({
                 getScopes: ["data:read"],
-                callerScopes: ["data:read"],
+                orEmpty: ["data:read"],
                 rootHas: false,
                 fnHas: false
             });
@@ -257,7 +232,7 @@ afterEach(async () => {
 });
 
 describe("the guards inside a function, served by the functions router", () => {
-    async function world() {
+    async function world(secret = "guard-pairs-pinned-backend-secret-0123456789") {
         const store = new MemoryAuthStore();
         const repo = store.repo();
         const bootstrapper = fakeBootstrapper(
@@ -276,7 +251,7 @@ describe("the guards inside a function, served by the functions router", () => {
             }
             app.get("/scopes", (c) => c.json({
                 getScopes: getScopes(c) ?? null,
-                callerScopes: callerScopes(c),
+                orEmpty: getScopes(c) ?? [],
                 rootHas: rootHasScope(c, SCOPE),
                 fnHas: fnHasScope(c, SCOPE)
             }));
@@ -284,7 +259,7 @@ describe("the guards inside a function, served by the functions router", () => {
         const backend = await createCorabaseBackend({
             ...tablesFrom([collection("users", { enabled: true })]),
             bootstrappers: [bootstrapper],
-            auth: { jwtSecret: "guard-pairs-pinned-backend-secret-0123456789" },
+            auth: { jwtSecret: secret },
             functions: { root: guarded("root"), fn: guarded("fn") },
             cronPersistence: false,
             provision: false
@@ -307,7 +282,7 @@ describe("the guards inside a function, served by the functions router", () => {
             if (request === "valid-editor") headers.authorization = `Bearer ${tokens.editor}`;
             return app.request(path, { headers });
         };
-        return { get };
+        return { get, backend, tokens };
     }
 
     // The same answer from either side: the router resolved the caller, so the
@@ -347,13 +322,62 @@ describe("the guards inside a function, served by the functions router", () => {
     it("the scopes readers agree: the router resolves the caller's scopes from their roles", async () => {
         const { get } = await world();
         const admin = await (await get("/functions/fn/scopes", "valid-admin")).json() as { getScopes: string[] };
-        expect(admin).toEqual({ getScopes: admin.getScopes, callerScopes: admin.getScopes, rootHas: true, fnHas: true });
+        expect(admin).toEqual({ getScopes: admin.getScopes, orEmpty: admin.getScopes, rootHas: true, fnHas: true });
         expect(admin.getScopes).toEqual(expect.arrayContaining([SCOPE]));
 
         const editor = await (await get("/functions/root/scopes", "valid-editor")).json() as { getScopes: string[] };
-        expect(editor).toEqual({ getScopes: editor.getScopes, callerScopes: editor.getScopes, rootHas: false, fnHas: false });
+        expect(editor).toEqual({ getScopes: editor.getScopes, orEmpty: editor.getScopes, rootHas: false, fnHas: false });
 
         const anonymous = await (await get("/functions/fn/scopes", "none")).json();
-        expect(anonymous).toEqual({ getScopes: null, callerScopes: [], rootHas: false, fnHas: false });
+        expect(anonymous).toEqual({ getScopes: null, orEmpty: [], rootHas: false, fnHas: false });
+    });
+});
+
+describe("two backends in one process", () => {
+    // The verifier is the route's own: the backend on the request (`services`)
+    // before the process default. A token one backend signed is refused on the
+    // other's routes, inside its functions and on a route of your own that
+    // carries its services.
+    async function backend(secret: string) {
+        const store = new MemoryAuthStore();
+        const repo = store.repo();
+        const bootstrapper = fakeBootstrapper(
+            { driver: driver(), tables: undefined, realtimeProvider: fakeRealtimeProvider() },
+            { type: "postgres", async initializeAuth() { return { userService: repo, authRepository: repo }; } }
+        );
+        const fn = defineFunction((app) => {
+            app.get("/", rootRequireAuth, (c) => c.json({ ok: true }));
+        });
+        const built_ = await createCorabaseBackend({
+            ...tablesFrom([collection("users", { enabled: true })]),
+            bootstrappers: [bootstrapper],
+            auth: { jwtSecret: secret },
+            functions: { fn },
+            cronPersistence: false,
+            provision: false
+        });
+        built.push(built_);
+        const user = await repo.createUser({ email: `${randomUUID()}@corp.test`, emailVerified: true });
+        await repo.setUserRoles(user.id, ["admin"]);
+        const token = await built_.services.jwt.generateAccessToken(user.id, ["admin"]);
+        return { backend: built_, token };
+    }
+
+    it("refuses backend A's token on backend B's routes, and takes B's own", async () => {
+        const a = await backend("guard-pairs-backend-a-secret-0123456789abcdef");
+        const b = await backend("guard-pairs-backend-b-secret-0123456789abcdef");
+
+        const app = new Hono<HonoEnv>();
+        app.route("/b/functions", b.backend.routes.functions());
+        // A route of your own, outside the groups, judged by backend B.
+        for (const [path, guard] of [["/b/auth", rootRequireAuth], ["/b/admin", rootRequireAdmin]] as const) {
+            app.get(path, (c, next) => { c.set("services", b.backend.services); return next(); }, guard, (c) => c.json({ ok: true }));
+        }
+        const get = async (path: string, token: string) => outcome(await app.request(path, { headers: { authorization: `Bearer ${token}` } }));
+
+        for (const path of ["/b/functions/fn", "/b/auth", "/b/admin"]) {
+            expect(await get(path, a.token)).toEqual([401, "UNAUTHORIZED"]);
+            expect(await get(path, b.token)).toEqual([200]);
+        }
     });
 });

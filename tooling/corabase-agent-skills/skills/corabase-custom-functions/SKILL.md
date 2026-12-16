@@ -218,8 +218,10 @@ export default defineFunction((app) => {
   the functions router refuses it before your guard runs. People pass that check.
 - A role may list app scopes and admin-plane scopes, never data-plane ones.
 - These read the identity the router resolved. On a route registered on your own
-  Hono app *outside* the Corabase routers, use `requireAuth` + `requireScope` from
-  `@corabase/server` (the root), where `requireAuth` verifies the JWT itself.
+  Hono app *outside* the Corabase routers, put `requireAuth` in front of
+  `requireScope`: it verifies the JWT with the backend's keys (`@corabase/server`
+  and `/functions` export the same guards). Where nothing in the process can
+  verify a token, the guards answer 500 `AUTH_MIDDLEWARE_MISSING`.
 
 Put guards in the **route's own middleware slot**, as above — not
 `app.use("/*", requireAuth)`. `use()` covers only routes declared *below* it, so

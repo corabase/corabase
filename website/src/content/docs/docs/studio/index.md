@@ -138,7 +138,7 @@ no toggle, nothing lazy-loaded.
 Studio tool rather than a CMS view is which component it is registered on:
 
 ```tsx
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 
 const queues: AppView = {
     slug: "queues",

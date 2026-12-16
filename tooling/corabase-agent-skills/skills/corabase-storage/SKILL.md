@@ -15,7 +15,7 @@ Since 0.17.0 a bucket is a **declared resource**, not a backend option. A scaffo
 
 ```ts
 // backend/resources.ts
-import { bucket } from "@corabase/types";
+import { bucket } from "@corabase/server/schema";
 
 export const files = bucket({ engine: "s3" });           // the default bucket: S3_BUCKET, S3_REGION, …
 export const media = bucket("media", { engine: "s3" });  // a named one: S3_BUCKET__MEDIA, S3_REGION__MEDIA, …

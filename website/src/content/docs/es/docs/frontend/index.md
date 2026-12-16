@@ -1,5 +1,5 @@
 ---
-sourceHash: 37daaec4fb0df212
+sourceHash: 539f65e7d736c38f
 title: Visión general del Frontend
 sidebar_label: Frontend
 description: "Construye y personaliza el panel — Corabase CMS y Corabase Studio — con React: controladores, scaffold, enrutamiento y vistas."
@@ -377,7 +377,7 @@ muestra a continuación se ubica en el nivel superior, no hay ningún bloque `ad
 anidado:
 
 ```tsx
-import type { AppView } from "@corabase/cms-types";
+import type { AppView } from "@corabase/cms";
 
 const views: AppView[] = [
     {

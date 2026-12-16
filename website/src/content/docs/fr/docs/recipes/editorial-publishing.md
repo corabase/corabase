@@ -1,5 +1,5 @@
 ---
-sourceHash: f05910ef11b242db
+sourceHash: 5f5b745b2f622490
 title: "Recette : Publication éditoriale"
 sidebar_label: Publication éditoriale
 description: "Gérez un blog ou une salle de rédaction sur Corabase : rédacteurs et éditeurs, révision, publication planifiée, brouillons d'articles en ligne, lots de publication, prévisualisations, traductions, médiathèque, blocs de contenu, flux, notes éditoriales et import WordPress."
@@ -275,7 +275,7 @@ export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
 Ajoutez ensuite à `posts` une action qui initialise un brouillon à partir d'un article publié, et insérez `draftChanges` dans les `entityActions` de `postsCms` :
 
 ```typescript
-import type { TableEntityAction } from "@corabase/cms-types";
+import type { TableEntityAction } from "@corabase/cms";
 
 export const draftChanges: TableEntityAction = {
     key: "draft-changes",
@@ -369,7 +369,7 @@ Un onglet de vue d'entité reçoit les valeurs du formulaire, modifications non 
 
 ```tsx
 // frontend/src/editorial/PostPreview.tsx
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 
 type Block = { type: string; value?: Record<string, unknown> };
@@ -425,7 +425,7 @@ Masquez cette table du panneau latéral de navigation avec `hideFromNavigation: 
 ```tsx
 // frontend/src/editorial/EditorialNotes.tsx
 import { useState } from "react";
-import type { EntityCustomViewParams } from "@corabase/cms-types";
+import type { EntityCustomViewParams } from "@corabase/cms";
 import { useRowWrites, useRows } from "@corabase/app";
 import { Button, Container, TextField, Typography } from "@corabase/ui";
 

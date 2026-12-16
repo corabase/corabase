@@ -964,7 +964,7 @@ The component itself is ordinary React, in `frontend/`:
 ```tsx
 // frontend/src/BodyPartsField.tsx
 import type { FieldProps } from "@corabase/cms";
-import type { ArrayProperty } from "@corabase/cms-types";
+import type { ArrayProperty } from "@corabase/cms";
 
 export default function BodyPartsField({ value, setValue, property, error, disabled }: FieldProps<ArrayProperty>) {
     return null; // …your editor
@@ -973,7 +973,7 @@ export default function BodyPartsField({ value, setValue, property, error, disab
 
 ```tsx
 // frontend/src/BodyPartsPreview.tsx
-import type { FieldPreviewProps } from "@corabase/cms-types";
+import type { FieldPreviewProps } from "@corabase/cms";
 
 export default function BodyPartsPreview({ value, property, size }: FieldPreviewProps) {
     return null; // …your read-only rendering

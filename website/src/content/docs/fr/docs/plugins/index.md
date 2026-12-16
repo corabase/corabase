@@ -1,5 +1,5 @@
 ---
-sourceHash: 9dccae3e083062ad
+sourceHash: 02a9a09e5f2e3d86
 title: Système de plugins
 sidebar_label: Plugins
 description: Étendez Corabase avec des plugins — injectez des composants d'interface utilisateur, modifiez des collections, ajoutez des actions dans la barre d'outils et créez des générateurs de champs personnalisés.
@@ -58,7 +58,7 @@ Chacun de ces éléments est facultatif, à l'exception de `key`. La liste compl
 Pour suivre les lignes d'une collection, abonnez-vous depuis `onMount` et désabonnez-vous dans `onUnmount` :
 
 ```tsx
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 
 let stopListening: (() => void) | undefined;
 
@@ -129,7 +129,7 @@ const navigationStateController = useBuildNavigationStateController({
 Voici un plugin minimal qui ajoute une action dans la barre d'outils à chaque collection :
 
 ```tsx
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 
 function useMyPlugin(): CorabasePlugin {
     return {
@@ -157,7 +157,7 @@ function useMyPlugin(): CorabasePlugin {
 Les wrappers issus de plusieurs plugins se composent selon l'ordre du tableau `plugins`. La fonction `wrap` de chaque plugin reçoit, via `params.Field`, le champ tel que les plugins précédents l'ont laissé, de sorte que le wrapper du premier plugin est le plus interne et celui du dernier est le plus externe. Un plugin dont le `wrap` renvoie `null`, ou dont la garde `enabled` renvoie `false` pour le champ, le transmet sans modification. Un wrapper qui effectue le rendu de `Field` conserve donc tous les wrappers qui le précèdent :
 
 ```tsx
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 import { Typography } from "@corabase/ui";
 
 const descriptionPlugin: CorabasePlugin = {
@@ -245,7 +245,7 @@ La collection qu'un plugin reçoit correspond à la vue résolue d'une table par
 import { useEffect, useMemo, useState } from "react";
 import { Corabase, useCorabaseAuthController } from "@corabase/app";
 import { CorabaseCMS, CorabaseShell } from "@corabase/cms";
-import type { CorabasePlugin } from "@corabase/cms-types";
+import type { CorabasePlugin } from "@corabase/cms";
 import { CircularProgressCenter } from "@corabase/ui";
 
 export function App() {
