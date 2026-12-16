@@ -80,7 +80,7 @@ export function sameValueKey(value: unknown): string {
  *
  * @group Table
  *
- * @internal Shared with @corabase/server's write validation; not part of the public API.
+ * Shared with @corabase/server's write validation; not part of the public API.
  */
 export function firstDuplicate(items: readonly unknown[], field?: string): [number, number] | undefined {
     const seen = new Map<string, number>();

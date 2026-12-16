@@ -35,7 +35,7 @@ export function warnDeprecated(key: string, message: string): void {
  * Forget which keys have been warned about, so a test can assert that a
  * deprecated name warns — once — regardless of what ran before it.
  *
- * @internal For tests only.
+ * For Corabase's own tests.
  */
 export function resetDeprecationWarningsForTests(): void {
     warnedKeys.clear();

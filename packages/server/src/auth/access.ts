@@ -115,7 +115,8 @@ export function configureAccess(options: { model: AccessModel; resolveKeyOwner?:
 }
 
 // The process default lives in a leaf the portable scopes reader can import.
-export { defaultAccessControl, setDefaultAccessControl, processAccessControl };
+/** @internal */
+export { defaultAccessControl, setDefaultAccessControl, processAccessControl } from "./access-default";
 
 /**
  * The access control serving this request: the backend's whose route group is

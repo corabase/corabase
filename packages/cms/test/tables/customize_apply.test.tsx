@@ -4,7 +4,9 @@ import { col, defineTable, json, rel } from "@corabase/types";
 import { compileTables } from "@corabase/common";
 import { getDefaultValuesFor, type ArrayProperty, type MapProperty, type Property, EntityRelation } from "@corabase/cms-types";
 import type { AdminPostgresCollection, FieldProps } from "@corabase/cms-types";
-import { applyTableCustomization, applyTableCustomizations, customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRecord } from "@corabase/cms";
+// Not on the package entry: the provider applies customizations, apps never call these.
+import { applyTableCustomization, applyTableCustomizations } from "../../src/tables/apply_customization";
 // The projector (slice C1) is not on the package entry yet; read it from its module.
 import { collectionsFromTables } from "../../src/tables/project_table";
 import { resetCustomizationWarnings, type TableCollection } from "../../src/tables/apply_customization";

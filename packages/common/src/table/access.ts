@@ -102,7 +102,7 @@ export function canWriteColumn(target: AccessTarget, viewer: FieldViewer | undef
  *
  * @group Table
  *
- * @internal Shared with @corabase/server's OpenAPI generator; not part of the public API.
+ * Shared with @corabase/server's OpenAPI generator; not part of the public API.
  */
 export function boundKeyColumn(table: TableDescriptor, relation: RelationDescriptor): ColumnDescriptor | undefined {
     if (relation.kind !== "belongsTo") return undefined;
@@ -175,7 +175,7 @@ export function isPrivateRelation(table: TableDescriptor, relation: RelationDesc
  *
  * @group Table
  *
- * @internal Shared with @corabase/server and @corabase/server-postgres; not part of the public API.
+ * Shared with @corabase/server and @corabase/server-postgres; not part of the public API.
  */
 export type RelatedTables = (slugOrTable: string) => TableDescriptor | typeof UNSERVED_TABLE | undefined;
 
@@ -188,7 +188,7 @@ export type RelatedTables = (slugOrTable: string) => TableDescriptor | typeof UN
  *
  * @group Table
  *
- * @internal Shared with @corabase/server-postgres; not part of the public API.
+ * Shared with @corabase/server-postgres; not part of the public API.
  */
 export const UNSERVED_TABLE: unique symbol = Symbol("corabase.unservedTable");
 
@@ -228,7 +228,7 @@ const UNSERVED_JOIN_COLUMN: ColumnDescriptor = {
  *
  * @group Table
  *
- * @internal Shared with @corabase/server and @corabase/server-postgres; not part of the public API.
+ * Shared with @corabase/server and @corabase/server-postgres; not part of the public API.
  */
 export function relationJoinColumns(table: TableDescriptor, relation: RelationDescriptor, related?: RelatedTables): ColumnDescriptor[] {
     const out: ColumnDescriptor[] = [];
@@ -301,7 +301,7 @@ export function relationJoinColumns(table: TableDescriptor, relation: RelationDe
  *
  * @group Table
  *
- * @internal Shared with @corabase/server-postgres; not part of the public API.
+ * Shared with @corabase/server-postgres; not part of the public API.
  */
 export function viaJoinTableNames(relation: Extract<RelationDescriptor, { kind: "via" }>): string[] {
     const out: string[] = [];
@@ -335,7 +335,7 @@ function splitQualified(name: string): [string | undefined, string] {
  *
  * @group Table
  *
- * @internal Shared with @corabase/server-postgres; not part of the public API.
+ * Shared with @corabase/server-postgres; not part of the public API.
  */
 export function hasJoinAccessRules(table: TableDescriptor, related?: RelatedTables): boolean {
     return table.relations.some(relation =>

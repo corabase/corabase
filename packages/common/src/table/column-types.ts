@@ -23,7 +23,7 @@ import { isNumericColumnType, isTextColumnType } from "@corabase/types";
  *
  * @group Table
  *
- * @internal Shared with @corabase/server-postgres's fetch service; not part of the public API.
+ * Shared with @corabase/server-postgres's fetch service; not part of the public API.
  */
 export function isJsNumberType(type: ColumnType): boolean {
     return isNumericColumnType(type);

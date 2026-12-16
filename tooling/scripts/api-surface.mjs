@@ -95,6 +95,21 @@ const EXTRA_ENTRY_POINTS = [
         dts: "packages/server/dist/schema/index.d.ts",
         mustHaveMembers: ["col", "rel"]
     },
+    // What a database driver imports from the server. The Postgres driver
+    // ships inside each bundle and the server comes from the runtime image,
+    // so a name removed here breaks every deployed project at boot.
+    {
+        pkg: "@corabase/server/driver",
+        dts: "packages/server/dist/driver.d.ts",
+        mustHaveMembers: ["ApiError", "logger"]
+    },
+    // What a project's tests import to stand in for the backend.
+    {
+        pkg: "@corabase/server/testing",
+        dts: "packages/server/dist/testing.d.ts",
+        // Two functions: nothing in it renders with members.
+        mustHaveMembers: []
+    },
     // The migration from the legacy collection model: the frozen 0.30 model
     // and the lift. `cora migrate collections-to-tables` runs it against a
     // project's own files, so a lift or a legacy type removed here breaks

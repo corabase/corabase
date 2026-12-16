@@ -375,7 +375,7 @@ export function parseCaseFoldedFieldPath(key: string): { fn: "lower" | "upper"; 
  * Application code, UI components, and SDK consumers should use
  * {@link FilterValues} instead.
  *
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export type WireFilterValues<Key extends string> =
     Partial<Record<Key, [WhereFilterOp, unknown] | [WhereFilterOp, unknown][] | string>>;

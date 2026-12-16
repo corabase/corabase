@@ -630,12 +630,10 @@ const REVALIDATE_CACHE = "no-cache";
 /**
  * Serve a Single Page Application from an Hono app.
  *
- * @internal Not part of the stable public API. Exported only because the
- * entrypoint `cora eject` writes
+ * Public: the entrypoint `cora eject` writes
  * (`packages/cli/templates/eject/backend/src/index.ts`) and `app/backend/src/index.ts`
- * call it to serve the built frontend in production — the scaffolded template
- * has no entrypoint of its own. Its request-handling behavior is an
- * implementation detail and may change without a major version bump.
+ * call it to serve the built frontend in production, so its name and signature
+ * are frozen. Its caching and fallback details may change in a minor.
  */
 /**
  * The frontends this process serves, by build directory. The MCP endpoint

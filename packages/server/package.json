@@ -39,7 +39,7 @@
   "scripts": {
     "prepack": "node -e \"const ua=process.env.npm_config_user_agent||'';if(ua.startsWith('pnpm'))process.exit(0);const p=JSON.parse(require('fs').readFileSync('package.json','utf8'));const d=Object.assign({},p.dependencies,p.peerDependencies);const ws=Object.entries(d).filter(([,v])=>String(v).startsWith('workspace:'));if(ws.length){console.error('ERROR: workspace: protocol found — use pnpm publish, not npm publish. Deps:',JSON.stringify(ws));process.exit(1)}\"",
     "watch": "vite build --watch",
-    "build": "vite build && vite build --config vite.config.functions.ts && tsc --emitDeclarationOnly -p tsconfig.prod.json && node ../../tooling/scripts/add-dts-extensions.mjs dist && node ../../tooling/scripts/assert-build-output.mjs && node --experimental-vm-modules --no-warnings ../../tooling/scripts/assert-portable-entry.mjs dist/functions/index.js",
+    "build": "vite build && vite build --config vite.config.functions.ts && tsc --emitDeclarationOnly -p tsconfig.prod.json && node ../../tooling/scripts/emit-reexport-entries.mjs src/driver.ts src/testing.ts && node ../../tooling/scripts/add-dts-extensions.mjs dist && node ../../tooling/scripts/assert-build-output.mjs && node --experimental-vm-modules --no-warnings ../../tooling/scripts/assert-portable-entry.mjs dist/functions/index.js",
     "test:lint": "eslint \"src/**\" --quiet",
     "test": "cross-env NODE_OPTIONS=\"--experimental-vm-modules\" jest --passWithNoTests --forceExit",
     "test:watch": "cross-env NODE_OPTIONS=\"--experimental-vm-modules\" jest --watch",
@@ -63,6 +63,18 @@
       "development": "./dist/schema/index.js",
       "import": "./dist/schema/index.js",
       "default": "./dist/schema/index.js"
+    },
+    "./driver": {
+      "types": "./dist/driver.d.ts",
+      "development": "./dist/driver.js",
+      "import": "./dist/driver.js",
+      "default": "./dist/driver.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "development": "./dist/testing.js",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
     },
     "./esm-resolve-cache": {
       "types": "./dist/boot/esm-resolve-cache.d.ts",

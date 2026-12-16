@@ -81,7 +81,7 @@ if (corabase.sql) {
 ### Testing
 
 ```typescript no-verify
-import { _setCorabaseMock, _resetCorabaseMock } from "@corabase/server";
+import { _setCorabaseMock, _resetCorabaseMock } from "@corabase/server/testing";
 
 // Only works when NODE_ENV=test
 beforeEach(() => {

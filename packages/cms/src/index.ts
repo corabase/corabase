@@ -1,24 +1,57 @@
 // admin-specific types take priority over base types when names conflict
-export * from "./types";
+export type {
+    EntityFormActionsProps,
+    EntityFormProps,
+    FieldProps,
+    FormContext,
+    OnSavedParams,
+    PreviewSize,
+    PropertyPreviewProps
+} from "./types";
 // Editor types only — the full ProseMirror editor (RichTextEditor) is a heavy import (~300 KB)
 // and is available as a separate entry point: @corabase/cms/editor
 export type { RichTextEditorProps, RichTextEditorTextSize, JSONContent, EditorAIController } from "./editor";
 // The markdown field's AI controller, as a plugin gives it to a form (light: no editor import).
-export { EditorAIControllerProvider, useProvidedEditorAIController } from "./contexts/EditorAIControllerContext";
-export * from "./form";
-export * from "./preview";
-export * from "./routes";
+export { EditorAIControllerProvider } from "./contexts/EditorAIControllerContext";
+export {
+    EntityForm,
+    EntityFormBinding,
+    FormField,
+    getInitialEntityValues,
+    getParentLinkValues,
+    getTouchedPropertyValues,
+    getUnappliedLocalChanges,
+    overlayEdit
+} from "./form";
+export type {
+    EntityFormBindingProps,
+    FormFieldProps
+} from "./form";
+export {
+    PropertyPreview,
+    renderSkeletonText,
+    SkeletonPropertyComponent,
+    useDateFnsLocale
+} from "./preview";
+export type {
+    DatePreviewFormatOptions,
+    DatePreviewMode,
+    SkeletonPropertyComponentProps
+} from "./preview";
+export {
+    CorabaseRoute
+} from "./routes";
 // `customizeTable`: a frontend file's deltas over a Postgres table's default
 // collection, folded in by `applyTableCustomization`; `updateRecord` is the
 // write an entity action most often makes.
 export { customizeTable } from "./tables/customize_table";
-export { applyTableCustomization, applyTableCustomizations } from "./tables/apply_customization";
-export type { TableCollection } from "./tables/apply_customization";
+// (nothing public left from "./tables/apply_customization")
+// (nothing public left from "./tables/apply_customization")
 export { updateRecord } from "./tables/update_record";
-export { collectionFromTable, collectionsFromTables } from "./tables/project_table";
-export type { ProjectedCollection, TableProjectionContext, TableProjectionOptions } from "./tables/project_table";
-export { composeCollections } from "./hooks/navigation/compose_collections";
-export type { CollectionSources } from "./hooks/navigation/compose_collections";
+// (nothing public left from "./tables/project_table")
+// (nothing public left from "./tables/project_table")
+// (nothing public left from "./hooks/navigation/compose_collections")
+// (nothing public left from "./hooks/navigation/compose_collections")
 export type {
     AnyFieldCustomization,
     CustomizableTable,
@@ -60,64 +93,7 @@ export type {
 export { resolveEnumValues } from "@corabase/cms-types";
 
 // Components — explicitly listed to avoid conflicts with ./types re-exports
-export {
-    EntityViewBinding,
-    SelectionTableBinding,
-    SelectableTable,
-    SelectableTableContext,
-    CollectionViewBinding,
-    CollectionViewActions,
-    CollectionCardViewBinding,
-    EntityCardBinding,
-    useSelectionController,
-    PropertyConfigBadge,
-    PropertyKeyHint,
-    CollectionTableBinding,
-    CollectionRowActions,
-    VirtualTableInput,
-    ArrayContainer,
-    type ArrayEntryParams,
-    ReferenceWidget,
-    SearchIconsView,
-    FieldCaption,
-    EntityPreviewBinding,
-    getFieldConfig,
-    getFieldId,
-    getDefaultFieldConfig,
-    getDefaultFieldId,
-    DEFAULT_FIELD_CONFIGS,
-    editEntityAction,
-    copyEntityAction,
-    deleteEntityAction,
-    resetPasswordAction,
-    SidePanelProvider,
-    Scaffold,
-    AppBar,
-    Drawer,
-    DefaultDrawer,
-    DrawerFooterActions,
-    // The two rows the `Shell.DrawerNavigation*` overrides replace. Public so an
-    // app can wrap the stock ones — pass different props, add a context — instead of
-    // reimplementing a nav row and drifting from the framework's hover, active and
-    // tooltip behaviour on the next release.
-    DrawerNavigationItem,
-    DrawerNavigationGroup,
-    AdminModeSyncer,
-    // ContentHomePage is lazy-loaded — not re-exported here
-    CorabaseCMS,
-    CorabaseShell,
-    CorabaseAuthGate,
-    CorabaseNavigation,
-    CorabaseLayout,
-    CorabaseRouteDefs,
-    SideDialogs,
-    useApp,
-    CollectionPanel,
-    CollectionsProvider,
-    RecordForm,
-    RecordDetail,
-    FieldValue
-} from "./components";
+export { EntityViewBinding, SelectionTableBinding, SelectableTable, CollectionViewBinding, CollectionViewActions, CollectionCardViewBinding, EntityCardBinding, useSelectionController, CollectionTableBinding, CollectionRowActions, VirtualTableInput, ArrayContainer, type ArrayEntryParams, ReferenceWidget, EntityPreviewBinding, getFieldConfig, getFieldId, getDefaultFieldConfig, editEntityAction, copyEntityAction, deleteEntityAction, resetPasswordAction, SidePanelProvider, Scaffold, AppBar, Drawer, DefaultDrawer, DrawerFooterActions, DrawerNavigationItem, DrawerNavigationGroup, AdminModeSyncer, CorabaseCMS, CorabaseShell, CorabaseAuthGate, CorabaseNavigation, CorabaseLayout, CorabaseRouteDefs, SideDialogs, useApp, CollectionPanel, CollectionsProvider, RecordForm, RecordDetail, FieldValue } from "./components";
 export type {
     EntityViewBindingProps,
     CollectionViewBindingProps,
@@ -136,35 +112,41 @@ export type {
     DrawerNavigationItemProps
 } from "./components";
 
-export * from "./hooks";
-// Util
 export {
-    addInitialSlash,
-    removeInitialSlash,
-    removeTrailingSlash,
-    removeInitialAndTrailingSlashes,
-    getLastSegment,
-    getCollectionBySlugWithin,
-    getCollectionPathsCombinations,
-    resolveCollectionPathIds,
-    mergeEntityActions,
-    resolveEntityAction,
-    resolveEntityView,
-    // Property utilities (moved from @corabase/app — property-aware logic belongs in admin)
-    isReferenceProperty,
-    isRelationProperty,
-    getIconForWidget,
-    getIconForProperty,
-    getPropertyInPath,
-    getResolvedPropertyInPath,
-    getBracketNotation,
-    getPropertiesWithPropertiesOrder,
-    getDefaultPropertiesOrder,
-    // Preview utilities (moved from @corabase/app — property-aware logic belongs in admin)
-    getEntityPreviewKeys,
-    getEntityTitlePropertyKey,
-    getEntityTitlePropertyKeyForEntity
-} from "./util";
+    CollectionRegistryContext,
+    NavigationStateContext,
+    UrlContext,
+    useAdminContext,
+    useBreadcrumbsController,
+    useBuildCollectionRegistryController,
+    useBuildNavigationStateController,
+    useBuildUrlController,
+    useCollectionRegistryController,
+    useHistory,
+    useNavigationStateController,
+    useResolvedNavigationFrom,
+    useSelectionDialog,
+    useSideDialogsController,
+    useSidePanel,
+    useUrlController
+} from "./hooks";
+export type {
+    AdminContext,
+    BreadcrumbEntry,
+    BreadcrumbsController,
+    BuildNavigationStateProps,
+    HistoryEntryData,
+    NavigationFrom,
+    NavigationFromProps,
+    ResolvedNavigationCollection,
+    ResolvedNavigationEntity,
+    ResolvedNavigationEntry,
+    SideDialogPanelProps,
+    SideDialogsController,
+    UseEntityHistoryResult
+} from "./hooks";
+// Util
+export { addInitialSlash, removeInitialSlash, removeTrailingSlash, removeInitialAndTrailingSlashes, getLastSegment, getCollectionBySlugWithin, mergeEntityActions, resolveEntityAction, resolveEntityView, isReferenceProperty, isRelationProperty, getIconForWidget, getIconForProperty, getPropertyInPath, getResolvedPropertyInPath, getPropertiesWithPropertiesOrder, getEntityPreviewKeys, getEntityTitlePropertyKey } from "./util";
 
 // Moved from @corabase/common: only the panel asks these.
 export { hasEntityId } from "./util/identity";
@@ -173,22 +155,32 @@ export { getRelationTargetPath } from "./util/relations";
 // Selecting rows across a paginated view: the banner and the select-all
 // control, and `resolveSelection` — the only way to turn a query selection into
 // the rows it stands for, which a custom collection action has to call.
-export * from "./selection";
+export {
+    resolveSelection
+} from "./selection";
+export type {
+    ResolvedSelection,
+    ResolveSelectionParams
+} from "./selection";
 
 // Data import/export — merged from former standalone packages
-export * from "./data_import";
-export * from "./data_export";
+export {
+    ImportCollectionAction
+} from "./data_import";
+export {
+    ExportCollectionAction
+} from "./data_export";
 
 // Schema editing: the collections config controller, the live schema client
 // and the plan/apply flow the Studio's RLS editor saves through. The visual
 // collection editor is gone. `SchemaChangeDialog` stays out of this barrel (it
 // would join the eager bundle and undo the `lazyChunk` in
 // `useLiveSchemaEditing`); it is `@corabase/cms/collection_editor_ui`.
-export * from "./collection_editor";
-export * from "./collection_editor/liveSchemaClient";
-export * from "./collection_editor/useLiveSchemaEditing";
+// (nothing public left from "./collection_editor")
+// (nothing public left from "./collection_editor/liveSchemaClient")
+// (nothing public left from "./collection_editor/useLiveSchemaEditing")
 
-export { CreationResultDialog } from "./components/admin/CreationResultDialog";
+// (nothing public left from "./components/admin/CreationResultDialog")
 
 // Leaf parts of overridable components, public so a copy of the component
 // compiles in a user's project with package imports only (see
@@ -209,7 +201,7 @@ export { getDatePropertyMode, getDatePropertyTimezone } from "./preview/util";
 // The drawer's open state as a subscription: a drawer provides it, and a nav
 // row reads it to mask its tooltip once the label shows, without re-rendering
 // on every hover of the rail.
-export { DrawerExpansionContext, useDrawerExpansion, useDrawerExpandedWhile } from "./components/drawer_expansion";
+export { DrawerExpansionContext, useDrawerExpandedWhile } from "./components/drawer_expansion";
 export type { DrawerExpansion } from "./components/drawer_expansion";
 // The group an entry with no `group` falls under; a group header labels it.
 export { NAVIGATION_DEFAULT_GROUP_NAME } from "./hooks/navigation/utils";
@@ -298,5 +290,5 @@ export { FavouritesView } from "./components/HomePage/FavouritesView";
 
 
 // EXPERIMENTAL: apps saved to the project with save_app, opened sandboxed.
-export { SavedAppsView, savedAppsView } from "./saved_apps/SavedAppsView";
-export { SavedAppFrame, sandboxedViewDocument } from "./saved_apps/saved_app_frame";
+export { savedAppsView } from "./saved_apps/SavedAppsView";
+// (nothing public left from "./saved_apps/saved_app_frame")

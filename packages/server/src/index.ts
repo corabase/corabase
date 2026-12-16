@@ -8,6 +8,7 @@
  */
 // First: REBASE_* → CORABASE_* before any module reads a variable at import time.
 import "./legacy-env";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { aliasLegacyEnvironment, legacyEnvironmentConflicts, LEGACY_ENV_PREFIX, ENV_PREFIX } from "./legacy-env";
 
 // =============================================================================
@@ -17,11 +18,9 @@ export { aliasLegacyEnvironment, legacyEnvironmentConflicts, LEGACY_ENV_PREFIX, 
 // builds a backend that has mounted and started nothing; its `routes`, `mount`,
 // `attachRealtime`, `start` and `shutdown` are the rest.
 export { initializeCorabaseBackend } from "./init";
-export {
-    createCorabaseBackend,
-    isDatabaseAdapter,
-    realtimeSocketPath
-} from "./backend/create-backend";
+export { createCorabaseBackend } from "./backend/create-backend";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { isDatabaseAdapter, realtimeSocketPath } from "./backend/create-backend";
 export type {
     AttachRealtimeOptions,
     BackendMountOptions,
@@ -39,6 +38,7 @@ export { createJwtService } from "./auth/jwt";
 export type { JwtService, JwtConfig } from "./auth/jwt";
 export type { AccessControl } from "./auth/access";
 export type { AuthLimiters } from "./auth/rate-limiter";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { isAuthAdapter } from "./auth/require-auth";
 // The single answer to "does this server require an authenticated caller?".
 // Exported because the drivers' realtime sockets are the other enforcement
@@ -64,21 +64,17 @@ export type {
 // mounts it itself: on an `admin` of its choosing (a read-only connection, say)
 // and behind its own gate. The server mounts them only once it could create the
 // rebase.* catalog, which a database another tool owns may not allow.
-export {
-    createDbAdminRoutes,
-    createDbInsightsRoutes,
-    createDbCatalogRoutes
-} from "./baas";
-export type {
-    DbAdminRoutesOptions,
-    DbInsightsRoutesOptions,
-    DbCatalogRoutesOptions
-} from "./baas";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { createDbAdminRoutes, createDbInsightsRoutes, createDbCatalogRoutes } from "./baas";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type { DbAdminRoutesOptions, DbInsightsRoutesOptions, DbCatalogRoutesOptions } from "./baas";
 
 // =============================================================================
 // Server-side singleton (import { corabase } from "@corabase/server")
 // =============================================================================
-export { corabase, _setCorabaseMock, _resetCorabaseMock } from "./singleton";
+export { corabase } from "./singleton";
+/** @internal Test helpers: import them from `@corabase/server/testing`. Kept at runtime for deployed bundles. */
+export { _setCorabaseMock, _resetCorabaseMock } from "./singleton";
 
 // Collection callbacks are plain functions: one combines sets of them, the
 // other builds the `context` one is called with, so a hook can be run from a
@@ -87,7 +83,98 @@ export { createCallContext } from "@corabase/common";
 
 // What a schema file imports: the table builders, `policy` and the authoring
 // types — also served alone, loading no server code, as `@corabase/server/schema`.
-export * from "./schema/index";
+export {
+    bucket,
+    col,
+    composeTableHooks,
+    database,
+    defineAuthTable,
+    defineRpc,
+    defineTable,
+    defineView,
+    isTableDef,
+    isViewDef,
+    json,
+    pgEnum,
+    policy,
+    queue,
+    rel,
+    sql,
+    topic
+} from "./schema/index";
+export type {
+    AnyRpcDef,
+    AnyTableDef,
+    AnyViewDef,
+    AuthTableConfig,
+    AuthTableOptions,
+    BucketHandle,
+    BucketOptions,
+    ColumnAfterReadProps,
+    ColumnBeforeSaveProps,
+    ColumnDescriptor,
+    ColumnsShape,
+    ColumnTransform,
+    DatabaseHandle,
+    DatabaseOptions,
+    DefaultRls,
+    InferInsert,
+    InferRow,
+    InferUpdate,
+    PgEnum,
+    PolicyCondition,
+    PolicyExpression,
+    PolicyOperand,
+    PolicyShorthand,
+    QueueHandle,
+    QueueOptions,
+    RelationDescriptor,
+    RelationsShape,
+    RlsDescriptor,
+    RlsPosture,
+    RollupAggregate,
+    RollupDescriptor,
+    RollupOptions,
+    RpcAccess,
+    RpcArgs,
+    RpcArgsShape,
+    RpcConfig,
+    RpcDef,
+    RpcRateLimit,
+    SecurityOperation,
+    SecurityRule,
+    SqlTemplate,
+    StorageAuthorize,
+    StorageAuthorizeContext,
+    StorageAuthorizeData,
+    StorageAuthorizeUser,
+    StorageOperation,
+    TableAfterReadProps,
+    TableAfterSaveErrorProps,
+    TableAfterSaveProps,
+    TableBeforeQueryProps,
+    TableBeforeSaveProps,
+    TableConfig,
+    TableDef,
+    TableDeleteProps,
+    TableDescriptor,
+    TableHookProps,
+    TableHooks,
+    TableIndex,
+    TableIndexKey,
+    TableIndexPredicate,
+    TableRow,
+    TableTenant,
+    TopicHandle,
+    TopicOptions,
+    ViewConfig,
+    ViewDef
+} from "./schema/index";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export {
+    isAuthTableDef,
+    isRpcDef
+} from "./schema/index";
 
 // The single definition of "the tables": boot, the stock runtime, `cora db
 // generate`, the doctor and SDK generation all read backend/schema through
@@ -106,13 +193,34 @@ export {
 
 // The descriptors' registry and the boot-time resolution of what a backend
 // serves, for code that builds a backend's parts by hand.
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { TableRegistry } from "./schema/table-registry";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { resolveDeclaredTables, type DeclaredTables } from "./schema/declared-tables";
 
 // =============================================================================
 // DB Abstractions (for database driver implementations)
 // =============================================================================
-export * from "./db/interfaces";
+export type {
+    BackendConfig,
+    BackendInstance,
+    CollectionSubscriptionConfig,
+    CountOptions,
+    DatabaseConnection,
+    DataRepository,
+    FetchCollectionOptions,
+    RealtimeProvider,
+    SearchOptions,
+    SingleSubscriptionConfig
+} from "./db/interfaces";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type {
+    BackendFactory,
+    ConditionBuilder,
+    ConditionBuilderStatic,
+    DrizzleClient,
+    QueryFilter
+} from "./db/interfaces";
 // The shape a driver publishes for the write transaction it opened; the job
 // store and the webhook dispatcher read it. A type only: the driver writes the
 // slot directly (see the file), so no version of either package can fail to
@@ -133,111 +241,57 @@ export type { AmbientTransaction } from "./db/ambient-transaction";
 // =============================================================================
 // Driver contract: repositories + auth data types (implemented by the
 // server-postgres driver).
-export * from "./auth/interfaces";
-export {
-    // Route guards for custom functions/routes
-    requireAuth,
-    requireAdmin,
-    optionalAuth,
-    queryTokenAuth,
-    fileTokenAuth,
-    extractUserFromToken,
-    // Password helpers (custom user creation / admin password reset)
-    hashPassword,
-    verifyPassword,
-    validatePasswordStrength,
-    generateSecurePassword,
-    // Auth customization hooks
-    resolveAuthHooks,
-    // Pluggable auth adapters
-    createBuiltinAuthAdapter,
-    createCustomAuthAdapter,
-    // Social login providers
-    createGoogleProvider,
-    createLinkedinProvider,
-    createGitHubProvider,
-    createMicrosoftProvider,
-    createAppleProvider,
-    createFacebookProvider,
-    createTwitterProvider,
-    createDiscordProvider,
-    createGitLabProvider,
-    createBitbucketProvider,
-    createSlackProvider,
-    createSpotifyProvider,
-    // Shared OAuth machinery, for custom providers passed via `auth.providers`
-    oauthCodeFlowSchema,
-    pkceTokenParams,
-    providerVerifiedEmail,
-    verifyOidcIdToken,
-    tryVerifyOidcIdToken,
-    // API keys and scopes
-    isApiKeyToken,
-    validateApiKey,
-    httpMethodToOperation,
-    requireScope,
-    hasScope,
-    // Constant-time compare for static secrets — drivers checking a service key
-    // must not fall back to ===.
-    safeCompare,
-    // The public keys that verify this issuer's access tokens, and the route
-    // that serves them. Exported because a custom server builds its own Hono
-    // app, and would otherwise have no way to publish a JWKS.
-    getJwks,
-    hasAsymmetricSigningKey,
-    createJwksRoutes,
-    // Exported because the documented fix for the dual-package hazard requires
-    // it. Under pnpm with `--preserve-symlinks`, Node can resolve two module
-    // instances of this package: the one `initializeCorabaseBackend` configures
-    // and the one the request path reads, which surfaces as
-    // "JWT secret not configured. Call configureJwt() first" on a backend that
-    // plainly did configure it. `corabase-backend-postgres`'s SKILL.md tells you
-    // to call `configureJwt` yourself before init — sound advice that could not
-    // be followed, because the symbol was internal.
-    configureJwt,
-    // The same, for the access model: a server wired by hand — or a test that
-    // drives a credential through `verifyCredential` without booting — installs
-    // the app's roles and scopes the way `initializeCorabaseBackend` does.
-    configureAccess,
-    accessModelFromAuthTable
-} from "./auth";
 export type {
-    // Named by `CorabaseAuthConfig.signingKeys`, so it has to be nameable.
-    JwtSigningKeyConfig,
-    JwtSigningAlgorithm,
-    PublicJwk,
-    AccessTokenPayload,
-    PasswordValidationResult,
-    AuthHooks,
-    AuthMethod,
-    ResolvedAuthHooks,
-    BuiltinAuthAdapterConfig,
-    GoogleProviderConfig,
-    AuthMiddlewareOptions,
-    AuthResult,
-    ApiKey,
-    ApiKeyKind,
-    ApiKeyMasked,
-    ApiKeyWithSecret,
-    CreateApiKeyRequest,
-    CreatePersonalKeyRequest,
-    UpdateApiKeyRequest,
-    ApiKeyStore,
-    DataOperation
-} from "./auth";
+    AccountAccessState,
+    AuthRepository,
+    CreateUserData,
+    GuestData,
+    ListGuestsOptions,
+    ListUsersOptions,
+    MagicLinkTokenInfo,
+    MfaChallengeInfo,
+    MfaFactor,
+    MfaRepository,
+    OAuthProvider,
+    OAuthProviderProfile,
+    PaginatedGuestsResult,
+    PaginatedUsersResult,
+    PasswordResetTokenInfo,
+    PendingEmailChange,
+    RefreshTokenInfo,
+    RefreshTokenSession,
+    TokenRepository,
+    UserData,
+    UserIdentityData,
+    UserRepository
+} from "./auth/interfaces";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type {
+    RecoveryCode
+} from "./auth/interfaces";
+export { requireAuth, requireAdmin, extractUserFromToken, hashPassword, verifyPassword, validatePasswordStrength, createBuiltinAuthAdapter, createCustomAuthAdapter, createGoogleProvider, createGitHubProvider, createMicrosoftProvider, createAppleProvider, requireScope, hasScope, safeCompare, configureJwt, configureAccess } from "./auth";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { optionalAuth, queryTokenAuth, fileTokenAuth, generateSecurePassword, resolveAuthHooks, createLinkedinProvider, createFacebookProvider, createTwitterProvider, createDiscordProvider, createGitLabProvider, createBitbucketProvider, createSlackProvider, createSpotifyProvider, oauthCodeFlowSchema, pkceTokenParams, providerVerifiedEmail, verifyOidcIdToken, tryVerifyOidcIdToken, isApiKeyToken, validateApiKey, httpMethodToOperation, getJwks, hasAsymmetricSigningKey, createJwksRoutes, accessModelFromAuthTable } from "./auth";
+export type { JwtSigningKeyConfig, JwtSigningAlgorithm, PublicJwk, AccessTokenPayload, PasswordValidationResult, AuthHooks, AuthMethod, BuiltinAuthAdapterConfig, GoogleProviderConfig, AuthResult, ApiKey, ApiKeyKind, ApiKeyMasked, ApiKeyWithSecret, CreateApiKeyRequest, CreatePersonalKeyRequest, UpdateApiKeyRequest, ApiKeyStore } from "./auth";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type { ResolvedAuthHooks, AuthMiddlewareOptions, DataOperation } from "./auth";
 // The other request boundaries — the realtime socket and `/mcp` — resolve keys
 // and person scopes with the same functions the HTTP middlewares use.
-export { resolveApiKey, getAccessModel } from "./auth";
+export { getAccessModel } from "./auth";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { resolveApiKey } from "./auth";
 // The realtime socket runs a session as another user by the same decision the
 // data API takes for `x-corabase-impersonate`.
 export { decideImpersonation, refuseUnhonouredImpersonation } from "./auth/impersonation";
 // For a server that composes its own routes: the guard every group carries.
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { reportSimulatedContext } from "./auth/simulation";
 export type { ImpersonationCredential, ImpersonationDecision, ImpersonationRequest, ImpersonationUserResolver } from "./auth/impersonation";
 // For an app's own socket or tunnel: a session token or an API key, as one
 // identity with scopes.
 export { verifyCredential } from "./auth/verify-credential";
 export type { VerifiedCredential } from "./auth/verify-credential";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export type { ApiKeyIdentity, ApiKeyRefusal } from "./auth/api-keys";
 
 // For a backend that serves its own tools on `/mcp` (the `mcp` option): the
@@ -250,20 +304,16 @@ export type { McpStorageAccess } from "./mcp/storage-tools";
 // For a server that relays the view tools to an app's own `/mcp` (the hosted
 // connector): the view they open, which they are, their arguments, and what
 // show_app teaches about the code it runs — so the two never disagree.
-export {
-    MCP_APP_URI,
-    MCP_VIEW_TOOLS,
-    mcpViewToolInputSchema,
-    SHOW_APP_CODE_GUIDE,
-    SHOW_APP_ESSENTIALS,
-    SHOW_APP_GUIDE_TOOL,
-    showAppArtifactGuide
-} from "./mcp/mcp-tools";
+export { MCP_APP_URI, MCP_VIEW_TOOLS, mcpViewToolInputSchema, SHOW_APP_CODE_GUIDE, SHOW_APP_ESSENTIALS, showAppArtifactGuide } from "./mcp/mcp-tools";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { SHOW_APP_GUIDE_TOOL } from "./mcp/mcp-tools";
 export type { McpViewToolName } from "./mcp/mcp-tools";
 // The view's advertised address carries its document's version, so a host
 // that caches per URI fetches a new build: the address of a document, and the
 // base address any version of it names.
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { versionedMcpAppUri, mcpAppBaseUri } from "./mcp/mcp-apps";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { DATA_SCOPE_VOCABULARY } from "./mcp/oauth-metadata";
 export type { McpScopeVocabulary } from "./mcp/oauth-metadata";
 
@@ -271,8 +321,38 @@ export type { McpScopeVocabulary } from "./mcp/oauth-metadata";
 // API Layer — public types + error surface only. The `RestApiGenerator`
 // route builder (`./api/rest`) is internal framework wiring, not re-exported.
 // =============================================================================
-export * from "./api/types";
-export * from "./api/errors";
+export type {
+    FunctionTimeoutControl,
+    HonoEnv
+} from "./api/types";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type {
+    ApiResponse,
+    QueryOptions
+} from "./api/types";
+export {
+    ApiError,
+    DATABASE_UNAVAILABLE_MESSAGE,
+    declaredErrorAnswer,
+    errorHandler,
+    isDatabaseUnreachable
+} from "./api/errors";
+export type {
+    CorabaseApiError,
+    DeclaredErrorAnswer,
+    ErrorResponse
+} from "./api/errors";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export {
+    extractDbError,
+    honoHttpExceptionStatus,
+    isDataException,
+    schemaDriftRemedy
+} from "./api/errors";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type {
+    PgLikeError
+} from "./api/errors";
 // The one exception to "route builder stays internal": the sockets in the
 // driver packages are the other request boundary, and this is the rule they
 // have to apply to be that boundary rather than a way around it.
@@ -284,24 +364,24 @@ export { assertQueryFieldsReadable } from "./api/rest/field-access-query";
 // And the scope twin of both: a narrowed credential's `data:*` scopes held
 // against every table a request reaches through a relation, on the socket as
 // on REST.
-export { assertRelationReadScopes, assertRelationWriteScopes, tablesReachedByRead, tablesReachedByWrite, type RelationReach, type RelationReadRequest, type RelationWriteReach } from "./api/rest/relation-scopes";
+export { assertRelationReadScopes, assertRelationWriteScopes, type RelationReadRequest } from "./api/rest/relation-scopes";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { tablesReachedByRead, tablesReachedByWrite, type RelationReach, type RelationWriteReach } from "./api/rest/relation-scopes";
 // Same exception, same reason: a field operation arrives on the socket exactly
 // as it arrives on `PATCH`, and the driver that compiles it to SQL needs the
 // one definition of what the operators are rather than a second copy.
-export {
-    FIELD_OPERATORS,
-    assertFieldOpsValid,
-    assertNoFieldOpsOnCreate,
-    hasFieldOps,
-    looksLikeFieldOp,
-    parseFieldOp,
-    splitFieldOps
-} from "./api/rest/field-ops";
+export { FIELD_OPERATORS, assertFieldOpsValid, assertNoFieldOpsOnCreate, splitFieldOps } from "./api/rest/field-ops";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { hasFieldOps, looksLikeFieldOp, parseFieldOp } from "./api/rest/field-ops";
 export type { FieldOperator, ParsedFieldOp } from "./api/rest/field-ops";
 // `$ref` resolution runs inside the driver's transaction, because that is the
 // only place the rows earlier operations wrote exist.
-export { BATCH_REF_KEY, resolveBatchRefs } from "./api/rest/batch";
-export { declaredUniqueTargets, resolveConflictTarget } from "./api/rest/conflict-target";
+export { resolveBatchRefs } from "./api/rest/batch";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { BATCH_REF_KEY } from "./api/rest/batch";
+export { resolveConflictTarget } from "./api/rest/conflict-target";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { declaredUniqueTargets } from "./api/rest/conflict-target";
 // A write through a parent sets the parent's relation, or the parent's key on
 // the child, which is not in the body the checks above read. The socket takes
 // nested paths too, and asks the question REST's nested routes ask.
@@ -313,18 +393,73 @@ export { assertNoUserUpsert, assertUserCreationBodyValid, createUserThroughAuthT
 export { builtInTableClash, builtInTableClashMessage } from "./schema/built-in-tables";
 // The seam between what the REST layer decides (the table's descriptor) and
 // what the data driver is handed (its lowered collection), until slice B-R7.
-export type { RestTables, ServedTable, TableLookup } from "./api/rest/served-table";
-export { ETAG_HEADER, IF_MATCH_HEADER, assertIfMatch, rowETag, versionColumn } from "./api/rest/etag";
+export type { RestTables, ServedTable } from "./api/rest/served-table";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type { TableLookup } from "./api/rest/served-table";
+export { rowETag, versionColumn } from "./api/rest/etag";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { ETAG_HEADER, IF_MATCH_HEADER, assertIfMatch } from "./api/rest/etag";
 
 // =============================================================================
 // Email
 // =============================================================================
-export * from "./email";
+export {
+    createEmailService,
+    escapeHtml,
+    getEmailChangeNoticeTemplate,
+    getEmailChangeTemplate,
+    getEmailOtpTemplate,
+    getEmailVerificationTemplate,
+    getMagicLinkTemplate,
+    getPasswordResetTemplate,
+    getUserInvitationTemplate,
+    getWelcomeEmailTemplate,
+    html,
+    raw,
+    RawHtml
+} from "./email";
+export type {
+    EmailChangeNoticeTemplateFunction,
+    EmailChangeTemplateFunction,
+    EmailConfig,
+    EmailOtpTemplateFunction,
+    EmailSendOptions,
+    EmailSendResult,
+    EmailService,
+    EmailVerificationTemplateFunction,
+    MagicLinkTemplateFunction,
+    PasswordResetTemplateFunction,
+    SMTPConfig,
+    UserInvitationTemplateFunction,
+    WelcomeEmailTemplateFunction
+} from "./email";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export {
+    activeDevEmailSink,
+    assertEmailLinkBases,
+    clearActiveDevEmailSink,
+    createDevEmailSink,
+    createUnconfiguredEmailService,
+    devEmailSinkFor,
+    extractLinks,
+    registerDevEmailSink,
+    resolveEmailBranding,
+    resolveEmailLinkBase,
+    SMTPEmailService
+} from "./email";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type {
+    CapturedEmail,
+    DevEmailSink,
+    EmailLinkKind
+} from "./email";
 // Web Push: `push: true` in the backend options, `corabase.push` to send.
 export type { PushOptions } from "./push/push-options";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { generateVapidKeys } from "./push/web-push-crypto";
 export type { VapidKeys } from "./push/web-push-crypto";
 export { createWebPushSender } from "./push/web-push-sender";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { subscriptionIdOf } from "./push/subscription-input";
 export type {
     PushService,
@@ -341,26 +476,77 @@ export type {
 // =============================================================================
 // Storage
 // =============================================================================
-export * from "./storage";
+export {
+    assertUploadWithinColumnLimits,
+    createStorageController,
+    DOCUMENT_MIME_TYPES,
+    GCSStorageController,
+    IMAGE_MIME_TYPES,
+    LocalStorageController,
+    ObjectTooLargeError,
+    PlatformStorageController,
+    readUploadColumnContext,
+    S3StorageController,
+    UnknownStorageSourceError,
+    UPLOAD_COLUMN_FIELD,
+    UPLOAD_TABLE_FIELD
+} from "./storage";
+export type {
+    BackendStorageConfig,
+    GCSStorageConfig,
+    LocalStorageConfig,
+    PlatformStorageConfig,
+    PutObjectOptions,
+    PutObjectStreamProps,
+    PutObjectStreamResult,
+    S3StorageConfig,
+    StorageController,
+    StorageRegistry,
+    StoredObjectInfo,
+    StoredObjectRange,
+    StoredObjectStream,
+    UploadConstraints
+} from "./storage";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export {
+    assertUploadWithinPathLimits,
+    createStorageRoutes,
+    createUploadConstraintResolver,
+    createUploadPathResolver,
+    DEFAULT_MAX_FILE_SIZE,
+    DEFAULT_STORAGE_ID,
+    DefaultStorageRegistry,
+    isAcceptedFile,
+    isTransformableImage,
+    parseTransformOptions,
+    TransformCache,
+    transformImage,
+    TusHandler
+} from "./storage";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type {
+    ImageTransformOptions,
+    ResolveUploadConstraints,
+    ResolveUploadPathConstraints,
+    StorageRoutesConfig
+} from "./storage";
 
 // Declarative storage access control. It compiles to a plain
 // `StorageAuthorize`, so a project can build one and pass it either way.
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { compileStoragePolicies, resolveStorageAccessControl, StoragePolicyError } from "./storage/policies";
 export type { StoragePolicy, StoragePolicyContext, StoragePolicyPredicate } from "./storage/policies";
-export { storageRuleProblems, storagePoliciesFromRules, storagePoliciesFromEnv } from "./storage/policy-rules";
+export { storageRuleProblems } from "./storage/policy-rules";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { storagePoliciesFromRules, storagePoliciesFromEnv } from "./storage/policy-rules";
 
 // The scheduled RLS audit. The scanner itself is not re-exported — it is
 // supplied by the caller, so this package never depends on it.
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { createRlsAudit, summarize as summarizeRlsScan } from "./rls-audit";
-export type {
-    RlsAudit,
-    RlsAuditConfig,
-    RlsAuditStatus,
-    RlsScanner,
-    RlsScanResult,
-    RlsScanFinding,
-    RlsSeverity
-} from "./rls-audit";
+export type { RlsAuditConfig, RlsScanner, RlsScanResult, RlsScanFinding, RlsSeverity } from "./rls-audit";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type { RlsAudit, RlsAuditStatus } from "./rls-audit";
 
 // =============================================================================
 // Entity History
@@ -385,43 +571,21 @@ export { createHistoryRoutes } from "./history";
 // Functions are values — `{ [name]: app }` — and `loadFunctions` reads a
 // directory into exactly that, so `functions: await loadFunctions(dir)` and
 // `functionsDir: dir` serve the same routes.
-export { loadFunctions, createFunctionRoutes } from "./functions/internal";
-export type { FunctionApp, FunctionsRecord, LoadDirectoryOptions, LoadedFunction, LoadedFunctions } from "./functions/internal";
+export { loadFunctions } from "./functions/internal";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { createFunctionRoutes } from "./functions/internal";
+export type { FunctionApp, FunctionsRecord, LoadDirectoryOptions } from "./functions/internal";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type { LoadedFunction, LoadedFunctions } from "./functions/internal";
 export { defineFunction } from "./functions";
 export type { DefineFunctionOptions, CorabaseFunctionContext } from "./functions";
-export {
-    // Request context
-    getUser,
-    getUserProfile,
-    getUserId,
-    getRoles,
-    hasRole,
-    isAdmin,
-    isAuthenticated,
-    getDriver,
-    requireDriver,
-    getSql,
-    getApiKey,
-    getRequestId,
-    identityResolved,
-    // Guards not already exported from ./auth above
-    requireRole,
-    // Configuration. `env` is deliberately NOT re-exported here: on the
-    // subpath it sits beside `getEnv` and `requireEnv` and reads as one of
-    // three, while on this barrel it would sit beside `loadEnv` — which reads
-    // a `.env` file into the process — and the two would be indistinguishable
-    // at the import line. Reach it through `@corabase/server/functions`.
-    getEnv,
-    requireEnv,
-    runtimeKey,
-    isNodeRuntime,
-    lazyResource,
-    // Background work
-    waitUntil
-} from "./functions";
+export { getUser, getUserProfile, getUserId, getRoles, isAdmin, isAuthenticated, getDriver, requireDriver, getSql, getApiKey, getRequestId, requireRole, getEnv, requireEnv, runtimeKey, isNodeRuntime, lazyResource, waitUntil } from "./functions";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { hasRole, identityResolved } from "./functions";
 export type { FunctionUser, UserProfile, BackgroundWork } from "./functions";
 // Not on the portable surface: shutdown drains background work, and only the
 // host has a shutdown.
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { drainBackgroundWork, pendingBackgroundWork } from "./functions/wait-until";
 
 // =============================================================================
@@ -430,19 +594,25 @@ export { drainBackgroundWork, pendingBackgroundWork } from "./functions/wait-unt
 // Crons are values too — `{ [id]: definition }` — read from a directory by
 // `loadCrons`. Loading declares nothing; `declareCrons` records them in the
 // resource graph where a build step wants that.
-export { loadCrons, declareCrons, CronScheduler, validateCronExpression, createCronRoutes, createCronStore, defineCron } from "./cron";
+export { loadCrons, declareCrons, CronScheduler, defineCron } from "./cron";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { validateCronExpression, createCronRoutes, createCronStore } from "./cron";
 export type { CronsRecord, LoadedCronJob, CronStore, CronJobPersistedState, CronRunLease, CronJobRunSummary, CronLogSweep } from "./cron";
 
 // =============================================================================
 // Backups (admin routes + storage-generic helpers)
 // =============================================================================
-export { createBackupRoutes, createBackupLinkRoutes, parseBackupDestination, parseBackupTimestamp, listBackupObjects, readBackupBytes, backupStorageFromEnv } from "./backup";
+export { createBackupRoutes, listBackupObjects, readBackupBytes, backupStorageFromEnv } from "./backup";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { createBackupLinkRoutes, parseBackupDestination, parseBackupTimestamp } from "./backup";
 export type { BackupRoutesConfig, BackupDestination } from "./backup";
 
 // =============================================================================
 // SQL Helpers (for RLS policies)
 // =============================================================================
-export { authUid, authRoles, authJwt } from "./utils/sql";
+export { authUid, authRoles } from "./utils/sql";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { authJwt } from "./utils/sql";
 
 // =============================================================================
 // Logger
@@ -469,7 +639,15 @@ export { z } from "zod";
 // =============================================================================
 // Driver Registry
 // =============================================================================
-export * from "./services/driver-registry";
+export type {
+    DriverRegistry
+} from "./services/driver-registry";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export {
+    DEFAULT_DRIVER_ID,
+    DefaultDriverRegistry,
+    UnknownDatabaseError
+} from "./services/driver-registry";
 
 // =============================================================================
 // Webhooks
@@ -478,20 +656,34 @@ export * from "./services/driver-registry";
 // exports map is `{ ".": … }` only, so the deep import they used
 // (`@corabase/server/services/webhook-service`) resolves in-repo and fails for
 // every installed consumer. Exported from the root, where it is reachable.
-export * from "./services/webhook-service";
+export {
+    LEGACY_WEBHOOK_DELIVERY_TASK,
+    WEBHOOK_DELIVERY_TASK,
+    WebhookDispatcher
+} from "./services/webhook-service";
+export type {
+    QueuedWebhookDelivery,
+    WebhookConfig,
+    WebhookDeliveryResult,
+    WebhookDispatcherOptions
+} from "./services/webhook-service";
 // The destination guard the dispatcher runs on every connection. Exported on
 // its own because a webhook is not the only outbound call whose URL comes from
 // data — anything that fetches a stored address wants the same check. By name:
 // the connect-time pieces the dispatcher uses (`guardedLookup`,
 // `assertAllowedBeforeConnecting`) are internal.
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { BlockedUrlError, blockedAddressReason, assertAllowedOutboundUrl } from "./services/outbound-url-guard";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export type { OutboundUrlGuardOptions } from "./services/outbound-url-guard";
 
 // =============================================================================
 // Jobs — the durable queue. Application code both produces (`enqueue`) and
 // consumes (`tasks`, `register`), so the whole surface is public.
 // =============================================================================
-export { createJobQueue, createJobStore, defaultBackoff, PermanentJobError } from "./jobs";
+export { PermanentJobError } from "./jobs";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { createJobQueue, createJobStore, defaultBackoff } from "./jobs";
 export type {
     JobQueue,
     JobStore,
@@ -506,8 +698,8 @@ export type {
 } from "./jobs";
 
 // =============================================================================
-// @internal — dev-server / SPA-serving plumbing for the official app template.
-// Not part of the stable public API; see the JSDoc on each symbol.
+// Dev-server and SPA-serving plumbing the scaffolded backend entrypoint calls.
+// Public: the names and signatures are frozen, the behaviour is not.
 // =============================================================================
 export { cleanupDevPortFile, listenWithPortRetry } from "./utils/dev-port";
 export { serveSPA } from "./serve-spa";
@@ -535,7 +727,9 @@ export { bootFromBundle, runFromBundle } from "./boot/boot";
 // runtime before 0.31 included — shared with the driver's doctor, so the two
 // never explain the same stamp differently.
 export { describeMismatch } from "./boot/schema-stamp";
-export type { BootedRuntime, BootOptions, SchemaProvisioningOptions } from "./boot/boot";
+export type { BootedRuntime, BootOptions } from "./boot/boot";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type { SchemaProvisioningOptions } from "./boot/boot";
 
 // Concurrent-DDL classification, exported for the drivers.
 //
@@ -544,71 +738,55 @@ export type { BootedRuntime, BootOptions, SchemaProvisioningOptions } from "./bo
 // driver applying a schema plan needs the same classification the server's own
 // bootstraps use, and a second copy of the SQLSTATE list in each driver is
 // exactly how the two drift.
-export {
-    createDdlBootstrapper,
-    isConcurrentDdlRace,
-    isDuplicateObjectRace,
-    CONCURRENT_DDL_SQLSTATES
-} from "./boot/ddl-bootstrap";
+export { createDdlBootstrapper, isConcurrentDdlRace, isDuplicateObjectRace } from "./boot/ddl-bootstrap";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { CONCURRENT_DDL_SQLSTATES } from "./boot/ddl-bootstrap";
 export type { DdlBootstrapper, SqlExec } from "./boot/ddl-bootstrap";
-export {
-    BundleError,
-    loadBundle,
-    readBundleManifest,
-    loadBundleProjectExports,
-    createSourceBundle,
-    createZeroCodeBundle,
-    loadBundleSchema,
-    resolveModulePath
-} from "./boot/bundle";
-export type { LoadedBundle, BundleProjectExports } from "./boot/bundle";
-export { overridableSecurityHeaders, DEFAULT_REFERRER_POLICY } from "./boot/security-headers";
-export { loadBootEnv, resolveCorsOrigin, isLocalhostOrigin, CORS_EXPOSED_HEADERS } from "./boot/env";
-export type { CorabaseBootEnv, CorsOriginResolver } from "./boot/env";
+export { createSourceBundle, createZeroCodeBundle } from "./boot/bundle";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { BundleError, loadBundle, readBundleManifest, loadBundleProjectExports, loadBundleSchema, resolveModulePath } from "./boot/bundle";
+export type { LoadedBundle } from "./boot/bundle";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type { BundleProjectExports } from "./boot/bundle";
+export { overridableSecurityHeaders } from "./boot/security-headers";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { DEFAULT_REFERRER_POLICY } from "./boot/security-headers";
+export { loadBootEnv, isLocalhostOrigin, CORS_EXPOSED_HEADERS } from "./boot/env";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { resolveCorsOrigin } from "./boot/env";
+export type { CorabaseBootEnv } from "./boot/env";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type { CorsOriginResolver } from "./boot/env";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { resolveAuthOptions, resolveEmailOptions } from "./boot/options";
-export {
-    ACCOUNT_SCOPED_STORAGE_BASES,
-    envSuffixForKey,
-    assertDistinctSuffixes,
-    resolveDataSources,
-    resolveStorageSources,
-    resolveStorageBackend
-} from "./boot/sources";
+export { resolveDataSources, resolveStorageSources, resolveStorageBackend } from "./boot/sources";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { ACCOUNT_SCOPED_STORAGE_BASES, envSuffixForKey, assertDistinctSuffixes } from "./boot/sources";
 export type { ResolvedDataSourceConfig, EnvBag, ResolveStorageOptions } from "./boot/sources";
-export {
-    registerResourceResolver,
-    resourceResolver,
-    resourceResolvers,
-    assertEveryKindBindable,
-    unbindableKinds,
-    implicitDeclaration
-} from "./boot/resource-resolvers";
+export { resourceResolver } from "./boot/resource-resolvers";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { registerResourceResolver, resourceResolvers, assertEveryKindBindable, unbindableKinds, implicitDeclaration } from "./boot/resource-resolvers";
 export type { ResourceResolver, ResourceResolution, ResolveContext } from "./boot/resource-resolvers";
-export { initializeDataSource, initializeDataSources } from "./boot/driver";
+export { initializeDataSources } from "./boot/driver";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { initializeDataSource } from "./boot/driver";
 export type { InitializedDataSource, DriverConnection, BundleSchema } from "./boot/driver";
 
 // =============================================================================
 // Metrics + project contract
 // =============================================================================
-export {
-    MetricsRegistry,
-    createMetricsMiddleware,
-    createMetricsRoutes,
-    classifySurface,
-    isErrorStatus,
-    isUncountedPath
-} from "./metrics";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { MetricsRegistry, createMetricsMiddleware, createMetricsRoutes, classifySurface, isErrorStatus, isUncountedPath } from "./metrics";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export type { MetricSurface, MetricsHandle } from "./metrics";
-export {
-    PROBE_HEADER,
-    LEGACY_PROBE_HEADER,
-    PROBE_REQUESTS_METRIC,
-    UPTIME_MONITOR_AGENTS,
-    classifyProbe,
-    matchUptimeMonitor
-} from "./metrics/probes";
+export { UPTIME_MONITOR_AGENTS } from "./metrics/probes";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { PROBE_HEADER, LEGACY_PROBE_HEADER, PROBE_REQUESTS_METRIC, classifyProbe, matchUptimeMonitor } from "./metrics/probes";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export type { ProbeKind } from "./metrics/probes";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { SCHEDULED_JOBS_METRIC, BACKGROUND_WORKERS_METRIC } from "./metrics/scheduled-work";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { createContractRoutes } from "./api/contract-routes";
 export type { ContractRoutesConfig } from "./api/contract-routes";
 
@@ -619,16 +797,8 @@ export type { ContractRoutesConfig } from "./api/contract-routes";
 // What the chart and the control plane must agree on about the pod. Exported so
 // the control plane conforms by construction; the chart is held to it by
 // `tooling/scripts/check-chart.mjs`, which cannot import TypeScript.
-export {
-    RUNTIME_HEALTH_PATH,
-    RUNTIME_LIVENESS_PATH,
-    RUNTIME_PROBE_PATHS,
-    TOPOLOGY_ENV_VARS,
-    isTopologyEnvVar,
-    RUNTIME_PRESTOP_DRAIN_SECONDS,
-    RUNTIME_STARTUP_BUDGET_SECONDS,
-    RUNTIME_MIN_TERMINATION_GRACE_SECONDS,
-    RUNTIME_BUNDLE_MOUNT,
-    RUNTIME_DEFAULT_MAX_BODY_SIZE
-} from "./deploy/pod-contract";
+export { RUNTIME_LIVENESS_PATH, RUNTIME_PROBE_PATHS, TOPOLOGY_ENV_VARS, RUNTIME_PRESTOP_DRAIN_SECONDS, RUNTIME_STARTUP_BUDGET_SECONDS, RUNTIME_BUNDLE_MOUNT, RUNTIME_DEFAULT_MAX_BODY_SIZE } from "./deploy/pod-contract";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { RUNTIME_HEALTH_PATH, isTopologyEnvVar, RUNTIME_MIN_TERMINATION_GRACE_SECONDS } from "./deploy/pod-contract";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export type { TopologyEnvVar } from "./deploy/pod-contract";

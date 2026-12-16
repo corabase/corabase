@@ -8,7 +8,7 @@ import type { CollectionUpdateMeta } from "../types/websockets";
 
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface FetchOneProps<M extends Record<string, unknown> = Record<string, unknown>> {
     path: string;
@@ -34,7 +34,7 @@ export interface FetchOneProps<M extends Record<string, unknown> = Record<string
 }
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export type ListenOneProps<M extends Record<string, unknown> = Record<string, unknown>> =
     FetchOneProps<M>
@@ -167,7 +167,7 @@ export function resolveClientListLimit(
 }
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface FetchCollectionProps<M extends Record<string, unknown> = Record<string, unknown>> {
     path: string;
@@ -237,7 +237,7 @@ export interface FetchCollectionProps<M extends Record<string, unknown> = Record
 }
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export type ListenCollectionProps<M extends Record<string, unknown> = Record<string, unknown>> =
     FetchCollectionProps<M> &
@@ -262,7 +262,7 @@ export type ListenCollectionProps<M extends Record<string, unknown> = Record<str
     };
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface SaveProps<M extends Record<string, unknown> = Record<string, unknown>> {
     path: string;
@@ -316,7 +316,7 @@ export interface SaveProps<M extends Record<string, unknown> = Record<string, un
  * row, and two writes carrying the same tag could both pass the comparison,
  * because neither saw the other's write before making its own.
  *
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface RowPrecondition {
     /**
@@ -335,7 +335,7 @@ export interface RowPrecondition {
 }
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface SaveManyProps<M extends Record<string, unknown> = Record<string, unknown>> {
     path: string;
@@ -369,7 +369,7 @@ export interface SaveManyProps<M extends Record<string, unknown> = Record<string
  * a read takes, AND-ed. At least one condition — a filtered write with none
  * would address every row, and is refused (`FILTER_REQUIRED`).
  *
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface WriteFilterProps<M extends Record<string, unknown> = Record<string, unknown>> {
     path: string;
@@ -378,7 +378,7 @@ export interface WriteFilterProps<M extends Record<string, unknown> = Record<str
 }
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface UpdateWhereProps<M extends Record<string, unknown> = Record<string, unknown>> extends WriteFilterProps<M> {
     /** What to set on every row the filter matches; field operations (`$inc`, …) included. */
@@ -386,7 +386,7 @@ export interface UpdateWhereProps<M extends Record<string, unknown> = Record<str
 }
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface DeleteWhereProps<M extends Record<string, unknown> = Record<string, unknown>> extends WriteFilterProps<M> {
     /** See {@link DeleteProps.hard}. */
@@ -394,7 +394,7 @@ export interface DeleteWhereProps<M extends Record<string, unknown> = Record<str
 }
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface UpdateManyProps<M extends Record<string, unknown> = Record<string, unknown>> {
     path: string;
@@ -410,7 +410,7 @@ export interface UpdateManyProps<M extends Record<string, unknown> = Record<stri
 }
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface DeleteProps<M extends Record<string, unknown> = Record<string, unknown>> {
     /**
@@ -444,7 +444,7 @@ export interface DeleteProps<M extends Record<string, unknown> = Record<string, 
 }
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface DeleteManyProps<M extends Record<string, unknown> = Record<string, unknown>> {
     path: string;
@@ -462,7 +462,7 @@ export interface DeleteManyProps<M extends Record<string, unknown> = Record<stri
  * columns are not the target's: two posts sharing a tag see one tag and two
  * different links.
  *
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface UpdateRelationPivotProps {
     /** The nested relation path, e.g. `posts/1/tags`. */
@@ -479,7 +479,7 @@ export interface UpdateRelationPivotProps {
  * `path` rather than a slug, because a batch entry addresses rows exactly as
  * the single-row props do and a nested path is a legal address there.
  *
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface BatchWriteOperation<M extends Record<string, unknown> = Record<string, unknown>> {
     op: "create" | "update" | "upsert" | "delete";
@@ -502,7 +502,7 @@ export interface BatchWriteOperation<M extends Record<string, unknown> = Record<
 }
 
 /**
- * @internal
+ * Shared between Corabase packages; apps do not import it.
  */
 export interface BatchWriteProps<M extends Record<string, unknown> = Record<string, unknown>> {
     operations: BatchWriteOperation<M>[];

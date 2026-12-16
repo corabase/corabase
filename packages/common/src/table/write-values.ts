@@ -95,7 +95,7 @@ export function databaseOwnsDefault(column: ColumnDescriptor): boolean {
  *
  * @group Table
  *
- * @internal Shared with @corabase/server-postgres's driver; not part of the public API.
+ * Shared with @corabase/server-postgres's driver; not part of the public API.
  */
 export function stampModifier(stamp: ColumnStamp): string {
     const on = stamp.on === "create" ? "Create" : "Update";

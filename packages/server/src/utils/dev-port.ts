@@ -82,11 +82,11 @@ export const DEV_PORT_FILENAME = PROJECT_FILES.devPort.name;
  *
  * Resolves with the port that was actually bound.
  *
- * @internal Not part of the stable public API. Exported only because the
- * official app template (`packages/cli/templates/template/backend/src/index.ts`
- * and `app/backend/src/index.ts`) calls it directly in dev mode. Its dev-only
- * port-affinity behavior is an implementation detail and may change without
- * a major version bump.
+ * Public: the backend entrypoint every scaffold and `cora eject` writes
+ * (`packages/cli/templates/eject/backend/src/index.ts`, `app/backend/src/index.ts`)
+ * calls it, so its name and signature are frozen. How it picks a port in dev
+ * (port affinity, the `.corabase-dev-port` file) is not, and may change in a
+ * minor.
  */
 export function listenWithPortRetry(
     server: Server,
@@ -455,7 +455,7 @@ function writeDevFiles(dir: string, bound: number, requested: number, serviceKey
  * server has taken `state.json` over. A `cora start` that stopped beside a
  * running `cora dev` used to delete dev's files — see `heldByAnotherServer`.
  *
- * @internal Not part of the stable public API. See {@link listenWithPortRetry}.
+ * Public, as {@link listenWithPortRetry} is: the scaffolded entrypoint calls it.
  */
 export function cleanupDevPortFile(dir: string): void {
     const owner = readStateOwner(dir);

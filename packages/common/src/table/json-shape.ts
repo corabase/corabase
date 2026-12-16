@@ -82,7 +82,7 @@ export function jsonPositions(
  *
  * @group Table
  *
- * @internal Shared with @corabase/server's upload limits; not part of the public API.
+ * Shared with @corabase/server's upload limits; not part of the public API.
  */
 export function formatJsonPath(path: readonly JsonPathStep[]): string {
     let out = "";

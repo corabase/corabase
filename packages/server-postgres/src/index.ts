@@ -26,13 +26,13 @@ export {
 export {
     DatabasePoolManager
 } from "./databasePoolManager";
+/**
+ * @internal The default users table, read by the `cora` CLI's `auth`
+ * commands when a project has no generated schema. The auth tables are not
+ * public API: the server creates and migrates them.
+ */
 export {
-    createAuthSchema,
-    recoveryCodes,
     users
-} from "./schema/auth-schema";
-export type {
-    User
 } from "./schema/auth-schema";
 export {
     generateSchema

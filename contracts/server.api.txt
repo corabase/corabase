@@ -6,97 +6,51 @@
 
 ## @corabase/server
 class ApiError { badRequest, code, conflict, databaseUnavailable, details, expected, forbidden, internal, notFound, serviceUnavailable, statusCode, unauthenticated, unauthorized }
-class BlockedUrlError
-class BundleError { hint }
 class CronScheduler { fetchJob, fetchJobs, getJob, getJobLogs, getJobLogsFromDb, jobIdsWhere, listJobs, listRejectedJobs, persistJobEnabled, registerJobs, rejectedJobsWhere, setClient, setJobEnabled, setStore, start, startJob, stop, triggerJob, unregisterJob }
-class DefaultDriverRegistry { create, get, getDefault, getOrDefault, has, list, register, size }
-class DefaultStorageRegistry { create, get, getDefault, getOrDefault, has, list, register, size }
 class GCSStorageController { deleteObject, getMetadata, getObject, getObjectStream, getSignedUrl, getType, knownBuckets, listObjects, maxFileSize, putObject, putObjectStream, statObject, storageLocation }
 class LocalStorageController { deleteObject, getAbsolutePath, getBasePath, getObject, getObjectStream, getSignedUrl, getType, isCaseInsensitive, knownBuckets, listObjects, maxFileSize, putObject, putObjectStream, statObject, storageLocation }
 class McpToolError
-class MetricsRegistry { incrementCounter, observe, onRender, recordRequest, render, requestTotalsBySurface, setCounter, setGauge, startedAt }
 class ObjectTooLargeError { maxBytes }
 class PermanentJobError
 class PlatformStorageController { deleteObject, getMetadata, getObject, getObjectStream, getSignedUrl, getType, knownBuckets, listObjects, maxFileSize, putObject, putObjectStream, sign, statObject, storageLocation }
 class RawHtml { toString, value }
 class S3StorageController { deleteObject, getMetadata, getObject, getObjectStream, getSignedUrl, getType, knownBuckets, listObjects, maxFileSize, putObject, putObjectStream, statObject, storageLocation }
-class SMTPEmailService { close, isConfigured, send, verifyConnection }
 class SchemaLoadError { code, file }
-class StoragePolicyError
-class TableRegistry { authTable, get, list, named, replaceAll, revision, setHooks, table, tables }
-class TransformCache { buildKey, get, set }
-class TusHandler { create, delete, head, options, patch, startCleanup }
-class UnknownDatabaseError { databaseKey, knownKeys }
 class UnknownStorageSourceError { knownKeys, storageId }
 class WebhookDispatcher { deliverQueuedJob, enqueueEntityChange, flush, onEntityChange, sendTest, setWebhooks, watchesTable }
-const ACCOUNT_SCOPED_STORAGE_BASES
-const BACKGROUND_WORKERS_METRIC
-const BATCH_REF_KEY
-const CONCURRENT_DDL_SQLSTATES
 const CORS_EXPOSED_HEADERS
 const DATABASE_UNAVAILABLE_MESSAGE
-const DATA_SCOPE_VOCABULARY { defaultScope, supported }
-const DEFAULT_DRIVER_ID
-const DEFAULT_MAX_FILE_SIZE
-const DEFAULT_REFERRER_POLICY
-const DEFAULT_STORAGE_ID
 const DOCUMENT_MIME_TYPES
-const ENV_PREFIX
-const ETAG_HEADER
 const FIELD_OPERATORS
-const IF_MATCH_HEADER
 const IMAGE_MIME_TYPES
-const LEGACY_ENV_PREFIX
-const LEGACY_PROBE_HEADER
 const LEGACY_WEBHOOK_DELIVERY_TASK
 const MCP_APP_URI
 const MCP_VIEW_TOOLS
-const PROBE_HEADER
-const PROBE_REQUESTS_METRIC
 const RUNTIME_BUNDLE_MOUNT
 const RUNTIME_DEFAULT_MAX_BODY_SIZE
-const RUNTIME_HEALTH_PATH
 const RUNTIME_LIVENESS_PATH
-const RUNTIME_MIN_TERMINATION_GRACE_SECONDS
 const RUNTIME_PRESTOP_DRAIN_SECONDS
 const RUNTIME_PROBE_PATHS { liveness, readiness, startup }
 const RUNTIME_STARTUP_BUDGET_SECONDS
-const SCHEDULED_JOBS_METRIC
 const SHOW_APP_CODE_GUIDE
 const SHOW_APP_ESSENTIALS
-const SHOW_APP_GUIDE_TOOL
 const TOPOLOGY_ENV_VARS
 const UPLOAD_COLUMN_FIELD
 const UPLOAD_TABLE_FIELD
 const UPTIME_MONITOR_AGENTS
 const WEBHOOK_DELIVERY_TASK
-const authJwt
 const authRoles
 const authUid
 const col { bigint, bigserial, bit, boolean, bytea, char, cidr, custom, date, decimal, doublePrecision, enum, geopoint, halfvec, inet, integer, interval, json, jsonb, line, macaddr, macaddr8, numeric, point, real, serial, smallint, smallserial, sparsevec, storage, text, time, timestamp, uuid, varchar, vector }
 const corabase { admin, apiKeys, apiPath, auth, backups, baseUrl, bucket, call, createStorageSource, cron, dataAsAdmin, email, fetchStorageSources, functions, personalKeys, push, resolveToken, rpc, schema, setAuthTokenGetter, setOnUnauthorized, setToken, simulate, sql, sqlAsAdmin, storage, storageRegistry, ws }
 const errorHandler
-const fileTokenAuth
 const json { array, boolean, date, geopoint, number, object, oneOf, storage, string, unknown }
 const logger { child, debug, error, info, warn }
-const looksLikeFieldOp
-const optionalAuth
 const policy { and, authClaim, authRoles, authUid, authenticated, compare, existsIn, false, field, literal, not, or, outerField, raw, registered, rolesContain, rolesOverlap, serverContext, true }
-const queryTokenAuth
 const rel { belongsTo, hasMany, hasOne, manyToMany, via }
 const requireAdmin
 const requireAuth
-function _resetCorabaseMock
-function _setCorabaseMock
-function accessModelFromAuthTable
-function activeDevEmailSink
-function aliasLegacyEnvironment
-function assertAllowedOutboundUrl
-function assertDistinctSuffixes
-function assertEmailLinkBases
-function assertEveryKindBindable
 function assertFieldOpsValid
-function assertIfMatch
 function assertNestedWriteAllowed
 function assertNoFieldOpsOnCreate
 function assertNoUserUpsert
@@ -104,74 +58,41 @@ function assertQueryFieldsReadable
 function assertRelationReadScopes
 function assertRelationWriteScopes
 function assertUploadWithinColumnLimits
-function assertUploadWithinPathLimits
 function assertUserCreationBodyValid
 function assertWriteRequestValid
 function backupStorageFromEnv
-function blockedAddressReason
 function bootFromBundle
+function bucket
 function builtInTableClash
 function builtInTableClashMessage
-function callerScopes
-function classifyProbe
-function classifySurface { collection, surface }
 function cleanupDevPortFile
-function clearActiveDevEmailSink
 function compileLoadedSchema
 function compileSchemaDefs
-function compileStoragePolicies
+function composeTableHooks
 function configureAccess
 function configureJwt
 function createAppleProvider
-function createBackupLinkRoutes
 function createBackupRoutes
-function createBitbucketProvider
 function createBuiltinAuthAdapter
 function createCallContext
-function createContractRoutes
 function createCorabaseBackend
-function createCronRoutes
-function createCronStore
 function createCustomAuthAdapter
-function createDbAdminRoutes
-function createDbCatalogRoutes
-function createDbInsightsRoutes
 function createDdlBootstrapper
-function createDevEmailSink
-function createDiscordProvider
 function createEmailService
-function createFacebookProvider
-function createFunctionRoutes
 function createGitHubProvider
-function createGitLabProvider
 function createGoogleProvider
 function createHistoryRoutes
-function createJobQueue
-function createJobStore
-function createJwksRoutes
 function createJwtService
-function createLinkedinProvider
-function createMetricsMiddleware
-function createMetricsRoutes
 function createMicrosoftProvider
-function createRlsAudit
-function createSlackProvider
 function createSourceBundle
-function createSpotifyProvider
 function createStorageController
-function createStorageRoutes
-function createTwitterProvider
-function createUnconfiguredEmailService
-function createUploadConstraintResolver
-function createUploadPathResolver
 function createUserThroughAuthTable
 function createWebPushSender
 function createZeroCodeBundle
+function database
 function decideImpersonation
 function declareCrons
 function declaredErrorAnswer
-function declaredUniqueTargets
-function defaultBackoff
 function defineAuthTable
 function defineCron
 function defineFunction
@@ -179,15 +100,8 @@ function defineRpc
 function defineTable
 function defineView
 function describeMismatch
-function devEmailSinkFor
-function drainBackgroundWork
-function envSuffixForKey
 function escapeHtml
-function extractDbError
-function extractLinks
 function extractUserFromToken
-function generateSecurePassword
-function generateVapidKeys
 function getAccessModel
 function getApiKey
 function getDriver
@@ -196,7 +110,6 @@ function getEmailChangeTemplate { html, subject, text }
 function getEmailOtpTemplate { html, subject, text }
 function getEmailVerificationTemplate { html, subject, text }
 function getEnv
-function getJwks { keys }
 function getMagicLinkTemplate { html, subject, text }
 function getPasswordResetTemplate { html, subject, text }
 function getRequestId
@@ -207,130 +120,69 @@ function getUserId
 function getUserInvitationTemplate { html, subject, text }
 function getUserProfile
 function getWelcomeEmailTemplate { html, subject, text }
-function hasAsymmetricSigningKey
-function hasFieldOps
-function hasRole
 function hasScope
 function hashPassword
-function honoHttpExceptionStatus
 function html
-function httpMethodToOperation
-function identityResolved
-function implicitDeclaration
 function initializeCorabaseBackend
-function initializeDataSource
 function initializeDataSources
 function installShutdownHandlers
 function installUnhandledRejectionHandler
-function isAcceptedFile
 function isAdmin
-function isApiKeyToken
-function isAuthAdapter
 function isAuthTable
-function isAuthTableDef
 function isAuthenticated
 function isConcurrentDdlRace
-function isDataException
-function isDatabaseAdapter
 function isDatabaseUnreachable
 function isDuplicateObjectRace
-function isErrorStatus
 function isLocalhostOrigin
 function isNodeRuntime
-function isRpcDef
 function isSchemaLoadError
 function isTableDef
-function isTopologyEnvVar
-function isTransformableImage
-function isUncountedPath
 function isViewDef
 function lazyResource
-function legacyEnvironmentConflicts
 function listBackupObjects
 function listenWithPortRetry
 function loadBackendSchema
 function loadBootEnv
-function loadBundle
-function loadBundleProjectExports
-function loadBundleSchema
 function loadCrons
 function loadEnv
 function loadFunctions
-function matchUptimeMonitor
-function mcpAppBaseUri
 function mcpCallerDriver
 function mcpViewToolInputSchema
-function oauthCodeFlowSchema
 function overridableSecurityHeaders
-function parseBackupDestination
-function parseBackupTimestamp
-function parseFieldOp
-function parseTransformOptions
-function pendingBackgroundWork
 function pgEnum
-function pkceTokenParams
-function providerVerifiedEmail
+function queue
 function raw
 function rawQueryLoggingEnabled
 function readBackupBytes
-function readBundleManifest
 function readUploadColumnContext
-function realtimeSocketPath
 function refuseUnhonouredImpersonation
-function registerDevEmailSink
-function registerResourceResolver
-function reportSimulatedContext
 function requireDriver
 function requireEnv
 function requireRole
 function requireScope
-function resolveApiKey
-function resolveAuthHooks
-function resolveAuthOptions
 function resolveBatchRefs
 function resolveConflictTarget
-function resolveCorsOrigin
 function resolveDataSources
-function resolveDeclaredTables
-function resolveEmailBranding { appName, logoUrl }
-function resolveEmailLinkBase
-function resolveEmailOptions
-function resolveModulePath
 function resolveRequireAuth
-function resolveStorageAccessControl
 function resolveStorageBackend
 function resolveStorageSources
 function resourceResolver
-function resourceResolvers
 function rowETag
 function runFromBundle
 function runtimeKey
 function safeCompare
-function schemaDriftRemedy { lines, short }
 function serveSPA
 function setDefaultBackend
 function setLogOutput
 function showAppArtifactGuide
 function splitFieldOps { fieldOps, values }
 function sql
-function storagePoliciesFromEnv
-function storagePoliciesFromRules
 function storageRuleProblems
-function subscriptionIdOf
-function summarizeRlsScan { level, message }
-function tablesReachedByRead
-function tablesReachedByWrite
-function transformImage
-function tryVerifyOidcIdToken
-function unbindableKinds
-function validateApiKey
-function validateCronExpression
+function topic
 function validatePasswordStrength
 function verifyCredential
-function verifyOidcIdToken
 function verifyPassword
 function versionColumn
-function versionedMcpAppUri
 function waitUntil
 interface AccessControl { model, resolveKeyOwner }
 interface AccessTokenPayload { aal, amr, claims, displayName, email, exp, iat, isAnonymous, mfa_verified, photoURL, roles, sid, uid }
@@ -340,16 +192,12 @@ interface AnyRpcDef { brand, config, name }
 interface AnyTableDef { auth, brand, config, name }
 interface AnyViewDef { brand, config, name }
 interface ApiKey { created_at, created_by, expires_at, id, key_hash, key_prefix, kind, last_used_at, name, owner_uid, rate_limit, revoked_at, roles, scopes, updated_at }
-interface ApiKeyIdentity { apiKey, roles, scopes, uid }
 interface ApiKeyMasked { created_at, created_by, expires_at, id, key_prefix, kind, last_used_at, name, owner_uid, rate_limit, revoked_at, roles, scopes, updated_at }
-interface ApiKeyRefusal { message }
 interface ApiKeyStore { createApiKey, ensureTable, findByKeyHash, getApiKeyById, listApiKeys, revokeApiKey, updateApiKey, updateLastUsed }
 interface ApiKeyWithSecret { created_at, created_by, expires_at, id, key, key_prefix, kind, last_used_at, name, owner_uid, rate_limit, revoked_at, roles, scopes, updated_at }
-interface ApiResponse { data, error, meta }
 interface AttachRealtimeOptions { path }
 interface AuthHooks { afterLogout, afterUserCreate, afterUserDelete, beforeEmailChange, beforeLogin, beforeUserCreate, beforeUserDelete, customizeAccessToken, hashPassword, onAdminCreateUser, onAdminResetPassword, onAuthenticated, onMfaVerified, onPasswordReset, transformAuthResponse, validatePasswordStrength, verifyCredentials, verifyPassword }
 interface AuthLimiters { default, named, recipientEmail, strict, verificationEmail }
-interface AuthMiddlewareOptions { apiKeyStore, driver, requireAuth, resolveDriver, serviceKey, validator }
 interface AuthRepository { applyPendingEmailChange, assignDefaultRole, claimMfaFactorCounter, createMagicLinkToken, createMfaChallenge, createMfaFactor, createPasswordResetToken, createRecoveryCodes, createRefreshToken, createUser, deleteAllMagicLinkTokensForUser, deleteAllPasswordResetTokensForUser, deleteAllRecoveryCodes, deleteAllRefreshTokensForUser, deleteExpiredTokens, deleteGuest, deleteMfaFactor, deleteRefreshToken, deleteRefreshTokenById, deleteUser, findPendingEmailChange, findRefreshTokenByHash, findValidMagicLinkToken, findValidPasswordResetToken, firstUserIds, getAccountAccessState, getMfaChallengeById, getMfaFactorById, getMfaFactors, getPendingEmailChange, getTokensValidAfter, getUnusedRecoveryCodeCount, getUserByEmail, getUserById, getUserByIdentity, getUserByVerificationToken, getUserIdentities, getUserRoleIds, getUserWithRoles, hasVerifiedMfaFactors, linkUserIdentity, listGuests, listRefreshTokensForUser, listUsers, listUsersPaginated, markMagicLinkTokenUsed, markPasswordResetTokenUsed, markRefreshTokenRotated, mergeUserMetadata, pruneRefreshTokens, recordMfaChallengeAttempt, revokeRefreshTokenSession, setEmailVerified, setPendingEmailChange, setTokensValidAfter, setUserDisabled, setUserRoles, setVerificationToken, unlinkUserIdentity, updateMfaFactorSecret, updatePassword, updateUser, useRecoveryCode, verifyMfaChallenge, verifyMfaFactor }
 interface AuthTableConfig { auth, checks, columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
 interface AuthTableOptions { onCreateUser, onResetPassword, personalKeys, roles, scopes }
@@ -361,23 +209,21 @@ interface BackendServices { access, apiKeyStore, authAdapter, authLimiters, clie
 interface BackupRoutesConfig { getDestination, getSchedule, scheduledElsewhere, storageFor }
 interface BootOptions { bundle, bundleDir, bundleFallbackDir, handleSignals, listen, provisionSchema, studioDir, zeroCode }
 interface BootedRuntime { app, backend, bundle, dataSources, env, port, server, shutdown }
+interface BucketOptions { account, default, engine, label, orphanSweep, publicRead, transport }
 interface BuiltinAuthAdapterConfig { access, allowAnonymous, allowRegistration, allowUserLookup, allowedRedirectUris, authHooks, authRepository, authTableHooks, captcha, cookieAuth, defaultRole, deviceLogin, disableSelfRegistration, emailConfig, emailService, enableEmailOtp, enableMagicLink, jwt, limiters, magicLinkCreatesUsers, oauthProviders, platformSignIn, refreshTokenReuse, refreshTokenReuseIntervalSeconds, requireEmailVerification, resolveDefaultRole, serviceKey }
-interface BundleProjectExports { hooks, storageAuthorize }
 interface BundleSchema { enums, relations, tables }
-interface CapturedEmail { at, html, id, links, messageId, subject, text, to }
 interface CollectionSubscriptionConfig { clientId, databaseId, filter, limit, logical, offset, order, orderBy, path, searchExplain, searchString, startAfter }
 interface ColumnAfterReadProps { context, path, table, value, values }
 interface ColumnBeforeSaveProps { context, id, path, previousValue, previousValues, status, table, value, values }
 interface ColumnDescriptor { access, column, default, derived, description, element, foreignKeyOf, generated, json, key, nullable, oneOf, primaryKey, private, readOnly, rollup, semantic, stamp, storage, transforms, type, unique, validate, vectorIndex }
 interface ColumnTransform { afterRead, beforeSave }
 interface CompiledSchema { descriptors, tables }
-interface ConditionBuilder { buildFilterConditions, buildSearchConditions, combineConditionsWithAnd, combineConditionsWithOr }
 interface ContractRoutesConfig { runtimeVersion, schemaTables }
 interface CorabaseApiError { code, details, statusCode }
 interface CorabaseAuthConfig { accessExpiresIn, activeKid, allowAnonymous, allowRegistration, allowUserLookup, allowedRedirectUris, apple, bitbucket, captcha, cookieAuth, defaultRole, deviceLogin, disableSelfRegistration, discord, email, emailOtp, facebook, github, gitlab, google, hooks, jwtSecret, linkedin, magicLink, magicLinkCreatesUsers, microsoft, providers, refreshExpiresIn, refreshTokenReuse, refreshTokenReuseIntervalSeconds, requireAuth, requireEmailVerification, serviceKey, signingKeys, slack, spotify, twitter }
 interface CorabaseBackend { attachRealtime, auth, corabase, cronScheduler, driver, driverRegistry, fetch, getTableDescriptor, getTableDescriptors, healthCheck, history, jobQueue, metricsHistory, mount, realtimeService, realtimeServices, reloadSchema, routes, services, setTableHooks, shutdown, start, storageController, storageRegistry, verifyCredential }
-interface CorabaseBackendConfig { app, auth, baas, basePath, bootstrappers, compression, corsHandled, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsSelection, functionsTimeoutMs, functionsUpstream, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, provisionSchema, provisioningDriverResult, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, runtimeVersion, schemaDir, schemaEditor, schemaTables, schemaVersion, server, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tableDescriptors, tables, uiConfigFile }
-interface CorabaseBackendOptions { auth, baas, bootstrappers, compression, corsHandled, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsSelection, functionsTimeoutMs, functionsUpstream, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, provision, provisioningDriverResult, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, runtimeVersion, schemaDir, schemaEditor, schemaTables, schemaVersion, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tableDescriptors, tables, uiConfigFile }
+interface CorabaseBackendConfig { app, auth, baas, basePath, bootstrappers, compression, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsTimeoutMs, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, schemaDir, schemaEditor, schemaTables, schemaVersion, server, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tableDescriptors, tables, uiConfigFile }
+interface CorabaseBackendOptions { auth, baas, bootstrappers, compression, cronPersistence, crons, cronsDir, csrf, database, defaultRls, enableSwagger, functions, functionsDir, functionsTimeoutMs, history, hooks, jobs, liveSchema, logging, maxBodySize, mcp, ownership, provision, push, rateLimit, requireFilesLoaded, rlsAudit, rpc, schemaDir, schemaEditor, schemaTables, schemaVersion, sqlDir, storage, storageAuthorize, storageDownloadTokenTtl, storageInsecureAllowAnyAuthenticated, storagePolicies, storagePublicRead, storageRenditionCache, storageTriggers, surfaces, tableDescriptors, tables, uiConfigFile }
 interface CorabaseFunctionContext { corabase }
 interface CorabaseRoutes { admin, auth, cron, data, functions, meta, push, rpc, schema, storage }
 interface CountOptions { databaseId, filter, logical, searchString }
@@ -390,14 +236,10 @@ interface CronLogSweep { counted, deleted }
 interface CronStore { ensureTable, fetchJobStates, fetchJobStats, fetchLogs, fetchRunSummaries, insertLog, releaseRunLease, saveEnabledOverride, sweepClaims, sweepLogs, tryAcquireRunLease, tryClaimRun }
 interface DataRepository { checkUniqueField, count, delete, fetchCollection, fetchOne, save, searchRows }
 interface DatabaseConnection { close, isConnected, type }
-interface DbAdminRoutesOptions { admin, getServedTables, reloadSchema }
-interface DbCatalogRoutesOptions { admin, reloadSchema, sources }
-interface DbInsightsRoutesOptions { admin, getServedTables, loadRlsCheck, sources }
+interface DatabaseOptions { databaseId, engine, extensions, label, migrations, rls, transport }
 interface DdlBootstrapper { ensureObject, isReadable, step }
 interface DeclaredErrorAnswer { code, details, expected, message, status }
-interface DeclaredTables { defs, descriptors, rpc, source, tables }
 interface DefineFunctionOptions { timeoutMs }
-interface DevEmailSink { clear, list, sendEmail }
 interface DriverConnection { connectionString, db, pool, query }
 interface DriverRegistry { get, getDefault, getOrDefault, has, list, register, size }
 interface EmailConfig { appName, from, logoUrl, magicLinkUrl, resetPasswordUrl, sendEmail, smtp, templates, verifyEmailUrl }
@@ -412,7 +254,6 @@ interface FunctionUser { email, roles, uid }
 interface GCSStorageConfig { allowedMimeTypes, bucket, credentials, keyFilename, maxFileSize, projectId, type }
 interface GoogleProviderConfig { clientId, clientSecret }
 interface GuestData { createdAt, id, lastSeenAt }
-interface ImageTransformOptions { fit, format, height, quality, width }
 interface ImpersonationRequest { audit, caller, credential, requestedUid, resolveUser }
 interface InitializedDataSource { bootstrapper, connection, driverPackage, driverVersion, engine, key }
 interface JobClaim { attempt, workerId }
@@ -432,8 +273,6 @@ interface LoadBackendSchemaOptions { importModule, projectRoot }
 interface LoadDirectoryOptions { importModule, onSkip }
 interface LoadedBundle { cronsDir, dir, functionsDir, hooksModule, isSource, isZeroCode, manifest, resourcesModule, sqlDir, staticApps, storageModule, tablesDir, uiConfigFile }
 interface LoadedCronJob { definition, id }
-interface LoadedFunction { app, name }
-interface LoadedFunctions { functions, problems }
 interface LoadedSchema { defaultRls, defs, dir, indexFile, rpc }
 interface LocalStorageConfig { allowedMimeTypes, basePath, baseUrl, implicit, maxFileSize, standsInFor, type }
 interface Logger { child, debug, error, info, warn }
@@ -444,14 +283,12 @@ interface McpStorageAccess { authorize, authorizeData, registry }
 interface McpToolAnnotations { destructiveHint, idempotentHint, openWorldHint, readOnlyHint }
 interface McpToolContext { authAdapter, caller, compileApp, driver, storage, tables, uiPreferences }
 interface McpToolDefinition { annotations, confirm, description, inputSchema, modelResult, name, offeredWithView, outputSchema, ownText, requiredScope, run, structuredContent, title, ui, wholeScope }
-interface MetricsHandle { middleware, registry, setKnownCollections }
 interface MfaChallengeInfo { attempts, createdAt, factorId, id, ipAddress, verifiedAt }
 interface MfaFactor { createdAt, factorType, friendlyName, id, lastUsedCounter, uid, updatedAt, verified }
 interface MfaRepository { claimMfaFactorCounter, createMfaChallenge, createMfaFactor, createRecoveryCodes, deleteAllRecoveryCodes, deleteMfaFactor, getMfaChallengeById, getMfaFactorById, getMfaFactors, getUnusedRecoveryCodeCount, hasVerifiedMfaFactors, recordMfaChallengeAttempt, updateMfaFactorSecret, useRecoveryCode, verifyMfaChallenge, verifyMfaFactor }
 interface NestedWriteHop { parent, relation, target }
 interface OAuthProvider { id, publicClientId, schema, verify }
 interface OAuthProviderProfile { displayName, email, emailVerified, photoUrl, providerId }
-interface OutboundUrlGuardOptions { allowPrivateNetworks, lookup }
 interface PaginatedGuestsResult { guests, total }
 interface PaginatedUsersResult { limit, offset, total, users }
 interface ParsedFieldOp { operand, operator }
@@ -459,7 +296,6 @@ interface PasswordResetTokenInfo { expiresAt, uid }
 interface PasswordValidationResult { errors, valid }
 interface PendingEmailChange { email, sentAt }
 interface PgEnum { enumName, enumValues }
-interface PgLikeError { address, code, column, constraint, detail, hint, message, port, schema, table }
 interface PlatformStorageConfig { allowedMimeTypes, brokerUrl, maxFileSize, projectId, serviceKey, source, type }
 interface ProvisionOptions { realtime, tables }
 interface PushDelivery { body, statusCode }
@@ -473,23 +309,19 @@ interface PushTarget { auth, endpoint, p256dh }
 interface PutObjectOptions { uploadLimits }
 interface PutObjectStreamProps { bucket, contentType, key, maxBytes, stream }
 interface PutObjectStreamResult { bucket, key, size, storageUrl }
-interface QueryFilter { field, operator, value }
-interface QueryOptions { count, cursor, distinct, fields, include, limit, logical, offset, orderBy, vectorSearch, where, withDeleted }
+interface QueueHandle { engine, enqueue, handler, key, kind, label, options, toString, transport, usedBy }
+interface QueueOptions { engine, label, maxAttempts, transport }
 interface QueuedWebhookDelivery { deliveryId, event, payload, webhookId }
 interface RealtimeProvider { counts, destroy, health, notifyUpdate, onServerReady, setScopeRunner, stopListening, subscribeToCollection, subscribeToOne, unsubscribe }
-interface RecoveryCode { id, uid, usedAt }
 interface RefreshTokenInfo { aal, createdAt, expiresAt, id, ipAddress, method, revoked, rotatedAt, sessionId, sessionStartedAt, tokenHash, uid, userAgent }
 interface RefreshTokenSession { aal, id, method, rotatedFrom, startedAt }
-interface RelationReach { table, via }
 interface RelationReadRequest { include, logical, orderBy, where }
 interface ResolveContext { defaultBasePath, production }
 interface ResolveStorageOptions { production }
 interface ResolvedDataSourceConfig { adminConnectionString, connectionString, directConnectionString, driverPackage, engine, isDefault, key, poolConfig, pooled, readConnectionString }
 interface ResourceResolver { accountScoped, kind, reads, resolve }
 interface RestTables { descriptors, served }
-interface RlsAudit { runNow, start, status, stop }
 interface RlsAuditConfig { connectionString, enabled, intervalMs, runOnBoot, scan, schemas, statementTimeoutMs, warnAtSeverity }
-interface RlsAuditStatus { enabled, lastError, lastRunAt, reason, result }
 interface RlsDescriptor { declaredDefaultPolicies, defaultPolicies, inherited, junctions, policies, posture, required, rules }
 interface RlsScanFinding { id, severity, target, title }
 interface RlsScanResult { database, findings, scannedAt, stats }
@@ -499,11 +331,10 @@ interface RpcDef { brand, config, name }
 interface RpcRateLimit { limit, windowMs }
 interface S3StorageConfig { accessKeyId, allowedMimeTypes, bucket, endpoint, forcePathStyle, maxFileSize, region, secretAccessKey, type }
 interface SMTPConfig { auth, host, maxConnections, name, port, secure, timeoutMs }
-interface SchemaProvisioningOptions { provision }
 interface SchemaTablesOptions { persons, public }
 interface SearchOptions { databaseId, filter, limit, order, orderBy }
 interface ServedTable { table }
-interface ShutdownHandlerOptions { exit, onCleanup, signals, timeoutMs }
+interface ShutdownHandlerOptions { onCleanup, signals, timeoutMs }
 interface SingleSubscriptionConfig { clientId, id, path }
 interface SqlTemplate { brand, text }
 interface StorageAuthorizeContext { bucket, data, key, operation, storageId, user }
@@ -513,7 +344,6 @@ interface StorageController { deleteObject, getMetadata, getObject, getObjectStr
 interface StoragePolicy { allow, operations, path }
 interface StoragePolicyContext { bucket, data, key, operation, params, storageId, user }
 interface StorageRegistry { get, getDefault, getOrDefault, has, list, register, size }
-interface StorageRoutesConfig { authAdapter, authorize, authorizeData, basePath, controller, downloadTokenTtlSeconds, maxFileSize, publicRead, registry, renditionCache, requireAuth, sources, triggers, uploadConstraints, uploadPathConstraints }
 interface StoredObjectInfo { contentType, lastModified, size }
 interface StoredObjectRange { end, start }
 interface StoredObjectStream { contentType, lastModified, range, size, stream }
@@ -532,6 +362,8 @@ interface TableIndex { columns, include, reason, unique, using, where }
 interface TableIndexKey { column, direction, nulls }
 interface TableTenant { bypassRoles, field, from }
 interface TokenRepository { createMagicLinkToken, createPasswordResetToken, createRefreshToken, deleteAllMagicLinkTokensForUser, deleteAllPasswordResetTokensForUser, deleteAllRefreshTokensForUser, deleteExpiredTokens, deleteRefreshToken, deleteRefreshTokenById, findRefreshTokenByHash, findValidMagicLinkToken, findValidPasswordResetToken, getAccountAccessState, getTokensValidAfter, listRefreshTokensForUser, markMagicLinkTokenUsed, markPasswordResetTokenUsed, markRefreshTokenRotated, pruneRefreshTokens, revokeRefreshTokenSession, setTokensValidAfter }
+interface TopicHandle { engine, key, kind, label, options, publish, subscription, toString, transport, usedBy }
+interface TopicOptions { delivery, engine, label, maxAttempts, transport }
 interface UpdateApiKeyRequest { expires_at, name, rate_limit, roles, scopes }
 interface UploadConstraints { acceptedFiles, maxSize, source }
 interface UserData { createdAt, disabled, displayName, email, emailVerificationSentAt, emailVerificationToken, emailVerified, id, isAnonymous, metadata, passwordHash, photoUrl, updatedAt }
@@ -549,24 +381,20 @@ module z
 type ApiKeyKind
 type AuthMethod
 type AuthResult
-type BackendFactory
 type BackendStorageConfig
 type BackgroundWork
 type BackupDestination
+type BucketHandle
 type ColumnsShape
-type ConditionBuilderStatic { buildFilterConditions, buildSearchConditions, combineConditionsWithAnd, combineConditionsWithOr }
 type CorabaseBackendInstance
 type CorabaseBootEnv
 type CorabaseEnv
-type CorsOriginResolver
 type CronRunLease
 type CronsRecord
-type DataOperation
+type DatabaseHandle
 type DefaultRls
-type DrizzleClient
 type EmailChangeNoticeTemplateFunction
 type EmailChangeTemplateFunction
-type EmailLinkKind
 type EmailOtpTemplateFunction
 type EmailVerificationTemplateFunction
 type EnvBag
@@ -586,23 +414,17 @@ type JwtSigningAlgorithm
 type LegacyCorabaseEnv { REBASE_READ_MAX_LAG_MS, REBASE_READ_STICKY_MS, REBASE_SERVICE_KEY }
 type MagicLinkTemplateFunction
 type McpViewToolName
-type MetricSurface
 type NestedWriteKind
 type PasswordResetTemplateFunction
 type PolicyCondition
 type PolicyExpression
 type PolicyOperand
 type PolicyShorthand
-type ProbeKind
 type PublicJwk
 type PushPayload
 type PushPayloadInput
 type RelationDescriptor
-type RelationWriteReach
 type RelationsShape
-type ResolveUploadConstraints
-type ResolveUploadPathConstraints
-type ResolvedAuthHooks
 type ResourceResolution
 type RlsPosture
 type RlsScanner
@@ -620,9 +442,7 @@ type StorageAuthorize
 type StorageOperation
 type StoragePolicyPredicate
 type TableIndexPredicate
-type TableLookup
 type TableRow
-type TopologyEnvVar
 type UserInvitationTemplateFunction
 type WelcomeEmailTemplateFunction
 
@@ -647,13 +467,11 @@ const BUILT_IN_SCOPE_DESCRIPTIONS
 const BUNDLE_FORMAT_VERSION
 const CANONICAL_TO_REST
 const CLIENT_VERSION_HEADER
-const COLUMN_BRAND
 const CORABASE_ADMIN_REQUEST_ROLE
 const CORABASE_ADMIN_ROLE
 const CORABASE_SCHEMA
 const CORABASE_STORAGE_REFERENCE_SCHEME
 const DATA_PLANE_SCOPES
-const DEFAULT_CAPABILITIES { filterOperators, filterableRelationKinds, key, label, relationAggregateSorts, supportsColumnTypes, supportsRLS, supportsRealtime, supportsReferences, supportsRelationFieldFilters, supportsRelations, supportsSQLAdmin, supportsSchemaAdmin, supportsSubcollections, supportsVectors }
 const DEFAULT_COMMIT_PATHS { schemaFile }
 const DEFAULT_DATA_SOURCE_KEY
 const DEFAULT_FILTERABLE_RELATION_KINDS
@@ -665,19 +483,16 @@ const DEFAULT_SEARCH_COLUMN
 const DEFAULT_SEARCH_LANGUAGE
 const DEFAULT_SEARCH_MODE
 const DEFAULT_SEARCH_WEIGHT
-const DEFAULT_STATIC_REDIRECT_STATUS
 const DEFAULT_STORAGE_SOURCE_KEY
 const DEFAULT_TENANT_BYPASS_ROLES
 const DEFAULT_VECTOR_LIST_LIMIT
 const EMPTY_ACCESS_MODEL { roles, scopes }
 const FIELDLESS_AGGREGATES
 const FIELD_OPERATORS
-const FIREBASE_CAPABILITIES { filterOperators, filterableRelationKinds, key, label, relationAggregateSorts, supportsColumnTypes, supportsRLS, supportsRealtime, supportsReferences, supportsRelationFieldFilters, supportsRelations, supportsSQLAdmin, supportsSchemaAdmin, supportsSubcollections, supportsVectors }
 const IMPERSONATE_HEADER
 const IMPORTED_PASSWORD_HASH_ALGORITHMS
 const INCLUDE_COUNT_KEY
 const JSON_AUTH_FLOW_HEADERS
-const JSON_FIELD_BRAND
 const JUNCTION_PIVOT_KEY
 const KEY_MANAGEMENT_SCOPES
 const LEGACY_AUTH_FLOW_HEADER
@@ -687,18 +502,13 @@ const LEGACY_CORABASE_SCHEMA
 const LEGACY_CORABASE_USER_ROLE
 const LEGACY_IMPERSONATE_HEADER
 const LEGACY_LAYOUT_REMEDY
-const LEGACY_RLS_JWT_SQL
-const LEGACY_RLS_ROLES_SQL
 const LEGACY_RLS_SCHEMA
-const LEGACY_RLS_UID_SQL
 const LEGACY_SCHEMA_VERSION_HEADER
 const LEGACY_SCHEMA_VERSION_PREFIX
 const LEGACY_SIMULATE_API_KEY_ID_HEADER
 const LEGACY_SIMULATE_ROLE_HEADER
 const LEGACY_SIMULATE_USER_ID_HEADER
-const LEGACY_STORAGE_REFERENCE_SCHEME
 const LIST_OPS
-const MAX_IMPORTED_USER_ID_LENGTH
 const MAX_INCLUDE_DEPTH
 const MAX_LIST_LIMIT
 const MAX_USERS_PER_IMPORT
@@ -706,7 +516,6 @@ const MCP_APP_MODULES { @corabase/app, @corabase/cms, @corabase/ui, react, react
 const MCP_APP_MODULE_ALIASES { @rebasepro/app, @rebasepro/cms, @rebasepro/ui }
 const NULL_OPS
 const POLICY_EXPRESSION_KINDS
-const POSTGRES_CAPABILITIES { filterOperators, filterableRelationKinds, key, label, relationAggregateSorts, supportsColumnTypes, supportsRLS, supportsRealtime, supportsReferences, supportsRelationFieldFilters, supportsRelations, supportsSQLAdmin, supportsSchemaAdmin, supportsSubcollections, supportsVectors }
 const PRECOMPRESS_MIN_BYTES
 const PRE_CORA_RUNTIME_CONTRACT
 const PUBLIC_STORAGE_PREFIX
@@ -714,7 +523,6 @@ const RECOMMENDED_STORAGE_RULES
 const RELATION_BRAND
 const RELEVANCE_SORT_FIELD
 const RESERVED_BACKEND_PREFIXES
-const RESOURCE_GRAPH_VERSION
 const REST_TO_CANONICAL
 const RLS_IS_ANONYMOUS_SQL
 const RLS_IS_REQUEST_ROLE_SQL
@@ -733,7 +541,6 @@ const SIMULATE_USER_ID_HEADER
 const STATIC_REDIRECT_STATUSES
 const TABLE_BRAND
 const TABLE_HOOK_TIERS
-const TABLE_OPTION_KEYS
 const UI_PREFERENCE_FIELD_KEYS
 const UI_PREFERENCE_TABLE_KEYS
 const VIEW_BRAND
@@ -747,12 +554,12 @@ function aggregateGroupKey
 function amendResourceKind
 function bucket
 function buildResourceGraph
-function canonicalSchemaPayload
 function cleanUrlFor
 function columnDefFromWire
 function columnTypeLabel
 function compareStaticRoutes
 function compileStaticRedirects
+function composeTableHooks
 function computeSchemaVersion
 function containsStorageReference
 function database
@@ -797,8 +604,6 @@ function isColumnBuilder
 function isContentHashedFileName
 function isDataPlaneScope
 function isFieldOperation
-function isJsonColumnType
-function isJsonField
 function isNumericColumnType
 function isPercentileFraction
 function isPolicyExpressionKind
@@ -814,20 +619,15 @@ function isRpcDef
 function isSQLAdmin
 function isSchemaAdmin
 function isSchemaEditingAdmin
-function isSqlTemplate
-function isStaticRedirectStatus
 function isStorageReference
 function isTableDef
-function isTablePatchList
 function isTemporalColumnType
 function isTenantClaimSource
-function isTenantMembershipSource
 function isTextColumnType
 function isTimeZoneName
 function isUiTablePreferences
 function isUnsupported
 function isValidAppHost
-function isValidEngine
 function isViewDef
 function joinConditions
 function knownScopes
@@ -835,13 +635,11 @@ function legacySchemaReferences
 function matchStaticRoute
 function mergeUiTablePreferences
 function normalizeColumnAccess
-function normalizeColumnMask
 function normalizeRollup
 function normalizeRuntimeContract
 function normalizeStorage
 function normalizeValidation
 function parseAppAddress
-function parseByteSize
 function parseCaseFoldedFieldPath
 function parseEnvBoolean
 function parseFrameAncestor
@@ -873,7 +671,6 @@ function rewriteLegacySchemaReferences
 function rewriteLegacySchemaRlsFunctions
 function roleNameProblem
 function rulePatches
-function scopeAcceptsTarget
 function scopeGrants
 function scopeGrantsAny
 function scopeTargets
@@ -897,6 +694,7 @@ function tablePatchProblems
 function toCanonicalOp
 function toDriverAggregate
 function toDriverAggregateGroup
+function toFilterTuples
 function topic
 function uiTablePreferencesProblems
 function unsupportedMethod
@@ -1027,14 +825,12 @@ interface CorabaseBundleStatic { cleanUrls, cms, dir, frameAncestors, host, name
 interface CorabaseClient { admin, apiKeys, apiPath, auth, backups, baseUrl, bucket, call, createStorageSource, cron, data, dataAsAdmin, email, fetchStorageSources, functions, personalKeys, resolveToken, rpc, schema, setAuthTokenGetter, setOnUnauthorized, setToken, simulate, sql, storage, storageRegistry, ws }
 interface CorabaseErrorInit { cause, code, details, requestId, retryAfterSeconds, status }
 interface CorabaseProjectContract { runtime, schemaVersion, tables }
-interface CorabaseProjectLink { apiUrl, org, project }
 interface CorabaseProjectManifest { $schema, apps, corabase, rebase, telemetry }
 interface CorabaseServerClient { admin, apiKeys, apiPath, auth, backups, baseUrl, bucket, call, createStorageSource, cron, dataAsAdmin, email, fetchStorageSources, functions, personalKeys, push, resolveToken, rpc, schema, setAuthTokenGetter, setOnUnauthorized, setToken, simulate, sql, sqlAsAdmin, storage, storageRegistry, ws }
 interface CorabaseSession { accessToken, expiresAt, refreshToken, user }
 interface CorabaseStaticAppConfig { build, cleanUrls, cms, frameAncestors, output, path, redirects, root, routes, spa, type }
 interface CorabaseStaticRedirect { from, host, notHost, query, status, to }
 interface CorabaseStaticRoute { function, path }
-interface CorabaseStorageSourceConfig { engine, label, transport }
 interface CorabaseWebSocket { authenticate, disconnect, on, onStateChange, state }
 interface CountOptions { databaseId, filter, logical, searchString }
 interface CreateApiKeyRequest { expires_at, name, rate_limit, roles, scopes }
@@ -1181,7 +977,6 @@ interface RemoveRulePatch { index, op, table }
 interface RenameColumnPatch { column, key, op, table, to }
 interface ReplaceRulePatch { index, op, rule, table }
 interface ResolvedDataSource { capabilities, databaseId, engine, key, transport }
-interface ResolvedStorageSource { engine, key, label, transport }
 interface ResourceDeclaration { engine, key, kind, label, options, transport, usedBy }
 interface ResourceGraph { resources, version }
 interface ResourceHandle { engine, key, kind, label, options, toString, transport, usedBy }
@@ -1366,17 +1161,14 @@ type ColumnsShape
 type ComputedSortField
 type ConditionBuilderStatic { buildFilterConditions, buildSearchConditions, combineConditionsWithAnd, combineConditionsWithOr }
 type CorabaseAppConfig
-type CorabaseAppType
 type CorabaseCallContext { client, credential, data, driver, storageSource, user }
 type CorabaseCallbackClient
 type CorabaseErrorCode
 type CorabaseSdkData
 type CorabaseStaticRedirectStatus
 type CronJobRunState
-type CronLogLevel
 type CursorSpec
 type DataPlaneScope
-type DataSourceFeatures
 type DataSourceTransport
 type DatabaseAdmin
 type DatabaseHandle
@@ -1390,6 +1182,7 @@ type FieldOperationFor
 type FieldPath
 type FilterCombinationValidProps { databaseId, filterValues, path, sortBy }
 type FilterConditionFor
+type FilterTuple
 type FilterValues
 type FindAllParams
 type FrameAncestorResult
@@ -1484,7 +1277,6 @@ type TableHookTier
 type TableIndexPredicate
 type TableOptionKey
 type TablePatch
-type TablePatchOp
 type TableRefreshOutcome
 type TableRow
 type TableSlugOf
@@ -1520,30 +1312,24 @@ class CorabaseApiError { code, details, requestId, retryAfterSeconds, status }
 class CorabaseClientError { code, details, requestId, retryAfterSeconds, status }
 class CorabasePaginationError { code }
 class CorabaseRealtimeChannel { broadcast, enableHistory, history, join, leave, name, onBroadcast, onBroadcast, onError, onPresence, sequence, track, untrack }
-class CorabaseWebSocketClient { authenticate, checkUniqueField, count, createBranch, delete, deleteBranch, disconnect, ensureConnected, executeSql, fetchApplicationRoles, fetchAvailableDatabases, fetchAvailableRoles, fetchCollection, fetchCurrentDatabase, fetchOne, fetchTableMetadata, fetchUnmappedTables, getAuthToken, hasServerOptIn, hasSocket, listBranches, listenCollection, listenOne, on, onChannelMessage, onConnectionLost, onReconnect, onStateChange, onUnauthorized, reauthenticate, runSqlScript, save, sendMessage, setAffinity, socketClientId, state }
 class MemoryOfflineStore { clear, deleteCache, dequeue, enqueue, getCache, listCache, listCacheEntries, listQueue, setCache, setCacheMany }
-const APPLE_JS_SDK_URL
 const CORABASE_STORAGE_REFERENCE_SCHEME
 const SCHEMA_UNAVAILABLE
 function and { conditions, type }
 function cond { column, operator, value }
-function containsStorageReference
 function createCookieStorage
 function createCorabaseClient
 function createMemoryStorage
 function etagOf
 function isOfflineError
-function isSchemaUnavailable
 function isStorageReference
 function not { conditions, type }
 function or { conditions, type }
 function parseStorageReference
 function preloadAppleSignIn
-function requestAppleAuthorization
 function resolveStorageReferences
 function storageReference
 function storageReferencesForDownloadUrls
-function storageTargetOfDownloadUrl
 function storageTargetsInText
 interface AdminUser { createdAt, disabled, displayName, email, metadata, photoURL, platformRoles, providerId, roles, uid, updatedAt }
 interface AggregateMeta { hasMore, limit, offset }
@@ -1551,8 +1337,6 @@ interface AggregateParams { groupBy, limit, logical, offset, orderBy, searchStri
 interface AggregateResult { meta }
 interface ApiKeyMasked { created_at, created_by, expires_at, id, key_prefix, kind, last_used_at, name, owner_uid, rate_limit, revoked_at, roles, scopes, updated_at }
 interface ApiKeyWithSecret { created_at, created_by, expires_at, id, key, key_prefix, kind, last_used_at, name, owner_uid, rate_limit, revoked_at, roles, scopes, updated_at }
-interface AppleAuthorization { code, redirectUri, user }
-interface AppleAuthorizationRequest { clientId, redirectUri }
 interface AppleSignInPayload { bundleId, code, redirectUri, user }
 interface AuthStorage { getItem, removeItem, setItem }
 interface AuthTokens { accessToken, accessTokenExpiresAt, refreshToken }
@@ -1608,7 +1392,6 @@ interface PushClient { getSubscription, isSupported, subscribe, unsubscribe }
 interface PushRegistrationOptions { registration }
 interface PushSubscribeOptions { lang, registration }
 interface RealtimeClientOptions { affinity }
-interface RealtimeDisconnectInfo { cause, code, openForMs, reason, silentForMs }
 interface RestoreOptions { field, idempotencyKey, ifMatch, returning }
 interface RowSnapshotMeta { fromCache, hasPendingWrites }
 interface SDKQueryBuilderInterface { after, aggregate, count, distinct, fields, find, findAll, include, iterate, limit, listen, offset, orderBy, search, vectorSearch, where, where, where }
@@ -1628,7 +1411,6 @@ type AggregateRow
 type AggregateSelect
 type ApiKeyKind
 type AuthChangeEvent
-type AuthConfig
 type BatchOperation
 type ConflictResolution
 type CorabaseErrorCode
@@ -1648,7 +1430,6 @@ type OrderBySpec
 type PaginationErrorCode
 type PresenceState
 type QueryComputedFields
-type RealtimeDisconnectCause
 type RowOf
 type RpcCall
 type SessionRestoreOutcome
@@ -1668,33 +1449,22 @@ class CursorMismatchError { code }
 class IncludeSpecError { code }
 class OrderBySpecError { code }
 class SchemaDefinitionError { code, problems }
-class TablePrintError { code, path }
 class UnknownFilterOperatorError { code, details, field, operator, statusCode, validOperators }
 const ADMIN_ROLE
-const AUTH_SECRET_NAMES
 const AUTH_USERS_TABLE { schema, table }
 const CALLBACK_REJECTED
 const CLAUDE_CONNECTORS_URL
-const COLUMN_MODIFIER_ORDER
 const COMPOSITE_ID_SEPARATOR
 const CORABASE_INTERNAL_PREFIXES
 const CORABASE_INTERNAL_SCHEMAS
 const CORABASE_INTERNAL_TABLES
 const CORABASE_USER_ROLE
 const CORA_SCHEMA_WITHHELD_TABLES
-const DEFAULT_DOWNLOAD_URL_CACHE_ENTRIES
-const DEFAULT_FIND_ALL_MAX_ROWS
-const DEFAULT_MASK_FILL
-const DEFAULT_MAX_PAGES
-const DEFAULT_PAGE_SIZE
 const DEFAULT_SCHEMA_SPECIFIER
 const DEFAULT_SOFT_DELETE_FIELD
-const DOWNLOAD_METADATA_BATCH_MAX
 const DOWNLOAD_URL_CONCURRENCY
-const ETAG_KEY
 const JUNCTION_TABLES_SQL
 const LOAD_REQUEST_ROLES_PLPGSQL
-const MAX_LOGICAL_NESTING_DEPTH
 const MCP_CLIENT_KEYS
 const MCP_METADATA_PATH
 const MCP_REMOTE_ONLY_CLIENTS
@@ -1703,14 +1473,10 @@ const PROJECT_FILES { contextIgnore, devPort, devSecrets, devUrl, resourceGraph,
 const REQUEST_ROLE_CANDIDATES_SQL
 const RESERVED_QUERY_KEYS
 const RESUMABLE_UPLOAD_THRESHOLD
-const ROLLUP_BODY_TAG
 const TABLE_KEY_ORDER
 const TENANT_INDEX_REASON
 const UNSERVED_TABLE
 const USER_CONFIG_DIR { legacyName, name }
-const VIEW_KEY_ORDER
-function admitsEveryAdminRequest
-function aggregateAlias
 function and { conditions, type }
 function anonymousWriteRefusedBy
 function apiHiddenKeys
@@ -1718,7 +1484,6 @@ function applyCreateDefaults
 function applyStamps
 function arrayElementType
 function authSecretsMissingExclusion
-function belongsToForColumn
 function boundKeyColumn
 function buildCompositeId
 function buildRoutedSdkData
@@ -1730,25 +1495,20 @@ function canReadWithAccess
 function canWriteColumn
 function canWriteRelation
 function canWriteWithAccess
-function checkColumnMask
-function checkRollups
 function checkTableOperation
 function chooseRenamedPath
-function classifyTable
 function claudeCodeAddArgs
 function claudeCodeAddCommand
 function collectAllPages
 function columnAccess
 function columnByKey
 function columnBySqlName
-function columnDefOfDescriptor
 function columnMaps { byKey, bySqlName }
 function columnNameOf
 function compileDescribedTables
 function compilePolicyExpression
 function compileSchema
 function compileTable { descriptor, problems }
-function compileTableChecks { checks, problems }
 function compileTableDescriptors
 function compileTableRulePolicies
 function compileTables
@@ -1762,7 +1522,6 @@ function createConcurrencyLimit
 function createDataSourceRegistry
 function createDownloadUrlCache
 function createDriverTableRows
-function createPaginationHelpers { findAll, iterate }
 function createStampKeys
 function cursorInstallLink
 function cursorToStartAfter
@@ -1771,17 +1530,11 @@ function databaseOwnsDefault
 function declaredSchemaOf
 function decodeCursor
 function defaultMcpServerName
-function defaultOnCreate
-function denormalizeInclude
-function describeColumn
 function describeProjectCode
 function deserializeFilter
 function deserializeInclude
 function deserializeLogicalCondition
-function deserializeOrderBy
-function deserializeOrderByList
 function detectJunctionTables
-function embedParentExpression
 function encodeCursor
 function enumIdentifier
 function etagOf
@@ -1789,7 +1542,6 @@ function evaluatePolicy
 function fieldOperationBounds
 function fieldOperationKind
 function findAnonymousGrants
-function findTableDdl
 function firstDuplicate
 function firstSqlRow
 function formatJsonPath
@@ -1801,38 +1553,21 @@ function grantExecuteToRequestRolesSql
 function hasColumnAccessRules
 function hasColumnMasks
 function hasJoinAccessRules
-function hookTiming
 function includableRelations
-function includePaths
 function isAddressableId
-function isByteaType
 function isColumnFieldOperation
 function isCorabaseInternalTable
-function isDateOnlyType
-function isEnumType
-function isGeopointColumn
 function isIlikeSearchable
-function isInstantType
 function isIntegerFamilyType
 function isJsNumberType
 function isLoopbackUrl
-function isNativeArrayType
-function isRelationalCollection
 function isSchemaDefinitionError
-function isSerialType
 function isSoftDeleteRestore
-function isTimeOfDayType
-function isVectorType
-function joinTransformPath
 function junctionPolicyTable
-function junctionRules
-function keyAddressInfo
 function keyAddressInfoOf
-function keyColumnOf
 function keyColumns
 function keyForColumn
 function listProjectCode
-function listTransforms
 function maskValue
 function maskedColumns
 function mcpUrlFromMetadata
@@ -1848,27 +1583,19 @@ function paginateFind
 function parseIdValues
 function parseOrderBySpecStrict
 function pivotTable
-function policyConditionToExpression
-function policyShorthandColumns
 function policyTableFromDescriptor
 function policyTableResolver
 function policyToSecurityRule
-function primaryOrderBy
-function printByteSize
 function printColumn
 function printImportLines
 function printIndexModule
-function printIndexes
-function printJsonShape
 function printRelation
 function printRls
 function printSchemaValue
-function printSqlTemplate
 function printTableModule
 function printTableSource
 function projectPathCandidates
 function queryableColumnKeys
-function rawPlaceholders
 function reconcileCursorOrder
 function redactSqlLiterals
 function referencesUsers
@@ -1877,7 +1604,6 @@ function relationOf
 function relationalCollections
 function relationsOfKind
 function requireCallbackClient
-function requiresServerOrAdmin
 function resetDeprecationWarningsForTests
 function resolveDataSource
 function resolveFindWindow { driverOffset, limit, offset }
@@ -1892,7 +1618,6 @@ function revokeInternalTableSql
 function rollupChildColumn
 function rollupConditionExpression
 function rollupConditionFields { fields, raw }
-function rollupConditionProblems
 function securityRuleToConditions
 function serializeFilter
 function serializeInclude
@@ -1902,25 +1627,18 @@ function softDeleteColumn
 function sortCollectionsBySlug
 function sortTablesBySlug
 function sqlRows
-function sqlToPolicy
 function stampModifier
-function stampOf
 function storageAt
 function storagePositions
 function tableCheckColumnKeys
-function tableDdlMessage
 function tableDefaultPoliciesDisabled
 function tableDefsFromDescriptors
-function tableDescriptorProblems
 function tableEffectiveRules
 function tableGeneratedPolicyNames
 function tableIdentifier
 function tableInjectedRules
 function tableJunctionRules
-function tenantBypassRoles
 function tenantOf
-function tenantPolicyName
-function tenantScopeExpression
 function tenantSecurityRule
 function textMaxLength
 function toCallbackError
@@ -1929,7 +1647,6 @@ function toFilterTuples
 function toPascalCase
 function toSafeIdentifier
 function toTableAccessor
-function topLevelIncludeNames
 function unknownAggregateField
 function unknownFilterField
 function unknownIncludeRelation
@@ -1976,8 +1693,6 @@ interface PolicyColumn { claimCast, column }
 interface PolicyCompileOptions { resolveTable }
 interface PolicyConditionSite { clause, table }
 interface PolicyEvalContext { isAnonymous, roles, row, uid }
-interface PolicyJunction { declaringSides, endpoints, schema, table }
-interface PolicyJunctionEndpoint { junctionColumn, table }
 interface PolicyTable { auth, columns, database, defaultPolicies, idKey, links, posture, rules, schema, slug, table, tenant }
 interface PrimaryKeyInfo { fieldName, isDay, isUUID, type }
 interface PrintColumnOptions { enumIdentifier, key, transform, transforms }
@@ -2002,7 +1717,6 @@ interface SchemaDefinitionProblem { key, message, table }
 interface SdkDataOptions { resolveAccessor, resolveDataPath }
 interface StampContext { creating, now, uid }
 interface StoragePosition { column, path, storage }
-interface TableDdl { schema, statement, table }
 interface TableDefsFromDescriptorsOptions { rls, standIn }
 interface TableJunction { declaringSides, endpoints, pivot, schema, table }
 interface TableJunctionEndpoint { descriptor, junctionColumn }
@@ -2038,7 +1752,6 @@ type ResumableUploadOutcome
 type ResumableUploadSend
 type RoutableSdkData { batch, table }
 type SchemaBuilderName
-type TableCategory
 type TableHookName
 type TenantWriteDecision
 type TriState
@@ -2046,9 +1759,7 @@ type ValueCodec
 
 ## @corabase/utils
 const ADMIN_REQUEST_POLICY_SUFFIX
-const MAX_SEARCH_TERMS
 const defaultDateFormat
-const defaultRelativeTimeLabels { daysAgo, hoursAgo, inAMoment, inDays, inHours, inMinutes, justNow, minutesAgo }
 const isArrayValue
 const isEmptyArray
 const isFunction
@@ -2062,7 +1773,6 @@ function adminRequestPolicyName
 function adoptLegacyStoredValue
 function camelCase
 function clone
-function csvField
 function csvRecord
 function deepClone
 function enumValueLabel
@@ -2080,12 +1790,10 @@ function getPolicyNamesForRules
 function getPolicyOperations
 function getPolicySupersededNames
 function getValueInPath
-function getWebStorage
 function hashString
 function hydrateRegExp
 function isDefaultFieldConfigId
 function isEmptyObject
-function isNearMiss
 function isNewShapeRule
 function isObject
 function isPlainObject
@@ -2093,7 +1801,6 @@ function isPrototypePollutingKey
 function isValidRegExp
 function labelFromIdentifier
 function legacyForeignKeyName
-function legacyStorageKeyOf
 function mergeDeep
 function newShapeHashInput
 function pathTraversesPrototype
@@ -2139,6 +1846,7 @@ const requireAdmin
 const requireAuth
 function checkRateLimit
 function clientAddress
+function defineCron
 function defineFunction
 function env
 function getApiKey
@@ -2154,7 +1862,6 @@ function getUserId
 function getUserProfile
 function hasRole
 function hasScope
-function identityResolved
 function isAdmin
 function isAuthenticated
 function isNodeRuntime
@@ -2166,7 +1873,6 @@ function requireRole
 function requireScope
 function runtimeKey
 function waitUntil
-interface ApiResponse { data, error, meta }
 interface CheckRateLimitOptions { key, limit, name, windowMs }
 interface CorabaseFunctionContext { corabase }
 interface DefineFunctionOptions { timeoutMs }
@@ -2184,32 +1890,42 @@ const col { bigint, bigserial, bit, boolean, bytea, char, cidr, custom, date, de
 const json { array, boolean, date, geopoint, number, object, oneOf, storage, string, unknown }
 const policy { and, authClaim, authRoles, authUid, authenticated, compare, existsIn, false, field, literal, not, or, outerField, raw, registered, rolesContain, rolesOverlap, serverContext, true }
 const rel { belongsTo, hasMany, hasOne, manyToMany, via }
+function bucket
+function composeTableHooks
+function database
 function defineAuthTable
 function defineRpc
 function defineTable
 function defineView
-function isAuthTableDef
-function isRpcDef
 function isTableDef
 function isViewDef
 function pgEnum
+function queue
 function sql
+function topic
 interface AnyRpcDef { brand, config, name }
 interface AnyTableDef { auth, brand, config, name }
 interface AnyViewDef { brand, config, name }
 interface AuthTableConfig { auth, checks, columns, database, defaultPolicies, description, history, hooks, indexes, metadata, relations, rls, rlsRequired, schema, search, slug, softDelete, strictWrites, table, tenant }
 interface AuthTableOptions { onCreateUser, onResetPassword, personalKeys, roles, scopes }
+interface BucketOptions { account, default, engine, label, orphanSweep, publicRead, transport }
 interface ColumnAfterReadProps { context, path, table, value, values }
 interface ColumnBeforeSaveProps { context, id, path, previousValue, previousValues, status, table, value, values }
 interface ColumnDescriptor { access, column, default, derived, description, element, foreignKeyOf, generated, json, key, nullable, oneOf, primaryKey, private, readOnly, rollup, semantic, stamp, storage, transforms, type, unique, validate, vectorIndex }
 interface ColumnTransform { afterRead, beforeSave }
+interface DatabaseOptions { databaseId, engine, extensions, label, migrations, rls, transport }
 interface PgEnum { enumName, enumValues }
+interface QueueHandle { engine, enqueue, handler, key, kind, label, options, toString, transport, usedBy }
+interface QueueOptions { engine, label, maxAttempts, transport }
 interface RlsDescriptor { declaredDefaultPolicies, defaultPolicies, inherited, junctions, policies, posture, required, rules }
 interface RollupDescriptor { aggregate, field, relation, where }
 interface RpcConfig { access, args, description, rateLimit, schema, write }
 interface RpcDef { brand, config, name }
 interface RpcRateLimit { limit, windowMs }
 interface SqlTemplate { brand, text }
+interface StorageAuthorizeContext { bucket, data, key, operation, storageId, user }
+interface StorageAuthorizeData { table }
+interface StorageAuthorizeUser { claims, email, roles, uid }
 interface TableAfterReadProps { context, path, table, values }
 interface TableAfterSaveErrorProps { context, error, id, path, previousValues, status, table, values }
 interface TableAfterSaveProps { context, id, path, previousValues, status, table, values }
@@ -2224,9 +1940,13 @@ interface TableHooks { afterCommit, afterDelete, afterRead, afterSave, afterSave
 interface TableIndex { columns, include, reason, unique, using, where }
 interface TableIndexKey { column, direction, nulls }
 interface TableTenant { bypassRoles, field, from }
+interface TopicHandle { engine, key, kind, label, options, publish, subscription, toString, transport, usedBy }
+interface TopicOptions { delivery, engine, label, maxAttempts, transport }
 interface ViewConfig { columns, database, description, hooks, indexes, materialized, metadata, query, relations, roles, schema, slug, table }
 interface ViewDef { brand, config, name }
+type BucketHandle
 type ColumnsShape
+type DatabaseHandle
 type DefaultRls
 type InferInsert
 type InferRow
@@ -2245,8 +1965,82 @@ type RpcArgs
 type RpcArgsShape
 type SecurityOperation
 type SecurityRule
+type StorageAuthorize
+type StorageOperation
 type TableIndexPredicate
 type TableRow
+
+## @corabase/server/driver
+class ApiError { badRequest, code, conflict, databaseUnavailable, details, expected, forbidden, internal, notFound, serviceUnavailable, statusCode, unauthenticated, unauthorized }
+const DATABASE_UNAVAILABLE_MESSAGE
+const RUNTIME_DEFAULT_MAX_BODY_SIZE
+const logger { child, debug, error, info, warn }
+function assertFieldOpsValid
+function assertNestedWriteAllowed
+function assertNoFieldOpsOnCreate
+function assertNoUserUpsert
+function assertQueryFieldsReadable
+function assertRelationReadScopes
+function assertRelationWriteScopes
+function assertUserCreationBodyValid
+function assertWriteRequestValid
+function builtInTableClash
+function builtInTableClashMessage
+function compileLoadedSchema
+function createDdlBootstrapper
+function createEmailService
+function createUserThroughAuthTable
+function decideImpersonation
+function declaredErrorAnswer
+function describeMismatch
+function extractUserFromToken
+function getAccessModel
+function isAuthTable
+function isConcurrentDdlRace
+function isDatabaseUnreachable
+function isDuplicateObjectRace
+function loadBackendSchema
+function rawQueryLoggingEnabled
+function resolveBatchRefs
+function resolveConflictTarget
+function resolveRequireAuth
+function rowETag
+function safeCompare
+function setLogOutput
+function splitFieldOps { fieldOps, values }
+interface AccessTokenPayload { aal, amr, claims, displayName, email, exp, iat, isAnonymous, mfa_verified, photoURL, roles, sid, uid }
+interface AccountAccessState { disabled, roles, sessionActive, tokensValidAfter }
+interface AmbientTransaction { afterCommit, exec }
+interface AuthRepository { applyPendingEmailChange, assignDefaultRole, claimMfaFactorCounter, createMagicLinkToken, createMfaChallenge, createMfaFactor, createPasswordResetToken, createRecoveryCodes, createRefreshToken, createUser, deleteAllMagicLinkTokensForUser, deleteAllPasswordResetTokensForUser, deleteAllRecoveryCodes, deleteAllRefreshTokensForUser, deleteExpiredTokens, deleteGuest, deleteMfaFactor, deleteRefreshToken, deleteRefreshTokenById, deleteUser, findPendingEmailChange, findRefreshTokenByHash, findValidMagicLinkToken, findValidPasswordResetToken, firstUserIds, getAccountAccessState, getMfaChallengeById, getMfaFactorById, getMfaFactors, getPendingEmailChange, getTokensValidAfter, getUnusedRecoveryCodeCount, getUserByEmail, getUserById, getUserByIdentity, getUserByVerificationToken, getUserIdentities, getUserRoleIds, getUserWithRoles, hasVerifiedMfaFactors, linkUserIdentity, listGuests, listRefreshTokensForUser, listUsers, listUsersPaginated, markMagicLinkTokenUsed, markPasswordResetTokenUsed, markRefreshTokenRotated, mergeUserMetadata, pruneRefreshTokens, recordMfaChallengeAttempt, revokeRefreshTokenSession, setEmailVerified, setPendingEmailChange, setTokensValidAfter, setUserDisabled, setUserRoles, setVerificationToken, unlinkUserIdentity, updateMfaFactorSecret, updatePassword, updateUser, useRecoveryCode, verifyMfaChallenge, verifyMfaFactor }
+interface CreateUserData { createdAt, displayName, email, emailVerified, id, isAnonymous, metadata, passwordHash, photoUrl }
+interface DdlBootstrapper { ensureObject, isReadable, step }
+interface EmailConfig { appName, from, logoUrl, magicLinkUrl, resetPasswordUrl, sendEmail, smtp, templates, verifyEmailUrl }
+interface EmailService { isConfigured, send, verifyConnection }
+interface ListGuestsOptions { lastSeenBefore, limit, offset }
+interface ListUsersOptions { limit, offset, orderBy, orderDir, roleId, search }
+interface MagicLinkTokenInfo { expiresAt, uid }
+interface MfaChallengeInfo { attempts, createdAt, factorId, id, ipAddress, verifiedAt }
+interface MfaFactor { createdAt, factorType, friendlyName, id, lastUsedCounter, uid, updatedAt, verified }
+interface MfaRepository { claimMfaFactorCounter, createMfaChallenge, createMfaFactor, createRecoveryCodes, deleteAllRecoveryCodes, deleteMfaFactor, getMfaChallengeById, getMfaFactorById, getMfaFactors, getUnusedRecoveryCodeCount, hasVerifiedMfaFactors, recordMfaChallengeAttempt, updateMfaFactorSecret, useRecoveryCode, verifyMfaChallenge, verifyMfaFactor }
+interface PaginatedGuestsResult { guests, total }
+interface PaginatedUsersResult { limit, offset, total, users }
+interface ParsedFieldOp { operand, operator }
+interface PasswordResetTokenInfo { expiresAt, uid }
+interface PendingEmailChange { email, sentAt }
+interface RefreshTokenInfo { aal, createdAt, expiresAt, id, ipAddress, method, revoked, rotatedAt, sessionId, sessionStartedAt, tokenHash, uid, userAgent }
+interface RefreshTokenSession { aal, id, method, rotatedFrom, startedAt }
+interface ServedTable { table }
+interface StorageController { deleteObject, getMetadata, getObject, getObjectStream, getSignedUrl, getType, knownBuckets, listObjects, maxFileSize, putObject, putObjectStream, statObject, storageLocation }
+interface TokenRepository { createMagicLinkToken, createPasswordResetToken, createRefreshToken, deleteAllMagicLinkTokensForUser, deleteAllPasswordResetTokensForUser, deleteAllRefreshTokensForUser, deleteExpiredTokens, deleteRefreshToken, deleteRefreshTokenById, findRefreshTokenByHash, findValidMagicLinkToken, findValidPasswordResetToken, getAccountAccessState, getTokensValidAfter, listRefreshTokensForUser, markMagicLinkTokenUsed, markPasswordResetTokenUsed, markRefreshTokenRotated, pruneRefreshTokens, revokeRefreshTokenSession, setTokensValidAfter }
+interface UserData { createdAt, disabled, displayName, email, emailVerificationSentAt, emailVerificationToken, emailVerified, id, isAnonymous, metadata, passwordHash, photoUrl, updatedAt }
+interface UserIdentityData { createdAt, id, profileData, provider, providerId, uid, updatedAt }
+interface UserRepository { applyPendingEmailChange, assignDefaultRole, createUser, deleteGuest, deleteUser, findPendingEmailChange, firstUserIds, getPendingEmailChange, getUserByEmail, getUserById, getUserByIdentity, getUserByVerificationToken, getUserIdentities, getUserRoleIds, getUserWithRoles, linkUserIdentity, listGuests, listUsers, listUsersPaginated, mergeUserMetadata, setEmailVerified, setPendingEmailChange, setUserDisabled, setUserRoles, setVerificationToken, unlinkUserIdentity, updatePassword, updateUser }
+type ImpersonationCredential
+type NestedWriteKind
+
+## @corabase/server/testing
+function _resetCorabaseMock
+function _setCorabaseMock
 
 ## @corabase/common/migrate
 const LEGACY_ADMIN_COLLECTION_KEYS
@@ -2254,9 +2048,7 @@ const LEGACY_ADMIN_PROPERTY_KEYS
 function collectionToTableDef { defaultRls, notCarried, table }
 function collectionsToTableDefs
 function defineLegacyCollection
-function findLegacyRelation
 function isLegacyPostgresCollection
-function legacyFieldKeyForColumn
 function legacyTableName
 function liftRuleSpelling
 function liftTenantSourceSpelling
@@ -2340,7 +2132,6 @@ type LegacyColorHue
 type LegacyColorKey
 type LegacyColorScheme { color, text }
 type LegacyConditionRule
-type LegacyDataType
 type LegacyEnumValueConfig { color, disabled, id, label }
 type LegacyEnumValues
 type LegacyFileType
@@ -2358,7 +2149,6 @@ type LegacyPropertyBuilderProps { authController, entityId, id, index, path, pre
 type LegacyPropertyCallbacks { afterRead, beforeSave }
 type LegacyReadOperation
 type LegacyRelation
-type LegacyRelationKind
 type LegacyResolvedRelation
 type LegacySqlExpression
 type LegacyStorageConfig { acceptedFiles, fileName, imageResize, includeBucketUrl, maxSize, metadata, postProcess, previewUrl, processFile, public, storagePath, storageSource, storeUrl }

@@ -631,7 +631,7 @@ export interface CorabaseClient<DB = unknown> {
      * reach a function with two different response contracts is a trap; this is
      * the one that exists for paths `invoke` cannot express.
      *
-     * @internal Prefer `functions.invoke()`. Kept public because a backend can
+     * Prefer `functions.invoke()`. Kept public because a backend can
      * mount routes outside `/functions`, and nothing else reaches those.
      */
     call?<T = unknown>(endpoint: string, payload?: unknown): Promise<T>;

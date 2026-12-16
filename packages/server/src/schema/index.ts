@@ -16,22 +16,9 @@
  *
  * @module
  */
-export {
-    defineTable,
-    defineAuthTable,
-    defineView,
-    col,
-    rel,
-    json,
-    pgEnum,
-    sql,
-    policy,
-    isTableDef,
-    isAuthTableDef,
-    isViewDef,
-    defineRpc,
-    isRpcDef
-} from "@corabase/types";
+export { defineTable, defineAuthTable, defineView, col, rel, json, pgEnum, sql, policy, isTableDef, isViewDef, defineRpc } from "@corabase/types";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { isAuthTableDef, isRpcDef } from "@corabase/types";
 
 // What `backend/resources.ts` declares — databases, buckets, queues and
 // topics — and the hook combiner a table's `hooks` is built with.

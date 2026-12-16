@@ -165,10 +165,13 @@ process that guards routes outside the Corabase routers needs a backend, or
 under "Exports nothing used are out of the public API". No Corabase package,
 template, guide or skill imports any of them, and no page documents one.
 
-**What changed:** in `@corabase/ui`, `@corabase/studio`, `@corabase/app` and
-`@corabase/server-postgres` the names are gone from the package entry, which
-is now an explicit list. In `@corabase/client` and `@corabase/utils` they are
-gone from the published types only: the JavaScript export stays, so a bundle
+**What changed:** in `@corabase/ui`, `@corabase/studio`, `@corabase/app`,
+`@corabase/cms` and `@corabase/server-postgres` the names are gone from the
+package entry, which is now an explicit list. `@corabase/server-postgres` also
+stops exporting the Drizzle auth tables (`createAuthSchema`, `recoveryCodes`,
+`User`): the server creates and migrates them. In `@corabase/server`,
+`@corabase/types`, `@corabase/common`, `@corabase/client` and
+`@corabase/utils` they are gone from the published types only: the JavaScript export stays, so a bundle
 already built against one keeps booting on a new runtime image. Every type
 that a public signature uses stays exported.
 
@@ -179,3 +182,22 @@ that a public signature uses stays exported.
 tell us which one you need. A name that turns out to be useful comes back as
 public API, with documentation.
 
+## 158. The test helpers moved to @corabase/server/testing
+
+**Who this hits:** tests that import `_setCorabaseMock` or
+`_resetCorabaseMock` from `@corabase/server`.
+
+**What changed:** both are exported from `@corabase/server/testing`. The root
+no longer names them in its types; it still exports them at runtime, so
+nothing that already runs breaks.
+
+**The symptom you would see:** `Module '"@corabase/server"' has no exported
+member '_setCorabaseMock'` (TS2305) when your tests type-check.
+
+**What to do:** change the import.
+
+```ts
+import { _setCorabaseMock, _resetCorabaseMock } from "@corabase/server/testing";
+```
+
+in place of `from "@corabase/server"`.

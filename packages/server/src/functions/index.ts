@@ -90,24 +90,9 @@ export { logger } from "../utils/logger";
 export type { Logger } from "../utils/logger";
 
 // ── Request context ──────────────────────────────────────────────────────
-export {
-    getUser,
-    getUserProfile,
-    getUserId,
-    getRoles,
-    hasRole,
-    isAdmin,
-    getScopes,
-    hasScope,
-    isAuthenticated,
-    getDriver,
-    requireDriver,
-    getSql,
-    getApiKey,
-    getRequestId,
-    getSignal,
-    identityResolved
-} from "./context";
+export { getUser, getUserProfile, getUserId, getRoles, hasRole, isAdmin, getScopes, hasScope, isAuthenticated, getDriver, requireDriver, getSql, getApiKey, getRequestId, getSignal } from "./context";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { identityResolved } from "./context";
 export type { FunctionUser, UserProfile } from "./context";
 
 // ── Route guards ─────────────────────────────────────────────────────────
@@ -141,7 +126,9 @@ export type { BackgroundWork } from "./wait-until";
  * `defineFunction` applies it for you. Declare it explicitly only when building
  * the Hono app by hand: `new Hono<HonoEnv>()`.
  */
-export type { HonoEnv, ApiResponse } from "../api/types";
+export type { HonoEnv } from "../api/types";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type { ApiResponse } from "../api/types";
 
 /**
  * Throw this to answer with a specific status.

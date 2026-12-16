@@ -627,7 +627,8 @@ export interface CorabaseBackendOptions {
      * longer an option here: it is read from the resource graph, which is the
      * one place a project declares them.
      *
-     * @internal Built by `initializeDataSources` from the declared resource graph. Pass `database` instead.
+     * Built by `initializeDataSources` from the declared resource graph. An
+     * entrypoint `cora eject` writes passes it; a managed project passes `database` instead.
      */
     bootstrappers?: BackendBootstrapper[];
     /**

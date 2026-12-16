@@ -92,7 +92,8 @@ export function _initCorabase(client: CorabaseServerClient): void {
 }
 
 /**
- * @internal Allows overriding the underlying instance for unit testing.
+ * Test helper, public through `@corabase/server/testing`: makes `corabase`
+ * answer from `mockInstance`.
  * Throws an error if used in a non-test environment to prevent production abuse.
  */
 export function _setCorabaseMock(mockInstance: Partial<CorabaseServerClient>): void {
@@ -104,7 +105,8 @@ export function _setCorabaseMock(mockInstance: Partial<CorabaseServerClient>): v
 }
 
 /**
- * @internal Resets the singleton instance, useful for afterEach() in test suites.
+ * Test helper, public through `@corabase/server/testing`: puts the real
+ * `corabase` back, for `afterEach()`.
  */
 export function _resetCorabaseMock(): void {
     if (hostEnv().NODE_ENV !== "test") {
