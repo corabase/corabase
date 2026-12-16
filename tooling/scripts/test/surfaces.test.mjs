@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 
 import {
     cliFlags, compareSurface, configKeyPaths, decide, deprecatedReexports,
-    envNames, mustBeEmptyViolations, parseSurface, renderSurface
+    envNames, mustBeEmptyViolations, parseSurface, queryParamNames, renderSurface
 } from "../surfaces-lib.mjs";
 
 // ── the verdict ────────────────────────────────────────────────────────────
@@ -226,6 +226,25 @@ test("env: every key of an env schema, whatever validates it", () => {
     const src = "const boolString = z.string();\nexport const schema = z.object({\n    ALLOW_REGISTRATION: boolString,\n    PORT: z.coerce.number(),\n});";
     assert.deepEqual([...envNames(src, { envSchemaModule: true })].sort(), ["ALLOW_REGISTRATION", "PORT"]);
     assert.deepEqual([...envNames(src)], []);
+});
+
+// ── the query-parameter reader ─────────────────────────────────────────────
+
+test("query: a parameter read straight off the request is a parameter", () => {
+    const src = [
+        "const onConflict = resolveConflictTarget(",
+        "    c.req.query(\"onConflict\") ?? c.req.query(\"on_conflict\"),",
+        "    table);",
+        "const s = Array.isArray(queryDict.searchString) ? queryDict.searchString[0] : undefined;",
+        "const g = queryDict[\"groupBy\"];",
+        "// c.req.query(\"commented\") is not a read"
+    ].join("\n");
+    assert.deepEqual([...queryParamNames(src)].sort(), ["groupBy", "onConflict", "on_conflict", "searchString"]);
+});
+
+test("query: a header or a route parameter is not a query parameter", () => {
+    const src = "const id = c.req.param(\"id\"); const h = c.req.header(\"x-corabase-client\");";
+    assert.deepEqual([...queryParamNames(src)], []);
 });
 
 // ── deprecated aliases ─────────────────────────────────────────────────────

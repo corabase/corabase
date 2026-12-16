@@ -254,6 +254,7 @@ PUT /api/data/:slug/:id
 ?limit
 ?not
 ?offset
+?on_conflict
 ?or
 ?orderBy
 ?page

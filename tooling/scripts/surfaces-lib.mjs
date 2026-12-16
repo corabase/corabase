@@ -272,6 +272,27 @@ export function envNames(source, { envSchemaModule = false } = {}) {
 }
 
 /**
+ * The query parameters a route file reads by name: `c.req.query("on_conflict")`
+ * and `queryDict.searchString` (or `queryDict["searchString"]`).
+ *
+ * `RESERVED_QUERY_KEYS` lists the names a listing skips when it collects
+ * filters, which is not every name a route reads: `?on_conflict=` turns a
+ * create into an upsert, is read straight off the request, and was missing
+ * from the baseline because it is no filter's business.
+ *
+ * @param {string} source
+ * @returns {Set<string>}
+ */
+export function queryParamNames(source) {
+    const text = stripComments(source);
+    const names = new Set();
+    for (const m of text.matchAll(/\breq\.query\(\s*["'`]([A-Za-z_][A-Za-z0-9_]*)["'`]\s*\)/g)) names.add(m[1]);
+    for (const m of text.matchAll(/\bqueryDict\.([A-Za-z_][A-Za-z0-9_]*)\b/g)) names.add(m[1]);
+    for (const m of text.matchAll(/\bqueryDict\[\s*["'`]([A-Za-z_][A-Za-z0-9_]*)["'`]\s*\]/g)) names.add(m[1]);
+    return names;
+}
+
+/**
  * `/** @deprecated … *\/ export { A as B }` — an alias whose deprecation lives
  * on an export specifier, where TypeScript does not read it: editors show no
  * strike-through and the checker reports nothing. Returns `[alias, target]`.

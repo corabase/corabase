@@ -51,7 +51,7 @@ import { collectRoutes } from "./docs-verify/check-endpoint-index.mjs";
 import { collectErrorCodes } from "./docs-verify/check-error-codes.mjs";
 import {
     braced, cliFlags, compareSurface, configKeyPaths, decide, deprecatedReexports, mustBeEmptyViolations,
-    envNames, renderSurface, sourceFiles, stripComments
+    envNames, queryParamNames, renderSurface, sourceFiles, stripComments
 } from "./surfaces-lib.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -89,8 +89,13 @@ function nonEmpty(surface: string, section: string, lines: string[]): string[] {
 function collectHttp(): Section[] {
     const { routeSpecs } = collectRoutes(ROOT) as { routeSpecs: { method: string; path: string }[] };
     const routes = routeSpecs.map(r => `${r.method} ${r.path}`);
+    // The names a listing skips as filters, and every name a data-API route
+    // file reads off the request itself (`?on_conflict=` is no filter's
+    // business, and was missing for it).
+    const read = new Set(sourceFiles(path.join(ROOT, "packages/server/src/api/rest"))
+        .flatMap(file => [...queryParamNames(fs.readFileSync(file, "utf8"))]));
     const query = [
-        ...[...RESERVED_QUERY_KEYS].map(key => `?${key}`),
+        ...[...new Set([...RESERVED_QUERY_KEYS, ...read])].map(key => `?${key}`),
         ...Object.keys(REST_TO_CANONICAL).map(op => `?<column>=${op}.<value>`)
     ];
     const { codes, families } = collectErrorCodes(ROOT) as {
