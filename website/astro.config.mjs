@@ -438,12 +438,13 @@ export default defineConfig({
         })
     ],
     build: {
-        // The only render-blocking resource left on the landing page was the
-        // 28.5KB stylesheet, costing a full round trip before anything could
-        // paint. Inlining trades the cross-page stylesheet cache for one fewer
-        // hop on first paint, which is the right trade for a marketing site
-        // where most visits are a cold single page view.
-        inlineStylesheets: "always"
+        // Astro's default: a stylesheet under 4KB is inlined, anything larger
+        // is one hashed file under /_astro/ (cached for a year, immutable, in
+        // firebase.json). `"always"` was chosen when the stylesheet was 28.5KB;
+        // by 2026-12 it was 338KB on a marketing page and 607KB on a docs page,
+        // pasted into every one of 1,818 pages: 1.05GB of the 1.4GB build, no
+        // cache between pages, and a CSS change rewrote every page on deploy.
+        inlineStylesheets: "auto"
     },
     vite: {
         build: {
