@@ -30,6 +30,9 @@
  *                                      "frozen until the next major", but what
  *                                      is frozen is a name a release already
  *                                      emitted — see below.
+ *   * `contracts/surfaces/cli.txt`   — a command, flag, `--json` error code or
+ *                                      exit code that DISAPPEARED. Additions are
+ *                                      not breaking.
  *   * BUNDLE_FORMAT_VERSION,         — either constant moving is a coordinated
  *     RUNTIME_CONTRACT_VERSION         release by definition.
  *
@@ -89,6 +92,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 
 export const SURFACE = "contracts/server.api.txt";
 export const DERIVED_NAMES = "contracts/derived-names.txt";
+export const CLI_SURFACE = "contracts/surfaces/cli.txt";
 export const MANIFEST = "packages/types/src/types/project_manifest.ts";
 export const CHANGELOG = "CHANGELOG.md";
 
@@ -240,6 +244,28 @@ export function unreleasedSection(text) {
  * release that removed an export without needing a repository shaped like one.
  * Returns the exit code; the caller decides what to do with it.
  */
+/**
+ * The CLI surface's lines that a release took away: a command, a flag, a
+ * `--json` error code or an exit code that scripts and CI jobs already type.
+ * Lines are compared whole, by section (`## flags`), so a flag whose type
+ * changed shows up as its old line going missing. Additions are not breaking.
+ */
+export function removedCliLines(before, now) {
+    const lines = text => {
+        const out = new Set();
+        let section = "";
+        for (const raw of (text ?? "").split("\n")) {
+            const line = raw.trimEnd();
+            if (!line || line.startsWith("# ") || line === "#") continue;
+            if (line.startsWith("## ")) { section = line.slice(3); continue; }
+            out.add(`${section}: ${line}`);
+        }
+        return out;
+    };
+    const kept = lines(now);
+    return [...lines(before)].filter(line => !kept.has(line)).sort();
+}
+
 export function checkReleaseBump({
     version,
     from,
@@ -297,6 +323,19 @@ export function checkReleaseBump({
                 `${DERIVED_NAMES}: ${name} changed producers. A database provisioned by one path no ` +
                 "longer matches one provisioned by the other."
             );
+        }
+    }
+
+    // ── Axis 2b: the CLI's commands, flags, JSON error codes, exit codes ──
+    // A script that runs `cora db push --yes` breaks the day `--yes` goes, the
+    // same way an app breaks the day an export goes. The surface is generated
+    // (`pnpm write:surfaces`), so a removal here is a decision someone banked.
+    const cliBefore = readAtTag(CLI_SURFACE);
+    if (cliBefore === null) {
+        unguarded.push(CLI_SURFACE);
+    } else {
+        for (const line of removedCliLines(cliBefore, readNow(CLI_SURFACE))) {
+            breaks.push(`${CLI_SURFACE}: REMOVED ${line}. Scripts and CI jobs type these.`);
         }
     }
 

@@ -50,6 +50,11 @@
 # objects, by OID) and keeps every old name callable through the `rebase`
 # compatibility schema (packages/server-postgres/src/schema/legacy-schema.ts).
 # No policy name moved: they hash the rule, not its SQL or its schema.
+#
+# `[contract]` lines are not planned: the Postgres roles, the
+# `x-corabase-*` headers and the `__<KEY>` environment suffix, rendered
+# from the code that writes them (see contractLines()). Renaming one
+# orphans what a database, a proxy or an env file already holds.
 
 column public.accounts.created_at [boot,push]
 column public.accounts.disabled_at [boot,push]
@@ -151,12 +156,33 @@ constraint public.products.products_primary_category_id_fkey [boot,push]
 constraint public.products.products_supplier_fkey [boot,push]
 enum public.players_teams_position [boot,push]
 enum public.products_status [boot,push]
+env-suffix resource:"analytics-db" __ANALYTICS_DB [contract]
+env-suffix resource:"analytics" __ANALYTICS [contract]
+env-suffix resource:"EU west 2" __EU_WEST_2 [contract]
+env-suffix resource:"media.public" __MEDIA_PUBLIC [contract]
+env-suffix storage:"analytics-db" __ANALYTICS_DB [contract]
+env-suffix storage:"analytics" __ANALYTICS [contract]
+env-suffix storage:"EU west 2" __EU_WEST_2 [contract]
+env-suffix storage:"media.public" __MEDIA_PUBLIC [contract]
 extension pg_trgm [boot,push]
 extension vector [boot,push]
 function cora.keep_tenant() [boot,push]
 function cora.set_updated_at() [boot,push]
 function public.rebase_search_text(jsonb) [boot,push]
 function public.rebase_search_text(text[]) [boot,push]
+header x-corabase-access [contract]
+header x-corabase-auth-flow [contract]
+header x-corabase-client [contract]
+header x-corabase-deployment [contract]
+header x-corabase-impersonate [contract]
+header x-corabase-probe [contract]
+header x-corabase-saved-app [contract]
+header x-corabase-schema [contract]
+header x-corabase-simulate-api-key-id [contract]
+header x-corabase-simulate-role [contract]
+header x-corabase-simulate-user-id [contract]
+header x-corabase-simulated-context [contract]
+header x-corabase-tenant [contract]
 index public.categories_products.categories_products_category_id_ix_21ebc51 [boot,push]
 index public.extremely_long_collection_slug_for_identifier_truncation.extremely_long_collection_slug_for_identifier_trunca_ix_b48cce7 [boot,push]
 index public.pinned_names.pinned_names_explicit_category_key_ix_692217e [boot,push]
@@ -423,6 +449,9 @@ policy shop.inventory_items.inventory_items_delete_3c23a2b (permissive delete) [
 policy shop.inventory_items.inventory_items_insert_2faf7c9 (permissive insert) [boot,push]
 policy shop.inventory_items.inventory_items_select_841c287 (permissive select) [boot,push]
 policy shop.inventory_items.inventory_items_update_2799dd8 (permissive update) [boot,push]
+role cora_admin [contract]
+role cora_admin_request [contract]
+role cora_user [contract]
 schema cora [push]
 schema shop [push]
 table public.accounts [boot,push]

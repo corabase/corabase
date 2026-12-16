@@ -16,13 +16,26 @@ import assert from "node:assert/strict";
 import {
     checkReleaseBump, bumpLevel, unreleasedSection, contractConstants,
     enginesNode, mentionsEngines,
-    SURFACE, DERIVED_NAMES, MANIFEST, CHANGELOG
+    SURFACE, DERIVED_NAMES, MANIFEST, CHANGELOG, CLI_SURFACE, removedCliLines
 } from "../check-release-bump.mjs";
 
 const SURFACE_BEFORE = [
     "## @corabase/server",
     "const rebase { auth, dataAsAdmin, email }",
     "function defineFunction"
+].join("\n");
+
+const CLI_BEFORE = [
+    "# CLI surface",
+    "",
+    "## commands",
+    "cora db push",
+    "",
+    "## flags",
+    "cora db push --yes boolean",
+    "",
+    "## exit codes",
+    "1 failure"
 ].join("\n");
 
 const MANIFEST_TEXT = "export const BUNDLE_FORMAT_VERSION = 2;\nexport const RUNTIME_CONTRACT_VERSION = 1;\n";
@@ -37,6 +50,7 @@ function run({ version, now, before: baseline, pins = 0, manifests = () => [] })
     const before = {
         [SURFACE]: SURFACE_BEFORE,
         [DERIVED_NAMES]: "posts_pkey\nposts_author_id_fkey\n",
+        [CLI_SURFACE]: CLI_BEFORE,
         [MANIFEST]: MANIFEST_TEXT,
         [CHANGELOG]: "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- something\n",
         ...baseline
@@ -308,4 +322,30 @@ test("the changelog and manifest parsers read the real files' shapes", () => {
     assert.equal(unreleasedSection("# C\n\n## [0.13.0]\n\n- y\n"), null);
     assert.deepEqual(contractConstants(MANIFEST_TEXT), { BUNDLE_FORMAT_VERSION: "2", RUNTIME_CONTRACT_VERSION: "1" });
     assert.equal(contractConstants(null), null);
+});
+
+test("a CLI flag that went away cannot ship as a patch", () => {
+    assert.equal(run({
+        version: "0.13.1",
+        now: { [CLI_SURFACE]: CLI_BEFORE.replace("cora db push --yes boolean", "") }
+    }), 1);
+});
+
+test("a flag whose type changed reads as the old line going missing", () => {
+    assert.deepEqual(
+        removedCliLines(CLI_BEFORE, CLI_BEFORE.replace("--yes boolean", "--yes string")),
+        ["flags: cora db push --yes boolean"]
+    );
+});
+
+test("an added command or exit code is not breaking", () => {
+    assert.equal(run({
+        version: "0.13.1",
+        now: { [CLI_SURFACE]: `${CLI_BEFORE}\n2 usage` }
+    }), 0);
+});
+
+test("the same line under another section is a different line", () => {
+    const moved = CLI_BEFORE.replace("## exit codes\n1 failure", "## exit codes\n\n## json error codes\n1 failure");
+    assert.deepEqual(removedCliLines(CLI_BEFORE, moved), ["exit codes: 1 failure"]);
 });

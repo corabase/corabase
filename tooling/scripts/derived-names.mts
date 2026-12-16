@@ -469,10 +469,59 @@ async function tableShapedFixture(): Promise<FixtureInput> {
     return compileSchema(lifted.tables, lifted.defaultRls !== undefined ? { defaultRls: lifted.defaultRls } : {});
 }
 
+/**
+ * Names outside the planner that a database, a proxy or a deployed project
+ * already holds, rendered from the code that writes them and tagged
+ * `[contract]`:
+ *
+ *   - `role`: the Postgres roles the server creates and policies name.
+ *   - `header`: every `x-corabase-*` header a package's source spells out.
+ *     A deployed SDK sends them and proxies allow-list them.
+ *   - `env-suffix`: the `__<KEY>` suffix that names a non-default resource's
+ *     or storage source's environment variables (`DATABASE_URL__ANALYTICS`).
+ *     Rendered for keys that exercise the normalisation, so a change to the
+ *     rule shows up as a changed line.
+ */
+const ENV_SUFFIX_KEYS = ["analytics", "analytics-db", "media.public", "EU west 2"];
+
+function sourceFiles(dir: string): string[] {
+    if (!fs.existsSync(dir)) return [];
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) return entry.name === "node_modules" || entry.name === "test" ? [] : sourceFiles(full);
+        return /\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [full] : [];
+    });
+}
+
+export async function contractLines(): Promise<string[]> {
+    const { CORABASE_USER_ROLE } = await import("@corabase/common");
+    const types = await import("@corabase/types");
+    const roles = [CORABASE_USER_ROLE, types.CORABASE_ADMIN_ROLE, types.CORABASE_ADMIN_REQUEST_ROLE];
+
+    const headers = new Set<string>();
+    for (const pkg of fs.readdirSync(path.join(ROOT, "packages"))) {
+        for (const file of sourceFiles(path.join(ROOT, "packages", pkg, "src"))) {
+            for (const m of fs.readFileSync(file, "utf8").matchAll(/["'`](x-corabase-[a-z0-9-]+)["'`]/g)) headers.add(m[1]);
+        }
+    }
+
+    const suffixes = ENV_SUFFIX_KEYS.flatMap(key => [
+        `env-suffix resource:${JSON.stringify(key)} ${types.resourceEnvSuffix(key)}`,
+        `env-suffix storage:${JSON.stringify(key)} ${types.storageEnvSuffix(key)}`
+    ]);
+
+    return [
+        ...roles.map(role => `role ${role}`),
+        ...[...headers].map(header => `header ${header}`),
+        ...suffixes
+    ].map(line => `${line} [contract]`).sort((a, b) => a.localeCompare(b, "en"));
+}
+
 export async function render(): Promise<string> {
     await assertResolvesToSource();
 
-    const lines = linesOf(await renderFixture(await tableShapedFixture()));
+    const lines = [...linesOf(await renderFixture(await tableShapedFixture())), ...await contractLines()]
+        .sort((a, b) => a.localeCompare(b, "en"));
 
     return [
         "# Derived database identifiers — FROZEN.",
@@ -527,6 +576,11 @@ export async function render(): Promise<string> {
         "# objects, by OID) and keeps every old name callable through the `rebase`",
         "# compatibility schema (packages/server-postgres/src/schema/legacy-schema.ts).",
         "# No policy name moved: they hash the rule, not its SQL or its schema.",
+        "#",
+        "# `[contract]` lines are not planned: the Postgres roles, the",
+        "# `x-corabase-*` headers and the `__<KEY>` environment suffix, rendered",
+        "# from the code that writes them (see contractLines()). Renaming one",
+        "# orphans what a database, a proxy or an env file already holds.",
         "",
         ...lines,
         ""
