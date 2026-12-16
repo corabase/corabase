@@ -6,13 +6,6 @@
       "lastSeen": "2026-11-25T17:06:21.248Z",
       "pagedAt": null,
       "pr": null
-    },
-    "gcp:corabase-endpoint-down:missing": {
-      "title": "Corabase \u2014 endpoint down (uptime failing from 2+ regions), resource __missing__. All rebase.pro, corabase.dev, control and 7 tenant endpoints returned 2xx/3xx at 21:10 and again at 21:13 UTC; certs valid to 2027-01-15. Likely a policy without a resource label or a short blip. Not paged.",
-      "firstSeen": "2026-12-16T21:09:36.859Z",
-      "lastSeen": "2026-12-16T21:13:00Z",
-      "pagedAt": null,
-      "pr": null
     }
   }
 }
