@@ -326,3 +326,19 @@ export type {
     ResolveFilterOperatorsParams,
     ResolveFormLayoutParams
 } from "./collections";
+
+// What a copied override part imports. `Auth.LoginView` is copyable with
+// package imports only (cms test/recipes/override_parts_are_copyable.test.ts),
+// so every helper its file imports is public.
+export {
+    appAddressOfEmailLink,
+    authErrorMessage,
+    canAnswerMfa,
+    classifyMfaRefusal,
+    consumeOAuthCallback,
+    emailChangeErrorMessage,
+    readMfaRequired,
+    startOAuthRedirect
+} from "./components";
+export type { PendingMfaSignIn } from "./components";
+export { isAppleCancellation, loadGoogleIdentityServices, preloadAppleSdk } from "./auth";
