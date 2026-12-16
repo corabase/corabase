@@ -355,9 +355,3 @@ export function buildCorabaseSearchController(
 search };
     };
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseSearchControllerOptions` in 0.39. */
-export type { CorabaseSearchControllerOptions as RebaseSearchControllerOptions };
-/** @deprecated Renamed to `buildCorabaseSearchController` in 0.39. */
-export { buildCorabaseSearchController as buildRebaseSearchController };

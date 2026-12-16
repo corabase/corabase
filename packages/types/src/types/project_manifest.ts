@@ -1659,35 +1659,3 @@ export const CLIENT_VERSION_HEADER = "x-corabase-client";
  * an older client; nothing sends it any more.
  */
 export const LEGACY_SCHEMA_VERSION_HEADER = "x-rebase-schema";
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseAppType` in 0.39. */
-export type { CorabaseAppType as RebaseAppType };
-/** @deprecated Renamed to `CorabaseBackendAppConfig` in 0.39. */
-export type { CorabaseBackendAppConfig as RebaseBackendAppConfig };
-/** @deprecated Renamed to `CorabaseStaticAppConfig` in 0.39. */
-export type { CorabaseStaticAppConfig as RebaseStaticAppConfig };
-/** @deprecated Renamed to `CorabaseStaticRedirectStatus` in 0.39. */
-export type { CorabaseStaticRedirectStatus as RebaseStaticRedirectStatus };
-/** @deprecated Renamed to `CorabaseStaticRedirect` in 0.39. */
-export type { CorabaseStaticRedirect as RebaseStaticRedirect };
-/** @deprecated Renamed to `CorabaseStaticRoute` in 0.39. */
-export type { CorabaseStaticRoute as RebaseStaticRoute };
-/** @deprecated Renamed to `CorabaseAppConfig` in 0.39. */
-export type { CorabaseAppConfig as RebaseAppConfig };
-/** @deprecated Renamed to `CorabaseStorageSourceConfig` in 0.39. */
-export type { CorabaseStorageSourceConfig as RebaseStorageSourceConfig };
-/** @deprecated Renamed to `CorabaseProjectManifest` in 0.39. */
-export type { CorabaseProjectManifest as RebaseProjectManifest };
-/** @deprecated Renamed to `CorabaseProjectLink` in 0.39. */
-export type { CorabaseProjectLink as RebaseProjectLink };
-/** @deprecated Renamed to `CorabaseBundleEntrypoints` in 0.39. */
-export type { CorabaseBundleEntrypoints as RebaseBundleEntrypoints };
-/** @deprecated Renamed to `CorabaseBundleStatic` in 0.39. */
-export type { CorabaseBundleStatic as RebaseBundleStatic };
-/** @deprecated Renamed to `CorabaseBundleFunction` in 0.39. */
-export type { CorabaseBundleFunction as RebaseBundleFunction };
-/** @deprecated Renamed to `CorabaseBundleManifest` in 0.39. */
-export type { CorabaseBundleManifest as RebaseBundleManifest };
-/** @deprecated Renamed to `CorabaseProjectContract` in 0.39. */
-export type { CorabaseProjectContract as RebaseProjectContract };

@@ -165,8 +165,7 @@ Your replacement receives the same props the built-in component was given. The
 override map does not name a props type per key — `ComponentOverride<P>` defaults
 `P` to `Record<string, unknown>` — so type the parameter yourself, or pass a type
 argument, when you want the props checked. A few of the built-ins do export a
-props type you can import and reuse: `CollectionViewProps` (`@corabase/ui`);
-`CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps`
+props type you can import and reuse: `CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps`
 and `FilterFieldBindingProps` (`@corabase/cms-types`); `EntityFormProps`,
 `EntityFormBindingProps`, `EntityFormActionsProps`, `CollectionTableBindingProps`,
 `DetailViewBindingProps`, `DrawerNavigationItemProps` and

@@ -8,7 +8,7 @@ const warnedKeys = new Set<string>();
 /**
  * Say once, per process, that a deprecated public name was used.
  *
- * `key` identifies the deprecated name (`"client.ws.setAuthTokenGetter"`):
+ * `key` identifies the deprecated name (`"server.oldName"`):
  * the first call with a key prints `message` with `console.warn`, every later
  * call with the same key prints nothing. `message` should name the
  * replacement, so the warning is the whole migration instruction.

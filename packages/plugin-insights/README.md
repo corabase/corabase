@@ -106,10 +106,10 @@ page in `<CorabaseCMS views>`, and the others in `@corabase/cms`'s recipes READM
 ## Moving off `useInsightsPlugin`
 
 `useInsightsPlugin(config)` — named `sources`, a list of insight definitions,
-and slots chosen for you — is gone. The pieces it was made of still work and
-are deprecated: `InsightsProvider`, `useInsightsEngine`, `InsightsEngine`,
-`resolvePeriod`, `useInsightSource`, `InsightsScorecardView`, `InsightWidget`
-and `InsightsRow`, and the `Insight*` types. To move a config over:
+and slots chosen for you — is gone, and so are the pieces it was made of
+(`InsightsProvider`, `useInsightsEngine`, `InsightsEngine`, `resolvePeriod`,
+`useInsightSource`, `InsightsScorecardView`, `InsightWidget`, `InsightsRow`
+and the `Insight*` types). To move a config over:
 
 - each source becomes a `useInsightData(key, load)` call, with the window in
   the loader's query;

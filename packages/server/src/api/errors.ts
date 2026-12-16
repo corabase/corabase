@@ -1097,7 +1097,3 @@ function codeToStatus(code?: string): number | undefined {
     };
     return map[code];
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseApiError` in 0.39. */
-export type { CorabaseApiError as RebaseApiError };

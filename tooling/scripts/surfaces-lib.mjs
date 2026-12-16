@@ -291,6 +291,19 @@ export function deprecatedReexports(source) {
 }
 
 /**
+ * The lines of a surface that must stay empty, each named with its section.
+ * `deprecated` is one: 1.0 removed every alias it listed, so a line in it is a
+ * new alias, and that fails the gate locally and in CI, `--write` included,
+ * instead of being banked like a change to the other surfaces.
+ *
+ * @param {{ name: string, lines: string[] }[]} sections
+ * @returns {string[]}
+ */
+export function mustBeEmptyViolations(sections) {
+    return sections.flatMap(section => [...new Set(section.lines)].sort().map(line => `${section.name}: ${line}`));
+}
+
+/**
  * A surface as a baseline file: the header, then one `## section` per group of
  * lines, each sorted and de-duplicated so the file only changes when the
  * surface does.

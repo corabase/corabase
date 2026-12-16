@@ -16,17 +16,17 @@ export { aliasLegacyEnvironment, legacyEnvironmentConflicts, LEGACY_ENV_PREFIX, 
 // The one-call boot, and the public steps it is made of: `createCorabaseBackend`
 // builds a backend that has mounted and started nothing; its `routes`, `mount`,
 // `attachRealtime`, `start` and `shutdown` are the rest.
-export { initializeCorabaseBackend, initializeRebaseBackend } from "./init";
+export { initializeCorabaseBackend } from "./init";
 export {
-    createCorabaseBackend, createRebaseBackend,
+    createCorabaseBackend,
     isDatabaseAdapter,
     realtimeSocketPath
 } from "./backend/create-backend";
 export type {
     AttachRealtimeOptions,
     BackendMountOptions,
-    CorabaseBackend, RebaseBackend,
-    CorabaseRoutes, RebaseRoutes
+    CorabaseBackend,
+    CorabaseRoutes
 } from "./backend/create-backend";
 // A backend's own state — its JWT keys, access model, API-key store, rate
 // limiters — as one value (`backend.services`), and the process default the
@@ -46,13 +46,13 @@ export { isAuthAdapter } from "./auth/require-auth";
 // open where this is closed. See `auth/require-auth.ts`.
 export { resolveRequireAuth } from "./auth/require-auth";
 export type {
-    CorabaseBackendConfig, RebaseBackendConfig,
-    CorabaseBackendInstance, RebaseBackendInstance
+    CorabaseBackendConfig,
+    CorabaseBackendInstance
 } from "./init";
 export type {
-    CorabaseBackendOptions, RebaseBackendOptions,
+    CorabaseBackendOptions,
     ProvisionOptions,
-    CorabaseAuthConfig, RebaseAuthConfig,
+    CorabaseAuthConfig,
     LiveSchemaConfig,
     // The type of the `baas` option, exported for the same reason
     // CorabaseAuthConfig is: a backend author cannot name the shape otherwise.
@@ -78,7 +78,7 @@ export type {
 // =============================================================================
 // Server-side singleton (import { corabase } from "@corabase/server")
 // =============================================================================
-export { corabase, rebase, _setCorabaseMock, _setRebaseMock, _resetCorabaseMock, _resetRebaseMock } from "./singleton";
+export { corabase, _setCorabaseMock, _resetCorabaseMock } from "./singleton";
 
 // Collection callbacks are plain functions: one combines sets of them, the
 // other builds the `context` one is called with, so a hook can be run from a
@@ -387,12 +387,11 @@ export { createHistoryRoutes } from "./history";
 // =============================================================================
 // Functions are values — `{ [name]: app }` — and `loadFunctions` reads a
 // directory into exactly that, so `functions: await loadFunctions(dir)` and
-// `functionsDir: dir` serve the same routes. The two `load…` names before it
-// are deprecated aliases that keep their old array shape.
-export { loadFunctions, loadFunctionsFromDirectory, loadFunctionsWithDiagnostics, createFunctionRoutes } from "./functions/internal";
+// `functionsDir: dir` serve the same routes.
+export { loadFunctions, createFunctionRoutes } from "./functions/internal";
 export type { FunctionApp, FunctionsRecord, LoadDirectoryOptions, LoadedFunction, LoadedFunctions } from "./functions/internal";
 export { defineFunction } from "./functions";
-export type { DefineFunctionOptions, CorabaseFunctionContext, RebaseFunctionContext } from "./functions";
+export type { DefineFunctionOptions, CorabaseFunctionContext } from "./functions";
 export {
     // Request context
     getUser,
@@ -433,9 +432,8 @@ export { drainBackgroundWork, pendingBackgroundWork } from "./functions/wait-unt
 // =============================================================================
 // Crons are values too — `{ [id]: definition }` — read from a directory by
 // `loadCrons`. Loading declares nothing; `declareCrons` records them in the
-// resource graph where a build step wants that. The two `loadCronJobs…` names
-// are deprecated aliases that keep their old shape and side effect.
-export { loadCrons, declareCrons, loadCronJobsFromDirectory, loadCronJobsWithDiagnostics, CronScheduler, validateCronExpression, createCronRoutes, createCronStore, defineCron } from "./cron";
+// resource graph where a build step wants that.
+export { loadCrons, declareCrons, CronScheduler, validateCronExpression, createCronRoutes, createCronStore, defineCron } from "./cron";
 export type { CronsRecord, LoadedCronJob, CronStore, CronJobPersistedState, CronRunLease, CronJobRunSummary, CronLogSweep } from "./cron";
 
 // =============================================================================
@@ -459,7 +457,7 @@ export type { Logger } from "./utils/logger";
 // Environment Validation
 // =============================================================================
 export { loadEnv } from "./env";
-export type { CorabaseEnv, RebaseEnv, LegacyCorabaseEnv } from "./env";
+export type { CorabaseEnv, LegacyCorabaseEnv } from "./env";
 /**
  * The runtime's own Zod instance.
  *
@@ -569,7 +567,7 @@ export {
 export type { LoadedBundle, BundleProjectExports } from "./boot/bundle";
 export { overridableSecurityHeaders, DEFAULT_REFERRER_POLICY } from "./boot/security-headers";
 export { loadBootEnv, resolveCorsOrigin, isLocalhostOrigin, CORS_EXPOSED_HEADERS } from "./boot/env";
-export type { CorabaseBootEnv, RebaseBootEnv, CorsOriginResolver } from "./boot/env";
+export type { CorabaseBootEnv, CorsOriginResolver } from "./boot/env";
 export { resolveAuthOptions, resolveEmailOptions } from "./boot/options";
 export {
     ACCOUNT_SCOPED_STORAGE_BASES,

@@ -271,12 +271,6 @@ export function excludesCorabaseSchema(pattern: string): boolean {
 }
 
 /**
- * @deprecated Renamed to {@link excludesCorabaseSchema} in 0.40, when the
- * schema became `cora`. It answers for both schemas, as the new name does.
- */
-export const excludesRebaseSchema = excludesCorabaseSchema;
-
-/**
  * The schemas a backup cannot leave out: `cora`, and `rebase`, the
  * compatibility schema holding the pre-0.40 names (wrappers your own SQL
  * and functions may still call).

@@ -851,9 +851,9 @@ All views (admin, builder, plugin) are merged in order: **admin views → Studio
   the field as the plugins before it left it (`params.Field`), and every wrapper
   renders — the first plugin's innermost, the last plugin's outermost. In 0.24
   and earlier only the last plugin that returned a wrapper rendered.
-- **`hooks.modifyCollectionAsync` and `lifecycle.onCollectionChange` are
-  deprecated: nothing ever invoked them.** They still compile, and `<Corabase>`
-  warns once per plugin that sets one. For a change that needs data, fetch the
+- **There is no async `modifyCollection` and no collection-change lifecycle
+  hook.** (`hooks.modifyCollectionAsync` and `lifecycle.onCollectionChange`,
+  which nothing ever invoked, are removed.) For a change that needs data, fetch the
   data before rendering `<Corabase>`, then build the plugin from the result, so its
   `hooks.modifyCollection` is synchronous over data it already has — a plugin's
   `loading: true` does not hold back `<Corabase>`'s plain children, and

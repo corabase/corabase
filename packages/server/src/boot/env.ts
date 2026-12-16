@@ -678,9 +678,3 @@ export function resolveCorsOptions(env: CorsEnv): CorabaseCorsOptions {
         exposeHeaders: [...CORS_EXPOSED_HEADERS]
     };
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseBootEnv` in 0.39. */
-export type { CorabaseBootEnv as RebaseBootEnv };
-/** @deprecated Renamed to `CorabaseCorsOptions` in 0.39. */
-export type { CorabaseCorsOptions as RebaseCorsOptions };

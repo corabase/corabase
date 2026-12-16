@@ -1,5 +1,5 @@
 ---
-sourceHash: f2733db50a0c4675
+sourceHash: 9dccae3e083062ad
 title: Sistema di plugin
 sidebar_label: Plugin
 description: Estendi Corabase con i plugin — inserisci componenti UI, modifica collezioni, aggiungi azioni alla barra degli strumenti e crea costruttori di campi personalizzati.
@@ -62,8 +62,7 @@ pagina **[Slot](/docs/frontend/slots)**.
   dell'accesso, `null` alla disconnessione. Il plugin rimane montato in entrambi i casi.
 - `onUnmount()` viene eseguito quando `<Corabase>` si smonta.
 
-`lifecycle.onCollectionChange` è deprecato. Nessun componente lo ha mai chiamato. Un plugin che lo definisce continua a compilare, e `<Corabase>` emette un avviso una volta per
-plugin. Per seguire le righe di una collezione, iscriviti da `onMount` ed
+Per seguire le righe di una collezione, iscriviti da `onMount` ed
 esegui l'annullamento dell'iscrizione in `onUnmount`:
 
 ```tsx
@@ -322,9 +321,6 @@ export function App() {
     );
 }
 ```
-
-`hooks.modifyCollectionAsync` è deprecato. Nessun componente lo ha mai chiamato. Un plugin che lo definisce continua a compilare, e `<Corabase>` emette un avviso una volta per
-plugin. Utilizza `modifyCollection` come illustrato sopra.
 
 ## Passaggi successivi
 

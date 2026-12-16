@@ -132,7 +132,7 @@ place, pass `fields`.
 ## One record's form
 
 `<RecordForm>` does the same for one record's form (it was `EntityFormPanel`
-before 0.29; that name still works and warns once). It loads the record
+before 0.29). It loads the record
 by `id`, saves it through `<Corabase>`'s data layer as the admin's own
 form does, and calls `onSaved` after every save with the saved record as the
 server sends the row, `row`, and its `id`. Omit `id` to create a

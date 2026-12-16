@@ -257,13 +257,3 @@ export function isUnsupported(method: unknown): boolean {
     const tagged = method as UnsupportedTagged;
     return tagged[UNSUPPORTED_METHOD] === true || tagged[LEGACY_UNSUPPORTED_METHOD] === true;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseErrorCode` in 0.39. */
-export type { CorabaseErrorCode as RebaseErrorCode };
-/** @deprecated Renamed to `CorabaseErrorInit` in 0.39. */
-export type { CorabaseErrorInit as RebaseErrorInit };
-/** @deprecated Renamed to `CorabaseApiError` in 0.39. */
-export { CorabaseApiError as RebaseApiError };
-/** @deprecated Renamed to `CorabaseClientError` in 0.39. */
-export { CorabaseClientError as RebaseClientError };

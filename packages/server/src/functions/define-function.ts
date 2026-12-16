@@ -45,8 +45,6 @@ export interface CorabaseFunctionContext<DB = RegisteredDatabase> {
      * the type argument of `defineFunction<Database>(…)`; untyped otherwise.
      */
     corabase: CorabaseServerClient<DB>;
-    /** @deprecated Renamed to `corabase`; the same client. */
-    rebase: CorabaseServerClient<DB>;
 }
 
 /**
@@ -159,7 +157,7 @@ export function defineFunction<DB = RegisteredDatabase>(
 
     const app = new Hono<HonoEnv>();
     if (declareTimeout) app.use("*", declareTimeout);
-    const returned: unknown = definition(app, { corabase: typedSingleton<DB>(), rebase: typedSingleton<DB>() });
+    const returned: unknown = definition(app, { corabase: typedSingleton<DB>() });
     // Duck-typed, as the loader does: an app from another copy of `hono` is
     // not `instanceof` this one, and was replaced by the empty `app`.
     if (!isHonoLike(returned)) return app;
@@ -170,7 +168,3 @@ export function defineFunction<DB = RegisteredDatabase>(
     declared.route("/", returned as Hono<HonoEnv>);
     return declared;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseFunctionContext` in 0.39. */
-export type { CorabaseFunctionContext as RebaseFunctionContext };

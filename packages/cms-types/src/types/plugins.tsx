@@ -184,14 +184,6 @@ export interface PluginHooks {
     modifyCollection?: (collection: AdminCollection) => AdminCollection;
 
     /**
-     * @deprecated Never invoked — this hook never ran. Remove it; fetch what
-     * the change needs before rendering `<Corabase>`, then build the plugin
-     * from that data and apply it in `modifyCollection`.
-     * Will be removed in a future release.
-     */
-    modifyCollectionAsync?: (collection: AdminCollection) => Promise<AdminCollection>;
-
-    /**
      * Modify, add or remove collections.
      */
     injectCollections?: (collections: AdminCollection[]) => AdminCollection[];
@@ -261,14 +253,6 @@ export interface PluginLifecycle {
      * sign-in, `null` on sign-out.
      */
     onAuthStateChange?: (user: User | null) => void;
-
-    /**
-     * @deprecated Never invoked — this hook never ran. Remove it; subscribe to
-     * the rows yourself instead: `context.data.table(slug).listen(...)`
-     * from `onMount`, unsubscribing in `onUnmount`. Will be removed in a
-     * future release.
-     */
-    onCollectionChange?: (slug: string, entities: unknown[]) => void;
 }
 
 // ── Field Builder ─────────────────────────────────────────────────────
@@ -355,7 +339,3 @@ export interface PluginHomePageAdditionalCardsProps<USER extends User = User> {
     group?: string;
     context: CorabaseContext<USER>;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabasePlugin` in 0.39. */
-export type { CorabasePlugin as RebasePlugin };

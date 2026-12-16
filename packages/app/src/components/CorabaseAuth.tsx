@@ -25,7 +25,3 @@ export function CorabaseAuth({ loginView }: CorabaseAuthViewConfig) {
 
     return null;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseAuth` in 0.39. */
-export { CorabaseAuth as RebaseAuth };

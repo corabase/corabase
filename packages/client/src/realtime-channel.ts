@@ -861,7 +861,3 @@ export function rejoinsAfter(code: string | undefined, message: string): boolean
     if (code === "ROLE_LOOKUP_FAILED" || code === "DATABASE_UNAVAILABLE") return true;
     return code === "CHANNEL_FORBIDDEN" && /not a member/i.test(message);
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseRealtimeChannel` in 0.39. */
-export { CorabaseRealtimeChannel as RebaseRealtimeChannel };

@@ -61,8 +61,7 @@ the **[Slots](/docs/frontend/slots)** page.
   a sign-in, `null` on sign-out. The plugin stays mounted across both.
 - `onUnmount()` runs when `<Corabase>` unmounts.
 
-`lifecycle.onCollectionChange` is deprecated. Nothing ever called it. A plugin that sets it still compiles, and `<Corabase>` warns once per
-plugin. To follow a collection's rows, subscribe from `onMount` and
+To follow a collection's rows, subscribe from `onMount` and
 unsubscribe in `onUnmount`:
 
 ```tsx
@@ -321,9 +320,6 @@ export function App() {
     );
 }
 ```
-
-`hooks.modifyCollectionAsync` is deprecated. Nothing ever called it. A plugin that sets it still compiles, and `<Corabase>` warns once per
-plugin. Use `modifyCollection` as above.
 
 ## Next Steps
 

@@ -86,7 +86,3 @@ export function CorabaseLogo({
     );
 
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseLogo` in 0.39. */
-export { CorabaseLogo as RebaseLogo };

@@ -290,7 +290,7 @@ describe("cora verify: CMS customizations", () => {
         });
 
         it("warns of a <RebaseCMS> mount from before 0.39 the same way, naming it", async () => {
-            // `cora upgrade` moves the scope, not the symbol: the alias is supported.
+            // `cora upgrade` moves the scope, not the symbol, so the old name is still found.
             writeApp([
                 "import { RebaseCMS } from \"@corabase/cms\";",
                 "import { tableCustomizations } from \"./cms\";",

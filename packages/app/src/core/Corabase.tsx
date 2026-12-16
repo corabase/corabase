@@ -9,7 +9,6 @@ import { AccessSimulation, User, DataDriver, DataSourceDefinition, DEFAULT_DATA_
 import { CorabaseContext, UNRENDERED_SLOTS, CollectionRegistryController, CollectionRegistry, collectionEntityDataOptions, buildCorabaseData, wrapAsEntityData, CorabaseData } from "@corabase/cms-types";
 import { PluginProviderStack } from "./PluginProviderStack";
 import { PluginLifecycleManager } from "./PluginLifecycleManager";
-import { warnDeprecatedPluginKeys } from "./deprecated_plugin_keys";
 import { AuthControllerContext, CollectionResolverRegistrationContext, CollectionResolver, CollectionResolverRegistration, DataPathResolver } from "../contexts";
 import { useCustomizationController, useCorabaseContext, useAuthSubscription } from "../hooks";
 import { ApiConfigProvider, useApiConfig } from "../hooks/ApiConfigContext";
@@ -135,11 +134,6 @@ export function Corabase<USER extends User, DB = unknown>(props: CorabaseProps<U
             console.error("Duplicate plugin keys detected:", keys.filter((k, i) => keys.indexOf(k) !== i));
         }
     }
-
-    // A plugin key nothing calls is a plugin doing nothing, silently.
-    useEffect(() => {
-        if (plugins) warnDeprecatedPluginKeys(plugins);
-    }, [plugins]);
 
     // Per-user table preferences — a resized column, a reordered one, the view
     // mode a collection was left in — are local by nature, so the panel keeps
@@ -724,7 +718,3 @@ function CorabaseInternal({
 
     return childrenResult;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `Corabase` in 0.39. */
-export { Corabase as Rebase };

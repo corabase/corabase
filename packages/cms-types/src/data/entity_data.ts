@@ -564,7 +564,3 @@ export function wrapAsEntityData(sdkData: { table(slug: string): SDKTableClient 
         }
     });
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `buildCorabaseData` in 0.39. */
-export { buildCorabaseData as buildRebaseData };

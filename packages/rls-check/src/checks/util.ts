@@ -430,7 +430,3 @@ export function managedPolicyFix(policy: DbPolicy, intent: string): string {
         `${RLS_DOCS}`
     );
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `isCorabaseManagedPolicy` in 0.39. */
-export { isCorabaseManagedPolicy as isRebaseManagedPolicy };

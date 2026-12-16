@@ -1179,9 +1179,3 @@ export interface CorabaseBackendOptions {
      */
     rlsAudit?: RlsAuditConfig;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseAuthConfig` in 0.39. */
-export type { CorabaseAuthConfig as RebaseAuthConfig };
-/** @deprecated Renamed to `CorabaseBackendOptions` in 0.39. */
-export type { CorabaseBackendOptions as RebaseBackendOptions };

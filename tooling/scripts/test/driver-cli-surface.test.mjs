@@ -133,7 +133,7 @@ test("the build banner introduces no colliding identifiers", () => {
 /**
  * No spawn of the driver CLI picks its interpreter from the file extension.
  *
- * `execDriverCli` (commands/db.ts) and `schemaCommand` (commands/schema.ts) each
+ * `spawnDriverCli` (commands/db.ts) and `schemaCommand` (commands/schema.ts) each
  * spawn the driver, and each carried its own copy of the same rule: tsx for a
  * `.ts` entry, `node` for anything else. That was right for exactly as long as
  * the driver shipped `src/`. When it started shipping `dist/cli.js`, both copies

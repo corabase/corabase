@@ -1,5 +1,5 @@
 ---
-sourceHash: 979cf00ea33f9dc8
+sourceHash: be12ecdc70c01f1a
 title: Tâches Cron
 sidebar_label: Tâches Cron
 description: Planifiez des tâches d'arrière-plan récurrentes avec le système de tâches cron intégré de Corabase. Définissez des tâches sous forme de fichiers TypeScript, surveillez-les dans Studio et gérez-les via l'API REST.
@@ -104,7 +104,7 @@ await initializeCorabaseBackend({ app, server, crons: { "nightly-report": nightl
 await initializeCorabaseBackend({ app, server, crons: await loadCrons(path.resolve(__dirname, "../crons")) });
 ```
 
-Fournissez `crons` ou `cronsDir`, mais pas les deux : le démarrage refusera la combinaison. La construction du backend enregistre les tâches ; ce qui lance leurs timers est `start()`, que `initializeCorabaseBackend` appelle pour vous. Avec [`createCorabaseBackend`](/docs/backend/custom-server/), vous l'appelez vous-même, dans le processus qui doit les exécuter. `loadCronJobsFromDirectory` et `loadCronJobsWithDiagnostics` fonctionnent toujours, sont dépréciés, et émettent un avertissement unique.
+Fournissez `crons` ou `cronsDir`, mais pas les deux : le démarrage refusera la combinaison. La construction du backend enregistre les tâches ; ce qui lance leurs timers est `start()`, que `initializeCorabaseBackend` appelle pour vous. Avec [`createCorabaseBackend`](/docs/backend/custom-server/), vous l'appelez vous-même, dans le processus qui doit les exécuter.
 
 ## Syntaxe de planification
 

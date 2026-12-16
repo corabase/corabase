@@ -374,8 +374,18 @@ function scratchName(snippet) {
 /**
  * Builds the single-line prelude for a snippet from the names pass 1 found
  * unbound.
+ *
+ * `successorOf` names what a removed name was an alias of, for a fence in
+ * history: 1.0 removed `RebaseApiError`, which was `CorabaseApiError` under its
+ * old spelling, so a 0.24 fence's `instanceof RebaseApiError` is checked
+ * against the class it meant, not against an `any` stand-in that narrows
+ * nothing.
+ *
+ * @param {Set<string>} missing
+ * @param {Map<string, string>} ownerOf
+ * @param {(name: string) => string | undefined} [successorOf]
  */
-function buildPrelude(missing, ownerOf) {
+function buildPrelude(missing, ownerOf, successorOf = () => undefined) {
     if (!missing.size) return "";
     /** @type {Map<string, Set<string>>} */
     const imports = new Map();
@@ -399,6 +409,13 @@ function buildPrelude(missing, ownerOf) {
                 if (!imports.has(thirdParty.from)) imports.set(thirdParty.from, new Set());
                 imports.get(thirdParty.from).add(thirdParty.named);
             }
+            continue;
+        }
+        const successor = successorOf(name);
+        const successorOwner = successor ? ownerOf.get(successor) : undefined;
+        if (successor && successorOwner) {
+            if (!imports.has(successorOwner)) imports.set(successorOwner, new Set());
+            imports.get(successorOwner).add(`${successor} as ${name}`);
             continue;
         }
         const owner = NEVER_AUTO_IMPORT.has(name) ? undefined : ownerOf.get(name);
@@ -651,6 +668,14 @@ export async function typecheckSnippets(root, opts = {}) {
         return byFile;
     }
 
+    const removed = loadRemovedNames();
+    /** A removed `Rebase*` name's `Corabase*` spelling, for a fence that predates its removal. */
+    const successorIn = (snippet) => (name) => {
+        if (!nameIsHistorical(root, snippet.file, snippet.line, name, removed)) return undefined;
+        const successor = name.replace(/^Rebase/, "Corabase").replace(/^rebase/, "corabase").replace(/^REBASE_/, "CORABASE_");
+        return successor === name ? undefined : successor;
+    };
+
     // ── Pass 1: no prelude. Harvest the names the compiler cannot resolve. ──
     const pass1 = compile(() => "");
     for (const p of prepared) {
@@ -663,7 +688,7 @@ export async function typecheckSnippets(root, opts = {}) {
                 /shorthand property '([^']+)'/.exec(text);
             if (m) missing.add(m[1]);
         }
-        p.prelude = buildPrelude(missing, ownerOf);
+        p.prelude = buildPrelude(missing, ownerOf, successorIn(p.snippet));
         p.stubbedNames = missing;
     }
 
@@ -672,7 +697,6 @@ export async function typecheckSnippets(root, opts = {}) {
 
     const failures = [];
     const stubbed = new Map();
-    const removed = loadRemovedNames();
     /** Diagnostics in history (see history.mjs) that name an API its own version still had. */
     let historical = 0;
     for (const p of prepared) {

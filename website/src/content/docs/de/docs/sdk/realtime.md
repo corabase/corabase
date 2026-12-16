@@ -1,5 +1,5 @@
 ---
-sourceHash: 3bab8b4a39f27d62
+sourceHash: 491b6a122ffb58a4
 title: Realtime-Abonnements
 sidebar_label: Realtime
 description: Abonnieren Sie Live-Datenänderungen mit dem typisierten Corabase-SDK über WebSocket-basierte Realtime-Listener.
@@ -250,7 +250,6 @@ client.setOnUnauthorized(async () => {
 
 - `client.setOnUnauthorized(handler)` reagiert auf ein abgewiesenes Token bei beiden: einem 401 über HTTP und einem Authentifizierungsfehler auf dem Socket. Geben Sie `true` zurück, um den Versuch mit dem erneut aufgelösten Token zu wiederholen. Dies ersetzt die client-eigene Sitzungsaktualisierung.
 - Das Einrichten eines Getters oder der Aufruf von `client.setToken()` baut einen offenen Socket neu auf: Der neue Socket authentifiziert sich mit den neuen Anmeldedaten und sendet jedes aktive Abonnement und jeden Channel unter dieser Identität erneut; nichts von der vorherigen Identität bleibt erhalten. Ist kein Socket geöffnet, authentifiziert sich der nächste von selbst.
-- `client.ws.setAuthTokenGetter()` ist veraltet. Es funktioniert weiterhin, ersetzt aber nur den Getter des Sockets und gibt eine einmalige Warnung aus. Verwenden Sie stattdessen `client.setAuthTokenGetter()`.
 
 Siehe [Eigener Auth-Provider](/docs/sdk/your-own-auth-provider/).
 

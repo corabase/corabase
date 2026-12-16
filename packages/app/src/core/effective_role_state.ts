@@ -4,10 +4,7 @@ import { readStoredString, removeStoredString, writeStoredString } from "../util
 
 /**
  * The effective role controller `<Corabase>` falls back to when the host passes
- * none. Kept apart from the deprecated public hook
- * (`useBuildEffectiveRoleController`) so building it does not report a
- * deprecation the app never used, and out of the hooks barrel so it is not a
- * public export.
+ * none. It is out of the hooks barrel, so it is not a public export.
  */
 export function useEffectiveRoleState(): EffectiveRoleController {
 

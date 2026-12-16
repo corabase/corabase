@@ -430,17 +430,3 @@ function UiLabelsFromTranslations({ children }: PropsWithChildren) {
     }), [t, language]);
     return <UiLabelsProvider labels={labels}>{children}</UiLabelsProvider>;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `availableCorabaseLocales` in 0.39. */
-export { availableCorabaseLocales as availableRebaseLocales };
-/** @deprecated Renamed to `useCorabaseLocales` in 0.39. */
-export { useCorabaseLocales as useRebaseLocales };
-/** @deprecated Renamed to `CorabaseI18nProviderProps` in 0.39. */
-export type { CorabaseI18nProviderProps as RebaseI18nProviderProps };
-/** @deprecated Renamed to `CorabaseI18nProvider` in 0.39. */
-export { CorabaseI18nProvider as RebaseI18nProvider };
-
-// The pre-Corabase names of these constants (their values did not change).
-/** @deprecated Renamed to `CORABASE_LOCALE_STORAGE_KEY` in 0.39. */
-export { CORABASE_LOCALE_STORAGE_KEY as REBASE_LOCALE_STORAGE_KEY };

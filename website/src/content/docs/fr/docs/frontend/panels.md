@@ -1,5 +1,5 @@
 ---
-sourceHash: e363f64e1f694e32
+sourceHash: f2a69ff306d8083a
 title: Des panneaux dans votre propre page
 sidebar_label: Panneaux dans vos propres pages
 description: "Affichez une table, le formulaire d'un enregistrement, un enregistrement ou une valeur dans votre propre page : CollectionPanel, RecordForm, RecordDetail, FieldValue et CollectionsProvider, sans shell d'administration autour d'eux."
@@ -133,7 +133,7 @@ endroit précis, transmettez `fields`.
 ## Formulaire d'un seul enregistrement
 
 `<RecordForm>` fait de même pour le formulaire d'un enregistrement (il s'appelait `EntityFormPanel`
-avant la 0.29 ; ce nom fonctionne toujours et émet un avertissement unique). Il charge l'enregistrement
+avant la 0.29). Il charge l'enregistrement
 par son `id`, l'enregistre via la couche de données de `<Corabase>` comme le fait le
 propre formulaire de l'admin, et appelle `onSaved` après chaque sauvegarde avec l'enregistrement sauvegardé tel que le
 serveur renvoie la ligne, `row`, et son `id`. Omettez `id` pour créer un

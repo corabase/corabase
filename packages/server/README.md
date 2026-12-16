@@ -29,7 +29,7 @@ This is the central orchestrator for any Corabase backend. It provides the frame
 | `CorabaseBackendConfig` | Config type for `initializeCorabaseBackend`. |
 | `CorabaseAuthConfig` | Auth config type (JWT, OAuth providers, hooks, service key). |
 | `CorabaseBackendInstance` | `initializeCorabaseBackend`'s return type, the same as `CorabaseBackend`. |
-| `loadFunctions(dir)` / `loadCrons(dir)` | Read a directory of function or cron files into the `functions` / `crons` option values (`{ [name]: app }`, `{ [id]: definition }`). `declareCrons(crons)` records crons in the resource graph. New in 0.25; `loadFunctionsFromDirectory`, `loadFunctionsWithDiagnostics`, `loadCronJobsFromDirectory` and `loadCronJobsWithDiagnostics` are deprecated. |
+| `loadFunctions(dir)` / `loadCrons(dir)` | Read a directory of function or cron files into the `functions` / `crons` option values (`{ [name]: app }`, `{ [id]: definition }`). `declareCrons(crons)` records crons in the resource graph. |
 | `loadBackendSchema(dir)` | Reads a `backend/schema` directory the way boot does: the tables and views its `index.ts` exports, and its `defaultRls`. New in 0.31. |
 | `createCallContext(partial)` | Builds the `context` a table hook receives, to call one from a test. New in 0.25. |
 | `CorabaseEnv` | Zod-inferred type of validated environment variables. |

@@ -1,0 +1,150 @@
+{
+    "$comment": [
+        "Names 1.0 removed (every deprecated alias, option and member, and the 147 Rebase* names), which a",
+        "changelog section or upgrade page for an EARLIER version may still use (tooling/scripts/docs-verify/history.mjs).",
+        "`release` is 1.0.0, the release that removes them; `base` is the last release before it. `generated` is",
+        "written by removed-names.mjs from the API-surface diff between `base` and the banked contracts/server.api.txt",
+        "— do not hand-edit it. `reviewed` lists removals that surface cannot see (the admin packages are not on it),",
+        "each with its reason; edit it by hand, and keep it short: every entry is a name history may use without",
+        "the verifier asking."
+    ],
+    "release": "1.0.0",
+    "base": "v0.42.0",
+    "generated": {
+        "exports": {
+            "@corabase/client": [
+                "CreateRebaseClientOptions",
+                "CreateRebaseClientResult",
+                "RebaseApiError",
+                "RebaseClientConfig",
+                "RebaseClientError",
+                "RebaseErrorCode",
+                "RebasePaginationError",
+                "RebaseRealtimeChannel",
+                "RebaseSession",
+                "RebaseWebSocketClient",
+                "STORAGE_REFERENCE_SCHEME",
+                "createRebaseClient"
+            ],
+            "@corabase/common": [
+                "REBASE_INTERNAL_PREFIXES",
+                "REBASE_INTERNAL_SCHEMAS",
+                "REBASE_INTERNAL_TABLES",
+                "REBASE_USER_ROLE",
+                "RebasePaginationError",
+                "isRebaseInternalTable"
+            ],
+            "@corabase/server": [
+                "RebaseApiError",
+                "RebaseAuthConfig",
+                "RebaseBackend",
+                "RebaseBackendConfig",
+                "RebaseBackendInstance",
+                "RebaseBackendOptions",
+                "RebaseBootEnv",
+                "RebaseEnv",
+                "RebaseFunctionContext",
+                "RebaseRoutes",
+                "_resetRebaseMock",
+                "_setRebaseMock",
+                "createRebaseBackend",
+                "initializeRebaseBackend",
+                "loadCronJobsFromDirectory",
+                "loadCronJobsWithDiagnostics",
+                "loadFunctionsFromDirectory",
+                "loadFunctionsWithDiagnostics",
+                "rebase"
+            ],
+            "@corabase/server/functions": [
+                "RebaseFunctionContext",
+                "rebase"
+            ],
+            "@corabase/types": [
+                "LEGACY_SIMULATED_CONTEXT_HEADER",
+                "REBASE_ADMIN_REQUEST_ROLE",
+                "REBASE_ADMIN_ROLE",
+                "REBASE_SCHEMA",
+                "RebaseApiError",
+                "RebaseAppConfig",
+                "RebaseAppType",
+                "RebaseBackendAppConfig",
+                "RebaseBundleEntrypoints",
+                "RebaseBundleFunction",
+                "RebaseBundleManifest",
+                "RebaseBundleStatic",
+                "RebaseCallContext",
+                "RebaseCallbackClient",
+                "RebaseClient",
+                "RebaseClientError",
+                "RebaseErrorCode",
+                "RebaseErrorInit",
+                "RebaseProjectContract",
+                "RebaseProjectLink",
+                "RebaseProjectManifest",
+                "RebaseSdkData",
+                "RebaseServerClient",
+                "RebaseSession",
+                "RebaseStaticAppConfig",
+                "RebaseStaticRedirect",
+                "RebaseStaticRedirectStatus",
+                "RebaseStaticRoute",
+                "RebaseStorageSourceConfig",
+                "RebaseWebSocket",
+                "STORAGE_REFERENCE_SCHEME",
+                "rewriteRebaseRlsFunctions",
+                "usesRebaseRlsFunctions"
+            ]
+        },
+        "members": {
+            "@corabase/client": {
+                "CorabaseWebSocketClient": [
+                    "setAuthTokenGetter"
+                ]
+            },
+            "@corabase/server": {
+                "CorabaseBackend": [
+                    "rebase"
+                ],
+                "CorabaseFunctionContext": [
+                    "rebase"
+                ]
+            },
+            "@corabase/server/functions": {
+                "CorabaseFunctionContext": [
+                    "rebase"
+                ]
+            },
+            "@corabase/types": {
+                "BackendBootstrapper": [
+                    "mountRoutes"
+                ],
+                "BucketOptions": [
+                    "prefix"
+                ],
+                "CorabaseWebSocket": [
+                    "setAuthTokenGetter"
+                ],
+                "CronJobContext": [
+                    "rebase"
+                ],
+                "DatabaseAdapter": [
+                    "mountRoutes"
+                ]
+            }
+        }
+    },
+    "reviewed": [
+        {
+            "package": "@corabase/cms",
+            "name": "RebaseCMS",
+            "export": true,
+            "reason": "The admin mount's name before 0.39, an alias of `CorabaseCMS` until 1.0 removed it. @corabase/cms is not a runtime-provided package, so the API surface does not track it."
+        },
+        {
+            "package": "@corabase/app/vitePlugin",
+            "name": "rebaseBackendGuard",
+            "export": true,
+            "reason": "The frontend's backend-import guard before 0.39, an alias of `corabaseBackendGuard` until 1.0 removed it. @corabase/app is not on the API surface."
+        }
+    ]
+}

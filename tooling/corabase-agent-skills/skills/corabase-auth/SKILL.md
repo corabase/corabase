@@ -1184,8 +1184,7 @@ client.setOnUnauthorized(async () => {
 - **Since 0.25 this one call covers the realtime socket too.** In 0.24 and
   earlier `client.setAuthTokenGetter()` reached HTTP only: the socket stayed
   anonymous and live queries ran as a visitor — there, also call
-  `client.ws?.setAuthTokenGetter(getter)`. That socket-only call is deprecated
-  from 0.25: it still works and warns once.
+  `client.ws?.setAuthTokenGetter(getter)`. That socket-only call is removed.
 - The client you hand `<Corabase client>` authenticates the admin panel the same
   way, HTTP and realtime.
 

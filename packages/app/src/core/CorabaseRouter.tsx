@@ -16,7 +16,3 @@ export function CorabaseRouter({
         }
     ])}/>;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseRouter` in 0.39. */
-export { CorabaseRouter as RebaseRouter };

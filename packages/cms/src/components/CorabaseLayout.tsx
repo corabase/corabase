@@ -106,9 +106,3 @@ export function CorabaseLayout(props: CorabaseLayoutProps) {
         </Scaffold>
     );
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseLayoutProps` in 0.39. */
-export type { CorabaseLayoutProps as RebaseLayoutProps };
-/** @deprecated Renamed to `CorabaseLayout` in 0.39. */
-export { CorabaseLayout as RebaseLayout };

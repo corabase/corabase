@@ -572,9 +572,3 @@ export function loadEnv(options?: { extend?: z.ZodObject<z.ZodRawShape> }): Reco
     defineLegacyEnvTwins(env);
     return env as Record<string, unknown>;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `corabaseEnvSchema` in 0.39. */
-export { corabaseEnvSchema as rebaseEnvSchema };
-/** @deprecated Renamed to `CorabaseEnv` in 0.39. */
-export type { CorabaseEnv as RebaseEnv };

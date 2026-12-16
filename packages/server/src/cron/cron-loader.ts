@@ -6,7 +6,6 @@ import { logger } from "../utils/logger.js";
 import { processTimeZone } from "./process-time-zone.js";
 import { nativeDynamicImport, type ModuleImporter } from "../utils/dynamic-import.js";
 import { describeLoadFailure, SYNTAX_ERROR_ADVICE } from "../utils/load-failure.js";
-import { warnDeprecated } from "@corabase/common";
 import type { LoadDirectoryOptions } from "../functions/function-loader.js";
 
 /**
@@ -28,13 +27,6 @@ export interface LoadedCronJob {
     id: string;
     /** The full definition. */
     definition: CronJobDefinition;
-}
-
-/** {@link loadCronJobsWithDiagnostics}' answer: what loaded, and what did not. */
-export interface LoadedCronJobs {
-    jobs: LoadedCronJob[];
-    /** One entry per file that will NOT be scheduled, with the reason. */
-    problems: string[];
 }
 
 /**
@@ -138,58 +130,6 @@ export function withHiddenPropertiesOf<T extends object>(source: object, copy: T
         if (descriptor && !descriptor.enumerable) hidden[key] = descriptor;
     }
     return Object.defineProperties(copy, hidden);
-}
-
-/**
- * @deprecated Use `loadCrons` instead, which returns the jobs as a record keyed
- * by id. Will be removed in a future release.
- */
-export async function loadCronJobsFromDirectory(
-    directory: string,
-    importModule: ModuleImporter = nativeDynamicImport
-): Promise<LoadedCronJob[]> {
-    warnDeprecated(
-        "server.loadCronJobsFromDirectory",
-        "`loadCronJobsFromDirectory` is deprecated; use `loadCrons(dir)`, which returns `{ [id]: definition }`."
-    );
-    return (await legacyLoad(directory, importModule)).jobs;
-}
-
-/**
- * @deprecated Use `loadCrons` instead, with `onSkip` to collect the files it
- * skipped — and `declareCrons` where the jobs belong in the resource graph,
- * which this used to do as a side effect of loading. Will be removed in a
- * future release.
- */
-export async function loadCronJobsWithDiagnostics(
-    directory: string,
-    importModule: ModuleImporter = nativeDynamicImport
-): Promise<LoadedCronJobs> {
-    warnDeprecated(
-        "server.loadCronJobsWithDiagnostics",
-        "`loadCronJobsWithDiagnostics` is deprecated; use `loadCrons(dir, { onSkip })`, which returns " +
-        "`{ [id]: definition }`, and `declareCrons(crons)` to record them in the resource graph."
-    );
-    return legacyLoad(directory, importModule);
-}
-
-/**
- * What the deprecated loaders did: load, declare every job in the resource
- * graph, and hand back normalised jobs. A job the graph refuses is skipped as a
- * problem, as it was when the declaration ran inside the loader.
- */
-async function legacyLoad(directory: string, importModule: ModuleImporter): Promise<LoadedCronJobs> {
-    const { crons, problems } = await readCronsDirectory(directory, importModule);
-    const declared: CronsRecord = {};
-    for (const [id, definition] of Object.entries(crons)) {
-        try {
-            declareCron(id, cronResourceOptions(definition));
-            declared[id] = definition;
-        } catch (err) {
-            problems.push(describeLoadFailure(id, err));
-        }
-    }
-    return { jobs: cronJobsFrom(declared), problems };
 }
 
 /**

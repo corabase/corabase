@@ -133,11 +133,3 @@ export async function initializeCorabaseBackend(config: CorabaseBackendConfig): 
         shutdown: (timeoutMs, shutdownOptions) => backend.shutdown(timeoutMs, { server, ...shutdownOptions })
     };
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseBackendConfig` in 0.39. */
-export type { CorabaseBackendConfig as RebaseBackendConfig };
-/** @deprecated Renamed to `CorabaseBackendInstance` in 0.39. */
-export type { CorabaseBackendInstance as RebaseBackendInstance };
-/** @deprecated Renamed to `initializeCorabaseBackend` in 0.39. */
-export { initializeCorabaseBackend as initializeRebaseBackend };

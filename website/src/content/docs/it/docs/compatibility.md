@@ -1,5 +1,5 @@
 ---
-sourceHash: 446d754fbaf6a351
+sourceHash: 57fc94dc9ec9c5c1
 slug: it/docs/compatibility
 title: Compatibilità
 description: Ciò che Corabase garantisce tra le versioni e ciò che non garantisce — i sei contratti con versione, come fallisce ciascuno di essi e cosa potrebbe ancora cambiare in una minor.
@@ -38,7 +38,7 @@ e datato anziché lasciato da scoprire — la tabella seguente costituisce tale 
 
 ## Stato di prontezza per sottosistema
 
-**Ultima revisione il 14 settembre 2026, rispetto alla 0.21.0.** Rileggilo a ogni minor; una
+**Ultima revisione il 15 dicembre 2026, rispetto alla 0.42.0.** Rileggilo a ogni minor; una
 valutazione che non è cambiata in tre release è o consolidata o dimenticata, e
 questa nota serve proprio a verificare tale differenza.
 
@@ -56,9 +56,9 @@ Le tre valutazioni significano:
 
 | Sottosistema | Valutazione | Su cosa si basa la valutazione |
 |---|---|---|
-| REST API + SDK generato | Stabile | Il wire contract è versionato e protetto da gate; `client-sdk-e2e` guida register → sign-in → letture con ambito RLS → refresh → storage → realtime end-to-end |
+| REST API + SDK generato | Stabile | Route, nomi delle query, header e cookie hanno una baseline (`contracts/surfaces/http.txt` e `wire.txt`, in modalità report fino alla 1.0; vedi [I gate a presidio di queste regole](#i-gate-a-presidio-di-queste-regole)); `client-sdk-e2e` guida register → sign-in → letture con ambito RLS → refresh → storage → realtime end-to-end |
 | Auth — email/password, OAuth, OIDC, magic link, codice monouso | Stabile | Sono inclusi dodici provider OAuth. Lo schema di autenticazione è un contratto con versione, impresso e verificato all'avvio |
-| Auth — MFA (TOTP) | Beta | Registrazione, verifica e recupero funzionano e sono testati. La rotazione delle chiavi è implementata per la chiave di crittografia; non esiste un'interfaccia di amministrazione per reimpostare il fattore di un utente bloccato |
+| Auth — MFA (TOTP) | Beta | Registrazione, verifica e recupero funzionano e sono testati. La rotazione delle chiavi è implementata per la chiave di crittografia, e un amministratore reimposta il fattore di un utente bloccato dalle azioni utente di Studio (`DELETE /api/admin/users/:uid/mfa`) |
 | Row-level security | Stabile | Il punto di forza del prodotto. `pnpm rls:check` verifica un database attivo rispetto a quindici controlli, e la suite e2e RLS viene eseguita a ogni push |
 | Storage | Stabile | Locale, S3 e GCS. Default-deny in produzione a partire dalla versione 0.17.0, e lo scaffold include un hook authorize |
 | Realtime | **Beta** | Ogni frame è una lettura sotto l'ambito RLS specifico del proprio sottoscrittore. I socket di un utente su un elenco condividono tale lettura, e un elenco filtrato su una colonna della riga (`where owner == me`) viene interrogato solo quando una scrittura può raggiungerlo: 5.000 utenti che osservano ciascuno le proprie righe costano **una** sola lettura per scrittura, con ~305 ms per la consegna (misurato, `tooling/scripts/bench-realtime-fanout.mts`). Il limite è rappresentato da un elenco ristretto solo da RLS: una lettura per utente distinto per scrittura, quindi 5.000 utenti sullo stesso elenco non filtrato equivalgono a 5.000 letture e a ~2,6 s per completare il fan-out. Corretto a qualsiasi scala; filtra sulla colonna letta dalla policy per rimanere a una sola lettura |
@@ -113,6 +113,134 @@ Una build canary è una compilazione di `main` numerata in base alla release a c
 tutto ciò che era confluito in `main` al momento della compilazione, quindi un badge che indica la sua
 versione è applicabile al tuo caso, e la nota relativa alla release precedente descrive la versione stabile di provenienza.
 
+## Cosa promette la 1.0
+
+Dalla 1.0 l'API scritta dall'utente smette di cambiare nelle minor. Questa sezione dice
+quale parte: alcune centinaia di nomi e strutture wire, vicine a ciò che già usano le
+nostre app, gli esempi, la documentazione e le skill per agenti. Tutto il resto viene
+dichiarato sperimentale o interno prima della 1.0, così nessuno ci costruisce sopra per
+errore. Finché la 1.0 non esce, resta valida [la promessa delle versioni 0.x](#la-promessa-delle-versioni-0x)
+descritta sopra.
+
+### Pacchetto per pacchetto
+
+Lo script di rilascio versiona tutti i pacchetti insieme, quindi ogni pacchetto diventa
+1.0.0. Il numero di versione è condiviso; la promessa no.
+
+| Pacchetto | Promessa della 1.0 |
+|---|---|
+| `@corabase/server` | **Bloccato**: i nomi selezionati qui sotto, nella root, in `/functions` e in `/schema` |
+| `@corabase/server-postgres` | **Bloccato**: i nomi selezionati qui sotto |
+| `@corabase/client` | **Bloccato**, tranne l'SDK del piano di amministrazione (utenti, chiavi, backup, schema, cron), che è **sperimentale** |
+| `@corabase/app` (con `/vitePlugin`) | **Bloccato**: i nomi selezionati qui sotto |
+| `@corabase/cms` | **Bloccato**: i nomi selezionati qui sotto |
+| `@corabase/ui` | **Bloccato**: circa 45 componenti per nome e props, `cls`, `ErrorBoundary`, `Icon` e i nomi dei ruoli dei token in `theme.css` |
+| `@corabase/studio` | **Bloccato**: `CorabaseStudio` e la sua configurazione |
+| `@corabase/rls-check` | **Bloccato**: i flag del binario, i codici di uscita e un risultato JSON con versione |
+| `@corabase/cli` | **Bloccato**: i comandi e i flag documentati elencati qui sotto. `cora cloud` è **sperimentale**. Gli export JavaScript del pacchetto sono **interni** |
+| `@corabase/firebase` | **Sperimentale** |
+| `@corabase/plugin-ai`, `@corabase/plugin-insights`, `@corabase/plugin-review` | **Sperimentale** |
+| `@corabase/mcp` | **Interno** come API JavaScript; i suoi tool sono fuori dalla promessa |
+| `@corabase/types`, `@corabase/cms-types`, `@corabase/common`, `@corabase/utils`, `@corabase/codegen`, `@corabase/inference`, `@corabase/forms` | **Interno**: nessuna promessa a livello di import. Importa ciò che ti serve dai pacchetti bloccati, che lo riesportano |
+| `@corabase/server/esm-resolve-cache`, `@corabase/app/debug`, `@corabase/cms/editor`, `/collection_editor_ui` e `/mcp-view` | **Interno**: entry point usati dalla nostra immagine runtime, da Studio e dalle app salvate |
+
+I tre significati:
+
+- **Bloccato**: un nome o una struttura elencati qui non vengono rimossi, rinominati o
+  cambiati di significato prima della 2.0. Nuovi nomi possono essere aggiunti in
+  qualsiasi minor.
+- **Sperimentale**: rilasciato e utilizzabile, e può cambiare in una minor con una voce
+  nel changelog.
+- **Interno**: condiviso tra i nostri pacchetti. Qualsiasi release può modificarlo.
+  `@corabase/types`, `common` e `utils` sono interni per te, ma l'immagine runtime li
+  sostituisce sotto ogni app distribuita, quindi continuiamo a proteggere i loro export
+  con un gate (`check:api-surface`): una rimozione lì romperebbe un bundle distribuito
+  all'avvio.
+
+### Hono e zod fanno parte del contratto
+
+`defineFunction` riceve e restituisce un'app `Hono<HonoEnv>`, e la root riesporta lo `z`
+di zod. Corabase non incapsula nessuna delle due librerie: entrambe sono **contratti
+fissati**. La major di Hono e di zod con cui esce la 1.0 fa parte della promessa della
+1.x, e portare una delle due a una nuova major è una major di Corabase. Le tabelle di
+autenticazione drizzle sono interne.
+
+### I nomi bloccati
+
+| Superficie | Bloccato | Fuori dalla promessa |
+|---|---|---|
+| Schema (`@corabase/server/schema`) | `defineTable`, `defineAuthTable`, `defineView`, `defineRpc`, `col.*` e i suoi builder, `json.*`, `rel.*`, `pgEnum`, `sql`, `policy.*`, gli hook di tabella, `.transform()`, `InferRow`, `InferInsert`, `InferUpdate`, `database`, `bucket`, `queue`, `topic`, `StorageAuthorize`, `composeTableHooks` | Le costanti di brand, i rewriter `LEGACY_*` |
+| Funzioni (`@corabase/server/functions`) | `defineFunction`, `defineCron`, `corabase`, `logger`, gli helper di autenticazione `get*`, `has*`, `is*` e `require*`, `getSql`, `getSignal`, `rateLimit`, `getEnv`, `requireEnv`, `waitUntil`, `ApiError` | I dettagli interni di `HonoEnv` |
+| Root del server (`@corabase/server`) | `initializeCorabaseBackend`, `createCorabaseBackend`, `CorabaseBackendOptions`, `loadEnv`, le factory dei provider OAuth, `createCustomAuthAdapter`, i controller di storage, `createEmailService`, l'API dei job, i tipi dei tool MCP | Il contratto del driver (in trasferimento a `@corabase/server/driver`), gli helper di test (in trasferimento a `@corabase/server/testing`), il codice di bundle, avvio, pod, metriche e probe |
+| Postgres (`@corabase/server-postgres`) | `createPostgresAdapter`, `createPostgresDatabaseConnection`, `openCorabase`, `postgresDriverConfigFromEnv` | Gli helper della CLI, le tabelle di autenticazione drizzle, i dettagli interni di CDC e branching |
+| HTTP | Route di autenticazione; route dei dati (list, query, count, get con `ETag`, create, update con `If-Match`, delete, bulk, batch, nested); route di storage; funzioni e RPC; frame realtime; `/health`, `/livez`, JWKS; l'envelope degli errori REST e `{data, meta}` | `/api/admin/*`, i frame socket di Studio |
+| SDK client (`@corabase/client`) | `createCorabaseClient` e le sue opzioni, il CRUD delle tabelle e il query builder, `listen` e `observe`, il nucleo dell'autenticazione (`signUp`, `signInWithEmail`, `signInWithOAuth`, `signOut`, la sessione), lo storage, `functions.invoke`, `rpc`, `batch`, `realtime.channel`, la configurazione offline e il `database.types.ts` generato | Il piano di amministrazione (utenti, chiavi, backup, schema, cron), gli helper Apple JS, `@corabase/codegen` |
+| Admin (`@corabase/app`, `@corabase/cms`) | `Corabase`, `CorabaseAuth`, `CorabaseCMS`, `CorabaseShell`, `customizeTable` e i suoi tipi di opzioni, gli hook delle righe (`useRows`, `useRow`, `useRowWrites`, `useRowCount`, `useAggregate`), `CollectionPanel`, i componenti di form e di dettaglio del record, le azioni integrate, un unico meccanismo di slot, un unico `FieldProps`, `CorabasePlugin`, le cinque funzioni del plugin Vite | Gli oggetti di contesto (usa gli hook `use*`), `cms-types` come pacchetto, `forms`, `app/debug`, le app salvate |
+| UI kit (`@corabase/ui`) | Circa 45 componenti (nomi e props), `cls`, `ErrorBoundary`, `Icon`, i nomi dei ruoli dei token | Le classi generate, i mixin, le icone per nome, i grafici, i dettagli interni di `VirtualTable` |
+| CLI | `init`, `dev`, `build`, `start`, `upgrade`, `schema generate`, `schema introspect`, `schema stale`, `db push`, `db generate`, `db migrate`, `generate-sdk`, `doctor`, `verify`, `status`, `skills install` e i loro flag documentati | `cora cloud`; i comandi per dati, utenti, log e console; `eject`; `db branch` |
+| Configurazione e ambiente | Le chiavi di `corabase.json` (`$schema`, `corabase`, `apps.*`, `telemetry`), i percorsi fissi del progetto, circa 30 variabili d'ambiente (`DATABASE_URL`, `JWT_*`, `CORABASE_SERVICE_KEY`, `STORAGE_TYPE` con `S3_*` e `GCS_*`, `SMTP_*` e altre), lo schema `cora`, i ruoli `cora_user`, `cora_admin` e `cora_admin_request`, gli header `x-corabase-*` | Il plumbing interno `CORABASE_*` |
+
+Prima della 1.0 ogni barrel viene ridotto a questi nomi, e ogni superficie bloccata riceve
+una baseline applicata, così una rimozione fa fallire la CI (vedi
+[I gate a presidio di queste regole](#i-gate-a-presidio-di-queste-regole)).
+
+### Deprecazione: due release per ogni rimozione
+
+Un nome pubblico rinominato o spostato mantiene la vecchia grafia per almeno una minor,
+come dichiarazione con il tag `@deprecated` che indica il sostituto, così il tuo editor
+la barra. Una funzione deprecata registra inoltre un avviso una volta per processo. La
+rimozione arriva in una release successiva, mai in quella che depreca. Tutto ciò che è
+ancora deprecato quando esce la 1.0 resta fino alla 2.0.
+
+### Nomi precedenti al cambio di nome
+
+Corabase si chiamava Rebase fino alla 0.39. Corabase non scrive più i vecchi nomi, e
+legge ciascuno dei seguenti per tutta la 1.x, registrando un avviso una volta per
+processo. Vengono rimossi nella 2.0:
+
+- le variabili d'ambiente `REBASE_*`, lette come i corrispondenti nomi `CORABASE_*`
+- un file di progetto `rebase.json`, letto come `corabase.json`
+- il binario `rebase`, che esegue `cora`
+- la chiave `"rebase"` in `corabase.json`, letta come `"corabase"`
+- i nomi dei tool MCP `rebase_*`, serviti come i corrispondenti nomi `corabase_*`
+- gli header di richiesta `x-rebase-*`, letti accanto a `x-corabase-*`
+- i riferimenti a file `rebase-storage:`, che restano nelle righe che li contengono e
+  vengono sempre risolti
+
+Gli alias di codice `Rebase*` (`RebaseClient`, il singleton `rebase` e gli altri) sono
+stati rimossi: importa i nomi `Corabase*`. Il CHANGELOG elenca ciascuno con il suo
+sostituto.
+I nomi che un database contiene già (lo schema di compatibilità `rebase`, i timbri nelle
+righe esistenti, i nomi derivati) non vengono mai rinominati: vedi il contratto 6 più sotto.
+
+### Decisi così come sono
+
+L'audit dell'API ha trovato strutture che nessuna decisione cambia. Ciascuna è bloccata
+così com'è alla 1.0, oppure fuori dalla promessa dove lo indica la tabella sopra:
+
+| Rilievo | Alla 1.0 |
+|---|---|
+| `count`, `aggregate`, `query` e `bulk` condividono lo spazio `/:slug/:id`, quindi una riga la cui chiave testuale è una di queste parole non può essere letta per id | Bloccato così com'è |
+| Gli id dei provider OAuth vengono montati su `/auth/<id>` senza controllo dei nomi riservati | Bloccato così com'è |
+| Tre porte SQL, dove `corabase.sql` aggira la RLS con il nome più semplice mentre `sqlAsAdmin` e `getSql(c)` girano sotto la RLS | Bloccato così com'è |
+| Sette opzioni `storage*` piatte accanto alle opzioni annidate `jobs`, `push`, `mcp` e `history` in `CorabaseBackendOptions` | Bloccato così com'è |
+| `setDefaultBackend`, `configureJwt` e `configureAccess` nella root del server | Fuori dalla promessa |
+| `_setCorabaseMock` nella root del server | Fuori dalla promessa: un helper di test, in trasferimento a `@corabase/server/testing` |
+| Tipi di opzioni che nulla esporta (`RenditionCacheConfig` e altri) | Bloccato così com'è |
+| `CorabaseApiError` sia come interfaccia sia come classe | Bloccato così com'è |
+| L'opzione `tables`, che in un punto indica le tabelle scritte dall'utente e in un altro le tabelle compilate | Bloccato così com'è |
+| `@corabase/server/esm-resolve-cache` come entry point | Fuori dalla promessa |
+| `signInWithLinkedin` accanto a `signInWithGitHub` | Bloccato così com'è |
+| `cron.toggleJob(id, enabled)` | Fuori dalla promessa (piano di amministrazione) |
+| Il client che indovina gli slug quando non riceve `tables` | Bloccato così com'è |
+| `sort` in `customizeTable` accanto a `orderBy` in `CollectionPanel` | Bloccato così com'è |
+| `FormContext.formex`, che passa a un campo personalizzato il controller di `@corabase/forms` | Bloccato così com'è |
+| `any` nei tipi pubblicati | Bloccato così com'è |
+| `--json` su una pipe, che segue tre regole | Bloccato così com'è |
+| Comandi con due grafie (`auth reset-password` e `users reset-password`, `cron` e `cloud cron`) | Bloccato così com'è |
+| `ALLOW_REGISTRATION` accanto a `DISABLE_SELF_REGISTRATION` | Bloccato così com'è |
+| Flag, codici di uscita e risultato JSON di `rls-check`; i componenti e le props dello UI kit; i nomi dei ruoli dei token in `theme.css` | Bloccato, ancora senza gate |
+
 ## I contratti con versione
 
 I valori seguenti vengono letti direttamente dal codice sorgente; considera i riferimenti ai file come l'unica
@@ -125,9 +253,9 @@ grep -n "AUTH_SCHEMA_VERSION =" packages/server-postgres/src/auth/schema-version
 
 | # | Contratto | Dichiarato in | Verificato in | Direzione di compatibilità |
 |---|---|---|---|---|
-| 1 | intervallo `corabase` in `corabase.json` | il progetto dell'utente | CLI durante la build | il progetto specifica quali runtime accetta |
+| 1 | intervallo `corabase` in `corabase.json` | il progetto dell'utente | solo l'accettazione dei deploy di Corabase Cloud: né la CLI né un runtime self-hosted valutano l'intervallo | il progetto specifica quali runtime accetta |
 | 2 | `BUNDLE_FORMAT_VERSION` | `packages/types/src/types/project_manifest.ts` | `packages/server/src/boot/bundle.ts` | **retrocompatibile** dove il layout lo consente — il formato 3 rifiuta i formati 1 e 2 |
-| 3 | `RUNTIME_CONTRACT_VERSION` | stesso file | stesso file | **corrispondenza esatta, in entrambe le direzioni** |
+| 3 | `RUNTIME_CONTRACT_VERSION` | stesso file | stesso file | **resta 1** — il runtime si adatta a ogni bundle compilato per 1; viene rifiutato solo un bundle precedente alla 0.40 |
 | 4 | `AUTH_SCHEMA_VERSION` | `packages/server-postgres/src/auth/schema-version.ts` | all'avvio, su `cora.schema_meta` | **solo in avanti (forward only)** — un runtime più recente migra i database obsoleti |
 | 5 | `manifest.schemaVersion` | emesso da `cora build` | inviato dall'SDK come `x-corabase-schema` se configurato | informativo — identifica lo schema rispetto al quale è stato compilato un client |
 | 6 | Identificatori derivati del database | `contracts/derived-names.txt` | `pnpm check:derived-names` | **bloccato (frozen)** — un nome emesso da una release non viene mai ricalcolato |
@@ -169,24 +297,24 @@ in un rifiuto esplicito di avvio.
 La versione major del contratto bundle↔runtime. Distinta dalla versione del pacchetto `@corabase/server`,
 che può rilasciare qualsiasi numero di minor e patch mentre questa rimane invariata.
 
-**Leggere attentamente prima di modificarlo.** Il controllo è `!==`, non `>`:
+**Resta a 1 e non viene mai incrementato.** Il contratto 1 è la promessa che ogni
+immagine runtime esegue ogni bundle già distribuito su di essa. Quando una modifica al
+framework romperebbe un bundle più vecchio su un'immagine più recente, l'immagine si
+adatta al bundle che carica (legge le versioni proprie del bundle e si comporta di
+conseguenza); non rifiuta mai un bundle compilato per il contratto 1 e non lo manda mai
+in un crash loop. Una modifica che un vecchio bundle non può sopportare viene
+riprogettata finché non può, oppure usa `BUNDLE_FORMAT_VERSION` per un cambio di layout,
+mai questo numero.
 
-> un bundle destinato al contratto *N* viene eseguito **esclusivamente** su un runtime che implementa *N*
-
-pertanto incrementarlo invalida **ogni bundle mai compilato**, contemporaneamente,
-fino a quando ciascuno di essi non viene ricompilato. Questo livello di severità è intenzionale — è la leva
-per stabilire che "nessuna versione precedente può essere eseguita qui" — ma significa che un incremento costituisce
-una migrazione dell'intero parco istanze, non una semplice nota di rilascio. Per il livello gestito
-deve essere coordinato con la ricompilazione del bundle di ciascun tenant.
-
-Se una modifica è *additiva* e i vecchi bundle rimarrebbero corretti, richiede
-`BUNDLE_FORMAT_VERSION` (o nessuna modifica), non questo. La versione 0.31 lo ha portato a 2,
-con il bundle format 3: il modello di schema è cambiato e il bundle di ogni tenant viene
-ricompilato dal codice sorgente migrato. La 0.40.0 lo ha portato a 3, quando il lato
-database è passato a `cora`. La 0.41.0 ha fatto ripartire da 1 la numerazione di
-Corabase per lo stesso contratto: un bundle che dichiara 3 viene quindi letto come 1 —
-l'unica eccezione a `!==` — e un bundle del contratto 2 viene rifiutato con
-l'indicazione di ricostruirlo con `cora build`.
+La sua storia spiega i due numeri che un runtime riconosce ancora. La 0.31 è passata al
+contratto 2 con il bundle format 3, quando il modello di schema è cambiato e il bundle di
+ogni tenant è stato ricompilato dal codice sorgente migrato. La 0.40.0 ha chiamato 3 il
+primo contratto di Corabase, quando il lato database è passato a `cora`. La 0.41.0 ha
+fatto ripartire da 1 la numerazione di Corabase per lo stesso contratto, quindi un
+bundle che dichiara 3 viene letto come 1. Un bundle del contratto 2 è stato compilato
+prima della 0.40, su un lato database che si chiamava ancora `rebase`, ed è l'unico
+bundle rifiutato: il messaggio indica al suo proprietario di ricostruirlo con
+`cora build`.
 
 ### 4 — `AUTH_SCHEMA_VERSION` (attualmente 2)
 
@@ -256,12 +384,17 @@ ogni database contrassegnato con `v1:` segnala la modifica una sola volta, con l
 
 ### Chi sta chiamando
 
-Altri due segnali identificativi, nessuno dei quali funge da gate da solo:
+Altri tre segnali identificativi, nessuno dei quali funge da gate da solo:
 
 - **`GET /api/meta/schema-version`** non è autenticato e risponde con lo `schemaVersion`
   del progetto *e* con il relativo `runtime` (`version` e `contract`). Un job di CI che confronta
   il proprio SDK generato con un progetto attivo non necessita di credenziali, così come un client
   che interroga il runtime con cui sta comunicando.
+- **`x-corabase-client: js/<version>`** viene allegato a ogni richiesta inviata da
+  `@corabase/client`, e come `client` nel frame `AUTHENTICATE` del socket realtime. Il
+  server lo registra e non rifiuta nulla a causa sua. È il modo in cui un server può
+  sapere quali SDK lo chiamano ancora prima che cambi una struttura wire; una richiesta
+  senza di esso proviene da un SDK precedente alla 0.43 o da qualcos'altro.
 - **`User-Agent: corabase-cli/<version>`** viene allegato a ogni richiesta `cora cloud`.
   Il wire format del control plane si evolve più rapidamente rispetto a quanto pubblicato su npm,
   pertanto deve poter rispondere a un client obsoleto con `CLI_TOO_OLD` e la versione minima —
@@ -339,12 +472,14 @@ codice differente, e un progetto inviato una volta con push e avviato successiva
 
 Esposto chiaramente, affinché nessuno deduca una promessa mai fatta:
 
-- L'API TypeScript scritta dall'utente — `defineTable` e `customizeTable`, opzioni di
+- Prima della 1.0, l'API TypeScript scritta dall'utente — `defineTable` e `customizeTable`, opzioni di
   `initializeCorabaseBackend`, props dell'admin, nomi dei metodi dell'SDK. La versione 0.31 ha sostituito le collection
   con le tabelle in una minor, con un codemod che dimostra l'invarianza dell'SQL generato. Le breaking change
-  vengono introdotte nelle minor e sono annunciate nel changelog.
-- `@corabase/studio`, `@corabase/mcp`, `@corabase/inference`,
-  `@corabase/plugin-*` — questi si evolvono più rapidamente e contano il minor numero di utilizzatori.
+  vengono introdotte nelle minor e sono annunciate nel changelog. Dalla 1.0, i nomi elencati in
+  [Cosa promette la 1.0](#cosa-promette-la-10) sono bloccati.
+- `@corabase/studio` oltre a `CorabaseStudio` e alla sua configurazione, `@corabase/mcp`,
+  `@corabase/inference`, `@corabase/plugin-*` — questi si evolvono più rapidamente e contano il
+  minor numero di utilizzatori.
 - Qualsiasi elemento all'interno della directory `src/` di un pacchetto che non sia riesportato dal relativo file barrel.
   `packages/client/src/index.ts` include una nota che spiega come il proprio elenco di esportazioni
   sia curato meticolosamente per evitare che un export interno diventi pubblico accidentalmente.
@@ -366,8 +501,10 @@ Nulla di quanto sopra è una semplice convenzione — ognuno di questi punti dis
 | `tests/e2e/tests/client-sdk-e2e.ts` | il percorso dell'utente finale: register → sign in → letture con ambito RLS → refresh → storage → realtime |
 | `pnpm check:derived-names` | ogni nome di colonna, vincolo, junction, enum e policy derivato dal framework — verificando inoltre che boot e `db push` li derivino in modo identico |
 | `pnpm rls:check` | le policy dello schema generato |
-| `pnpm check:api-surface` | ogni export e i relativi membri dei cinque pacchetti forniti dall'immagine — `@corabase/server`, `types`, `client`, `common`, `utils` — oltre all'entry point `@corabase/server/functions`, rispetto alle sei sezioni di `contracts/server.api.txt`. Questi sono i pacchetti per cui `infra/docker/entrypoint.mjs` crea collegamenti simbolici sulle copie del bundle distribuito, quindi la rimozione di un export da uno di essi non è un errore di compilazione per nessuno — è un errore di avvio per l'intero parco istanze, durante un rollout che nessuno ha richiesto |
-| `pnpm test:gates` | i test interni dei gate stessi, eseguiti sulle fixture — quarantasette file, tra cui `check:api-surface` e il controllo release-bump descritto sotto — in modo che un gate che smette di monitorare ciò che dovrebbe proteggere fallisca qui. `check:api-surface` ha trascorso la sua intera esistenza incapace di rilevare la scomparsa di un membro da `const corabase` |
+| `pnpm check:api-surface` | ogni export e i relativi membri dei cinque pacchetti forniti dall'immagine — `@corabase/server`, `types`, `client`, `common`, `utils` — oltre a tre sottopercorsi, `@corabase/server/functions`, `@corabase/server/schema` e `@corabase/common/migrate`, rispetto alle otto sezioni di `contracts/server.api.txt`. Questi sono i pacchetti per cui `infra/docker/entrypoint.mjs` crea collegamenti simbolici sulle copie del bundle distribuito, quindi la rimozione di un export da uno di essi non è un errore di compilazione per nessuno — è un errore di avvio per l'intero parco istanze, durante un rollout che nessuno ha richiesto |
+| `pnpm check:surfaces` | una baseline per ogni superficie pubblica in `contracts/surfaces/`: `http.txt` (route, nomi delle query, codici di errore), `wire.txt` (header, cookie, frame socket, ruoli), `cli.txt` (comandi e flag), `config.txt` (chiavi di `corabase.json`), `env.txt` (variabili d'ambiente) e `deprecated.txt` (alias che gli editor non vedono), che deve restare vuoto e fallisce quando non lo è. Le altre sono in modalità report finché ogni superficie non è definita per la 1.0: una modifica viene scritta nel file e segnalata con un avviso in CI. Vedi [Non ancora protetto da gate](#non-ancora-protetto-da-gate) |
+| `pnpm check:surfaces:exports` | gli export `.d.ts` compilati di `@corabase/app`, `cms`, `server-postgres`, `studio` e `ui`, rispetto a `contracts/surfaces/exports.txt`, in modalità report come sopra. Viene eseguito dopo la build e rifiuta un `dist` non aggiornato |
+| `pnpm test:gates` | i test interni dei gate stessi, eseguiti sulle fixture — ottanta file, tra cui `check:api-surface` e il controllo release-bump descritto sotto — in modo che un gate che smette di monitorare ciò che dovrebbe proteggere fallisca qui. `check:api-surface` ha trascorso la sua intera esistenza incapace di rilevare la scomparsa di un membro da `const corabase` |
 | `node tooling/scripts/check-release-bump.mjs` | che il livello di incremento (bump) associato a una release corrisponda a quanto modificato rispetto alle baseline sopra indicate — eseguito da `publish.yml` prima che il changelog venga registrato |
 | saas CI | il control plane compilato rispetto al branch `main` di questo repository, sui propri push e ogni notte (nightly) |
 
@@ -380,21 +517,21 @@ essere ricostruito retroattivamente.
 La tabella sopra rappresenta ciò che viene garantito. Di seguito sono riportate le parti della policy non
 ancora presidiate, elencate affinché nessuno vi legga promesse inesistenti:
 
-- **Nessuna finestra di deprecazione o supporto.** Finché Corabase è nella versione `0.x`, non esiste
-  una regola scritta che stabilisca per quanto tempo un export deprecato sopravviva prima della rimozione, o per quanto tempo
-  una versione minor precedente riceva correzioni. Le correzioni di sicurezza vengono applicate esclusivamente sull'ultima minor.
-- **Il formato HTTP wire non ha alcun gate.** Nessuno script `check:*` calcola il diff delle strutture
-  di richiesta e risposta rispetto a una baseline come fa `check:api-surface` per gli export; una modifica
-  nella struttura delle risposte viene rilevata solo da una suite e2e che si trovi per caso a leggerla.
-- **I flag della CLI non hanno una baseline di compatibilità.** Lo strumento di verifica della documentazione fallisce
-  se scompare un flag utilizzato dalle skill, dagli esempi o dal sito di marketing; nessun controllo
-  rileva la rimozione di qualsiasi altro flag o un cambio del suo significato.
+- **Le nuove baseline si limitano a segnalare.** `check:surfaces` e
+  `check:surfaces:exports` coprono il formato HTTP wire (route, nomi delle query, codici
+  di errore), header, cookie e frame socket, comandi e flag della CLI, chiavi di
+  `corabase.json`, variabili d'ambiente e gli export dei pacchetti di amministrazione.
+  Finché una superficie non passa alla modalità applicata, una rimozione viene scritta
+  nella sua baseline e la CI si limita ad avvisare: il diff la mostra, ma nulla la ferma.
+  Ciascuna viene applicata prima della 1.0. Fissano nomi, non strutture: una modifica al
+  corpo di una risposta viene ancora rilevata solo da una suite e2e che si trovi per caso
+  a leggerlo.
+- **Le correzioni arrivano solo all'ultima minor.** Nessuna minor precedente riceve
+  correzioni, comprese quelle di sicurezza. La finestra di deprecazione è la regola delle
+  due release descritta in [Cosa promette la 1.0](#cosa-promette-la-10).
 - **Una release da CI non registra nessuno dei due corpus.** Il workflow di pubblicazione non registra alcuna fixture
   di bundle né alcuno snapshot di schema; solo lo script di rilascio locale tenta di farlo, e genera un avviso
   anziché interrompersi quando non ci riesce. Dalla 0.18 alla 0.21 non è presente alcuno snapshot di progetto registrato.
-- **La superficie degli export è un gate, non un contratto.** La decisione se le esportazioni pubbliche
-  dei pacchetti forniti dal runtime debbano diventare un settimo contratto numerato — dichiarato come baseline di
-  `check:api-surface`, compatibile in modo additivo all'interno di una major del contratto — rimane ancora aperta.
 
 ## Modificare un contratto
 
@@ -402,8 +539,8 @@ ancora presidiate, elencate affinché nessuno vi legga promesse inesistenti:
    nessuno di essi — ma "nessuno dei sei" non significa "privo di rischi". Rimuovere o rinominare
    un export di `@corabase/server`, o un suo membro, non appartiene a nessuno dei sei ed è la modifica
    più pericolosa in assoluto in questo repository, poiché il codice che va a rompere è già compilato
-   e non verrà ricompilato. `pnpm check:api-surface` è ciò che presidia questo limite; se debba diventare
-   un settimo contratto numerato è una decisione ancora aperta (vedi *Non ancora protetto da gate*, sopra).
+   e non verrà ricompilato. `pnpm check:api-surface` è ciò che presidia questo limite, e
+   [Cosa promette la 1.0](#cosa-promette-la-10) indica quali nomi sono bloccati.
 2. Aggiungi prima una fixture o uno snapshot per la **vecchia** struttura e verifica che il test passi.
 3. Applica la modifica e incrementa la costante.
 4. Verifica che la vecchia fixture passi ancora, oppure che fallisca *con il messaggio necessario all'utente*.

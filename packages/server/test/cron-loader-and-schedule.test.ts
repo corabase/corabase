@@ -121,7 +121,7 @@ describe("cron loader", () => {
      * `GET /api/cron`, where a job that failed to load looks exactly like a job
      * nobody wrote.
      *
-     * `loadFunctionsWithDiagnostics` had already been given this treatment. The
+     * The function loader had already been given this treatment. The
      * cron loader's own docblock says it follows that pattern; it did not.
      */
     describe("files that will not be scheduled", () => {

@@ -31,7 +31,7 @@ The entry point re-exports four modules whole, and utilities and hooks by name:
 
 ```ts
 export * from "./components";  // All UI components
-export * from "./views";       // ListView, CardView, KanbanView, the headless CollectionView family
+export * from "./views";       // ListView, CardView, KanbanView
 export * from "./icons";       // iconSize, IconProps, colorClassesMapping, LucideIconByName, iconKeys, coolIconKeys, a curated set of lucide icons
 export * from "./styles";      // Tailwind style mixin strings
 

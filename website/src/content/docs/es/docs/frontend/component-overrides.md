@@ -1,5 +1,5 @@
 ---
-sourceHash: 107a4cccdd67e836
+sourceHash: 028b83f9cf6b5b54
 title: Sobrescritura de componentes (Swizzling)
 sidebar_label: Sobrescritura de componentes
 description: Sobrescribe componentes de interfaz de usuario predeterminados con implementaciones personalizadas a nivel de aplicación o colección.
@@ -165,8 +165,7 @@ Su reemplazo recibe las mismas props que se le entregaron al componente integrad
 mapa de sobrescritura no define un tipo de props por clave (`ComponentOverride<P>` establece
 `P` por defecto como `Record<string, unknown>`), por lo que deberá tipar el parámetro usted mismo, o pasar un argumento
 de tipo, cuando desee validar las props. Algunos de los componentes integrados sí exportan un
-tipo de props que puede importar y reutilizar: `CollectionViewProps` (`@corabase/ui`);
-`CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps`
+tipo de props que puede importar y reutilizar: `CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps`
 y `FilterFieldBindingProps` (`@corabase/cms-types`); `EntityFormProps`,
 `EntityFormBindingProps`, `EntityFormActionsProps`, `CollectionTableBindingProps`,
 `DetailViewBindingProps`, `DrawerNavigationItemProps` y

@@ -691,8 +691,8 @@ export function registerAppView(
 
 /**
  * The admin's mount in `App.tsx`: `<CorabaseCMS`, or `<RebaseCMS` in a project
- * scaffolded before 0.39 — `cora upgrade` moves the scope and leaves the
- * symbol, which is a supported alias.
+ * scaffolded before 0.39 that has not renamed it yet — `cora upgrade` moves
+ * the scope and leaves the symbol.
  */
 const CMS_MOUNT_TAG = /<(?:Corabase|Rebase)CMS\b/;
 

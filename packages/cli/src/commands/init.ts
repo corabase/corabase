@@ -2128,7 +2128,3 @@ export async function configureEnvFile(targetDirectory: string, databaseUrl?: st
         fs.chmodSync(envPath, 0o600);
     }
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `createCorabaseApp` in 0.39. */
-export { createCorabaseApp as createRebaseApp };

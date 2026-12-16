@@ -1,5 +1,5 @@
 ---
-sourceHash: e363f64e1f694e32
+sourceHash: f2a69ff306d8083a
 title: Pannelli in una pagina personalizzata
 sidebar_label: Pannelli nelle tue pagine
 description: "Mostra una tabella, il form di un record, un record o un singolo valore in una pagina personalizzata: CollectionPanel, RecordForm, RecordDetail, FieldValue e CollectionsProvider, senza alcuna shell di amministrazione attorno."
@@ -131,7 +131,7 @@ singolo punto, passa `fields`.
 ## Il form di un singolo record
 
 `<RecordForm>` fa lo stesso per il form di un singolo record (chiamato `EntityFormPanel`
-prima della versione 0.29; tale nome continua a funzionare emettendo un warning singolo). Carica il record
+prima della versione 0.29). Carica il record
 tramite `id`, lo salva attraverso il data layer di `<Corabase>` come fa il form
 dell'admin, e richiama `onSaved` dopo ogni salvataggio con il record salvato nella forma in cui il
 server restituisce la riga, `row`, e il suo `id`. Ometti `id` per creare un nuovo

@@ -190,15 +190,3 @@ export const corabase: CorabaseServerClient = new Proxy({} as CorabaseServerClie
         );
     }
 });
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `corabase`. */
-export { corabase as rebase };
-/** @deprecated Renamed to `_setCorabaseResolver` in 0.39. */
-export { _setCorabaseResolver as _setRebaseResolver };
-/** @deprecated Renamed to `_initCorabase` in 0.39. */
-export { _initCorabase as _initRebase };
-/** @deprecated Renamed to `_setCorabaseMock` in 0.39. */
-export { _setCorabaseMock as _setRebaseMock };
-/** @deprecated Renamed to `_resetCorabaseMock` in 0.39. */
-export { _resetCorabaseMock as _resetRebaseMock };

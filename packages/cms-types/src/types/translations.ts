@@ -2672,7 +2672,3 @@ export interface CorabaseTranslations {
     studio_home_quick_start_dev?: string;
     studio_home_quick_start_outside_dev?: string;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseTranslations` in 0.39. */
-export type { CorabaseTranslations as RebaseTranslations };

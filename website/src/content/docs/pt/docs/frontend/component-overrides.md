@@ -1,5 +1,5 @@
 ---
-sourceHash: 107a4cccdd67e836
+sourceHash: 028b83f9cf6b5b54
 title: Substituições de Componentes (Swizzling)
 sidebar_label: Substituições de Componentes
 description: Substitua componentes de interface padrão por implementações personalizadas no nível da aplicação ou da coleção.
@@ -153,7 +153,7 @@ Esses componentes podem ser substituídos globalmente (atuando como padrões par
 `"DetailView"`, `"EntityPreview"` e `"EditView.FormActions"` não possuem o prefixo `Entity.`. `"Entity.DetailView"`, `"Entity.Preview"` e `"Entity.FormActions"` não fazem parte da união — eles causam erros de tipo e, em JavaScript puro, a substituição simplesmente nunca é aplicada.
 :::
 
-Seu substituto recebe as mesmas props que o componente integrado recebeu. O mapa de substituição não nomeia um tipo de props por chave — `ComponentOverride<P>` define `P` por padrão como `Record<string, unknown>` — portanto, tipifique o parâmetro você mesmo ou passe um argumento de tipo quando quiser que as props sejam validadas. Alguns dos componentes integrados exportam um tipo de props que você pode importar e reutilizar: `CollectionViewProps` (`@corabase/ui`); `CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps` e `FilterFieldBindingProps` (`@corabase/cms-types`); `EntityFormProps`, `EntityFormBindingProps`, `EntityFormActionsProps`, `CollectionTableBindingProps`, `DetailViewBindingProps`, `DrawerNavigationItemProps` e `DrawerNavigationGroupProps` (`@corabase/cms`); `LoginViewProps` (`@corabase/app`). Os demais não possuem tipos de props exportados — defina o formato que você de fato lê.
+Seu substituto recebe as mesmas props que o componente integrado recebeu. O mapa de substituição não nomeia um tipo de props por chave — `ComponentOverride<P>` define `P` por padrão como `Record<string, unknown>` — portanto, tipifique o parâmetro você mesmo ou passe um argumento de tipo quando quiser que as props sejam validadas. Alguns dos componentes integrados exportam um tipo de props que você pode importar e reutilizar: `CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps` e `FilterFieldBindingProps` (`@corabase/cms-types`); `EntityFormProps`, `EntityFormBindingProps`, `EntityFormActionsProps`, `CollectionTableBindingProps`, `DetailViewBindingProps`, `DrawerNavigationItemProps` e `DrawerNavigationGroupProps` (`@corabase/cms`); `LoginViewProps` (`@corabase/app`). Os demais não possuem tipos de props exportados — defina o formato que você de fato lê.
 
 ### O que uma substituição de `Collection.View` deve respeitar
 

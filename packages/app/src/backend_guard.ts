@@ -542,9 +542,3 @@ async function landing(
     }
     return path.resolve(path.dirname(importerFile), bare);
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseBackendGuardOptions` in 0.39. */
-export type { CorabaseBackendGuardOptions as RebaseBackendGuardOptions };
-/** @deprecated Renamed to `corabaseBackendGuard` in 0.39. */
-export { corabaseBackendGuard as rebaseBackendGuard };

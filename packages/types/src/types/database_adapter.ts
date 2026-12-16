@@ -232,15 +232,6 @@ export interface DatabaseAdapter {
     getAdmin?(driverResult: InitializedDriver): DatabaseAdmin | undefined;
 
     /**
-     * Never called: the server mounts no route on an adapter's behalf. A
-     * driver that needs HTTP routes exports a route factory, and the app
-     * mounts it where it chooses.
-     *
-     * @deprecated Never called. Will be removed in a future release.
-     */
-    mountRoutes?(app: unknown, basePath: string, driverResult: InitializedDriver): void;
-
-    /**
      * Graceful shutdown: close connections, release resources.
      */
     destroy?(): Promise<void>;

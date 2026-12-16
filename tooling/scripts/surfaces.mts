@@ -16,7 +16,7 @@
  *   - `cli`         commands, flags, `--json` error codes, exit codes
  *   - `config`      `corabase.json` key paths, from its published schema
  *   - `env`         every environment variable the shipped code reads
- *   - `deprecated`  `@deprecated` aliases TypeScript cannot see (see below)
+ *   - `deprecated`  `@deprecated` aliases TypeScript cannot see: must stay empty
  *   - `exports`     `cms`, `app`, `ui`, `studio`, `server-postgres`, read from
  *                   the built `.d.ts` (`--exports`, after the build)
  *
@@ -24,14 +24,16 @@
  * `enforced` flag below): a local run writes the baseline, removals included,
  * so a cut is in the same diff as the change that made it; a CI run warns when
  * the committed baseline is behind the code. Nothing fails yet, except a
- * scanner that finds nothing, which means the gate is checking nothing.
+ * scanner that finds nothing, which means the gate is checking nothing, and
+ * `deprecated` when it is not empty.
  * Turning a surface's `enforced` on makes a removal fail until
  * `pnpm write:surfaces` banks it.
  *
- * `deprecated` is the one list meant to shrink to nothing: each line is an
- * alias written `/** @deprecated *\/ export { A as B }`, where the tag sits on
- * an export specifier and TypeScript never reads it, so no editor shows the
- * strike-through the tag promises.
+ * `deprecated` must stay empty, and fails the moment it is not, locally and in
+ * CI, `--write` included: a line is an alias written
+ * `/** @deprecated *\/ export { A as B }`, where the tag sits on an export
+ * specifier and TypeScript never reads it, so no editor shows the
+ * strike-through the tag promises. 1.0 removed every one it listed.
  *
  *     pnpm check:surfaces              # the source-read surfaces
  *     pnpm check:surfaces:exports      # the built exports (after the build)
@@ -48,7 +50,7 @@ import { extractSurface, staleDistMessage, staleTargets } from "./api-surface.mj
 import { collectRoutes } from "./docs-verify/check-endpoint-index.mjs";
 import { collectErrorCodes } from "./docs-verify/check-error-codes.mjs";
 import {
-    braced, cliFlags, compareSurface, configKeyPaths, decide, deprecatedReexports,
+    braced, cliFlags, compareSurface, configKeyPaths, decide, deprecatedReexports, mustBeEmptyViolations,
     envNames, renderSurface, sourceFiles, stripComments
 } from "./surfaces-lib.mjs";
 
@@ -64,6 +66,8 @@ interface Surface {
     intro: string;
     /** Report mode while false. Flip per surface once its 1.0 shape is decided. */
     enforced: boolean;
+    /** Any line fails, locally and in CI, and `--write` does not bank it. */
+    mustBeEmpty?: boolean;
     built?: boolean;
     collect: () => Promise<Section[]> | Section[];
 }
@@ -381,14 +385,16 @@ start of. (legacy) is a REBASE_ name, copied to its CORABASE_ twin.`
     },
     {
         name: "deprecated",
-enforced: false,
+enforced: true,
+mustBeEmpty: true,
 collect: collectDeprecated,
-        title: "Deprecated aliases TypeScript does not report.",
+        title: "Deprecated aliases TypeScript does not report. Must stay empty.",
         intro: `
-Each is written \`/** @deprecated */ export { Target as Alias }\`. The tag sits on
+An alias written \`/** @deprecated */ export { Target as Alias }\` carries its tag on
 an export specifier, which TypeScript does not read, so no editor marks the
-alias deprecated. This list should only shrink: declare the alias as its own
-\`const\` or \`type\` with the tag, or remove it.`
+alias deprecated. 1.0 removed every one, and check:surfaces fails when one is
+added, locally and in CI: rename the callers instead, or declare the old name
+as its own \`const\` or \`type\` with the tag.`
     },
     {
         name: "exports",
@@ -434,9 +440,21 @@ let failed = false;
 fs.mkdirSync(OUT, { recursive: true });
 for (const surface of selected) {
     const file = path.join(OUT, `${surface.name}.txt`);
+    const sections = await surface.collect();
+    if (surface.mustBeEmpty) {
+        const violations = mustBeEmptyViolations(sections);
+        if (violations.length) {
+            failed = true;
+            console.log(`✗ ${surface.name}: ${violations.length} lines, and it must stay empty`);
+            for (const line of violations.slice(0, SHOW)) console.log(`    + ${line}`);
+            if (violations.length > SHOW) console.log(`    … and ${violations.length - SHOW} more`);
+            console.log(`    Rename the callers and remove the alias, or declare the old name as its own \`const\` or \`type\` with the tag. \`pnpm write:surfaces\` does not bank it.`);
+            continue;
+        }
+    }
     const text = renderSurface({ title: surface.title,
 intro: surface.intro,
-sections: await surface.collect() });
+sections });
     const baseline = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
     const diff = compareSurface(baseline, text);
     const verdict = decide(diff, { enforced: surface.enforced,

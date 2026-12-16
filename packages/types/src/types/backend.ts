@@ -1640,15 +1640,6 @@ export interface BackendBootstrapper {
     initializeRealtime?(config: unknown, driverResult: InitializedDriver): Promise<RealtimeProvider | undefined>;
 
     /**
-     * Never called: the server mounts no route on a bootstrapper's behalf. A
-     * driver that needs HTTP routes exports a route factory, and the app
-     * mounts it where it chooses.
-     *
-     * @deprecated Never called. Will be removed in a future release.
-     */
-    mountRoutes?(app: unknown, basePath: string, driverResult: InitializedDriver): void;
-
-    /**
      * Return admin capabilities for this driver.
      */
     getAdmin?(driverResult: InitializedDriver): DatabaseAdmin | undefined;

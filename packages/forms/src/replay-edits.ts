@@ -62,9 +62,3 @@ export function replayEdits<T>(previousBaseline: T, nextBaseline: T, current: T)
     const values = merge(previousBaseline, nextBaseline, current, [], conflicts) as T;
     return { values, conflicts };
 }
-
-/**
- * @deprecated Renamed to `replayEdits`: "rebase" was the git verb for the same
- * operation, and the product is called Corabase.
- */
-export const rebaseEdits = replayEdits;

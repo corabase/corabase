@@ -174,6 +174,3 @@ export type ComponentsRegistry = {
      */
     HomePage?: React.ComponentType;
 };
-
-/** @deprecated Renamed to `CorabaseFirebaseAppProps`. */
-export type { CorabaseFirebaseAppProps as RebaseFirebaseAppProps };

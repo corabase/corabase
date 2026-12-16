@@ -78,7 +78,7 @@ const PAYMENT_LABEL: Record<Order["paymentStatus"], string> = {
 };
 
 /* ─── Stat card ───────────────────────────────────────────────────────────
-   InsightsScorecardView.tsx, the non-embedded scorecard: a card on the sheet,
+   A stat card is a card on the sheet,
    `rounded-xl bg-surface-card` with a hairline. The header grammar is one line
    — 14px icon in the secondary tier, then the label in the micro tier — and the
    value sits under it, not beside it. Label left / icon far right with the

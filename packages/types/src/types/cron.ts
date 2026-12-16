@@ -188,8 +188,6 @@ export interface CronJobContext<DB = RegisteredDatabase> {
      * });
      */
     corabase: CorabaseServerClient<DB>;
-    /** @deprecated Renamed to `corabase`; the same client. */
-    rebase: CorabaseServerClient<DB>;
 
 }
 

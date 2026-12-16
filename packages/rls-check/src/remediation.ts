@@ -1107,7 +1107,3 @@ export function remediationFor(snapshot: DbSnapshot, finding: Finding): Remediat
     const build = REMEDIATIONS[finding.id];
     return build ? build(snapshot, finding) : unresolved(finding);
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseEquivalent` in 0.39. */
-export type { CorabaseEquivalent as RebaseEquivalent };

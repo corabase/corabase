@@ -87,7 +87,3 @@ export type CorabaseContext<USER extends User = User, AuthControllerType extends
     snackbarController?: import("./controllers/snackbar").SnackbarController;
 
 };
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseContext` in 0.39. */
-export type { CorabaseContext as RebaseContext };

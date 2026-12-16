@@ -185,9 +185,3 @@ export type CorabaseCallContext<USER extends User = User, DB = RegisteredDatabas
      */
     credential?: CallerCredential;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseCallbackClient` in 0.39. */
-export type { CorabaseCallbackClient as RebaseCallbackClient };
-/** @deprecated Renamed to `CorabaseCallContext` in 0.39. */
-export type { CorabaseCallContext as RebaseCallContext };

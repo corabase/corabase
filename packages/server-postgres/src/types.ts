@@ -23,9 +23,3 @@ export type CorabasePgTable = PgTable & Record<string, AnyPgColumn>;
 export function asCorabasePgTable(table: PgTable): CorabasePgTable {
     return table as CorabasePgTable;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabasePgTable` in 0.39. */
-export type { CorabasePgTable as RebasePgTable };
-/** @deprecated Renamed to `asCorabasePgTable` in 0.39. */
-export { asCorabasePgTable as asRebasePgTable };

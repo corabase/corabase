@@ -1,5 +1,5 @@
 ---
-sourceHash: 323956840fbb938d
+sourceHash: 52378ae3a4b496dd
 title: Autenticazione e accesso
 sidebar_label: Autenticazione e accesso
 description: Configura l'auth controller, la vista di login e la simulazione dei ruoli nel tuo frontend React Corabase.
@@ -147,9 +147,7 @@ Il client derivato è tipizzato dallo stesso `Database` di quello da cui provien
 
 Il selettore del ruolo effettivo non è uno strumento di test per l'RLS: modifica soltanto le viste di Studio
 elencate nella navigazione, non invia nulla al server e non valuta alcuna
-policy. `useBuildEffectiveRoleController`, che ne creava uno, è deprecato e
-genera un singolo avviso quando viene chiamato: `<Corabase>` crea il proprio controller quando non ne viene
-passato alcuno, e Simulate access è la modalità indicata per verificare le autorizzazioni di un ruolo.
+policy. `<Corabase>` crea il proprio controller, e Simulate access è la modalità indicata per verificare le autorizzazioni di un ruolo.
 
 ## Prossimi passi
 

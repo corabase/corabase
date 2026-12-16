@@ -4,7 +4,6 @@ import { CorabaseRealtimeChannel } from "../src/realtime-channel";
 // The WS client now throws the unified CorabaseApiError. Aliased to `ApiError`
 // so the existing instanceof/code assertions below read unchanged.
 import { CorabaseApiError as ApiError } from "@corabase/types";
-import { resetDeprecationWarningsForTests } from "@corabase/common";
 
 /**
  * The key columns the server sends alongside a collection's rows. Rows carry no
@@ -285,36 +284,6 @@ code: "AUTH_FAILED" } }
             }) });
 
             await expect(authPromise).rejects.toThrow("Invalid token");
-        });
-
-        /**
-         * Deprecated: `client.setAuthTokenGetter()` reaches the socket now.
-         * The socket-level setter keeps working — the useEffect ordering where
-         * the token arrives *after* connect, and the socket must then
-         * authenticate itself rather than sit there anonymous — and says once
-         * what replaces it.
-         */
-        it("setAuthTokenGetter (deprecated) still authenticates an open socket, and warns once", async () => {
-            resetDeprecationWarningsForTests();
-            const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-            warn.mockClear();
-            const client = createClient();
-            await jest.advanceTimersByTimeAsync(10); // let the socket open
-            const ws = getWs();
-            ws.sentMessages.length = 0;
-
-            const getter = jest.fn(async () => "new-token");
-            client.setAuthTokenGetter(getter);
-            client.setAuthTokenGetter(getter);
-            await jest.advanceTimersByTimeAsync(0);
-
-            expect(getter).toHaveBeenCalled();
-            expect(ws.sentMessages.map(m => JSON.parse(m))).toContainEqual(
-                expect.objectContaining({ type: "AUTHENTICATE", payload: { token: "new-token" } })
-            );
-            const deprecations = warn.mock.calls.filter(call => String(call[0]).includes("setAuthTokenGetter"));
-            expect(deprecations).toHaveLength(1);
-            expect(String(deprecations[0][0])).toContain("client.setAuthTokenGetter()");
         });
     });
 

@@ -108,9 +108,3 @@ export function buildRoutedCorabaseData<T extends RoutableData = CorabaseData>({
         }
     }) as T;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `RoutedCorabaseDataParams` in 0.39. */
-export type { RoutedCorabaseDataParams as RoutedRebaseDataParams };
-/** @deprecated Renamed to `buildRoutedCorabaseData` in 0.39. */
-export { buildRoutedCorabaseData as buildRoutedRebaseData };

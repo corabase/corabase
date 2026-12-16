@@ -210,13 +210,13 @@ test("the committed baseline reports a removal from @corabase/server/functions",
     const baseline = fs.readFileSync(path.join(ROOT, "contracts/server.api.txt"), "utf8");
     const section = baseline.indexOf("\n## @corabase/server/functions\n");
     assert.ok(section > 0, "the baseline tracks the functions entry point");
-    const line = baseline.slice(section).split("\n").find(l => l.startsWith("const rebase"));
+    const line = baseline.slice(section).split("\n").find(l => l.startsWith("const corabase "));
     assert.ok(line, "the functions entry point exports the singleton");
-    assert.ok(baseline.slice(0, section).split("\n").some(l => l.startsWith("const rebase")),
+    assert.ok(baseline.slice(0, section).split("\n").some(l => l.startsWith("const corabase ")),
         "and so does @corabase/server — the duplicate this test is about");
 
     const without = baseline.slice(0, section) + baseline.slice(section).replace(`\n${line}\n`, "\n");
-    assert.deepEqual(classify(baseline, without).removed, ["@corabase/server/functions: const rebase"]);
+    assert.deepEqual(classify(baseline, without).removed, ["@corabase/server/functions: const corabase"]);
 });
 
 test("mustHaveMembers refuses a render that went blind again", () => {

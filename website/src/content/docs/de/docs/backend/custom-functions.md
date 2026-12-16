@@ -1,5 +1,5 @@
 ---
-sourceHash: 7e0b00fb15558f05
+sourceHash: 75c0fd33b1f4a496
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Fügen Sie benutzerdefinierte Hono-API-Endpunkte neben Ihren Corabase-CRUD-Routen hinzu. Automatisch aus einem Verzeichnis erkannt, mit vollem Zugriff auf die Backend-Instanz.
@@ -123,7 +123,7 @@ await initializeCorabaseBackend({ app, server, functions: { "send-invoice": send
 await initializeCorabaseBackend({ app, server, functions: await loadFunctions(path.resolve(__dirname, "../functions")) });
 ```
 
-Geben Sie entweder `functions` oder `functionsDir` an, nicht beides: Der Boot-Vorgang verweigert die Kombination. `loadFunctions(dir, { onSkip })` übergibt Ihnen jede übersprungene Datei samt Begründung. `loadFunctionsFromDirectory` und `loadFunctionsWithDiagnostics` funktionieren weiterhin, sind jedoch veraltet und geben eine einmalige Warnung aus. Für sich allein lässt sich die Functions-Gruppe unter einem beliebigen Pfad mit `app.route("/hooks", backend.routes.functions())` einbinden; `getUser(c)` und `getDriver(c)` funktionieren darin. Siehe [Custom Server Integration](/docs/backend/custom-server/#mounting-only-the-groups-you-want).
+Geben Sie entweder `functions` oder `functionsDir` an, nicht beides: Der Boot-Vorgang verweigert die Kombination. `loadFunctions(dir, { onSkip })` übergibt Ihnen jede übersprungene Datei samt Begründung. Für sich allein lässt sich die Functions-Gruppe unter einem beliebigen Pfad mit `app.route("/hooks", backend.routes.functions())` einbinden; `getUser(c)` und `getDriver(c)` funktionieren darin. Siehe [Custom Server Integration](/docs/backend/custom-server/#mounting-only-the-groups-you-want).
 
 ## Dateibenennung und Routen-Mapping
 

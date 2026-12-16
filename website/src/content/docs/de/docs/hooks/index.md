@@ -1,5 +1,5 @@
 ---
-sourceHash: e8bedfc34afd4695
+sourceHash: a5ac7f035f4cbc7e
 title: Hooks-Referenz
 sidebar_label: Hooks
 description: Von Corabase bereitgestellte React-Hooks für den Zugriff auf Authentifizierung, Daten, Navigation, Seitenleisten, Speicher und UI-Zustand.
@@ -422,9 +422,7 @@ Row-Level-Security-Richtlinie ausgewertet, sodass eine Datenansicht weiterhin da
 RLS zu testen, verwenden Sie **Simulate access** (über Ihrem Avatar im Drawer, sobald `<Corabase simulateAccess>` es aktiviert) oder `client.simulate()` im
 Code; siehe [Zugriff testen](/docs/frontend/authentication/#testing-access-simulate-access).
 
-`<Corabase>` stellt den Controller bereit. `useBuildEffectiveRoleController`, der Hook,
-der einen Controller zur Übergabe als `effectiveRoleController` erstellte, ist zugunsten von
-„Simulate access“ veraltet und gibt beim Aufruf eine einmalige Warnung aus.
+`<Corabase>` stellt den Controller bereit.
 
 ```typescript
 import { useEffectiveRoleController } from "@corabase/app";

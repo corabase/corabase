@@ -530,7 +530,3 @@ export const foreignKeyIndexSpec = (schema: string, table: string, column: strin
     };
     return { ...withoutName, indexName: deriveIndexName(withoutName), derived: "foreign-key" };
 };
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `isCorabaseIndexName` in 0.39. */
-export { isCorabaseIndexName as isRebaseIndexName };

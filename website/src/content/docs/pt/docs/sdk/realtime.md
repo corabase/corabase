@@ -1,5 +1,5 @@
 ---
-sourceHash: 3bab8b4a39f27d62
+sourceHash: 491b6a122ffb58a4
 title: Inscrições em Tempo Real
 sidebar_label: Tempo Real
 description: Inscreva-se em alterações de dados em tempo real com o SDK tipado do Corabase usando listeners em tempo real baseados em WebSocket.
@@ -303,8 +303,6 @@ client.setOnUnauthorized(async () => {
   o novo socket se autentica com a nova credencial e reenvia cada inscrição
   e canal ativo como ela, e nada do que a identidade anterior continha
   é transferido. Sem nenhum socket aberto, o próximo se autentica sozinho.
-- `client.ws.setAuthTokenGetter()` foi descontinuado. Ele ainda funciona, substituindo
-  apenas o getter do socket, e emite um aviso uma vez. Use `client.setAuthTokenGetter()`.
 
 Veja [Seu Próprio Provedor de Autenticação](/docs/sdk/your-own-auth-provider/).
 

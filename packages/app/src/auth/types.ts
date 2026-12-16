@@ -142,7 +142,6 @@ export interface CorabaseAuthControllerProps {
         resolveToken?: () => Promise<string | null>;
         setAuthTokenGetter?: (getter: () => Promise<string | null>) => void;
         setOnUnauthorized?: (handler: () => Promise<boolean>) => void;
-        ws?: { setAuthTokenGetter: (getter: () => Promise<string | null>) => void };
         auth?: ClientAuth;
         /** Read for the scopes the signed-in user holds (`GET /auth/scopes`). */
         personalKeys?: { listScopes(): Promise<{ held: string[] }> };
@@ -169,9 +168,3 @@ export interface AuthResponse {
 export interface RefreshResponse {
     tokens: AuthTokens;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseAuthController` in 0.39. */
-export type { CorabaseAuthController as RebaseAuthController };
-/** @deprecated Renamed to `CorabaseAuthControllerProps` in 0.39. */
-export type { CorabaseAuthControllerProps as RebaseAuthControllerProps };

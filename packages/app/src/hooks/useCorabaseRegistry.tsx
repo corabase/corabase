@@ -89,11 +89,3 @@ export function useCorabaseRegistryDispatch(): RegistryDispatch {
     }
     return dispatch;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseRegistryProvider` in 0.39. */
-export { CorabaseRegistryProvider as RebaseRegistryProvider };
-/** @deprecated Renamed to `useCorabaseRegistry` in 0.39. */
-export { useCorabaseRegistry as useRebaseRegistry };
-/** @deprecated Renamed to `useCorabaseRegistryDispatch` in 0.39. */
-export { useCorabaseRegistryDispatch as useRebaseRegistryDispatch };

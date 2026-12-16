@@ -288,13 +288,3 @@ export async function openCorabase<DB = RegisteredDatabase>(options: OpenCorabas
         }
     };
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseIdentity` in 0.39. */
-export type { CorabaseIdentity as RebaseIdentity };
-/** @deprecated Renamed to `OpenCorabaseOptions` in 0.39. */
-export type { OpenCorabaseOptions as OpenRebaseOptions };
-/** @deprecated Renamed to `OpenedCorabase` in 0.39. */
-export type { OpenedCorabase as OpenedRebase };
-/** @deprecated Renamed to `openCorabase` in 0.39. */
-export { openCorabase as openRebase };

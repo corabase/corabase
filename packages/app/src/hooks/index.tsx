@@ -15,7 +15,6 @@ export * from "./useDialogsController";
 export * from "./useAdminModeController";
 export * from "./useBuildAdminModeController";
 export * from "./useEffectiveRoleController";
-export * from "./useBuildEffectiveRoleController";
 export * from "./useCorabaseContext";
 export * from "./useSnackbarController";
 export * from "./useModeController";

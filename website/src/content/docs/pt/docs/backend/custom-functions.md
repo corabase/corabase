@@ -1,5 +1,5 @@
 ---
-sourceHash: 7e0b00fb15558f05
+sourceHash: 75c0fd33b1f4a496
 title: Funções Personalizadas
 sidebar_label: Funções Personalizadas
 description: Adicione endpoints de API Hono personalizados junto às suas rotas CRUD do Corabase. Descoberta automática a partir de um diretório, com acesso total à instância do backend.
@@ -131,7 +131,7 @@ await initializeCorabaseBackend({ app, server, functions: { "send-invoice": send
 await initializeCorabaseBackend({ app, server, functions: await loadFunctions(path.resolve(__dirname, "../functions")) });
 ```
 
-Informe `functions` ou `functionsDir`, não ambos: a inicialização recusa o par. `loadFunctions(dir, { onSkip })` entrega cada arquivo que foi ignorado, com o motivo. `loadFunctionsFromDirectory` e `loadFunctionsWithDiagnostics` ainda funcionam, estão obsoletos (deprecated) e exibem um aviso uma única vez. Por si só, o grupo de funções pode ser montado em qualquer caminho com `app.route("/hooks", backend.routes.functions())`, e `getUser(c)` e `getDriver(c)` funcionam dentro dele; veja [Integração com Servidor Personalizado](/docs/backend/custom-server/#mounting-only-the-groups-you-want).
+Informe `functions` ou `functionsDir`, não ambos: a inicialização recusa o par. `loadFunctions(dir, { onSkip })` entrega cada arquivo que foi ignorado, com o motivo. Por si só, o grupo de funções pode ser montado em qualquer caminho com `app.route("/hooks", backend.routes.functions())`, e `getUser(c)` e `getDriver(c)` funcionam dentro dele; veja [Integração com Servidor Personalizado](/docs/backend/custom-server/#mounting-only-the-groups-you-want).
 
 ## Nomenclatura de Arquivos e Mapeamento de Rotas
 

@@ -11,7 +11,3 @@ import { CorabaseData } from "@corabase/cms-types";
  * names neither the hook nor the missing provider.
  */
 export const CorabaseDataContext = React.createContext<CorabaseData | null>(null);
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseDataContext` in 0.39. */
-export { CorabaseDataContext as RebaseDataContext };

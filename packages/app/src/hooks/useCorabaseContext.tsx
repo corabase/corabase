@@ -79,7 +79,3 @@ export const useCorabaseContext = <USER extends User = User, AuthControllerType 
     contextRef.current = context;
     return context;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `useCorabaseContext` in 0.39. */
-export { useCorabaseContext as useRebaseContext };

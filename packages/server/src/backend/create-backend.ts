@@ -230,8 +230,7 @@ import {
     graphToDataSources,
     graphToStorageSources,
     graphTopics,
-    graphQueues,
-    warnOnDeprecatedBucketOptions
+    graphQueues
 } from "../boot/resource-adapters.js";
 import { assertEveryKindBindable } from "../boot/resource-resolvers.js";
 import { createTopicRuntime, topicJobHandlers } from "../topics/runtime.js";
@@ -359,8 +358,6 @@ export interface CorabaseBackend {
      * (or whether) the application mounted them.
      */
     corabase: CorabaseServerClient;
-    /** @deprecated Renamed to `corabase`; the same client. */
-    rebase: CorabaseServerClient;
 
     /**
      * What this backend holds and its requests ask it for: its JWT keys
@@ -746,7 +743,6 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // being initialised with them.
     const resourceGraph = buildResourceGraph();
     assertEveryKindBindable(resourceGraph);
-    warnOnDeprecatedBucketOptions(resourceGraph);
     const declaredDataSources = graphToDataSources(resourceGraph);
     const declaredStorageSources = graphToStorageSources(resourceGraph);
 
@@ -5289,7 +5285,6 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
 
     return {
         corabase: serverSingleton,
-        rebase: serverSingleton,
         services,
         // The verdict the routes reach: the same adapter, the same key store.
         verifyCredential: (token: string) => verifyCredentialAgainst(services, token),
@@ -5401,11 +5396,3 @@ function hookRegistryOf(driver: unknown): { setTableHooks(slug: string, hooks: T
 function takesTableHooks(value: object): value is { setTableHooks(slug: string, hooks: TableHooks): boolean } {
     return "setTableHooks" in value && typeof value.setTableHooks === "function";
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseRoutes` in 0.39. */
-export type { CorabaseRoutes as RebaseRoutes };
-/** @deprecated Renamed to `CorabaseBackend` in 0.39. */
-export type { CorabaseBackend as RebaseBackend };
-/** @deprecated Renamed to `createCorabaseBackend` in 0.39. */
-export { createCorabaseBackend as createRebaseBackend };

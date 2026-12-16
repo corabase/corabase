@@ -322,8 +322,8 @@ describe("wireViewsIntoApp", () => {
 });
 
 describe("wireViewsIntoApp on a project scaffolded before 0.39", () => {
-    // `cora upgrade` moves the scope and leaves the symbol: `RebaseCMS` is a
-    // supported alias of `CorabaseCMS`.
+    // `cora upgrade` moves the scope and leaves the symbol, `RebaseCMS`, until
+    // the project renames it.
     it("wires the views into a <RebaseCMS> mount", () => {
         const app = [
             "import { RebaseCMS, RebaseShell } from \"@corabase/cms\";",

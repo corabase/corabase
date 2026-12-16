@@ -269,7 +269,3 @@ function assertUpstreamUrl(value: string): void {
  * So: no refusal, and the operator guidance belongs in the deployment docs
  * beside the replica count, not here.
  */
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseRuntimeRole` in 0.39. */
-export type { CorabaseRuntimeRole as RebaseRuntimeRole };

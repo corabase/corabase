@@ -130,7 +130,7 @@ await initializeCorabaseBackend({ app, server, functions: { "send-invoice": send
 await initializeCorabaseBackend({ app, server, functions: await loadFunctions(path.resolve(__dirname, "../functions")) });
 ```
 
-Give `functions` or `functionsDir`, not both: the boot refuses the pair. `loadFunctions(dir, { onSkip })` hands you each file it skipped, with the reason. `loadFunctionsFromDirectory` and `loadFunctionsWithDiagnostics` still work, are deprecated, and warn once. On its own, the functions group mounts at any path with `app.route("/hooks", backend.routes.functions())`, and `getUser(c)` and `getDriver(c)` work inside it; see [Custom Server Integration](/docs/backend/custom-server/#mounting-only-the-groups-you-want).
+Give `functions` or `functionsDir`, not both: the boot refuses the pair. `loadFunctions(dir, { onSkip })` hands you each file it skipped, with the reason. On its own, the functions group mounts at any path with `app.route("/hooks", backend.routes.functions())`, and `getUser(c)` and `getDriver(c)` work inside it; see [Custom Server Integration](/docs/backend/custom-server/#mounting-only-the-groups-you-want).
 
 ## File Naming and Route Mapping
 

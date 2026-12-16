@@ -435,13 +435,6 @@ export interface CorabaseWebSocket {
     disconnect(): void;
     /** Send an authentication token to the server. */
     authenticate(token: string): Promise<void>;
-    /**
-     * Set a function that lazily resolves the auth token for auto-authentication.
-     *
-     * @deprecated Use `client.setAuthTokenGetter()` instead, which authenticates
-     * HTTP requests and this socket together. Will be removed in a future release.
-     */
-    setAuthTokenGetter(getter: () => Promise<string | null>): void;
     /** Listen for connection lifecycle events. */
     on(event: "connect" | "disconnect" | "reconnect" | "error", cb: (...args: unknown[]) => void): () => void;
     /** Where the connection is. See {@link RealtimeConnectionState}. */
@@ -806,13 +799,3 @@ export interface StorageSourceRegistry {
     /** List all registered storage source keys */
     list(): string[];
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseSession` in 0.39. */
-export type { CorabaseSession as RebaseSession };
-/** @deprecated Renamed to `CorabaseWebSocket` in 0.39. */
-export type { CorabaseWebSocket as RebaseWebSocket };
-/** @deprecated Renamed to `CorabaseClient` in 0.39. */
-export type { CorabaseClient as RebaseClient };
-/** @deprecated Renamed to `CorabaseServerClient` in 0.39. */
-export type { CorabaseServerClient as RebaseServerClient };

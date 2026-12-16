@@ -1,5 +1,5 @@
 ---
-sourceHash: 323956840fbb938d
+sourceHash: 52378ae3a4b496dd
 title: Authentification et connexion
 sidebar_label: Authentification et connexion
 description: Configurez le contrôleur d'authentification, la vue de connexion et la simulation de rôles dans votre frontend React Corabase.
@@ -114,7 +114,7 @@ asCustomer.close();
 
 Le client dérivé est typé par la même `Database` que celle d'origine, et fonctionne comme un client autonome : fermez-le avec `close()` lorsque vous avez terminé.
 
-Le sélecteur de rôle effectif n'est pas un outil de test de RLS : il modifie uniquement les vues Studio affichées dans la navigation, n'envoie rien au serveur et n'évalue aucune politique. `useBuildEffectiveRoleController`, qui permettait d'en créer un, est déprécié et émet un avertissement lorsqu'il est appelé : `<Corabase>` construit son propre contrôleur lorsqu'aucun n'est fourni, et Simuler l'accès est la méthode recommandée pour tester ce qu'un rôle peut faire.
+Le sélecteur de rôle effectif n'est pas un outil de test de RLS : il modifie uniquement les vues Studio affichées dans la navigation, n'envoie rien au serveur et n'évalue aucune politique. `<Corabase>` construit son propre contrôleur, et Simuler l'accès est la méthode recommandée pour tester ce qu'un rôle peut faire.
 
 ## Prochaines étapes
 

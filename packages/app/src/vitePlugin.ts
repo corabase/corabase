@@ -2,10 +2,10 @@
 import path from "path";
 import fs from "fs";
 import type { Plugin, ResolvedConfig } from "vite";
-export { BACKEND_GUARD_PLUGIN_NAME, corabaseBackendGuard, rebaseBackendGuard } from "./backend_guard";
-export type { CorabaseBackendGuardOptions, RebaseBackendGuardOptions } from "./backend_guard";
-export { corabasePrecompress, rebasePrecompress } from "./precompress_plugin";
-export { corabasePreloadFonts, rebasePreloadFonts } from "./preload_fonts_plugin";
+export { BACKEND_GUARD_PLUGIN_NAME, corabaseBackendGuard } from "./backend_guard";
+export type { CorabaseBackendGuardOptions } from "./backend_guard";
+export { corabasePrecompress } from "./precompress_plugin";
+export { corabasePreloadFonts } from "./preload_fonts_plugin";
 import { MCP_VIEW_BUILD, MCP_VIEW_UTILITIES, mcpViewBoot, mcpViewDocument, mcpViewInlineIntoHtml, mcpViewOneChunk, mcpViewWithoutLazyExtras } from "./mcp_view_build.ts";
 
 /**
@@ -180,11 +180,3 @@ export function corabaseMcpViewPlugin(options: CorabaseMcpViewPluginOptions = {}
         }
     };
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `corabaseManualChunks` in 0.39. */
-export { corabaseManualChunks as rebaseManualChunks };
-/** @deprecated Renamed to `CorabaseMcpViewPluginOptions` in 0.39. */
-export type { CorabaseMcpViewPluginOptions as RebaseMcpViewPluginOptions };
-/** @deprecated Renamed to `corabaseMcpViewPlugin` in 0.39. */
-export { corabaseMcpViewPlugin as rebaseMcpViewPlugin };

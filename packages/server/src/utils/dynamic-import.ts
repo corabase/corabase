@@ -20,7 +20,7 @@ export type ModuleImporter = (url: string) => Promise<ImportedModule>;
  * Wrapped in `new Function` so TypeScript / bundlers don't down-compile the
  * `import()` to `require()` — the loaders must import user-authored `.ts`/`.js`
  * files at runtime using the host's real ESM loader. This is the production
- * default for {@link loadFunctionsFromDirectory} / {@link loadCronJobsFromDirectory}.
+ * default for {@link loadFunctions} and {@link loadCrons}.
  *
  * @internal
  */

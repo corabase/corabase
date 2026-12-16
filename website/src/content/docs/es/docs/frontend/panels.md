@@ -1,5 +1,5 @@
 ---
-sourceHash: e363f64e1f694e32
+sourceHash: f2a69ff306d8083a
 title: Paneles en tu propia página
 sidebar_label: Paneles en tus propias páginas
 description: "Muestra una tabla, el formulario de un registro, un registro o un valor en tu propia página: CollectionPanel, RecordForm, RecordDetail, FieldValue y CollectionsProvider, sin un shell de administración a su alrededor."
@@ -133,7 +133,7 @@ lugar concreto, pasa `fields`.
 ## Formulario de un registro
 
 `<RecordForm>` hace lo mismo para el formulario de un solo registro (se llamaba `EntityFormPanel`
-antes de la versión 0.29; ese nombre todavía funciona y emite una advertencia una sola vez). Carga el registro
+antes de la versión 0.29). Carga el registro
 por `id`, lo guarda a través de la capa de datos de `<Corabase>` como lo hace el propio
 formulario del admin y llama a `onSaved` después de cada guardado con el registro guardado tal como el
 servidor envía la fila, `row`, y su `id`. Omite `id` para crear un

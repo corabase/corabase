@@ -86,18 +86,17 @@ export {
     DrawerNavigationGroup,
     AdminModeSyncer,
     // ContentHomePage is lazy-loaded — not re-exported here
-    CorabaseCMS, RebaseCMS,
-    CorabaseShell, RebaseShell,
-    CorabaseAuthGate, RebaseAuthGate,
-    CorabaseNavigation, RebaseNavigation,
-    CorabaseLayout, RebaseLayout,
-    CorabaseRouteDefs, RebaseRouteDefs,
+    CorabaseCMS,
+    CorabaseShell,
+    CorabaseAuthGate,
+    CorabaseNavigation,
+    CorabaseLayout,
+    CorabaseRouteDefs,
     SideDialogs,
     useApp,
     CollectionPanel,
     CollectionsProvider,
     RecordForm,
-    EntityFormPanel,
     RecordDetail,
     FieldValue
 } from "./components";
@@ -111,8 +110,6 @@ export type {
     CollectionsProviderProps,
     RecordFormProps,
     RecordFormOptions,
-    EntityFormPanelProps,
-    EntityFormPanelSavedParams,
     RecordDetailProps,
     RecordDetailOptions,
     RecordPanelCollection,
@@ -151,13 +148,9 @@ export {
     getEntityTitlePropertyKeyForEntity
 } from "./util";
 
-// Headless collection view adapters
-// Map entity types to the data-agnostic CollectionView from @corabase/ui
-export { mapPropertyToConfig, mapPropertiesToConfigs } from "./util/propertyConfigMapper";
 // Moved from @corabase/common: only the panel asks these.
 export { hasEntityId } from "./util/identity";
 export { getRelationTargetPath } from "./util/relations";
-export { useCollectionDataController, createStaticDataController } from "./util/dataControllerAdapter";
 
 // Selecting rows across a paginated view: the banner and the select-all
 // control, and `resolveSelection` — the only way to turn a query selection into

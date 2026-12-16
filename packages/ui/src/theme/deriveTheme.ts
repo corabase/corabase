@@ -306,13 +306,3 @@ export function buildThemeStyleSheet(derived: DerivedCorabaseTheme): string {
         "}"
     ].join("\n");
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseThemeContrast` in 0.39. */
-export type { CorabaseThemeContrast as RebaseThemeContrast };
-/** @deprecated Renamed to `CorabaseThemeConfig` in 0.39. */
-export type { CorabaseThemeConfig as RebaseThemeConfig };
-/** @deprecated Renamed to `DerivedCorabaseTheme` in 0.39. */
-export type { DerivedCorabaseTheme as DerivedRebaseTheme };
-/** @deprecated Renamed to `deriveCorabaseTheme` in 0.39. */
-export { deriveCorabaseTheme as deriveRebaseTheme };

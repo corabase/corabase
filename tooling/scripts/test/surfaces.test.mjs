@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 
 import {
     cliFlags, compareSurface, configKeyPaths, decide, deprecatedReexports,
-    envNames, parseSurface, renderSurface
+    envNames, mustBeEmptyViolations, parseSurface, renderSurface
 } from "../surfaces-lib.mjs";
 
 // ── the verdict ────────────────────────────────────────────────────────────
@@ -244,4 +244,12 @@ test("an alias deprecated on its export specifier is listed; one deprecated on a
 
 test("an export with no @deprecated is not listed", () => {
     assert.deepEqual(deprecatedReexports("/** The client. */\nexport { createCorabaseClient as createClient };"), []);
+});
+
+test("the deprecated list must stay empty: an empty one passes, any alias in it fails", () => {
+    assert.deepEqual(mustBeEmptyViolations([{ name: "aliases editors do not see as deprecated", lines: [] }]), []);
+    const src = "/** @deprecated Renamed to `Corabase` in 0.39. */\nexport { Corabase as Rebase };";
+    const lines = deprecatedReexports(src).map(([alias, target]) => `@corabase/app: ${alias} → ${target}`);
+    assert.deepEqual(mustBeEmptyViolations([{ name: "aliases editors do not see as deprecated", lines: [...lines, ...lines] }]),
+        ["aliases editors do not see as deprecated: @corabase/app: Rebase → Corabase"]);
 });

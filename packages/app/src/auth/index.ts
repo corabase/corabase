@@ -11,8 +11,8 @@
 
 // Types
 export type {
-    CorabaseAuthController, RebaseAuthController,
-    CorabaseAuthControllerProps, RebaseAuthControllerProps,
+    CorabaseAuthController,
+    CorabaseAuthControllerProps,
     User,
     AuthTokens,
     DeviceSession,
@@ -20,7 +20,7 @@ export type {
     RefreshResponse
 } from "./types";
 
-export { useCorabaseAuthController, useRebaseAuthController } from "./useCorabaseAuthController";
+export { useCorabaseAuthController } from "./useCorabaseAuthController";
 // API utilities
 export { fetchAuthConfig, clearAuthConfigCache, createAuthConfigCache } from "./api";
 export type { AuthConfigResponse, AuthConfigCache } from "./api";

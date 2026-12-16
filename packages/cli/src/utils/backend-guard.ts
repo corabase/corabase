@@ -29,18 +29,14 @@ type TsMorph = typeof import("ts-morph");
 export const BACKEND_GUARD_MODULE = "@corabase/app/vitePlugin";
 export const BACKEND_GUARD_EXPORT = "corabaseBackendGuard";
 
-/** The guard's export name before 0.39; `@corabase/app/vitePlugin` still exports it, deprecated. */
-const LEGACY_BACKEND_GUARD_EXPORT = "rebaseBackendGuard";
-
 /**
- * Every spelling of the guard a project may carry: the pre-0.39 package scope
- * and export name still resolve (`@rebasepro/*` is linked onto `@corabase/*`,
- * `rebaseBackendGuard` is a deprecated alias), and `cora upgrade` rewrites the
- * import path but leaves the name, so an upgraded project imports
- * `rebaseBackendGuard` from `@corabase/app/vitePlugin`.
+ * Every module the guard may be imported from: the pre-0.39 package scope
+ * still resolves (`@rebasepro/*` is linked onto `@corabase/*`). Its export is
+ * `corabaseBackendGuard` alone: `rebaseBackendGuard`, its name before 0.39, is
+ * no longer exported, so a config that still imports it does not load.
  */
 const GUARD_MODULES = new Set([BACKEND_GUARD_MODULE, "@rebasepro/app/vitePlugin"]);
-const GUARD_EXPORTS = new Set([BACKEND_GUARD_EXPORT, LEGACY_BACKEND_GUARD_EXPORT]);
+const GUARD_EXPORTS = new Set([BACKEND_GUARD_EXPORT]);
 
 /** The Vite config file names Vite itself looks for, in its order. */
 const VITE_CONFIGS = ["vite.config.js", "vite.config.mjs", "vite.config.ts", "vite.config.cjs", "vite.config.mts", "vite.config.cts"];

@@ -114,11 +114,3 @@ function subscribe(listener: () => void): () => void {
 export function useCorabaseEmbedHost(): CorabaseEmbedHost | undefined {
     return useSyncExternalStore(subscribe, getCorabaseEmbedHost, getCorabaseEmbedHost);
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseEmbedHost` in 0.39. */
-export type { CorabaseEmbedHost as RebaseEmbedHost };
-/** @deprecated Renamed to `setCorabaseEmbedHost` in 0.39. */
-export { setCorabaseEmbedHost as setRebaseEmbedHost };
-/** @deprecated Renamed to `useCorabaseEmbedHost` in 0.39. */
-export { useCorabaseEmbedHost as useRebaseEmbedHost };

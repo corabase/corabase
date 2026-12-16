@@ -68,7 +68,3 @@ export function CorabaseAuthGate({
 
     return <>{children}</>;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseAuthGate` in 0.39. */
-export { CorabaseAuthGate as RebaseAuthGate };

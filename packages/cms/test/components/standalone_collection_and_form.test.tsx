@@ -20,8 +20,7 @@ import type { DataDriver } from "@corabase/types";
 import type { AdminCollection, PluginFormActionProps } from "@corabase/cms-types";
 import { Corabase, RlsSimulationContext } from "@corabase/app";
 import type { RlsSimulationController } from "@corabase/app";
-import { CollectionPanel, CollectionsProvider, EntityFormPanel, RecordForm, FormField } from "@corabase/cms";
-import { resetDeprecationWarningsForTests } from "@corabase/common";
+import { CollectionPanel, CollectionsProvider, RecordForm, FormField } from "@corabase/cms";
 import { clearFetchCache } from "../../../app/src/hooks/data/useFetch";
 import { fakeStorageSource } from "../helpers/fakes";
 import { NO_TABLES } from "../helpers/tables";
@@ -273,43 +272,6 @@ describe("one record's form in a page of the host app", () => {
         expect(screen.queryAllByText("Record")).toHaveLength(0);
     });
 
-
-    it("is still drawn under its old name, EntityFormPanel, which warns once", async () => {
-        resetDeprecationWarningsForTests();
-        const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-        render(<Page><EntityFormPanel collection={posts} id={"p1"}/><EntityFormPanel collection={posts} id={"p2"}/></Page>);
-        expect(await screen.findByDisplayValue("Hello world")).toBeTruthy();
-        expect(warn.mock.calls.filter(([message]) => String(message).includes("`EntityFormPanel` is now `RecordForm`"))).toHaveLength(1);
-        warn.mockRestore();
-    });
-
-    it("EntityFormPanel given entityId loads and saves that record", async () => {
-        // 0.28's EntityFormPanel took `entityId`. Untyped code still passing
-        // it got an empty create form, and Save inserted a duplicate.
-        resetDeprecationWarningsForTests();
-        const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-        const onSaved = jest.fn();
-        const legacy = { collection: posts, entityId: "p1", onSaved };
-        render(<Page><EntityFormPanel {...legacy}/></Page>);
-
-        const title = await screen.findByDisplayValue("Hello world");
-        await act(async () => {
-            fireEvent.change(title, { target: { value: "Edited under the old name" } });
-        });
-        fireEvent.click(screen.getByRole("button", { name: /save/i }));
-
-        await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-        expect(rows.posts).toHaveLength(2);
-        expect(rows.posts.find(r => r.id === "p1")).toEqual(expect.objectContaining({ title: "Edited under the old name" }));
-        // 0.28 handed onSaved the saved record as `entity`; it still does, and warns.
-        const params = onSaved.mock.calls[0][0] as { id: string, entity: { id: unknown, values: Row } };
-        expect(params.id).toBe("p1");
-        expect(params.entity).toEqual(expect.objectContaining({ id: "p1", values: expect.objectContaining({ title: "Edited under the old name" }) }));
-        const messages = warn.mock.calls.map(([message]) => String(message));
-        expect(messages.filter(m => m.includes("`entityId`"))).toHaveLength(1);
-        expect(messages.filter(m => m.includes("`entity`"))).toHaveLength(1);
-        warn.mockRestore();
-    });
 
     it("says so when no scope registers the path it names", async () => {
         render(<Page><RecordForm collection={"nowhere"} id={"p1"}/></Page>);

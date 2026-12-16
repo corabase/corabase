@@ -1009,39 +1009,6 @@ export class CorabaseWebSocketClient {
     }
 
     /**
-     * Replace where this socket's token comes from, and authenticate an open,
-     * unauthenticated socket with it.
-     *
-     * @deprecated Use `client.setAuthTokenGetter()` instead — on a client from
-     * `createCorabaseClient()` the socket already resolves its token through it,
-     * together with HTTP, and setting one here splits the two. Will be removed
-     * in a future release.
-     */
-    setAuthTokenGetter(getAuthToken: () => Promise<string | null>): void {
-        warnDeprecated(
-            "CorabaseWebSocketClient.setAuthTokenGetter",
-            "`client.ws.setAuthTokenGetter()` is deprecated; use `client.setAuthTokenGetter()`, " +
-            "which authenticates HTTP requests and the realtime socket together."
-        );
-        this.getAuthToken = getAuthToken;
-        // Auto-authenticate if we are already connected but didn't have the token getter yet
-        if (this.isConnected && !this.isAuthenticated && !this.authPromise) {
-            this.getAuthToken().then(token => {
-                if (!this.ws) return; // Prevent memory leaks / actions after disconnect
-                if (token) {
-                    this.authenticate(token).catch(e => {
-                        if (this.ws) this.connectionDebug("WebSocket auto-auth skipped:", e?.message || e);
-                    });
-                }
-            }).catch(e => {
-                // User not logged in or auth still loading — this is expected,
-                // the WebSocket will authenticate on-demand when a request is made.
-                if (this.ws) this.connectionDebug("WebSocket auto-auth skipped:", e?.message || e);
-            });
-        }
-    }
-
-    /**
      * Drop the socket.
      *
      * `permanent` distinguishes the two callers. Signing out drops the socket
@@ -3023,9 +2990,3 @@ onError });
 function abortReason(signal: AbortSignal): unknown {
     return signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseWebSocketConfig` in 0.39. */
-export type { CorabaseWebSocketConfig as RebaseWebSocketConfig };
-/** @deprecated Renamed to `CorabaseWebSocketClient` in 0.39. */
-export { CorabaseWebSocketClient as RebaseWebSocketClient };

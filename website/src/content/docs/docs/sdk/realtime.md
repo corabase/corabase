@@ -302,8 +302,6 @@ client.setOnUnauthorized(async () => {
   the new one authenticates with the new credential and re-sends every live
   subscription and channel as it, and nothing the previous identity held
   carries over. With no socket open, the next one authenticates itself.
-- `client.ws.setAuthTokenGetter()` is deprecated. It still works, replacing
-  only the socket's getter, and warns once. Use `client.setAuthTokenGetter()`.
 
 See [Your Own Auth Provider](/docs/sdk/your-own-auth-provider/).
 

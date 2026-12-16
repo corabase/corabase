@@ -1,5 +1,5 @@
 ---
-sourceHash: e363f64e1f694e32
+sourceHash: f2a69ff306d8083a
 title: Panels auf einer eigenen Seite
 sidebar_label: Panels auf eigenen Seiten
 description: "Zeigen Sie eine Tabelle, das Formular eines Datensatzes, einen Datensatz oder einen Wert auf einer eigenen Seite an: CollectionPanel, RecordForm, RecordDetail, FieldValue und CollectionsProvider, ganz ohne Admin-Shell drumherum."
@@ -127,8 +127,7 @@ wird, wird nach den benannten Feldern dargestellt. Um ein Feld überall aus der 
 
 ## Das Formular eines einzelnen Datensatzes
 
-`<RecordForm>` tut dasselbe für das Formular eines einzelnen Datensatzes (vor 0.29 hieß es `EntityFormPanel`;
-dieser Name funktioniert weiterhin und gibt eine einmalige Warnung aus). Es lädt den Datensatz anhand der
+`<RecordForm>` tut dasselbe für das Formular eines einzelnen Datensatzes (vor 0.29 hieß es `EntityFormPanel`). Es lädt den Datensatz anhand der
 `id`, speichert ihn über die Datenschicht von `<Corabase>` wie das Formular des Admin-Panels selbst und ruft
 nach jedem Speichern `onSaved` mit dem gespeicherten Datensatz so auf, wie der Server die Zeile sendet:
 `row` und seine `id`. Lassen Sie `id` weg, um einen Datensatz zu erstellen. `onClose` wird aufgerufen, wenn

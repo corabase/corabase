@@ -126,9 +126,8 @@ describe("running a request as another user", () => {
         expect(init?.headers).toEqual({
             "Content-Type": "application/json",
             Authorization: "Bearer admin-token",
-            "x-corabase-impersonate": "user-b",
-            // Its old name, which a server from before the rename reads.
-            "x-rebase-impersonate": "user-b"
+            // Only the Corabase name: every server since 0.39 reads it.
+            "x-corabase-impersonate": "user-b"
         });
     });
 

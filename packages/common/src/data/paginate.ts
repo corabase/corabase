@@ -350,7 +350,3 @@ export function createPaginationHelpers<M extends Record<string, unknown> = Reco
         findAll: (params?: FindAllParams<M>) => collectAllPages<M>(find, params, label)
     };
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabasePaginationError` in 0.39. */
-export { CorabasePaginationError as RebasePaginationError };

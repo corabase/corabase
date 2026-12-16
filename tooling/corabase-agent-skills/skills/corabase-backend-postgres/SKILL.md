@@ -369,7 +369,6 @@ that calls it gets exactly the config it passed.
 | 4 | `initializeRealtime(config, driverResult)` | Returns the `RealtimeService` for WebSocket subscriptions |
 | 5 | `initializeWebsockets(server, ...)` | Called by `backend.attachRealtime(server)`. Attaches the socket to the server's `upgrade` event for its own path only (`limits.path`, or `realtime.path`); other upgrades are left to the host's listeners, or answered 404 when there are none |
 | 6 | `getAdmin(driverResult)` | Returns the `DatabaseAdmin` for SQL execution |
-| 7 | `mountRoutes(app, basePath, driverResult)` | **Deprecated, never called** — still accepted by the types. A driver that needs HTTP routes exports a route factory for the app to mount |
 
 ### Opening the driver yourself (0.25+)
 

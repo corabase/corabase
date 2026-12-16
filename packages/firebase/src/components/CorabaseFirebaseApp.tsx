@@ -291,6 +291,3 @@ export function CorabaseFirebaseApp({
         </SnackbarProvider>
     );
 }
-
-/** @deprecated Renamed to `CorabaseFirebaseApp`. */
-export { CorabaseFirebaseApp as RebaseFirebaseApp };

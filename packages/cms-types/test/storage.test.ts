@@ -1,6 +1,5 @@
 import { resolveStoragePathString, resolveStorageFilenameString, resolveStorageSource, StorageConfig, StringProperty, UploadedFileContext } from "@corabase/cms-types";
 import { StorageSource } from "@corabase/types";
-import { resetDeprecationWarningsForTests } from "@corabase/common";
 
 // Helpers
 function makeParams(overrides: Partial<{
@@ -49,26 +48,6 @@ describe("Storage Path Resolution", () => {
             const input = jest.fn((context: UploadedFileContext) => `uploads/${String(context.id)}`);
             expect(resolveStoragePathString(makeParams({ input: input }))).toBe("uploads/entity-123");
             expect(Object.keys(input.mock.calls[0][0])).not.toContain("entityId");
-        });
-
-        // Released as `entityId` (0.28): a JS config that still reads it gets the
-        // id — not `.../undefined/...` — and one warning naming `id`.
-        it("still hands a function the deprecated `entityId`, warning once when it is read", () => {
-            resetDeprecationWarningsForTests();
-            const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-            try {
-                const quiet = jest.fn((context: UploadedFileContext) => `uploads/${String(context.id)}`);
-                resolveStoragePathString(makeParams({ input: quiet }));
-                expect(warn).not.toHaveBeenCalled();
-
-                const legacy = (context: UploadedFileContext) => `uploads/${String(context.entityId)}`;
-                expect(resolveStoragePathString(makeParams({ input: legacy }))).toBe("uploads/entity-123");
-                expect(resolveStoragePathString(makeParams({ input: legacy }))).toBe("uploads/entity-123");
-                expect(warn).toHaveBeenCalledTimes(1);
-                expect(String(warn.mock.calls[0][0])).toContain("`id`");
-            } finally {
-                warn.mockRestore();
-            }
         });
 
         it("replaces {path} placeholder", () => {
@@ -160,20 +139,6 @@ fileName: "avatar.png" });
             const result = await resolveStorageFilenameString(params);
             expect(result).toBeTruthy();
             expect(result.length).toBeGreaterThan(0);
-        });
-
-        it("still hands a fileName function the deprecated `entityId`, warning once", async () => {
-            resetDeprecationWarningsForTests();
-            const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-            try {
-                const legacy = (context: UploadedFileContext) => `${String(context.entityId)}_${context.file.name}`;
-                expect(await resolveStorageFilenameString(makeParams({ input: legacy }))).toBe("entity-123_photo.jpg");
-                expect(await resolveStorageFilenameString(makeParams({ input: legacy }))).toBe("entity-123_photo.jpg");
-                expect(warn).toHaveBeenCalledTimes(1);
-                expect(String(warn.mock.calls[0][0])).toContain("`id`");
-            } finally {
-                warn.mockRestore();
-            }
         });
     });
 });

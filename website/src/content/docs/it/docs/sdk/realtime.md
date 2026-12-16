@@ -1,5 +1,5 @@
 ---
-sourceHash: 3bab8b4a39f27d62
+sourceHash: 491b6a122ffb58a4
 title: Sottoscrizioni Realtime
 sidebar_label: Realtime
 description: Sottoscrivi le modifiche ai dati in tempo reale con l'SDK tipizzato di Corabase utilizzando listener realtime basati su WebSocket.
@@ -302,8 +302,6 @@ client.setOnUnauthorized(async () => {
   il nuovo socket si autentica con la nuova credenziale e reinvia ogni sottoscrizione e canale
   attivi con essa, e nulla di quanto apparteneva all'identità precedente viene mantenuto.
   Se nessun socket è aperto, il successivo si autenticherà da solo.
-- `client.ws.setAuthTokenGetter()` è deprecato. Funziona ancora, sostituendo
-  solo il getter del socket, ed emette un avviso una sola volta. Usa `client.setAuthTokenGetter()`.
 
 Vedi [Il tuo provider di autenticazione](/docs/sdk/your-own-auth-provider/).
 

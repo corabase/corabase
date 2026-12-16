@@ -617,9 +617,6 @@ export async function spawnDriverCli(
     }
 }
 
-/** @deprecated Use {@link spawnDriverCli}. Kept as the internal name callers use. */
-const execDriverCli = spawnDriverCli;
-
 /**
  * Run a `schema` subcommand through the active driver's CLI.
  *
@@ -634,7 +631,7 @@ export async function runDriverSchemaCommand(
 ): Promise<void> {
     const resolved = await resolveDriverCli();
     const driverArgs = rawArgs.slice(2);
-    await execDriverCli(resolved, [...driverArgs, ...schemaDirArgs(resolved.projectRoot, driverArgs)], options);
+    await spawnDriverCli(resolved, [...driverArgs, ...schemaDirArgs(resolved.projectRoot, driverArgs)], options);
 }
 
 export async function runDriverDbCommand(

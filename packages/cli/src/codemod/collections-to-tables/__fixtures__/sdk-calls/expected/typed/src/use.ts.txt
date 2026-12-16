@@ -1,4 +1,4 @@
-import type { CreateRebaseClientResult } from "@corabase/client";
+import type { CreateCorabaseClientResult } from "@corabase/client";
 
 /** The project's own structural client: its type is not the SDK, so its calls stay. */
 interface Finder { collection(slug: string): { find(): Promise<unknown[]> } }
@@ -7,7 +7,7 @@ export async function own(client: { data: Finder }) {
 }
 
 /** A receiver the list does not name, recognised by its type. */
-export async function count(sdk: CreateRebaseClientResult) {
+export async function count(sdk: CreateCorabaseClientResult) {
     const surface = sdk.data;
     return surface.table("posts").count();
 }

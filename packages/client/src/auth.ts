@@ -4,7 +4,7 @@ import { requestAppleAuthorization } from "./apple-sign-in";
 import type { AuthConfigDocument, AuthChangeEvent, CorabaseSession, AuthTokens, DeviceSession, User } from "@corabase/types";
 
 // Re-export canonical types so `import { CorabaseSession } from "@corabase/client"` keeps working
-export type { CorabaseSession, RebaseSession, AuthTokens, AuthChangeEvent, DeviceSession } from "@corabase/types";
+export type { CorabaseSession, AuthTokens, AuthChangeEvent, DeviceSession } from "@corabase/types";
 
 /** Minimal, non-sensitive user profile returned by {@link findUserByEmail}. */
 export interface PublicUserProfile {

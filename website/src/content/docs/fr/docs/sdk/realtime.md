@@ -1,5 +1,5 @@
 ---
-sourceHash: 3bab8b4a39f27d62
+sourceHash: 491b6a122ffb58a4
 title: Abonnements en temps réel
 sidebar_label: Temps réel
 description: Abonnez-vous aux modifications de données en direct avec le SDK typé Corabase grâce aux écouteurs temps réel basés sur WebSocket.
@@ -250,7 +250,6 @@ client.setOnUnauthorized(async () => {
 
 - `client.setOnUnauthorized(handler)` réagit à un jeton refusé dans les deux cas : une erreur 401 sur HTTP, et une erreur d'authentification sur le socket. Renvoyez `true` pour réessayer après avoir résolu le jeton à nouveau. Cela remplace le rafraîchissement de session propre au client.
 - Installer un getter ou appeler `client.setToken()` reconstruit un socket ouvert : le nouveau s'authentifie avec les nouveaux identifiants et réémet sous cette identité chaque abonnement et canal actif, et rien de ce que détenait l'identité précédente n'est conservé. Si aucun socket n'est ouvert, le suivant s'authentifiera de lui-même.
-- `client.ws.setAuthTokenGetter()` est obsolète (deprecated). Il fonctionne toujours, en remplaçant uniquement le getter du socket, et émet un avertissement une fois. Utilisez `client.setAuthTokenGetter()`.
 
 Voir [Votre propre fournisseur d'authentification](/docs/sdk/your-own-auth-provider/).
 

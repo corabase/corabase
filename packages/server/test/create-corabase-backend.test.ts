@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { createServer } from "node:http";
 import { Hono } from "hono";
-import { resetDeprecationWarningsForTests } from "@corabase/common";
 import {
-    bucket,
-    declaredResources,
-    resetDeclaredResources,
     type BackendBootstrapper,
     type DataDriver,
     type InitializedDriver
@@ -480,27 +476,5 @@ describe("provision", () => {
         const withoutProvision = { bootstrappers: [bootstrapper(recorder())] } as CorabaseBackendOptions;
         await expect(createCorabaseBackend(withoutProvision))
             .rejects.toThrow(/needs `provision`/);
-    });
-});
-
-describe("a bucket's deprecated `prefix`", () => {
-    afterEach(() => resetDeclaredResources());
-
-    it("is still accepted, and the backend warns once per bucket that sets it, naming the replacement", async () => {
-        resetDeprecationWarningsForTests();
-        const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-        bucket("media", { engine: "s3", prefix: "tenant-a/" });
-        bucket("avatars", { engine: "s3" });
-
-        await create();
-        await create();
-
-        // Carried into the graph as before: the control plane records it.
-        expect(declaredResources("bucket").find(r => r.key === "media")?.options.prefix).toBe("tenant-a/");
-        const lines = warn.mock.calls.map(call => String(call[0])).filter(line => line.includes("Deprecated"));
-        expect(lines).toHaveLength(1);
-        expect(lines[0]).toContain('bucket("media") sets `prefix`');
-        expect(lines[0]).toContain("S3_BUCKET__<KEY>");
-        expect(lines[0]).toContain("`storagePath`");
     });
 });

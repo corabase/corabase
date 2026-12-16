@@ -57,7 +57,7 @@
 
 // ── Authoring ────────────────────────────────────────────────────────────
 export { defineFunction } from "./define-function";
-export type { DefineFunctionOptions, CorabaseFunctionContext, RebaseFunctionContext } from "./define-function";
+export type { DefineFunctionOptions, CorabaseFunctionContext } from "./define-function";
 
 /**
  * The app-scoped Corabase client: `dataAsAdmin`, `auth`, `storage`, `email`,
@@ -75,7 +75,7 @@ export type { DefineFunctionOptions, CorabaseFunctionContext, RebaseFunctionCont
  * indirection is the whole of what a host hooks — the Node server per request,
  * an isolate host per isolate — see `_setCorabaseResolver` in `../singleton.ts`.
  */
-export { corabase, rebase } from "../singleton";
+export { corabase } from "../singleton";
 
 /**
  * The runtime's structured logger, the same object the package root exports.

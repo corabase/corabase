@@ -60,7 +60,7 @@ of it resolves too: Node has supported `require(esm)` since 22.12.
 | `setOnUnauthorized(handler)` | Answer a refused token, on HTTP and the socket; resolve `true` to retry |
 | `resolveToken()` | The token the next request would carry |
 
-Installing a getter or calling `setToken()` rebuilds an open socket so it authenticates as the new credential. `client.ws.setAuthTokenGetter()` is deprecated: it still works, warns once, and reaches only the socket.
+Installing a getter or calling `setToken()` rebuilds an open socket so it authenticates as the new credential.
 
 ```ts
 client.setAuthTokenGetter(() => clerk.session?.getToken() ?? Promise.resolve(null));

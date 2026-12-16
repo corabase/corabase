@@ -1,5 +1,5 @@
 ---
-sourceHash: 979cf00ea33f9dc8
+sourceHash: be12ecdc70c01f1a
 title: Cron-Jobs
 sidebar_label: Cron-Jobs
 description: Planen Sie wiederkehrende Hintergrundaufgaben mit dem integrierten Cron-Job-System von Corabase. Definieren Sie Jobs als TypeScript-Dateien, überwachen Sie sie in Studio und verwalten Sie sie über die REST-API.
@@ -104,7 +104,7 @@ await initializeCorabaseBackend({ app, server, crons: { "nightly-report": nightl
 await initializeCorabaseBackend({ app, server, crons: await loadCrons(path.resolve(__dirname, "../crons")) });
 ```
 
-Geben Sie entweder `crons` oder `cronsDir` an, nicht beides: Beim Booten wird die Kombination abgelehnt. Das Erstellen des Backends registriert die Jobs; was ihre Timer startet, ist `start()`, das `initializeCorabaseBackend` für Sie aufruft. Mit [`createCorabaseBackend`](/docs/backend/custom-server/) rufen Sie es selbst auf, in dem Prozess, der sie ausführen soll. `loadCronJobsFromDirectory` und `loadCronJobsWithDiagnostics` funktionieren weiterhin, sind veraltet (deprecated) und geben einmalig eine Warnung aus.
+Geben Sie entweder `crons` oder `cronsDir` an, nicht beides: Beim Booten wird die Kombination abgelehnt. Das Erstellen des Backends registriert die Jobs; was ihre Timer startet, ist `start()`, das `initializeCorabaseBackend` für Sie aufruft. Mit [`createCorabaseBackend`](/docs/backend/custom-server/) rufen Sie es selbst auf, in dem Prozess, der sie ausführen soll.
 
 ## Zeitplan-Syntax
 

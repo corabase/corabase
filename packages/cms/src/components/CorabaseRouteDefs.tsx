@@ -127,9 +127,3 @@ export function CorabaseRouteDefs({ children, layout }: CorabaseRouteDefsProps) 
         </>
     );
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseRouteDefsProps` in 0.39. */
-export type { CorabaseRouteDefsProps as RebaseRouteDefsProps };
-/** @deprecated Renamed to `CorabaseRouteDefs` in 0.39. */
-export { CorabaseRouteDefs as RebaseRouteDefs };

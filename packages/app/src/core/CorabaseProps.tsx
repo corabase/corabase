@@ -373,11 +373,3 @@ export type CorabaseProps<USER extends User, DB = unknown> = {
     components?: ComponentOverrideMap;
 
 };
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseDataSource` in 0.39. */
-export type { CorabaseDataSource as RebaseDataSource };
-/** @deprecated Renamed to `CorabaseStorageSource` in 0.39. */
-export type { CorabaseStorageSource as RebaseStorageSource };
-/** @deprecated Renamed to `CorabaseProps` in 0.39. */
-export type { CorabaseProps as RebaseProps };

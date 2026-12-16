@@ -60,9 +60,9 @@ const CMS_PACKAGE = "@corabase/cms";
 const CUSTOMIZE = "customizeTable";
 /** The panel's mount, and the file the collection editor writes presentation to in development. */
 /**
- * The admin's mount, by the names `@corabase/cms` exports it under: a project
- * scaffolded before 0.39 still mounts `RebaseCMS`, a supported alias that
- * `cora upgrade` leaves as written.
+ * The admin's mount: `CorabaseCMS`, or `RebaseCMS` in a project scaffolded
+ * before 0.39 that has not renamed it yet (`cora upgrade` leaves the symbol
+ * as written, and `@corabase/cms` no longer exports the old name).
  */
 const MOUNTS: readonly string[] = ["CorabaseCMS", "RebaseCMS"];
 const UI_CONFIG_FILE = "ui-config.json";

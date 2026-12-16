@@ -144,7 +144,6 @@
   "packages/ui/src/components/VirtualTable/VirtualTableHeaderRow.tsx::React Hook useMemo has a missing dependency: 'columns'. Either include it or remove the dependency array.": 1,
   "packages/ui/src/hooks/useInjectStyles.tsx::React Hook useEffect has missing dependencies: 'key', 'portalContainer', and 'styles'. Either include them or remove the dependency array.": 1,
   "packages/ui/src/views/CardView.tsx::eslint-disable of react-hooks/exhaustive-deps with no reason (add \" -- <why the array is narrow>\")": 2,
-  "packages/ui/src/views/CollectionView/CollectionTableView.tsx::React Hook useCallback has a missing dependency: 'dataController'. Either include it or remove the dependency array.": 1,
   "packages/ui/src/views/Kanban/Board.tsx::React Hook useEffect has a missing dependency: 'isDragging'. Either include it or remove the dependency array.": 1,
   "packages/ui/src/views/ListView.tsx::eslint-disable of react-hooks/exhaustive-deps with no reason (add \" -- <why the array is narrow>\")": 1
 }

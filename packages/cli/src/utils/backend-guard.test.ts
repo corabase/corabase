@@ -23,19 +23,18 @@ describe("readViteConfigGuard", () => {
         expect(read("import * as rebase from \"@corabase/app/vitePlugin\";\nexport default { plugins: [rebase.corabaseBackendGuard()] };")).toBe("guarded");
     });
 
-    it("is guarded under the pre-0.39 names, before and after `cora upgrade` rewrites the import path", () => {
+    it("is missing under the pre-0.39 export name, which is no longer exported", () => {
         // What a 0.38 scaffold wrote, then what `cora upgrade` makes of it: the
-        // import path moves to @corabase, the deprecated export name stays.
-        expect(read("import { rebaseBackendGuard } from \"@rebasepro/app/vitePlugin\";\nexport default { plugins: [rebaseBackendGuard()] };")).toBe("guarded");
-        expect(read("import { rebaseBackendGuard } from \"@corabase/app/vitePlugin\";\nexport default { plugins: [rebaseBackendGuard()] };")).toBe("guarded");
-        expect(read("import * as guards from \"@rebasepro/app/vitePlugin\";\nexport default { plugins: [guards.rebaseBackendGuard()] };")).toBe("guarded");
+        // import path moves to @corabase, the old export name stays and no
+        // longer resolves.
+        expect(read("import { rebaseBackendGuard } from \"@rebasepro/app/vitePlugin\";\nexport default { plugins: [rebaseBackendGuard()] };")).toBe("missing");
+        expect(read("import { rebaseBackendGuard } from \"@corabase/app/vitePlugin\";\nexport default { plugins: [rebaseBackendGuard()] };")).toBe("missing");
+        expect(read("import * as guards from \"@rebasepro/app/vitePlugin\";\nexport default { plugins: [guards.rebaseBackendGuard()] };")).toBe("missing");
     });
 
     it.each([
         ["@corabase/app/vitePlugin", "corabaseBackendGuard"],
-        ["@corabase/app/vitePlugin", "rebaseBackendGuard"],
-        ["@rebasepro/app/vitePlugin", "corabaseBackendGuard"],
-        ["@rebasepro/app/vitePlugin", "rebaseBackendGuard"]
+        ["@rebasepro/app/vitePlugin", "corabaseBackendGuard"]
     ])("is guarded for %s exporting %s — by name, aliased, and through a namespace", (module, name) => {
         expect(read(`import { ${name} } from "${module}";\nexport default { plugins: [${name}()] };`)).toBe("guarded");
         expect(read(`import { ${name} as guard } from "${module}";\nexport default { plugins: [guard()] };`)).toBe("guarded");
@@ -93,14 +92,13 @@ describe("backendGuardStates / assertBackendGuarded", () => {
         await expect(assertBackendGuarded(root)).rejects.toThrow(/site\/vite\.config\.ts does not use corabaseBackendGuard\(\)/);
     });
 
-    it("builds a project scaffolded before 0.39, as it stands and after `cora upgrade`", async () => {
+    it("builds a project scaffolded before 0.39 once its config imports the guard under its current name", async () => {
         project({
             "backend/schema/index.ts": "",
             "frontend/vite.config.ts": "import { rebaseBackendGuard } from \"@rebasepro/app/vitePlugin\";\nexport default { plugins: [rebaseBackendGuard()] };"
         });
-        expect((await backendGuardStates(root)).map(s => s.state)).toEqual(["guarded"]);
-        await expect(assertBackendGuarded(root)).resolves.toBeUndefined();
-        fs.writeFileSync(path.join(root, "frontend/vite.config.ts"), "import { rebaseBackendGuard } from \"@corabase/app/vitePlugin\";\nexport default { plugins: [rebaseBackendGuard()] };");
+        expect((await backendGuardStates(root)).map(s => s.state)).toEqual(["missing"]);
+        fs.writeFileSync(path.join(root, "frontend/vite.config.ts"), "import { corabaseBackendGuard } from \"@rebasepro/app/vitePlugin\";\nexport default { plugins: [corabaseBackendGuard()] };");
         expect((await backendGuardStates(root)).map(s => s.state)).toEqual(["guarded"]);
         await expect(assertBackendGuarded(root)).resolves.toBeUndefined();
     });

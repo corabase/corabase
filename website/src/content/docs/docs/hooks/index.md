@@ -419,9 +419,7 @@ row-level security policy, so a data view still shows what you can read. To
 test RLS, use **Simulate access** (above your avatar in the drawer, once `<Corabase simulateAccess>` turns it on), or `client.simulate()` from
 code; see [Testing access](/docs/frontend/authentication/#testing-access-simulate-access).
 
-`<Corabase>` provides the controller. `useBuildEffectiveRoleController`, the hook
-that built one to pass as `effectiveRoleController`, is deprecated in favour of
-Simulate access and warns once when called.
+`<Corabase>` provides the controller.
 
 ```typescript
 import { useEffectiveRoleController } from "@corabase/app";

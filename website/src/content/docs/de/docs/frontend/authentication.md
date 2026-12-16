@@ -1,5 +1,5 @@
 ---
-sourceHash: 323956840fbb938d
+sourceHash: 52378ae3a4b496dd
 title: Authentifizierung & Login
 sidebar_label: Authentifizierung & Login
 description: Richten Sie den Auth-Controller, die Login-Ansicht und die Rollensimulation in Ihrem Corabase React-Frontend ein.
@@ -114,7 +114,7 @@ asCustomer.close();
 
 Der abgeleitete Client wird durch dieselbe `Database` typisiert wie der Ursprungs-Client und ist ein eigenständiger Client: Rufen Sie `close()` auf, wenn Sie fertig sind.
 
-Der Schalter für die effektive Rolle ist kein RLS-Tester: Er ändert lediglich, welche Studio-Ansichten die Navigation auflistet, sendet nichts an den Server und evaluiert keine Richtlinien. `useBuildEffectiveRoleController`, womit ein solcher erstellt wurde, ist veraltet und gibt beim Aufruf eine einmalige Warnung aus: `<Corabase>` erstellt einen eigenen Controller, wenn keiner übergeben wird, und Simulate access ist der vorgesehene Weg, um zu testen, was eine Rolle tun kann.
+Der Schalter für die effektive Rolle ist kein RLS-Tester: Er ändert lediglich, welche Studio-Ansichten die Navigation auflistet, sendet nichts an den Server und evaluiert keine Richtlinien. `<Corabase>` erstellt einen eigenen Controller, und Simulate access ist der vorgesehene Weg, um zu testen, was eine Rolle tun kann.
 
 ## Nächste Schritte
 

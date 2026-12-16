@@ -146,9 +146,8 @@ is a client of its own: `close()` it when you are done.
 
 The effective-role switch is not an RLS tester: it only changes which Studio
 views the navigation lists, sends nothing to the server, and evaluates no
-policy. `useBuildEffectiveRoleController`, which built one, is deprecated and
-warns once when called: `<Corabase>` builds its own controller when none is
-passed, and Simulate access is the way to test what a role can do.
+policy. `<Corabase>` builds its own controller, and Simulate access is the way
+to test what a role can do.
 
 ## Next Steps
 

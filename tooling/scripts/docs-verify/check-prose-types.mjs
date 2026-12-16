@@ -30,6 +30,7 @@
 import { readFileSync, globSync } from "node:fs";
 import path from "node:path";
 import { AGENT_INSTRUCTION_GLOBS, PACKAGE_README_GLOBS } from "./extract.mjs";
+import { loadRemovedNames, nameIsHistorical } from "./history.mjs";
 
 const DOC_GLOBS = [
     "website/src/content/docs/**/*.md",
@@ -106,6 +107,9 @@ function ignoredLines(lines) {
 
 export function checkProseTypes(root) {
     const declared = declaredNames(root);
+    // An upgrade page for a version before a release may name what that
+    // release removed, as its fences may (history.mjs).
+    const removed = loadRemovedNames();
     const findings = [];
     let scanned = 0;
 
@@ -133,6 +137,7 @@ export function checkProseTypes(root) {
                 const id = m[1];
                 if (!CLAIM.test(id) || declared.has(id) || EXTERNAL.has(id)) continue;
                 if (seen.has(id)) continue;
+                if (nameIsHistorical(root, rel, i + 1, id, removed)) continue;
                 seen.add(id);
                 findings.push({
                     file: rel,

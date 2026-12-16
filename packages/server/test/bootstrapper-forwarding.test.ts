@@ -113,13 +113,8 @@ const WRAPPERS: Array<[string, (adapter: DatabaseAdapter) => BackendBootstrapper
  * assign it to — and nothing in the runtime calls it on an adapter either. It is
  * a declared-but-unwired hook rather than a dropped one; listing it here is what
  * keeps that distinction explicit instead of leaving the gate to be loosened.
- *
- * `mountRoutes` was forwarded by both wrappers and called by nothing: the boot
- * never invoked it, so an adapter implementing it mounted no routes. It is not
- * forwarded any more. An adapter with HTTP routes of its own exports them, and
- * the application mounts them beside the backend's groups.
  */
-const NOT_FORWARDABLE = new Set(["destroy", "mountRoutes"]);
+const NOT_FORWARDABLE = new Set(["destroy"]);
 
 describe("CAPABILITIES covers the adapter protocol", () => {
     it("names every optional method on DatabaseAdapter", () => {

@@ -1,5 +1,5 @@
 ---
-sourceHash: 323956840fbb938d
+sourceHash: 52378ae3a4b496dd
 title: Autenticação & Login
 sidebar_label: Autenticação & Login
 description: Configure o controlador de autenticação, a tela de login e a simulação de papéis no seu frontend React do Corabase.
@@ -114,7 +114,7 @@ asCustomer.close();
 
 O cliente derivado é tipado pelo mesmo `Database` daquele de onde se originou e é um cliente próprio: execute `close()` nele quando terminar.
 
-A alternância de papel efetivo (effective-role switch) não é um testador de RLS: ela apenas altera quais visualizações do Studio aparecem nas listas de navegação, não envia nada ao servidor e não avalia nenhuma política. O `useBuildEffectiveRoleController`, que criava um, está obsoleto e emite um aviso ao ser chamado: o `<Corabase>` cria seu próprio controlador quando nenhum é passado, e a opção Simular acesso é o meio correto para testar o que um papel pode fazer.
+A alternância de papel efetivo (effective-role switch) não é um testador de RLS: ela apenas altera quais visualizações do Studio aparecem nas listas de navegação, não envia nada ao servidor e não avalia nenhuma política. O `<Corabase>` cria seu próprio controlador, e a opção Simular acesso é o meio correto para testar o que um papel pode fazer.
 
 ## Próximos Passos
 

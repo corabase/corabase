@@ -2065,7 +2065,3 @@ export type CorabaseSdkData<DB = unknown> = (
         }
         : { [K in keyof DB]: SDKTableClient<RowOf<DB[K]>, InsertOf<DB[K]>, UpdateOf<DB[K]>, IncludeOf<DB[K], DB>> }
 );
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseSdkData` in 0.39. */
-export type { CorabaseSdkData as RebaseSdkData };

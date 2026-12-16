@@ -75,9 +75,3 @@ export const noCollectionAccessor = () => {
     // @ts-expect-error — `client.collection(slug)` is `client.table(slug)`.
     typedClient.collection("orders");
 };
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `typedIsACorabaseClient` in 0.39. */
-export { typedIsACorabaseClient as typedIsARebaseClient };
-/** @deprecated Renamed to `untypedIsACorabaseClient` in 0.39. */
-export { untypedIsACorabaseClient as untypedIsARebaseClient };

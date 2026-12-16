@@ -24,7 +24,7 @@ import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 
 /** The removal lists, newest last. One file per breaking release that removed names. */
-export const REMOVED_NAME_FILES = ["removed-in-0-31.json"];
+export const REMOVED_NAME_FILES = ["removed-in-0-31.json", "removed-in-1-0.json"];
 
 const HERE = import.meta.dirname;
 

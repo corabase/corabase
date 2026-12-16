@@ -8,7 +8,3 @@ import { CorabaseClientInstanceContext } from "../contexts/CorabaseClientInstanc
 export function useCorabaseClient<T = any>(): T | undefined {
     return useContext(CorabaseClientInstanceContext) as T | undefined;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `useCorabaseClient` in 0.39. */
-export { useCorabaseClient as useRebaseClient };

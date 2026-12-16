@@ -22,7 +22,3 @@ export function CorabaseRoutes({ children }: { children?: React.ReactNode }) {
 
     return <Routes location={baseLocation}>{children}</Routes>;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseRoutes` in 0.39. */
-export { CorabaseRoutes as RebaseRoutes };

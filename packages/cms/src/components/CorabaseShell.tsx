@@ -110,9 +110,3 @@ export function CorabaseShell(props: CorabaseShellProps) {
         </CorabaseAuthGate>
     );
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseShellProps` in 0.39. */
-export type { CorabaseShellProps as RebaseShellProps };
-/** @deprecated Renamed to `CorabaseShell` in 0.39. */
-export { CorabaseShell as RebaseShell };

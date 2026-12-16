@@ -3950,7 +3950,3 @@ async function main() {
 if (process.env.NODE_ENV !== "test") {
     main().catch(console.error);
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `loadCorabaseSkills` in 0.39. */
-export { loadCorabaseSkills as loadRebaseSkills };

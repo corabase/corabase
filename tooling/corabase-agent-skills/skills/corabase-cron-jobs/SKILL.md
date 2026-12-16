@@ -81,9 +81,8 @@ const problems: string[] = [];
 declareCrons(await loadCrons("backend/crons", { onSkip: (problem) => problems.push(problem) }));
 ```
 
-`loadCronJobsFromDirectory` and `loadCronJobsWithDiagnostics` are deprecated:
-they still work (and still declare, as before), warn once per process, and
-`loadCrons` with `declareCrons` replaces them.
+`loadCronJobsFromDirectory` and `loadCronJobsWithDiagnostics` are removed:
+use `loadCrons` with `declareCrons`.
 
 ### What Happens on Startup
 

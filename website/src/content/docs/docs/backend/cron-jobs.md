@@ -105,7 +105,7 @@ await initializeCorabaseBackend({ app, server, crons: { "nightly-report": nightl
 await initializeCorabaseBackend({ app, server, crons: await loadCrons(path.resolve(__dirname, "../crons")) });
 ```
 
-Give `crons` or `cronsDir`, not both: the boot refuses the pair. Building the backend registers the jobs; what starts their timers is `start()`, which `initializeCorabaseBackend` calls for you. With [`createCorabaseBackend`](/docs/backend/custom-server/) you call it yourself, in the process that should run them. `loadCronJobsFromDirectory` and `loadCronJobsWithDiagnostics` still work, are deprecated, and warn once.
+Give `crons` or `cronsDir`, not both: the boot refuses the pair. Building the backend registers the jobs; what starts their timers is `start()`, which `initializeCorabaseBackend` calls for you. With [`createCorabaseBackend`](/docs/backend/custom-server/) you call it yourself, in the process that should run them.
 
 ## Schedule Syntax
 

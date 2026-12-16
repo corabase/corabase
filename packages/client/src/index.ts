@@ -51,21 +51,21 @@ import { toSnakeCase } from "@corabase/utils";
 
 // Errors — the single error type thrown by SDK HTTP calls, plus the
 // data-proxy's unknown-table error.
-export { CorabaseApiError, RebaseApiError } from "./transport";
-export { CorabaseClientError, RebaseClientError } from "./errors";
+export { CorabaseApiError } from "./transport";
+export { CorabaseClientError } from "./errors";
 // The codes `CorabaseApiError.code` carries. An open union — routes add their own
 // — so it gives completion on the common ones without pretending to be closed.
-export type { CorabaseErrorCode, RebaseErrorCode } from "@corabase/types";
+export type { CorabaseErrorCode } from "@corabase/types";
 
 // Query + table types (annotate SDK results; construct via the fluent API).
-export type { CorabaseClientConfig, RebaseClientConfig, RealtimeClientOptions, FindParams } from "./transport";
+export type { CorabaseClientConfig, RealtimeClientOptions, FindParams } from "./transport";
 export type { TableClient, RestoreOptions, TrashClient } from "./table";
 export type { FindResult, SDKTableClient, SDKQueryBuilderInterface, PaginationMeta } from "@corabase/types";
 
 // Pagination: `iterate()` / `findAll()` parameter types and the error a walk
 // throws instead of quietly returning a truncated answer.
 export type { IterateParams, FindAllParams, PageWalkOptions, CursorSpec } from "@corabase/types";
-export { CorabasePaginationError, RebasePaginationError } from "@corabase/common";
+export { CorabasePaginationError } from "@corabase/common";
 export type { PaginationErrorCode } from "@corabase/common";
 
 // Logical-condition helpers for `.where(or(...), and(...))`.
@@ -98,7 +98,7 @@ export type { AppleAuthorization, AppleAuthorizationRequest } from "./apple-sign
 // `User` is re-exported alongside the session types because `client.auth` hands
 // one back and a browser app installs `@corabase/client` only — `@corabase/types`
 // is a transitive dependency there, not something a consumer can import from.
-export type { User, CorabaseSession, RebaseSession, AuthTokens, AuthChangeEvent, DeviceSession } from "@corabase/types";
+export type { User, CorabaseSession, AuthTokens, AuthChangeEvent, DeviceSession } from "@corabase/types";
 
 // Control-plane client option/DTO types (the client instance exposes the impls).
 export type { CreateAdminOptions, ListGuestsOptions, ListUsersOptions } from "./admin";
@@ -126,9 +126,9 @@ export type { PushClient, PushSubscribeOptions, PushRegistrationOptions } from "
 // Realtime: the WebSocket client class is internal to `createCorabaseClient()`,
 // but re-exported (see @internal on the class) so a data-source driver can
 // construct it directly. Not a stable app-facing API.
-export { CorabaseWebSocketClient, RebaseWebSocketClient } from "./websocket";
+export { CorabaseWebSocketClient } from "./websocket";
 export type { RealtimeDisconnectInfo, RealtimeDisconnectCause } from "./websocket";
-export { CorabaseRealtimeChannel, RebaseRealtimeChannel } from "./realtime-channel";
+export { CorabaseRealtimeChannel } from "./realtime-channel";
 export type {
     PresenceState,
     PresenceDiff,
@@ -1107,11 +1107,3 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
 
     return target;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CreateCorabaseClientOptions` in 0.39. */
-export type { CreateCorabaseClientOptions as CreateRebaseClientOptions };
-/** @deprecated Renamed to `CreateCorabaseClientResult` in 0.39. */
-export type { CreateCorabaseClientResult as CreateRebaseClientResult };
-/** @deprecated Renamed to `createCorabaseClient` in 0.39. */
-export { createCorabaseClient as createRebaseClient };

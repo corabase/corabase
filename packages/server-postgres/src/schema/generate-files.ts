@@ -280,11 +280,3 @@ export async function writePostgresDdl(options: GenerateFileOptions): Promise<vo
         throw new GenerationFailed("Postgres DDL generation failed", { cause: error });
     }
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseFunctionDefault` in 0.39. */
-export type { CorabaseFunctionDefault as RebaseFunctionDefault };
-/** @deprecated Renamed to `corabaseFunctionDefaults` in 0.39. */
-export { corabaseFunctionDefaults as rebaseFunctionDefaults };
-/** @deprecated Renamed to `corabaseFunctionDefaultsProblem` in 0.39. */
-export { corabaseFunctionDefaultsProblem as rebaseFunctionDefaultsProblem };

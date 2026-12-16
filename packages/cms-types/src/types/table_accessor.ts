@@ -286,7 +286,3 @@ export type CorabaseData<DB = unknown> = {
             [tableSlug: string]: TableAccessor;
         }
 );
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseData` in 0.39. */
-export type { CorabaseData as RebaseData };

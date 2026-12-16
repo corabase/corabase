@@ -70,7 +70,3 @@ export function CorabaseCMS({
 
     return null;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseCMS` in 0.39. */
-export { CorabaseCMS as RebaseCMS };

@@ -5,8 +5,8 @@ import { type IncludeNode, IncludeSpecError, normalizeInclude, RESERVED_QUERY_KE
 // The canonical client error now lives in `@corabase/types` so every package
 // (client, auth, …) throws one type. Re-exported here to preserve the historical
 // `import { CorabaseApiError } from ".../transport"` path used across the SDK.
-export { CorabaseApiError, RebaseApiError } from "@corabase/types";
-export type { CorabaseErrorInit, RebaseErrorInit } from "@corabase/types";
+export { CorabaseApiError } from "@corabase/types";
+export type { CorabaseErrorInit } from "@corabase/types";
 import { CorabaseClientError } from "@corabase/types";
 
 /** Options for the realtime socket: `createCorabaseClient({ realtime: { ... } })`. */
@@ -1056,7 +1056,3 @@ headers: getHeaders(retryToken, init) });
         resolveToken: async () => (await tokenForRequest()) || null
     };
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseClientConfig` in 0.39. */
-export type { CorabaseClientConfig as RebaseClientConfig };

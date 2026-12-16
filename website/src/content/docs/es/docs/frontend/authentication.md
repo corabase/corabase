@@ -1,5 +1,5 @@
 ---
-sourceHash: 323956840fbb938d
+sourceHash: 52378ae3a4b496dd
 title: Autenticación e inicio de sesión
 sidebar_label: Autenticación e inicio de sesión
 description: Configura el controlador de autenticación, la vista de inicio de sesión y la simulación de roles en tu frontend React de Corabase.
@@ -114,7 +114,7 @@ asCustomer.close();
 
 El cliente derivado está tipado por la misma `Database` de la que proviene y es un cliente independiente: utiliza `close()` cuando hayas terminado.
 
-El selector de rol efectivo no es un evaluador de RLS: solo cambia las vistas de Studio que lista la navegación, no envía nada al servidor y no evalúa ninguna política. `useBuildEffectiveRoleController`, que construía uno, está obsoleto y muestra una advertencia al invocarse: `<Corabase>` construye su propio controlador cuando no se pasa ninguno, y Simular acceso es el método indicado para comprobar lo que un rol puede hacer.
+El selector de rol efectivo no es un evaluador de RLS: solo cambia las vistas de Studio que lista la navegación, no envía nada al servidor y no evalúa ninguna política. `<Corabase>` construye su propio controlador, y Simular acceso es el método indicado para comprobar lo que un rol puede hacer.
 
 ## Próximos pasos
 

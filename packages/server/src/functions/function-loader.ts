@@ -6,7 +6,6 @@ import type { HonoEnv } from "../api/types";
 import { logger } from "../utils/logger.js";
 import { nativeDynamicImport, type ModuleImporter } from "../utils/dynamic-import.js";
 import { describeLoadFailure, SYNTAX_ERROR_ADVICE } from "../utils/load-failure.js";
-import { warnDeprecated } from "@corabase/common";
 import { isHonoLike } from "./hono-like";
 
 /**
@@ -104,37 +103,6 @@ export function functionList(functions: FunctionsRecord): LoadedFunction[] {
  * silent, because a README next to your functions is not a mistake.
  */
 const UNSUPPORTED_CODE_EXTENSIONS = [".mts", ".cts", ".tsx", ".jsx", ".mjs", ".cjs"];
-
-/**
- * @deprecated Use `loadFunctions` instead, which returns the functions as a
- * record keyed by name. Will be removed in a future release.
- */
-export async function loadFunctionsFromDirectory(
-    directory: string,
-    importModule: ModuleImporter = nativeDynamicImport
-): Promise<LoadedFunction[]> {
-    warnDeprecated(
-        "server.loadFunctionsFromDirectory",
-        "`loadFunctionsFromDirectory` is deprecated; use `loadFunctions(dir)`, which returns `{ [name]: app }`."
-    );
-    return functionList((await readFunctionsDirectory(directory, importModule)).functions);
-}
-
-/**
- * @deprecated Use `loadFunctions` instead, with `onSkip` to collect the files
- * it skipped. Will be removed in a future release.
- */
-export async function loadFunctionsWithDiagnostics(
-    directory: string,
-    importModule: ModuleImporter = nativeDynamicImport
-): Promise<LoadedFunctions> {
-    warnDeprecated(
-        "server.loadFunctionsWithDiagnostics",
-        "`loadFunctionsWithDiagnostics` is deprecated; use `loadFunctions(dir, { onSkip })`, which returns `{ [name]: app }`."
-    );
-    const { functions, problems } = await readFunctionsDirectory(directory, importModule);
-    return { functions: functionList(functions), problems };
-}
 
 /**
  * Read a directory of function files: what loaded, keyed by name, and one

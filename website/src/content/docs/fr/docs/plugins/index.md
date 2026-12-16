@@ -1,5 +1,5 @@
 ---
-sourceHash: f2733db50a0c4675
+sourceHash: 9dccae3e083062ad
 title: Système de plugins
 sidebar_label: Plugins
 description: Étendez Corabase avec des plugins — injectez des composants d'interface utilisateur, modifiez des collections, ajoutez des actions dans la barre d'outils et créez des générateurs de champs personnalisés.
@@ -55,7 +55,7 @@ Chacun de ces éléments est facultatif, à l'exception de `key`. La liste compl
 - `onAuthStateChange(user)` s'exécute à chaque changement ultérieur d'utilisateur : le nouvel utilisateur lors d'une connexion, `null` lors d'une déconnexion. Le plugin reste monté dans les deux cas.
 - `onUnmount()` s'exécute lorsque `<Corabase>` est démonté.
 
-`lifecycle.onCollectionChange` est obsolète. Rien ne l'a jamais appelé. Un plugin qui le définit compile toujours, et `<Corabase>` émet un avertissement une fois par plugin. Pour suivre les lignes d'une collection, abonnez-vous depuis `onMount` et désabonnez-vous dans `onUnmount` :
+Pour suivre les lignes d'une collection, abonnez-vous depuis `onMount` et désabonnez-vous dans `onUnmount` :
 
 ```tsx
 import type { CorabasePlugin } from "@corabase/cms-types";
@@ -278,8 +278,6 @@ export function App() {
     );
 }
 ```
-
-`hooks.modifyCollectionAsync` est obsolète. Rien ne l'a jamais appelé. Un plugin qui le définit compile toujours, et `<Corabase>` émet un avertissement une fois par plugin. Utilisez `modifyCollection` comme indiqué ci-dessus.
 
 ## Étapes suivantes
 

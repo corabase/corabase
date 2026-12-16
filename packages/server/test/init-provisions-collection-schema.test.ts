@@ -187,7 +187,7 @@ describe("initializeCorabaseBackend provisions the collection schema", () => {
         // A library-mode backend from before the rename: it imports this
         // package, then its own module code (or `dotenv.config()` over an old
         // `.env`) sets the variable under its old name, then it calls
-        // `initializeRebaseBackend` without `loadEnv()` in between. The copy to
+        // `initializeCorabaseBackend` without `loadEnv()` in between. The copy to
         // `CORABASE_PROVISION` made at import ran too early for it, and the one
         // inside `createCorabaseBackend` ran after this entry had already read
         // the variable: the backend created tables on a database whose

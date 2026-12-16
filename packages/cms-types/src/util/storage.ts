@@ -2,7 +2,6 @@ import { DEFAULT_STORAGE_SOURCE_KEY, StorageSource, StorageSourceRegistry } from
 import { EntityValues } from "../types/entities";
 import { ArrayProperty, StorageConfig, StringProperty, UploadedFileContext } from "../types/properties";
 import { randomString } from "@corabase/utils";
-import { withDeprecatedAlias } from "./deprecation";
 
 /**
  * Resolve the {@link StorageSource} to use for a property, given the key
@@ -86,17 +85,6 @@ interface ResolveFilenameStringParams<M extends Record<string, unknown>> {
     propertyKey: string;
 }
 
-/**
- * The upload context as released in 0.28 named the record's id `entityId`; it
- * is `id` now. Untyped `fileName` / `storagePath` callbacks still reading
- * `entityId` get the id (and one warning) instead of `undefined`, which put
- * every upload under `.../undefined/...`.
- */
-function withDeprecatedContextEntityId(context: UploadedFileContext): UploadedFileContext {
-    return withDeprecatedAlias(context, "entityId", "id", "UploadedFileContext.entityId",
-        "`entityId` in the context a storage `fileName` / `storagePath` callback receives is deprecated; use `id` instead.");
-}
-
 export async function resolveStorageFilenameString<M extends Record<string, unknown>>(
     {
         input,
@@ -111,7 +99,7 @@ export async function resolveStorageFilenameString<M extends Record<string, unkn
     let result;
 
     if (typeof input === "function") {
-        result = await input(withDeprecatedContextEntityId({
+        result = await input({
             path,
             id: entityId,
             values,
@@ -119,7 +107,7 @@ export async function resolveStorageFilenameString<M extends Record<string, unkn
             file,
             storage,
             propertyKey
-        }));
+        });
         if (!result)
             console.warn("Storage callback returned empty result. Using default name value")
     } else {
@@ -162,7 +150,7 @@ export function resolveStoragePathString<M extends Record<string, unknown>>(
     }: ResolveStoragePathStringParams<M>): string {
     let result;
     if (typeof input === "function") {
-        result = input(withDeprecatedContextEntityId({
+        result = input({
             path,
             id: entityId,
             values,
@@ -170,7 +158,7 @@ export function resolveStoragePathString<M extends Record<string, unknown>>(
             file,
             storage,
             propertyKey
-        }));
+        });
         if (!result)
             console.warn("Storage callback returned empty result. Using default name value")
     } else {

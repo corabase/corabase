@@ -63,7 +63,3 @@ export function corabasePrecompress(): Plugin {
         }
     };
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `corabasePrecompress` in 0.39. */
-export { corabasePrecompress as rebasePrecompress };

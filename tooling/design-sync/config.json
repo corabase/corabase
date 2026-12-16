@@ -271,9 +271,6 @@
       "cardMode": "single",
       "primaryStory": "Basic"
     },
-    "CollectionView": {
-      "cardMode": "column"
-    },
     "CardView": {
       "cardMode": "column"
     },

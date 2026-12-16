@@ -36,12 +36,12 @@ export type { UnsavedChangesDialogProps } from "./components/UnsavedChangesDialo
 // direct-transport backend writes this shape by hand, and the docs have always told
 // them to import it from here — it was simply never exported. Type-only, so it adds
 // nothing to the bundle.
-export type { CorabaseStorageSource, RebaseStorageSource } from "./core/CorabaseProps";
+export type { CorabaseStorageSource } from "./core/CorabaseProps";
 export { UnsavedChangesDialog } from "./components/UnsavedChangesDialog";
 // The embed host `@corabase/cms`' MCP view sets and `<Corabase>`, `<CorabaseCMS>`,
 // `<CorabaseShell>` and `<CorabaseStudio>` read.
-export { setCorabaseEmbedHost, setRebaseEmbedHost, useCorabaseEmbedHost, useRebaseEmbedHost } from "./core/embed_host";
-export type { CorabaseEmbedHost, RebaseEmbedHost } from "./core/embed_host";
+export { setCorabaseEmbedHost, useCorabaseEmbedHost } from "./core/embed_host";
+export type { CorabaseEmbedHost } from "./core/embed_host";
 export * from "./i18n/CorabaseI18nProvider";
 // English only: it is the fallback table and the reference for every key. The
 // other languages are chunks `CorabaseI18nProvider` fetches on demand; a static
@@ -50,7 +50,7 @@ export * from "./locales/en";
 
 // Studio Bridge — shared context for optional admin↔Studio integration
 export * from "./hooks/useStudioBridge";
-export type { AppView, HomePageSection, PluginGenericProps, CorabaseStudioConfig, RebaseStudioConfig, CorabaseTranslations, RebaseTranslations } from "@corabase/cms-types";
+export type { AppView, HomePageSection, PluginGenericProps, CorabaseStudioConfig, CorabaseTranslations } from "@corabase/cms-types";
 
 // Self-assembling bridge registration hook
 export { useBridgeRegistration } from "./hooks/useBridgeRegistration";

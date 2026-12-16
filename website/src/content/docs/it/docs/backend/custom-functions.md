@@ -1,5 +1,5 @@
 ---
-sourceHash: 7e0b00fb15558f05
+sourceHash: 75c0fd33b1f4a496
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Aggiungi endpoint API Hono personalizzati insieme alle tue route CRUD di Corabase. Individuazione automatica da una directory, con accesso completo all'istanza backend.
@@ -131,7 +131,7 @@ await initializeCorabaseBackend({ app, server, functions: { "send-invoice": send
 await initializeCorabaseBackend({ app, server, functions: await loadFunctions(path.resolve(__dirname, "../functions")) });
 ```
 
-Fornisci `functions` o `functionsDir`, non entrambi: la fase di avvio rifiuta la presenza di entrambi. `loadFunctions(dir, { onSkip })` ti restituisce ogni file ignorato, specificandone il motivo. `loadFunctionsFromDirectory` e `loadFunctionsWithDiagnostics` funzionano ancora, ma sono deprecate ed emettono un avviso una sola volta. Da solo, il gruppo delle funzioni può essere montato su qualsiasi percorso con `app.route("/hooks", backend.routes.functions())`, e `getUser(c)` e `getDriver(c)` funzioneranno al suo interno; vedi [Integrazione server personalizzata](/docs/backend/custom-server/#mounting-only-the-groups-you-want).
+Fornisci `functions` o `functionsDir`, non entrambi: la fase di avvio rifiuta la presenza di entrambi. `loadFunctions(dir, { onSkip })` ti restituisce ogni file ignorato, specificandone il motivo. Da solo, il gruppo delle funzioni può essere montato su qualsiasi percorso con `app.route("/hooks", backend.routes.functions())`, e `getUser(c)` e `getDriver(c)` funzioneranno al suo interno; vedi [Integrazione server personalizzata](/docs/backend/custom-server/#mounting-only-the-groups-you-want).
 
 ## Denominazione dei file e mappatura delle route
 

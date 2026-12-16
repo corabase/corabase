@@ -53,8 +53,8 @@ Values let you generate a function, wrap one, or pick which to serve.
 serves; give one or the other — passing both `functions` and `functionsDir` is
 refused at boot. `loadFunctions(dir, { onSkip })` reports each file it skipped
 (a module-scope throw, a missing default export, `send.ts` beside `send.js`).
-`loadFunctionsFromDirectory` and `loadFunctionsWithDiagnostics` are deprecated:
-they still work, warn once per process, and `loadFunctions` replaces both.
+`loadFunctionsFromDirectory` and `loadFunctionsWithDiagnostics` are removed:
+use `loadFunctions`.
 
 ### Mounting the functions router yourself (0.25+)
 

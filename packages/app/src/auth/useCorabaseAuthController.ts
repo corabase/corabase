@@ -565,7 +565,3 @@ export function useCorabaseAuthController(
         revokeAllSessions, clearError, startMfaChallenge, verifyMfaChallenge
     ]);
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `useCorabaseAuthController` in 0.39. */
-export { useCorabaseAuthController as useRebaseAuthController };

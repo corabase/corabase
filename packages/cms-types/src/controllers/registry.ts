@@ -212,13 +212,3 @@ export interface CorabaseRegistryController {
     registerAuth: (config: CorabaseAuthViewConfig) => void;
     unregisterAuth: () => void;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseCMSConfig` in 0.39. */
-export type { CorabaseCMSConfig as RebaseCMSConfig };
-/** @deprecated Renamed to `CorabaseStudioConfig` in 0.39. */
-export type { CorabaseStudioConfig as RebaseStudioConfig };
-/** @deprecated Renamed to `CorabaseAuthViewConfig` in 0.39. */
-export type { CorabaseAuthViewConfig as RebaseAuthViewConfig };
-/** @deprecated Renamed to `CorabaseRegistryController` in 0.39. */
-export type { CorabaseRegistryController as RebaseRegistryController };

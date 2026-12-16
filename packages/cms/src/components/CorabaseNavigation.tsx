@@ -448,9 +448,3 @@ function BridgeAutoRegistrar({
     useBridgeRegistration("capabilities", capabilities);
     return null;
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseNavigationProps` in 0.39. */
-export type { CorabaseNavigationProps as RebaseNavigationProps };
-/** @deprecated Renamed to `CorabaseNavigation` in 0.39. */
-export { CorabaseNavigation as RebaseNavigation };

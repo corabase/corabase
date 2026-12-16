@@ -367,9 +367,3 @@ export function CorabaseStudioApp({
         </BrowserRouter>
     );
 }
-
-// The pre-Corabase names, kept so code written against them still compiles.
-/** @deprecated Renamed to `CorabaseStudioAppProps` in 0.39. */
-export type { CorabaseStudioAppProps as RebaseStudioAppProps };
-/** @deprecated Renamed to `CorabaseStudioApp` in 0.39. */
-export { CorabaseStudioApp as RebaseStudioApp };
