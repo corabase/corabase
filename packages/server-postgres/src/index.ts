@@ -1,46 +1,123 @@
 // Listed, not `export *`: the pooled-transaction helpers in this module are
 // the driver's own and stay out of the published surface.
-export {
-    poolMaxCeiling,
-    cappedPoolMax,
-    defaultPoolTimeouts,
-    pinSearchPath,
-    guardPoolAgainstDirtyRelease,
-    createPostgresDatabaseConnection,
-    createDirectDatabaseConnection,
-    createReadReplicaConnection
-} from "./connection";
+export { pinSearchPath, createPostgresDatabaseConnection, createDirectDatabaseConnection, createReadReplicaConnection } from "./connection";
 export type { PostgresPoolConfig } from "./connection";
-export * from "./interfaces";
-export * from "./PostgresBackendDriver";
-export * from "./databasePoolManager";
-export * from "./schema/auth-schema";
-export * from "./schema/generate-drizzle-schema-logic";
-export * from "./schema/generate-drizzle-schema";
-export * from "./utils/drizzle-conditions";
-export * from "./services/realtimeService";
+export type {
+    BackendConfig,
+    BackendInstance,
+    CollectionSubscriptionConfig,
+    CountOptions,
+    DatabaseConnection,
+    DataRepository,
+    DrizzleClient,
+    FetchCollectionOptions,
+    PgRowsResult,
+    PgRowsResultHKT,
+    PgSqlDatabase,
+    RealtimeProvider,
+    SearchOptions,
+    SingleSubscriptionConfig,
+    TableRegistryInterface
+} from "./interfaces";
+export {
+    AuthenticatedPostgresBackendDriver,
+    PostgresBackendDriver
+} from "./PostgresBackendDriver";
+export {
+    DatabasePoolManager
+} from "./databasePoolManager";
+export {
+    createAuthSchema,
+    recoveryCodes,
+    users
+} from "./schema/auth-schema";
+export type {
+    User
+} from "./schema/auth-schema";
+export {
+    generateSchema
+} from "./schema/generate-drizzle-schema-logic";
+export {
+    main
+} from "./schema/generate-drizzle-schema";
+export {
+    configureUnknownFilterFields
+} from "./utils/drizzle-conditions";
+export type {
+    UnknownFilterFieldsMode
+} from "./utils/drizzle-conditions";
+export {
+    RealtimeService
+} from "./services/realtimeService";
+export type {
+    ChannelAction,
+    ChannelAuthorizationRequest,
+    ChannelAuthorizer,
+    DataDriverSubscriptionRequest,
+    RealtimeClientSocket,
+    SubscriptionAuthContext
+} from "./services/realtimeService";
 // The channel bus is a public extension point: a transport published as its own
 // package implements `ChannelBus` (declared in @corabase/types and re-exported
 // here) and is passed to `realtime.bus`. Without this export it would be one.
-export * from "./services/channel-bus";
-export * from "./websocket";
-export * from "./model/PostgresTableRegistry";
-export * from "./services/BranchService";
-export { diffDatabaseBranch, mergeDatabaseBranch, DEFAULT_BRANCH_DIFF_SAMPLE_LIMIT, DEFAULT_BRANCH_DIFF_MAX_ROWS } from "./branching/branch-diff";
-export * from "./backup";
 export {
-    describeSchemaDriftCause,
-    resolveSourceUrls,
-    isScaffoldedLocalDatabase,
-    postgresDriverConfigFromEnv,
-    openPostgresDriver,
-    createPostgresBootstrapper
-} from "./PostgresBootstrapper";
+    resolveChannelBusSetting
+} from "./services/channel-bus";
+export type {
+    ChannelBus,
+    ChannelBusConfig,
+    ChannelBusFrame,
+    ChannelBusHandler,
+    ChannelBusSetting
+} from "./services/channel-bus";
+export {
+    createPostgresWebSocket
+} from "./websocket";
+export type {
+    SocketDataDriver,
+    SocketRealtimeService
+} from "./websocket";
+export {
+    PostgresTableRegistry
+} from "./model/PostgresTableRegistry";
+export {
+    BranchService,
+    reopenClosedDatabases,
+    reopenedDatabasesNotice
+} from "./services/BranchService";
+export type {
+    BranchHome,
+    ReopenedDatabases
+} from "./services/BranchService";
+// (nothing public left from "./branching/branch-diff")
+export {
+    backupCronConfigFromEnv,
+    createBackupCron,
+    preflight,
+    resetSharedSession
+} from "./backup";
+export type {
+    BackupCronConfig,
+    BackupDestination,
+    EnvResolution,
+    PreflightResult,
+    VersionCompatibility
+} from "./backup";
+export { postgresDriverConfigFromEnv, openPostgresDriver, createPostgresBootstrapper } from "./PostgresBootstrapper";
 export type { PostgresDriverConfig, PostgresDriverInternals } from "./PostgresBootstrapper";
 // The type of `PostgresDriverConfig.readRouting`.
 export type { ReadRoutingOptions } from "./read-routing";
-export * from "./PostgresAdapter";
-export * from "./open-corabase";
+export {
+    createPostgresAdapter
+} from "./PostgresAdapter";
+export {
+    openCorabase
+} from "./open-corabase";
+export type {
+    CorabaseIdentity,
+    OpenCorabaseOptions,
+    OpenedCorabase
+} from "./open-corabase";
 export { assertDbCommandLine } from "./db-command-line";
 /**
  * `cora db schema-rename [--revert] --database-url <url>`, run by the CLI's own
@@ -55,10 +132,10 @@ export type { SchemaRenameLine } from "./schema-rename-cli";
  * their hashes — what `cora build` carries in a bundle and records in its
  * manifest — and the applier `cora db push` and a provisioning boot share.
  */
-export { readSqlFiles, isDraftSqlFile, sqlFilesDir } from "./schema/sql-files";
-export type { SqlFile, SqlFilesPlan } from "./schema/sql-files";
-export { applySqlFilesOn, SqlFileError, SQL_FILES_LOCK_KEY } from "./schema/sql-files-apply";
-export type { SqlFilesSession } from "./schema/sql-files-apply";
+export { readSqlFiles } from "./schema/sql-files";
+export type { SqlFile } from "./schema/sql-files";
+// (nothing public left from "./schema/sql-files-apply")
+// (nothing public left from "./schema/sql-files-apply")
 
 /**
  * Whether the migration files still build what the collections declare —
@@ -95,13 +172,7 @@ export type { PlannedPolicy, PolicyPlanOptions } from "./schema/generate-postgre
  * plan-golden corpus's renderer, and how `cora migrate collections-to-tables`
  * proves a migration produces byte-identical SQL.
  */
-export {
-    renderSchemaOutputs,
-    toStableJson,
-    withPinnedPlannerWorld,
-    PLANNER_ENV_VARIABLES,
-    type RenderSchemaOutputsOptions
-} from "./schema/render-outputs";
+export { renderSchemaOutputs, type RenderSchemaOutputsOptions } from "./schema/render-outputs";
 
 /**
  * The app-role provisioning boot performs, for callers that restore a database
@@ -114,28 +185,5 @@ export {
  * `PostgresBootstrapper` and `cora db push` already do, and needs it to be
  * the same code rather than a second description of the same grants.
  */
-export {
-    ensureAppRole,
-    ensureAppRoleGrants,
-    detectConnectionPosture,
-    findOtherRoleMembers,
-    readRecordedRequestRoles,
-    recordRequestRoles,
-    CORABASE_USER_ROLE,
-    type EnsureAppRoleOptions,
-    type ManagedTable
-} from "./security/rls-enforcement";
-export {
-    cliRlsSettings,
-    resolveRlsSettings,
-    rlsConfigFromEnv,
-    type GrantsMode,
-    type IdentityMode,
-    type PolicyTargetMode,
-    type PostgresRlsConfig,
-    type ProvisionRoleMode,
-    type RequestIdentity,
-    type RequestRoleMap,
-    type RlsSettings,
-    type SharedRoleMode
-} from "./security/rls-settings";
+export { ensureAppRole, detectConnectionPosture, readRecordedRequestRoles, CORABASE_USER_ROLE, type EnsureAppRoleOptions, type ManagedTable } from "./security/rls-enforcement";
+export { cliRlsSettings, type GrantsMode, type IdentityMode, type PolicyTargetMode, type PostgresRlsConfig, type ProvisionRoleMode, type RequestIdentity, type RequestRoleMap, type RlsSettings, type SharedRoleMode } from "./security/rls-settings";

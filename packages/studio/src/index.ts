@@ -22,9 +22,18 @@ export type {
 // Individual tools (SQLEditor, JSEditor, RLSEditor, StorageView, etc.)
 // are lazy-loaded by CorabaseStudio.tsx — DO NOT re-export them here
 // or they'll be pulled into the main bundle, defeating code splitting.
-export * from "./components/CorabaseStudio";
-export * from "./components/CorabaseStudioApp";
-export * from "./components/StudioHomePage";
+export {
+    CorabaseStudio
+} from "./components/CorabaseStudio";
+export {
+    CorabaseStudioApp
+} from "./components/CorabaseStudioApp";
+export type {
+    CorabaseStudioAppProps
+} from "./components/CorabaseStudioApp";
+export {
+    StudioHomePage
+} from "./components/StudioHomePage";
 
 // ─── The tools themselves are not importable ────────────────────────
 // This used to recommend `@corabase/studio/components/SQLEditor/SQLEditor`,

@@ -14,6 +14,8 @@
  * A subpath is what that shape wants — reachable by name, paid for only by
  * whoever asks.
  */
-export * from "./UIStyleGuide";
-export * from "./UIReferenceView";
+// (nothing public left from "./UIStyleGuide")
+export {
+    UIReferenceView
+} from "./UIReferenceView";
 export { CrmDashboardDemo } from "./crm-dashboard/CrmDashboardDemo";

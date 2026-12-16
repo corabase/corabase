@@ -119,3 +119,26 @@ script that prints or applies the rule from it finds nothing.
 **What to do:** read `remediation.corabase` (its `rls`, `snippet`,
 `applicable` and `note` are what `remediation.rebase` held), and accept
 `formatVersion` 3 if you check it.
+
+---
+
+## 157. Exports nothing used leave the public API
+
+**Who this hits:** code that imports one of the names the CHANGELOG lists
+under "Exports nothing used are out of the public API". No Corabase package,
+template, guide or skill imports any of them, and no page documents one.
+
+**What changed:** in `@corabase/ui`, `@corabase/studio`, `@corabase/app` and
+`@corabase/server-postgres` the names are gone from the package entry, which
+is now an explicit list. In `@corabase/client` and `@corabase/utils` they are
+gone from the published types only: the JavaScript export stays, so a bundle
+already built against one keeps booting on a new runtime image. Every type
+that a public signature uses stays exported.
+
+**The symptom you would see:** `Module '"@corabase/ui"' has no exported member
+'…'` (TS2305) at build time, or a bundler error naming the import.
+
+**What to do:** copy the helper into your own code (most are a few lines), or
+tell us which one you need. A name that turns out to be useful comes back as
+public API, with documentation.
+

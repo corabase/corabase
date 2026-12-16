@@ -4,7 +4,6 @@ import "@testing-library/jest-dom";
 import {
     buildThemeStyleSheet,
     Chip,
-    contrastRatio,
     deriveCorabaseTheme,
     InspectorRow,
     Menu,
@@ -17,6 +16,7 @@ import {
     Popover,
     Tooltip
 } from "../src";
+import { contrastRatio } from "../src/theme/deriveTheme";
 
 class NoopResizeObserver implements ResizeObserver {
     observe() { /* noop */ }

@@ -75,25 +75,22 @@ export { or, and, not, cond } from "@corabase/common";
 // `corabase-storage:` reference, never a URL whose download token expires;
 // `resolveStorageReferences(text, client)` exchanges each one for a fresh URL
 // when the text is rendered.
-export {
-    resolveStorageReferences,
-    storageReference,
-    parseStorageReference,
-    isStorageReference,
-    CORABASE_STORAGE_REFERENCE_SCHEME,
-    containsStorageReference,
-    storageTargetOfDownloadUrl,
-    storageReferencesForDownloadUrls,
-    storageTargetsInText
-} from "@corabase/types";
+export { resolveStorageReferences, storageReference, parseStorageReference, isStorageReference, CORABASE_STORAGE_REFERENCE_SCHEME, storageReferencesForDownloadUrls, storageTargetsInText } from "@corabase/types";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { containsStorageReference, storageTargetOfDownloadUrl } from "@corabase/types";
 export type { StorageReferenceTarget, StorageReferenceResolver } from "@corabase/types";
 
 // Auth: session/token types, config, and the pluggable storage strategies.
 export { createCookieStorage, createMemoryStorage } from "./auth";
-export type { AppleSignInPayload, AuthConfig, AuthStorage, CookieStorageOptions, CreateAuthOptions, DeviceLoginPoll, DeviceLoginRequest, DeviceLoginStart, SessionRestoreOutcome } from "./auth";
+export type { AppleSignInPayload, AuthStorage, CookieStorageOptions, CreateAuthOptions, DeviceLoginPoll, DeviceLoginRequest, DeviceLoginStart, SessionRestoreOutcome } from "./auth";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export type { AuthConfig } from "./auth";
 // Sign in with Apple's browser half, for a login screen that spends the code
 // itself (`client.auth.signInWithApplePopup()` does both steps).
-export { requestAppleAuthorization, preloadAppleSignIn, APPLE_JS_SDK_URL } from "./apple-sign-in";
+export { preloadAppleSignIn } from "./apple-sign-in";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { requestAppleAuthorization, APPLE_JS_SDK_URL } from "./apple-sign-in";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export type { AppleAuthorization, AppleAuthorizationRequest } from "./apple-sign-in";
 // `User` is re-exported alongside the session types because `client.auth` hands
 // one back and a browser app installs `@corabase/client` only — `@corabase/types`
@@ -107,7 +104,9 @@ export type { CreateCronOptions } from "./cron";
 // `client.backups` answers these; the factory behind it is internal.
 export type { BackupStream } from "./backups";
 // `client.schema` answers with these; the factory behind it is internal.
-export { SCHEMA_UNAVAILABLE, isSchemaUnavailable } from "./schema";
+export { SCHEMA_UNAVAILABLE } from "./schema";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
+export { isSchemaUnavailable } from "./schema";
 export type { SchemaAPI, SchemaTablesOptions, TableDescriptor } from "@corabase/types";
 export type {
     ApiKeyKind,
@@ -127,6 +126,7 @@ export type { PushClient, PushSubscribeOptions, PushRegistrationOptions } from "
 // but re-exported (see @internal on the class) so a data-source driver can
 // construct it directly. Not a stable app-facing API.
 export { CorabaseWebSocketClient } from "./websocket";
+/** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export type { RealtimeDisconnectInfo, RealtimeDisconnectCause } from "./websocket";
 export { CorabaseRealtimeChannel } from "./realtime-channel";
 export type {

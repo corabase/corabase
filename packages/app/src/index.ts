@@ -1,15 +1,212 @@
-export * from "./core";
-export * from "./hooks";
-export * from "./auth";
-export * from "./components";
-export * from "./util";
-export * from "./contexts";
+export {
+    Corabase,
+    CorabaseRouter,
+    CorabaseRoutes,
+    PluginProviderStack
+} from "./core";
+export {
+    apiBaseOf,
+    ApiConfigProvider,
+    buildCollapsedDefaults,
+    CollectionWindow,
+    DEFAULT_API_PATH,
+    useAdminModeController,
+    useAdminUserRequest,
+    useAggregate,
+    useAnalyticsController,
+    useApiBase,
+    useApiConfig,
+    useAuthController,
+    useAuthSubscription,
+    useBrowserTitleAndIcon,
+    useBuildAdminModeController,
+    useBuildLocalConfigurationPersistence,
+    useBuildModeController,
+    useClipboard,
+    useCollapsedGroups,
+    useComponentOverride,
+    useCorabaseClient,
+    useCorabaseContext,
+    useCorabaseRegistry,
+    useCorabaseRegistryDispatch,
+    useCustomizationController,
+    useDialogsController,
+    useEffectiveRoleController,
+    useLargeLayout,
+    useModeController,
+    useNavigationGroupLabel,
+    usePermissions,
+    useRow,
+    useRowCount,
+    useRows,
+    useRowWrites,
+    useSlot,
+    useSnackbarController,
+    useStorageSource,
+    useTableDescriptors,
+    useTranslation,
+    useUiPreferences,
+    useUserConfigurationPersistence
+} from "./hooks";
+export type {
+    AdminModeController,
+    ApiConfig,
+    BuildModeControllerOptions,
+    CollectionWindowOptions,
+    CollectionWindowQuery,
+    CollectionWindowState,
+    ModeController,
+    TableDescriptorsState,
+    TableDescriptorsStatus,
+    TableDescriptorsUnavailableReason,
+    UiPreferencesState,
+    UiPreferencesTransport,
+    UseAggregateResult,
+    UseClipboardProps,
+    useClipboardReturnType,
+    UseRowCountResult,
+    UseRowResult,
+    UseRowsOptions,
+    UseRowsResult,
+    UseRowWritesResult,
+    UseTableDescriptorsOptions,
+    UseUiPreferencesOptions
+} from "./hooks";
+export {
+    clearAuthConfigCache,
+    createAuthConfigCache,
+    fetchAuthConfig,
+    useCorabaseAuthController
+} from "./auth";
+export type {
+    AuthConfigCache,
+    AuthConfigResponse,
+    AuthTokens,
+    CorabaseAuthController,
+    CorabaseAuthControllerProps,
+    DeviceSession,
+    User
+} from "./auth";
+export {
+    AIIcon,
+    ConfirmationDialog,
+    ConnectionLostBanner,
+    CorabaseAuth,
+    CorabaseLogo,
+    DEFAULT_PAGE_SIZE,
+    ErrorTooltip,
+    ErrorView,
+    getColumnKeysForProperty,
+    getFormFieldKeys,
+    getRedundantChildViewColumnIds,
+    getRowHeight,
+    LanguageToggle,
+    LoginView,
+    McpConnectButton,
+    NotFoundPage,
+    readEmailLinkAction,
+    RlsSimulationBanner,
+    RlsSimulatorBar,
+    ROW_ACTIONS_COLUMN,
+    SchemaDriftBanner,
+    useCanConnectMcp,
+    useCanSimulateAccess,
+    useColumnIds,
+    useDataTableController,
+    UserDisplay,
+    UserSelectPopover,
+    UserSettingsView,
+    useScrollRestoration
+} from "./components";
+export type {
+    AIIconProps,
+    CollectionScrollEntry,
+    ConnectionLostBannerProps,
+    DataCollectionTableController,
+    DataTableControllerProps,
+    EmailLinkAction,
+    ErrorViewProps,
+    LoginViewProps,
+    McpConnectButtonProps,
+    OnCellValueChange,
+    OnCellValueChangeParams,
+    OnColumnResizeParams,
+    PropertyColumnConfig,
+    RlsSimulatorBarProps,
+    SchemaDriftBannerProps,
+    ScrollRestorationController,
+    SelectableUser,
+    TableSize,
+    UniqueFieldValidator,
+    UserSelectPopoverProps
+} from "./components";
+export {
+    buildEnumLabel,
+    createFormexStub,
+    flattenKeys,
+    getColorScheme,
+    getEntityFromCache,
+    getEntityFromMemoryCache,
+    getEntityPreviewKeys,
+    getEntityTitlePropertyKey,
+    getIcon,
+    getRelationIncludeParams,
+    IconForView,
+    iconsSearch,
+    removeEntityFromCache,
+    removeEntityFromMemoryCache,
+    saveEntityToCache,
+    saveEntityToMemoryCache,
+    useStorageUploadController
+} from "./util";
+export type {
+    IconViewProps,
+    StorageFieldItem,
+    StorageFieldSize
+} from "./util";
+export {
+    AdminModeControllerContext,
+    AdminModeControllerProvider,
+    AnalyticsContext,
+    AuthControllerContext,
+    CollectionResolverRegistrationContext,
+    CollectionScopeProvider,
+    CorabaseClientInstanceContext,
+    CorabaseDataContext,
+    CustomizationControllerContext,
+    DataDriverContext,
+    DataSourcesContext,
+    DialogsProvider,
+    EffectiveRoleControllerContext,
+    EffectiveRoleControllerProvider,
+    GlobalComponentOverrideProvider,
+    ModeControllerContext,
+    ModeControllerProvider,
+    RlsSimulationContext,
+    SnackbarProvider,
+    StorageSourceContext,
+    StorageSourcesContext,
+    useCollectionScope,
+    useDataSources,
+    UserConfigurationPersistenceContext,
+    useRlsSimulation,
+    useStorageSources
+} from "./contexts";
+export type {
+    CollectionResolver,
+    CollectionResolverRegistration,
+    DataPathResolver,
+    DataSourcesContextValue,
+    RlsSimulationController,
+    RlsSimulationLabel,
+    StorageSourcesContextValue
+} from "./contexts";
 
 // @internal — framework implementation details, exported only because
 // @corabase/cms and @corabase/studio consume them. Named explicitly
 // (not `export *`) so this file is the single place that grows or shrinks
 // the internal surface — see the JSDoc on each symbol for details.
-export { CONTAINER_FULL_WIDTH, FORM_CONTAINER_WIDTH, SIDE_PANEL_DEFAULT_WIDTH } from "./internal/common";
+export { CONTAINER_FULL_WIDTH, SIDE_PANEL_DEFAULT_WIDTH } from "./internal/common";
 export { useRestoreScroll } from "./internal/useRestoreScroll";
 // What a collection view re-reads on where its data source cannot subscribe.
 export { useDataChangeVersion } from "./hooks/data/dataChanges";
@@ -28,7 +225,7 @@ export { deleteEntityWithCallbacks } from "./hooks/data/delete";
 export { toWireRow, fromWireRow, copyRow } from "./util/wire_row";
 export { rowOfEntity, entityOfRow, idOfRow } from "./util/entity_row";
 // A collection view's table and selection, as an app's code is handed them.
-export { tableControllerOf, rowSelectionOf, selectionControllerOf, entitySelectionControllerOf } from "./util/controller_rows";
+export { tableControllerOf, selectionControllerOf, entitySelectionControllerOf } from "./util/controller_rows";
 export { useUnsavedChangesDialog } from "./hooks/useUnsavedChangesDialog";
 export { NavigationBlockerProvider, useNavigationBlocker } from "./hooks/useNavigationBlocker";
 export type { UnsavedChangesDialogProps } from "./components/UnsavedChangesDialog";
@@ -42,16 +239,90 @@ export { UnsavedChangesDialog } from "./components/UnsavedChangesDialog";
 // `<CorabaseShell>` and `<CorabaseStudio>` read.
 export { setCorabaseEmbedHost, useCorabaseEmbedHost } from "./core/embed_host";
 export type { CorabaseEmbedHost } from "./core/embed_host";
-export * from "./i18n/CorabaseI18nProvider";
+export {
+    CorabaseI18nProvider
+} from "./i18n/CorabaseI18nProvider";
+export type {
+    CorabaseI18nProviderProps
+} from "./i18n/CorabaseI18nProvider";
 // English only: it is the fallback table and the reference for every key. The
 // other languages are chunks `CorabaseI18nProvider` fetches on demand; a static
 // re-export here would put one back on every login screen.
-export * from "./locales/en";
+export {
+    en
+} from "./locales/en";
 
 // Studio Bridge — shared context for optional admin↔Studio integration
-export * from "./hooks/useStudioBridge";
+export {
+    StudioBridgeContext,
+    StudioBridgeProvider,
+    StudioBridgeRegistryContext,
+    StudioBridgeRegistryProvider,
+    toPublicApiUrl,
+    useStudioBreadcrumbs,
+    useStudioCapabilities,
+    useStudioCollectionRegistry,
+    useStudioNavigationState,
+    useStudioSchemaEditing,
+    useStudioSidePanelController,
+    useStudioUrlController
+} from "./hooks/useStudioBridge";
+export type {
+    BreadcrumbEntry,
+    BreadcrumbsController,
+    StudioBridge,
+    StudioBridgeRegistry,
+    StudioCapabilities,
+    StudioSchemaEditing,
+    StudioServiceIdentity
+} from "./hooks/useStudioBridge";
 export type { AppView, HomePageSection, PluginGenericProps, CorabaseStudioConfig, CorabaseTranslations } from "@corabase/cms-types";
 
 // Self-assembling bridge registration hook
 export { useBridgeRegistration } from "./hooks/useBridgeRegistration";
-export * from "./collections";
+export {
+    addInitialSlash,
+    applyPropertyConditions,
+    EntityDisplayCache,
+    entityDisplayKey,
+    getAdminEntityChildViews,
+    getCollectionBySlugWithin,
+    getCollectionPathsCombinations,
+    getDisplayPropertyKey,
+    getDisplayResolver,
+    getEntityImagePreviewPropertyKey,
+    getLastSegment,
+    getLocalChangesBackup,
+    getNavigationEntriesFromPath,
+    getParentReferencesFromPath,
+    getPropertyInPath,
+    getSharedEntityDisplayCache,
+    getTitlePropertyCandidates,
+    getTitlePropertyKey,
+    getTitlePropertyKeyForValues,
+    hasDeclaredDisplay,
+    isDisabled,
+    isHidden,
+    isPropertyFilterable,
+    isReadOnly,
+    looksLikeIdentifierValue,
+    removeInitialAndTrailingSlashes,
+    removeInitialSlash,
+    removeTrailingSlash,
+    resolveCollectionPathIds,
+    resolveDefaultSelectedView,
+    resolveFilterOperators,
+    resolveFormLayout
+} from "./collections";
+export type {
+    EntityDisplayKey,
+    NavigationViewCollectionInternal,
+    NavigationViewEntityCustomInternal,
+    NavigationViewEntityInternal,
+    NavigationViewInternal,
+    ResolvedFormField,
+    ResolvedFormLayout,
+    ResolvedFormSection,
+    ResolveFilterOperatorsParams,
+    ResolveFormLayoutParams
+} from "./collections";
