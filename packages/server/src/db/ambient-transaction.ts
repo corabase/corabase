@@ -57,12 +57,11 @@ type ResolverSlot = { [RESOLVER_SLOT]?: Resolver; [LEGACY_RESOLVER_SLOT]?: Resol
  * Register how to find the write transaction the caller is inside; pass
  * `undefined` to unregister. For tests and for drivers in this repository's
  * lockstep — a driver shipped separately writes the slot, as above. Registered
- * under both of the slot's names, as that driver does.
+ * under the current name only; the old one is still read.
  */
 export function setAmbientTransactionResolver(resolve: (() => AmbientTransaction | undefined) | undefined): void {
     const slots = globalThis as ResolverSlot;
     slots[RESOLVER_SLOT] = resolve;
-    slots[LEGACY_RESOLVER_SLOT] = resolve;
 }
 
 /** The write transaction the caller is inside, or `undefined` outside one. */

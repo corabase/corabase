@@ -231,7 +231,6 @@ export function unsupportedMethod<F>(message: string): F {
     };
     const tagged: UnsupportedTagged = stub;
     tagged[UNSUPPORTED_METHOD] = true;
-    tagged[LEGACY_UNSUPPORTED_METHOD] = true;
     return stub as F;
 }
 

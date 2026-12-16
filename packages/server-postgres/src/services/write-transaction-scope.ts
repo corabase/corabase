@@ -288,4 +288,3 @@ export function runInWriteScope<T>(scope: WriteTransactionScope | undefined, fn:
  * image. `write-transaction-scope-slots.test.ts` reads each name on its own.
  */
 (globalThis as Record<symbol, unknown>)[Symbol.for("corabase.server.ambientTransactionResolver")] = currentWriteScope;
-(globalThis as Record<symbol, unknown>)[Symbol.for("rebase.server.ambientTransactionResolver")] = currentWriteScope;

@@ -18,8 +18,8 @@ describe("createBackupCron", () => {
             destination: { kind: "local", path: "./backups" }
         });
         expect(Reflect.get(job, Symbol.for("corabase.backupCron"))).toBe(true);
-        // An older @corabase/server reads only this one.
-        expect(Reflect.get(job, Symbol.for("rebase.backupCron"))).toBe(true);
+        // Not under the pre-rename symbol: every @corabase/server since 0.39 reads the new one.
+        expect(Reflect.get(job, Symbol.for("rebase.backupCron"))).toBeUndefined();
     });
 
     it("keeps the mark out of the definition's own keys", () => {

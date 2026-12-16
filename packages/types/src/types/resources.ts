@@ -511,8 +511,7 @@ export function declareResource(
     const handle = {
         ...declaration,
         toString() { return key; },
-        [BRAND]: true as const,
-        [LEGACY_BRAND]: true as const
+        [BRAND]: true as const
     };
     return handle as ResourceHandle;
 }

@@ -44,10 +44,9 @@ import { unref } from "@corabase/utils";
 export const PG_NOTIFY_CHANNEL = "cora_entity_changes";
 
 /**
- * The channel before the rename to Corabase. Every change is announced on it
- * too, marked {@link DUAL_SENT_FIELD}, and it is listened on, so instances of
- * 0.41 and earlier and of this version hear each other during a rolling
- * deploy. Removed once no such instance can remain.
+ * The channel before the rename to Corabase. Nothing announces on it any more;
+ * it is still listened on, so a 0.42 instance mid-rollout (which announces on
+ * both, marked {@link DUAL_SENT_FIELD}) is heard. Read through 1.x.
  */
 export const LEGACY_PG_NOTIFY_CHANNEL = "rebase_entity_changes";
 
@@ -4488,7 +4487,7 @@ lastSeen: Date.now() });
         const changes = [...this.pendingBroadcasts.values()];
         this.pendingBroadcasts.clear();
         for (const payload of packEntityChanges(this.instanceId, changes)) {
-            await this.db.execute(drizzleSql`SELECT pg_notify(${PG_NOTIFY_CHANNEL}, ${payload}), pg_notify(${LEGACY_PG_NOTIFY_CHANNEL}, ${payload})`);
+            await this.db.execute(drizzleSql`SELECT pg_notify(${PG_NOTIFY_CHANNEL}, ${payload})`);
         }
     }
 

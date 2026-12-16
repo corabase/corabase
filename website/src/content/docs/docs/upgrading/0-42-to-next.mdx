@@ -40,3 +40,22 @@ if (isStorageReference(src)) {
     const target = parseStorageReference(src); // { key, storageId? }
 }
 ```
+
+---
+
+## 155. rls-check's agent report drops remediation.rebase
+
+**Who this hits:** a script or CI step that reads `rls-check --format agent`
+and takes the Corabase rule from `remediation.rebase`.
+
+**What changed:** each finding's remediation carried the same object twice,
+as `remediation.corabase` and, under the name from before the rename, as
+`remediation.rebase`. Only `remediation.corabase` is left, and the report's
+`formatVersion` is `3`. `--json` is unchanged.
+
+**The symptom you would see:** `remediation.rebase` is `undefined`, so a
+script that prints or applies the rule from it finds nothing.
+
+**What to do:** read `remediation.corabase` (its `rls`, `snippet`,
+`applicable` and `note` are what `remediation.rebase` held), and accept
+`formatVersion` 3 if you check it.

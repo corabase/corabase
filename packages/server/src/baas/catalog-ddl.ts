@@ -6,10 +6,10 @@ import { logger } from "../utils/logger";
 export const SCHEMA_CHANGE_CHANNEL = "cora_schema_changed";
 
 /**
- * The channel before the rename to Corabase. A change is announced on both,
- * and the driver listens on both, so instances of 0.41 and earlier and of this
- * version reload on each other's changes during a rolling deploy, and a
- * `NOTIFY rebase_schema_changed` someone scripted still works.
+ * The channel before the rename to Corabase. Nothing announces on it any more;
+ * the driver still listens on it, so a 0.42 instance's change mid-rollout, or a
+ * `NOTIFY rebase_schema_changed` someone scripted, still reloads this one.
+ * Read through 1.x.
  */
 export const LEGACY_SCHEMA_CHANGE_CHANNEL = "rebase_schema_changed";
 
@@ -142,8 +142,7 @@ export async function ensureSchemaChangeEventTrigger(admin: SQLAdmin): Promise<b
             LANGUAGE plpgsql
             AS $$
             BEGIN
-                PERFORM pg_notify(channel, json_build_object('tag', tg_tag, 'ts', extract(epoch from now()))::text)
-                FROM unnest(ARRAY['${SCHEMA_CHANGE_CHANNEL}', '${LEGACY_SCHEMA_CHANGE_CHANNEL}']) AS channel;
+                PERFORM pg_notify('${SCHEMA_CHANGE_CHANNEL}', json_build_object('tag', tg_tag, 'ts', extract(epoch from now()))::text);
             END;
             $$
         `);
@@ -199,8 +198,8 @@ export async function ensureSchemaChangeEventTrigger(admin: SQLAdmin): Promise<b
 export async function notifySchemaChanged(admin: SQLAdmin, reason: string): Promise<void> {
     try {
         await admin.executeSql(
-            `SELECT pg_notify($1, $3), pg_notify($2, $3)`,
-            { params: [SCHEMA_CHANGE_CHANNEL, LEGACY_SCHEMA_CHANGE_CHANNEL, JSON.stringify({ reason, ts: Date.now() })] }
+            `SELECT pg_notify($1, $2)`,
+            { params: [SCHEMA_CHANGE_CHANNEL, JSON.stringify({ reason, ts: Date.now() })] }
         );
     } catch (err) {
         logger.debug("Failed to broadcast schema change notification", {

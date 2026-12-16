@@ -27,20 +27,6 @@ defineTable("todos", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy at boot and on \`cora db push\`; \`ownerField\` compiles to \`<column>::text = cora.uid()\`, so a row is visible and writable only to the user whose id it holds. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { name: "todos_insert", operation: "insert", ownerField: "user_id" }
-]",
-      "snippet": "// The table definition for public.todos (backend/schema/ in a Corabase project)
-defineTable("todos", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { name: "todos_insert", operation: "insert", ownerField: "user_id" }
-    ]
-});",
-    },
     "sql": "ALTER POLICY "todos_insert" ON "public"."todos"
     WITH CHECK ("user_id" = auth.uid());",
     "summary": "Scope the writes policy "todos_insert" on public.todos admits to the row's owner, so a request without credentials — whose caller id matches no row — is refused.",
@@ -70,20 +56,6 @@ defineTable("invoices", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "A raw rule keeps the expression as SQL; Corabase writes it into the policy as is, with \`{column}\` standing for the row being checked. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { name: "invoices_tenant", operation: "select", using: "(tenant_id = current_setting('app.tenant_id'::text, true))" }
-]",
-      "snippet": "// The table definition for public.invoices (backend/schema/ in a Corabase project)
-defineTable("invoices", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { name: "invoices_tenant", operation: "select", using: "(tenant_id = current_setting('app.tenant_id'::text, true))" }
-    ]
-});",
-    },
     "sql": "ALTER POLICY "invoices_tenant" ON "public"."invoices"
     USING ((tenant_id = current_setting('app.tenant_id'::text, true)));",
     "summary": "Pass missing_ok to current_setting in policy "invoices_tenant" on public.invoices, so an unset setting denies the row instead of failing the query.",
@@ -107,12 +79,6 @@ exports[`remediation per check id > 'grant-to-public' 1`] = `
       "snippet": null,
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": false,
-      "note": "Not an \`rls\` setting: Corabase grants table privileges to its own request role, and the rules decide which rows each request reaches.",
-      "rls": null,
-      "snippet": null,
-    },
     "sql": "REVOKE SELECT, INSERT ON "public"."todos" FROM PUBLIC;",
     "summary": "Revoke SELECT, INSERT on public.todos from PUBLIC, then grant it to the roles that need it.",
   },
@@ -149,20 +115,6 @@ defineTable("post_tags", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "If this is the junction of a many-to-many link, declare it as a \`rel.manyToMany(...)\` relation instead: Corabase then creates the junction itself, with row-level security on and policies derived from both tables. The rule here is for a join table declared as its own table. A raw rule keeps the expression as SQL; Corabase writes it into the policy as is, with \`{column}\` standing for the row being checked. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { name: "post_tags_select_via_endpoints", operation: "select", using: "EXISTS (SELECT 1 FROM \\"public\\".\\"posts\\" AS e1 WHERE e1.\\"id\\" = {post_id}) AND EXISTS (SELECT 1 FROM \\"public\\".\\"tags\\" AS e2 WHERE e2.\\"id\\" = {tag_id})" }
-]",
-      "snippet": "// The table definition for public.post_tags (backend/schema/ in a Corabase project)
-defineTable("post_tags", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { name: "post_tags_select_via_endpoints", operation: "select", using: "EXISTS (SELECT 1 FROM \\"public\\".\\"posts\\" AS e1 WHERE e1.\\"id\\" = {post_id}) AND EXISTS (SELECT 1 FROM \\"public\\".\\"tags\\" AS e2 WHERE e2.\\"id\\" = {tag_id})" }
-    ]
-});",
-    },
     "sql": "ALTER TABLE "public"."post_tags" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "post_tags_select_via_endpoints" ON "public"."post_tags"
     FOR SELECT
@@ -188,12 +140,6 @@ exports[`remediation per check id > 'matview-bypasses-rls' 1`] = `
       "snippet": null,
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": false,
-      "note": "Not an \`rls\` setting: rules attach to a table. Serve this data through the base table's definition, whose rules then apply to every read, rather than through a view.",
-      "rls": null,
-      "snippet": null,
-    },
     "sql": "REVOKE SELECT ON "public"."todo_counts" FROM "anon";
 REVOKE SELECT ON "public"."todo_counts" FROM "authenticated";",
     "summary": "Revoke the API roles' SELECT on materialized view public.todo_counts: it stores rows computed by its owner, and no policy can filter them.",
@@ -225,20 +171,6 @@ defineTable("posts", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy at boot and on \`cora db push\`; \`ownerField\` compiles to \`<column>::text = cora.uid()\`, so a row is visible and writable only to the user whose id it holds. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { operation: "select", ownerField: "author_id" }
-]",
-      "snippet": "// The table definition for public.posts (backend/schema/ in a Corabase project)
-defineTable("posts", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { operation: "select", ownerField: "author_id" }
-    ]
-});",
-    },
     "sql": null,
     "summary": "Replace the rule that compiles to policy "posts_select_841c287" on public.posts — an \`access: "public"\` rule, or a raw \`using: "true"\` — with one scoped to the row's owner.",
   },
@@ -274,20 +206,6 @@ defineTable("todos", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy at boot and on \`cora db push\`; \`ownerField\` compiles to \`<column>::text = cora.uid()\`, so a row is visible and writable only to the user whose id it holds. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { name: "todos_all", operation: "all", ownerField: "user_id" }
-]",
-      "snippet": "// The table definition for public.todos (backend/schema/ in a Corabase project)
-defineTable("todos", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { name: "todos_all", operation: "all", ownerField: "user_id" }
-    ]
-});",
-    },
     "sql": "ALTER POLICY "todos_all" ON "public"."todos"
     USING ("user_id" = auth.uid())
     WITH CHECK ("user_id" = auth.uid());",
@@ -324,20 +242,6 @@ defineTable("todos", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy at boot and on \`cora db push\`; \`ownerField\` compiles to \`<column>::text = cora.uid()\`, so a row is visible and writable only to the user whose id it holds. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { name: "todos_read", operation: "select", ownerField: "user_id" }
-]",
-      "snippet": "// The table definition for public.todos (backend/schema/ in a Corabase project)
-defineTable("todos", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { name: "todos_read", operation: "select", ownerField: "user_id" }
-    ]
-});",
-    },
     "sql": "ALTER POLICY "todos_read" ON "public"."todos"
     USING ("user_id" = auth.uid());",
     "summary": "Replace the "caller id is not null" test in policy "todos_read" on public.todos (USING) with one that compares the row's owner column to the caller id.",
@@ -369,20 +273,6 @@ defineTable("todos", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy at boot and on \`cora db push\`; \`ownerField\` compiles to \`<column>::text = cora.uid()\`, so a row is visible and writable only to the user whose id it holds. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { name: "todos_read", operation: "select", ownerField: "user_id" }
-]",
-      "snippet": "// The table definition for public.todos (backend/schema/ in a Corabase project)
-defineTable("todos", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { name: "todos_read", operation: "select", ownerField: "user_id" }
-    ]
-});",
-    },
     "sql": "ALTER POLICY "todos_read" ON "public"."todos"
     USING ("user_id" = auth.uid());",
     "summary": "Replace the "caller is signed in" test in policy "todos_read" on public.todos (USING) with one that limits each row to its owner, so one account no longer reads another's rows.",
@@ -424,20 +314,6 @@ defineTable("todos", {
         "token": "<app_role>",
       },
     ],
-    "rebase": {
-      "applicable": true,
-      "note": "A rule without \`pgRoles\` applies TO PUBLIC — every connection — and Corabase's API decides who is signed in; \`pgRoles\` is what pointed these policies at reporting_bot. A raw rule keeps the expression as SQL; Corabase writes it into the policy as is, with \`{column}\` standing for the row being checked. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { name: "todos_reports", operation: "select", using: "true" }
-]",
-      "snippet": "// The table definition for public.todos (backend/schema/ in a Corabase project)
-defineTable("todos", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { name: "todos_reports", operation: "select", using: "true" }
-    ]
-});",
-    },
     "sql": "ALTER POLICY "todos_reports" ON "public"."todos" TO <app_role>;",
     "summary": "Point the policy on public.todos at the role your application connects as; today it names only reporting_bot, which no session uses.",
   },
@@ -460,12 +336,6 @@ exports[`remediation per check id > 'rls-disabled: a foreign table loses t…' 1
       "snippet": null,
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": false,
-      "note": "Not expressible: a foreign table cannot have row-level security, and \`rls\` rules compile to policies. Keep it out of the tables a Corabase backend declares.",
-      "rls": null,
-      "snippet": null,
-    },
     "sql": "REVOKE SELECT ON "public"."remote_orders" FROM "anon";",
     "summary": "Revoke the API roles' privileges on public.remote_orders: it is a foreign table, and Postgres cannot put row-level security on one.",
   },
@@ -502,20 +372,6 @@ defineTable("todos", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy at boot and on \`cora db push\`; \`ownerField\` compiles to \`<column>::text = cora.uid()\`, so a row is visible and writable only to the user whose id it holds. Declare the table with defineTable in backend/schema/, or add the rule to the definition that maps it. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { operation: "all", ownerField: "owner_id" }
-]",
-      "snippet": "// The table definition for public.todos (backend/schema/ in a Corabase project)
-defineTable("todos", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { operation: "all", ownerField: "owner_id" }
-    ]
-});",
-    },
     "sql": "ALTER TABLE "public"."todos" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "todos_owner" ON "public"."todos"
     FOR ALL
@@ -563,20 +419,6 @@ defineTable("todos", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy at boot and on \`cora db push\`; \`ownerField\` compiles to \`<column>::text = cora.uid()\`, so a row is visible and writable only to the user whose id it holds. Declare the table with defineTable in backend/schema/, or add the rule to the definition that maps it. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { operation: "all", ownerField: "user_id" }
-]",
-      "snippet": "// The table definition for public.todos (backend/schema/ in a Corabase project)
-defineTable("todos", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { operation: "all", ownerField: "user_id" }
-    ]
-});",
-    },
     "sql": "ALTER TABLE "public"."todos" ENABLE ROW LEVEL SECURITY;",
     "summary": "Enable row-level security on public.todos; its 1 existing policy ("todos_owner") then takes effect.",
   },
@@ -617,20 +459,6 @@ defineTable("notes", {
         "token": "<owner_column>",
       },
     ],
-    "rebase": {
-      "applicable": true,
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy at boot and on \`cora db push\`; \`ownerField\` compiles to \`<column>::text = cora.uid()\`, so a row is visible and writable only to the user whose id it holds. Declare the table with defineTable in backend/schema/, or add the rule to the definition that maps it. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { operation: "all", ownerField: "<owner_column>" }
-]",
-      "snippet": "// The table definition for public.notes (backend/schema/ in a Corabase project)
-defineTable("notes", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { operation: "all", ownerField: "<owner_column>" }
-    ]
-});",
-    },
     "sql": "ALTER TABLE "public"."notes" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "notes_owner" ON "public"."notes"
     FOR ALL
@@ -671,20 +499,6 @@ defineTable("todos", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy at boot and on \`cora db push\`; \`ownerField\` compiles to \`<column>::text = cora.uid()\`, so a row is visible and writable only to the user whose id it holds. Declare the table with defineTable in backend/schema/, or add the rule to the definition that maps it. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { operation: "all", ownerField: "user_id" }
-]",
-      "snippet": "// The table definition for public.todos (backend/schema/ in a Corabase project)
-defineTable("todos", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { operation: "all", ownerField: "user_id" }
-    ]
-});",
-    },
     "sql": "ALTER TABLE "public"."todos" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "todos_owner" ON "public"."todos"
     FOR ALL
@@ -722,20 +536,6 @@ defineTable("todos", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy at boot and on \`cora db push\`; \`ownerField\` compiles to \`<column>::text = cora.uid()\`, so a row is visible and writable only to the user whose id it holds. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { operation: "all", ownerField: "user_id" }
-]",
-      "snippet": "// The table definition for public.todos (backend/schema/ in a Corabase project)
-defineTable("todos", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { operation: "all", ownerField: "user_id" }
-    ]
-});",
-    },
     "sql": "CREATE POLICY "todos_owner" ON "public"."todos"
     FOR ALL
     USING ("user_id" = auth.uid())
@@ -761,12 +561,6 @@ exports[`remediation per check id > 'rls-enabled-not-forced: a login owner' 1`] 
       "snippet": null,
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": false,
-      "note": "Not an \`rls\` setting. Corabase never sets FORCE: it runs every API request as cora_user, which does not own the tables it declares, so the owner's exemption never reaches a caller.",
-      "rls": null,
-      "snippet": null,
-    },
     "sql": "ALTER TABLE "public"."todos" FORCE ROW LEVEL SECURITY;",
     "summary": "Set FORCE ROW LEVEL SECURITY on public.todos so its policies apply to the owner app_owner.",
   },
@@ -790,12 +584,6 @@ exports[`remediation per check id > 'rls-enabled-not-forced: an exposed ro…' 1
       "snippet": null,
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": false,
-      "note": "Not an \`rls\` setting. Corabase never sets FORCE: it runs every API request as cora_user, which does not own the tables it declares, so the owner's exemption never reaches a caller.",
-      "rls": null,
-      "snippet": null,
-    },
     "sql": "ALTER TABLE "public"."todos" FORCE ROW LEVEL SECURITY;
 REVOKE "app_owner" FROM "anon";",
     "summary": "Set FORCE ROW LEVEL SECURITY on public.todos so its policies apply to the owner app_owner, and take that role away from anon.",
@@ -819,12 +607,6 @@ exports[`remediation per check id > 'rls-enabled-not-forced: on Corabase, …' 1
       "snippet": null,
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": false,
-      "note": "Not an \`rls\` setting. Corabase never sets FORCE: it runs every API request as cora_user, which does not own the tables it declares, so the owner's exemption never reaches a caller.",
-      "rls": null,
-      "snippet": null,
-    },
     "sql": null,
     "summary": "Do not FORCE row-level security on public.todos: Corabase's privileged writes run as the owner rebase_owner and depend on its exemption. Make sure nothing untrusted connects as, or is a member of, that role.",
   },
@@ -847,12 +629,6 @@ exports[`remediation per check id > 'security-definer-mutable-search-path' 1`] =
       "snippet": null,
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": false,
-      "note": "Not an \`rls\` setting: it concerns a function, not a table's rows.",
-      "rls": null,
-      "snippet": null,
-    },
     "sql": "DO $$
 DECLARE r record;
 BEGIN
@@ -893,20 +669,6 @@ defineTable("documents", {
 });",
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": true,
-      "note": "A raw rule keeps the expression as SQL; Corabase writes it into the policy as is, with \`{column}\` standing for the row being checked. Corabase rewrites \`auth.uid()\` to \`cora.uid()\`, which returns text: compare a uuid column with it as \`{column}::text = cora.uid()\`. The structured form, \`policy.existsIn({ table, where })\` with \`policy.outerField("…")\` for the outer row, makes the binding explicit and is checked by the type system. https://corabase.dev/docs/collections/security-rules",
-      "rls": "[
-    { name: "documents_select", operation: "select", using: "(EXISTS ( SELECT 1 FROM memberships WHERE ((memberships.user_id = auth.uid()) AND (memberships.org_id = {org_id}))))" }
-]",
-      "snippet": "// The table definition for public.documents (backend/schema/ in a Corabase project)
-defineTable("documents", {
-    // …columns, relations and the rest stay as they are…
-    rls: [
-        { name: "documents_select", operation: "select", using: "(EXISTS ( SELECT 1 FROM memberships WHERE ((memberships.user_id = auth.uid()) AND (memberships.org_id = {org_id}))))" }
-    ]
-});",
-    },
     "sql": "ALTER POLICY "documents_select" ON "public"."documents"
     USING ((EXISTS ( SELECT 1 FROM memberships WHERE ((memberships.user_id = auth.uid()) AND (memberships.org_id = "documents"."org_id")))));",
     "summary": "Point \`org_id\` in policy "documents_select" on public.documents at the row being checked, documents.org_id.",
@@ -930,12 +692,6 @@ exports[`remediation per check id > 'view-bypasses-rls: before PostgreSQL …' 1
       "snippet": null,
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": false,
-      "note": "Not an \`rls\` setting: rules attach to a table. Serve this data through the base table's definition, whose rules then apply to every read, rather than through a view.",
-      "rls": null,
-      "snippet": null,
-    },
     "sql": "REVOKE SELECT ON "public"."todo_titles" FROM "anon";",
     "summary": "PostgreSQL 14.9 has no security_invoker, so revoke the API roles' SELECT on public.todo_titles and let callers query the base tables, whose policies apply to them.",
   },
@@ -963,12 +719,6 @@ exports[`remediation per check id > 'view-bypasses-rls: the caller lacks S…' 1
       "snippet": null,
     },
     "placeholders": [],
-    "rebase": {
-      "applicable": false,
-      "note": "Not an \`rls\` setting: rules attach to a table. Serve this data through the base table's definition, whose rules then apply to every read, rather than through a view.",
-      "rls": null,
-      "snippet": null,
-    },
     "sql": "ALTER VIEW "public"."todo_titles" SET (security_invoker = true);",
     "summary": "Make public.todo_titles run with the caller's privileges, so row-level security on the tables it reads applies to the caller rather than to the view's owner.",
   },

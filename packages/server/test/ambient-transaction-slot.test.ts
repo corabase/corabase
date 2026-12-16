@@ -63,18 +63,17 @@ describe("the ambient transaction slot, across the rename", () => {
         expect(currentAmbientTransaction()).toBeUndefined();
     });
 
-    it("the setter publishes under both names, for a reader that knows only the old one", () => {
+    it("the setter publishes under the current name only", () => {
         const tx = transaction();
         setAmbientTransactionResolver(() => tx);
 
-        const legacy: unknown = Reflect.get(globalThis, LEGACY_SLOT);
         const current: unknown = Reflect.get(globalThis, SLOT);
-        expect(typeof legacy).toBe("function");
-        expect(legacy).toBe(current);
-        expect(typeof legacy === "function" ? legacy() : undefined).toBe(tx);
+        expect(typeof current).toBe("function");
+        expect(typeof current === "function" ? current() : undefined).toBe(tx);
+        expect(Reflect.get(globalThis, LEGACY_SLOT)).toBeUndefined();
     });
 
-    it("the setter clears both names", () => {
+    it("the setter clears the slot", () => {
         setAmbientTransactionResolver(() => transaction());
         setAmbientTransactionResolver(undefined);
 

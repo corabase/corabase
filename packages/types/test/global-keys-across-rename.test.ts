@@ -88,25 +88,26 @@ describe("state an older copy wrote under the pre-rename keys is read", () => {
     });
 });
 
-describe("an older copy loading after this one finds the same state", () => {
-    it("puts one store under every key", () => {
+describe("this copy writes the current keys only", () => {
+    it("puts its store under the current key and leaves the old one empty", () => {
         const copy = loadCopy();
         copy.declaredResources();
         copy.declaredQueueConsumers();
         copy.getDataSourceCapabilities("anything");
         for (const [current, legacy] of Object.values(KEYS).map(names => [names[1], names[0]] as const)) {
             expect(slot(current)).toBeDefined();
-            expect(slot(legacy)).toBe(slot(current));
+            expect(slot(legacy)).toBeUndefined();
         }
     });
 
-    it("tags an unsupported method and brands a handle so an older copy recognises them", () => {
+    it("tags an unsupported method and brands a handle under the current symbols only", () => {
         const copy = loadCopy();
         const stub = copy.unsupportedMethod<() => void>("no realtime here");
-        expect(Reflect.get(stub, Symbol.for("rebase.unsupportedMethod"))).toBe(true);
+        expect(Reflect.get(stub, Symbol.for("rebase.unsupportedMethod"))).toBeUndefined();
         expect(copy.isUnsupported(stub)).toBe(true);
         copy.resetDeclaredResources();
         const handle = copy.database("legacy-brand");
-        expect(Symbol.for("@rebasepro/types.resource") in handle).toBe(true);
+        expect(Symbol.for("@rebasepro/types.resource") in handle).toBe(false);
+        expect(copy.isResourceHandle(handle)).toBe(true);
     });
 });

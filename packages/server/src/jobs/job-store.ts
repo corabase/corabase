@@ -102,9 +102,9 @@ const ENQUEUE_SIGNATURE = `${ENQUEUE_FUNCTION}(text, jsonb, timestamptz, integer
 export const JOBS_NOTIFY_CHANNEL = "cora_jobs";
 
 /**
- * The channel before the rename to Corabase. An insert is announced on both,
- * and the driver listens on both, so workers of 0.41 and earlier and of this
- * version wake for each other's jobs during a rolling deploy.
+ * The channel before the rename to Corabase. Nothing announces on it any more;
+ * the driver still listens on it, so a 0.42 worker's insert mid-rollout wakes
+ * this one. Read through 1.x.
  */
 export const LEGACY_JOBS_NOTIFY_CHANNEL = "rebase_jobs";
 
@@ -318,8 +318,7 @@ export function createJobStore(
                     SECURITY DEFINER
                     SET search_path = pg_catalog, pg_temp
                     AS $fn$
-                        SELECT pg_notify('${JOBS_NOTIFY_CHANNEL}', ${NOTIFY_PAYLOAD("p_run_at")}),
-                               pg_notify('${LEGACY_JOBS_NOTIFY_CHANNEL}', ${NOTIFY_PAYLOAD("p_run_at")});
+                        SELECT pg_notify('${JOBS_NOTIFY_CHANNEL}', ${NOTIFY_PAYLOAD("p_run_at")});
                         INSERT INTO ${TABLE} (task, payload, run_at, max_attempts, idempotency_key)
                         VALUES (p_task, p_payload, p_run_at, p_max_attempts, p_idempotency_key)
                         ON CONFLICT DO NOTHING
@@ -380,8 +379,7 @@ export function createJobStore(
                          VALUES ($1, $2::jsonb, $3, $4, $5)
                          RETURNING id, run_at
                      )
-                     SELECT id, pg_notify('${JOBS_NOTIFY_CHANNEL}', ${NOTIFY_PAYLOAD("run_at")}) AS notified,
-                            pg_notify('${LEGACY_JOBS_NOTIFY_CHANNEL}', ${NOTIFY_PAYLOAD("run_at")}) AS notified_legacy
+                     SELECT id, pg_notify('${JOBS_NOTIFY_CHANNEL}', ${NOTIFY_PAYLOAD("run_at")}) AS notified
                      FROM inserted`,
                     params
                 );

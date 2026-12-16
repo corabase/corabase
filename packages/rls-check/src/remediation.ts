@@ -116,8 +116,6 @@ export interface Remediation {
     /** What applying the fix changes besides clearing the finding. */
     caveats: string[];
     corabase: CorabaseEquivalent;
-    /** @deprecated Renamed to `corabase`; the same value, kept for readers of the JSON output. */
-    rebase: CorabaseEquivalent;
 }
 
 // ---------------------------------------------------------------------------
@@ -357,7 +355,7 @@ function policyAt(snapshot: DbSnapshot, finding: Finding): DbPolicy | undefined 
 }
 
 /** For a finding whose object is no longer in the snapshot it came from. */
-function unresolved(finding: Finding): RemediationDraft {
+function unresolved(finding: Finding): Remediation {
     return {
         summary:
             `rls-check could not rebuild the object this ${finding.id} finding names from the scan, so it ` +
@@ -388,7 +386,7 @@ function scopePolicyToOwner(
     finding: Finding,
     clauses: Clause[],
     words: { summary: string; managedSummary: string; caveats?: string[]; alternatives?: AlternativeFix[] }
-): RemediationDraft {
+): Remediation {
     const policy = policyAt(snapshot, finding);
     if (!policy || clauses.length === 0) return unresolved(finding);
 
@@ -433,7 +431,7 @@ function dropAlternative(policy: DbPolicy | undefined): AlternativeFix[] {
     }];
 }
 
-function policyAlwaysTrue(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function policyAlwaysTrue(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
     const clauses = policy ? flaggedClauses(policy, isUnconditionalTrue) : [];
     return scopePolicyToOwner(snapshot, finding, clauses, {
@@ -449,7 +447,7 @@ function policyAlwaysTrue(snapshot: DbSnapshot, finding: Finding): RemediationDr
     });
 }
 
-function policyAnonymousTautology(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function policyAnonymousTautology(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
     const clauses = policy
         ? flaggedClauses(policy, (e) => {
@@ -479,7 +477,7 @@ function policyAnonymousTautology(snapshot: DbSnapshot, finding: Finding): Remed
     });
 }
 
-function policyAuthenticatedTautology(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function policyAuthenticatedTautology(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
     const clauses = policy
         ? flaggedClauses(policy, (e) => signedInRoleOnlyClause(e) !== null || callerIdOnlyClause(e)?.guardsSentinel === true)
@@ -499,7 +497,7 @@ function policyAuthenticatedTautology(snapshot: DbSnapshot, finding: Finding): R
     });
 }
 
-function anonymousWriteAllowed(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function anonymousWriteAllowed(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
     const clauses = policy ? flaggedClauses(policy, isUnconditionalTrue) : [];
 
@@ -533,7 +531,7 @@ function anonymousWriteAllowed(snapshot: DbSnapshot, finding: Finding): Remediat
 // Tables
 // ---------------------------------------------------------------------------
 
-function rlsDisabled(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function rlsDisabled(snapshot: DbSnapshot, finding: Finding): Remediation {
     const { schema, table } = finding.target;
     const rel = table ? relationAt(snapshot, schema, table) : undefined;
     if (!rel) return unresolved(finding);
@@ -613,7 +611,7 @@ function rlsDisabled(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
     };
 }
 
-function rlsEnabledNoPolicies(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function rlsEnabledNoPolicies(snapshot: DbSnapshot, finding: Finding): Remediation {
     const { schema, table } = finding.target;
     const rel = table ? relationAt(snapshot, schema, table) : undefined;
     if (!rel) return unresolved(finding);
@@ -645,7 +643,7 @@ function rlsEnabledNoPolicies(snapshot: DbSnapshot, finding: Finding): Remediati
     };
 }
 
-function rlsEnabledNotForced(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function rlsEnabledNotForced(snapshot: DbSnapshot, finding: Finding): Remediation {
     const { schema, table } = finding.target;
     const rel = table ? relationAt(snapshot, schema, table) : undefined;
     if (!rel) return unresolved(finding);
@@ -706,7 +704,7 @@ function rlsEnabledNotForced(snapshot: DbSnapshot, finding: Finding): Remediatio
     };
 }
 
-function junctionTableUnprotected(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function junctionTableUnprotected(snapshot: DbSnapshot, finding: Finding): Remediation {
     const { schema, table } = finding.target;
     const rel = table ? relationAt(snapshot, schema, table) : undefined;
     const fks = rel ? foreignKeysOf(snapshot, rel.schema, rel.name) : [];
@@ -756,7 +754,7 @@ function junctionTableUnprotected(snapshot: DbSnapshot, finding: Finding): Remed
     };
 }
 
-function grantToPublic(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function grantToPublic(snapshot: DbSnapshot, finding: Finding): Remediation {
     const { schema, table } = finding.target;
     const grant = snapshot.grants.find((g) => g.schema === schema && g.table === table && isPublicRole(g.grantee));
     const privileges = DML.filter((p) => grant?.privileges.includes(p));
@@ -787,7 +785,7 @@ const VIEW_NOTE =
     "Not an `rls` setting: rules attach to a table. Serve this data through the base table's definition, " +
     "whose rules then apply to every read, rather than through a view.";
 
-function viewBypassesRls(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function viewBypassesRls(snapshot: DbSnapshot, finding: Finding): Remediation {
     const { schema } = finding.target;
     const name = finding.target.view ?? finding.target.table;
     const view = snapshot.views.find((v) => v.schema === schema && v.name === name);
@@ -834,7 +832,7 @@ function viewBypassesRls(snapshot: DbSnapshot, finding: Finding): RemediationDra
     };
 }
 
-function matviewBypassesRls(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function matviewBypassesRls(snapshot: DbSnapshot, finding: Finding): Remediation {
     const { schema } = finding.target;
     const name = finding.target.view ?? finding.target.table;
     if (!name) return unresolved(finding);
@@ -859,7 +857,7 @@ function matviewBypassesRls(snapshot: DbSnapshot, finding: Finding): Remediation
     };
 }
 
-function securityDefinerMutableSearchPath(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function securityDefinerMutableSearchPath(snapshot: DbSnapshot, finding: Finding): Remediation {
     const { schema, routine } = finding.target;
     if (!routine) return unresolved(finding);
 
@@ -907,7 +905,7 @@ function rewriteAmbiguity(expr: string, hit: Ambiguity, outer: string): string |
     return expr.replace(pattern, outer);
 }
 
-function unqualifiedColumnInSubquery(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function unqualifiedColumnInSubquery(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
     if (!policy) return unresolved(finding);
 
@@ -981,7 +979,7 @@ function unqualifiedColumnInSubquery(snapshot: DbSnapshot, finding: Finding): Re
     };
 }
 
-function currentSettingThrows(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function currentSettingThrows(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
     if (!policy) return unresolved(finding);
 
@@ -1026,7 +1024,7 @@ function currentSettingThrows(snapshot: DbSnapshot, finding: Finding): Remediati
     };
 }
 
-function policyRoleUnreachable(snapshot: DbSnapshot, finding: Finding): RemediationDraft {
+function policyRoleUnreachable(snapshot: DbSnapshot, finding: Finding): Remediation {
     const { schema, table } = finding.target;
     const policies = table ? policiesFor(snapshot, schema, table) : [];
     if (!table || policies.length === 0) return unresolved(finding);
@@ -1083,7 +1081,7 @@ function policyRoleUnreachable(snapshot: DbSnapshot, finding: Finding): Remediat
 // ---------------------------------------------------------------------------
 
 /** The builder for each check id. */
-const BUILDERS: Record<string, (snapshot: DbSnapshot, finding: Finding) => RemediationDraft> = {
+const BUILDERS: Record<string, (snapshot: DbSnapshot, finding: Finding) => Remediation> = {
     "rls-disabled": rlsDisabled,
     "policy-always-true": policyAlwaysTrue,
     "policy-anonymous-tautology": policyAnonymousTautology,
@@ -1101,23 +1099,13 @@ const BUILDERS: Record<string, (snapshot: DbSnapshot, finding: Finding) => Remed
     "current-setting-throws": currentSettingThrows
 };
 
-/** A remediation as a builder writes it: `rebase` is filled in from `corabase` on the way out. */
-type RemediationDraft = Omit<Remediation, "rebase">;
-
-/** The pre-rename field beside the new one, so a reader of the JSON output that reads `rebase` keeps working. */
-function withLegacyField(draft: RemediationDraft): Remediation {
-    return { ...draft, rebase: draft.corabase };
-}
-
 /** One builder per check id. A check without one is caught by `remediation.test.ts`. */
-export const REMEDIATIONS: Record<string, (snapshot: DbSnapshot, finding: Finding) => Remediation> = Object.fromEntries(
-    Object.entries(BUILDERS).map(([id, build]) => [id, (snapshot: DbSnapshot, finding: Finding) => withLegacyField(build(snapshot, finding))])
-);
+export const REMEDIATIONS: Record<string, (snapshot: DbSnapshot, finding: Finding) => Remediation> = BUILDERS;
 
 /** The remediation for one finding, computed against the snapshot it came from. */
 export function remediationFor(snapshot: DbSnapshot, finding: Finding): Remediation {
     const build = REMEDIATIONS[finding.id];
-    return build ? build(snapshot, finding) : withLegacyField(unresolved(finding));
+    return build ? build(snapshot, finding) : unresolved(finding);
 }
 
 // The pre-Corabase names, kept so code written against them still compiles.

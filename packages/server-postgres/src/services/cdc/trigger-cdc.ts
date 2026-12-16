@@ -38,16 +38,15 @@ import {
 export const CDC_CHANNEL = "cora_cdc";
 
 /**
- * The channel before the rename to Corabase. The trigger functions announce
- * every change on it too, so an instance of 0.41 or earlier still running
- * beside this one — a rolling deploy, a rollback — keeps hearing changes
- * after this version has re-attached the triggers. Nothing of this version
- * listens on it. Removed once no such instance can remain.
+ * The channel before the rename to Corabase. The trigger functions this
+ * version attaches announce on {@link CDC_CHANNEL} only; the name is kept to
+ * listen to a database whose triggers an older release attached and this one
+ * has not replaced yet.
  */
 export const LEGACY_CDC_CHANNEL = "rebase_cdc";
 
-/** Both channels, as the SQL array the trigger functions notify through. */
-const NOTIFY_CHANNELS_SQL = `ARRAY['${CDC_CHANNEL}', '${LEGACY_CDC_CHANNEL}']`;
+/** The channel, as the SQL array the trigger functions notify through. */
+const NOTIFY_CHANNELS_SQL = `ARRAY['${CDC_CHANNEL}']`;
 /** `FROM` clause item naming each channel as `notify_to`. */
 const EACH_CHANNEL = `unnest(${NOTIFY_CHANNELS_SQL}) AS notify_to`;
 

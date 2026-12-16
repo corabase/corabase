@@ -366,7 +366,7 @@ Every finding names the check id (one of the fifteen `--list-checks` prints) and
     "placeholders": [],
     "alternatives": [{ "summary": "If API callers should not reach this table at all, revoke their privileges instead.", "sql": "REVOKE SELECT, INSERT ON \"public\".\"todos\" FROM \"anon\";" }],
     "caveats": ["With row-level security on, every role that neither owns the table nor holds BYPASSRLS sees only the rows a policy admits — …"],
-    "rebase": {
+    "corabase": {
       "applicable": true,
       "rls": "[\n    { operation: \"all\", ownerField: \"user_id\" }\n]",
       "snippet": "defineTable(\"todos\", {\n    // …columns, relations and the rest stay as they are…\n    rls: [ … ]\n});",
@@ -378,13 +378,13 @@ Every finding names the check id (one of the fifteen `--list-checks` prints) and
 
 What the fields promise:
 
-- **`apply`** says where the fix belongs. `sql`: run `remediation.sql` as a migration. `corabase-config`: the policy is compiled by Corabase from a table's `rls` and re-made on every boot, so `sql` is `null` and the rule in `rebase.snippet` is what to change. `manual`: no statement can be written without a decision only a person can make, and `summary` names it.
+- **`apply`** says where the fix belongs. `sql`: run `remediation.sql` as a migration. `corabase-config`: the policy is compiled by Corabase from a table's `rls` and re-made on every boot, so `sql` is `null` and the rule in `corabase.snippet` is what to change. `manual`: no statement can be written without a decision only a person can make, and `summary` names it.
 - **`sql`** is statements only — no comments to interpret — and is written per check: the table's own owner column (compared as uuid or text, whichever its type allows), the grants that actually reach the exposed roles, the policy's own expression with only the flagged clause rewritten. Applying it clears the finding it is attached to; the test suite holds every check to that against a real PostgreSQL.
 - **`placeholders`** lists the tokens the catalog cannot fill — `<owner_column>` on a table with no column that looks like an owner, `<app_role>` for the role your application connects as. Replace them before running `sql`.
 - **`alternatives`** are fixes for a different intent ("nobody should reach this table at all"), not a second step.
-- **`rebase`** is the same fix as `defineTable("todos", { rls: [...] })` in `backend/schema/`. The rules are type-checked against `SecurityRule` from `@corabase/types` in this package's tests. Where `rls` cannot express the fix — grants, views, functions, `FORCE` — `applicable` is `false`, the rules are `null`, and `note` says what Corabase does instead.
+- **`corabase`** is the same fix as `defineTable("todos", { rls: [...] })` in `backend/schema/`. The rules are type-checked against `SecurityRule` from `@corabase/types` in this package's tests. Where `rls` cannot express the fix — grants, views, functions, `FORCE` — `applicable` is `false`, the rules are `null`, and `note` says what Corabase does instead.
 
-Around the findings, the document carries the verdict (`exitCode`, `reason`, `failOn`), `complete` (false when a catalogue read or a check failed), `notes` (the same caveats the text report prints, such as a role to name with `--role`), `diagnostics` and `howToApply`, a paragraph an agent can read as instructions. Every key is always present, with `null` for an absent object, and `formatVersion` changes only when a key is renamed or removed (2 since `rebase.securityRules` became `rebase.rls`). `--json` is unchanged.
+Around the findings, the document carries the verdict (`exitCode`, `reason`, `failOn`), `complete` (false when a catalogue read or a check failed), `notes` (the same caveats the text report prints, such as a role to name with `--role`), `diagnostics` and `howToApply`, a paragraph an agent can read as instructions. Every key is always present, with `null` for an absent object, and `formatVersion` changes only when a key is renamed or removed (3 since the old `rebase` copy of `corabase` was removed; 2 when `rebase.securityRules` became `rebase.rls`). `--json` is unchanged.
 
 ## What this tool does not do
 

@@ -45,10 +45,9 @@ import type { PgSqlDatabase } from "../../interfaces";
 export const CHANNEL_BUS_NOTIFY_CHANNEL = "cora_channel_bus";
 
 /**
- * The channel before the rename to Corabase. Every frame is published on it
- * too, marked {@link DUAL_SENT_FIELD}, and it is listened on, so instances of
- * 0.41 and earlier and of this version hear each other during a rolling
- * deploy. Removed once no such instance can remain.
+ * The channel before the rename to Corabase. Nothing publishes on it any more;
+ * it is still listened on, so a 0.42 instance mid-rollout (which publishes on
+ * both, marked {@link DUAL_SENT_FIELD}) is heard. Read through 1.x.
  */
 export const LEGACY_CHANNEL_BUS_NOTIFY_CHANNEL = "rebase_channel_bus";
 
@@ -314,7 +313,7 @@ export class PostgresChannelBus implements ChannelBus {
             : JSON.stringify({ batch: frames, [DUAL_SENT_FIELD]: 1 });
 
         if (Buffer.byteLength(payload, "utf8") <= PG_NOTIFY_MAX_PAYLOAD_BYTES) {
-            await this.db.execute(sql`SELECT pg_notify(${CHANNEL_BUS_NOTIFY_CHANNEL}, ${payload}), pg_notify(${LEGACY_CHANNEL_BUS_NOTIFY_CHANNEL}, ${payload})`);
+            await this.db.execute(sql`SELECT pg_notify(${CHANNEL_BUS_NOTIFY_CHANNEL}, ${payload})`);
             return;
         }
 
@@ -325,8 +324,8 @@ export class PostgresChannelBus implements ChannelBus {
         this.ownPartIds.add(parts[0].id);
         // A frame whose own copy never comes back (the listener down) must not stay here.
         if (this.ownPartIds.size > 1000) this.ownPartIds.delete(this.ownPartIds.values().next().value!);
-        const notifies = [CHANNEL_BUS_NOTIFY_CHANNEL, LEGACY_CHANNEL_BUS_NOTIFY_CHANNEL].flatMap(channel =>
-            parts.map(part => sql`pg_notify(${channel}, ${JSON.stringify({ part, [DUAL_SENT_FIELD]: 1 })})`));
+        const notifies = parts.map(part =>
+            sql`pg_notify(${CHANNEL_BUS_NOTIFY_CHANNEL}, ${JSON.stringify({ part, [DUAL_SENT_FIELD]: 1 })})`);
         await this.db.execute(sql`SELECT ${sql.join(notifies, sql`, `)}`);
     }
 }

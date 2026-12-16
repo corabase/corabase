@@ -9,23 +9,21 @@ import {
 
 describe("table-classification", () => {
     describe("classifyTable", () => {
-        it("names Corabase's own tables \"rebase-internal\", the value every published driver compares", () => {
-            // The runtime image supplies this package and the bundle the
-            // driver; drivers 0.40 and 0.41 compare the result against
-            // "rebase-internal". Renamed here alone, an un-rebuilt bundle's
-            // driver offered Corabase's own tables for import again.
-            expect(classifyTable("_rebase_logs", "public")).toBe("rebase-internal");
-            expect(classifyTable("schema_meta", "cora")).toBe("rebase-internal");
+        it("names Corabase's own tables \"corabase-internal\"", () => {
+            // Releases up to 0.42 returned "rebase-internal"; drivers 0.40 and
+            // 0.41 compared that literal, and no supported bundle carries one now.
+            expect(classifyTable("_rebase_logs", "public")).toBe("corabase-internal");
+            expect(classifyTable("schema_meta", "cora")).toBe("corabase-internal");
         });
 
-        it("isCorabaseInternalTable answers for either spelling of the value", () => {
+        it("isCorabaseInternalTable answers for Corabase's own tables", () => {
             expect(isCorabaseInternalTable("_rebase_logs", "public")).toBe(true);
             expect(isCorabaseInternalTable("schema_meta", "cora")).toBe(true);
             expect(isCorabaseInternalTable("tickets", "public")).toBe(false);
         });
 
         it("classifies the whole `auth` schema as Corabase's own", () => {
-            expect(classifyTable("any_table", "auth")).toBe("rebase-internal");
+            expect(classifyTable("any_table", "auth")).toBe("corabase-internal");
         });
 
         it("decides the `cora` schema by NAME, because the tenant lives there too", () => {
@@ -34,9 +32,9 @@ describe("table-classification", () => {
             // to do — filed every customer table as a platform internal, and
             // the Policies screen showed a customer everything except their own
             // data, dimmed under a lock icon next to `refresh_tokens`.
-            expect(classifyTable("refresh_tokens", "cora")).toBe("rebase-internal");
-            expect(classifyTable("mfa_factors", "cora")).toBe("rebase-internal");
-            expect(classifyTable("schema_meta", "cora")).toBe("rebase-internal");
+            expect(classifyTable("refresh_tokens", "cora")).toBe("corabase-internal");
+            expect(classifyTable("mfa_factors", "cora")).toBe("corabase-internal");
+            expect(classifyTable("schema_meta", "cora")).toBe("corabase-internal");
 
             expect(classifyTable("documents", "cora")).toBe("user");
             expect(classifyTable("teams", "cora")).toBe("user");
@@ -68,7 +66,7 @@ describe("table-classification", () => {
                 "staged_changes",
                 "user_roles"
             ]) {
-                expect([table, classifyTable(table, "cora")]).toEqual([table, "rebase-internal"]);
+                expect([table, classifyTable(table, "cora")]).toEqual([table, "corabase-internal"]);
             }
         });
 
@@ -124,14 +122,14 @@ describe("table-classification", () => {
         it("classifies the whole `rebase` compatibility schema as internal", () => {
             // From 0.40 `rebase` holds only views and wrappers over `cora`:
             // listing them would show every table twice.
-            expect(classifyTable("users", "rebase")).toBe("rebase-internal");
-            expect(classifyTable("documents", "rebase")).toBe("rebase-internal");
+            expect(classifyTable("users", "rebase")).toBe("corabase-internal");
+            expect(classifyTable("documents", "rebase")).toBe("corabase-internal");
         });
 
         it("should classify tables with internal prefixes as Corabase's own", () => {
-            expect(classifyTable("_rebase_logs", "public")).toBe("rebase-internal");
-            expect(classifyTable("_auth_sessions", "public")).toBe("rebase-internal");
-            expect(classifyTable("drizzle_migrations", "public")).toBe("rebase-internal");
+            expect(classifyTable("_rebase_logs", "public")).toBe("corabase-internal");
+            expect(classifyTable("_auth_sessions", "public")).toBe("corabase-internal");
+            expect(classifyTable("drizzle_migrations", "public")).toBe("corabase-internal");
         });
 
         it("should classify normal tables as user", () => {

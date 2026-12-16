@@ -24,7 +24,7 @@ import { remediationFor, type Remediation } from "./remediation";
 import type { DbSnapshot, Finding, ScanResult, Severity } from "./types";
 
 /** Bumped when a key is renamed or removed; adding one does not bump it. */
-export const AGENT_FORMAT_VERSION = 2;
+export const AGENT_FORMAT_VERSION = 3;
 
 export interface AgentFinding {
     /**

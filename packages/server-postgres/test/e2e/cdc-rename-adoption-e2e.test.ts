@@ -9,20 +9,20 @@
  * `rebase_cdc_…`; the DDL event trigger was `rebase_schema_change_ddl`. This
  * builds that state by hand and proves:
  *  - a boot re-attaches the tables it captures under the `cora_cdc_*` names,
- *    and every change is announced on both channels, so an old instance
- *    still listening on `rebase_cdc` keeps hearing it;
+ *    and every change is announced on `cora_cdc` alone (0.42, the oldest
+ *    release still deployed, listens there);
  *  - realtime delivers a raw write through the renamed triggers;
  *  - a second boot changes nothing;
- *  - an old instance that boots again puts its triggers back, both versions
- *    keep hearing, and the next boot takes them off again;
+ *  - an old instance that boots again puts its triggers back, and the next
+ *    boot takes them off again;
  *  - the old functions are refreshed while a table still calls them and
  *    dropped once none does;
  *  - a process that does not provision listens where the installed functions
  *    announce, and streams the publication the database has;
  *  - the publication is copied to `cora_cdc` and the old one dropped only
  *    once no slot of the old version streams it;
- *  - the event trigger is renamed in place, and a DDL is announced on both
- *    channels.
+ *  - the event trigger is renamed in place, and a DDL is announced on
+ *    `cora_schema_changed` alone.
  *
  * Requires Docker.
  */
@@ -199,11 +199,11 @@ describe("A database instrumented under the pre-rename names (E2E)", () => {
         expect(heard).toEqual({ cora_cdc: 0, rebase_cdc: 1 });
     });
 
-    it("re-attaches a captured table under the cora_cdc names, and announces its writes on both channels", async () => {
+    it("re-attaches a captured table under the cora_cdc names, and announces its writes on cora_cdc only", async () => {
         await provisionTriggerCdc(runSql, CAPTURED);
         expect(await triggersOn("public.posts")).toEqual(["cora_cdc_delete", "cora_cdc_insert", "cora_cdc_truncate", "cora_cdc_update"]);
         // A table no collection maps keeps 0.41's trigger, whose functions now
-        // carry this version's bodies: identity only, on both channels.
+        // carry this version's bodies: identity only, on cora_cdc.
         expect(await triggersOn("public.audit")).toEqual(["rebase_cdc_delete", "rebase_cdc_insert", "rebase_cdc_truncate", "rebase_cdc_update"]);
         for (const fn of await legacyFunctions()) expect(fn.src, fn.name).toContain("cora_cdc");
 
@@ -211,7 +211,7 @@ describe("A database instrumented under the pre-rename names (E2E)", () => {
             await admin.query("INSERT INTO public.posts VALUES (3, 'after the boot')");
             await admin.query("INSERT INTO public.audit VALUES (1, 'unmapped')");
         });
-        expect(heard).toEqual({ cora_cdc: 2, rebase_cdc: 2 });
+        expect(heard).toEqual({ cora_cdc: 2, rebase_cdc: 0 });
         expect(await installedCdcChannel(runSql)).toBe("cora_cdc");
     });
 
@@ -245,7 +245,7 @@ describe("A database instrumented under the pre-rename names (E2E)", () => {
         expect(await state()).toEqual(before);
     });
 
-    it("keeps both versions hearing when a 0.41 instance boots again, and takes its triggers off at the next boot", async () => {
+    it("takes a 0.41 instance's triggers off at the next boot", async () => {
         // What a 0.41 boot does: its own function bodies, and its triggers
         // created where it finds none of its names.
         await admin.query(LEGACY_FUNCTIONS_SQL);
@@ -254,15 +254,15 @@ describe("A database instrumented under the pre-rename names (E2E)", () => {
         const during = await heardDuring(["cora_cdc", "rebase_cdc"], async () => {
             await admin.query("INSERT INTO public.posts VALUES (4, 'both attached')");
         });
-        // This version's trigger on both channels, 0.41's on its own.
-        expect(during).toEqual({ cora_cdc: 1, rebase_cdc: 2 });
+        // This version's trigger on cora_cdc, 0.41's on its own.
+        expect(during).toEqual({ cora_cdc: 1, rebase_cdc: 1 });
 
         await provisionTriggerCdc(runSql, CAPTURED);
         expect(await triggersOn("public.posts")).toEqual(["cora_cdc_delete", "cora_cdc_insert", "cora_cdc_truncate", "cora_cdc_update"]);
         const after = await heardDuring(["cora_cdc", "rebase_cdc"], async () => {
             await admin.query("INSERT INTO public.posts VALUES (5, 'taken back')");
         });
-        expect(after).toEqual({ cora_cdc: 1, rebase_cdc: 1 });
+        expect(after).toEqual({ cora_cdc: 1, rebase_cdc: 0 });
     });
 
     it("drops the pre-rename functions once no table calls them", async () => {
@@ -291,7 +291,7 @@ describe("A database instrumented under the pre-rename names (E2E)", () => {
         expect(await query("SELECT pubname FROM pg_publication ORDER BY 1")).toEqual([{ pubname: "cora_cdc" }]);
     });
 
-    it("renames the DDL event trigger in place, and announces a DDL on both channels", async () => {
+    it("renames the DDL event trigger in place, and announces a DDL on cora_schema_changed only", async () => {
         await admin.query(`
             CREATE OR REPLACE FUNCTION cora.notify_schema_change() RETURNS event_trigger LANGUAGE plpgsql AS $fn$
             BEGIN PERFORM pg_notify('rebase_schema_changed', json_build_object('tag', tg_tag)::text); END $fn$;
@@ -307,6 +307,6 @@ describe("A database instrumented under the pre-rename names (E2E)", () => {
         const heard = await heardDuring(["cora_schema_changed", "rebase_schema_changed"], async () => {
             await admin.query("CREATE TABLE public.after_rename (id int)");
         });
-        expect(heard).toEqual({ cora_schema_changed: 1, rebase_schema_changed: 1 });
+        expect(heard).toEqual({ cora_schema_changed: 1, rebase_schema_changed: 0 });
     });
 });

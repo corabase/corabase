@@ -19,14 +19,14 @@ import { FixtureTableRegistry } from "./helpers/tables";
 import { spiedDrizzle } from "./helpers/spg-a-db";
 
 describe("CDC trigger SQL", () => {
-    it("creates the cora schema and both CREATE OR REPLACE trigger functions, announcing on the channel and its pre-rename name", () => {
+    it("creates the cora schema and both CREATE OR REPLACE trigger functions, announcing on the channel only", () => {
         const sql = buildCdcFunctionSql();
         expect(sql).toContain("CREATE SCHEMA IF NOT EXISTS cora");
         expect(sql).toContain(`CREATE OR REPLACE FUNCTION ${CDC_TRIGGER_FUNCTION}()`);
         expect(sql).toContain(`CREATE OR REPLACE FUNCTION ${CDC_STATEMENT_FUNCTION}()`);
-        // Every notification goes to both channels: an instance of 0.41 still
-        // running beside this one listens on the old one.
-        expect(sql).toContain(`unnest(ARRAY['${CDC_CHANNEL}', '${LEGACY_CDC_CHANNEL}']) AS notify_to`);
+        // Only the current channel: no 0.41 instance listening on the old one remains.
+        expect(sql).toContain(`unnest(ARRAY['${CDC_CHANNEL}']) AS notify_to`);
+        expect(sql).not.toContain(LEGACY_CDC_CHANNEL);
         expect(sql).not.toMatch(/pg_notify\('/);
         // Overflow guard so a wide row can never abort the write.
         expect(sql).toContain("octet_length");

@@ -240,7 +240,6 @@ export function createBackupCron(config: BackupCronConfig): CronJobDefinition {
     // definition is unchanged. See `readBackupSchedule` in the server package.
     Object.defineProperty(job, Symbol.for("corabase.backupCron"), { value: true });
     // And under its name from before the rename, which an older server reads.
-    Object.defineProperty(job, Symbol.for("rebase.backupCron"), { value: true });
     return job;
 }
 

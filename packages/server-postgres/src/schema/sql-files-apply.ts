@@ -52,12 +52,6 @@ export interface OpenedSqlFilesSession extends SqlFilesSession {
 /** The advisory-lock key every applier of `backend/sql` takes, push and boot alike. */
 export const SQL_FILES_LOCK_KEY = "hashtext('cora_sql_files')";
 
-/**
- * The key 0.41 and earlier took. Taken first, then {@link SQL_FILES_LOCK_KEY}:
- * an instance of the older version mid-rollout still queues behind this one,
- * and two of this version take them in the same order.
- */
-export const LEGACY_SQL_FILES_LOCK_KEY = "hashtext('rebase_sql_files')";
 
 /**
  * `statement_timeout` for each file's transaction, `SET LOCAL` so it ends with
@@ -144,7 +138,6 @@ export async function applySqlFilesOn(
         await session.query("BEGIN");
         try {
             await session.query(`SET LOCAL statement_timeout = '${SQL_FILE_STATEMENT_TIMEOUT}'`);
-            await session.query(`SELECT pg_advisory_xact_lock(${LEGACY_SQL_FILES_LOCK_KEY})`);
             await session.query(`SELECT pg_advisory_xact_lock(${SQL_FILES_LOCK_KEY})`);
             // Under the lock, so two instances creating it at once do not
             // collide on the catalogue (`CREATE … IF NOT EXISTS` is not atomic).

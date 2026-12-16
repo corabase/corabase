@@ -30,7 +30,6 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { resolveChannelBusSetting, createChannelBus } from "../src/services/channel-bus";
 import type { RealtimeClientSocket } from "../src/services/realtimeService";
 import { answerStatements, queryResult, spiedDrizzle } from "./helpers/spg-a-db";
-import { isDualSentCopy } from "../src/services/pg-notify-listener";
 
 jest.mock("../src/services/dataService", () => ({
     DataService: jest.fn().mockImplementation(() => ({
@@ -936,10 +935,8 @@ describe("Postgres bus — frames over the NOTIFY ceiling", () => {
             expect(Buffer.byteLength(payload, "utf8")).toBeLessThanOrEqual(PG_NOTIFY_MAX_PAYLOAD_BYTES);
         }
         expect(receive(new FrameAssembler(), statements[0])).toEqual([frame]);
-        // The same parts on the pre-rename channel, marked as copies: an
-        // instance of 0.41 reassembles them, one of this version skips them.
-        expect(receive(new FrameAssembler(), legacy[0])).toEqual([frame]);
-        expect(legacy[0].every(isDualSentCopy)).toBe(true);
+        // Nothing on the pre-rename channel any more.
+        expect(legacy[0]).toEqual([]);
         await bus.stop();
     });
 
