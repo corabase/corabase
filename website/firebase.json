@@ -20,8 +20,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/roadmap",
-        "destination": "/:lang/about#roadmap",
+        "regex": "^/(es|de|fr)/roadmap/?$",
+        "destination": "/:1/about#roadmap",
         "type": 301
       },
       {
@@ -40,8 +40,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/features",
-        "destination": "/:lang/product",
+        "regex": "^/(es|de|fr)/features/?$",
+        "destination": "/:1/product",
         "type": 301
       },
       {
@@ -50,8 +50,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/changelog",
-        "destination": "/:lang/docs/changelog/",
+        "regex": "^/(es|de|fr)/changelog/?$",
+        "destination": "/:1/docs/changelog/",
         "type": 301
       },
       {
@@ -60,8 +60,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/why-rebase",
-        "destination": "/:lang/compare",
+        "regex": "^/(es|de|fr)/why-rebase/?$",
+        "destination": "/:1/compare",
         "type": 301
       },
       {
@@ -70,8 +70,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-supabase",
-        "destination": "/:lang/corabase-vs-supabase",
+        "regex": "^/(es|de|fr)/rebase-vs-supabase/?$",
+        "destination": "/:1/corabase-vs-supabase",
         "type": 301
       },
       {
@@ -80,8 +80,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-supabase.md",
-        "destination": "/:lang/corabase-vs-supabase.md",
+        "regex": "^/(es|de|fr)/rebase-vs-supabase\\.md$",
+        "destination": "/:1/corabase-vs-supabase.md",
         "type": 301
       },
       {
@@ -90,8 +90,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-firebase",
-        "destination": "/:lang/corabase-vs-firebase",
+        "regex": "^/(es|de|fr)/rebase-vs-firebase/?$",
+        "destination": "/:1/corabase-vs-firebase",
         "type": 301
       },
       {
@@ -100,8 +100,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-firebase.md",
-        "destination": "/:lang/corabase-vs-firebase.md",
+        "regex": "^/(es|de|fr)/rebase-vs-firebase\\.md$",
+        "destination": "/:1/corabase-vs-firebase.md",
         "type": 301
       },
       {
@@ -110,8 +110,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-appwrite",
-        "destination": "/:lang/corabase-vs-appwrite",
+        "regex": "^/(es|de|fr)/rebase-vs-appwrite/?$",
+        "destination": "/:1/corabase-vs-appwrite",
         "type": 301
       },
       {
@@ -120,8 +120,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-appwrite.md",
-        "destination": "/:lang/corabase-vs-appwrite.md",
+        "regex": "^/(es|de|fr)/rebase-vs-appwrite\\.md$",
+        "destination": "/:1/corabase-vs-appwrite.md",
         "type": 301
       },
       {
@@ -130,8 +130,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-directus",
-        "destination": "/:lang/corabase-vs-directus",
+        "regex": "^/(es|de|fr)/rebase-vs-directus/?$",
+        "destination": "/:1/corabase-vs-directus",
         "type": 301
       },
       {
@@ -140,8 +140,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-directus.md",
-        "destination": "/:lang/corabase-vs-directus.md",
+        "regex": "^/(es|de|fr)/rebase-vs-directus\\.md$",
+        "destination": "/:1/corabase-vs-directus.md",
         "type": 301
       },
       {
@@ -150,8 +150,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-strapi",
-        "destination": "/:lang/corabase-vs-strapi",
+        "regex": "^/(es|de|fr)/rebase-vs-strapi/?$",
+        "destination": "/:1/corabase-vs-strapi",
         "type": 301
       },
       {
@@ -160,8 +160,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-strapi.md",
-        "destination": "/:lang/corabase-vs-strapi.md",
+        "regex": "^/(es|de|fr)/rebase-vs-strapi\\.md$",
+        "destination": "/:1/corabase-vs-strapi.md",
         "type": 301
       },
       {
@@ -170,8 +170,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-payload",
-        "destination": "/:lang/corabase-vs-payload",
+        "regex": "^/(es|de|fr)/rebase-vs-payload/?$",
+        "destination": "/:1/corabase-vs-payload",
         "type": 301
       },
       {
@@ -180,8 +180,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-payload.md",
-        "destination": "/:lang/corabase-vs-payload.md",
+        "regex": "^/(es|de|fr)/rebase-vs-payload\\.md$",
+        "destination": "/:1/corabase-vs-payload.md",
         "type": 301
       },
       {
@@ -190,8 +190,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-retool",
-        "destination": "/:lang/corabase-vs-retool",
+        "regex": "^/(es|de|fr)/rebase-vs-retool/?$",
+        "destination": "/:1/corabase-vs-retool",
         "type": 301
       },
       {
@@ -200,8 +200,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-retool.md",
-        "destination": "/:lang/corabase-vs-retool.md",
+        "regex": "^/(es|de|fr)/rebase-vs-retool\\.md$",
+        "destination": "/:1/corabase-vs-retool.md",
         "type": 301
       },
       {
@@ -210,8 +210,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-hasura",
-        "destination": "/:lang/corabase-vs-hasura",
+        "regex": "^/(es|de|fr)/rebase-vs-hasura/?$",
+        "destination": "/:1/corabase-vs-hasura",
         "type": 301
       },
       {
@@ -220,8 +220,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-hasura.md",
-        "destination": "/:lang/corabase-vs-hasura.md",
+        "regex": "^/(es|de|fr)/rebase-vs-hasura\\.md$",
+        "destination": "/:1/corabase-vs-hasura.md",
         "type": 301
       },
       {
@@ -230,8 +230,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-django",
-        "destination": "/:lang/corabase-vs-django",
+        "regex": "^/(es|de|fr)/rebase-vs-django/?$",
+        "destination": "/:1/corabase-vs-django",
         "type": 301
       },
       {
@@ -240,8 +240,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/rebase-vs-django.md",
-        "destination": "/:lang/corabase-vs-django.md",
+        "regex": "^/(es|de|fr)/rebase-vs-django\\.md$",
+        "destination": "/:1/corabase-vs-django.md",
         "type": 301
       },
       {
@@ -350,8 +350,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/admin",
-        "destination": "/:lang/cms",
+        "regex": "^/(es|de|fr)/admin/?$",
+        "destination": "/:1/cms",
         "type": 301
       },
       {
@@ -360,8 +360,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/editing",
-        "destination": "/:lang/cms",
+        "regex": "^/(es|de|fr)/editing/?$",
+        "destination": "/:1/cms",
         "type": 301
       },
       {
@@ -370,7 +370,7 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr)/demo",
+        "regex": "^/(es|de|fr)/demo/?$",
         "destination": "https://demo.corabase.dev",
         "type": 301
       },
@@ -385,8 +385,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr|it|pt)/docs/upgrading/0-17-to-next",
-        "destination": "/:lang/docs/upgrading/0-17-to-0-18/",
+        "regex": "^/(es|de|fr|it|pt)/docs/upgrading/0-17-to-next/?$",
+        "destination": "/:1/docs/upgrading/0-17-to-0-18/",
         "type": 301
       },
       {
@@ -400,13 +400,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr|it|pt)/docs/upgrading/0-40",
-        "destination": "/:lang/docs/upgrading/0-39-to-0-40/",
-        "type": 301
-      },
-      {
-        "source": "/:lang(es|de|fr|it|pt)/docs/upgrading/0-40/",
-        "destination": "/:lang/docs/upgrading/0-39-to-0-40/",
+        "regex": "^/(es|de|fr|it|pt)/docs/upgrading/0-40/?$",
+        "destination": "/:1/docs/upgrading/0-39-to-0-40/",
         "type": 301
       },
       {
@@ -450,8 +445,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr|it|pt)/docs/upgrading/0-18-to-next",
-        "destination": "/:lang/docs/upgrading/0-18-to-0-21/",
+        "regex": "^/(es|de|fr|it|pt)/docs/upgrading/0-18-to-next/?$",
+        "destination": "/:1/docs/upgrading/0-18-to-0-21/",
         "type": 301
       },
       {
@@ -465,13 +460,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr|it|pt)/docs/backend/mongodb",
-        "destination": "/:lang/docs/compatibility/",
-        "type": 301
-      },
-      {
-        "source": "/:lang(es|de|fr|it|pt)/docs/backend/mongodb/",
-        "destination": "/:lang/docs/compatibility/",
+        "regex": "^/(es|de|fr|it|pt)/docs/backend/mongodb/?$",
+        "destination": "/:1/docs/compatibility/",
         "type": 301
       },
       {
@@ -480,8 +470,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr|it|pt)/docs/ai/rebase-connector",
-        "destination": "/:lang/docs/ai/corabase-connector/",
+        "regex": "^/(es|de|fr|it|pt)/docs/ai/rebase-connector/?$",
+        "destination": "/:1/docs/ai/corabase-connector/",
         "type": 301
       },
       {
@@ -490,18 +480,13 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr|it|pt)/docs/ai/rebase-connector/",
-        "destination": "/:lang/docs/ai/corabase-connector/",
-        "type": 301
-      },
-      {
         "source": "/docs/ai/rebase-connector.md",
         "destination": "/docs/ai/corabase-connector.md",
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr|it|pt)/docs/ai/rebase-connector.md",
-        "destination": "/:lang/docs/ai/corabase-connector.md",
+        "regex": "^/(es|de|fr|it|pt)/docs/ai/rebase-connector\\.md$",
+        "destination": "/docs/ai/corabase-connector.md",
         "type": 301
       },
       {
@@ -510,8 +495,8 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr|it|pt)/docs/deployment/rebase-storage",
-        "destination": "/:lang/docs/deployment/corabase-storage/",
+        "regex": "^/(es|de|fr|it|pt)/docs/deployment/rebase-storage/?$",
+        "destination": "/:1/docs/deployment/corabase-storage/",
         "type": 301
       },
       {
@@ -520,18 +505,13 @@
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr|it|pt)/docs/deployment/rebase-storage/",
-        "destination": "/:lang/docs/deployment/corabase-storage/",
-        "type": 301
-      },
-      {
         "source": "/docs/deployment/rebase-storage.md",
         "destination": "/docs/deployment/corabase-storage.md",
         "type": 301
       },
       {
-        "source": "/:lang(es|de|fr|it|pt)/docs/deployment/rebase-storage.md",
-        "destination": "/:lang/docs/deployment/corabase-storage.md",
+        "regex": "^/(es|de|fr|it|pt)/docs/deployment/rebase-storage\\.md$",
+        "destination": "/docs/deployment/corabase-storage.md",
         "type": 301
       }
     ],

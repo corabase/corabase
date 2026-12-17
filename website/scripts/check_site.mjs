@@ -354,6 +354,33 @@ for (const [route, file] of linkPages) {
     for (const [check, detail] of textDefects(readFileSync(file, "utf8"))) fail(route, check, detail);
 }
 
+/* 10. Redirect rules the host can parse. A Firebase Hosting `source` glob
+   captures with `:name` and `:name*` and nothing else: `/:lang(es|de|fr)/x`
+   reads like an Express constraint, but the host never matches it, so the old
+   URL serves the 404 page. 37 rules were dead that way until 2026-12-17, and
+   Search Console reported /es/rebase-vs-directus as not found. A capture that
+   takes a fixed set of values is a `regex` rule: `^/(es|de|fr)/x/?$`, with the
+   group written `:1` in the destination. */
+const constrainedCapture = (source) => /:[A-Za-z_]\w*\(/.test(source);
+{
+    const cases = [
+        ["/:lang(es|de|fr)/rebase-vs-directus", true],
+        ["/:lang(es|de|fr|it|pt)/docs/upgrading/0-40/", true],
+        ["/:lang/rebase-vs-directus", false],
+        ["/blog/:post*", false],
+        ["**/*.@(jpg|png)", false],
+    ];
+    for (const [source, want] of cases) {
+        if (constrainedCapture(source) !== want) {
+            console.error(`check_site self-test failed: ${source} — constrained capture ${want ? "not caught" : "flagged wrongly"}`);
+            process.exit(2);
+        }
+    }
+}
+for (const rule of JSON.parse(readFileSync("firebase.json", "utf8")).hosting.redirects ?? []) {
+    if (rule.source && constrainedCapture(rule.source)) fail(rule.source, "redirect-never-matches", rule.source);
+}
+
 const byCheck = {};
 for (const f of failures) (byCheck[f.check] ??= []).push(f);
 
