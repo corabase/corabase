@@ -235,10 +235,12 @@ export function generateOpenApiSpec(
         },
         // Vector search has been served here since vectors landed and was
         // documented nowhere, so the only way to find it was to read the query
-        // parser. All four are needed together; `vector_search` and `vector`
-        // are ignored unless both are present.
+        // parser. All four are needed together; `vectorSearch` and `vector`
+        // are ignored unless both are present. The snake_case spellings the
+        // parser still reads (`vector_search`, …) are not described: one
+        // spelling is taught.
         {
-            name: "vector_search",
+            name: "vectorSearch",
             in: "query",
             schema: { type: "string" },
             description: "Name of the `vector` property to run a nearest-neighbour search against. Requires `vector`.",
@@ -252,13 +254,13 @@ export function generateOpenApiSpec(
             example: "[0.12,-0.04,0.98]"
         },
         {
-            name: "vector_distance",
+            name: "vectorDistance",
             in: "query",
             schema: { type: "string", enum: ["cosine", "l2", "inner_product"], default: "cosine" },
             description: "Distance function used for ordering."
         },
         {
-            name: "vector_threshold",
+            name: "vectorThreshold",
             in: "query",
             schema: { type: "number" },
             description: "Drop rows farther than this distance. Rows are returned closest-first with a `_distance` field. "
@@ -660,12 +662,12 @@ description: "Whether more records exist beyond this page" },
         // own `find()` had asked for.
         const countNarrowing = new Set([
             "where", "or", "and", "not", "searchString",
-            "vector_search", "vector", "vector_distance", "vector_threshold"
+            "vectorSearch", "vector", "vectorDistance", "vectorThreshold"
         ]);
         const countParameters = [
             ...listQueryParameters()
                 .filter(p => countNarrowing.has(p.name))
-                .map(p => p.name === "vector_threshold"
+                .map(p => p.name === "vectorThreshold"
                     ? { ...p, description: "Count only the rows within this distance of `vector`." }
                     : p),
             ...deletedParameters(collection),
@@ -859,7 +861,7 @@ description: "Whether more records exist beyond this page" },
                 operationId: `create${schemaName}`,
                 parameters: [
                     {
-                        name: "on_conflict",
+                        name: "onConflict",
                         in: "query",
                         required: false,
                         schema: { type: "string" },

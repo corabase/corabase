@@ -80,6 +80,19 @@ function getLastValue(val: unknown): unknown {
 }
 
 /**
+ * A parameter read by its camelCase name, or by the snake_case one it had
+ * before (`vectorSearch`, `vector_search`): the query grammar is camelCase,
+ * and a caller written against the old spelling keeps working. The new name
+ * wins when both are sent. `name` is the spelling the caller used, for an
+ * error that quotes it back.
+ */
+function aliasedValue(query: Record<string, unknown>, camel: string, snake: string): { value: unknown; name: string } {
+    const camelValue = getLastValue(query[camel]);
+    if (camelValue !== undefined && camelValue !== null && camelValue !== "") return { value: camelValue, name: camel };
+    return { value: getLastValue(query[snake]), name: snake };
+}
+
+/**
  * Parse an `or(...)` / `and(...)` logical group from its wire form.
  *
  * The wire carries the inner conditions wrapped in parens (e.g.
@@ -817,7 +830,10 @@ export function parseQueryOptions(
     // and answered with "An unexpected error occurred", because the handler
     // only forwards a message to the client below 500. The caller was told
     // nothing about what it got wrong.
-    const vectorSearchVal = getLastValue(query.vector_search);
+    //
+    // `vectorSearch`, `vectorDistance` and `vectorThreshold`; the snake_case
+    // spellings every client before 0.43 sends are read when they are absent.
+    const vectorSearchVal = aliasedValue(query, "vectorSearch", "vector_search").value;
     const vectorVal = getLastValue(query.vector);
     if (vectorSearchVal && vectorVal) {
         const vectorStr = String(vectorVal);
@@ -838,11 +854,11 @@ export function parseQueryOptions(
         }
         const queryVector = decoded as number[];
 
-        const distanceParamVal = getLastValue(query.vector_distance);
-        const distanceParam = distanceParamVal ? String(distanceParamVal) : "cosine";
+        const distance = aliasedValue(query, "vectorDistance", "vector_distance");
+        const distanceParam = distance.value ? String(distance.value) : "cosine";
         if (distanceParam !== "cosine" && distanceParam !== "l2" && distanceParam !== "inner_product") {
             throw invalidParam(
-                `Invalid \`vector_distance\`: ${distanceParam}. Expected: cosine, l2, or inner_product`,
+                `Invalid \`${distance.name}\`: ${distanceParam}. Expected: cosine, l2, or inner_product`,
                 "INVALID_VECTOR_DISTANCE"
             );
         }
@@ -853,12 +869,13 @@ export function parseQueryOptions(
             distance: distanceParam
         };
 
-        const thresholdVal = getLastValue(query.vector_threshold);
+        const thresholdParam = aliasedValue(query, "vectorThreshold", "vector_threshold");
+        const thresholdVal = thresholdParam.value;
         if (thresholdVal) {
             const threshold = parseFloat(String(thresholdVal));
             if (isNaN(threshold)) {
                 throw invalidParam(
-                    "Invalid `vector_threshold`. Expected a number.",
+                    `Invalid \`${thresholdParam.name}\`. Expected a number.`,
                     "INVALID_VECTOR_THRESHOLD"
                 );
             }

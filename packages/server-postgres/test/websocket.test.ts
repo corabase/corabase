@@ -39,7 +39,11 @@ jest.mock("@corabase/server", () => {
         // this file is that the socket and the HTTP routes give the same answer,
         // which a mocked copy could not show.
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        resolveRequireAuth: require("../../server/src/auth/require-auth").resolveRequireAuth
+        resolveRequireAuth: require("../../server/src/auth/require-auth").resolveRequireAuth,
+        // The real rule: which shape an error frame takes follows the SDK
+        // version the AUTHENTICATE frame names, as on HTTP.
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        clientReadsNewWireShapes: require("../../server/src/api/wire-shapes").clientReadsNewWireShapes
     };
 });
 

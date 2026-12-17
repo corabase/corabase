@@ -7,7 +7,7 @@ import { unusedDb } from "./helpers/spg-c-db";
  * A write that fails keeps the SQLSTATE that says why.
  *
  * The API error handler classifies from the SQLSTATE it finds by walking the
- * cause chain: `42P01` becomes `SCHEMA_DRIFT` with "table X does not exist. Run
+ * cause chain: `42P01` becomes `DATABASE_SCHEMA_STALE` (`SCHEMA_DRIFT` to an older SDK) with "table X does not exist. Run
  * `cora db push`", `42501` becomes `DB_PERMISSION_DENIED` naming row-level
  * security. The write path translated the driver error into a friendly message
  * and returned a bare `new Error(message)` — severing the chain — so every

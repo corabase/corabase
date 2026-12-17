@@ -26,6 +26,7 @@ export {
     assertWriteRequestValid,
     builtInTableClash,
     builtInTableClashMessage,
+    clientReadsNewWireShapes,
     compileLoadedSchema,
     createDdlBootstrapper,
     createEmailService,

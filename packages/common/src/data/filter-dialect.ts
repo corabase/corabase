@@ -534,7 +534,8 @@ function readTuple(field: string, raw: unknown): [WhereFilterOp, unknown] | unde
  * The query-parameter names a REST listing reads as something other than a
  * field filter: pagination and whether to count, sorting, includes,
  * projection, search, the logical groups, the JSON `where` dialect, an
- * aggregate's `select`/`groupBy`, and the soft-delete switches.
+ * aggregate's `select`/`groupBy`, the soft-delete switches, and a create's
+ * upsert target.
  *
  * One list for both ends. The server skips these names when it collects
  * `?<field>=<op>.<value>` filters, and the SDK sends a filter on a column with
@@ -544,7 +545,11 @@ function readTuple(field: string, raw: unknown): [WhereFilterOp, unknown] | unde
  */
 export const RESERVED_QUERY_KEYS: ReadonlySet<string> = new Set([
     "limit", "offset", "page", "after", "orderBy", "include", "fields", "distinct", "count",
-    "searchString", "searchExplain", "vector_search", "vector", "vector_distance", "vector_threshold",
+    "searchString", "searchExplain", "vectorSearch", "vector", "vectorDistance", "vectorThreshold",
+    // A create's upsert target (`POST /data/<table>?onConflict=email`).
+    "onConflict",
+    // The snake_case spellings before 0.43, still read.
+    "vector_search", "vector_distance", "vector_threshold", "on_conflict",
     "or", "and", "not", "where", "select", "groupBy", "deleted", "hard"
 ]);
 

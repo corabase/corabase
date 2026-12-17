@@ -1,0 +1,32 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://corabase.dev/schemas/socket-error-frame.json",
+    "title": "Corabase realtime socket error frame",
+    "description": "Every error the realtime socket sends, as an SDK of 0.43 or later is sent it (the client named in its AUTHENTICATE frame, js/<version>). Three frame types share one shape: AUTH_ERROR (a sign-in refused, or a session that ended), ERROR (a request refused; it carries the requestId of the frame it answers) and error (a subscription or channel refused). payload.error is the HTTP error envelope's error object. The routing fields say which request, subscription or channel the error is about, once, at the top. An older SDK, or a socket that has not signed in, is sent the frames it always was: an error frame's payload.error is a bare string when there is no code, with the text repeated in a top-level error, and a channel is named inside payload as well.",
+    "type": "object",
+    "required": ["type", "payload"],
+    "additionalProperties": false,
+    "properties": {
+        "type": { "enum": ["AUTH_ERROR", "ERROR", "error"] },
+        "requestId": { "type": "string", "description": "The requestId of the frame this answers. Absent on a frame nothing asked for, such as the AUTH_ERROR that ends an expired session." },
+        "subscriptionId": { "type": "string", "description": "The subscription the error is about (error frames)." },
+        "channel": { "type": "string", "description": "The channel the error is about, for a channel frame." },
+        "payload": {
+            "type": "object",
+            "required": ["error"],
+            "additionalProperties": false,
+            "properties": {
+                "error": {
+                    "type": "object",
+                    "required": ["message", "code"],
+                    "additionalProperties": false,
+                    "properties": {
+                        "message": { "type": "string" },
+                        "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+                        "details": {}
+                    }
+                }
+            }
+        }
+    }
+}

@@ -718,7 +718,7 @@ fileNotFound: true });
             const storage = createStorage(mockTransport.transport);
 
             mockTransport.request.mockResolvedValueOnce({
-                data: { files: [],
+                data: { prefixes: [], items: [],
 nextPageToken: "token" }
             });
 
@@ -728,27 +728,50 @@ nextPageToken: "token" }
                 pageToken: "startToken"
             });
 
-            expect(mockTransport.request).toHaveBeenCalledWith("/storage/list?prefix=folder%2F&bucket=my-bucket&maxResults=10&pageToken=startToken");
-            expect(result).toEqual({ files: [],
+            // The page in both spellings: `limit`/`after` for a server of
+            // 0.43 or later, `maxResults`/`pageToken` for an older one.
+            expect(mockTransport.request).toHaveBeenCalledWith(
+                "/storage/list?prefix=folder%2F&bucket=my-bucket&limit=10&maxResults=10&after=startToken&pageToken=startToken"
+            );
+            expect(result).toEqual({ prefixes: [], items: [],
 nextPageToken: "token" });
+        });
+
+        it("reads the { data, meta } listing a server of 0.43 or later answers", async () => {
+            const storage = createStorage(mockTransport.transport);
+            const item = { bucket: "default", fullPath: "folder/a.txt" };
+
+            mockTransport.request.mockResolvedValueOnce({
+                data: { prefixes: [], items: [item] },
+                meta: { limit: 1, hasMore: true, nextCursor: "cursor-2" }
+            });
+            expect(await storage.listObjects("folder/", { maxResults: 1 }))
+                .toEqual({ prefixes: [], items: [item], nextPageToken: "cursor-2" });
+
+            mockTransport.request.mockResolvedValueOnce({
+                data: { prefixes: [], items: [item] },
+                meta: { limit: 1, hasMore: false }
+            });
+            expect(await storage.listObjects("folder/", { maxResults: 1, pageToken: "cursor-2" }))
+                .toEqual({ prefixes: [], items: [item] });
         });
 
         it("works without options", async () => {
             const storage = createStorage(mockTransport.transport);
 
             mockTransport.request.mockResolvedValueOnce({
-                data: { files: [{ name: "a.txt" }] }
+                data: { prefixes: [], items: [{ fullPath: "uploads/a.txt" }] }
             });
 
             const result = await storage.listObjects("uploads/");
             expect(mockTransport.request).toHaveBeenCalledWith("/storage/list?prefix=uploads%2F");
-            expect(result).toEqual({ files: [{ name: "a.txt" }] });
+            expect(result).toEqual({ prefixes: [], items: [{ fullPath: "uploads/a.txt" }] });
         });
 
         it("handles empty path", async () => {
             const storage = createStorage(mockTransport.transport);
 
-            mockTransport.request.mockResolvedValueOnce({ data: { files: [] } });
+            mockTransport.request.mockResolvedValueOnce({ data: { prefixes: [], items: [] } });
 
             await storage.listObjects("");
             // Path would be empty, so it should still call with the query

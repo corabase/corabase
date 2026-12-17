@@ -245,6 +245,22 @@ describe("Error Handler (Hono)", () => {
             expect(body.error.message).toContain("password_hash");
         });
 
+        it.each([
+            ["js/0.43.0", "DATABASE_SCHEMA_STALE"],
+            ["js/0.43.0-rc.1", "DATABASE_SCHEMA_STALE"],
+            ["js/1.0.0-rc.0", "DATABASE_SCHEMA_STALE"],
+            ["js/0.42.9", "SCHEMA_DRIFT"],
+            ["js/0.0.0-dev", "SCHEMA_DRIFT"],
+            ["curl/8.4.0", "SCHEMA_DRIFT"]
+        ])("tells %s the database is behind the code as %s", async (client, code) => {
+            const app = createDbApp(nestedDbError({ code: "42P01", message: "relation \"posts\" does not exist" }));
+            const res = await app.request("/boom", { headers: { "x-corabase-client": client } });
+            expect(res.status).toBe(500);
+            const body: ErrorBody = await res.json();
+            expect(body.error.code).toBe(code);
+            expect(body.error.message).toContain("posts");
+        });
+
         it("exposes the SQLSTATE for other database errors without changing the code", async () => {
             const app = createDbApp(nestedDbError({
                 code: "23505",

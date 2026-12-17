@@ -35,6 +35,12 @@ export interface WsRealtimeService extends RealtimeProvider {
      */
     setClientOptIns?(clientId: string, optIns: ReadonlySet<string>): void;
     /**
+     * Whether the SDK on a socket reads the 1.0 error frames, as its
+     * `AUTHENTICATE` named it. Optional: a provider that sends no error
+     * frames of its own ignores it.
+     */
+    setClientWireShapes?(clientId: string, newShapes: boolean): void;
+    /**
      * What a socket is in and what it was pushed, for the line its close
      * logs. Optional: a provider that keeps no channels need not answer.
      */
@@ -151,6 +157,11 @@ export function createRoutedRealtimeService(opts: RoutedRealtimeOptions): WsReal
         // is the one that reads them.
         setClientOptIns(clientId, optIns) {
             for (const p of all()) p.setClientOptIns?.(clientId, optIns);
+        },
+
+        // Every source: each sends its own error frames.
+        setClientWireShapes(clientId, newShapes) {
+            for (const p of all()) p.setClientWireShapes?.(clientId, newShapes);
         },
 
         // Every source's share: channels live on one, pushes come from each.

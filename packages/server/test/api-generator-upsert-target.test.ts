@@ -142,6 +142,19 @@ describe("POST ?on_conflict=", () => {
         expect(res.status).toBe(400);
     });
 
+    it("reads ?onConflict=, the camelCase spelling since 0.43, the same way", async () => {
+        const { app, saves } = createHarness();
+
+        const res = await post(app, "/users?onConflict=email", { email: "a@b.c", name: "Ada" });
+
+        expect(res.status).toBe(201);
+        expect(saves[0]).toMatchObject({ upsert: true, onConflict: ["email"] });
+
+        const refused = await post(app, "/users?onConflict=name", { name: "Ada" });
+        expect(refused.status).toBe(400);
+        expect((await refused.json() as { error: { message: string } }).error.message).toMatch(/`onConflict`/);
+    });
+
     it("takes a composite target as a comma-separated list", async () => {
         const { app, saves } = createHarness();
 

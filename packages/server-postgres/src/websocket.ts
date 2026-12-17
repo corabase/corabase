@@ -20,7 +20,7 @@ import type { Server, IncomingMessage } from "http";
 import type { Duplex } from "stream";
 import { inspect } from "util";
 import { extractUserFromToken, AccessTokenPayload, safeCompare, resolveRequireAuth, assertWriteRequestValid, assertFieldOpsValid, assertNoFieldOpsOnCreate, declaredErrorAnswer, RUNTIME_DEFAULT_MAX_BODY_SIZE, ApiError, resolveConflictTarget, assertNestedWriteAllowed, assertNoUserUpsert, assertUserCreationBodyValid, createUserThroughAuthTable, isAuthTable, assertRelationReadScopes, assertRelationWriteScopes, type NestedWriteKind, type ServedTable } from "@corabase/server";
-import { logger, getAccessModel, decideImpersonation, isDatabaseUnreachable, DATABASE_UNAVAILABLE_MESSAGE, type ImpersonationCredential } from "@corabase/server";
+import { logger, getAccessModel, decideImpersonation, isDatabaseUnreachable, DATABASE_UNAVAILABLE_MESSAGE, clientReadsNewWireShapes, type ImpersonationCredential } from "@corabase/server";
 
 /**
  * What this socket calls on the realtime side, and all of it.
@@ -43,6 +43,12 @@ export interface SocketRealtimeService {
      * depends on one need not hear about them.
      */
     setClientOptIns?(clientId: string, optIns: ReadonlySet<SocketOptIn>): void;
+    /**
+     * Whether the SDK on this socket reads the 1.0 error frames, as its
+     * `AUTHENTICATE` named it. Optional: a service that sends no error frames
+     * of its own need not hear about it.
+     */
+    setClientWireShapes?(clientId: string, newShapes: boolean): void;
     /**
      * What a socket is in and what it was pushed, for the line its close
      * logs. Optional: without it the line names no channels.
@@ -182,6 +188,12 @@ interface ClientSession {
      * send. Read and logged only; nothing is refused for it.
      */
     client?: string;
+    /**
+     * Whether this socket's SDK reads the 1.0 error frames: 0.43 or later, as
+     * the `client` of its latest `AUTHENTICATE` said, whether or not that
+     * sign-in took (see `clientReadsNewWireShapes`). False until one says so.
+     */
+    newWireShapes?: boolean;
     /** When `user` was last confirmed against the credential, in ms. */
     checkedAt: number;
     /** After a check the auth store could not answer: no channel frame asks again before this, in ms. */
@@ -1239,17 +1251,32 @@ fetchAllowanceAt: Date.now() });
                 // are fire-and-forget — no pending request to reject, no
                 // subscription id — so without it a `RATE_LIMITED` on a
                 // broadcast had nowhere to go but a console warning.
+                //
+                // An SDK of 0.43 or later (see `newWireShapes`) is told the
+                // channel once, at the top, as every routing field is; an
+                // older one reads it inside `payload` too, and still gets it
+                // there. An `AUTHENTICATE` decides by its own `client`, so its
+                // refusal is already in the shape its sender reads.
+                if (type === "AUTHENTICATE") {
+                    const authenticating = clientSessions.get(clientId);
+                    const newShapes = clientReadsNewWireShapes(typeof payload?.client === "string" ? payload.client : undefined);
+                    if (authenticating && authenticating.newWireShapes !== newShapes) {
+                        authenticating.newWireShapes = newShapes;
+                        realtimeService.setClientWireShapes?.(clientId, newShapes);
+                    }
+                }
                 const sendError = (errType: "ERROR" | "AUTH_ERROR", code: string, msg: string) => {
                     const channel = CHANNEL_MESSAGE_TYPES.has(type)
                         ? (payload as { channel?: unknown } | undefined)?.channel
                         : undefined;
+                    const legacyChannel = typeof channel === "string" && !clientSessions.get(clientId)?.newWireShapes;
                     ws.send(JSON.stringify({
                         type: errType,
                         requestId,
                         ...(typeof channel === "string" && { channel }),
                         payload: {
                             error: { message: msg, code },
-                            ...(typeof channel === "string" && { channel })
+                            ...(legacyChannel && { channel })
                         }
                     }));
                 };
