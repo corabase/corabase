@@ -1,5 +1,5 @@
 ---
-sourceHash: be1d6acc25d54de3
+sourceHash: 6fccfece69a4e1c3
 title: REST API
 sidebar_label: REST API
 description: Endpoint API REST generati automaticamente per ogni tabella, con filtri, ordinamento, paginazione e inclusione delle relazioni.
@@ -138,7 +138,7 @@ Per lo stesso motivo, l'uso combinato di `page` e `offset` restituisce un errore
 
 ### Escludere il conteggio
 
-`meta.total` è un `COUNT(*)` su tutte le righe corrispondenti — su tabelle di grandi dimensioni rappresenta gran parte del costo computazionale di una richiesta di elenco. `?count=none` (`GET /api/data/orders?count=none`) lo esclude: `meta.total` non sarà presente, mentre `meta.hasMore` rimarrà esatto (la query richiede una riga in più rispetto alla pagina). `?count=exact` è il valore predefinito; qualsiasi altro valore restituisce un errore 400 `INVALID_COUNT`. Una lettura con `?distinct=true` non viene mai conteggiata, così come una ricerca vettoriale con `vector_threshold` (vedi [Ricerca vettoriale](/docs/backend/vector-search/)).
+`meta.total` è un `COUNT(*)` su tutte le righe corrispondenti — su tabelle di grandi dimensioni rappresenta gran parte del costo computazionale di una richiesta di elenco. `?count=none` (`GET /api/data/orders?count=none`) lo esclude: `meta.total` non sarà presente, mentre `meta.hasMore` rimarrà esatto (la query richiede una riga in più rispetto alla pagina). `?count=exact` è il valore predefinito; qualsiasi altro valore restituisce un errore 400 `INVALID_COUNT`. Una lettura con `?distinct=true` non viene mai conteggiata, così come una ricerca vettoriale con `vectorThreshold` (vedi [Ricerca vettoriale](/docs/backend/vector-search/)).
 
 ### Paginazione basata su cursore
 
@@ -264,7 +264,7 @@ GET /api/data/products?searchString=wireless%20keyboard
 
 ## Ricerca vettoriale
 
-Una tabella dotata di una colonna `col.vector()` supporta la ricerca dei nodi più vicini (nearest-neighbour) sull'elenco: `?vector_search=embedding&vector=[0.15,0.22,-0.05]`, con `vector_distance` e `vector_threshold` opzionali. I parametri, le soglie e il comportamento dei filtri sull'indice sono illustrati in [Ricerca vettoriale](/docs/backend/vector-search/).
+Una tabella dotata di una colonna `col.vector()` supporta la ricerca dei nodi più vicini (nearest-neighbour) sull'elenco: `?vectorSearch=embedding&vector=[0.15,0.22,-0.05]`, con `vectorDistance` e `vectorThreshold` opzionali. I parametri, le soglie e il comportamento dei filtri sull'indice sono illustrati in [Ricerca vettoriale](/docs/backend/vector-search/).
 
 ## Query troppo lunghe per un URL
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 8d0fb31edb1b07dd
+sourceHash: ab3c71f571077cdf
 title: Configuração de Storage
 sidebar_label: Configuração de Storage
 description: Configure backends de sistema de arquivos local, compatíveis com S3 ou GCS/Firebase Storage para uploads de arquivos, imagens e mídia.
@@ -99,7 +99,7 @@ image: col.storage({ path: "products/", source: "media" }),  // Routes to the "m
 | `GET` | `/api/storage/metadata/*` | Tamanho, tipo de conteúdo e metadados personalizados de um objeto, sem seus bytes, além de um token de download de curta duração quando for privado |
 | `POST` | `/api/storage/metadata` | O mesmo para até 100 objetos de uma fonte: corpo `{ keys, storageId? }` |
 | `DELETE` | `/api/storage/file/*` | Excluir um arquivo |
-| `GET` | `/api/storage/list` | Listar objetos sob um prefixo (`prefix`, `bucket`, `maxResults`, `pageToken`, `storageId`). Um `maxResults` menor que 1 ou um `pageToken` que a fonte nunca emitiu resulta em `400 INVALID_LIST_OPTIONS` |
+| `GET` | `/api/storage/list` | Listar objetos sob um prefixo (`prefix`, `bucket`, `limit`, `after`, `storageId`). Um `limit` menor que 1 ou um `after` que a fonte nunca emitiu resulta em `400 INVALID_LIST_OPTIONS` |
 | `POST` | `/api/storage/folder` | Criar um marcador de pasta vazia |
 | `GET` | `/api/storage/sources` | As fontes de storage que este backend disponibiliza, por chave |
 | `OPTIONS` | `/api/storage/tus` | Consultar capacidades suportadas do protocolo TUS |
@@ -115,10 +115,15 @@ com os códigos na [referência de erros](/docs/backend/errors/). `/api/storage/
 `Content-Type`, `Content-Length` e os cabeçalhos de cache.
 
 ```json
-// GET /api/storage/list?prefix=products/images/
+// GET /api/storage/list?prefix=products/images/&limit=100
 { "data": { "items": [ { "bucket": "default", "fullPath": "products/images/a.jpg", "name": "a.jpg",
-  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] } }
+  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] },
+  "meta": { "limit": 100, "hasMore": true, "nextCursor": "products/images/a.jpg" } }
 ```
+
+Uma listagem pagina como uma listagem de dados: `limit` é o tamanho da página (1000 quando você não envia nenhum), e `meta.nextCursor`, presente enquanto `meta.hasMore` for verdadeiro, volta como `after` para a próxima página. O cursor é opaco: devolva-o sem alterações. O SDK `@corabase/client` pagina por você via `listObjects(prefix, { maxResults, pageToken })`.
+
+Esse formato `{ data, meta }` é o que um backend responde a um SDK 0.43 ou posterior, que se identifica em `x-corabase-client`. Qualquer outro chamador recebe a resposta de antes da 0.43, com o cursor dentro de `data` como `nextPageToken` e sem `meta`; os nomes de requisição anteriores à 0.43, `maxResults` e `pageToken`, ainda são lidos quando `limit` e `after` estão ausentes.
 
 Uma listagem descreve cada arquivo retornado: seu `size` em bytes e
 `updated`, quando foi gravado pela última vez, no storage local, S3 e GCS, e seu
@@ -139,6 +144,7 @@ sem token mesmo quando `requireAuth` está ativado. Ele lista as fontes (sua cha
 um arquivo, e o SDK cliente o lê para configurar suas fontes, o que pode ocorrer antes de qualquer usuário fazer login. Um aplicativo que
 lê uma fonte `direct` anonimamente também precisa dele. Todas as rotas que listam, leem ou gravam um arquivo mantêm sua autenticação.
 `DELETE /api/storage/file/*` e `POST /api/storage/folder` trazem apenas uma `message`, já que não há nada a retornar.
+Um `GET /api/storage/metadata/` ou um `DELETE /api/storage/file/` que não nomeia nenhum objeto é recusado no envelope, `404 NOT_FOUND` e `400 BAD_REQUEST`, a um SDK 0.43 ou posterior; qualquer outro chamador ainda recebe as respostas de antes da 0.43 (`404 { "data": null, "fileNotFound": true }` e `200 { "message": "No file to delete" }`).
 
 No S3 e no GCS, o `bucket` precisa ser um dos que a fonte atende, tanto na gravação quanto na
 leitura: um upload, um `POST /api/storage/folder` ou um upload TUS que especifique qualquer outro

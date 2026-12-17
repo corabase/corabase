@@ -74,7 +74,7 @@ It is already documented, in two places rather than one:
 - [Querying Data → Vector Search](/docs/sdk/aggregates-and-search#vector-search) — the SDK
   method, the `_distance` field it adds to each row, and the caveats
 - [REST API → Vector Search](/docs/backend/api#vector-search) — the
-  `vector_search`, `vector`, `vector_distance` and `vector_threshold` query
+  `vectorSearch`, `vector`, `vectorDistance` and `vectorThreshold` query
   parameters
 
 Three things to know before designing around it. **Corabase stores and searches

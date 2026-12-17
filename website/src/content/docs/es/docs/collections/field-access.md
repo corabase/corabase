@@ -1,5 +1,5 @@
 ---
-sourceHash: 649846b8840909db
+sourceHash: 5565ae2ca966b811
 title: Acceso a campos
 sidebar_label: Acceso a campos
 description: "Permisos de lectura y escritura por columna según el rol con .access(), columnas que nunca salen del servidor con .private() y columnas que los clientes no pueden escribir con .readOnly(). Un emisor de llamada al que las políticas de fila le permiten el paso sigue sin recibir una columna que sus roles no pueden leer."
@@ -155,7 +155,7 @@ error ortográfico que no existe. **Los nombres de los campos son públicos; los
 Excepto en el caso de una columna `.private()`. OpenAPI, `describe_table` y el SDK generado
 la omiten, por lo que su nombre no es público, y un mensaje de "no legible" confirmaría
 su existencia. Un filtro, `orderBy`, `fields`, `include`, `select` o `groupBy` de agregado,
-o `vector_search` que mencione una de ellas recibe exactamente la respuesta que obtiene un nombre
+o `vectorSearch` que mencione una de ellas recibe exactamente la respuesta que obtiene un nombre
 mal escrito: `UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`,
 `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` o `UNKNOWN_VECTOR_PROPERTY`, con el mismo
 mensaje y detalles, y ninguna respuesta de campo desconocido la incluye entre los

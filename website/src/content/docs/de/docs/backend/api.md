@@ -1,5 +1,5 @@
 ---
-sourceHash: be1d6acc25d54de3
+sourceHash: 6fccfece69a4e1c3
 title: REST API
 sidebar_label: REST API
 description: Automatisch generierte REST-API-Endpunkte für jede Tabelle mit Filterung, Sortierung, Paginierung und Einbindung von Relationen.
@@ -138,7 +138,7 @@ Aus demselben Grund führen `page` und `offset` zusammen zu einem 400 `PAGE_WITH
 
 ### Zählung überspringen
 
-`meta.total` ist ein `COUNT(*)` über jede passende Zeile — bei einer großen Tabelle der Hauptaufwand einer Listenanfrage. `?count=none` (`GET /api/data/orders?count=none`) überspringt dies: kein `meta.total`, während `meta.hasMore` exakt bleibt (der Lesevorgang fordert eine Zeile mehr als die Seite an). `?count=exact` ist der Standardwert; jeder andere Wert führt zu einem 400 `INVALID_COUNT`. Ein Lesevorgang mit `?distinct=true` wird nie gezählt, ebenso wenig wie eine Vektorsuche mit einem `vector_threshold` (siehe [Vektorsuche](/docs/backend/vector-search/)).
+`meta.total` ist ein `COUNT(*)` über jede passende Zeile — bei einer großen Tabelle der Hauptaufwand einer Listenanfrage. `?count=none` (`GET /api/data/orders?count=none`) überspringt dies: kein `meta.total`, während `meta.hasMore` exakt bleibt (der Lesevorgang fordert eine Zeile mehr als die Seite an). `?count=exact` ist der Standardwert; jeder andere Wert führt zu einem 400 `INVALID_COUNT`. Ein Lesevorgang mit `?distinct=true` wird nie gezählt, ebenso wenig wie eine Vektorsuche mit einem `vectorThreshold` (siehe [Vektorsuche](/docs/backend/vector-search/)).
 
 ### Cursor-Paginierung
 
@@ -264,7 +264,7 @@ GET /api/data/products?searchString=wireless%20keyboard
 
 ## Vektorsuche
 
-Eine Tabelle mit einer `col.vector()`-Spalte unterstützt eine Nearest-Neighbour-Suche bei der Auflistung: `?vector_search=embedding&vector=[0.15,0.22,-0.05]`, mit optionalem `vector_distance` und `vector_threshold`. Die Parameter, Schwellenwerte und wie sich Filter auf dem Index verhalten, finden Sie unter [Vektorsuche](/docs/backend/vector-search/).
+Eine Tabelle mit einer `col.vector()`-Spalte unterstützt eine Nearest-Neighbour-Suche bei der Auflistung: `?vectorSearch=embedding&vector=[0.15,0.22,-0.05]`, mit optionalem `vectorDistance` und `vectorThreshold`. Die Parameter, Schwellenwerte und wie sich Filter auf dem Index verhalten, finden Sie unter [Vektorsuche](/docs/backend/vector-search/).
 
 ## Abfragen, die zu lang für eine URL sind
 

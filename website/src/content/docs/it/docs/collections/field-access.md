@@ -1,5 +1,5 @@
 ---
-sourceHash: 649846b8840909db
+sourceHash: 5565ae2ca966b811
 title: Accesso ai campi
 sidebar_label: Accesso ai campi
 description: "Permessi di lettura e scrittura per colonna in base al ruolo con .access(), colonne che non lasciano mai il server con .private() e colonne che i client non possono scrivere con .readOnly(). Un chiamante autorizzato dalle policy della riga non riceve comunque una colonna che i suoi ruoli non possono leggere."
@@ -107,7 +107,7 @@ Senza questo comportamento, il valore sarebbe leggibile un predicato alla volta:
 
 L'errore **indica il nome del campo**. È una scelta voluta, non una svista: il documento OpenAPI pubblicato elenca ogni colonna di ogni tabella — viene servito dall'applicazione, non dal router dati autenticato — quindi i nomi dei campi sono già pubblici. Nascondere il nome qui non proteggerebbe nulla e risponderebbe a un vero refuso del chiamante con "unknown field" (campo sconosciuto), portandolo a cercare un errore di battitura inesistente. **I nomi dei campi sono pubblici; i valori dei campi non lo sono.**
 
-Fanno eccezione le colonne `.private()`. OpenAPI, `describe_table` e l'SDK generato le omettono, quindi il loro nome non è pubblico, e un errore "not readable" confermerebbe la loro esistenza. Un filtro, `orderBy`, `fields`, `include`, un `select` o `groupBy` aggregato, o un `vector_search` che fa riferimento a una colonna privata riceve esattamente la stessa risposta di un nome errato — `UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`, `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` o `UNKNOWN_VECTOR_PROPERTY`, con lo stesso messaggio e dettagli — e nessuna risposta di campo sconosciuto la elenca tra i campi validi.
+Fanno eccezione le colonne `.private()`. OpenAPI, `describe_table` e l'SDK generato le omettono, quindi il loro nome non è pubblico, e un errore "not readable" confermerebbe la loro esistenza. Un filtro, `orderBy`, `fields`, `include`, un `select` o `groupBy` aggregato, o un `vectorSearch` che fa riferimento a una colonna privata riceve esattamente la stessa risposta di un nome errato — `UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`, `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` o `UNKNOWN_VECTOR_PROPERTY`, con lo stesso messaggio e dettagli — e nessuna risposta di campo sconosciuto la elenca tra i campi validi.
 
 ### Scritture
 

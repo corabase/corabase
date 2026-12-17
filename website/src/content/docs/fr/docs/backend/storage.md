@@ -1,5 +1,5 @@
 ---
-sourceHash: 8d0fb31edb1b07dd
+sourceHash: ab3c71f571077cdf
 title: Configuration du stockage
 sidebar_label: Configuration du stockage
 description: Configurez les backends de stockage sur système de fichiers local, compatibles S3 ou GCS/Firebase Storage pour les téléversements de fichiers, les images et les médias.
@@ -99,7 +99,7 @@ image: col.storage({ path: "products/", source: "media" }),  // Routes to the "m
 | `GET` | `/api/storage/metadata/*` | Taille, type de contenu et métadonnées personnalisées d'un objet, sans ses octets, ainsi qu'un jeton de téléchargement à courte durée de vie lorsqu'il est privé |
 | `POST` | `/api/storage/metadata` | La même chose pour jusqu'à 100 objets d'une même source : corps `{ keys, storageId? }` |
 | `DELETE` | `/api/storage/file/*` | Supprimer un fichier |
-| `GET` | `/api/storage/list` | Lister les objets sous un préfixe (`prefix`, `bucket`, `maxResults`, `pageToken`, `storageId`). Un `maxResults` inférieur à 1, ou un `pageToken` que la source n'a jamais émis, renvoie `400 INVALID_LIST_OPTIONS` |
+| `GET` | `/api/storage/list` | Lister les objets sous un préfixe (`prefix`, `bucket`, `limit`, `after`, `storageId`). Un `limit` inférieur à 1, ou un `after` que la source n'a jamais émis, renvoie `400 INVALID_LIST_OPTIONS` |
 | `POST` | `/api/storage/folder` | Créer un marqueur de dossier vide |
 | `GET` | `/api/storage/sources` | Les sources de stockage desservies par ce backend, par clé |
 | `OPTIONS` | `/api/storage/tus` | Interroger les fonctionnalités supportées du protocole TUS |
@@ -111,15 +111,21 @@ image: col.storage({ path: "products/", source: "media" }),  // Routes to the "m
 **Ce qu'ils retournent.** Une enveloppe unique, identique à celle utilisée par `/api/data` : la charge utile se trouve sous `data`, et un échec est sous la forme `{ "error": { message, code, requestId } }` avec les codes de la [référence des erreurs](/docs/backend/errors/). `/api/storage/file/*` fait exception, car sa charge utile est le fichier lui-même — il renvoie les octets, avec les en-têtes `Content-Type`, `Content-Length` et de mise en cache.
 
 ```json
-// GET /api/storage/list?prefix=products/images/
+// GET /api/storage/list?prefix=products/images/&limit=100
 { "data": { "items": [ { "bucket": "default", "fullPath": "products/images/a.jpg", "name": "a.jpg",
-  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] } }
+  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] },
+  "meta": { "limit": 100, "hasMore": true, "nextCursor": "products/images/a.jpg" } }
 ```
+
+Un listage se pagine comme un listage de données : `limit` est la taille de page (1000 si vous n'en envoyez pas), et `meta.nextCursor`, présent tant que `meta.hasMore` est vrai, revient en `after` pour la page suivante. Le curseur est opaque : renvoyez-le sans modification. Le SDK `@corabase/client` pagine pour vous via `listObjects(prefix, { maxResults, pageToken })`.
+
+Cette forme `{ data, meta }` est celle qu'un backend répond à un SDK 0.43 ou ultérieur, qui s'identifie dans `x-corabase-client`. Tout autre appelant reçoit la réponse d'avant 0.43, avec le curseur dans `data` sous le nom `nextPageToken` et sans `meta` ; les noms de requête d'avant 0.43, `maxResults` et `pageToken`, sont toujours lus quand `limit` et `after` sont absents.
 
 Un listing décrit chaque fichier retourné : sa taille `size` en octets et `updated`, date de sa dernière écriture, sur le stockage local, S3 et GCS, ainsi que son `contentType` sur le stockage local et GCS. Un listing S3 ne transporte pas le type, il est donc absent sur S3, mais `/api/storage/metadata/*` continue de le fournir. Un dossier dans `prefixes` n'en contient aucun, tout comme un `StorageController` personnalisé qui ne les définirait pas.
 
 `POST /api/storage/upload` renvoie `201` avec les informations `{ key, bucket, storageUrl }` de l'objet stocké sous `data` ;
 `GET /api/storage/metadata/*` renvoie les métadonnées de l'objet et, pour un objet privé, le `token` à courte durée de vie ; `POST /api/storage/metadata` renvoie un objet indexé par les chemins qui lui ont été passés, chacun contenant ce que le `GET` aurait renvoyé (voir ci-dessous). Un dossier n'est pas un objet : un appel `/metadata` sur une clé se terminant par `/` renvoie `404` sur tous les stockages, même lorsque S3 ou GCS conserve un marqueur `folder/`, aucun jeton de téléchargement n'est donc émis pour un préfixe ; `GET /api/storage/sources` renvoie le tableau des sources configurées, avec `configured: true`. Sur un déploiement sans aucun stockage configuré, il répond `200 {"data": [], "configured": false}`, tandis que toutes les autres routes renvoient `501 STORAGE_NOT_CONFIGURED`. `GET /api/auth/config` signale la même situation avec `storage: false`, ce qui permet à un client d'éviter de poser la question. `GET /api/storage/sources` est public : il répond sans jeton même lorsque `requireAuth` est activé. Il indique le nom des sources (leur clé, moteur, transport et libellé) et jamais un fichier, et le SDK client le lit pour initialiser ses sources, ce qui peut se produire avant que quiconque ne soit connecté. Une application lisant une source `direct` de manière anonyme en a également besoin. Toutes les routes qui listent, lisent ou écrivent un fichier conservent leur authentification. `DELETE /api/storage/file/*` et `POST /api/storage/folder` ne transportent qu'un `message`, puisqu'il n'y a rien à retourner.
+Un `GET /api/storage/metadata/` ou un `DELETE /api/storage/file/` qui ne nomme aucun objet est refusé dans l'enveloppe, `404 NOT_FOUND` et `400 BAD_REQUEST`, à un SDK 0.43 ou ultérieur ; tout autre appelant reçoit toujours les réponses d'avant 0.43 (`404 { "data": null, "fileNotFound": true }` et `200 { "message": "No file to delete" }`).
 
 Sur S3 et GCS, un `bucket` doit être l'un de ceux desservis par la source, en écriture comme en lecture : un téléversement, un `POST /api/storage/folder` ou un téléversement TUS désignant tout autre bucket renvoie `404 UNKNOWN_STORAGE_SOURCE`, tout comme le listing. Le stockage local crée toujours un bucket lors de sa première écriture.
 

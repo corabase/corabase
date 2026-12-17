@@ -538,8 +538,10 @@ List files and folders in a given prefix.
 |-----------|------|---------|-------------|
 | `prefix` | `string` | `""` | Path prefix to list (also accepts `path` for backward compat) |
 | `bucket` | `string` | `"default"` (local) | Bucket name |
-| `maxResults` | `number` | `1000` | Maximum number of results. Below 1 is `400 INVALID_LIST_OPTIONS` |
-| `pageToken` | `string` | — | Pagination token from previous response. One the source never issued is `400 INVALID_LIST_OPTIONS` |
+| `limit` | `number` | `1000` | Page size. Below 1 is `400 INVALID_LIST_OPTIONS` |
+| `after` | `string` | — | `meta.nextCursor` from the previous page, unchanged. One the source never issued is `400 INVALID_LIST_OPTIONS` |
+
+`maxResults` and `pageToken`, the names before 0.43, are still read when `limit` and `after` are absent.
 
 > Listing is **one level deep**: files land in `items`, immediate subfolders in `prefixes`. "Everything under this prefix" needs an explicit recursive walk over `prefixes`.
 
@@ -553,15 +555,17 @@ List files and folders in a given prefix.
     ],
     "prefixes": [
       { "bucket": "default", "fullPath": "images/thumbnails", "name": "thumbnails" }
-    ],
-    "nextPageToken": "n.dGh1bWJuYWlscw"
-  }
+    ]
+  },
+  "meta": { "limit": 1000, "hasMore": true, "nextCursor": "n.dGh1bWJuYWlscw" }
 }
 ```
 
-- `items` — files in the prefix
-- `prefixes` — subdirectories/folders in the prefix
-- `nextPageToken` — pass to the next request for pagination (only present if more results exist)
+- `data.items` — files in the prefix
+- `data.prefixes` — subdirectories/folders in the prefix
+- `meta.hasMore` / `meta.nextCursor` — whether there is another page, and the cursor to send back as `after` (present only while `hasMore`)
+
+That `{ data, meta }` shape is answered to an SDK of 0.43 or later (`x-corabase-client: js/<version>`). Any other caller, `curl` included, is answered as before 0.43: no `meta`, and the cursor inside `data` as `nextPageToken`. `client.storage.listObjects()` reads both and returns `nextPageToken`.
 
 For S3, listing uses the `Delimiter: "/"` for folder-like behavior via `ListObjectsV2Command`.
 

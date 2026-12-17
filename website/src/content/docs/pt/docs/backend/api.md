@@ -1,5 +1,5 @@
 ---
-sourceHash: be1d6acc25d54de3
+sourceHash: 6fccfece69a4e1c3
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST gerados automaticamente para cada tabela, com filtragem, ordenação, paginação e inclusão de relações.
@@ -138,7 +138,7 @@ Pelo mesmo motivo, `page` e `offset` juntos resultam em um 400 `PAGE_WITH_OFFSET
 
 ### Omitindo a contagem
 
-`meta.total` é um `COUNT(*)` sobre todas as linhas correspondentes — em uma tabela grande, a maior parte do custo de uma requisição de listagem. `?count=none` (`GET /api/data/orders?count=none`) o ignora: sem `meta.total`, enquanto `meta.hasMore` permanece exato (a leitura solicita uma linha além da página). `?count=exact` é o padrão; qualquer outro valor resulta em um 400 `INVALID_COUNT`. Uma leitura com `?distinct=true` nunca é contada, nem uma busca vetorial com um `vector_threshold` (consulte [Busca vetorial](/docs/backend/vector-search/)).
+`meta.total` é um `COUNT(*)` sobre todas as linhas correspondentes — em uma tabela grande, a maior parte do custo de uma requisição de listagem. `?count=none` (`GET /api/data/orders?count=none`) o ignora: sem `meta.total`, enquanto `meta.hasMore` permanece exato (a leitura solicita uma linha além da página). `?count=exact` é o padrão; qualquer outro valor resulta em um 400 `INVALID_COUNT`. Uma leitura com `?distinct=true` nunca é contada, nem uma busca vetorial com um `vectorThreshold` (consulte [Busca vetorial](/docs/backend/vector-search/)).
 
 ### Paginação por cursor
 
@@ -264,7 +264,7 @@ GET /api/data/products?searchString=wireless%20keyboard
 
 ## Busca vetorial
 
-Uma tabela com uma coluna `col.vector()` aceita uma busca por vizinhos mais próximos na listagem: `?vector_search=embedding&vector=[0.15,0.22,-0.05]`, com `vector_distance` e `vector_threshold` opcionais. Os parâmetros, limites e como os filtros se comportam no índice estão em [Busca vetorial](/docs/backend/vector-search/).
+Uma tabela com uma coluna `col.vector()` aceita uma busca por vizinhos mais próximos na listagem: `?vectorSearch=embedding&vector=[0.15,0.22,-0.05]`, com `vectorDistance` e `vectorThreshold` opcionais. Os parâmetros, limites e como os filtros se comportam no índice estão em [Busca vetorial](/docs/backend/vector-search/).
 
 ## Consultas longas demais para uma URL
 

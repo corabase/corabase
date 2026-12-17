@@ -1,5 +1,5 @@
 ---
-sourceHash: 0566eb7e2481737d
+sourceHash: 06f8a34ca63c1aa1
 title: Endpunkt-Index
 sidebar_label: Endpunkt-Index
 description: Jede HTTP-Route, die ein Corabase-Backend bereitstellt – Daten, Auth, Speicher, Admin, Meta – mit dem jeweiligen Gate und der Seite, die sie erklärt.
@@ -65,7 +65,7 @@ deren Parameter, wobei `select` bei `/aggregate` erforderlich ist.
 
 Textsuche, Vektorsuche, das Einbinden von Relationen und die Feldauswahl *sind* Abfrageparameter
 bei `GET /api/data/:slug` anstelle von Routen – `searchString`,
-`vector_search`, `include`, `fields`. Siehe [REST-API](/docs/backend/api/).
+`vectorSearch`, `include`, `fields`. Siehe [REST-API](/docs/backend/api/).
 
 Ein Projekt, das keine Tabellen deklariert und keine introspektiert, liefert unter diesem
 Präfix ein einziges `404 NO_TABLES` aus. Siehe [Nur Backend](/docs/getting-started/headless/).

@@ -98,7 +98,7 @@ image: col.storage({ path: "products/", source: "media" }),  // Routes to the "m
 | `GET` | `/api/storage/metadata/*` | Size, content type and custom metadata of one object, without its bytes, plus a short-lived download token when it is private |
 | `POST` | `/api/storage/metadata` | The same for up to 100 objects of one source: body `{ keys, storageId? }` |
 | `DELETE` | `/api/storage/file/*` | Delete a file |
-| `GET` | `/api/storage/list` | List objects under a prefix (`prefix`, `bucket`, `maxResults`, `pageToken`, `storageId`). A `maxResults` below 1, or a `pageToken` the source never issued, is `400 INVALID_LIST_OPTIONS` |
+| `GET` | `/api/storage/list` | List objects under a prefix (`prefix`, `bucket`, `limit`, `after`, `storageId`). A `limit` below 1, or an `after` the source never issued, is `400 INVALID_LIST_OPTIONS` |
 | `POST` | `/api/storage/folder` | Create an empty folder marker |
 | `GET` | `/api/storage/sources` | The storage sources this backend serves, by key |
 | `OPTIONS` | `/api/storage/tus` | Query supported TUS protocol capabilities |
@@ -114,10 +114,23 @@ is the exception, because its payload is the file — it answers the bytes, with
 `Content-Type`, `Content-Length` and the caching headers.
 
 ```json
-// GET /api/storage/list?prefix=products/images/
+// GET /api/storage/list?prefix=products/images/&limit=100
 { "data": { "items": [ { "bucket": "default", "fullPath": "products/images/a.jpg", "name": "a.jpg",
-  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] } }
+  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] },
+  "meta": { "limit": 100, "hasMore": true, "nextCursor": "products/images/a.jpg" } }
 ```
+
+A listing pages the way a data listing does: `limit` is the page size (1000
+when you send none), and `meta.nextCursor`, present while `meta.hasMore` is
+true, goes back as `after` for the next page. The cursor is opaque: pass it
+back unchanged. The `@corabase/client` SDK pages for you through
+`listObjects(prefix, { maxResults, pageToken })`.
+
+That `{ data, meta }` shape is what a backend answers an SDK of 0.43 or later,
+which names itself in `x-corabase-client`. Any other caller is answered as
+before 0.43, with the cursor inside `data` as `nextPageToken` and no `meta`;
+the request names before 0.43, `maxResults` and `pageToken`, are still read
+when `limit` and `after` are absent.
 
 A listing describes each file it returns: its `size` in bytes and
 `updated`, when it was last written, on local storage, S3 and GCS, and its
@@ -138,6 +151,9 @@ without a token even when `requireAuth` is on. It names the sources (their key, 
 a file, and the client SDK reads it to wire up its sources, which can happen before anyone has signed in. An app that
 reads a `direct` source anonymously needs it too. Every route that lists, reads or writes a file keeps its auth.
 `DELETE /api/storage/file/*` and `POST /api/storage/folder` carry only a `message`, since there is nothing to return.
+A `GET /api/storage/metadata/` or a `DELETE /api/storage/file/` that names no object is refused in the envelope,
+`404 NOT_FOUND` and `400 BAD_REQUEST`, to an SDK of 0.43 or later; any other caller still gets the answers it got
+before 0.43 (`404 { "data": null, "fileNotFound": true }` and `200 { "message": "No file to delete" }`).
 
 On S3 and GCS, a `bucket` has to be one the source serves, on writes as on
 reads: an upload, a `POST /api/storage/folder` or a TUS upload naming any other

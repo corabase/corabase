@@ -1,5 +1,5 @@
 ---
-sourceHash: 52af98d5a42b080c
+sourceHash: aa92c8b1a6201a61
 title: Schreiben über REST
 sidebar_label: Schreiben über REST
 description: Idempotenz-Schlüssel, bedingte Schreibvorgänge mit ETag und If-Match, Feldoperationen, Upserts auf einem natürlichen Schlüssel, return=minimal und tabellenübergreifende Batches.
@@ -16,7 +16,7 @@ der nichts davon anfordert, verhält sich genau wie bisher.
 verändern. Alle fünf sind pro Anfrage optional (Opt-in), sodass sich für eine
 Anfrage, die dies nicht anfordert, nichts ändert. Die verschachtelten Routen
 (`/api/data/authors/42/posts`) führen denselben Schreibcode aus wie die Root-Routen, daher
-gilt alles in diesem Abschnitt auch für sie, mit Ausnahme von `?on_conflict=`.
+gilt alles in diesem Abschnitt auch für sie, mit Ausnahme von `?onConflict=`.
 
 Der Body eines Schreibvorgangs muss ein JSON-Objekt sein. `null`, eine Zahl, ein String oder ein Array führt zu
 einem `400 BAD_REQUEST`.
@@ -186,13 +186,13 @@ prozessinterne Schreibvorgänge über `corabase.data`, welche die Validierung au
 
 ### Upsert auf einem natürlichen Schlüssel
 
-`POST /api/data/:slug?on_conflict=sku` fügt die Zeile ein oder aktualisiert diejenige,
+`POST /api/data/:slug?onConflict=sku` fügt die Zeile ein oder aktualisiert diejenige,
 die diese SKU bereits enthält, anstatt daran zu scheitern. Die Bulk-Route akzeptiert
 dasselbe Ziel als `onConflict` neben `upsert: true`, und das gilt auch für jede `upsert`-
-Operation eines Batches.
+Operation eines Batches. Vor 0.43 hieß der Query-Parameter `?on_conflict=`; ein Backend liest diese Schreibweise weiterhin, wenn `onConflict` fehlt.
 
 ```bash
-curl -X POST '/api/data/products?on_conflict=sku' \
+curl -X POST '/api/data/products?onConflict=sku' \
      -d '{"sku": "LAMP-01", "name": "Desk lamp", "price": 39}'
 
 curl -X POST /api/data/products/bulk -d '{
@@ -212,7 +212,7 @@ mit *there is no unique or exclusion constraint matching the ON CONFLICT specifi
 Die Angabe eines Ziels ohne `upsert: true` bei einem Bulk-Schreibvorgang führt ebenfalls zu einem `400`:
 Ein stillschweigendes Ignorieren würde einen wiederholbaren Import in einen duplizierenden verwandeln.
 
-`?on_conflict=` wird bei einer verschachtelten Erstellung abgelehnt (`INVALID_CONFLICT_TARGET`). Die
+`?onConflict=` wird bei einer verschachtelten Erstellung abgelehnt (`INVALID_CONFLICT_TARGET`). Die
 Zeile, auf die es zutrifft, könnte unter einem anderen übergeordneten Element liegen, und der Upsert würde sie
 unter dieses verschieben. Senden Sie den Upsert an die eigene Route der Tabelle.
 
@@ -236,7 +236,7 @@ würde jede „Neu in dieser Woche“-Abfrage zunichtemachen.
 #### Nicht auf der Auth-Tabelle
 
 Die Auth-Tabelle (die mit `defineAuthTable` deklarierte) verweigert einen Upsert an jeder
-Stelle – `?on_conflict=`, `/bulk` mit `upsert: true`, eine `_batch`-`upsert`-
+Stelle – `?onConflict=`, `/bulk` mit `upsert: true`, eine `_batch`-`upsert`-
 Operation, das `upsert()` des SDKs und der Realtime-Socket – mit einem `400`
 (`INVALID_CONFLICT_TARGET`). Ihre Zeilen sind die Benutzer, und das Erstellen und
 Ändern eines Benutzers folgen unterschiedlichen Regeln: Eine Erstellung hasht das Passwort, normalisiert

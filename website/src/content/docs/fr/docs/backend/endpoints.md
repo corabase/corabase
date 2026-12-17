@@ -1,5 +1,5 @@
 ---
-sourceHash: 0566eb7e2481737d
+sourceHash: 06f8a34ca63c1aa1
 title: Index des points de terminaison
 sidebar_label: Index des points de terminaison
 description: Toutes les routes HTTP montées par un backend Corabase — données, authentification, stockage, administration, méta — avec les conditions d'accès (gates) de chacune et la page associée.
@@ -49,7 +49,7 @@ Généré par table, de sorte que les chemins utilisent vos slugs plutôt qu'une
 
 Le comptage et l'agrégation sont des routes à part entière, enregistrées avant `/:id` pour éviter qu'`aggregate` ne soit interprété comme un identifiant d'entité. `?select=` et `?groupBy=` sont leurs paramètres, et `select` est requis sur `/aggregate`.
 
-La recherche textuelle, la recherche vectorielle, l'inclusion de relations et la sélection de champs *sont* des paramètres de requête sur `GET /api/data/:slug` plutôt que des routes — `searchString`, `vector_search`, `include`, `fields`. Voir l'[API REST](/docs/backend/api/).
+La recherche textuelle, la recherche vectorielle, l'inclusion de relations et la sélection de champs *sont* des paramètres de requête sur `GET /api/data/:slug` plutôt que des routes — `searchString`, `vectorSearch`, `include`, `fields`. Voir l'[API REST](/docs/backend/api/).
 
 Un projet qui ne déclare aucune table et n'en inspecte aucune sert ce préfixe avec une seule réponse `404 NO_TABLES`. Voir [Backend uniquement](/docs/getting-started/headless/).
 

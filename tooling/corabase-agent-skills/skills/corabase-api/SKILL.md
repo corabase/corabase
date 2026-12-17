@@ -207,17 +207,17 @@ that `orderBy` accepts:
 ### Vector Search
 
 Nearest-neighbour search over a property of type `vector`. All four parameters
-below work together; `vector_search` and `vector` are both required.
+below work together; `vectorSearch` and `vector` are both required.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `vector_search` | string | Name of the `vector` property |
+| `vectorSearch` | string | Name of the `vector` property |
 | `vector` | JSON array | Query embedding, e.g. `[0.12,-0.04,0.98]`. Length must match the property's `dimensions` |
-| `vector_distance` | string | `cosine` (default), `l2`, or `inner_product` |
-| `vector_threshold` | number | Drop rows farther than this |
+| `vectorDistance` | string | `cosine` (default), `l2`, or `inner_product` |
+| `vectorThreshold` | number | Drop rows farther than this |
 
 ```
-?vector_search=embedding&vector=%5B0.12%2C-0.04%5D&vector_threshold=0.35
+?vectorSearch=embedding&vector=%5B0.12%2C-0.04%5D&vectorThreshold=0.35
 ```
 
 Rows come back closest-first, each with a `_distance`. Other filters apply
@@ -245,7 +245,7 @@ Use `*` to include all relations:
 
 These parameter names are reserved and will NOT be interpreted as filter fields:
 
-`limit`, `offset`, `page`, `after`, `orderBy`, `include`, `fields`, `distinct`, `count`, `searchString`, `searchExplain`, `vector_search`, `vector`, `vector_distance`, `vector_threshold`, `or`, `and`, `not`, `where`, `select`, `groupBy`, `deleted`, `hard`
+`limit`, `offset`, `page`, `after`, `orderBy`, `include`, `fields`, `distinct`, `count`, `searchString`, `searchExplain`, `vectorSearch`, `vector`, `vectorDistance`, `vectorThreshold`, `onConflict`, `or`, `and`, `not`, `where`, `select`, `groupBy`, `deleted`, `hard`, and the snake_case spellings before 0.43 that are still read (`vector_search`, `vector_distance`, `vector_threshold`, `on_conflict`)
 
 ## Response Format
 

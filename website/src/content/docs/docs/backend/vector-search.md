@@ -8,7 +8,7 @@ A table with a `col.vector()` column can be searched by similarity: the nearest
 rows to a query vector, by a pgvector distance computed in the database query.
 
 ```bash
-GET /api/data/products?vector_search=embedding&vector=[0.15,0.22,-0.05]&vector_distance=cosine&vector_threshold=0.8
+GET /api/data/products?vectorSearch=embedding&vector=[0.15,0.22,-0.05]&vectorDistance=cosine&vectorThreshold=0.8
 ```
 
 ## Declaring the column
@@ -48,13 +48,17 @@ index each metric you query with. The query parameter spells the inner product
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `vector_search` | `string` | The key of the vector column to query against. |
+| `vectorSearch` | `string` | The key of the vector column to query against. |
 | `vector` | `string` | A JSON-serialized array of floats representing the query vector. |
-| `vector_distance` | `string` | The distance metric to evaluate. Supported values: `cosine` (default, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
-| `vector_threshold` | `number` | Maximum distance threshold. Only records with distance less than this threshold are returned. |
+| `vectorDistance` | `string` | The distance metric to evaluate. Supported values: `cosine` (default, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
+| `vectorThreshold` | `number` | Maximum distance threshold. Only records with distance less than this threshold are returned. |
+
+The parameters were spelt in snake_case before 0.43 (`vector_search`,
+`vector_distance`, `vector_threshold`). A backend still reads those when the
+camelCase name is absent, so a request written against them keeps working.
 
 A vector search with a
-`vector_threshold` has no `meta.total`: counting the rows within a distance means
+`vectorThreshold` has no `meta.total`: counting the rows within a distance means
 computing that distance for every row of the table, which no index serves — several
 times the cost of the page itself, growing with rows × dimensions. `meta.hasMore` is
 exact, from reading one row past the page. Without a threshold the count is the
@@ -95,9 +99,9 @@ POST /api/data/docs/query
 Content-Type: application/json
 
 {
-  "vector_search": "embedding",
+  "vectorSearch": "embedding",
   "vector": [0.15, 0.22, -0.05],
-  "vector_threshold": 0.8,
+  "vectorThreshold": 0.8,
   "where": { "status": ["==", "published"] },
   "limit": 10
 }

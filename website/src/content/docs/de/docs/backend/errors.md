@@ -1,5 +1,5 @@
 ---
-sourceHash: 43288ced6854639d
+sourceHash: bdd027888027397c
 title: Fehlercodes
 sidebar_label: Fehlercodes
 description: Jeder Fehlercode, den ein Corabase-Backend zurückgeben kann, samt HTTP-Status, Bedeutung und Maßnahme – plus Response-Envelope, X-Request-ID und Details-Regeln.
@@ -12,9 +12,9 @@ Jeder Fehler, den ein Corabase-Backend zurückgibt, verwendet denselben Envelope
 ```json
 {
   "error": {
-    "message": "Schema drift: table \"posts\" does not exist.",
-    "code": "SCHEMA_DRIFT",
-    "details": { "dbCode": "42P01" },
+    "message": "Cannot complete operation: a unique constraint (products_sku_key) was violated in \"products\".",
+    "code": "PG_23505",
+    "details": { "dbCode": "23505" },
     "requestId": "6f1b2f3e-8a0c-4d1b-9c3e-2a5b7c9d1e0f"
   }
 }
@@ -24,6 +24,52 @@ Jeder Fehler, den ein Corabase-Backend zurückgibt, verwendet denselben Envelope
 - **`code`** — einer der unten aufgeführten Werte. Stabil über Minor-Versionen hinweg.
 - **`details`** — optional und niemals garantiert. Siehe die nachfolgenden Regeln.
 - **`requestId`** — vorhanden, wann immer die Anfrage die Request-ID-Middleware durchlaufen hat, was für jede Route unter `basePath` gilt.
+- **`cause`** — optional, nur bei `400` oder `404`. Warum die Anfrage fehlschlagen musste, egal was sie verlangte. Siehe [`cause`](#cause) unten.
+
+Der Envelope ist als JSON Schema veröffentlicht: [`https://corabase.dev/schemas/error-envelope.json`](https://corabase.dev/schemas/error-envelope.json). Jede Route unter `/api` antwortet damit, Storage eingeschlossen, außer `/api/admin/*` und den OAuth-Routen, die die Formen ihrer RFCs liefern (`/api/oauth/token`, `/api/oauth/revoke`, `/api/oauth/register`, `/api/oauth/authorize`, `/api/oauth/grants`, `/api/auth/device/token`: `{ "error": "invalid_grant", "error_description": "…" }`).
+
+### `cause`
+
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
+
+Ein generiertes SDK stempelt jede Anfrage mit dem Schema, gegen das es generiert wurde (`x-corabase-schema`). Ist dieser Stempel älter als das Schema des Backends, ist ein `400` zu einem unbekannten Feld oder ein `404` zu einer verschobenen Tabelle sehr wahrscheinlich eine Umbenennung, für die der Client nie neu generiert wurde. Das Backend sagt das neben dem Fehler, der sonst unverändert bleibt:
+
+```json
+{
+  "error": {
+    "message": "Unknown field \"authorName\" on table \"posts\"",
+    "code": "UNKNOWN_FILTER_FIELD",
+    "cause": {
+      "code": "CLIENT_SCHEMA_STALE",
+      "message": "This client was generated against schema v1:0a1b…; this backend serves v1:9f8e…. …",
+      "clientSchema": "v1:0a1b…",
+      "serverSchema": "v1:9f8e…"
+    }
+  }
+}
+```
+
+`CLIENT_SCHEMA_STALE` ist heute die einzige Ursache. Die Lösung liegt beim Client: `cora generate-sdk`, dann neu bauen. Eine Ursache macht nie eine Anfrage, die gelungen wäre, zu einer Ablehnung und erscheint nie bei einem `5xx`. Ein Aufrufer darf eine Ursache ignorieren, deren Code er nicht kennt.
+
+### Welches SDK welche Codes erhält
+
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
+
+Ein deploytes Frontend behält das SDK, mit dem es gebaut wurde, während das Backend darunter aktualisiert wird. Deshalb antwortet ein Backend mit einem geänderten Code nur einem SDK, das ihn liest. Das SDK nennt sich bei jeder Anfrage (`x-corabase-client: js/<version>`). Ein SDK ab 0.43 erhält `DATABASE_SCHEMA_STALE` und `CLIENT_SCHEMA_STALE`; alles Ältere, auch ein Aufrufer ohne `x-corabase-client`, erhält für beides `SCHEMA_DRIFT`, wie bisher. Code, der den Code direkt statt über das SDK liest, sollte alle drei akzeptieren.
+
+### Auf dem Realtime-Socket
+
+Der Socket überträgt Fehler in drei Frame-Typen: `AUTH_ERROR` (eine abgelehnte Anmeldung oder eine beendete Sitzung), `ERROR` (eine abgelehnte Anfrage, mit der `requestId` des Frames, auf den sie antwortet) und `error` (ein abgelehntes Abonnement oder ein abgelehnter Kanal). Alle drei tragen das `error`-Objekt des Envelopes in `payload`, und oben die Anfrage, das Abonnement oder den Kanal, um die es geht:
+
+```json
+{
+  "type": "error",
+  "subscriptionId": "sub_42",
+  "payload": { "error": { "message": "Table not found: 'postz'.", "code": "TABLE_NOT_FOUND" } }
+}
+```
+
+Der Frame ist als JSON Schema veröffentlicht: [`https://corabase.dev/schemas/socket-error-frame.json`](https://corabase.dev/schemas/socket-error-frame.json). Diese Form erhält ein SDK ab 0.43, das sich in seinem `AUTHENTICATE`-Frame nennt (`client: "js/<version>"`). Ein Socket mit älterem SDK oder ohne Anmeldung erhält die Frames wie bisher: `payload.error` eines `error`-Frames ist ohne Code ein bloßer String, wiederholt als `error` auf oberster Ebene, und ein Kanal steht zusätzlich in `payload`.
 
 ### `X-Request-ID`
 
@@ -159,6 +205,8 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 
 ## Daten, Abfragen und Schreibvorgänge
 
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
+
 | Code | Status | Bedeutung | Maßnahme |
 | --- | --- | --- | --- |
 | `AGGREGATE_MASKED_BY_AFTER_READ` | 400 | Ein anderes Aggregat als `count()` ohne `groupBy` auf einer Tabelle, die durch einen `afterRead`-Hook umgeschrieben wird (global, Tabelle oder `.transform()` einer Spalte). Ein Aggregat liest die gespeicherten Werte und führt den Hook niemals aus; eine Summe, ein Minimum, Maximum, Feldzähler oder eine Gruppierung würde daher Daten lesen, die der Hook verbirgt. | Verwenden Sie `count()` ohne `groupBy` oder lesen Sie die Zeilen aus, da diese den Hook durchlaufen. |
@@ -182,7 +230,7 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 | `DB_CONNECT_TIMEOUT` | 503 | Das Öffnen einer neuen Datenbankverbindung dauerte länger als `DB_POOL_CONNECT_TIMEOUT`: Die Datenbank nimmt Verbindungen nur langsam an oder ist netzwerktechnisch weit entfernt. Wird mit `Retry-After` gesendet. | Wiederholen; das SDK tut dies automatisch. Überprüfen Sie die Auslastung der Datenbank und die Netzwerkverbindung dorthin. |
 | `DB_PERMISSION_DENIED` | 500 | Postgres hat die Anweisung abgelehnt (`42501`): entweder verweigert eine Row-Level-Security-Policy diese Rolle oder es fehlt ein `GRANT`. | Siehe [Fehlerbehebung](/docs/troubleshooting/). |
 | `DB_POOL_EXHAUSTED` | 503 | Jede gepoolte Datenbankverbindung war für die Dauer von `DB_POOL_CONNECT_TIMEOUT` ausgelastet, sodass diese Anfrage die Datenbank nie erreicht hat. Eine Lastsituation, kein Fehler; wird mit `Retry-After` gesendet. Der Server protokolliert die Abhilfe einmal pro Minute. | Wiederholen; das SDK tut dies automatisch. Erhöhen Sie `DB_POOL_MAX` oder identifizieren Sie langsame Abfragen bzw. lange Transaktionen, die Verbindungen blockieren. |
-| `FIELD_NOT_READABLE` | 400 | Ein Filter, `orderBy`, `fields`, Aggregat-`select` oder `groupBy` benennt ein Feld, das die Rollen dieses Aufrufers nicht lesen dürfen (`access.read`), ein verschachtelter Pfad oder ein Aggregat-Sort benennt eine Relation, die sie nicht lesen dürfen – oder eine Feldoperation (`$inc`, `$push`, …) zielt darauf ab, wobei eine Verweigerung den gespeicherten Wert offenlegen würde. Ein Feld, das keine Antwort enthalten darf, darf auch über keine Abfrage auslesbar sein, da der Wert sonst Prädikat für Prädikat erraten werden könnte. Ein Filter über eine Relation (`author.salary`) und ein Aggregat-Sort über das Feld einer Relation (`max(staff.salary)`) werden nach der Regel des Ziels bewertet. `details.violations` nennt jedes Feld. Der Treiber wendet dieselbe Regel auf interne Lesevorgänge im Auftrag eines Aufrufers an (`context.data` unter dem Scope des Aufrufers) sowie auf Vektorsuchen, Include- oder Eindeutigkeitsprüfungen. Eine `.private()`-Spalte antwortet so, als ob sie nicht existierte: Ein Filter, `orderBy`, `fields`, `include`, Aggregat-`select` oder `groupBy`, oder ein `vector_search`, der sie benennt, erhält exakt dieselbe Antwort wie ein falsch geschriebener Name (`UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`, `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` oder `UNKNOWN_VECTOR_PROPERTY`), und keine Antwort über unbekannte Felder listet sie auf. | Entfernen Sie das Feld aus der Abfrage oder erlangen Sie die entsprechende Rolle. Siehe [Feldzugriff](/docs/collections/field-access/). |
+| `FIELD_NOT_READABLE` | 400 | Ein Filter, `orderBy`, `fields`, Aggregat-`select` oder `groupBy` benennt ein Feld, das die Rollen dieses Aufrufers nicht lesen dürfen (`access.read`), ein verschachtelter Pfad oder ein Aggregat-Sort benennt eine Relation, die sie nicht lesen dürfen – oder eine Feldoperation (`$inc`, `$push`, …) zielt darauf ab, wobei eine Verweigerung den gespeicherten Wert offenlegen würde. Ein Feld, das keine Antwort enthalten darf, darf auch über keine Abfrage auslesbar sein, da der Wert sonst Prädikat für Prädikat erraten werden könnte. Ein Filter über eine Relation (`author.salary`) und ein Aggregat-Sort über das Feld einer Relation (`max(staff.salary)`) werden nach der Regel des Ziels bewertet. `details.violations` nennt jedes Feld. Der Treiber wendet dieselbe Regel auf interne Lesevorgänge im Auftrag eines Aufrufers an (`context.data` unter dem Scope des Aufrufers) sowie auf Vektorsuchen, Include- oder Eindeutigkeitsprüfungen. Eine `.private()`-Spalte antwortet so, als ob sie nicht existierte: Ein Filter, `orderBy`, `fields`, `include`, Aggregat-`select` oder `groupBy`, oder ein `vectorSearch`, der sie benennt, erhält exakt dieselbe Antwort wie ein falsch geschriebener Name (`UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`, `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` oder `UNKNOWN_VECTOR_PROPERTY`), und keine Antwort über unbekannte Felder listet sie auf. | Entfernen Sie das Feld aus der Abfrage oder erlangen Sie die entsprechende Rolle. Siehe [Feldzugriff](/docs/collections/field-access/). |
 | `FIELD_NOT_WRITABLE` | 400 / 403 | Der Body setzt ein Feld, das die Rollen dieses Aufrufers nicht schreiben dürfen (`access.write`). Wird verweigert statt ignoriert: Ein Schreibvorgang, der ein Feld verwirft, würde Erfolg für eine Bearbeitung melden, die nie stattgefunden hat. Derselbe Code verweigert einen Schreibvorgang über ein Elternelement, der eine Relation setzt, die der Aufrufer nicht schreiben darf, und ein Update, das ein `softDelete`-Feld auf einen Wert setzt – nur ein Löschvorgang darf dieses setzen. Der Realtime-Socket antwortet mit 403 und diesem Code bei Schreibvorgängen über verschachtelte Pfade, deren übergeordnete Tabelle, Relation oder Zieltabelle dort nicht bereitgestellt wird. `details.violations` nennt jedes Feld. | Entfernen Sie das Feld oder erlangen Sie die Rolle. Ein Feld, das niemand schreiben darf, antwortet stattdessen mit `VALIDATION_EXCLUDED_FIELDS`. |
 | `FILTERED_USER_WRITE` | 400 | Ein gefiltertes Update oder Delete wurde über HTTP an die Auth-Tabelle gesendet, deren Schreibvorgänge vor der Ausführung Benutzer für Benutzer geprüft werden. | Lesen Sie die Benutzer aus und führen Sie dann `updateMany`/`deleteMany` anhand der IDs aus. |
 | `FILTER_REQUIRED` | 400 | Ein gefilterter Schreibvorgang (ein Update oder Delete per `where`/`logical`, über das SDK oder die Bulk-Routen) enthält keine Bedingung, sodass er jede Zeile betreffen würde. Wird vor der Ausführung abgelehnt. | Fügen Sie eine Bedingung hinzu. Um absichtlich jede Zeile zu ändern, geben Sie explizit eine Bedingung an, die auf jede Zeile zutrifft. |
@@ -198,7 +246,7 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 | `INVALID_BATCH_REF` | 400 | Ein `{ "$ref": "<name>.<field>" }` benennt keine frühere Operation, verweist nach vorne oder fragt ein Feld ab, das die referenzierte Zeile nicht besitzt. Nur Rückwärtsreferenzen können aufgelöst werden. | Vergeben Sie den Namen der Operation per `ref`, *bevor* Sie darauf verweisen. |
 | `INVALID_BULK_BODY` | 400 | Der Bulk-Body entspricht nicht der erwarteten Struktur. | Senden Sie das erwartete Array: `{ "rows": [...] }` an `POST /bulk`, `{ "updates": [{ "id", "data" }] }` an `PATCH /bulk`, `{ "ids": [...] }` an `POST /bulk/delete`. |
 | `INVALID_CONFLICT_RULE` | 400 | Die Konfliktregel eines Upserts (Duplikate behalten oder nur bei `where` ersetzen) wurde ohne `upsert: true` gesendet, oder beide Regeln wurden zusammen übergeben. | Senden Sie `upsert: true` und genau eine der beiden Regeln. |
-| `INVALID_CONFLICT_TARGET` | 400 | Das `on_conflict` / `onConflict` eines Upserts benennt Spalten ohne Eindeutigkeitsgarantie, benennt sie ohne `upsert: true` oder wird bei einer verschachtelten Erstellung verwendet, bei der eine übereinstimmende Zeile unter das neue Elternelement verschoben würde. Postgres würde andernfalls mit 42P10 aus einer Transaktion antworten, die bereits Änderungen vorgenommen hat. Gilt auch für jeden Upsert auf der Auth-Tabelle, wo für Erstellung und Aktualisierung unterschiedliche Regeln gelten. | Deklarieren Sie `.unique()` auf der Spalte oder einen `unique`-Index; die Meldung listet die existierenden Ziele auf. Senden Sie auf der Benutzertabelle ein `POST` zum Erstellen und ein `PATCH` zum Aktualisieren. |
+| `INVALID_CONFLICT_TARGET` | 400 | Das `onConflict` / `onConflict` eines Upserts benennt Spalten ohne Eindeutigkeitsgarantie, benennt sie ohne `upsert: true` oder wird bei einer verschachtelten Erstellung verwendet, bei der eine übereinstimmende Zeile unter das neue Elternelement verschoben würde. Postgres würde andernfalls mit 42P10 aus einer Transaktion antworten, die bereits Änderungen vorgenommen hat. Gilt auch für jeden Upsert auf der Auth-Tabelle, wo für Erstellung und Aktualisierung unterschiedliche Regeln gelten. | Deklarieren Sie `.unique()` auf der Spalte oder einen `unique`-Index; die Meldung listet die existierenden Ziele auf. Senden Sie auf der Benutzertabelle ein `POST` zum Erstellen und ein `PATCH` zum Aktualisieren. |
 | `INVALID_COUNT` | 400 | `?count=` ist weder `exact` noch `none`. Wird abgelehnt statt als Standardwert interpretiert zu werden: Ein falsch geschriebenes `?count=nnone` würde die Performance für die Zählung kosten, die es eigentlich überspringen sollte. | Senden Sie `exact` (Standard) oder `none`. Siehe [Zählung überspringen](/docs/backend/api/#skipping-the-count). |
 | `INVALID_CURSOR` | 400 | Der `after`-Cursor kann nicht gelesen werden oder benennt eine Zeilen-ID, die nicht zu den Schlüsselspalten der Tabelle passt: Er wurde abgeschnitten, neu codiert oder manuell erstellt. Ein lesbarer Cursor, der mit einem anderen `orderBy` als bei seiner Ausstellung gesendet wird, erzeugt `CURSOR_ORDER_MISMATCH` (ebenfalls 400). | Übergeben Sie `meta.nextCursor` von der vorherigen Seite unverändert zurück, mit demselben oder keinem `orderBy`. Siehe [Paginierung](/docs/sdk/pagination/). |
 | `INVALID_DELETED_PARAM` | 400 | `?deleted=` ist weder `include` noch `only`. Wird verweigert statt ignoriert: Ein Tippfehler wie `?deleted=true`, der gelöschte Zeilen stillschweigend ausblendet, würde scheinbar funktionieren, aber das Gegenteil bewirken. | Senden Sie `include` (aktive und gelöschte) oder `only` (nur gelöschte). Für ausschließlich aktive Zeilen lassen Sie den Parameter weg. |
@@ -219,8 +267,8 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 | `INVALID_PARAM` | 400 | Ein Query-Parameter ist fehlerhaft formatiert. | Siehe Meldung. |
 | `INVALID_QUERY_BODY` | 400 | Der Body eines `POST …/query` enthält einen Wert, den die URL nicht hätte aufnehmen können: eine Liste für einen Parameter, den die URL nur einmal liest (`fields`, `limit`, …), ein Objekt für einen Filter, oder Parameter, die sowohl in der URL als auch im Body übergeben wurden – ein `POST …/query` liest ausnahmslos alle Parameter aus dem Body. | Formatieren Sie jeden Wert wie in der URL – als String oder als Liste für wiederholte Filter; `where`, `include`, `orderBy` und `vector` erwarten JSON. Siehe [Abfragen, die zu lang für eine URL sind](/docs/backend/vector-search/#queries-too-long-for-a-url). |
 | `INVALID_VECTOR` | 400 | `?vector=` ist kein JSON-Array aus Zahlen. | Senden Sie `[0.1,0.2,0.3]`. |
-| `INVALID_VECTOR_DISTANCE` | 400 | `?vector_distance=` ist weder `cosine`, `l2` noch `inner_product`. | Verwenden Sie einen dieser drei Werte. |
-| `INVALID_VECTOR_THRESHOLD` | 400 | `?vector_threshold=` ist keine Zahl. | Senden Sie eine Zahl. |
+| `INVALID_VECTOR_DISTANCE` | 400 | `?vectorDistance=` ist weder `cosine`, `l2` noch `inner_product`. | Verwenden Sie einen dieser drei Werte. |
+| `INVALID_VECTOR_THRESHOLD` | 400 | `?vectorThreshold=` ist keine Zahl. | Senden Sie eine Zahl. |
 | `INVALID_WHERE` | 400 | `?where=` ist kein JSON-Objekt, das Felder auf Bedingungen abbildet. | Senden Sie `{"status":["==","active"]}`. |
 | `KEY_IMMUTABLE` | 400 | Ein Update gibt für den Primärschlüssel der Zeile einen anderen Wert an als den, über den sie adressiert wird – im Body oder durch ein `beforeSave` geschrieben. Eine Zeile kann ihren Schlüssel nicht ändern: Alle nachgelagerten Schritte (erneutes Lesen, `afterSave`, Verlauf, Realtime) adressieren sie über ihren bisherigen Schlüssel. Wird an allen Schnittstellen vor Ausführung von Hooks abgelehnt, ohne dass Daten geschrieben werden. `details.violations` nennt das Feld. | Erstellen Sie die Zeile unter dem neuen Schlüssel und löschen Sie die alte. Das erneute Senden des bisherigen Schlüssels ist zulässig. |
 | `MISSING_AGGREGATE_SELECT` | 400 | Die Aggregat-Route wurde ohne `?select=` aufgerufen. | Fügen Sie einen Select-Parameter hinzu, z. B. `?select=count()`. |
@@ -240,8 +288,9 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 | `RELATION_PIVOT_UNSUPPORTED` | 400 | Die Relation deklariert Zwischentabellenspalten (Junction Columns), aber diese Datenquelle kann sie nicht schreiben. | Die Verknüpfung selbst funktioniert weiterhin; nur die Nutzdaten darauf werden nicht unterstützt. Prüfen Sie die Fähigkeiten des Treibers. |
 | `RELATION_SOURCE_KEY_EMPTY` | 400 | Ein Schreibvorgang auf eine Relation hatte keinen Quellschlüssel, an den die Verknüpfung angehängt werden konnte. | Speichern Sie zuerst die übergeordnete Zeile. |
 | `RESULT_TOO_LARGE` | — | Eine über `EXECUTE_SQL` des Realtime-Sockets gesendete Anweisung (`admin.executeSql` von einem Client, Katalog-Abfragen des Admin-Panels) hat mehr als 128 MB an Zeilen zurückgegeben, daher wurde nichts davon übertragen. Wird als WebSocket-`ERROR`-Frame übermittelt. Ausführungen der SQL-Konsole selbst werden nicht abgelehnt: Sie zeigen die ersten Zeilen an. | Fügen Sie ein `LIMIT` hinzu oder wählen Sie weniger Spalten aus und lesen Sie das Ergebnis stückweise. |
-| `ROW_IN_TRASH` | 409 | Der Schlüssel eines Upserts gehört zu einer Zeile im Papierkorb (eine per Soft-Delete gelöschte Zeile belegt ihren Schlüssel weiterhin). Ein Upsert schreibt an keinem Endpunkt in eine gelöschte Zeile: REST `?on_conflict=`, `/bulk`- und `/_batch`-Upserts, das SDK und der Realtime-Socket. Es wurde nichts geschrieben. | Stellen Sie die Zeile zuerst wieder her (Update, das das Soft-Delete-Feld auf `null` setzt) oder löschen Sie sie endgültig mit `?hard=true` und führen Sie den Upsert erneut aus. Siehe [Soft Delete](/docs/collections/soft-delete/). |
-| `SCHEMA_DRIFT` | 500 | Eine Tabelle oder Spalte, die der Code erwartet, existiert nicht in der Datenbank. | Führen Sie in der Entwicklung `cora db push` aus; deployen Sie auf einem Managed Tenant neu. |
+| `ROW_IN_TRASH` | 409 | Der Schlüssel eines Upserts gehört zu einer Zeile im Papierkorb (eine per Soft-Delete gelöschte Zeile belegt ihren Schlüssel weiterhin). Ein Upsert schreibt an keinem Endpunkt in eine gelöschte Zeile: REST `?onConflict=`, `/bulk`- und `/_batch`-Upserts, das SDK und der Realtime-Socket. Es wurde nichts geschrieben. | Stellen Sie die Zeile zuerst wieder her (Update, das das Soft-Delete-Feld auf `null` setzt) oder löschen Sie sie endgültig mit `?hard=true` und führen Sie den Upsert erneut aus. Siehe [Soft Delete](/docs/collections/soft-delete/). |
+| `DATABASE_SCHEMA_STALE` | 500 | Eine Tabelle oder Spalte, die der Code erwartet, existiert nicht in der Datenbank (SQLSTATE `42P01` oder `42703`): die Datenbank ist hinter dem Code. Ein SDK vor 0.43 erhält stattdessen `SCHEMA_DRIFT`. | Führen Sie in der Entwicklung `cora db push` aus; deployen Sie auf einem Managed Tenant neu. |
+| `SCHEMA_DRIFT` | 500 | `DATABASE_SCHEMA_STALE`, wie ein Backend es einem SDK vor 0.43 oder einem Aufrufer ohne SDK-Version sagt, und der `cause.code`, den ein solcher Aufrufer für `CLIENT_SCHEMA_STALE` liest. | Wie bei `DATABASE_SCHEMA_STALE`, oder `CLIENT_SCHEMA_STALE` in einer `cause`. |
 | `SCORE_CURSOR_UNSUPPORTED` | 400 | `startAfter` wurde mit `orderBy: "_score"` kombiniert. Relevanz wird pro Abfrage berechnet und nicht gespeichert; sie kann daher nicht als Cursor-Schlüssel dienen. | Paginieren Sie Relevanz über `limit`/`offset` oder sortieren Sie nach einer Spalte. |
 | `SQL_ERROR` | 400 | Die Datenbank hat manuell verfasstes SQL abgelehnt. Über `EXECUTE_SQL` des Realtime-Sockets ist dies ein `ERROR`-Frame mit der Meldung der Datenbank. `POST /api/admin/sql/csv` antwortet damit, bevor die Datei übertragen wird: ein Syntaxfehler, ein Schreibvorgang (der Download läuft schreibgeschützt), mehr als eine Anweisung oder eine Rolle, die die Verbindung nicht annehmen darf. | Korrigieren Sie das SQL. Ein Download akzeptiert genau ein `SELECT`, `WITH … SELECT`, `TABLE` oder `VALUES`. |
 | `VIEW_NOT_READABLE` | 403 | Ein Aufrufer, der keine der Rollen aus `view.roles` eines Materialized Views besitzt, hat diesen gelesen oder versucht, ihn zu aktualisieren. Ein Materialized View besitzt keine Row-Level Security, daher wird er nur vollständig und ausschließlich diesen Rollen bereitgestellt. | Lesen Sie ihn mit einer der berechtigten Rollen oder deklarieren Sie die Rolle des Aufrufers in `view.roles`. |
@@ -289,7 +338,7 @@ Alles andere – ein Verbindungsabbruch, eine fehlende Spalte, ein Berechtigungs
 
 | Code | Status | Bedeutung | Maßnahme |
 | --- | --- | --- | --- |
-| `INVALID_LIST_OPTIONS` | 400 | Das `maxResults` einer Storage-Auflistung ist keine ganze Zahl von mindestens 1, oder sein `pageToken` stammt nicht von dieser Quelle. Eine Seitengröße unter 1 lieferte früher eine leere Seite mit demselben Token zurück, sodass eine `while (pageToken)`-Schleife nie endete. | Senden Sie ein positives `maxResults` und übergeben Sie `nextPageToken` unverändert zurück. |
+| `INVALID_LIST_OPTIONS` | 400 | Das `limit` (oder `maxResults`) einer Storage-Auflistung ist keine ganze Zahl von mindestens 1, oder ihr `after` (oder `pageToken`) ist kein Cursor dieser Quelle. Eine Seitengröße unter 1 lieferte früher eine leere Seite mit demselben Cursor, sodass eine Paging-Schleife nie endete. | Senden Sie ein positives `limit` und übergeben Sie `meta.nextCursor` unverändert zurück. |
 | `INVALID_STORAGE_BUCKET` | 400 | Der Bucket-Name ist fehlerhaft. | Überprüfen Sie den Namen. |
 | `INVALID_STORAGE_KEY` | 400 | Der Objektschlüssel ist fehlerhaft, verlässt sein Präfix oder liegt unter einem reservierten Präfix (`_rebase/renditions/`, `_rebase/maintenance/`). | Überprüfen Sie den Schlüssel. |
 | `INVALID_TRANSFORM_OPTIONS` | 400 | Die Parameter für die Bildtransformation liegen außerhalb des gültigen Bereichs oder widersprechen sich. | Siehe [Storage](/docs/backend/storage/). |

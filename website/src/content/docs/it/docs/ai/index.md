@@ -1,5 +1,5 @@
 ---
-sourceHash: a47d4f788027a67a
+sourceHash: e6a1e7cc5ca8968f
 title: AI e agenti
 sidebar_label: Panoramica
 description: Cosa offre Corabase per assistenti di codifica AI e agenti autonomi — un server MCP, skill per agenti locali al progetto, file di istruzioni con scaffolding e il modello di credenziali che stabilisce a cosa un agente può effettivamente accedere.
@@ -75,7 +75,7 @@ metodo di query `.vectorSearch()` con distanze `cosine`, `l2` e `inner_product`.
 - [Interrogazione dei dati → Ricerca vettoriale](/docs/sdk/aggregates-and-search#vector-search) — il metodo
   SDK, il campo `_distance` che viene aggiunto a ogni riga e i relativi avvertimenti
 - [API REST → Ricerca vettoriale](/docs/backend/api#vector-search) — i parametri di
-  query `vector_search`, `vector`, `vector_distance` e `vector_threshold`
+  query `vectorSearch`, `vector`, `vectorDistance` e `vectorThreshold`
 
 Tre aspetti fondamentali da sapere prima di iniziare a progettarne l'integrazione. **Corabase archivia ed effettua ricerche
 sugli embedding; non li calcola** — non è presente alcun provider di embedding, impostazione di modello

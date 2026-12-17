@@ -1,5 +1,5 @@
 ---
-sourceHash: 57fc94dc9ec9c5c1
+sourceHash: f4cf85380c23f50e
 slug: pt/docs/compatibility
 title: Compatibilidade
 description: O que o Corabase promete entre versões e o que não promete — os seis contratos versionados, como cada um falha e o que ainda pode mudar em uma versão minor.
@@ -345,6 +345,8 @@ há um exemplo prático desse critério em
 
 ### 5 — `manifest.schemaVersion`
 
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
+
 Um hash dos descritores de tabelas compilados (`v2:…` desde a 0.31), emitido no
 manifesto do bundle e replicado por um SDK gerado no cabeçalho `x-corabase-schema`
 (`SCHEMA_VERSION_HEADER`). Ele existe para que a plataforma possa dizer "esta
@@ -376,7 +378,7 @@ drift como sua causa:
     "code": "BAD_REQUEST",
     "message": "Unknown field \"authorName\" on table \"posts\"",
     "cause": {
-      "code": "SCHEMA_DRIFT",
+      "code": "CLIENT_SCHEMA_STALE",
       "clientSchema": "v2:0e1c…",
       "serverSchema": "v2:9ab4…",
       "message": "This client was generated against schema v2:0e1c…; this backend serves v2:9ab4…"
@@ -388,6 +390,7 @@ drift como sua causa:
 Assim, uma coluna renomeada é interpretada como "seu SDK está desatualizado, gere-o
 novamente", em vez de um campo que seus próprios tipos insistem que existe. Uma
 requisição bem-sucedida nunca recebe esse aviso.
+`CLIENT_SCHEMA_STALE` é enviado a um SDK 0.43 ou posterior; um chamador mais antigo lê a mesma causa como `SCHEMA_DRIFT`, como sempre (veja abaixo).
 
 Ele cobre **apenas tabelas** — seus descritores compilados, nos quais um hook é
 uma flag de presença. O código de um hook ou a edição de uma função não altera o
@@ -398,6 +401,8 @@ owner ou executar `cora db push`), e todo SDK gerado é interpretado como
 desatualizado uma vez.
 
 ### Quem está chamando
+
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Mais três sinais de identificação, nenhum dos quais funciona como barreira (gate)
 por si só:
@@ -412,6 +417,20 @@ por si só:
   real. O servidor o registra e não recusa nada por causa dele. É assim que um servidor
   consegue saber quais SDKs ainda o chamam antes que um formato de transmissão mude;
   uma requisição sem ele vem de um SDK anterior à 0.43 ou de outra coisa.
+
+  Ele também decide qual formato uma resposta tem onde um formato mudou para a 1.0. Um frontend implantado mantém o SDK com que foi compilado enquanto o runtime abaixo dele é atualizado, então um servidor responde com um formato alterado apenas a um SDK que o lê: `js/<version>` igual ou acima de `0.43.0-0` (`NEW_WIRE_SHAPES_SINCE` em `@corabase/server`; qualquer prerelease da 0.43 e qualquer release candidate da 1.0 contam). Todos os outros, incluindo um chamador que não envia o header, recebem durante toda a 1.x as respostas de antes da 0.43:
+
+  |   | Um SDK 0.43 ou posterior | Todos os outros |
+  | --- | --- | --- |
+  | Banco atrás do código (`42P01`, `42703`) | `DATABASE_SCHEMA_STALE` | `SCHEMA_DRIFT` |
+  | Um `x-corabase-schema` desatualizado, como `cause.code` | `CLIENT_SCHEMA_STALE` | `SCHEMA_DRIFT` |
+  | `GET /api/storage/list` | `{ data: { prefixes, items }, meta: { limit, hasMore, nextCursor? } }` | `{ data: { prefixes, items, nextPageToken? } }` |
+  | `GET /api/storage/metadata/` sem objeto | `404`, `NOT_FOUND` | `404 { data: null, fileNotFound: true }` |
+  | `DELETE /api/storage/file/` sem arquivo | `400`, `BAD_REQUEST` | `200 { message: "No file to delete" }` |
+  | Frame de socket `error` | `payload.error` é `{ message, code }`; campos de roteamento só no topo | `payload.error` uma string simples sem código, repetida como `error` no topo; `channel` também em `payload` |
+  | Frame de socket `ERROR` sobre um canal | `channel` só no topo | `channel` no topo e em `payload` |
+
+  O socket decide pelo `client` do frame `AUTHENTICATE`; um socket que não fez login recebe as respostas de antes da 0.43. Os nomes das requisições não são condicionados: um servidor lê a grafia da 1.0 e a anterior (`limit` e `maxResults`, `after` e `pageToken` numa listagem de storage; `vectorSearch` e `vector_search`, `vectorDistance` e `vector_distance`, `vectorThreshold` e `vector_threshold`, `onConflict` e `on_conflict` na API de dados). O envelope e o frame de erro do socket são publicados como JSON Schemas: `https://corabase.dev/schemas/error-envelope.json` e `https://corabase.dev/schemas/socket-error-frame.json`.
 - **`User-Agent: corabase-cli/<version>`** é incluído em cada requisição para `cora cloud`.
   O formato de rede do plano de controle evolui à frente do que é publicado no
   npm, portanto, ele precisa ser capaz de responder a um cliente antigo com

@@ -1,5 +1,5 @@
 ---
-sourceHash: 6cf526e42a9edaa6
+sourceHash: 2769ab5f8c681a15
 title: Busca Vetorial
 sidebar_label: Busca Vetorial
 description: Busca pelo vizinho mais próximo em uma coluna col.vector() por meio da API REST — os parâmetros de consulta, limites, embeddings longos demais para uma URL e como os filtros se comportam em um índice HNSW.
@@ -9,7 +9,7 @@ Uma tabela com uma coluna `col.vector()` pode ser consultada por similaridade: a
 linhas mais próximas de um vetor de consulta, por uma distância pgvector calculada na consulta ao banco de dados.
 
 ```bash
-GET /api/data/products?vector_search=embedding&vector=[0.15,0.22,-0.05]&vector_distance=cosine&vector_threshold=0.8
+GET /api/data/products?vectorSearch=embedding&vector=[0.15,0.22,-0.05]&vectorDistance=cosine&vectorThreshold=0.8
 ```
 
 ## Declarando a coluna
@@ -49,13 +49,15 @@ como `inner_product`; a opção da coluna o especifica como `ip`.
 
 | Parâmetro | Tipo | Descrição |
 |-----------|------|-------------|
-| `vector_search` | `string` | A chave da coluna vetorial a ser consultada. |
+| `vectorSearch` | `string` | A chave da coluna vetorial a ser consultada. |
 | `vector` | `string` | Um array de floats serializado em JSON representando o vetor de consulta. |
-| `vector_distance` | `string` | A métrica de distância a ser avaliada. Valores suportados: `cosine` (padrão, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
-| `vector_threshold` | `number` | Limiar de distância máxima. Apenas registros com distância menor que este limiar são retornados. |
+| `vectorDistance` | `string` | A métrica de distância a ser avaliada. Valores suportados: `cosine` (padrão, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
+| `vectorThreshold` | `number` | Limiar de distância máxima. Apenas registros com distância menor que este limiar são retornados. |
+
+Antes da 0.43 os parâmetros eram escritos em snake_case (`vector_search`, `vector_distance`, `vector_threshold`). Um backend ainda lê essa grafia quando o nome em camelCase está ausente, então uma requisição escrita assim continua funcionando.
 
 Uma busca vetorial com um
-`vector_threshold` não possui `meta.total`: contar as linhas dentro de uma distância significa
+`vectorThreshold` não possui `meta.total`: contar as linhas dentro de uma distância significa
 calcular essa distância para cada linha da tabela, o que nenhum índice suporta — várias
 vezes o custo da própria página, crescendo com linhas × dimensões. `meta.hasMore` é
 exato, obtido pela leitura de uma linha além da página. Sem um limiar, a contagem é a
@@ -95,9 +97,9 @@ POST /api/data/docs/query
 Content-Type: application/json
 
 {
-  "vector_search": "embedding",
+  "vectorSearch": "embedding",
   "vector": [0.15, 0.22, -0.05],
-  "vector_threshold": 0.8,
+  "vectorThreshold": 0.8,
   "where": { "status": ["==", "published"] },
   "limit": 10
 }
