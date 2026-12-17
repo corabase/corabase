@@ -2,6 +2,8 @@
 import type { Props } from '@astrojs/starlight/props';
 import Default from '@astrojs/starlight/components/Head.astro';
 import GaOptOut from '../GaOptOut.astro';
+import interLatinUrl from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
+import instrumentSansLatinUrl from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url";
 
 // Generate breadcrumb structured data from Starlight's entry data
 const { entry, slug } = Astro.props;
@@ -51,6 +53,15 @@ const breadcrumbSchema = {
 };
 ---
 
+
+<!-- The text faces start downloading with the HTML, as on the marketing pages
+     (Layout.astro). A docs page paints from its inlined CSS before the shared
+     stylesheets load (integrations/page-css.mjs), so a face found only by
+     layout arrived after first paint and the swap shifted the page: CLS 0.093
+     on /docs/getting-started/quickstart/ on Lighthouse's mobile run. -->
+<link rel="preload" as="font" type="font/woff2" href={interLatinUrl} crossorigin>
+<link rel="preload" as="font" type="font/woff2" href={instrumentSansLatinUrl} crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="/fonts/jetbrains-mono-latin.woff2" crossorigin>
 
 <!-- Force dark mode - override Starlight's theme detection -->
 <script is:inline>document.documentElement.setAttribute('data-theme', 'dark');localStorage.setItem('starlight-theme', 'dark');</script>

@@ -9,6 +9,7 @@ import starlight from "@astrojs/starlight";
 import mdx from "@astrojs/mdx";
 import yaml from "@rollup/plugin-yaml";
 import tailwindcss from "@tailwindcss/vite";
+import pageCss from "./integrations/page-css.mjs";
 
 /**
  * Whether the built page asks engines not to index it.
@@ -435,7 +436,11 @@ export default defineConfig({
                     pt: 'pt',
                 },
             },
-        })
+        }),
+        // Inlines each built page's own CSS and makes the shared stylesheets
+        // non-blocking. See integrations/page-css.mjs; checked by
+        // `pnpm run check:page-css`.
+        pageCss()
     ],
     build: {
         // Astro's default: a stylesheet under 4KB is inlined, anything larger
@@ -444,6 +449,8 @@ export default defineConfig({
         // by 2026-12 it was 338KB on a marketing page and 607KB on a docs page,
         // pasted into every one of 1,818 pages: 1.05GB of the 1.4GB build, no
         // cache between pages, and a CSS change rewrote every page on deploy.
+        // Each page still paints without waiting for these files: pageCss()
+        // inlines the rules its own markup uses.
         inlineStylesheets: "auto"
     },
     vite: {

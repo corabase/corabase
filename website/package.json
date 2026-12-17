@@ -10,6 +10,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "check:site": "node scripts/check_site.mjs",
+    "check:page-css": "node scripts/check_page_css.mjs",
     "check:cloud-prices": "node scripts/check_cloud_prices.mjs",
     "check:surfaces": "node scripts/check_surfaces.mjs",
     "check:utilities": "node scripts/check_utilities.mjs",
@@ -17,7 +18,7 @@
     "check:blog-images": "node scripts/generate_blog_images.mjs --check",
     "generate:blog-images": "node scripts/generate_blog_images.mjs",
     "astro": "astro",
-    "deploy": "run-s check:utilities build check:site && firebase deploy --only hosting --project rebase-578f2",
+    "deploy": "run-s check:utilities build check:site check:page-css && firebase deploy --only hosting --project rebase-578f2",
     "generate-llms": "node scripts/generate_llms_txt.js",
     "generate-all": "node scripts/copy_repo_docs.js && node scripts/generate_llms_txt.js && node scripts/generate_sitemap_md.js"
   },
@@ -57,6 +58,7 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/typography": "^0.5.20",
     "@types/react-syntax-highlighter": "^15.5.13",
+    "beasties": "0.5.7",
     "typedoc": "^0.28.20"
   }
 }
