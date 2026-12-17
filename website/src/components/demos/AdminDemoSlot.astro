@@ -1,0 +1,35 @@
+---
+/* The admin demo as a client-only island, in a box already as tall as the
+   demo will be. A `client:only` island paints nothing until React has loaded,
+   so the text under it used to jump down by the demo's whole height when it
+   did: the docs home measured CLS 0.31 on mobile. The box takes the
+   carousel's own height (its frame's content height and 1px borders, plus the
+   tab row it budgets 56px for, all under its CSS zoom), which does not depend
+   on the page's width.
+
+   It stays client-only rather than server-rendered: the demo is `inert` and
+   `aria-hidden`, and its markup would be about half of the docs home's HTML.
+
+   The top margin is the gap the demo had before it was wrapped: Astro puts its
+   hydration script just before a page's first island, and Starlight's
+   sibling-spacing rule then gave the island's child the content gap, which
+   the child's own zoom scaled. Inside this `not-content` box that rule no
+   longer reaches it. */
+import { AdminDemoCarousel } from "./AdminDemoCarousel";
+
+interface Props {
+    height?: number;
+    showTabs?: boolean;
+    defaultTab?: number;
+    autoPlay?: boolean;
+    scale?: number;
+}
+
+// The carousel's own defaults.
+const { height = 600, showTabs = true, scale = 1, ...rest } = Astro.props;
+const reserved = Math.ceil((height + 2 + (showTabs ? 56 : 0)) * scale);
+---
+
+<div class="not-content" style={`min-height: ${reserved}px; margin-top: calc(var(--sl-content-gap-y, 1rem) * ${scale})`}>
+    <AdminDemoCarousel client:only="react" height={height} showTabs={showTabs} scale={scale} {...rest} />
+</div>
