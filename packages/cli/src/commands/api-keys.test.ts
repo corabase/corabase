@@ -519,10 +519,13 @@ describe("the help and the flag specs", () => {
         const advertised = [...help.matchAll(/--[a-z-]+, (-[a-zA-Z])/g)].map(match => match[1]);
         const declared = [...Object.keys(CREATE_KEY_FLAGS), ...Object.keys(REVOKE_KEY_FLAGS), ...Object.keys(GET_KEY_FLAGS)];
 
-        expect(advertised.length).toBeGreaterThan(0);
         for (const alias of advertised) {
             expect(declared).toContain(alias);
         }
+        // `-n` still reads as `--name` here, with a warning: `-n` is `--limit`
+        // across the CLI (`CLI_SHORT_FLAGS`), so the page does not offer it.
+        expect(advertised).not.toContain("-n");
+        expect(help).toContain("--name");
     });
 
     it("lists every long flag the specs declare", async () => {

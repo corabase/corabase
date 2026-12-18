@@ -47,6 +47,7 @@ import {
 } from "../doctor-environment";
 import { declaredAdditionalKeys } from "../dev-db/declared-databases";
 
+import { ExitCode } from "../cli-contract";
 /**
  * Files that can hold a connection string the project actually runs on.
  *
@@ -524,7 +525,7 @@ export async function doctorCommand(rawArgs: string[]): Promise<void> {
         const { message, hint } = noBackendPluginMessage(backendDir);
         console.error(chalk.red(`✗ ${message}`));
         console.error(chalk.gray(`  ${hint}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const pluginCli = resolvePluginCliScript(backendDir, activePlugin);
@@ -615,7 +616,7 @@ export async function doctorCommand(rawArgs: string[]): Promise<void> {
             "  ○ Schema drift not checked: this project derives its API from the database — "
             + "run `cora schema introspect` first."
         ));
-        if (failed) process.exit(1);
+        if (failed) process.exit(ExitCode.Failure);
         return;
     }
 
@@ -644,12 +645,12 @@ export async function doctorCommand(rawArgs: string[]): Promise<void> {
         // "the tsx symlink is broken" is exactly the state `doctor` exists to
         // report, so exiting 1 in silence was the worst possible answer.
         reportSpawnFailure(error);
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     // The plugin exited clean, so the schema agrees with itself. That is not
     // the same as the project being able to run: an environment error is still
     // an error, and a doctor that exits 0 over one is a doctor nobody can gate
     // on.
-    if (failed) process.exit(1);
+    if (failed) process.exit(ExitCode.Failure);
 }

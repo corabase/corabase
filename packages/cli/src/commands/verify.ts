@@ -59,6 +59,7 @@ import { loadProjectSchema, type ModuleAliases, type ProjectSchema } from "../ut
 import { checkCmsCustomizations } from "./verify-cms";
 import { declaredAdditionalKeys } from "../dev-db/declared-databases";
 
+import { ExitCode, jsonOutputRequested } from "../cli-contract";
 /** The flags `cora verify` takes. */
 export const VERIFY_FLAGS = {
     "--schema-dir": String,
@@ -993,7 +994,7 @@ export async function verifyCommand(rawArgs: string[]): Promise<void> {
         // directory (a headless one) is still a skip, not a failure.
         const refusal = missingSchemaDir(rawArgs, process.cwd(), backendDir ?? projectRoot, "verify");
         if (refusal) {
-            if (flags["--json"]) {
+            if (jsonOutputRequested(rawArgs)) {
                 failAsJson(
                     `Schema directory not found: "${typedDir}" (resolved to ${path.resolve(process.cwd(), typedDir)}).`,
                     "schema_dir_not_found",
@@ -1003,7 +1004,7 @@ export async function verifyCommand(rawArgs: string[]): Promise<void> {
             console.error("");
             for (const line of refusal) console.error(line);
             console.error("");
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
     }
     const schemaDir = typedDir ? path.resolve(process.cwd(), typedDir) : resolveSchemaDir(projectRoot);
@@ -1025,11 +1026,11 @@ export async function verifyCommand(rawArgs: string[]): Promise<void> {
         authRequired: authRequiredFrom(process.env, readEnvFile(projectRoot))
     });
 
-    if (flags["--json"]) {
+    if (jsonOutputRequested(rawArgs)) {
         console.log(JSON.stringify(report, null, 2));
     } else {
         printReport(report, flags["--quiet"] === true);
     }
-    if (!report.ok) process.exitCode = 1;
+    if (!report.ok) process.exitCode = ExitCode.Failure;
 }
 

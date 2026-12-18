@@ -12,8 +12,8 @@ Every group answers `--help`, and `--help` never runs the command. Most commands
 act on the linked project in `.corabase/cloud.json`; `--project <id>` operates on
 one without linking.
 
-Three options apply everywhere: `--json` for machine-readable output (also the
-default when piped, except for `deploy`, or with `CORABASE_JSON=1`), `--url <origin>` to target a
+Three options apply everywhere: `--json` for machine-readable output (or
+`CORABASE_JSON=1`; a pipe alone never switches it), `--url <origin>` to target a
 specific control plane (or `CORABASE_CLOUD_URL`), and `--project, -p <id>`.
 
 ## Auth
@@ -157,7 +157,7 @@ deployment id, how long it took, and whether the new version answers there. It
 waits up to `--live-timeout` seconds (default 60; `0` skips the check) for a
 backend's `/health` and each static app's address to answer. A failed deploy
 ends on one line naming the app and the reason, and exits non-zero. The summary
-prints even when piped; `--json` (or `CORABASE_JSON=1`) prints one object instead,
+prints whether or not stdout is a terminal; `--json` (or `CORABASE_JSON=1`) prints one object instead,
 with `apps`, `hosts`, `live`, `liveChecks` and `durationMs`. A host whose HTTPS
 certificate is not issued yet is reported as not live, with that reason.
 

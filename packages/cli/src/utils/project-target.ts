@@ -77,7 +77,7 @@ export const PROJECT_TARGET_HELP: Array<[string, string]> = [
     ["--token <bearer>", "Send this bearer instead of the service key (an rk_ key, a user's token)"],
     ["--session", "Send the session `cora auth login` stored for this server"],
     ["--anon", "Send no credential at all"],
-    ["--json", "Machine-readable output (also when piped, or CORABASE_JSON=1)"],
+    ["--json", "Machine-readable output (or set CORABASE_JSON=1)"],
     ["--yes, -y", "Skip confirmation prompts"]
 ];
 
@@ -359,7 +359,7 @@ export function sessionTokensOf(body: unknown): Pick<StoredSession, "accessToken
 /**
  * A refusal while resolving or reaching a target: what happened, what to do
  * about it, and a stable code. Commands report it through the shared `fail`,
- * so it is one JSON value when piped.
+ * so it is one JSON value under `--json`.
  */
 export class TargetError extends Error {
     constructor(message: string, readonly hint?: string, readonly code: string = "error") {

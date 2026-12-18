@@ -70,7 +70,7 @@ describe("first boot on an empty database (E2E)", () => {
 
         observer = new pg.Client({ connectionString: url });
         await observer.connect();
-        conn = createPostgresDatabaseConnection(url);
+        conn = createPostgresDatabaseConnection({ connectionString: url });
 
         const quiet = [
             vi.spyOn(console, "log").mockImplementation(() => undefined),

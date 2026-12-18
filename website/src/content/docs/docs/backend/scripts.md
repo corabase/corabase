@@ -159,7 +159,7 @@ Its options:
 | Option | What it does |
 |---|---|
 | `databaseUrl` | The database to open. `openCorabase` creates the pool and `close()` ends it |
-| `connection` | A Drizzle connection you already hold (`createPostgresDatabaseConnection(url).db`), instead of `databaseUrl`. It stays yours: `close()` leaves it open |
+| `connection` | A Drizzle connection you already hold (`createPostgresDatabaseConnection({ connectionString: url }).db`), instead of `databaseUrl`. It stays yours: `close()` leaves it open |
 | `tables` | The project's tables, compiled with `compileSchema` (see above). Absent or empty reads them from the database instead, as a server with no `backend/schema` does, and serves them read-only |
 | `pool` | Pool settings, with `databaseUrl` |
 | `dataSourceKey` | The database these tables are served from. Default `(default)` |

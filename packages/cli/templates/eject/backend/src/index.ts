@@ -138,7 +138,7 @@ app.use("/*", overridableSecurityHeaders());
 // suffixed names belong to sources this project declared, so no fixed schema
 // can list them.
 //
-// Doing this by hand — one `createPostgresDatabaseConnection(env.DATABASE_URL)`
+// Doing this by hand — one `createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL })`
 // — is what this file used to do, and it quietly broke the moment anyone
 // declared a second database: tables routed to it fell back to the default
 // driver and their rows landed in the wrong database, behind a server that

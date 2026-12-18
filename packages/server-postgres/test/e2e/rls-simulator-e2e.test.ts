@@ -133,7 +133,7 @@ describe("RLS simulator on the data API (E2E)", () => {
             }
         }
 
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app,
             // The boot attaches its realtime socket to one; nothing here dials it.

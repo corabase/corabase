@@ -66,7 +66,7 @@ const langs = (roles?: string[]): LegacyCollectionConfig => ({
 });
 
 async function provision(url: string, collections: LegacyCollectionConfig[]): Promise<void> {
-    const conn = createPostgresDatabaseConnection(url);
+    const conn = createPostgresDatabaseConnection({ connectionString: url });
     try {
         const bootstrapper = createPostgresBootstrapper({ connectionString: url, connection: conn.db });
         const driverResult = await bootstrapper.initializeDriver({ tables: tablesFromCollections(collections).tables, realtime: { subscribe: false, provision: false } });

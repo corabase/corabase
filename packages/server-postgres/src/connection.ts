@@ -358,27 +358,32 @@ export function guardPoolAgainstDirtyRelease(pool: Pool, label: string): void {
     });
 }
 
+/** What {@link createPostgresDatabaseConnection} opens. */
+export interface PostgresConnectionOptions {
+    /** The Postgres connection URL. */
+    connectionString: string;
+    /** A Drizzle schema, for the relational API (`db.query`). */
+    schema?: Record<string, unknown>;
+    /** Pool tuning, merged over the defaults. */
+    poolConfig?: PostgresPoolConfig;
+    /**
+     * Where the pool-size ceiling `CORABASE_DB_POOL_MAX` is read from (see
+     * {@link poolMaxCeiling}). Defaults to `process.env`; pass `{}` to read none.
+     */
+    env?: NodeJS.ProcessEnv;
+}
+
 /**
  * Create a Drizzle-backed Postgres connection with a production-grade
  * connection pool.
- *
- * @param connectionString  Postgres connection URL
- * @param schema            Optional Drizzle schema for the relational API
- * @param poolConfig        Optional pool tuning (merged over defaults)
- * @param env               Where the pool-size ceiling `CORABASE_DB_POOL_MAX`
- *                          is read from (see {@link poolMaxCeiling}); pass
- *                          `{}` to read none.
  *
  * @returns `{ db, pool, connectionString }` — the `pool` is exposed so
  *          callers can register shutdown hooks (`pool.end()`) or monitor
  *          pool metrics.
  */
-export function createPostgresDatabaseConnection(
-    connectionString: string,
-    schema?: Record<string, unknown>,
-    poolConfig?: PostgresPoolConfig,
-    env: NodeJS.ProcessEnv = process.env
-) {
+export function createPostgresDatabaseConnection(options: PostgresConnectionOptions) {
+    const { schema, poolConfig, env = process.env } = options;
+    let connectionString = options.connectionString;
     const opts = { ...DEFAULT_POOL,
 ...poolConfig };
     const pgPoolConfig = poolOptions(connectionString, opts, cappedPoolMax(opts.max, env));
@@ -411,17 +416,34 @@ connectionString };
 }
 
 /**
+ * The connection factory the Corabase runtime loads from a database driver by
+ * name: `createDatabaseConnection(connectionString, schema?, poolConfig?)`.
+ *
+ * The runtime image calls it positionally, and the image is newer or older
+ * than the driver a bundle carries, so this shape is the driver contract and
+ * does not change. Code of your own calls {@link createPostgresDatabaseConnection}.
+ */
+export function createDatabaseConnection(
+    connectionString: string,
+    schema?: Record<string, unknown>,
+    poolConfig?: PostgresPoolConfig
+) {
+    return createPostgresDatabaseConnection({ connectionString, schema, poolConfig });
+}
+
+/** What {@link createDirectDatabaseConnection} and {@link createReadReplicaConnection} open. */
+export type PostgresSecondaryConnectionOptions = Omit<PostgresConnectionOptions, "env">;
+
+/**
  * Create a direct (non-pooled) connection for operations that require
  * session-level features incompatible with PgBouncer transaction mode,
  * such as LISTEN/NOTIFY, prepared statements, or advisory locks.
  *
  * Uses a smaller pool since this is only for specific use cases.
  */
-export function createDirectDatabaseConnection(
-    connectionString: string,
-    schema?: Record<string, unknown>,
-    poolConfig?: PostgresPoolConfig
-) {
+export function createDirectDatabaseConnection(options: PostgresSecondaryConnectionOptions) {
+    const { schema, poolConfig } = options;
+    let connectionString = options.connectionString;
     const opts = {
         ...DEFAULT_POOL,
         max: 5,
@@ -448,11 +470,9 @@ connectionString };
  * Create a read-only connection for routing read queries to replicas.
  * Uses a moderate pool size since reads are distributed across replicas.
  */
-export function createReadReplicaConnection(
-    connectionString: string,
-    schema?: Record<string, unknown>,
-    poolConfig?: PostgresPoolConfig
-) {
+export function createReadReplicaConnection(options: PostgresSecondaryConnectionOptions) {
+    const { schema, poolConfig } = options;
+    let connectionString = options.connectionString;
     const opts = {
         ...DEFAULT_POOL,
         max: 10,

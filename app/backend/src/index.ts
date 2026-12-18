@@ -51,10 +51,13 @@ app.use("/*", secureHeaders({
 app.use("/*", overridableSecurityHeaders());
 
 // ─── Database ────────────────────────────────────────────────────────
-const postgresResources = createPostgresDatabaseConnection(env.DATABASE_URL, undefined, {
-    max: env.DB_POOL_MAX,
-    idleTimeoutMillis: env.DB_POOL_IDLE_TIMEOUT,
-    connectionTimeoutMillis: env.DB_POOL_CONNECT_TIMEOUT
+const postgresResources = createPostgresDatabaseConnection({
+    connectionString: env.DATABASE_URL,
+    poolConfig: {
+        max: env.DB_POOL_MAX,
+        idleTimeoutMillis: env.DB_POOL_IDLE_TIMEOUT,
+        connectionTimeoutMillis: env.DB_POOL_CONNECT_TIMEOUT
+    }
 });
 
 // ─── Start ───────────────────────────────────────────────────────────

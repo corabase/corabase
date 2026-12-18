@@ -12,7 +12,7 @@ import { execSync } from "child_process";
 import dotenv from "dotenv";
 import chalk from "chalk";
 import { detectPackageManager, getPMCommands } from "./package-manager";
-import { switchOn } from "./args";
+import { ExitCode, jsonOutputRequested, type CliErrorCode, type CliJsonError, type JsonFailureIssue } from "../cli-contract";
 import { withLegacyEnvNames } from "./legacy-env";
 
 /** The authored project manifest. Its presence alone marks a project root. */
@@ -417,15 +417,10 @@ export function dependenciesNotInstalled(projectRoot: string): string {
  */
 export function exitDependenciesNotInstalled(projectRoot: string): never {
     console.error(chalk.red(`✗ ${dependenciesNotInstalled(projectRoot)}`));
-    process.exit(1);
+    process.exit(ExitCode.Failure);
 }
 
-/** One problem inside a refusal, when the command found several. */
-export interface JsonFailureIssue {
-    /** Where it is — a config path, a manifest key, a file. */
-    path?: string;
-    message: string;
-}
+export type { JsonFailureIssue } from "../cli-contract";
 
 /**
  * The refusal envelope, for a caller that asked for JSON.
@@ -456,24 +451,24 @@ export interface JsonFailureIssue {
  */
 export function failAsJson(
     message: string,
-    code: string,
+    code: CliErrorCode,
     hint?: string,
     issues?: JsonFailureIssue[]
 ): never {
-    const error: Record<string, unknown> = { message, code };
-    if (hint !== undefined) error.hint = hint;
-    if (issues !== undefined) error.issues = issues;
-    console.log(JSON.stringify({ error }, null, 2));
-    process.exit(1);
+    const envelope: CliJsonError = { error: { message, code } };
+    if (hint !== undefined) envelope.error.hint = hint;
+    if (issues !== undefined) envelope.error.issues = issues;
+    console.log(JSON.stringify(envelope, null, 2));
+    process.exit(ExitCode.Failure);
 }
 
 /**
- * Did the command line ask for machine-readable output? Read as the parser
- * reads a switch: `--json`, `--json=true` and `--json=1` ask for it,
- * `--json=false` and `--json=0` do not.
+ * Did this run ask for machine-readable output? The CLI's one rule, from
+ * {@link jsonOutputRequested}: `--json` (or `--json=false`) decides, then
+ * `CORABASE_JSON`; a pipe never does.
  */
 export function wantsJsonOutput(argv: readonly string[] = process.argv): boolean {
-    return switchOn(argv, "--json");
+    return jsonOutputRequested(argv);
 }
 
 /**
@@ -503,7 +498,7 @@ export function requireProjectRoot(): string {
         console.error(chalk.gray(`  Looked in this directory and every parent for a ${MANIFEST_FILENAME},`));
         console.error(chalk.gray("  a package.json with a \"backend\" workspace, or a package.json next to a backend/."));
         console.error(chalk.gray("  Run this from inside a project, or create one with `cora init`."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     return root;
 }
@@ -523,7 +518,7 @@ export function requireBackendDir(projectRoot: string): string {
         }
         console.error(chalk.red("✗ Could not find a backend/ directory."));
         console.error(chalk.gray(`  Expected at: ${path.join(projectRoot, "backend")}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     return backendDir;
 }

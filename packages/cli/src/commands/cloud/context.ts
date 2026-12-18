@@ -24,6 +24,7 @@ import { findProjectRoot } from "../../utils/project";
 import { projectPathsToTry, projectStatePath, projectStateWritePath, removeProjectFile, userConfigPath } from "../../utils/project-files";
 import { parseCommandArgs } from "../../utils/args";
 import { cliUserAgent } from "../../utils/version";
+import { jsonOutputChosen, jsonOutputRequested, type CliErrorCode, ExitCode } from "../../cli-contract";
 import { summarizeError, wantsRawError } from "./errors";
 import { parseEnvBoolean } from "@corabase/types";
 import { scopesReachProject } from "./token-capabilities";
@@ -1304,16 +1305,10 @@ export function projectLabel(ref: string): string {
    must never scrape a colorized table, so every cloud command can emit a single
    JSON value instead of human output.
 
-   JSON mode is on when ANY of these hold:
-     • `--json` was passed,
-     • `CORABASE_JSON=1` is set, or
-     • stdout is not a TTY (piped/redirected — i.e. a program is reading it).
-
-   One exception to the last rule: `cloud deploy` stays human when piped, and is
-   JSON only on `--json` or `CORABASE_JSON=1`. Its reader is nearly always a person,
-   often watching through an agent that pipes everything — and what they need
-   from it (the URL, whether the new version is live) was buried in an object
-   they never asked for. See `initOutputMode`'s `whenPiped`.
+   JSON mode follows the CLI's one rule (`jsonOutputRequested` in
+   `cli-contract.ts`): `--json` or `--json=false` decides, then
+   `CORABASE_JSON`; otherwise the output is human. A pipe never switches it:
+   an agent that wants JSON says so, with the flag or the variable.
 
    In JSON mode a command prints exactly one JSON value to stdout and nothing
    else; errors print `{"error":{...}}` and exit non-zero. The mode is a
@@ -1350,30 +1345,14 @@ let JSON_MODE = false;
  * `cloudCommand`, before anything can print or `fail`. Returns the resolved mode
  * (handy for tests, which otherwise leave it at its `false` default).
  */
-export function initOutputMode(
-    rawArgs: string[],
-    opts: {
-        /**
-         * What a piped run with no explicit choice gets. `json` for the family.
-         * `human` for a command whose output a person needs to read even when a
-         * program is relaying it — `cloud deploy`, whose JSON told an agent's
-         * user neither where the app was nor whether it was live.
-         */
-        whenPiped?: "json" | "human";
-    } = {}
-): boolean {
-    const parsed = arg({ "--json": Boolean }, { argv: rawArgs.slice(2),
-permissive: true });
-    // Most explicit wins. `CORABASE_JSON=0` is the half that was missing: the
-    // "stdout is not a TTY" rule is right for a result, and wrong for the reader
-    // who ran `cora cloud env --help | less` and got a JSON object. There was
-    // no way to say so — `--json` could only turn the mode ON, and `CORABASE_JSON`
-    // was tested against "1" alone, so any other value including "0" fell
-    // through to the TTY test and set it anyway. Any spelling of yes or no now
-    // decides; only an unset or unrecognised value leaves it to the TTY.
-    if (parsed["--json"]) JSON_MODE = true;
-    else JSON_MODE = parseEnvBoolean(process.env.CORABASE_JSON)
-        ?? (opts.whenPiped === "human" ? false : process.stdout.isTTY !== true);
+export function initOutputMode(rawArgs: string[]): boolean {
+    const argv = rawArgs.slice(2);
+    JSON_MODE = jsonOutputRequested(argv);
+    // A program reading a pipe may be expecting JSON: it is told, once, on
+    // stderr, how to ask for it.
+    if (!JSON_MODE && !jsonOutputChosen(argv) && process.stdout.isTTY !== true && !argv.includes("--help") && !argv.includes("-h")) {
+        process.stderr.write("note: human output. For one JSON value on stdout, pass --json or set CORABASE_JSON=1.\n");
+    }
     return JSON_MODE;
 }
 
@@ -1539,7 +1518,7 @@ description }))
  */
 export const GLOBAL_HELP_FLAGS: Array<[string, string]> = [
     ["--project, -p <slug>", "Operate on a project without linking this directory"],
-    ["--json", "Machine-readable output (also when piped, or CORABASE_JSON=1)"],
+    ["--json", "Machine-readable output (or set CORABASE_JSON=1)"],
     ["--url <origin>", "Target a specific control plane (or CORABASE_CLOUD_URL)"],
     ["--yes, -y", "Skip confirmation prompts"],
     ["--debug", "Print the untouched error body after a failure"]
@@ -1569,7 +1548,7 @@ function pad(text: string, width: number): string {
 }
 
 /**
- * Print a group's page — the human one, and the same content as JSON when piped.
+ * Print a group's page — the human one, and the same content as JSON under `--json`.
  */
 export function printGroupHelp(page: GroupHelp): void {
     emitHelp(
@@ -1687,18 +1666,28 @@ export function warn(message: string, hint?: string): void {
  * `cloud-reporting.test.ts`, which pins the ones commands are documented to
  * return.
  */
-export function fail(message: string, hint?: string, code?: string): never {
+export function fail(message: string, hint?: string, code?: CliErrorCode): never {
+    return failPassingOn(message, hint, code);
+}
+
+/**
+ * {@link fail}, with a code the CLI does not own: one the platform or the
+ * project's server answered with, passed on to the caller unchanged, or one
+ * worked out from such an answer. The CLI's own refusals go through `fail`,
+ * whose code must be one of `CLI_ERROR_CODES`.
+ */
+export function failPassingOn(message: string, hint: string | undefined, code: string | undefined): never {
     if (JSON_MODE) {
         printJson({ error: { message: stripAnsi(message),
 code: code ?? "error",
 hint: hint ? stripAnsi(hint) : undefined } });
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     console.error("");
     console.error(chalk.red(`  ✗ ${message}`));
     if (hint) console.error(chalk.gray(`  ${hint}`));
     console.error("");
-    process.exit(1);
+    process.exit(ExitCode.Failure);
 }
 
 /**
@@ -1738,7 +1727,7 @@ message: opts.prompt }
         // guard above already refused rather than prompt — so stdout stays
         // empty and the exit code carries the outcome.
         console.error(chalk.gray("  Aborted."));
-        process.exit(0);
+        process.exit(ExitCode.Success);
     }
 }
 
@@ -2011,9 +2000,9 @@ export function reportError(e: unknown, context: string): never {
                 context
             }
         });
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
-    fail(summary.message, summary.hint, summary.code);
+    failPassingOn(summary.message, summary.hint, summary.code);
 }
 
 /**

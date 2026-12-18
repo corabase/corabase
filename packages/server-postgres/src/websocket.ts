@@ -636,20 +636,31 @@ export type SocketDataDriver = DataDriver & {
 };
 
 /**
- * `options` carry the data API's limits, for the same rows reached through this door:
- * frames larger than its body limit close the socket with 1009 before they are
- * read, and every data frame counts in the caller's data-API bucket — the one
- * their HTTP requests count in — rather than only in a budget per connection,
- * which a caller multiplied by opening more.
+ * What {@link createPostgresWebSocket} serves: the HTTP server to answer
+ * upgrades on, the realtime service and driver behind the frames, how a socket
+ * authenticates, and the data API's limits (`path`, `maxPayload`,
+ * `dataRateLimit` and the rest of `RealtimeSocketOptions`).
  */
-export function createPostgresWebSocket(
-    server: Server,
-    realtimeService: SocketRealtimeService,
-    driver: SocketDataDriver,
-    authConfig?: WsAuthConfig,
-    authAdapter?: AuthAdapter,
-    options?: RealtimeSocketOptions
-) {
+export interface PostgresWebSocketOptions extends RealtimeSocketOptions {
+    /** The `http.Server` whose upgrades the socket answers. */
+    server: Server;
+    realtimeService: SocketRealtimeService;
+    driver: SocketDataDriver;
+    /** `requireAuth`, and the `jwtSecret` and `serviceKey` a token is checked against when there is no `authAdapter`. */
+    auth?: WsAuthConfig;
+    /** The auth adapter that verifies a session token; it wins over `auth`'s secrets. */
+    authAdapter?: AuthAdapter;
+}
+
+/**
+ * The limits apply to the same rows reached through this door as through the
+ * data API: frames larger than its body limit close the socket with 1009
+ * before they are read, and every data frame counts in the caller's data-API
+ * bucket — the one their HTTP requests count in — rather than only in a budget
+ * per connection, which a caller multiplied by opening more.
+ */
+export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
+    const { server, realtimeService, driver, auth: authConfig, authAdapter, ...options } = socket;
     // Session map scoped to this factory invocation — prevents stale sessions
     // leaking across hot reloads or multiple factory calls.
     const clientSessions = new Map<string, ClientSession>();

@@ -10,6 +10,7 @@ import { type RootPointerResult, writeRootPointers } from "../utils/root-pointer
 import { parseCommandArgs, UsageError, wantsHelp } from "../utils/args";
 import { unknownCommand } from "../utils/unknown-command";
 
+import { ExitCode } from "../cli-contract";
 const require = createRequire(import.meta.url);
 
 /**
@@ -869,7 +870,7 @@ async function skillsInstall(rawArgs: string[] = []) {
         skills = loadBundledSkills();
     } catch (err) {
         console.error(`${chalk.red.bold("ERROR")} ${err instanceof Error ? err.message : String(err)}`);
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     // 2. Explicit --agent wins; otherwise detect existing agent environments
@@ -888,7 +889,7 @@ async function skillsInstall(rawArgs: string[] = []) {
             console.error(chalk.yellow(`  Name the agents explicitly, e.g. cora skills install --agent ${Object.keys(AGENTS)[0]}`));
             console.error(chalk.yellow("  Or install for every supported agent:  cora skills install --agent all"));
             console.error(chalk.gray(`  Available: ${Object.keys(AGENTS).join(", ")}`));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
 
         // The project says nothing, but the machine may: pre-tick the agents

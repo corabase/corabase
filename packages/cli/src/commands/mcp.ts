@@ -451,7 +451,7 @@ function printMcpHelp(): void {
         globalFlags: [
             ["--url <server>", "The app's backend at this address (else CORABASE_BASE_URL, then `cora dev`)"],
             ["--cloud", "The Corabase Cloud project this directory is linked to"],
-            ["--json", "Machine-readable output (also when piped, or CORABASE_JSON=1)"]
+            ["--json", "Machine-readable output (or set CORABASE_JSON=1)"]
         ],
         notes: [
             "An agent that connects signs in as a person, and sees and changes only what that person may (their row-level security).",

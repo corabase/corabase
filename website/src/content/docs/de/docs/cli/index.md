@@ -1,5 +1,5 @@
 ---
-sourceHash: 0bb82c686972d773
+sourceHash: 9f01a0aea2d2435b
 title: CLI-Referenz
 sidebar_label: CLI
 description: Corabase-CLI-Befehle für Projektinitialisierung, Schemagenerierung, Datenbankmigrationen und SDK-Generierung.
@@ -19,7 +19,7 @@ Oder führen Sie jeden Befehl ohne Installation aus: `pnpm dlx @corabase/cli <co
 
 ## Maschinenlesbare Ausgabe
 
-`--json` ist der Schalter, und außerhalb der `cloud`-Familie ist es der einzige: `cora status`, `cora resources`, `cora apps list`, `cora upgrade` und `cora verify` geben dann einen einzelnen JSON-Wert auf stdout aus — das Ergebnis oder einen `{"error": {"message", "code", "hint", "issues"}}`-Envelope mit einem Exit-Code ungleich null — bei **jedem** Beenden des Befehls, sodass ein Aufrufer stdout bedingungslos parsen kann. Ohne diesen Schalter schreiben sie für Menschen lesbaren Text und Fehler gehen an stderr. `cora cloud` verwendet denselben Envelope und ist die einzige Ausnahme von dieser Regel: Es schaltet JSON auch selbstständig ein, wenn stdout kein TTY ist oder wenn `CORABASE_JSON=1` gesetzt ist. Daher ist `cora cloud status | cat` JSON, während `cora status | cat` dies nicht ist — übergeben Sie in einem Skript explizit `--json`, anstatt sich auf eine der beiden Regeln zu verlassen.
+Für jeden Befehl gilt eine Regel: JSON ist an, wenn Sie `--json` übergeben oder `CORABASE_JSON=1` setzen, und sonst aus. `--json=false` schaltet es für einen Befehl ab, wenn die Variable gesetzt ist. Eine Pipe oder eine Umleitung schaltet es nie um, daher geben `cora status | cat` und `cora cloud status > status.txt` beide für Menschen lesbaren Text aus; ein so gestarteter `cora cloud`-Befehl sagt das in einer Zeile auf stderr. Mit JSON geben die Befehle, die `--json` annehmen (`cora status`, `cora resources`, `cora apps list`, `cora upgrade`, `cora verify` und jeder `cora cloud`-Befehl), bei **jedem** Beenden einen einzelnen JSON-Wert auf stdout aus, sodass ein Aufrufer stdout bedingungslos parsen kann: das Ergebnis oder bei einem Fehler einen `{"error": {"message", "code", "hint", "issues"}}`-Envelope. Statusmeldungen und Warnungen gehen an stderr. `code` ist einer aus einer festen Menge von snake_case-Codes, außer wo ein Befehl einen Code des Servers oder von Corabase Cloud weiterreicht. Ohne JSON gehen Fehler als Text an stderr. Die Exit-Codes sind `0`, wenn der Befehl getan hat, worum er gebeten wurde, `1`, wenn nicht (der Grund steht auf stderr oder im Envelope), und `130`, wenn Sie ihn an einer Eingabeaufforderung mit Strg-C unterbrochen haben. Sechs Buchstaben bedeuten in jedem Befehl, der sie annimmt, dasselbe: `-h` `--help`, `-v` `--version`, `-y` `--yes`, `-p` `--project`, `-n` `--limit` und `-w` `--where`. Jedes andere Ein-Buchstaben-Flag gehört zu seinem Befehl, und dessen Hilfe führt es auf. Einige Befehle nahmen `-n` für `--name` (`api-keys create` und `update`, `auth keys`, `cloud init`, `cloud orgs`, `cloud projects create`), und `auth reset-password` nahm `-p` für `--password`. Das funktioniert bis 2.0 weiter, mit einer Warnung: Schreiben Sie das lange Flag.
 
 ## Befehle
 

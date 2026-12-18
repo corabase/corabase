@@ -23,6 +23,7 @@ import type { DaemonState } from "../dev-db/state";
 import { MANAGED_POOL_MAX } from "../dev-db/constraints";
 import { withLegacyEnvNames } from "../utils/legacy-env";
 
+import { ExitCode } from "../cli-contract";
 /**
  * The help's line that runs `start` on the database `cora dev` uses, spelled
  * as the reader can type it.
@@ -250,7 +251,7 @@ export async function startCommand(rawArgs: string[] = []): Promise<void> {
         if (!process.env.DATABASE_URL?.trim()) {
             console.error(chalk.red("✗ DATABASE_URL is not set, so the zero-code BaaS runtime has no database to start against."));
             console.error(chalk.gray("  Set DATABASE_URL in the environment or .env, or run `cora dev` to start a local managed PostgreSQL."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         console.log(`${chalk.bold("Corabase")} — starting in zero-code BaaS mode (no project bundle)\n`);
         try {
@@ -259,7 +260,7 @@ export async function startCommand(rawArgs: string[] = []): Promise<void> {
         } catch (err) {
             console.error(chalk.red("\n✗ Failed to start the runtime."));
             console.error(err instanceof Error ? err.message : String(err));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         return;
     }
@@ -308,7 +309,7 @@ export async function startCommand(rawArgs: string[] = []): Promise<void> {
         const missing = missingDatabaseUrl(process.env, devDatabaseKind(projectRoot), getPMCommands(detectPackageManager(projectRoot)));
         if (missing) {
             for (const line of missing) console.error(line);
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
     }
 
@@ -333,7 +334,7 @@ export async function startCommand(rawArgs: string[] = []): Promise<void> {
     } catch (err) {
         console.error(chalk.red("\n✗ Failed to start the runtime."));
         console.error(err instanceof Error ? err.message : String(err));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 }
 
@@ -426,6 +427,6 @@ async function startWorkspaceBackend(projectRoot: string, env: Record<string, st
         });
     } catch {
         console.error(chalk.red("\n✗ Failed to start server."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 }

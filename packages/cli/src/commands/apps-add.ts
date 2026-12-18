@@ -38,6 +38,8 @@ import {
     type CorabaseStaticAppConfig
 } from "@corabase/types";
 import { failAsJson, requireProjectRoot, type JsonFailureIssue } from "../utils/project";
+import type { CliErrorCode } from "../cli-contract";
+import { ExitCode } from "../cli-contract";
 import { detectPackageManager, getPMCommands, type PMCommands } from "../utils/package-manager";
 import { cliVersion } from "../utils/version";
 import { classifySpec, FRAMEWORK_SCOPE, PIN_FIELDS, type PinField } from "../upgrade";
@@ -72,7 +74,7 @@ const ADMIN_FALLBACK_PATH = "/admin";
 export class AppsAddRefusal extends Error {
     constructor(
         message: string,
-        readonly code: string,
+        readonly code: CliErrorCode,
         readonly hint?: string,
         readonly issues?: JsonFailureIssue[]
     ) {
@@ -617,7 +619,7 @@ function printRefusal(refusal: AppsAddRefusal): never {
         console.error(chalk.red(`    ${issue.path ? `${issue.path}: ` : ""}${issue.message}`));
     }
     if (refusal.hint) console.error(chalk.dim(`  ${refusal.hint}`));
-    process.exit(1);
+    process.exit(ExitCode.Failure);
 }
 
 /** `cora apps add <kind>`. */

@@ -27,6 +27,7 @@ import { requireProjectRoot } from "../utils/project";
 import { findBackendApp, loadManifest, ManifestError, resolveBackendPaths, writeManifest } from "../manifest";
 import { parseCommandArgs, wantsHelp } from "../utils/args";
 
+import { ExitCode } from "../cli-contract";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /** Walk up to the package root, which holds `templates/`. */
@@ -238,7 +239,7 @@ export async function ejectCommand(rawArgs: string[] = []): Promise<void> {
             for (const issue of err.issues) {
                 console.error(chalk.dim(`    ${issue.path}: ${issue.message}`));
             }
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         throw err;
     }
@@ -253,12 +254,12 @@ export async function ejectCommand(rawArgs: string[] = []): Promise<void> {
         if (!declared) {
             console.error(chalk.red(`✗ No app named "${requested}" in corabase.json.`));
             console.error(chalk.dim(`  Declared: ${Object.keys(manifest.apps).join(", ") || "(none)"}`));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         if (declared.type !== "backend") {
             // Ejecting is about who runs the server. A static app has no server.
             console.error(chalk.red(`✗ "${requested}" is a ${declared.type} app — only a backend can be ejected.`));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         appName = requested;
         app = declared;
@@ -267,7 +268,7 @@ export async function ejectCommand(rawArgs: string[] = []): Promise<void> {
         if (!backend) {
             console.error(chalk.red("✗ This repository declares no backend app."));
             console.error(chalk.dim("  Only the repository that declares the backend chooses its runtime."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         appName = backend.name;
         app = backend.app;
@@ -276,13 +277,13 @@ export async function ejectCommand(rawArgs: string[] = []): Promise<void> {
     if (app.runtime === "custom") {
         console.error(chalk.red(`✗ "${appName}" is already ejected — it declares runtime: "custom".`));
         console.error(chalk.dim(`  Its entrypoint is ${app.dockerfile ?? "Dockerfile"} and backend/src/index.ts.`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const cliRoot = findCliRoot(__dirname);
     if (!cliRoot) {
         console.error(chalk.red("✗ Could not locate the eject templates. Reinstall @corabase/cli."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     const payloadDir = path.join(cliRoot!, "templates", "eject");
 
@@ -306,7 +307,7 @@ export async function ejectCommand(rawArgs: string[] = []): Promise<void> {
         const source = path.join(payloadDir, file.from);
         if (!fs.existsSync(source)) {
             console.error(chalk.red(`✗ The eject template is missing ${file.from}. Reinstall @corabase/cli.`));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         const exists = fs.existsSync(path.join(projectRoot, file.to));
         if (exists && file.overwrite && !force) blocked.push(file.to);
@@ -326,7 +327,7 @@ export async function ejectCommand(rawArgs: string[] = []): Promise<void> {
         console.error(chalk.dim("  Eject writes its own entrypoint — it does not adopt yours."));
         console.error(chalk.dim("  Move the file aside, or re-run with --force, which keeps the current"));
         console.error(chalk.dim("  contents as <name>.bak."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     if (dryRun) {

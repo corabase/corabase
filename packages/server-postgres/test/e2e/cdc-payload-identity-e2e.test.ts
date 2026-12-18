@@ -187,7 +187,7 @@ describe("A database instrumented by an older version (E2E)", () => {
 
     async function boot(database: string, cdcMode: string): Promise<void> {
         const url = urlFor(database);
-        const connection = createPostgresDatabaseConnection(url);
+        const connection = createPostgresDatabaseConnection({ connectionString: url });
         const previous = { direct: process.env.DATABASE_DIRECT_URL, cdc: process.env.REALTIME_CDC };
         try {
             process.env.DATABASE_DIRECT_URL = url;

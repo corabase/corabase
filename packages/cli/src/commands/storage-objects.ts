@@ -25,6 +25,7 @@ import { PROJECT_TARGET_FLAGS, type ProjectTarget } from "../utils/project-targe
 import {
     emit,
     fail,
+    failPassingOn,
     isJsonMode,
     isRecord,
     parsedLine,
@@ -77,7 +78,7 @@ function reportStorageError(e: unknown, action: string): never {
     const status = isRecord(e) && typeof e.status === "number" ? e.status : undefined;
     const code = isRecord(e) && typeof e.code === "string" ? e.code : status === 404 ? "not_found" : "error";
     const message = e instanceof Error ? e.message : String(e);
-    fail(`${action} — ${code}${status ? ` (${status})` : ""}: ${message}`, status === 501 ? "This server has no storage configured." : undefined, code);
+    failPassingOn(`${action} — ${code}${status ? ` (${status})` : ""}: ${message}`, status === 501 ? "This server has no storage configured." : undefined, code);
 }
 
 /* ═══════════════════════════════════════════════════════════════

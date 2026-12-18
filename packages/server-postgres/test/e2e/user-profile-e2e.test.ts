@@ -53,7 +53,7 @@ describe("getUserProfile against the Postgres auth store (E2E)", () => {
     beforeAll(async () => {
         process.env.NODE_ENV = "test";
         container = await startPgContainer();
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         const me = defineFunction((fn) => {
             fn.get("/", async (c) => c.json({ profile: (await getUserProfile(c)) ?? null }));
         });

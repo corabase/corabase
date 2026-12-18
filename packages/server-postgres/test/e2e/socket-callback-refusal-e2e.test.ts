@@ -163,7 +163,7 @@ describe("the socket answers a callback veto as CALLBACK_REJECTED (E2E)", () => 
         realtime.setDataDriver(driver);
 
         server = createServer();
-        createPostgresWebSocket(server, realtime, driver, { requireAuth: false });
+        createPostgresWebSocket({ server, realtimeService: realtime, driver, auth: { requireAuth: false } });
         await new Promise<void>(resolve => server.listen(0, resolve));
         const address = server.address();
         if (!address || typeof address === "string") throw new Error("No server port");

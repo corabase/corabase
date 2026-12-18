@@ -603,6 +603,7 @@ function cliRlsSettings
 function compareMigrationVersions
 function configureUnknownFilterFields
 function createBackupCron
+function createDatabaseConnection { connectionString, db, pool }
 function createDirectDatabaseConnection { connectionString, db, pool }
 function createPostgresAdapter
 function createPostgresBootstrapper
@@ -649,10 +650,13 @@ interface PgRowsResult { rowCount, rows }
 interface PgRowsResultHKT { $brand, row, type }
 interface PlannedPolicy { command, injected, junction, name, permissive, roles, ruleKey, schema, table, using, withCheck }
 interface PolicyPlanOptions { adminRequestRoleAvailable, adminRoleAvailable }
+interface PostgresConnectionOptions { connectionString, env, poolConfig, schema }
 interface PostgresDriverConfig { adminConnectionString, connection, connectionString, directConnectionString, introspectionSchema, poolConfig, pooled, readConnectionString, readRouting, realtime, rls, schema, sqlDir, unknownFilterFields }
+interface PostgresDriverEnvOptions { env, sourceKey }
 interface PostgresDriverInternals { adminPoliciesLive, adminRequestPoliciesLive, db, driver, exposedInternalTables, managedTables, poolManager, provisionCdcForTables, provisioned, readDb, realtimeService, registry, rls, rlsEnforcement, withholdUnprotectedTables }
 interface PostgresPoolConfig { connectionTimeoutMillis, idleTimeoutMillis, keepAlive, max, pooled, queryTimeout, searchPath, statementTimeout }
 interface PostgresRlsConfig { adminPolicies, defaultPolicies, grants, identity, inheritRoles, policyTarget, provisionRole, requestRole, requestRoles, sharedRole }
+interface PostgresWebSocketOptions { accessModel, auth, authAdapter, dataRateLimit, driver, heartbeatIntervalMs, identityRecheckIntervalMs, maxPayload, maxSocketsPerUser, path, realtimeService, resolveApiKey, runInScope, server, verifyAccessToken }
 interface PreflightResult { bin, compatible, reason, serverMajor, toolMajor }
 interface ReadRoutingOptions { failureCooldownMs, maxLagMs, maxPinnedPrincipals, now, sampleIntervalMs, stickyMs }
 interface RealtimeClientSocket { bufferedAmount, close, on, on, readyState, send, terminate }
@@ -684,6 +688,7 @@ type GrantsMode
 type IdentityMode
 type PgSqlDatabase
 type PolicyTargetMode
+type PostgresSecondaryConnectionOptions
 type ProvisionRoleMode
 type SharedRoleMode
 type SocketDataDriver

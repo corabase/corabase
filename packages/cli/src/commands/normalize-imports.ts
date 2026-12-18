@@ -6,6 +6,7 @@ import chalk from "chalk";
 import { normalizeEsmSpecifiers } from "../bundle";
 import { parseCommandArgs } from "../utils/args";
 
+import { ExitCode } from "../cli-contract";
 /**
  * Give compiled output the relative-import extensions Node's ESM loader needs.
  *
@@ -125,7 +126,7 @@ export async function normalizeImportsCommand(rawArgs: string[]): Promise<void> 
             ));
         }
         if (rewritten > 0 || unresolved.length > 0) {
-            process.exitCode = 1;
+            process.exitCode = ExitCode.Failure;
             return;
         }
         console.log(chalk.green(`✓ every relative import in ${target} is complete`));

@@ -129,8 +129,8 @@ describe("Two data sources, each listening on its own database (E2E)", () => {
         await admin.end();
         analyticsUrl = defaultUrl.replace("/rebase?", "/analytics?");
 
-        defaultConn = createPostgresDatabaseConnection(defaultUrl);
-        analyticsConn = createPostgresDatabaseConnection(analyticsUrl);
+        defaultConn = createPostgresDatabaseConnection({ connectionString: defaultUrl });
+        analyticsConn = createPostgresDatabaseConnection({ connectionString: analyticsUrl });
         await ensureTables(queryableFor(defaultConn.pool), compileSet([postsCollection]));
         await ensureTables(queryableFor(analyticsConn.pool), compileSet([eventsCollection]));
 

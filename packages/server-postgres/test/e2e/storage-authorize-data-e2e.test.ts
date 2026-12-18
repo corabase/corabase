@@ -63,7 +63,7 @@ describe("storageAuthorize's data reader on an owner-only table (E2E)", () => {
             }
         }
         storageDir = mkdtempSync(join(tmpdir(), "corabase-storage-authorize-data-"));
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app,
             server,

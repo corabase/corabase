@@ -29,7 +29,7 @@ const { Hono } = await import(pathToFileURL(createRequire(path.join(ROOT, "packa
 const { createServer } = await import("node:http");
 const { BASELINE_TABLES } = await import(`${ROOT}/tooling/scripts/boot-baseline-fixture.mts`);
 
-const connection = createPostgresDatabaseConnection(url);
+const connection = createPostgresDatabaseConnection({ connectionString: url });
 try {
     const backend = await initializeCorabaseBackend({
         app: new Hono(),

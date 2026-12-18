@@ -51,7 +51,7 @@ describe("the boot weighs its pools against max_connections (E2E)", () => {
     async function bootAndCollectWarnings(): Promise<string[]> {
         const warnings: string[] = [];
         vi.spyOn(logger, "warn").mockImplementation((message: string) => { warnings.push(String(message)); });
-        const connection = createPostgresDatabaseConnection(container.connectionString);
+        const connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         const backend = await initializeCorabaseBackend({
             app: new Hono<HonoEnv>(),
             server: createServer(),

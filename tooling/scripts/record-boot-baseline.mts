@@ -80,7 +80,7 @@ try {
 
     // The whole server boot, not the driver alone: auth, API keys, cron and the
     // other stores create their own internal tables.
-    const conn = createPostgresDatabaseConnection(url);
+    const conn = createPostgresDatabaseConnection({ connectionString: url });
     const backend = await initializeCorabaseBackend({
         app: new Hono(),
         server: createServer(),

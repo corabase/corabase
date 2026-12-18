@@ -156,13 +156,9 @@ deployTargets: [] }));
 });
 
 /**
- * Which language `--help` answers in.
- *
- * "stdout is not a TTY" is the right rule for a RESULT and the wrong one for a
- * help page: `cora cloud db --help | less` is a person asking for the page.
- * There was no way to say so — `--json` could only turn the mode on, and
- * `CORABASE_JSON` was tested against the literal `"1"`, so every other value
- * including `"0"` fell through to the TTY test and set it anyway.
+ * Which language a command answers in: JSON when `--json` or `CORABASE_JSON`
+ * says yes, the most explicit winning, and human text otherwise. Every
+ * spelling of no counts as no.
  */
 describe("initOutputMode", () => {
     const before = process.env.CORABASE_JSON;
@@ -201,20 +197,21 @@ describe("initOutputMode", () => {
     });
 
     /**
-     * `cloud deploy` piped is still a person's report. An agent pipes every
-     * command it runs, so its user only ever saw `{"success":true,…,"hosts":[]}`
-     * — no URL, nothing saying the new version was live.
+     * One rule for every command (`cli-contract.ts`): a pipe is never a reason
+     * for JSON. `cloud deploy` piped is a person's report, and so is every
+     * other command's output until the caller asks for JSON.
      */
-    it("stays human on a pipe for a command that asks to", () => {
+    it("stays human on a pipe until the caller asks", () => {
         delete process.env.CORABASE_JSON;
-        expect(initOutputMode(["node", "cora", "cloud", "deploy"], { whenPiped: "human" })).toBe(false);
+        expect(initOutputMode(["node", "cora", "cloud", "deploy"])).toBe(false);
+        expect(initOutputMode(["node", "cora", "cloud", "status"])).toBe(false);
     });
 
-    it("still gives that command JSON when the caller asks", () => {
+    it("gives JSON when the caller asks, by flag or by variable", () => {
         delete process.env.CORABASE_JSON;
-        expect(initOutputMode(["node", "cora", "cloud", "deploy", "--json"], { whenPiped: "human" })).toBe(true);
+        expect(initOutputMode(["node", "cora", "cloud", "deploy", "--json"])).toBe(true);
         process.env.CORABASE_JSON = "1";
-        expect(initOutputMode(["node", "cora", "cloud", "deploy"], { whenPiped: "human" })).toBe(true);
+        expect(initOutputMode(["node", "cora", "cloud", "deploy"])).toBe(true);
     });
 });
 

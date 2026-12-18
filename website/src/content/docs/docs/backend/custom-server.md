@@ -154,7 +154,7 @@ app.use("/*", cors({
 app.use("/*", secureHeaders());
 
 const server = createServer({ maxHeaderSize: 64 * 1024 }, getRequestListener(app.fetch));
-const { db, pool, connectionString } = createPostgresDatabaseConnection(env.DATABASE_URL);
+const { db, pool, connectionString } = createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL });
 
 const backend = await createCorabaseBackend({
     schemaDir: path.join(root, "backend/schema"),

@@ -35,6 +35,7 @@ export const AUTH_SUBCOMMANDS = ["reset-password", "login", "logout", "whoami", 
 import { parseCommandArgs, wantsHelp } from "../utils/args";
 import { startProjectCommand } from "../utils/project-command";
 import { cloudTargetNote, resolveBackendAddress } from "./api-keys";
+import { ExitCode } from "../cli-contract";
 
 /** A user as the admin API returns it, reduced to what this command needs. */
 export interface ResolvedUser {
@@ -186,13 +187,8 @@ export function resolveResetPasswordArgs(rawArgs: string[]): {
         maxPositionals: 2
     });
 
-    // Everywhere else in the CLI `-p` is `--project`. Here it has always been
-    // `--password`, and it keeps working — with one warning per run naming the
-    // spelling that will not change.
-    if (rawArgs.slice(2).includes("-p")) {
-        process.stderr.write(chalk.yellow("  ⚠ -p is deprecated in `cora auth reset-password`: use --password (elsewhere -p means --project).\n"));
-    }
-
+    // `-p` here is `--password`, and `parseCommandArgs` warns that it is
+    // `--project` everywhere else (`CLI_SHORT_FLAGS`).
     // Both spellings are supported: `<email> [password]` and `--email/--password`.
     return {
         email: flags["--email"] || positionals[0],
@@ -249,7 +245,7 @@ async function resetPassword(rawArgs: string[]): Promise<void> {
         console.log("");
         console.log(chalk.gray("  Usage: cora auth reset-password <email> [new-password]"));
         console.log(chalk.gray("         cora auth reset-password --email user@example.com --password NewPass123!"));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const projectRoot = requireProjectRoot();
@@ -349,7 +345,7 @@ async function resetPassword(rawArgs: string[]): Promise<void> {
             // reached is a reason to go round it.
             if (err instanceof ApiAnswered) {
                 console.error(chalk.red(`✗ ${errMsg}`));
-                process.exitCode = 1;
+                process.exitCode = ExitCode.Failure;
                 return;
             }
             console.warn(chalk.yellow("API reset failed, falling back to direct database update..."));
@@ -383,7 +379,7 @@ async function resetPassword(rawArgs: string[]): Promise<void> {
     } catch (err) {
         console.error(chalk.red("✗ Direct database update failed."));
         console.error(err instanceof Error ? err.message : String(err));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     // Opened here first, so a database that does not answer gets the banner
@@ -395,7 +391,7 @@ async function resetPassword(rawArgs: string[]): Promise<void> {
         const failure = await databaseOpenFailure(url, prepared.database.source);
         if (failure) {
             for (const line of failure) console.error(line);
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
     }
 
@@ -443,12 +439,12 @@ async function resetPassword(rawArgs: string[]): Promise<void> {
                 cleanup();
                 console.error(chalk.red("✗ Could not run the reset script."));
                 console.error(chalk.gray(`  ${err.message}`));
-                process.exit(1);
+                process.exit(ExitCode.Failure);
             });
             child.on("close", (code) => {
                 cleanup();
                 if (code !== 0) {
-                    process.exit(code ?? 1);
+                    process.exit(code ?? ExitCode.Failure);
                 }
                 resolve();
             });
@@ -456,7 +452,7 @@ async function resetPassword(rawArgs: string[]): Promise<void> {
     } catch (err) {
         console.error(chalk.red("✗ Direct database update failed."));
         console.error(err instanceof Error ? err.message : String(err));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 }
 
@@ -508,7 +504,7 @@ async function databaseOpenFailure(url: string, source: DevDatabaseSource): Prom
  */
 export function resetPasswordScript(echoPassword: boolean, showStack = false): string {
     return `
-import { createPostgresDatabaseConnection } from "@corabase/server-postgres";
+import * as postgresDriver from "@corabase/server-postgres";
 import { hashPassword } from "@corabase/server";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import * as dotenv from "dotenv";
@@ -524,8 +520,15 @@ const newPassword = process.env.CORABASE_RESET_PASSWORD!;
 
 const quote = (identifier: string) => '"' + identifier.replace(/"/g, '""') + '"';
 
+// The project's own driver, whichever version it is: \`createDatabaseConnection\`
+// is the positional driver contract, and a driver from before it has the same
+// signature under \`createPostgresDatabaseConnection\`.
+const connect = "createDatabaseConnection" in postgresDriver
+    ? postgresDriver.createDatabaseConnection
+    : postgresDriver.createPostgresDatabaseConnection;
+
 async function resetPassword() {
-    const { pool } = createPostgresDatabaseConnection(process.env.DATABASE_URL!);
+    const { pool } = connect(process.env.DATABASE_URL!);
     const hash = await hashPassword(newPassword);
 
     let usersTable;
@@ -674,7 +677,7 @@ ${chalk.green.bold("Target options")}  ${chalk.gray("(login, logout, whoami, ema
   ${chalk.blue("--token <bearer>")}   Send this bearer instead (whoami, emails)
   ${chalk.blue("--session")}          Send the stored session (whoami and keys do by default)
   ${chalk.blue("--anon")}             Send no credential
-  ${chalk.blue("--json")}             Machine-readable output (also when piped)
+  ${chalk.blue("--json")}             Machine-readable output (or set CORABASE_JSON=1)
   ${chalk.blue("--yes")}              Skip confirmation prompts
 
 ${chalk.green.bold("Examples")}

@@ -33,7 +33,7 @@ import path from "node:path";
 import { defineCron, initializeCorabaseBackend, loadCrons } from "@corabase/server";
 import { createPostgresAdapter, createPostgresDatabaseConnection } from "@corabase/server-postgres";
 
-const { db, connectionString } = createPostgresDatabaseConnection(process.env.DATABASE_URL!);
+const { db, connectionString } = createPostgresDatabaseConnection({ connectionString: process.env.DATABASE_URL! });
 
 const nightlyReport = defineCron({
     schedule: "0 3 * * *",

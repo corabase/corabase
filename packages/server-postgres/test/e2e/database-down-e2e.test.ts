@@ -126,7 +126,7 @@ describe("the database is down (E2E)", () => {
     beforeAll(async () => {
         process.env.NODE_ENV = "test";
         container = await startPgContainer();
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app,
             server,

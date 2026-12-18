@@ -25,6 +25,7 @@ import {
 } from "../resources/derive";
 import { declaredSubscriptions, type CorabaseBackendAppConfig } from "@corabase/types";
 
+import { ExitCode, jsonOutputRequested } from "../cli-contract";
 function usage(): void {
     console.log(`
 ${chalk.bold("cora resources")} — what this project needs
@@ -111,7 +112,7 @@ export async function resourcesCommand(rawArgs: string[]): Promise<void> {
     // Every exit below has a `--json` arm, for the reason in `failAsJson`:
     // `--json` is a promise about stdout, and a promise kept on one exit of a
     // command and broken on the next is not one.
-    const asJson = Boolean(flags["--json"]);
+    const asJson = jsonOutputRequested(rawArgs);
 
     let backendApp: CorabaseBackendAppConfig;
     try {
@@ -126,7 +127,7 @@ export async function resourcesCommand(rawArgs: string[]): Promise<void> {
                 );
             }
             console.error(chalk.red("This project declares no backend app, so it declares no resources."));
-            process.exitCode = 1;
+            process.exitCode = ExitCode.Failure;
             return;
         }
         backendApp = backend.app;
@@ -138,7 +139,7 @@ export async function resourcesCommand(rawArgs: string[]): Promise<void> {
             }
             console.error(chalk.red(err.message));
             for (const issue of err.issues) console.error(`  ${chalk.gray(issue.path)} ${issue.message}`);
-            process.exitCode = 1;
+            process.exitCode = ExitCode.Failure;
             return;
         }
         throw err;
@@ -158,7 +159,7 @@ export async function resourcesCommand(rawArgs: string[]): Promise<void> {
         console.error(chalk.red(`\n✗ ${issues.length} problem(s) in the declared resources:\n`));
         for (const issue of issues) console.error(`  ${chalk.bold(issue.path)}  ${issue.message}`);
         console.error("");
-        process.exitCode = 1;
+        process.exitCode = ExitCode.Failure;
         return;
     }
 
@@ -201,7 +202,7 @@ export async function resourcesCommand(rawArgs: string[]): Promise<void> {
         if (asJson) {
             failAsJson(
                 `${RESOURCE_GRAPH_FILENAME} is ${state}.`,
-                `resource_graph_${state}`,
+                state === "missing" ? "resource_graph_missing" : "resource_graph_stale",
                 "Regenerate it with `cora resources --write`, and commit it."
             );
         }
@@ -211,7 +212,7 @@ export async function resourcesCommand(rawArgs: string[]): Promise<void> {
             "  console offers one set of resources while the runtime asks for another.\n"
         );
         console.error(`  Regenerate it:  ${chalk.blue("cora resources --write")}\n`);
-        process.exitCode = 1;
+        process.exitCode = ExitCode.Failure;
         return;
     }
 

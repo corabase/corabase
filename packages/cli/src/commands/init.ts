@@ -26,6 +26,7 @@ import { writeRootPointers } from "../utils/root-pointer";
 import { configureAgents, printAgentSetup, promptForAgents, retargetScaffoldMcpConfig } from "./agent-setup";
 import { RESOURCE_GRAPH_FILENAME } from "../resources/derive";
 
+import { ExitCode } from "../cli-contract";
 const access = promisify(fs.access);
 
 
@@ -431,7 +432,7 @@ ${chalk.bold("Corabase")} — Create a new project 🚀
         // no --debug hint — the exit a shell gives Ctrl-C, 130.
         if (isPromptCancel(error)) {
             console.log("");
-            process.exit(130);
+            process.exit(ExitCode.Interrupted);
         }
         throw error;
     });
@@ -493,7 +494,7 @@ async function promptForOptions(rawArgs: string[], pm: PackageManager): Promise<
         const nameError = validateProjectName(resolvedName);
         if (nameError) {
             console.error(chalk.red(`Invalid project name "${resolvedName}": ${nameError}`));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         // Before any question: the answer cannot change, so asking first only
         // wastes every answer the reader gives.
@@ -503,7 +504,7 @@ async function promptForOptions(rawArgs: string[], pm: PackageManager): Promise<
             for (const line of scaffoldConflictMessage(resolvedName, formatCdTarget(process.cwd(), targetDirectory), conflicts)) {
                 console.error(line);
             }
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
     }
 
@@ -513,14 +514,14 @@ async function promptForOptions(rawArgs: string[], pm: PackageManager): Promise<
         if (problem) {
             console.error(chalk.red(`✗ --database-url is ${problem}.`));
             console.error(chalk.gray("  Leave the flag out to use a managed database for this project, with no setup."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
     }
 
     const templateArg = args["--template"] as TemplatePreset | undefined;
     if (templateArg && !PRESET_CHOICES.some(p => p.value === templateArg)) {
         console.error(chalk.red(`Unknown template "${templateArg}". Available: ${PRESET_CHOICES.map(p => p.value).join(", ")}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const headlessArg = args["--headless"] === true ? true : undefined;
@@ -577,7 +578,7 @@ async function promptForOptions(rawArgs: string[], pm: PackageManager): Promise<
             console.error(chalk.gray(`  ${capitalize(joinWords(rerun.redacted))} ${rerun.redacted.length === 1 ? "is" : "are"} left out above; put yours back in.`));
         }
         console.error(chalk.gray("  Options: --template <blog|ecommerce|blank>  --headless  --database-url <url>  --install  --git  --agent <name>"));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const questions = buildInitQuestions({
@@ -1107,7 +1108,7 @@ async function createProject(options: InitOptions) {
         for (const line of scaffoldConflictMessage(options.projectName, formatCdTarget(process.cwd(), options.targetDirectory), conflicts)) {
             console.error(line);
         }
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     fs.mkdirSync(options.targetDirectory, { recursive: true });
 
@@ -1116,7 +1117,7 @@ async function createProject(options: InitOptions) {
         await access(options.templateDirectory, fs.constants.R_OK);
     } catch {
         console.error(`${chalk.red.bold("ERROR")} Template not found at ${options.templateDirectory}`);
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     // Copy template files
@@ -1125,7 +1126,7 @@ async function createProject(options: InitOptions) {
         await copyTemplateTree(options.templateDirectory, options.targetDirectory);
     } catch (err: unknown) {
         console.error(`${chalk.red.bold("ERROR")} Failed to copy template files: ${err instanceof Error ? err.message : String(err)}`);
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     // npm/pnpm always strip files named .gitignore and .npmrc from published
@@ -1360,7 +1361,7 @@ force: true });
     const overlayDir = path.resolve(cliRoot!, "templates", "overlays", "baas");
     if (!fs.existsSync(overlayDir)) {
         console.error(`${chalk.red.bold("ERROR")} Headless template overlay not found at ${overlayDir}`);
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     await cp(overlayDir, targetDirectory, {

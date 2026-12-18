@@ -657,7 +657,7 @@ const server = createServer(getRequestListener(app.fetch));
 
 // 3. Create database adapter (the connection, not only its string: a string
 //    alone opens no pool)
-const { db } = createPostgresDatabaseConnection(env.DATABASE_URL);
+const { db } = createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL });
 const postgresAdapter = createPostgresAdapter({
     connection: db,
     connectionString: env.DATABASE_URL,

@@ -27,6 +27,7 @@ import { RECONCILE_USAGE } from "./schema-reconcile";
 import { adoptSchemaInCodeInstructions, cliTemplatesDir, instructionsAfterIntrospectLines } from "../utils/introspected-instructions";
 import { declaredAdditionalKeys } from "../dev-db/declared-databases";
 
+import { ExitCode } from "../cli-contract";
 /**
  * The line handed to the driver, its paths resolved from where the command was
  * run (the driver runs in `backend/`). `--schema` is left alone: on
@@ -98,7 +99,7 @@ export async function schemaCommand(subcommand: string | undefined, rawArgs: str
         const { message, hint } = noBackendPluginMessage(backendDir);
         console.error(chalk.red(`✗ ${message}`));
         console.error(chalk.gray(`  ${hint}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const pluginCli = resolvePluginCliScript(backendDir, activePlugin);
@@ -161,7 +162,7 @@ export async function schemaCommand(subcommand: string | undefined, rawArgs: str
         // EACCES on the script) printed nothing at all, and this used to exit 1
         // in silence.
         reportSpawnFailure(error);
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 }
 

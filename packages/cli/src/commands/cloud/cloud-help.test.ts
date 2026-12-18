@@ -146,12 +146,11 @@ describe("cora cloud <group> --help", () => {
         expect(context.requireProjectRef).not.toHaveBeenCalled();
     });
 
-    it("keeps `deploy --help` in the family's piped mode: deploy's human-when-piped is for its result, not its help", async () => {
+    it("latches the output mode once, by the CLI's one rule, for deploy as for every group", async () => {
         vi.mocked(context.initOutputMode).mockClear();
         await cloudCommand("deploy", argv("deploy", "--help"));
-        expect(vi.mocked(context.initOutputMode).mock.calls.some(([, opts]) => opts?.whenPiped === "human")).toBe(false);
         await cloudCommand("deploy", argv("deploy"));
-        expect(vi.mocked(context.initOutputMode).mock.calls.some(([, opts]) => opts?.whenPiped === "human")).toBe(true);
+        expect(vi.mocked(context.initOutputMode).mock.calls).toEqual([[argv("deploy", "--help")], [argv("deploy")]]);
     });
 
     it("honours -h as well as --help", async () => {

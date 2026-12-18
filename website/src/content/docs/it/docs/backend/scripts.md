@@ -1,5 +1,5 @@
 ---
-sourceHash: 479922c1f1e745c5
+sourceHash: 1b7a4c5a3b741f61
 title: Script e la console
 sidebar_label: Script e la console
 description: Apri i dati di un progetto da uno script, un test o un REPL con openCorabase, oppure dal terminale con cora console. Nessun server, nessuna modifica allo schema.
@@ -119,7 +119,7 @@ Le sue opzioni:
 | Opzione | Descrizione |
 |---|---|
 | `databaseUrl` | Il database da aprire. `openCorabase` crea il pool e `close()` lo chiude |
-| `connection` | Una connessione Drizzle già esistente (`createPostgresDatabaseConnection(url).db`), anziché `databaseUrl`. Rimane gestita da te: `close()` la lascerà aperta |
+| `connection` | Una connessione Drizzle già esistente (`createPostgresDatabaseConnection({ connectionString: url }).db`), anziché `databaseUrl`. Rimane gestita da te: `close()` la lascerà aperta |
 | `tables` | Le tabelle del progetto, compilate con `compileSchema` (vedi sopra). Se assente o vuoto, le legge dal database, come farebbe un server senza `backend/schema`, e le rende disponibili in sola lettura |
 | `pool` | Impostazioni del pool, insieme a `databaseUrl` |
 | `dataSourceKey` | Il database da cui vengono servite queste tabelle. Valore predefinito: `(default)` |

@@ -84,7 +84,7 @@ describe("vector search over HTTP (E2E)", () => {
         // The framework withholds CREATE EXTENSION from generated DDL.
         await admin.query("CREATE EXTENSION IF NOT EXISTS vector");
 
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app: new Hono(),
             server: createServer(),

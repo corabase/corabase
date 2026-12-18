@@ -23,6 +23,7 @@ import { DEV_DATABASE_KIND_ENV, managedNotices, prepareDatabaseEnv } from "../de
 import { absolutizeLocalPathArgs, ensureDockerDatabase, resolveDriverCli, spawnDriverCli } from "./db";
 import { declaredAdditionalKeys } from "../dev-db/declared-databases";
 
+import { ExitCode } from "../cli-contract";
 export const CONSOLE_FLAGS = {
     "--eval": String,
     "-e": "--eval",
@@ -133,6 +134,6 @@ export async function consoleCommand(rawArgs: string[]): Promise<void> {
         // A child that exited non-zero has already said why, on the terminal it
         // shares — an `--eval` that threw, a database that refused.
         reportSpawnFailure(error);
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 }

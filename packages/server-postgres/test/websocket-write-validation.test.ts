@@ -151,8 +151,13 @@ describe("a write over the socket meets the same rules as a write over HTTP", ()
             save: async (props) => { saved.push(props); return {}; }
         };
 
-        createPostgresWebSocket(mockServer = {} as Server, fakeSocketRealtime(), mockDriver, {
+        createPostgresWebSocket({
+            server: mockServer = {} as Server,
+            realtimeService: fakeSocketRealtime(),
+            driver: mockDriver,
+            auth: {
             requireAuth: false
+        }
         });
     });
 
@@ -402,7 +407,7 @@ describe("a socket write through a parent's relation", () => {
             save: async (props) => { writes.push(props); return {}; },
             delete: async (props) => { writes.push(props); }
         };
-        createPostgresWebSocket({} as Server, fakeSocketRealtime(), driver, undefined, adapter);
+        createPostgresWebSocket({ server: {} as Server, realtimeService: fakeSocketRealtime(), driver, authAdapter: adapter });
     });
 
     const expectRefused = (frame: { type: string; payload: { error: { code: string; message: string } } }, field: string) => {
@@ -511,7 +516,7 @@ describe("a socket write through a parent's relation, declared with defineTable"
             registry: tables,
             save: async (props) => { writes.push(props); return {}; }
         };
-        createPostgresWebSocket({} as Server, fakeSocketRealtime(), driver, undefined, adapter);
+        createPostgresWebSocket({ server: {} as Server, realtimeService: fakeSocketRealtime(), driver, authAdapter: adapter });
     });
 
     it("refuses a create that sets the parent's key a caller may not write, and lets one holding the role", async () => {
@@ -616,7 +621,7 @@ describe("a socket write to the auth collection", () => {
             },
             delete: async (props) => { writes.push(props); }
         };
-        createPostgresWebSocket({} as Server, fakeSocketRealtime(), driver, undefined, adapter);
+        createPostgresWebSocket({ server: {} as Server, realtimeService: fakeSocketRealtime(), driver, authAdapter: adapter });
     });
 
     it("stores an update in the form the auth adapter puts it in", async () => {

@@ -32,6 +32,7 @@ import {
 import { note } from "./cloud/context";
 import { clockTime, formatFields, requestHead } from "./cloud/runtime-logs";
 
+import { ExitCode } from "../cli-contract";
 export const LOGS_FLAGS = {
     ...PROJECT_TARGET_FLAGS,
     "--follow": Boolean,
@@ -165,7 +166,7 @@ async function followLog(
         reportTargetError(failureOf(res.status, body, target, "Failed to follow the log"), target);
     }
     if (!isJsonMode()) note(`Following the log of ${target.label}. Ctrl-C to stop.`);
-    process.once("SIGINT", () => process.exit(0));
+    process.once("SIGINT", () => process.exit(ExitCode.Success));
 
     const decoder = new TextDecoder();
     let buffer = "";

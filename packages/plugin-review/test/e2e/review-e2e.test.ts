@@ -154,7 +154,7 @@ roles } });
             }
         }
 
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app,
             server,

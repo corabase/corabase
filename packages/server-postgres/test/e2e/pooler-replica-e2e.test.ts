@@ -155,7 +155,7 @@ describe("behind PgBouncer in transaction mode, with a hot standby (E2E)", () =>
         pooledReadUrl = url(poolerPort, "rebase_ro");
         poolerIp = await containerIp("pooler");
 
-        connection = createPostgresDatabaseConnection(pooledUrl, undefined, { pooled: true });
+        connection = createPostgresDatabaseConnection({ connectionString: pooledUrl, poolConfig: { pooled: true } });
         adapter = createPostgresAdapter({
             connection: connection.db,
             connectionString: connection.connectionString,

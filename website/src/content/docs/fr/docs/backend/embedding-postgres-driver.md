@@ -1,5 +1,5 @@
 ---
-sourceHash: c71b9033349a92db
+sourceHash: 1903745d97882acb
 title: Intégrer le pilote Postgres
 sidebar_label: Intégrer le pilote Postgres
 description: Ouvrez le pilote de données et le socket temps réel de @corabase/server-postgres dans Express, Fastify ou Node standard, sans le serveur Corabase — réplicas de lecture, Drizzle et vidage de connexions inclus.
@@ -38,7 +38,7 @@ async function startServer() {
     // outgrows Node's 16 KB.
     const server = createServer({ maxHeaderSize: 64 * 1024 }, app);
 
-    const { db, pool, connectionString } = createPostgresDatabaseConnection(process.env.DATABASE_URL!);
+    const { db, pool, connectionString } = createPostgresDatabaseConnection({ connectionString: process.env.DATABASE_URL! });
 
     // The environment, read the way the Corabase server's boot reads it:
     // DATABASE_READ_URL, DATABASE_DIRECT_URL and the REALTIME_* variables.
@@ -52,14 +52,13 @@ async function startServer() {
 
     // The realtime socket. It answers upgrades on `path` only, so a WebSocket
     // server of your own can share the same http.Server.
-    createPostgresWebSocket(
+    createPostgresWebSocket({
         server,
-        internals.realtimeService,
-        internals.driver,
-        { requireAuth: true, jwtSecret: process.env.JWT_SECRET },
-        undefined,
-        { path: "/" }
-    );
+        realtimeService: internals.realtimeService,
+        driver: internals.driver,
+        auth: { requireAuth: true, jwtSecret: process.env.JWT_SECRET },
+        path: "/"
+    });
 
     app.use(express.json());
 

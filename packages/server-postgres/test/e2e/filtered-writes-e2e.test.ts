@@ -85,7 +85,7 @@ async function tripsOf<T>(run: () => Promise<T>): Promise<{ result: T; trips: nu
 }
 
 async function provision(url: string): Promise<void> {
-    const conn = createPostgresDatabaseConnection(url);
+    const conn = createPostgresDatabaseConnection({ connectionString: url });
     try {
         const bootstrapper = createPostgresBootstrapper({ connectionString: url, connection: conn.db });
         const driverResult = await bootstrapper.initializeDriver({ tables: tablesFromCollections([scores, notes]).tables, realtime: { subscribe: false, provision: false } });

@@ -30,6 +30,7 @@ import {
     startProjectCommand
 } from "../utils/project-command";
 
+import { ExitCode } from "../cli-contract";
 /** The flags `cora api` takes, on top of the target flags. */
 export const API_FLAGS = {
     ...PROJECT_TARGET_FLAGS,
@@ -299,7 +300,7 @@ export async function sendApiPlan(
         // The body above says why; this is the exit code a script branches on,
         // and one line for whoever reads the terminal.
         process.stderr.write(chalk.red(`✗ HTTP ${res.status} from ${target.label}\n`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 }
 

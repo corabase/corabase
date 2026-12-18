@@ -1,5 +1,5 @@
 ---
-sourceHash: e75bffecf5b5a13c
+sourceHash: bc381737a21d93b9
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: Corabase Cloud ist dasselbe Corabase, für Sie betrieben. Was es ist, wie ein Projekt verknüpft und bereitgestellt wird und was die Private Beta noch nicht enthält.
@@ -167,8 +167,8 @@ geantwortet hat und warum. Ein fehlgeschlagenes Deployment endet stattdessen in 
 Ursache nennt, wobei `cora cloud logs` das vollständige Build-Protokoll bereitstellt.
 
 Skripte übergeben `--json` für ein einzelnes Objekt mit denselben Informationen – `apps`, `hosts`,
-`live`, `liveChecks`, `durationMs` und die Deployment-ID. Anders als der Rest von
-`cora cloud` schaltet `deploy` bei einer Pipe nicht automatisch auf JSON um.
+`live`, `liveChecks`, `durationMs` und die Deployment-ID. Wie überall in der CLI
+schaltet eine Pipe allein nicht auf JSON um.
 
 Was diese Laufzeitumgebung erlaubt – Pakete und native Module, Speicher und Instanzen,
 Timeouts und Body-Größen, das Dateisystem, Secrets, Storage und ausgehender
@@ -581,7 +581,7 @@ anstatt das Inhaltsverzeichnis auszugeben. `verify:docs` gleicht die Tabelle sel
 diesem Index ab: Jede Gruppe, die die CLI bereitstellt, erscheint hier genau einmal, sodass eine Gruppe,
 die ohne entsprechende Zeile hinzugefügt wurde, den Build ebenfalls fehlschlagen lässt.
 
-Wird der Befehl über eine Pipe weitergeleitet, antwortet `--help` stattdessen mit JSON: dieselbe Verwendungszeile,
+Mit `--json` antwortet `--help` stattdessen mit JSON: dieselbe Verwendungszeile,
 Flags und Beispiele als strukturierte Daten, anstatt sechzig Zeilen Terminal-Escape-Sequenzen.
 
 ## Was die Beta noch nicht enthält

@@ -80,7 +80,7 @@ async function start() {
     const server = http.createServer();
     servers.push(server);
     // Exactly what `initializeWebsockets` does on a multi-source project.
-    createPostgresWebSocket(server, routed, driver, { requireAuth: true }, adapter);
+    createPostgresWebSocket({ server, realtimeService: routed, driver, auth: { requireAuth: true }, authAdapter: adapter });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as { port: number };
 

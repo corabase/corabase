@@ -37,6 +37,7 @@ import {
     requireKnownAction,
     success,
     fail,
+    failPassingOn,
     reportError,
     note,
     noteBlank,
@@ -73,6 +74,7 @@ import {
 } from "./corabase-storage";
 import { formatBytes } from "../storage";
 
+import { ExitCode } from "../../cli-contract";
 /* ─── status: quick project dashboard ──────────────────────────── */
 
 /** The control plane's verdict on what a tenant's uploads actually do. */
@@ -914,7 +916,7 @@ async function historyMetrics(
         }
     );
     // No history is a failed read, not an empty one: scripts branch on the code.
-    if (!points) process.exitCode = 1;
+    if (!points) process.exitCode = ExitCode.Failure;
 }
 
 /* ─── webhooks (retired) ───────────────────────────────────────── */
@@ -1507,7 +1509,7 @@ async function clustersVerifyCommand(rawArgs: string[]): Promise<void> {
     );
 
     // Non-zero so this is usable as a gate in a script or a runbook step.
-    if (report.verdict === "unusable") process.exitCode = 1;
+    if (report.verdict === "unusable") process.exitCode = ExitCode.Failure;
 }
 
 /** What `clusters baseline` parses. */
@@ -2747,7 +2749,7 @@ export async function computeCommand(action: string | undefined, rawArgs: string
     }
 
     const built = buildDialPatch(rawArgs);
-    if (built.error) fail(built.error, undefined, built.code ?? "bad_request");
+    if (built.error) failPassingOn(built.error, undefined, built.code ?? "bad_request");
     const patch = built.patch;
 
     // A change of dials changes the invoice and rolls the app's pods, so it is

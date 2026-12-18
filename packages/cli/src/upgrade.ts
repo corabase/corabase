@@ -25,6 +25,7 @@
  * parsed again and compared against what was intended. A file whose rewrite
  * does not parse back to exactly the intended values is not written.
  */
+import type { CliErrorCode } from "./cli-contract";
 import fs from "fs";
 import path from "path";
 import { renameProjectFileLiterals } from "./upgrade-project-files";
@@ -80,7 +81,7 @@ export function isExactVersion(value: string): boolean {
 
 /** An error that carries the `--json` envelope's code and a remedy. */
 export class UpgradeError extends Error {
-    constructor(message: string, readonly code: string, readonly hint?: string) {
+    constructor(message: string, readonly code: CliErrorCode, readonly hint?: string) {
         super(message);
         this.name = "UpgradeError";
     }

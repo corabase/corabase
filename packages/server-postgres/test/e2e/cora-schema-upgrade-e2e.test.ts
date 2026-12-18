@@ -79,7 +79,7 @@ async function restoreBaseline(container: PgContainer, database: string): Promis
 /** The whole 0.40 server boot, as `app`, over the baseline project — declared, as it was, in `schema: "rebase"`. */
 async function boot(url: string, tables: readonly unknown[] = BASELINE_TABLES): Promise<void> {
     _resetCorabaseMock?.();
-    const connection = createPostgresDatabaseConnection(url);
+    const connection = createPostgresDatabaseConnection({ connectionString: url });
     try {
         const backend = await initializeCorabaseBackend({
             app: new Hono(),

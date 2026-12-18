@@ -53,6 +53,7 @@ import {
     type CloudClient
 } from "./context";
 
+import { ExitCode } from "../../cli-contract";
 /* ═══════════════════════════════════════════════════════════════
    Health probes
    ═══════════════════════════════════════════════════════════════ */
@@ -920,7 +921,7 @@ probes: results }
 
     // A failing probe is a failing command — this is meant to be usable in a
     // deploy script's `if`, not only read by a human.
-    if (overall === "fail") process.exit(1);
+    if (overall === "fail") process.exit(ExitCode.Failure);
 }
 
 /* ═══════════════════════════════════════════════════════════════

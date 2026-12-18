@@ -10,7 +10,7 @@
  *  - **The child never started.** ENOENT on the tsx binary, EACCES on a script
  *    that lost its permissions, ENOMEM on a full machine. Nobody printed
  *    anything, because nothing ran. `schema.ts` and `doctor.ts` both swallowed
- *    these — `catch { process.exit(1); }`, the error not even bound — so
+ *    these — `catch { process.exit(ExitCode.Failure); }`, the error not even bound — so
  *    `cora schema generate` against a broken tsx exited 1 in silence, and so
  *    did `cora doctor`, the command whose entire job is to say what is wrong.
  *
@@ -35,6 +35,7 @@
  */
 import chalk from "chalk";
 
+import { ExitCode } from "../cli-contract";
 interface ChildProcessFailure {
     exitCode?: unknown;
     signal?: unknown;

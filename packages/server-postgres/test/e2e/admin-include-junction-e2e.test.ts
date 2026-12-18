@@ -160,7 +160,7 @@ describe("a cron's dataAsAdmin include through an owner-scoped junction (E2E)", 
         // The real boot: it creates the tables and the junction, then their
         // policies (the derived junction set included), then reads the tables
         // it serves back out of the catalogue. Nothing here is hand-written DDL.
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app: new Hono(),
             // Never listening: its `close` is all the shutdown needs.

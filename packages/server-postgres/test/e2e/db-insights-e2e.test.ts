@@ -65,7 +65,7 @@ describe("Database view insights over real PostgreSQL (E2E)", () => {
     beforeAll(async () => {
         process.env.NODE_ENV = "test";
         container = await startPgContainer({ args: ["-c", "shared_preload_libraries=pg_stat_statements"] });
-        conn = createPostgresDatabaseConnection(container.connectionString, undefined, { max: 4 });
+        conn = createPostgresDatabaseConnection({ connectionString: container.connectionString, poolConfig: { max: 4 } });
         backend = await initializeCorabaseBackend({
             app,
             server: createServer(),

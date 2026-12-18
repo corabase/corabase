@@ -175,7 +175,7 @@ tables are internal.
 | Admin (`@corabase/app`, `@corabase/cms`) | `Corabase`, `CorabaseAuth`, `CorabaseCMS`, `CorabaseShell`, `customizeTable` and its option types, the row hooks (`useRows`, `useRow`, `useRowWrites`, `useRowCount`, `useAggregate`), `CollectionPanel`, the record form and detail components, the built-in actions, one slot mechanism, one `FieldProps`, `CorabasePlugin`, the vite plugin's five functions | Context objects (use the `use*` hooks), `cms-types` as a package, `forms`, `app/debug`, saved apps |
 | UI kit (`@corabase/ui`) | About 45 components (names and props), `cls`, `ErrorBoundary`, `Icon`, the token role names | Class output, mixins, icons by name, charts, `VirtualTable` internals |
 | CLI | `init`, `dev`, `build`, `start`, `upgrade`, `schema generate`, `schema introspect`, `schema stale`, `db push`, `db generate`, `db migrate`, `generate-sdk`, `doctor`, `verify`, `status`, `skills install`, and their documented flags | `cora cloud`; the data, users, logs and console commands; `eject`; `db branch` |
-| Config and environment | `corabase.json` keys (`$schema`, `corabase`, `apps.*`, `telemetry`), the fixed project paths, about 30 environment variables (`DATABASE_URL`, `JWT_*`, `CORABASE_SERVICE_KEY`, `STORAGE_TYPE` with `S3_*` and `GCS_*`, `SMTP_*` and others), the `cora` schema, the roles `cora_user`, `cora_admin` and `cora_admin_request`, the `x-corabase-*` headers | Internal `CORABASE_*` plumbing |
+| Config and environment | `corabase.json` keys (`$schema`, `corabase`, `apps.*`, `telemetry`), the fixed project paths, the public environment variables, every one the docs document (`DATABASE_URL`, `JWT_*`, `CORABASE_SERVICE_KEY`, `STORAGE_TYPE` with `S3_*` and `GCS_*`, `SMTP_*` and others; the list is `tooling/scripts/env-registry.mjs`), the `cora` schema, the roles `cora_user`, `cora_admin` and `cora_admin_request`, the `x-corabase-*` headers | The internal variables in that registry: undocumented `CORABASE_*` plumbing |
 
 Before 1.0 each barrel is cut down to these names, and every frozen surface gets
 an enforced baseline, so a removal fails CI (see
@@ -233,9 +233,9 @@ The API audit found shapes that no decision changes. Each is frozen as it is at
 | `sort` in `customizeTable` beside `orderBy` in `CollectionPanel` | Frozen as is |
 | `FormContext.formex`, which hands a custom field the `@corabase/forms` controller | Frozen as is |
 | `any` in published types | Frozen as is |
-| `--json` on a pipe following three rules | Frozen as is |
+| `--json` on a pipe following three rules | One rule: JSON with `--json` or `CORABASE_JSON=1`, never because stdout is a pipe |
 | Commands with two spellings (`auth reset-password` and `users reset-password`, `cron` and `cloud cron`) | Frozen as is |
-| `ALLOW_REGISTRATION` beside `DISABLE_SELF_REGISTRATION` | Frozen as is |
+| `ALLOW_REGISTRATION` beside `DISABLE_SELF_REGISTRATION` | Frozen as two controls: `ALLOW_REGISTRATION=false` still admits the first user (the bootstrap window), `DISABLE_SELF_REGISTRATION=true` does not |
 | `rls-check`'s flags, exit codes and JSON result; the UI kit's components and props; the token role names in `theme.css` | Frozen, with no gate yet |
 
 ## The versioned contracts

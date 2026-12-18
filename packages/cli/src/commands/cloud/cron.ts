@@ -37,6 +37,7 @@ import {
     displayProjectRef,
     emit,
     fail,
+    failPassingOn,
     reportError,
     requireKnownAction,
     type CloudClient
@@ -177,7 +178,7 @@ export async function runtimeGet<T>(
             "runtime_token_refused"
         );
     }
-    if (res.status === 404) fail(notFound.message, notFound.hint, notFound.code);
+    if (res.status === 404) failPassingOn(notFound.message, notFound.hint, notFound.code);
     if (res.status === 501 && error?.code === "ADMIN_SURFACE_UNAVAILABLE") {
         fail(`The app has its admin surfaces switched off${said}.`, undefined, "admin_surface_unavailable");
     }

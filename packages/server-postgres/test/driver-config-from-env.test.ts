@@ -16,7 +16,7 @@ describe("postgresDriverConfigFromEnv", () => {
 
     it("leaves a config alone when the environment says nothing", () => {
         const config = { connectionString: "postgres://app/db", realtime: { maxSubscriptionsPerSocket: 50, cdc: "off" as const } };
-        expect(postgresDriverConfigFromEnv(config, {})).toEqual({
+        expect(postgresDriverConfigFromEnv(config, { env: {} })).toEqual({
             connectionString: "postgres://app/db",
             realtime: { maxSubscriptionsPerSocket: 50, cdc: "off", bus: { type: "memory" } }
         });
@@ -33,13 +33,15 @@ describe("postgresDriverConfigFromEnv", () => {
                 cdc: "auto"
             }
         }, {
-            REALTIME_MAX_SUBSCRIPTIONS_PER_SOCKET: "7",
-            REALTIME_MAX_SOCKETS_PER_USER: " 3 ",
-            REALTIME_REFETCH_MAX_WAIT_MS: "1500",
-            REALTIME_RECOUNT_INTERVAL_MS: "60000",
-            REALTIME_RECOUNT_MIN_ROWS: "1000",
-            REALTIME_CDC: " OFF ",
-            REALTIME_CHANNEL_BUS: "postgres"
+            env: {
+                REALTIME_MAX_SUBSCRIPTIONS_PER_SOCKET: "7",
+                REALTIME_MAX_SOCKETS_PER_USER: " 3 ",
+                REALTIME_REFETCH_MAX_WAIT_MS: "1500",
+                REALTIME_RECOUNT_INTERVAL_MS: "60000",
+                REALTIME_RECOUNT_MIN_ROWS: "1000",
+                REALTIME_CDC: " OFF ",
+                REALTIME_CHANNEL_BUS: "postgres"
+            }
         });
         expect(resolved.realtime).toEqual({
             maxSubscriptionsPerSocket: 7,
@@ -54,14 +56,16 @@ describe("postgresDriverConfigFromEnv", () => {
 
     it("fills the replica and direct URLs only where the config left them empty", () => {
         const env = { DATABASE_READ_URL: "postgres://replica/db", DATABASE_DIRECT_URL: "postgres://direct/db" };
-        expect(postgresDriverConfigFromEnv({}, env)).toMatchObject({
+        expect(postgresDriverConfigFromEnv({}, { env })).toMatchObject({
             readConnectionString: "postgres://replica/db",
             directConnectionString: "postgres://direct/db"
         });
         expect(postgresDriverConfigFromEnv({
             readConnectionString: "postgres://own-replica/db",
             directConnectionString: "postgres://own-direct/db"
-        }, env)).toMatchObject({
+        }, {
+            env
+        })).toMatchObject({
             readConnectionString: "postgres://own-replica/db",
             directConnectionString: "postgres://own-direct/db"
         });
@@ -73,14 +77,17 @@ describe("postgresDriverConfigFromEnv", () => {
         // of its own notifications, and its reads would go to the default's
         // replica.
         const env = { DATABASE_READ_URL: "postgres://replica/db", DATABASE_DIRECT_URL: "postgres://direct/db" };
-        const keyed = postgresDriverConfigFromEnv({ connectionString: "postgres://analytics/db" }, env, "analytics");
+        const keyed = postgresDriverConfigFromEnv({ connectionString: "postgres://analytics/db" }, { env, sourceKey: "analytics" });
         expect(keyed.readConnectionString).toBeUndefined();
         expect(keyed.directConnectionString).toBeUndefined();
         expect(postgresDriverConfigFromEnv({
             connectionString: "postgres://analytics/db",
             directConnectionString: "postgres://analytics-direct/db"
-        }, env, "analytics").directConnectionString).toBe("postgres://analytics-direct/db");
-        expect(postgresDriverConfigFromEnv({}, env, "(default)")).toMatchObject({
+        }, {
+            env,
+            sourceKey: "analytics"
+        }).directConnectionString).toBe("postgres://analytics-direct/db");
+        expect(postgresDriverConfigFromEnv({}, { env, sourceKey: "(default)" })).toMatchObject({
             readConnectionString: "postgres://replica/db",
             directConnectionString: "postgres://direct/db"
         });
@@ -88,27 +95,27 @@ describe("postgresDriverConfigFromEnv", () => {
 
     it("reads DATABASE_POOLED for the default source only, and the read-routing variables when set", () => {
         const env = { DATABASE_POOLED: "true", CORABASE_READ_STICKY_MS: "2500" };
-        expect(postgresDriverConfigFromEnv({}, env, "(default)")).toMatchObject({
+        expect(postgresDriverConfigFromEnv({}, { env, sourceKey: "(default)" })).toMatchObject({
             pooled: true,
             readRouting: { stickyMs: 2500, maxLagMs: 1000 }
         });
-        expect(postgresDriverConfigFromEnv({}, env, "analytics").pooled).toBeUndefined();
-        expect(postgresDriverConfigFromEnv({ pooled: false }, env, "(default)").pooled).toBe(false);
-        expect(() => postgresDriverConfigFromEnv({}, { CORABASE_READ_MAX_LAG_MS: "1s" })).toThrow(/CORABASE_READ_MAX_LAG_MS/);
+        expect(postgresDriverConfigFromEnv({}, { env, sourceKey: "analytics" }).pooled).toBeUndefined();
+        expect(postgresDriverConfigFromEnv({ pooled: false }, { env, sourceKey: "(default)" }).pooled).toBe(false);
+        expect(() => postgresDriverConfigFromEnv({}, { env: { CORABASE_READ_MAX_LAG_MS: "1s" } })).toThrow(/CORABASE_READ_MAX_LAG_MS/);
     });
 
     it("refuses a mistyped number, naming the variable", () => {
-        expect(() => postgresDriverConfigFromEnv({}, { REALTIME_MAX_SUBSCRIPTIONS_PER_SOCKET: "lots" }))
+        expect(() => postgresDriverConfigFromEnv({}, { env: { REALTIME_MAX_SUBSCRIPTIONS_PER_SOCKET: "lots" } }))
             .toThrow(/REALTIME_MAX_SUBSCRIPTIONS_PER_SOCKET/);
-        expect(() => postgresDriverConfigFromEnv({}, { REALTIME_MAX_SOCKETS_PER_USER: "0" }))
+        expect(() => postgresDriverConfigFromEnv({}, { env: { REALTIME_MAX_SOCKETS_PER_USER: "0" } }))
             .toThrow(/REALTIME_MAX_SOCKETS_PER_USER/);
-        expect(() => postgresDriverConfigFromEnv({}, { REALTIME_RECOUNT_MIN_ROWS: "1.5" }))
+        expect(() => postgresDriverConfigFromEnv({}, { env: { REALTIME_RECOUNT_MIN_ROWS: "1.5" } }))
             .toThrow(/REALTIME_RECOUNT_MIN_ROWS/);
     });
 
     it("reads an unknown REALTIME_CDC as auto, and says so", () => {
         const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
-        expect(postgresDriverConfigFromEnv({ realtime: { cdc: "off" } }, { REALTIME_CDC: "sometimes" }).realtime?.cdc).toBe("auto");
+        expect(postgresDriverConfigFromEnv({ realtime: { cdc: "off" } }, { env: { REALTIME_CDC: "sometimes" } }).realtime?.cdc).toBe("auto");
         expect(warn).toHaveBeenCalledWith(expect.stringContaining("REALTIME_CDC"));
     });
 
@@ -116,7 +123,7 @@ describe("postgresDriverConfigFromEnv", () => {
         const saved = process.env.REALTIME_CDC;
         process.env.REALTIME_CDC = "trigger";
         try {
-            expect(postgresDriverConfigFromEnv({}, {}).realtime?.cdc).toBeUndefined();
+            expect(postgresDriverConfigFromEnv({}, { env: {} }).realtime?.cdc).toBeUndefined();
             expect(postgresDriverConfigFromEnv({}).realtime?.cdc).toBe("trigger");
         } finally {
             if (saved === undefined) delete process.env.REALTIME_CDC;

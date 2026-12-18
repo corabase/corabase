@@ -155,11 +155,11 @@ describe("identity after the account changes (E2E)", () => {
         server = createServer(getRequestListener(app.fetch));
         // A short sweep, so a socket that only listens is re-checked within
         // the test's patience rather than the default thirty seconds.
-        createPostgresWebSocket(server, realtime, driver, undefined, adapter, { identityRecheckIntervalMs: 400 });
+        createPostgresWebSocket({ server, realtimeService: realtime, driver, authAdapter: adapter, identityRecheckIntervalMs: 400 });
         await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
         base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
         quietServer = createServer();
-        createPostgresWebSocket(quietServer, realtime, driver, undefined, adapter);
+        createPostgresWebSocket({ server: quietServer, realtimeService: realtime, driver, authAdapter: adapter });
         await new Promise<void>(resolve => quietServer.listen(0, "127.0.0.1", resolve));
 
         const admin = await repo.createUser({ email: "admin@corp.example", emailVerified: true });

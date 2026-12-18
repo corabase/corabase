@@ -40,6 +40,7 @@ import {
 import { declaredAdditionalKeys } from "../dev-db/declared-databases";
 import { runSchemaRenameAnywhere } from "./db-schema-rename-anywhere";
 
+import { ExitCode } from "../cli-contract";
 /**
  * The connection string a prepared database actually answers on.
  *
@@ -254,7 +255,7 @@ const OWN_SUBCOMMAND_PARSERS: Readonly<Record<string, ((rawArgs: readonly string
  * Run a database subcommand through the active driver's CLI, throwing on
  * failure instead of exiting.
  *
- * `dbCommand` below turns every failure into `process.exit(1)`, which is right
+ * `dbCommand` below turns every failure into `process.exit(ExitCode.Failure)`, which is right
  * for a command the user invoked directly and wrong for a caller that has more
  * to do afterwards — `cora dev` runs a schema push during start-up and must
  * survive it failing. Exiting is therefore the wrapper's job, not this
@@ -277,7 +278,7 @@ const ATLAS_BACKED_SUBCOMMANDS = new Set(["push", "generate", "migrate"]);
 /**
  * A managed-database refusal, raised so the caller decides what it costs.
  *
- * These two guards used to `process.exit(1)` where they stood. That is right
+ * These two guards used to `process.exit(ExitCode.Failure)` where they stood. That is right
  * for `cora db push`, typed by a person, and catastrophic for the same code
  * reached from inside `cora dev`: the dev server's first-boot schema push
  * runs in-process, so an exit there took the whole dev server down — with a
@@ -889,13 +890,13 @@ export async function dbCommand(subcommand: string | undefined, rawArgs: string[
         // typed the command, it is exactly as fatal as it always was.
         if (error instanceof ManagedDatabaseRefusal) {
             printManagedDatabaseRefusal(error);
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         // A child that exited non-zero already printed its diagnostics through
         // inherited stdio; only the errors raised above have a message worth
         // adding here.
         reportSpawnFailure(error);
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 }
 
@@ -976,7 +977,7 @@ async function printDatabaseUrl(projectRoot: string, rawArgs: readonly string[])
     if (!url) {
         console.error(chalk.red("  ✗ This project has no database URL to print."));
         console.error(chalk.gray("    Set DATABASE_URL in .env, or run `cora dev` to start the managed one."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     console.log(url);
@@ -1054,7 +1055,7 @@ async function manageLocalDatabase(
         if (!process.stdin.isTTY) {
             console.error(chalk.red("✗ `cora db reset` deletes the local database and cannot prompt here."));
             console.error(chalk.yellow("  Re-run with --yes if that is what you intend."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
 
         const { confirmed } = await inquirer.prompt([{
@@ -1128,14 +1129,14 @@ async function pullIntoLocal(projectRoot: string, rawArgs: readonly string[]): P
         console.error(chalk.gray(`  To read from another database, that is ${chalk.cyan("--from")}:`));
         console.error(chalk.gray(`  cora db pull --from "${shown}"`));
         if (shown !== targetFlag) console.error(chalk.gray("  with the password in place of ***."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const source = flags["--from"];
     if (!source) {
         console.error(chalk.red("✗ `cora db pull` needs a source: --from <connection-string>"));
         console.error(chalk.gray("  Example: cora db pull --from \"$PRODUCTION_DATABASE_URL\""));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     // Known from the string alone, so answered before anything is checked,
     // started or announced. The value is not repeated: see `sourceProblem`.
@@ -1144,7 +1145,7 @@ async function pullIntoLocal(projectRoot: string, rawArgs: readonly string[]): P
         console.error(chalk.red(`✗ The --from value is not a connection string: ${notASource}. Nothing was read or changed.`));
         console.error(chalk.gray("  Pass a URL, postgresql://user:password@host:5432/database, or libpq's"));
         console.error(chalk.gray("  host=… port=… dbname=… user=… pairs, quoted as one argument."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     // Both checked before anything destructive: discovering either is missing
@@ -1153,7 +1154,7 @@ async function pullIntoLocal(projectRoot: string, rawArgs: readonly string[]): P
         if (!await findPgTool(tool)) {
             console.error(chalk.red(`✗ \`${tool}\` is not on PATH, and this command cannot run without it.`));
             console.error(chalk.gray("  Install the PostgreSQL client tools, e.g. `brew install libpq`."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
     }
 
@@ -1172,7 +1173,7 @@ async function pullIntoLocal(projectRoot: string, rawArgs: readonly string[]): P
     if (!target) {
         console.error(chalk.red("✗ No local database to pull into."));
         console.error(chalk.gray("  Set DATABASE_URL in .env, or run `cora dev` to start the managed one."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const plan = { source, target, anonymize, schemas };
@@ -1193,7 +1194,7 @@ async function pullIntoLocal(projectRoot: string, rawArgs: readonly string[]): P
         if (!process.stdin.isTTY) {
             console.error(chalk.red("✗ This replaces the local database and cannot prompt here."));
             console.error(chalk.yellow("  Re-run with --yes if that is what you intend."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         const { confirmed } = await inquirer.prompt([{
             type: "confirm", name: "confirmed", message: "Continue?", default: false
@@ -1213,7 +1214,7 @@ async function pullIntoLocal(projectRoot: string, rawArgs: readonly string[]): P
     const dumped = await dumpSource(plan, dumpFile);
     if (!dumped.ok) {
         for (const line of dumped.lines) console.error(line.startsWith("✗") ? chalk.red(line) : line);
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     /** What failed, the state the local database is left in, and what to do — see `describeRestoreFailure`. */
@@ -1246,7 +1247,7 @@ async function pullIntoLocal(projectRoot: string, rawArgs: readonly string[]): P
     if (anonymizeFailure) {
         for (const line of anonymizeFailure) console.error(line);
         if (failure) console.error(chalk.red(`✗ ${failure[0]}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     if (failure) {
@@ -1254,7 +1255,7 @@ async function pullIntoLocal(projectRoot: string, rawArgs: readonly string[]): P
         console.error(chalk.red(`✗ ${what}`));
         console.error(chalk.yellow(`  ${state}`));
         for (const line of advice) console.error(chalk.gray(`  ${line}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     console.log(chalk.green("✓ Local database now holds a copy of " + describeTarget(source)));
@@ -1487,7 +1488,7 @@ async function refuseDeletingActiveBranch(projectRoot: string, rawArgs: readonly
     console.error(`  ${chalk.cyan(off)}${" ".repeat(column - off.length)}back to the main database`);
     console.error(`  ${chalk.cyan(del)}${" ".repeat(column - del.length)}then this works`);
     console.error("");
-    process.exit(1);
+    process.exit(ExitCode.Failure);
 }
 
 /**
@@ -1739,7 +1740,7 @@ async function switchBranch(projectRoot: string, rawArgs: readonly string[]): Pr
             : "  --docker needs a docker-compose.yml with a db service, and this project has none —"));
         console.error(chalk.gray("  and branching copies a database. Set DATABASE_URL in .env or in your"));
         console.error(chalk.gray("  shell, or run `cora dev --docker`."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const database = branchDatabaseName(name);
@@ -1758,7 +1759,7 @@ async function switchBranch(projectRoot: string, rawArgs: readonly string[]): Pr
     } catch (error) {
         console.error(chalk.red(`✗ Could not reach the database to check that branch "${name}" exists.`));
         console.error(chalk.gray(`  ${error instanceof Error ? error.message : String(error)}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     try {
         const { rows } = await client.query<{ registered: boolean; present: boolean }>(
@@ -1774,7 +1775,7 @@ async function switchBranch(projectRoot: string, rawArgs: readonly string[]): Pr
                 // The metadata row outlives a database dropped with plain SQL.
                 ? chalk.gray(`  It is registered but its database (${database}) is gone — someone dropped it outside Corabase.`)
                 : chalk.gray(`  ${chalk.cyan("cora db branch list")} shows the ones that do.`));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
     } finally {
         await client.end();

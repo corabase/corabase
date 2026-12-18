@@ -48,7 +48,7 @@ async function bootCdcLines(url: string): Promise<string[]> {
         vi.spyOn(logger, "info").mockImplementation(record),
         vi.spyOn(logger, "error").mockImplementation(record)
     ];
-    const connection = createPostgresDatabaseConnection(url);
+    const connection = createPostgresDatabaseConnection({ connectionString: url });
     try {
         const backend = await initializeCorabaseBackend({
             app: new Hono(),

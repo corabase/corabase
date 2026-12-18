@@ -31,6 +31,7 @@ import {
     parseCloudArgs,
     emit,
     fail,
+    failPassingOn,
     reportError,
     requireKnownAction,
     confirmDestructive,
@@ -185,7 +186,7 @@ function intakeCodeOf(e: unknown): string | undefined {
  */
 function staticPreviewUnserved(e: unknown): void {
     if (intakeCodeOf(e) !== PREVIEW_STATIC_UNSERVED) return;
-    fail(
+    failPassingOn(
         "Previews of a static app on its own are not available on this cloud yet: nothing here serves a static site by itself. "
             + "Nothing was published, and production is untouched.",
         "With a managed backend in corabase.json, `cora cloud deploy --preview` previews it with its static apps folded in, "

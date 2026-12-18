@@ -76,7 +76,7 @@ describe("createPostgresDatabaseConnection", () => {
     const connStr = "postgresql://user:pass@localhost:5432/mydb";
 
     it("returns an object with db, pool, and connectionString", () => {
-        const result = createPostgresDatabaseConnection(connStr);
+        const result = createPostgresDatabaseConnection({ connectionString: connStr });
 
         expect(result).toHaveProperty("db");
         expect(result).toHaveProperty("pool");
@@ -84,14 +84,14 @@ describe("createPostgresDatabaseConnection", () => {
     });
 
     it("creates a Pool with the provided connectionString", () => {
-        createPostgresDatabaseConnection(connStr);
+        createPostgresDatabaseConnection({ connectionString: connStr });
 
         expect(Pool).toHaveBeenCalledTimes(1);
         expect(lastPool().config.connectionString).toBe(pinSearchPath(connStr));
     });
 
     it("applies default pool config values", () => {
-        createPostgresDatabaseConnection(connStr);
+        createPostgresDatabaseConnection({ connectionString: connStr });
         const cfg = lastPool().config;
 
         expect(cfg.max).toBe(20);
@@ -106,9 +106,12 @@ describe("createPostgresDatabaseConnection", () => {
     });
 
     it("merges custom poolConfig over defaults", () => {
-        createPostgresDatabaseConnection(connStr, undefined, {
+        createPostgresDatabaseConnection({
+            connectionString: connStr,
+            poolConfig: {
             max: 50,
             idleTimeoutMillis: 60_000
+        }
         });
         const cfg = lastPool().config;
 
@@ -120,7 +123,7 @@ describe("createPostgresDatabaseConnection", () => {
     });
 
     it("registers an error handler on the pool", () => {
-        createPostgresDatabaseConnection(connStr);
+        createPostgresDatabaseConnection({ connectionString: connStr });
         const pool = lastPool();
 
         expect(pool.on).toHaveBeenCalledWith("error", expect.any(Function));
@@ -128,7 +131,7 @@ describe("createPostgresDatabaseConnection", () => {
     });
 
     it("error handler logs unexpected pool errors", () => {
-        createPostgresDatabaseConnection(connStr);
+        createPostgresDatabaseConnection({ connectionString: connStr });
         const handler = lastPool().handlers["error"][0];
 
         handler(new Error("something broke"));
@@ -140,7 +143,7 @@ describe("createPostgresDatabaseConnection", () => {
     });
 
     it("error handler logs additional warning for ETIMEDOUT errors", () => {
-        createPostgresDatabaseConnection(connStr);
+        createPostgresDatabaseConnection({ connectionString: connStr });
         const handler = lastPool().handlers["error"][0];
 
         handler(new Error("connect ETIMEDOUT 1.2.3.4:5432"));
@@ -152,21 +155,21 @@ describe("createPostgresDatabaseConnection", () => {
     });
 
     it("calls drizzle with the pool when no schema is provided", () => {
-        createPostgresDatabaseConnection(connStr);
+        createPostgresDatabaseConnection({ connectionString: connStr });
 
         expect(mockDrizzle).toHaveBeenCalledWith(lastPool());
     });
 
     it("calls drizzle with pool and schema when schema is provided", () => {
         const schema = { users: {} };
-        createPostgresDatabaseConnection(connStr, schema);
+        createPostgresDatabaseConnection({ connectionString: connStr, schema });
 
         expect(mockDrizzle).toHaveBeenCalledWith(lastPool(), { schema });
     });
 
     it("passes schema as Record<string, unknown>", () => {
         const schema: Record<string, unknown> = { orders: {}, products: {} };
-        createPostgresDatabaseConnection(connStr, schema);
+        createPostgresDatabaseConnection({ connectionString: connStr, schema });
 
         expect(mockDrizzle).toHaveBeenCalledWith(lastPool(), { schema });
     });
@@ -176,7 +179,7 @@ describe("createDirectDatabaseConnection", () => {
     const connStr = "postgresql://user:pass@localhost:5432/direct_db";
 
     it("returns an object with db, pool, and connectionString", () => {
-        const result = createDirectDatabaseConnection(connStr);
+        const result = createDirectDatabaseConnection({ connectionString: connStr });
 
         expect(result).toHaveProperty("db");
         expect(result).toHaveProperty("pool");
@@ -184,21 +187,21 @@ describe("createDirectDatabaseConnection", () => {
     });
 
     it("uses a smaller default max of 5 for the direct pool", () => {
-        createDirectDatabaseConnection(connStr);
+        createDirectDatabaseConnection({ connectionString: connStr });
         const cfg = lastPool().config;
 
         expect(cfg.max).toBe(5);
     });
 
     it("allows overriding the default max on the direct pool", () => {
-        createDirectDatabaseConnection(connStr, undefined, { max: 3 });
+        createDirectDatabaseConnection({ connectionString: connStr, poolConfig: { max: 3 } });
         const cfg = lastPool().config;
 
         expect(cfg.max).toBe(3);
     });
 
     it("registers an error handler on the pool", () => {
-        createDirectDatabaseConnection(connStr);
+        createDirectDatabaseConnection({ connectionString: connStr });
         const pool = lastPool();
 
         expect(pool.on).toHaveBeenCalledWith("error", expect.any(Function));
@@ -206,7 +209,7 @@ describe("createDirectDatabaseConnection", () => {
     });
 
     it("error handler logs with [pg-direct-pool] prefix", () => {
-        createDirectDatabaseConnection(connStr);
+        createDirectDatabaseConnection({ connectionString: connStr });
         const handler = lastPool().handlers["error"][0];
 
         handler(new Error("direct pool error"));
@@ -218,14 +221,14 @@ describe("createDirectDatabaseConnection", () => {
     });
 
     it("calls drizzle without schema when none is given", () => {
-        createDirectDatabaseConnection(connStr);
+        createDirectDatabaseConnection({ connectionString: connStr });
 
         expect(mockDrizzle).toHaveBeenCalledWith(lastPool());
     });
 
     it("calls drizzle with schema when given", () => {
         const schema = { sessions: {} };
-        createDirectDatabaseConnection(connStr, schema);
+        createDirectDatabaseConnection({ connectionString: connStr, schema });
 
         expect(mockDrizzle).toHaveBeenCalledWith(lastPool(), { schema });
     });
@@ -235,7 +238,7 @@ describe("createReadReplicaConnection", () => {
     const connStr = "postgresql://readonly:pass@replica:5432/replica_db";
 
     it("returns an object with db, pool, and connectionString", () => {
-        const result = createReadReplicaConnection(connStr);
+        const result = createReadReplicaConnection({ connectionString: connStr });
 
         expect(result).toHaveProperty("db");
         expect(result).toHaveProperty("pool");
@@ -243,20 +246,20 @@ describe("createReadReplicaConnection", () => {
     });
 
     it("uses a default max of 10 for the replica pool", () => {
-        createReadReplicaConnection(connStr);
+        createReadReplicaConnection({ connectionString: connStr });
         const cfg = lastPool().config;
 
         expect(cfg.max).toBe(10);
     });
 
     it("allows overriding the default max on the replica pool", () => {
-        createReadReplicaConnection(connStr, undefined, { max: 25 });
+        createReadReplicaConnection({ connectionString: connStr, poolConfig: { max: 25 } });
 
         expect(lastPool().config.max).toBe(25);
     });
 
     it("registers an error handler on the pool", () => {
-        createReadReplicaConnection(connStr);
+        createReadReplicaConnection({ connectionString: connStr });
         const pool = lastPool();
 
         expect(pool.on).toHaveBeenCalledWith("error", expect.any(Function));
@@ -264,7 +267,7 @@ describe("createReadReplicaConnection", () => {
     });
 
     it("error handler logs with [pg-replica-pool] prefix", () => {
-        createReadReplicaConnection(connStr);
+        createReadReplicaConnection({ connectionString: connStr });
         const handler = lastPool().handlers["error"][0];
 
         handler(new Error("replica error"));
@@ -276,7 +279,7 @@ describe("createReadReplicaConnection", () => {
     });
 
     it("inherits remaining default pool settings", () => {
-        createReadReplicaConnection(connStr);
+        createReadReplicaConnection({ connectionString: connStr });
         const cfg = lastPool().config;
 
         expect(cfg.idleTimeoutMillis).toBe(30_000);
@@ -286,14 +289,14 @@ describe("createReadReplicaConnection", () => {
     });
 
     it("calls drizzle without schema when none is given", () => {
-        createReadReplicaConnection(connStr);
+        createReadReplicaConnection({ connectionString: connStr });
 
         expect(mockDrizzle).toHaveBeenCalledWith(lastPool());
     });
 
     it("calls drizzle with schema when given", () => {
         const schema = { analytics: {} };
-        createReadReplicaConnection(connStr, schema);
+        createReadReplicaConnection({ connectionString: connStr, schema });
 
         expect(mockDrizzle).toHaveBeenCalledWith(lastPool(), { schema });
     });
@@ -361,7 +364,7 @@ describe("a pooled pool", () => {
     const connStr = "postgresql://user:pass@pooler:6432/mydb";
 
     it("sends no statement_timeout and no search_path at connect", () => {
-        const result = createPostgresDatabaseConnection(connStr, undefined, { pooled: true });
+        const result = createPostgresDatabaseConnection({ connectionString: connStr, poolConfig: { pooled: true } });
         const config = lastPool().config;
         expect(config).not.toHaveProperty("statement_timeout");
         expect(config.connectionString).toBe(connStr);
@@ -371,7 +374,7 @@ describe("a pooled pool", () => {
     });
 
     it("says what each transaction must set for itself", () => {
-        const { pool } = createPostgresDatabaseConnection(connStr, undefined, { pooled: true, statementTimeout: 12_000 });
+        const { pool } = createPostgresDatabaseConnection({ connectionString: connStr, poolConfig: { pooled: true, statementTimeout: 12_000 } });
         expect(isPooledPool(pool)).toBe(true);
         expect(pooledTransactionSettings(pool)).toEqual({ searchPath: "public", statementTimeoutMs: 12_000 });
         expect(transactionSettingsStatements(pooledTransactionSettings(pool))).toEqual([
@@ -381,14 +384,14 @@ describe("a pooled pool", () => {
     });
 
     it("leaves a direct pool as it was, with nothing to set per transaction", () => {
-        const { pool } = createPostgresDatabaseConnection(connStr);
+        const { pool } = createPostgresDatabaseConnection({ connectionString: connStr });
         expect(isPooledPool(pool)).toBe(false);
         expect(lastPool().config.statement_timeout).toBe(30_000);
         expect(transactionSettingsStatements(pooledTransactionSettings(pool))).toEqual([]);
     });
 
     it("applies to the replica pool the same way", () => {
-        const { pool } = createReadReplicaConnection(connStr, undefined, { pooled: true });
+        const { pool } = createReadReplicaConnection({ connectionString: connStr, poolConfig: { pooled: true } });
         expect(isPooledPool(pool)).toBe(true);
         expect(lastPool().config).not.toHaveProperty("statement_timeout");
     });

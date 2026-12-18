@@ -35,7 +35,7 @@ async function boot(url: string, mcp: boolean): Promise<void> {
     _resetCorabaseMock?.();
     // The surface mounts only with a public origin to name in its documents.
     vi.stubEnv("CORABASE_PUBLIC_URL", mcp ? "https://mcp-e2e.example.com" : "");
-    const connection = createPostgresDatabaseConnection(url);
+    const connection = createPostgresDatabaseConnection({ connectionString: url });
     try {
         const backend = await initializeCorabaseBackend({
             app: new Hono(),

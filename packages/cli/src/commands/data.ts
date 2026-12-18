@@ -40,6 +40,7 @@ import {
 } from "../utils/project-command";
 import { confirmDestructive, isJsonMode, keyValues, note, success } from "./cloud/context";
 
+import { ExitCode } from "../cli-contract";
 /** Everything the switch below dispatches, for the did-you-mean. */
 export const DATA_SUBCOMMANDS = [
     "query", "get", "count", "aggregate", "insert", "update", "delete", "import", "history", "revert", "watch"
@@ -783,7 +784,7 @@ export const WATCH_FLAGS = {
 /**
  * Print a table's matching rows each time they change, over the app's realtime
  * socket — the same subscription the SDK's `listen` opens, under the same RLS.
- * One JSON line per change when piped. Runs until interrupted.
+ * One JSON line per change under `--json`. Runs until interrupted.
  *
  * Not through the Studio proxy, which carries HTTP only: on a cloud project it
  * needs --token or --session, which go to the app's own address.
@@ -843,7 +844,7 @@ async function watchOverSocket(target: ProjectTarget, table: string, filter: Rec
         process.once("SIGINT", stop);
         process.once("SIGTERM", stop);
     });
-    process.exit(0);
+    process.exit(ExitCode.Success);
 }
 
 /* ═══════════════════════════════════════════════════════════════

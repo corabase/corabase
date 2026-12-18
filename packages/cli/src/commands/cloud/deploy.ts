@@ -30,6 +30,7 @@ import {
     isJsonMode,
     printJson,
     fail,
+    failPassingOn,
     freshAccessToken,
     warn,
     reportError,
@@ -117,6 +118,7 @@ import { missingDependenciesHint } from "../../utils/missing-dependencies";
 import { deriveOptionsFor, deriveResourceGraph } from "../../resources/derive";
 import type { CorabaseAppConfig, CorabaseBackendAppConfig, CorabaseProjectManifest, CorabaseStaticAppConfig } from "@corabase/types";
 
+import { ExitCode } from "../../cli-contract";
 interface Deployment {
     id: string | number;
     status?: string;
@@ -1002,7 +1004,7 @@ async function triggerAndFollowPreview(opts: {
         { ...opts.body, preview: opts.preview?.name ? { name: opts.preview.name } : {} },
         (e) => {
             const refusal = intakeRefusal(e);
-            if (refusal) fail(refusal.message, refusal.hint, refusal.code);
+            if (refusal) failPassingOn(refusal.message, refusal.hint, refusal.code);
         }
     );
 
@@ -1748,13 +1750,6 @@ export async function deployCommand(rawArgs: string[], target: string | (() => P
     const startedAt = Date.now();
     const { flags: args, appName } = resolveDeployArgs(rawArgs);
 
-    // A piped deploy printed JSON until it was made to print its summary (see
-    // `initOutputMode`). A script that parsed it now gets prose, so it is told,
-    // on stderr, how to get the object back.
-    if (!isJsonMode() && process.stdout.isTTY !== true) {
-        note(chalk.gray("Printing the deploy summary. For the machine-readable result, pass --json."));
-    }
-
     // Refused rather than resolved in one direction or the other: they are
     // opposite instructions, and either interpretation makes the command do
     // something the line explicitly asked it not to.
@@ -1847,7 +1842,7 @@ export async function deployCommand(rawArgs: string[], target: string | (() => P
         const drift = await readFrameworkDrift(client, projectId, deployFrameworkVersion(args["--bundle-dir"]));
         if (drift) {
             const said = driftSentence(drift);
-            if (args["--allow-downgrade"] !== true) fail(said.message, said.hint, FRAMEWORK_DOWNGRADE);
+            if (args["--allow-downgrade"] !== true) failPassingOn(said.message, said.hint, FRAMEWORK_DOWNGRADE);
             warn(said.message, `Deploying ${drift.local} anyway (--allow-downgrade).`);
         }
         await deployBundle({
@@ -1898,7 +1893,7 @@ export async function deployCommand(rawArgs: string[], target: string | (() => P
         eject: args["--eject"] === true
     };
     const refusal = ejectRefusal(eject, projectRef);
-    if (refusal) fail(refusal.message, refusal.hint, refusal.code);
+    if (refusal) failPassingOn(refusal.message, refusal.hint, refusal.code);
 
     // What survived that refusal is a deliberate eject, and still worth saying.
     // Warn in every output mode — `warn` writes to stderr, which is not the JSON
@@ -2083,7 +2078,7 @@ async function deployFromGit(rawArgs: string[], projectRef: string, startedAt: n
         git: true
     };
     const refusal = ejectRefusal(eject, projectRef);
-    if (refusal) fail(refusal.message, refusal.hint, refusal.code);
+    if (refusal) failPassingOn(refusal.message, refusal.hint, refusal.code);
     const warnings = deployWarnings(eject, projectRef);
     for (const w of warnings) warn(w.message, w.hint);
 
@@ -2261,7 +2256,7 @@ function resolveTriggerFailure(e: unknown, fallback = "Failed to trigger deploym
             fail(msg, hint, "project_paused");
         }
         if (err.code && err.code !== "deploy_in_progress") {
-            fail(err.message || fallback, undefined, err.code);
+            failPassingOn(err.message || fallback, undefined, err.code);
         }
         const blocking = err.deployment;
         const where = blocking?.triggerSource && blocking.triggerSource !== "unknown"
@@ -2308,7 +2303,7 @@ function resolveTriggerFailure(e: unknown, fallback = "Failed to trigger deploym
     }
 
     const refusal = intakeRefusal(e);
-    if (refusal) fail(refusal.message, refusal.hint, refusal.code);
+    if (refusal) failPassingOn(refusal.message, refusal.hint, refusal.code);
 
     reportError(e, fallback);
 }
@@ -2561,7 +2556,7 @@ async function streamBuildLogs(
                             logs
                         }
                     });
-                    process.exit(1);
+                    process.exit(ExitCode.Failure);
                 }
                 // One line that says which app and why, under the log it came
                 // from — a person scrolling up through a build log to find the
@@ -2570,7 +2565,7 @@ async function streamBuildLogs(
                 console.log(chalk.bold.red(`  ✗ ${line}`));
                 console.log(chalk.gray(`    ${failureHint(deploymentId, opts.preview?.name)}`));
                 console.log("");
-                process.exit(1);
+                process.exit(ExitCode.Failure);
             }
             if (!quiet && opts.announce !== false) {
                 console.log("");

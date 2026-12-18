@@ -21,6 +21,7 @@ import chalk from "chalk";
 
 import { redactConnectionPasswords } from "./redact";
 
+import { ExitCode } from "../cli-contract";
 /**
  * Damerau–Levenshtein distance, capped by the caller.
  *
@@ -145,5 +146,5 @@ export function unknownCommand(
     families: Readonly<Record<string, readonly string[]>> = {}
 ): never {
     console.error(chalk.red(`✗ ${unknownCommandMessage(typed, known, family, families)}`));
-    process.exit(1);
+    process.exit(ExitCode.Failure);
 }

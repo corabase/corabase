@@ -186,7 +186,7 @@ const benchUrl = urlFor(adminUrl, DB_NAME);
 }
 {
     // What a server boot does to the database: tables, RLS runtime, policies, the restricted role.
-    const conn = createPostgresDatabaseConnection(benchUrl);
+    const conn = createPostgresDatabaseConnection({ connectionString: benchUrl });
     try {
         const bootstrapper = createPostgresBootstrapper({ connectionString: benchUrl, connection: conn.db });
         const driverResult = await bootstrapper.initializeDriver({ collections, tables, realtime: { subscribe: false, provision: false } });

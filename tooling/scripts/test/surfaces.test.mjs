@@ -15,7 +15,8 @@ import assert from "node:assert/strict";
 
 import {
     cliFlags, compareSurface, configKeyPaths, decide, deprecatedReexports,
-    envNames, mustBeEmptyViolations, parseSurface, renderSurface
+    envNames, envRegistryProblems, markDeprecatedShortFlag, mustBeEmptyViolations, parseSurface, renderSurface,
+    stripCommentsLexically
 } from "../surfaces-lib.mjs";
 
 // ── the verdict ────────────────────────────────────────────────────────────
@@ -228,6 +229,97 @@ test("env: every key of an env schema, whatever validates it", () => {
     assert.deepEqual([...envNames(src)], []);
 });
 
+test("env: a read of an environment passed in as `env`", () => {
+    const src = "function f(env) { return env.BACKUP_SCHEDULE ?? env[\"PSQL_PATH\"]; }\nconst x = import.meta.env.VITE_ONLY;";
+    assert.deepEqual([...envNames(src)].sort(), ["BACKUP_SCHEDULE", "PSQL_PATH"]);
+});
+
+test("env: a route string with /* in it does not hide the rest of the file", () => {
+    // `"/api/*"` opened a comment for the plain stripper, and the reads after
+    // it (CORABASE_STUDIO among them) never reached the registry.
+    const src = "app.use(\"/api/*\", auth);\nconst re = /[\"'`]/;\n// process.env.COMMENTED_OUT\nconst on = process.env.CORABASE_STUDIO !== \"false\";\n/* x */ const d = process.env.CORABASE_STUDIO_DIR;";
+    assert.deepEqual([...envNames(src)].sort(), ["CORABASE_STUDIO", "CORABASE_STUDIO_DIR"]);
+    assert.equal(stripCommentsLexically("a /* b\nc */ d").split("\n").length, 2);
+    assert.equal(stripCommentsLexically("const half = total / 2; // two\nnext").trimEnd(), "const half = total / 2; \nnext");
+});
+
+// ── the environment registry ───────────────────────────────────────────────
+
+/** @returns {Parameters<typeof envRegistryProblems>[0]} */
+function registryInput(overrides = {}) {
+    return {
+        registry: [
+            { name: "ALLOW_REGISTRATION", visibility: "public" },
+            { name: "CORABASE_DEV_PROJECT_ROOT", visibility: "internal" },
+            { name: "CORABASE_SERVICE_KEY", visibility: "public" },
+            { name: "REBASE_SERVICE_KEY", visibility: "internal", aliasOf: "CORABASE_SERVICE_KEY" }
+        ],
+        foreign: [{ name: "STRIPE_SECRET_KEY", why: "an example" }],
+        code: new Set(["ALLOW_REGISTRATION", "CORABASE_DEV_PROJECT_ROOT", "CORABASE_SERVICE_KEY", "REBASE_SERVICE_KEY"]),
+        docs: {
+            named: new Map([["ALLOW_REGISTRATION", ["a.md"]], ["STRIPE_SECRET_KEY", ["b.md"]]]),
+            mentioned: new Set(["ALLOW_REGISTRATION", "CORABASE_SERVICE_KEY", "STRIPE_SECRET_KEY"])
+        },
+        ...overrides
+    };
+}
+
+test("registry: code, docs and registry in agreement is clean", () => {
+    assert.deepEqual(envRegistryProblems(registryInput()), []);
+});
+
+test("registry: a name the code reads must be registered", () => {
+    const input = registryInput();
+    input.code.add("CORABASE_NEW_KNOB");
+    assert.match(envRegistryProblems(input).join("\n"), /CORABASE_NEW_KNOB is read by the code but not registered/);
+});
+
+test("registry: a name the docs set must be registered or foreign", () => {
+    const input = registryInput();
+    input.docs.named.set("REALTIME_CDC", ["backend/realtime.md"]);
+    input.docs.mentioned.add("REALTIME_CDC");
+    assert.match(envRegistryProblems(input).join("\n"), /REALTIME_CDC is named in the docs \(backend\/realtime\.md\) but is neither registered nor listed as foreign/);
+});
+
+test("registry: public means documented, internal means not", () => {
+    const input = registryInput();
+    input.docs.mentioned.delete("CORABASE_SERVICE_KEY");
+    input.docs.mentioned.add("CORABASE_DEV_PROJECT_ROOT");
+    const problems = envRegistryProblems(input).join("\n");
+    assert.match(problems, /CORABASE_SERVICE_KEY is public but no docs page mentions it/);
+    assert.match(problems, /CORABASE_DEV_PROJECT_ROOT is internal but the docs mention it/);
+});
+
+test("registry: an alias names a registered variable, and a stale entry is refused", () => {
+    const input = registryInput({
+        registry: [
+            { name: "ALLOW_REGISTRATION", visibility: "public" },
+            { name: "CORABASE_DEV_PROJECT_ROOT", visibility: "internal" },
+            { name: "CORABASE_GONE", visibility: "internal" },
+            { name: "CORABASE_SERVICE_KEY", visibility: "public" },
+            { name: "REBASE_SERVICE_KEY", visibility: "internal", aliasOf: "CORABASE_SERVICE_KEYS" }
+        ]
+    });
+    const problems = envRegistryProblems(input).join("\n");
+    assert.match(problems, /REBASE_SERVICE_KEY is an alias of CORABASE_SERVICE_KEYS, which is not registered/);
+    assert.match(problems, /CORABASE_GONE is registered, but nothing reads it and no docs page mentions it/);
+});
+
+test("registry: kept sorted, each name once, and never both registered and foreign", () => {
+    const input = registryInput({
+        registry: [
+            { name: "CORABASE_SERVICE_KEY", visibility: "public" },
+            { name: "ALLOW_REGISTRATION", visibility: "public" },
+            { name: "ALLOW_REGISTRATION", visibility: "public" },
+            { name: "STRIPE_SECRET_KEY", visibility: "public" }
+        ]
+    });
+    const problems = envRegistryProblems(input).join("\n");
+    assert.match(problems, /keep ENV_REGISTRY sorted/);
+    assert.match(problems, /ALLOW_REGISTRATION is registered twice/);
+    assert.match(problems, /STRIPE_SECRET_KEY is both registered and listed as foreign/);
+});
+
 // ── deprecated aliases ─────────────────────────────────────────────────────
 
 test("an alias deprecated on its export specifier is listed; one deprecated on a declaration is not", () => {
@@ -252,4 +344,14 @@ test("the deprecated list must stay empty: an empty one passes, any alias in it 
     const lines = deprecatedReexports(src).map(([alias, target]) => `@corabase/app: ${alias} → ${target}`);
     assert.deepEqual(mustBeEmptyViolations([{ name: "aliases editors do not see as deprecated", lines: [...lines, ...lines] }]),
         ["aliases editors do not see as deprecated: @corabase/app: Rebase → Corabase"]);
+});
+
+// ── short flags ─────────────────────────────────────────────────────────────
+
+test("a short flag that names another flag than its CLI-wide meaning is marked deprecated", () => {
+    const shortFlags = { "-n": "--limit", "-p": "--project" };
+    assert.equal(markDeprecatedShortFlag("cora api-keys create -n --name", shortFlags), "cora api-keys create -n --name (deprecated)");
+    assert.equal(markDeprecatedShortFlag("cora users list -n --limit", shortFlags), "cora users list -n --limit");
+    assert.equal(markDeprecatedShortFlag("cora logs -f --follow", shortFlags), "cora logs -f --follow");
+    assert.equal(markDeprecatedShortFlag("cora api-keys create --name String", shortFlags), "cora api-keys create --name String");
 });

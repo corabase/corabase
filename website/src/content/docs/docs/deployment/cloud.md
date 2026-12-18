@@ -166,8 +166,8 @@ answer and why. A failed deploy ends on one line instead, naming the app and the
 reason, with `cora cloud logs` for the full build log.
 
 Scripts pass `--json` for one object carrying the same facts — `apps`, `hosts`,
-`live`, `liveChecks`, `durationMs` and the deployment id. Unlike the rest of
-`cora cloud`, `deploy` does not switch to JSON on its own when piped.
+`live`, `liveChecks`, `durationMs` and the deployment id. As everywhere in
+the CLI, a pipe alone does not switch to JSON.
 
 What that runtime allows — packages and native modules, memory and instances,
 timeouts and body sizes, the filesystem, secrets, storage and outbound
@@ -581,7 +581,7 @@ answering with the table of contents. `verify:docs` holds the table itself to
 that index: every group the CLI dispatches appears here exactly once, so a group
 added without a row fails the build too.
 
-Piped, `--help` answers in JSON instead: the same usage line, flags and examples
+With `--json`, `--help` answers in JSON instead: the same usage line, flags and examples
 as a structure to read rather than sixty lines of terminal escapes.
 
 ## What the beta does not include

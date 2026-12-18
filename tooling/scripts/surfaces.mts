@@ -49,10 +49,12 @@ import { REST_TO_CANONICAL } from "../../packages/types/src/types/filter-operato
 import { extractSurface, staleDistMessage, staleTargets } from "./api-surface.mjs";
 import { collectRoutes } from "./docs-verify/check-endpoint-index.mjs";
 import { collectErrorCodes } from "./docs-verify/check-error-codes.mjs";
+import { ENV_REGISTRY, FOREIGN_ENV_NAMES } from "./env-registry.mjs";
 import {
-    braced, cliFlags, compareSurface, configKeyPaths, decide, deprecatedReexports, mustBeEmptyViolations,
-    envNames, renderSurface, sourceFiles, stripComments
+    braced, cliFlags, codeEnvNames, compareSurface, configKeyPaths, decide, deprecatedReexports, docsEnvNames, envRegistryProblems,
+    markDeprecatedShortFlag, mustBeEmptyViolations, renderSurface, sourceFiles, stripComments
 } from "./surfaces-lib.mjs";
+import type { EnvEntry } from "./surfaces-lib.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const OUT = path.join(ROOT, "contracts", "surfaces");
@@ -188,6 +190,7 @@ function topLevelArguments(source: string, open: number): string[] {
 
 async function collectCli(): Promise<Section[]> {
     const cliDir = path.join(ROOT, "packages/cli/src");
+    const contract = await import(path.join(cliDir, "cli-contract.ts"));
     const cliTs = read("packages/cli/src/cli.ts");
     const commandList = /const namespacedCommands\s*=\s*\[([^\]]*)\]/.exec(cliTs);
     if (!commandList) throw new Error("surfaces: `namespacedCommands` is no longer a literal in packages/cli/src/cli.ts");
@@ -234,6 +237,8 @@ async function collectCli(): Promise<Section[]> {
         flags.push(`cora ${m[1]} ${m[2].replace(/"/g, "")}`);
     }
 
+    // The codes and the exit codes are declared once, in the CLI's contract
+    // module; the scan below only checks that the code uses nothing else.
     const jsonCodes = new Set<string>();
     const exitCodes = new Set<string>();
     for (const text of texts.values()) {
@@ -253,15 +258,25 @@ async function collectCli(): Promise<Section[]> {
         for (const m of clean.matchAll(/\bcode:\s*(?:\w+\s*\?\?\s*)?"([a-z][a-z0-9]*(?:_[a-z0-9]+)*)"/g)) jsonCodes.add(m[1]);
         for (const m of clean.matchAll(/process\.exit(?:Code\s*=\s*|\()\s*(\d+)/g)) exitCodes.add(`exit ${m[1]}`);
     }
+    const declaredCodes = new Set<string>(contract.CLI_ERROR_CODES);
+    const undeclared = [...jsonCodes].filter(code => !declaredCodes.has(code));
+    if (undeclared.length) {
+        throw new Error(`surfaces: the CLI raises codes CLI_ERROR_CODES does not list (packages/cli/src/cli-contract.ts): ${undeclared.join(", ")}`);
+    }
+    const exitValues = new Set<string>(Object.values(contract.ExitCode).map(value => `exit ${value}`));
+    const strayExits = [...exitCodes].filter(code => !exitValues.has(code));
+    if (strayExits.length) {
+        throw new Error(`surfaces: the CLI exits with codes ExitCode does not name (packages/cli/src/cli-contract.ts): ${strayExits.join(", ")}`);
+    }
     return [
         { name: "commands",
 lines: nonEmpty("cli", "commands", [...commands]) },
         { name: "flags",
-lines: nonEmpty("cli", "flags", flags) },
+lines: nonEmpty("cli", "flags", flags.map(line => markDeprecatedShortFlag(line, contract.CLI_SHORT_FLAGS))) },
         { name: "json error codes",
-lines: nonEmpty("cli", "json error codes", [...jsonCodes]) },
+lines: nonEmpty("cli", "json error codes", [...contract.CLI_ERROR_CODES]) },
         { name: "exit codes",
-lines: nonEmpty("cli", "exit codes", [...exitCodes]) }
+lines: nonEmpty("cli", "exit codes", Object.entries(contract.ExitCode).map(([name, value]) => `exit ${value} ${name}`)) }
     ];
 }
 
@@ -274,18 +289,20 @@ lines: nonEmpty("config", "corabase.json", configKeyPaths(schema)) }];
 }
 
 function collectEnv(): Section[] {
-    const names = new Set<string>();
-    const files = [
-        ...PACKAGE_DIRS.flatMap(pkg => sourceFiles(path.join(ROOT, "packages", pkg, "src"), [".ts", ".tsx", ".mts", ".mjs", ".js"])),
-        ...sourceFiles(path.join(ROOT, "infra/docker"), [".mjs", ".js", ".ts"])
-    ];
-    for (const file of files) {
-        const text = fs.readFileSync(file, "utf8");
-        const envSchemaModule = /(^|\/)env\.ts$/.test(file) && text.includes("z.object(");
-        for (const name of envNames(text, { envSchemaModule })) names.add(name);
+    const problems = envRegistryProblems({
+        registry: ENV_REGISTRY,
+        foreign: FOREIGN_ENV_NAMES,
+        code: codeEnvNames(ROOT),
+        docs: docsEnvNames(ROOT)
+    });
+    if (problems.length > 0) {
+        throw new Error(`the environment registry disagrees with the code or the docs:\n  ${problems.join("\n  ")}`);
     }
-    return [{ name: "variables",
-lines: nonEmpty("env", "variables", [...names].map(legacy)) }];
+    const render = (entry: EnvEntry) => legacy(entry.name) + (entry.aliasOf ? ` → ${entry.aliasOf}` : "");
+    return (["public", "internal"] as const).map(visibility => ({
+        name: visibility,
+        lines: nonEmpty("env", visibility, ENV_REGISTRY.filter(entry => entry.visibility === visibility).map(render))
+    }));
 }
 
 function collectDeprecated(): Section[] {
@@ -377,11 +394,13 @@ against. <name> is a key the project chooses.`
         name: "env",
 enforced: false,
 collect: collectEnv,
-        title: "Environment variables the shipped code reads.",
+        title: "Environment variables Corabase reads.",
         intro: `
-From every package's src and the runtime image's entrypoint. Public and
-internal names are not told apart yet: that is the registry this list is the
-start of. (legacy) is a REBASE_ name, copied to its CORABASE_ twin.`
+Rendered from the registry, tooling/scripts/env-registry.mjs, which must hold
+every name the code reads (each package's src and the runtime image's
+entrypoint) and every name the docs set. Public is what the docs mention and
+holds through 1.x; internal is undocumented. → names the variable an older
+spelling is an alias of; (legacy) is a REBASE_ name.`
     },
     {
         name: "deprecated",

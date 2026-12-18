@@ -1,5 +1,5 @@
 ---
-sourceHash: e75bffecf5b5a13c
+sourceHash: bc381737a21d93b9
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: Corabase Cloud es el mismo Corabase, operado para ti. Qué es, cómo se vincula y despliega un proyecto, y qué no incluye aún la beta privada.
@@ -169,8 +169,8 @@ qué app no respondió y el motivo. Un despliegue fallido concluye en una sola l
 la app y el motivo, con `cora cloud logs` para consultar el registro de compilación completo.
 
 Los scripts pueden pasar `--json` para obtener un solo objeto con los mismos datos:
-`apps`, `hosts`, `live`, `liveChecks`, `durationMs` y el id del despliegue. A diferencia
-del resto de `cora cloud`, `deploy` no conmuta a JSON por sí solo cuando se canaliza en un pipe.
+`apps`, `hosts`, `live`, `liveChecks`, `durationMs` y el id del despliegue. Como en todo
+el CLI, una tubería por sí sola no cambia a JSON.
 
 Lo que ese runtime permite —paquetes y módulos nativos, memoria e instancias,
 tiempos de espera y tamaños de cuerpo, sistema de archivos, secretos, almacenamiento
@@ -584,7 +584,7 @@ compilación en lugar de limitarse a mostrar la tabla de contenidos. `verify:doc
 la tabla misma a dicho índice: cada comando que la CLI despacha aparece aquí exactamente
 una vez, de modo que un comando añadido sin su respectiva fila también hará fallar la compilación.
 
-Cuando se canaliza por pipe, `--help` responde en formato JSON: la misma sintaxis de uso,
+Con `--json`, `--help` responde en formato JSON: la misma sintaxis de uso,
 flags y ejemplos estructurados para su lectura programática en lugar de sesenta líneas
 de caracteres de escape de terminal.
 

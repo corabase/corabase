@@ -20,6 +20,7 @@ import { LEGACY_LAYOUT_REMEDY } from "@corabase/types";
 import { UsageError } from "./args";
 import { SCHEMA_DIR_FLAG } from "./schema-dir";
 
+import { ExitCode } from "../cli-contract";
 /** The rule, as every help page and error states it. */
 export const PATH_RESOLUTION_RULE = "relative paths are resolved from where you run the command";
 
@@ -173,5 +174,5 @@ export function refuseMissingSchemaDir(
     console.error("");
     for (const line of lines) console.error(line);
     console.error("");
-    process.exit(1);
+    process.exit(ExitCode.Failure);
 }

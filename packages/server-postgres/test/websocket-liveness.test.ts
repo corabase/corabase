@@ -93,7 +93,7 @@ beforeEach(async () => {
     });
 
     server = http.createServer();
-    createPostgresWebSocket(server, service, fakeDataDriver(), { requireAuth: false });
+    createPostgresWebSocket({ server, realtimeService: service, driver: fakeDataDriver(), auth: { requireAuth: false } });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 });
 

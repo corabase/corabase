@@ -36,7 +36,7 @@ import { initializeCorabaseBackend, loadFunctions } from "@corabase/server";
 import { createPostgresAdapter, createPostgresDatabaseConnection } from "@corabase/server-postgres";
 import sendInvoice from "../functions/send-invoice";
 
-const { db, connectionString } = createPostgresDatabaseConnection(process.env.DATABASE_URL!);
+const { db, connectionString } = createPostgresDatabaseConnection({ connectionString: process.env.DATABASE_URL! });
 const database = createPostgresAdapter({ connection: db, connectionString });
 
 // Values (new in 0.25): the key is the URL segment — /api/functions/send-invoice.
@@ -67,7 +67,7 @@ import { createCorabaseBackend, loadFunctions, type HonoEnv } from "@corabase/se
 import { createPostgresAdapter, createPostgresDatabaseConnection } from "@corabase/server-postgres";
 import { Hono } from "hono";
 
-const { db, connectionString } = createPostgresDatabaseConnection(process.env.DATABASE_URL!);
+const { db, connectionString } = createPostgresDatabaseConnection({ connectionString: process.env.DATABASE_URL! });
 const backend = await createCorabaseBackend({
     database: createPostgresAdapter({ connection: db, connectionString }),
     auth: { jwtSecret: process.env.JWT_SECRET! },

@@ -45,7 +45,7 @@ function stubs() {
 
 function corabaseSocketOn(server: Server, path?: string) {
     const { addClient, realtime, driver } = stubs();
-    createPostgresWebSocket(server, realtime, driver, { requireAuth: false }, undefined, path === undefined ? undefined : { path });
+    createPostgresWebSocket({ server, realtimeService: realtime, driver, auth: { requireAuth: false }, ...path === undefined ? undefined : { path } });
     return { addClient };
 }
 

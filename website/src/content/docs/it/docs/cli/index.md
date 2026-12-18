@@ -1,5 +1,5 @@
 ---
-sourceHash: 0bb82c686972d773
+sourceHash: 9f01a0aea2d2435b
 title: Riferimento CLI
 sidebar_label: CLI
 description: Comandi della CLI di Corabase per l'inizializzazione del progetto, la generazione degli schemi, le migrazioni del database e la generazione dell'SDK.
@@ -19,7 +19,7 @@ Oppure esegui qualsiasi comando senza installarlo: `pnpm dlx @corabase/cli <comm
 
 ## Output leggibile da macchina
 
-`--json` è il flag dedicato, e al di fuori della famiglia `cloud` è l'unico: `cora status`, `cora resources`, `cora apps list`, `cora upgrade` e `cora verify` inviano quindi un singolo valore JSON su stdout — il risultato, oppure un inviluppo `{"error": {"message", "code", "hint", "issues"}}` con un codice di uscita diverso da zero — a **ogni** terminazione del comando, in modo che il chiamante possa analizzare stdout incondizionatamente. Senza di esso scrivono testo leggibile dall'uomo e gli errori vanno su stderr. `cora cloud` usa lo stesso inviluppo ed è l'unica eccezione al flag: abilita il JSON anche automaticamente quando stdout non è un TTY, oppure quando è impostato `CORABASE_JSON=1`. Quindi `cora cloud status | cat` produce JSON mentre `cora status | cat` no — in uno script, passa `--json` esplicitamente invece di fare affidamento su una delle due regole.
+Vale una sola regola per ogni comando: il JSON è attivo quando passi `--json` o imposti `CORABASE_JSON=1`, e spento altrimenti. `--json=false` lo spegne per un comando quando la variabile è impostata. Una pipe o un reindirizzamento non lo cambiano mai, quindi `cora status | cat` e `cora cloud status > status.txt` stampano entrambi testo leggibile dall'uomo; un comando `cora cloud` eseguito così lo segnala con una riga su stderr. Con il JSON attivo, i comandi che accettano `--json` (`cora status`, `cora resources`, `cora apps list`, `cora upgrade`, `cora verify` e ogni comando `cora cloud`) inviano un singolo valore JSON su stdout a **ogni** terminazione, in modo che il chiamante possa analizzare stdout incondizionatamente: il risultato oppure, in caso di errore, un inviluppo `{"error": {"message", "code", "hint", "issues"}}`. I messaggi di avanzamento e gli avvisi vanno su stderr. `code` è uno di un insieme fisso di codici in snake_case, tranne quando un comando inoltra un codice del server o di Corabase Cloud. Senza JSON, gli errori vanno su stderr come testo. I codici di uscita sono `0` quando il comando ha fatto ciò che era richiesto, `1` quando non l'ha fatto (il motivo è su stderr, o nell'inviluppo) e `130` quando l'hai interrotto con Ctrl-C a una domanda. Sei lettere hanno lo stesso significato in ogni comando che le accetta: `-h` `--help`, `-v` `--version`, `-y` `--yes`, `-p` `--project`, `-n` `--limit` e `-w` `--where`. Ogni altro flag di una lettera appartiene al suo comando, e l'aiuto di quel comando lo elenca. Alcuni comandi accettavano `-n` per `--name` (`api-keys create` e `update`, `auth keys`, `cloud init`, `cloud orgs`, `cloud projects create`) e `auth reset-password` accettava `-p` per `--password`. Continuano a funzionare, con un avviso, fino alla 2.0: scrivi il flag lungo.
 
 ## Comandi
 

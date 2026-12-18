@@ -77,7 +77,7 @@ async function tripsOf<T>(run: () => Promise<T>): Promise<{ result: T; trips: nu
 }
 
 async function provision(url: string): Promise<void> {
-    const conn = createPostgresDatabaseConnection(url);
+    const conn = createPostgresDatabaseConnection({ connectionString: url });
     try {
         const bootstrapper = createPostgresBootstrapper({ connectionString: url, connection: conn.db });
         const driverResult = await bootstrapper.initializeDriver({ tables: tablesFromCollections([notes]).tables, realtime: { subscribe: false, provision: false } });
@@ -218,7 +218,7 @@ describe("pipelined transactions (E2E)", () => {
         const context = (uid: string, role?: string) => authContextStatement({ uid, roles: ["user"], isAnonymous: false }, role);
 
         beforeAll(() => {
-            conn = createPostgresDatabaseConnection(container.connectionString, undefined, { max: 1 }, {});
+            conn = createPostgresDatabaseConnection({ connectionString: container.connectionString, poolConfig: { max: 1 }, env: {} });
         });
 
         afterAll(async () => {

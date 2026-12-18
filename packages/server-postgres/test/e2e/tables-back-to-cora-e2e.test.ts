@@ -132,7 +132,7 @@ roles: ["admin"] }
 /** The whole server boot, as `app`. */
 async function boot(url: string, declaredIn: "cora" | "corabase"): Promise<void> {
     _resetCorabaseMock?.();
-    const connection = createPostgresDatabaseConnection(url);
+    const connection = createPostgresDatabaseConnection({ connectionString: url });
     try {
         const backend = await initializeCorabaseBackend({
             app: new Hono(),

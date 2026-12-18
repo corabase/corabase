@@ -44,7 +44,7 @@ describe("a date in a composite key (E2E)", () => {
     beforeAll(async () => {
         container = await startPgContainer();
         quiet.push(vi.spyOn(console, "log").mockImplementation(() => undefined), vi.spyOn(console, "info").mockImplementation(() => undefined));
-        const conn = createPostgresDatabaseConnection(container.connectionString);
+        const conn = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         try {
             const bootstrapper = createPostgresBootstrapper({ connectionString: container.connectionString, connection: conn.db });
             const driverResult = await bootstrapper.initializeDriver({ tables: tablesFromCollections([scores]).tables, realtime: { subscribe: false, provision: false } });

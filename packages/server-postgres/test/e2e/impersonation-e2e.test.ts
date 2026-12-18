@@ -181,7 +181,7 @@ describe("x-corabase-impersonate on the data API (E2E)", () => {
             }
         }
 
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app,
             // The realtime socket is attached to it; it listens below.

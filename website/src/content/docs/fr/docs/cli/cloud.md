@@ -1,5 +1,5 @@
 ---
-sourceHash: ceea6da45de1d651
+sourceHash: 692b7d9fa18aa742
 title: cora cloud
 sidebar_label: cora cloud
 description: Les groupes de commandes pour Corabase Cloud dans la CLI — auth, liaison de projet, déploiements, notifications, configuration, organisations, bases de données, ressources, calcul, stockage, clusters, facturation et utilisation.
@@ -13,8 +13,8 @@ Chaque groupe répond à `--help`, et `--help` n'exécute jamais la commande. La
 agissent sur le projet lié dans `.corabase/cloud.json` ; `--project <id>` opère sur
 un projet sans liaison.
 
-Trois options s'appliquent partout : `--json` pour une sortie lisible par machine (également par
-défaut en cas de redirection via un tube, sauf pour `deploy`, ou avec `CORABASE_JSON=1`), `--url <origin>` pour cibler un
+Trois options s'appliquent partout : `--json` pour une sortie lisible par machine (ou
+`CORABASE_JSON=1` ; un tube seul ne l'active jamais), `--url <origin>` pour cibler un
 plan de contrôle spécifique (ou `CORABASE_CLOUD_URL`), et `--project, -p <id>`.
 
 ## Authentification
@@ -158,7 +158,7 @@ de déploiement, le temps que cela a pris, et si la nouvelle version répond à 
 attend jusqu'à `--live-timeout` secondes (60 par défaut ; `0` ignore la vérification) que le `/health`
 d'un backend et l'adresse de chaque application statique répondent. Un déploiement échoué
 se termine sur une ligne indiquant l'application et la raison, et retourne un code de sortie non nul. Le résumé
-s'affiche même en cas de redirection dans un tube ; `--json` (ou `CORABASE_JSON=1`) affiche à la place un objet contenant
+s'affiche que stdout soit un terminal ou non ; `--json` (ou `CORABASE_JSON=1`) affiche à la place un objet contenant
 `apps`, `hosts`, `live`, `liveChecks` et `durationMs`. Un hôte dont le certificat HTTPS
 n'a pas encore été délivré est signalé comme non disponible (not live), avec ce motif.
 

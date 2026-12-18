@@ -56,12 +56,12 @@ describe("the websocket's debug tracing is level-gated", () => {
 
     const boot = () => {
         mockWssInstance = null;
-        createPostgresWebSocket(
-            {} as Server,
-            fakeSocketRealtime(),
-            { ...fakeDataDriver(), admin: {} },
-            { requireAuth: true, jwtSecret: "test-jwt-secret" }
-        );
+        createPostgresWebSocket({
+            server: {} as Server,
+            realtimeService: fakeSocketRealtime(),
+            driver: { ...fakeDataDriver(), admin: {} },
+            auth: { requireAuth: true, jwtSecret: "test-jwt-secret" }
+        });
     };
 
     beforeEach(() => {

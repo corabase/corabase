@@ -84,6 +84,7 @@ import { runDriverDbCommand, runDriverSchemaCommand } from "./db";
 import dotenv from "dotenv";
 import { recordEvent } from "../telemetry";
 
+import { ExitCode } from "../cli-contract";
 /**
  * The line the watcher prints when it is about to run the entry again.
  *
@@ -1445,7 +1446,7 @@ function requireUsableTsx(projectRoot: string): string {
     const tsxBin = resolveTsx(projectRoot);
     if (!tsxBin) {
         console.error(chalk.red(`  ✗ ${dependenciesNotInstalled(projectRoot)}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     // Verify the tsx installation is intact (not just the symlink)
@@ -1458,7 +1459,7 @@ function requireUsableTsx(projectRoot: string): string {
         console.error("");
         console.error(chalk.gray("    To fix, run:"));
         console.error(chalk.cyan(`      rm -rf node_modules && ${installCmd}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     return tsxBin;
 }
@@ -1570,7 +1571,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         const refusal = await pinnedPortRefusal(startPort, portIsPinned);
         if (refusal) {
             console.error(chalk.red(`  ✗ ${refusal}`));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
     }
 
@@ -1583,7 +1584,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         const refusal = await unreachableDatabaseFlag(flagUrl);
         if (refusal) {
             console.error(chalk.red(`  ✗ ${refusal}`));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
     }
 
@@ -1832,7 +1833,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         // exiting 0 unconditionally threw away the one thing `--backend-only`
         // has to report: whether the backend it was asked to run is up. A
         // healthy run still exits 0 — nothing sets the code in that case.
-        process.exit(typeof process.exitCode === "number" ? process.exitCode : 0);
+        process.exit(typeof process.exitCode === "number" ? process.exitCode : ExitCode.Success);
     };
     process.on("SIGINT", cleanup);
     process.on("SIGTERM", cleanup);
@@ -2309,7 +2310,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             // so the run continues and only the message is owed. `--backend-only`
             // has nothing left to do, and a zero exit there tells a script the
             // backend ran fine. Cleared again by the next "Server running at".
-            if (backendOnly) process.exitCode = 1;
+            if (backendOnly) process.exitCode = ExitCode.Failure;
         };
 
         /**
@@ -2425,7 +2426,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             reportBackendDown(signal
                 ? `Backend was killed by ${signal}.`
                 : `Backend exited with code ${code ?? 1}.`);
-            if (backendOnly) process.exitCode = code ?? 1;
+            if (backendOnly) process.exitCode = code ?? ExitCode.Failure;
         });
 
         forEachOutputLine(backendChild.stdout, (line) => {
@@ -2446,7 +2447,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
                 bootRetry.up();
                 // The backend is up, so an earlier failure is no longer the
                 // answer this run gives.
-                if (backendOnly) process.exitCode = 0;
+                if (backendOnly) process.exitCode = ExitCode.Success;
                 disarmReadyDeadline();
                 resolvedBackendPort = parseInt(serverMatch[1], 10);
                 backendUrl = "started";
@@ -2539,7 +2540,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
 
     if (children.length === 0) {
         console.error(chalk.red("  ✗ Nothing to start. Check your project structure."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     console.log("");

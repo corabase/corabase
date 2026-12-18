@@ -296,7 +296,7 @@ export const docs = defineTable("docs", {
         await query(container.connectionString, "CREATE DATABASE first_boot");
         const url = urlFor("first_boot");
         _resetCorabaseMock?.();
-        const connection = createPostgresDatabaseConnection(url);
+        const connection = createPostgresDatabaseConnection({ connectionString: url });
         try {
             const backend = await initializeCorabaseBackend({
                 app: new Hono(),

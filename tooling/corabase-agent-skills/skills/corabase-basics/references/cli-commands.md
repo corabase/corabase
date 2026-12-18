@@ -294,7 +294,7 @@ cora auth reset-password user@example.com MyNewPass!
 
 ### A running app
 
-Act on a running app through its own API, so row-level security, field access, hooks and storage policies apply. Every one takes the same target flags: none (the `CORABASE_BASE_URL`, else the running `cora dev`, with the service key from `.env`), `--url <server>`, `--project <slug>` (a Corabase Cloud project, through the console's Studio proxy — owners and admins, Studio on), `--cloud` (the linked project), `--token <bearer>`, `--session` (after `cora auth login`), `--anon`; plus `--json` (also when piped) and `--yes` (destructive ones ask first, and refuse with `confirmation_required` when nobody can answer).
+Act on a running app through its own API, so row-level security, field access, hooks and storage policies apply. Every one takes the same target flags: none (the `CORABASE_BASE_URL`, else the running `cora dev`, with the service key from `.env`), `--url <server>`, `--project <slug>` (a Corabase Cloud project, through the console's Studio proxy — owners and admins, Studio on), `--cloud` (the linked project), `--token <bearer>`, `--session` (after `cora auth login`), `--anon`; plus `--json` (or `CORABASE_JSON=1`) and `--yes` (destructive ones ask first, and refuse with `confirmation_required` when nobody can answer).
 
 | Command | Description |
 |---------|-------------|

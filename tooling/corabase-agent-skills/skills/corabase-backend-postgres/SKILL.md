@@ -119,25 +119,26 @@ The primary connection factory. Creates a Drizzle-backed Postgres connection wit
 ```typescript
 import { createPostgresDatabaseConnection } from "@corabase/server-postgres";
 
-const { db, pool, connectionString } = createPostgresDatabaseConnection(
-    process.env.DATABASE_URL!,
-    undefined,               // optional: Drizzle schema for relational API
-    {                        // optional: PostgresPoolConfig overrides
+const { db, pool, connectionString } = createPostgresDatabaseConnection({
+    connectionString: process.env.DATABASE_URL!,
+    // schema: optional Drizzle schema, for the relational API
+    poolConfig: {            // optional: PostgresPoolConfig overrides
         max: 20,
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 10_000,
     }
-);
+});
 ```
 
 **Signature:**
 
 ```typescript no-verify
-function createPostgresDatabaseConnection(
-    connectionString: string,
-    schema?: Record<string, unknown>,
-    poolConfig?: PostgresPoolConfig
-): { db: NodePgDatabase; pool: Pool; connectionString: string }
+function createPostgresDatabaseConnection(options: {
+    connectionString: string;
+    schema?: Record<string, unknown>;
+    poolConfig?: PostgresPoolConfig;
+    env?: NodeJS.ProcessEnv;   // where CORABASE_DB_POOL_MAX is read; default process.env
+}): { db: NodePgDatabase; pool: Pool; connectionString: string }
 ```
 
 **Returns** `{ db, pool, connectionString }` — the `pool` is exposed so callers can register shutdown hooks (`pool.end()`) or monitor pool metrics.
@@ -149,20 +150,20 @@ Creates a connection to a read replica for distributing read queries. Uses a def
 ```typescript
 import { createReadReplicaConnection } from "@corabase/server-postgres";
 
-const readResources = createReadReplicaConnection(
-    process.env.DATABASE_READ_URL!,
-    mergedSchema   // optional: same Drizzle schema for relational API
-);
+const readResources = createReadReplicaConnection({
+    connectionString: process.env.DATABASE_READ_URL!,
+    schema: mergedSchema   // optional: same Drizzle schema for relational API
+});
 ```
 
 **Signature:**
 
 ```typescript no-verify
-function createReadReplicaConnection(
-    connectionString: string,
-    schema?: Record<string, unknown>,
-    poolConfig?: PostgresPoolConfig
-): { db: NodePgDatabase; pool: Pool; connectionString: string }
+function createReadReplicaConnection(options: {
+    connectionString: string;
+    schema?: Record<string, unknown>;
+    poolConfig?: PostgresPoolConfig;
+}): { db: NodePgDatabase; pool: Pool; connectionString: string }
 ```
 
 > **IMPORTANT FOR AGENTS:** The bootstrapper automatically creates a read replica connection when `DATABASE_READ_URL` (or, from 0.25, the adapter's `readConnectionString`) is set and differs from the primary `connectionString`. You do NOT need to call this manually in most cases.
@@ -174,20 +175,20 @@ Creates a direct (non-pooled) connection for session-level features incompatible
 ```typescript
 import { createDirectDatabaseConnection } from "@corabase/server-postgres";
 
-const directResources = createDirectDatabaseConnection(
-    process.env.DATABASE_DIRECT_URL!,
-    mergedSchema
-);
+const directResources = createDirectDatabaseConnection({
+    connectionString: process.env.DATABASE_DIRECT_URL!,
+    schema: mergedSchema
+});
 ```
 
 **Signature:**
 
 ```typescript no-verify
-function createDirectDatabaseConnection(
-    connectionString: string,
-    schema?: Record<string, unknown>,
-    poolConfig?: PostgresPoolConfig
-): { db: NodePgDatabase; pool: Pool; connectionString: string }
+function createDirectDatabaseConnection(options: {
+    connectionString: string;
+    schema?: Record<string, unknown>;
+    poolConfig?: PostgresPoolConfig;
+}): { db: NodePgDatabase; pool: Pool; connectionString: string }
 ```
 
 > **IMPORTANT FOR AGENTS:** The bootstrapper uses `DATABASE_DIRECT_URL` (or, from 0.25, the adapter's `directConnectionString`) automatically to bypass PgBouncer for LISTEN/NOTIFY realtime. If neither is set, it falls back to the primary `connectionString`.
@@ -270,11 +271,10 @@ import { users, posts, tags, defaultRls } from "../schema/index.js";
 const app = new Hono<HonoEnv>();
 const server = createServer(getRequestListener(app.fetch));
 
-const { db, pool, connectionString } = createPostgresDatabaseConnection(
-    process.env.DATABASE_URL!,
-    undefined,
-    { max: env.DB_POOL_MAX }
-);
+const { db, pool, connectionString } = createPostgresDatabaseConnection({
+    connectionString: process.env.DATABASE_URL!,
+    poolConfig: { max: env.DB_POOL_MAX }
+});
 
 const backend = await initializeCorabaseBackend({
     tables: [users, posts, tags],
@@ -316,7 +316,7 @@ The bootstrapper protocol — database-specific logic is encapsulated in bootstr
 import { createPostgresDatabaseConnection, createPostgresBootstrapper } from "@corabase/server-postgres";
 import { tables, enums, relations } from "./schema.generated.js";
 
-const { db, pool, connectionString } = createPostgresDatabaseConnection(process.env.DATABASE_URL!);
+const { db, pool, connectionString } = createPostgresDatabaseConnection({ connectionString: process.env.DATABASE_URL! });
 
 const backend = await initializeCorabaseBackend({
     // ...same config as above...
@@ -352,7 +352,7 @@ The config object passed to both `createPostgresAdapter()` and `createPostgresBo
 
 **Where the environment comes in** (0.25+): `createPostgresAdapter` and
 `createPostgresBootstrapper` read the `DATABASE_*_URL` and `REALTIME_*`
-variables once at boot, through `postgresDriverConfigFromEnv(config, env)`, and
+variables once at boot, through `postgresDriverConfigFromEnv(config, { env })`, and
 open the driver with the result. The driver open itself,
 `openPostgresDriver(pgConfig, init)`, reads no environment variable — a script
 that calls it gets exactly the config it passed.
@@ -397,7 +397,7 @@ const corabase = await openCorabase({ databaseUrl: process.env.DATABASE_URL!, ta
 await corabase.close();
 
 // One step down, assembling your own boot: no DDL, no part in realtime.
-const { db, connectionString } = createPostgresDatabaseConnection(process.env.DATABASE_URL!);
+const { db, connectionString } = createPostgresDatabaseConnection({ connectionString: process.env.DATABASE_URL! });
 const pgConfig = postgresDriverConfigFromEnv({ connection: db, connectionString });
 const { driver, internals } = await openPostgresDriver(pgConfig, { tables, provision: false, realtime: false });
 ```

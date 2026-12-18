@@ -18,6 +18,7 @@ import { parseCommandArgs, UsageError, wantsHelp } from "../utils/args";
 import { unknownCommand } from "../utils/unknown-command";
 import { describeFailure } from "./api-keys";
 
+import { ExitCode, jsonOutputRequested } from "../cli-contract";
 /** Everything the switch below dispatches, for the did-you-mean. */
 export const STORAGE_SUBCOMMANDS = ["orphans", "move", "ls", "cp", "rm", "url", "stat"] as const;
 
@@ -136,7 +137,7 @@ function fail(action: string, error: unknown, baseUrl: string): never {
     if (error instanceof CorabaseApiError && error.status === 404 && error.code !== "UNKNOWN_STORAGE_SOURCE") {
         console.error(chalk.gray("  This backend has no storage maintenance routes: they arrived in 0.25, and need storage configured."));
     }
-    process.exit(1);
+    process.exit(ExitCode.Failure);
 }
 
 /** Bytes, as a person reads them. */
@@ -277,7 +278,7 @@ async function scanForOrphans(
     );
     if (finished.status === "failed" || !finished.result) {
         console.error(chalk.red(`✗ The scan failed: ${finished.error ?? "no reason was recorded"}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     return { report: { storageId: finished.storageId, ...finished.result }, scanId: finished.id };
 }
@@ -321,6 +322,7 @@ async function deleteFromScan(
 }
 
 async function orphans(rawArgs: string[]): Promise<void> {
+    const json = jsonOutputRequested(rawArgs);
     const { flags } = parseCommandArgs({ spec: ORPHANS_FLAGS, rawArgs, commandWords: 2, command: "storage orphans", maxPositionals: 0 });
     const olderThan = flags["--older-than"] ?? 24;
     if (!Number.isFinite(olderThan) || olderThan < 0) {
@@ -329,13 +331,13 @@ async function orphans(rawArgs: string[]): Promise<void> {
     const query = new URLSearchParams({ olderThanHours: String(olderThan) });
     if (flags["--source"]) query.set("storageId", flags["--source"]);
     const sourceQuery = flags["--source"] ? `?${new URLSearchParams({ storageId: flags["--source"] })}` : "";
-    const quiet = flags["--json"] === true;
+    const quiet = json;
     const backend = await connect(flags, "storage orphans");
 
     const { report, scanId } = await scanForOrphans(backend, query, sourceQuery, quiet);
 
     if (!flags["--delete"]) {
-        if (flags["--json"]) {
+        if (json) {
             console.log(JSON.stringify({ ...report, ...(scanId ? { scanId } : {}) }, null, 2));
             return;
         }
@@ -349,7 +351,7 @@ async function orphans(rawArgs: string[]): Promise<void> {
         return;
     }
 
-    if (!flags["--json"]) {
+    if (!json) {
         console.log("");
         for (const line of describeOrphanReport(report, olderThan)) console.log(line);
         console.log("");
@@ -357,7 +359,7 @@ async function orphans(rawArgs: string[]): Promise<void> {
     if (report.orphans.length === 0) return;
     if (report.unscanned.length > 0) {
         console.error(chalk.red("✗ Not deleting: some tables could not be read, so a file they name would look unused."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     if (!flags["--yes"]) {
         if (!process.stdin.isTTY) {
@@ -383,7 +385,7 @@ async function orphans(rawArgs: string[]): Promise<void> {
             fail("Failed to delete unused files", error, backend.baseUrl);
         }
     }
-    if (flags["--json"]) {
+    if (json) {
         console.log(JSON.stringify({ storageId: report.storageId, ...result, recent: report.recent }, null, 2));
     } else {
         if (result.error) console.error(chalk.red(`  ✗ ${result.error}`));
@@ -392,10 +394,11 @@ async function orphans(rawArgs: string[]): Promise<void> {
         for (const failure of result.failed) console.error(chalk.red(`  ✗ ${failure.key}: ${failure.error}`));
         console.log("");
     }
-    if (result.failed.length > 0 || result.error) process.exitCode = 1;
+    if (result.failed.length > 0 || result.error) process.exitCode = ExitCode.Failure;
 }
 
 async function move(rawArgs: string[]): Promise<void> {
+    const json = jsonOutputRequested(rawArgs);
     const { flags } = parseCommandArgs({ spec: MOVE_FLAGS, rawArgs, commandWords: 2, command: "storage move", maxPositionals: 0 });
     const from = flags["--from"];
     const to = flags["--to"];
@@ -431,7 +434,7 @@ async function move(rawArgs: string[]): Promise<void> {
             if (object.deleted) counts.deleted++;
             if (object.outcome === "failed") failures.push(object);
         }
-        if (!flags["--json"] && process.stdout.isTTY) {
+        if (!json && process.stdout.isTTY) {
             process.stdout.write(`\r  ${counts.copied} copied, ${counts.exists} already there, ${counts.failed} failed…`);
         }
         cursor = page.cursor;
@@ -445,11 +448,11 @@ async function move(rawArgs: string[]): Promise<void> {
         to,
         prefix: flags["--prefix"],
         deleteSource: flags["--delete-source"] === true
-    }, flags["--json"] === true);
+    }, json);
     const reported = new Set(failures.map(failure => failure.key));
     const leftBehind = verified?.filter(entry => !reported.has(entry.key)) ?? [];
 
-    if (flags["--json"]) {
+    if (json) {
         console.log(JSON.stringify({ ...counts, failures, verified: verified !== undefined, notMoved: verified ?? [] }, null, 2));
     } else {
         if (process.stdout.isTTY) process.stdout.write("\n");
@@ -467,7 +470,7 @@ async function move(rawArgs: string[]): Promise<void> {
             console.log(chalk.gray("  The source keeps its copies. Point the property at the new source, then run again with --delete-source."));
         }
     }
-    if (failures.length > 0 || leftBehind.length > 0) process.exitCode = 1;
+    if (failures.length > 0 || leftBehind.length > 0) process.exitCode = ExitCode.Failure;
 }
 
 /**

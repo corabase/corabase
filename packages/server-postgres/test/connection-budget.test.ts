@@ -225,7 +225,7 @@ describe("the demand pools record as they are created", () => {
 
     it("counts the main pool at its size after CORABASE_DB_POOL_MAX, remembering what it asked for", async () => {
         process.env.CORABASE_DB_POOL_MAX = "5";
-        const { pool: main } = createPostgresDatabaseConnection(URL_);
+        const { pool: main } = createPostgresDatabaseConnection({ connectionString: URL_ });
         expect(currentConnectionDemand()).toEqual([
             { label: "main pool", max: 5, requested: 20, server: SERVER, pooled: false }
         ]);
@@ -235,21 +235,21 @@ describe("the demand pools record as they are created", () => {
 
     it("counts a malformed CORABASE_DB_POOL_MAX as no ceiling — it never quietly shrinks the pool", async () => {
         process.env.CORABASE_DB_POOL_MAX = "5x";
-        const { pool: main } = createPostgresDatabaseConnection(URL_);
+        const { pool: main } = createPostgresDatabaseConnection({ connectionString: URL_ });
         expect(currentConnectionDemand()[0]?.max).toBe(20);
         await main.end();
     });
 
     it("marks a pool that read no ceiling (openCorabase passes no environment) as fixed", async () => {
         process.env.CORABASE_DB_POOL_MAX = "5";
-        const { pool: main } = createPostgresDatabaseConnection(URL_, undefined, undefined, {});
+        const { pool: main } = createPostgresDatabaseConnection({ connectionString: URL_, env: {} });
         expect(currentConnectionDemand()[0]?.max).toBe(20);
         expect(currentConnectionDemand()[0]?.requested).toBeUndefined();
         await main.end();
     });
 
     it("counts a pooled pool, flagged so it is not counted against the server", async () => {
-        const { pool: direct } = createDirectDatabaseConnection(URL_, undefined, { max: 3, pooled: true });
+        const { pool: direct } = createDirectDatabaseConnection({ connectionString: URL_, poolConfig: { max: 3, pooled: true } });
         expect(currentConnectionDemand()).toEqual([
             { label: "direct pool", max: 3, requested: 3, server: SERVER, pooled: true }
         ]);

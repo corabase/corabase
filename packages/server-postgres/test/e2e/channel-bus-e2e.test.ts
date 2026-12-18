@@ -85,7 +85,7 @@ describe("Channel bus (E2E, two backend instances)", () => {
         // "require auth", so this opts out explicitly. Both instances are
         // anonymous public channels; what is under test is the bus between them.
         // The driver is unused by channel frames: a real one, over no collections.
-        createPostgresWebSocket(server, realtime, new PostgresBackendDriver(db, realtime, registry), { requireAuth: false });
+        createPostgresWebSocket({ server, realtimeService: realtime, driver: new PostgresBackendDriver(db, realtime, registry), auth: { requireAuth: false } });
         await new Promise<void>(resolve => server.listen(0, resolve));
         const address = server.address();
         if (!address || typeof address === "string") throw new Error("No server port");

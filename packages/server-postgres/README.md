@@ -51,11 +51,11 @@ Implements the Corabase `DatabaseAdapter` / `BackendBootstrapper` interfaces for
 | `createPostgresAdapter(config)` | Creates a `DatabaseAdapter` for use with `initializeCorabaseBackend({ database: ... })`. Recommended API. |
 | `createPostgresBootstrapper(config)` | Lower-level `BackendBootstrapper` factory. Used internally by the adapter. |
 | `openPostgresDriver(pgConfig, init)` | Opens the data driver on `init.tables` (`compileSchema`) from explicit settings, reading no environment variable; `provision: false` opens it with no DDL. What the adapter runs at boot. New in 0.25. |
-| `postgresDriverConfigFromEnv(config, env?)` | Reads `DATABASE_READ_URL`, `DATABASE_DIRECT_URL` and the `REALTIME_*` variables into a driver config, as the server's boot does. New in 0.25. |
+| `postgresDriverConfigFromEnv(config, { env?, sourceKey? })` | Reads `DATABASE_READ_URL`, `DATABASE_DIRECT_URL` and the `REALTIME_*` variables into a driver config, as the server's boot does. New in 0.25. |
 | `openCorabase({ databaseUrl, tables, hooks })` | A project's data from a script, a test or a REPL: `dataAsAdmin`, `sql`, `withAuth(user)` and `close()`. No server, no DDL, no environment reads. `cora console` is built on it. `tables` is the project's tables compiled with `compileSchema` from `@corabase/common`; `hooks` the global hooks `backend/hooks.ts` exports. New in 0.25. |
-| `createPostgresDatabaseConnection(url, schema?, poolConfig?)` | Creates a production-grade pooled Drizzle connection. Returns `{ db, pool, connectionString }`. |
-| `createDirectDatabaseConnection(url, schema?, poolConfig?)` | Non-pooled connection for LISTEN/NOTIFY and advisory locks (bypasses PgBouncer). |
-| `createReadReplicaConnection(url, schema?, poolConfig?)` | Read-only connection for routing reads to replicas. |
+| `createPostgresDatabaseConnection({ connectionString, schema?, poolConfig? })` | Creates a production-grade pooled Drizzle connection. Returns `{ db, pool, connectionString }`. |
+| `createDirectDatabaseConnection({ connectionString, schema?, poolConfig? })` | Non-pooled connection for LISTEN/NOTIFY and advisory locks (bypasses PgBouncer). |
+| `createReadReplicaConnection({ connectionString, schema?, poolConfig? })` | Read-only connection for routing reads to replicas. |
 | `PostgresBackendDriver` | The `DataDriver` implementation — CRUD, filtering, RLS, subcollections, admin SQL. |
 | `RealtimeService` | Postgres LISTEN/NOTIFY-based `RealtimeProvider`. |
 | `DatabasePoolManager` | Per-branch/per-tenant dynamic pool management (used with `ADMIN_CONNECTION_STRING`). |
@@ -76,7 +76,7 @@ const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is not set");
 
 // Create connection
-const { db, pool } = createPostgresDatabaseConnection(connectionString);
+const { db, pool } = createPostgresDatabaseConnection({ connectionString });
 
 // Create adapter and pass to server
 const database = createPostgresAdapter({

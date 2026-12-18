@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, jest } from "@jest/globals";
 import http from "http";
 import WebSocket from "ws";
-import type { AuthAdapter, AuthenticatedUser } from "@corabase/types";
+import type { AuthAdapter, AuthenticatedUser, RealtimeSocketOptions } from "@corabase/types";
 import { RUNTIME_DEFAULT_MAX_BODY_SIZE } from "@corabase/server";
 import { createDataRateLimitCheck } from "../../server/src/auth/rate-limiter";
 import { MemoryRateLimitStore } from "../../server/src/auth/rate-limit-store";
@@ -36,7 +36,7 @@ afterEach(async () => {
 async function start(options: {
     auth?: { requireAuth?: boolean; jwtSecret?: string };
     adapter?: AuthAdapter;
-    limits?: Parameters<typeof createPostgresWebSocket>[5];
+    limits?: RealtimeSocketOptions;
 }): Promise<{ port: number; fetched: () => number; handled: () => number }> {
     let fetched = 0;
     let handled = 0;
@@ -55,7 +55,7 @@ async function start(options: {
 
     const server = http.createServer();
     servers.push(server);
-    createPostgresWebSocket(server, realtime, driver, options.auth, options.adapter, options.limits);
+    createPostgresWebSocket({ server, realtimeService: realtime, driver, auth: options.auth, authAdapter: options.adapter, ...options.limits });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as { port: number };
     return { port, fetched: () => fetched, handled: () => handled };

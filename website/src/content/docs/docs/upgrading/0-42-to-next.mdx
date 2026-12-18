@@ -201,3 +201,76 @@ import { _setCorabaseMock, _resetCorabaseMock } from "@corabase/server/testing";
 ```
 
 in place of `from "@corabase/server"`.
+
+---
+
+## 190. The Postgres driver's factories take one options object
+
+**Who this hits:** code that calls `createPostgresDatabaseConnection`,
+`createDirectDatabaseConnection`, `createReadReplicaConnection`,
+`createPostgresWebSocket` or `postgresDriverConfigFromEnv` from
+`@corabase/server-postgres` itself: a custom server, a script, a seed file, a
+test. A project that boots through `initializeCorabaseBackend` or
+`createPostgresAdapter` does not call them.
+
+**What changed:** each takes one object in place of its positional arguments.
+
+| Before | Now |
+|---|---|
+| `createPostgresDatabaseConnection(url, schema, poolConfig)` | `createPostgresDatabaseConnection({ connectionString: url, schema, poolConfig })` |
+| `createDirectDatabaseConnection(url, schema, poolConfig)` | `createDirectDatabaseConnection({ connectionString: url, schema, poolConfig })` |
+| `createReadReplicaConnection(url, schema, poolConfig)` | `createReadReplicaConnection({ connectionString: url, schema, poolConfig })` |
+| `createPostgresWebSocket(server, realtimeService, driver, auth, authAdapter, options)` | `createPostgresWebSocket({ server, realtimeService, driver, auth, authAdapter, ...options })` |
+| `postgresDriverConfigFromEnv(config, env, sourceKey)` | `postgresDriverConfigFromEnv(config, { env, sourceKey })` |
+
+`createPostgresDatabaseConnection` also takes `env`, the environment its
+`DB_POOL_*` defaults are read from (`process.env` when you leave it out).
+
+**The symptom you would see:** `Argument of type 'string' is not assignable to
+parameter of type 'PostgresConnectionOptions'` (TS2345) when your code
+type-checks, or, in plain JavaScript, `connectionString` undefined at the first
+query.
+
+**What to do:** pass the object.
+
+```typescript
+import { createPostgresDatabaseConnection } from "@corabase/server-postgres";
+
+const connection = createPostgresDatabaseConnection({
+    connectionString: process.env.DATABASE_URL!,
+    schema
+});
+```
+
+A deployed bundle needs nothing: the server opens a driver through
+`createDatabaseConnection`, which keeps the positional form, so a bundle built
+before or after this change boots on any runtime image.
+
+---
+
+## 191. The CLI prints JSON only when asked
+
+**Who this hits:** a script or an agent that pipes `cora cloud …`, `cora data`,
+`cora users`, `cora storage`, `cora cron`, `cora auth`, `cora logs`,
+`cora api`, `cora functions`, `cora mcp`, `cora rls` or `cora schema show` into
+a parser without passing `--json`, or that reads `cora cloud … --help` as JSON
+from a pipe.
+
+**What changed:** one rule decides the output of every command: JSON when you
+pass `--json` or set `CORABASE_JSON=1`, human text otherwise. A pipe or a
+redirect no longer switches to JSON. A piped `cora cloud` command that was not
+asked for either says so in one line on stderr.
+
+**The symptom you would see:** `jq` or `JSON.parse` failing on text such as
+`Project: …`, and on stderr:
+
+```text
+note: human output. For one JSON value on stdout, pass --json or set CORABASE_JSON=1.
+```
+
+**What to do:** pass `--json`, or set `CORABASE_JSON=1` once in the script's or
+the agent's environment.
+
+```bash
+cora cloud status --json | jq -r '.blockedOn // "ready"'
+```

@@ -15,7 +15,7 @@ import { createPostgresAdapter, createPostgresDatabaseConnection } from "@coraba
 const app = new Hono<HonoEnv>();
 const server = createServer();
 
-const { db } = createPostgresDatabaseConnection(process.env.DATABASE_URL!);
+const { db } = createPostgresDatabaseConnection({ connectionString: process.env.DATABASE_URL! });
 
 export async function start(): Promise<void> {
     await initializeCorabaseBackend({

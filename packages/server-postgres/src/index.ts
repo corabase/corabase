@@ -1,7 +1,7 @@
 // Listed, not `export *`: the pooled-transaction helpers in this module are
 // the driver's own and stay out of the published surface.
-export { pinSearchPath, createPostgresDatabaseConnection, createDirectDatabaseConnection, createReadReplicaConnection } from "./connection";
-export type { PostgresPoolConfig } from "./connection";
+export { pinSearchPath, createPostgresDatabaseConnection, createDatabaseConnection, createDirectDatabaseConnection, createReadReplicaConnection } from "./connection";
+export type { PostgresConnectionOptions, PostgresPoolConfig, PostgresSecondaryConnectionOptions } from "./connection";
 export type {
     BackendConfig,
     BackendInstance,
@@ -74,6 +74,7 @@ export {
     createPostgresWebSocket
 } from "./websocket";
 export type {
+    PostgresWebSocketOptions,
     SocketDataDriver,
     SocketRealtimeService
 } from "./websocket";
@@ -104,7 +105,7 @@ export type {
     VersionCompatibility
 } from "./backup";
 export { postgresDriverConfigFromEnv, openPostgresDriver, createPostgresBootstrapper } from "./PostgresBootstrapper";
-export type { PostgresDriverConfig, PostgresDriverInternals } from "./PostgresBootstrapper";
+export type { PostgresDriverConfig, PostgresDriverEnvOptions, PostgresDriverInternals } from "./PostgresBootstrapper";
 // The type of `PostgresDriverConfig.readRouting`.
 export type { ReadRoutingOptions } from "./read-routing";
 export {

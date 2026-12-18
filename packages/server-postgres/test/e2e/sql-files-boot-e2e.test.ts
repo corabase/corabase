@@ -49,7 +49,7 @@ async function freshDatabase(): Promise<string> {
 
 /** One instance: its own pool and its own bootstrapper, as a pod has. */
 function instance(url: string, dir: string | null = sqlDir) {
-    const conn = createPostgresDatabaseConnection(url);
+    const conn = createPostgresDatabaseConnection({ connectionString: url });
     connections.push(conn);
     return createPostgresBootstrapper({ connectionString: url, connection: conn.db, sqlDir: dir ?? undefined });
 }
@@ -176,7 +176,7 @@ describe("several instances booting at once", () => {
         // A pool whose requests get one second, as a request would: the file
         // runs for two, and the instances queued on the lock wait longer still.
         const slowPoolInstance = () => {
-            const conn = createPostgresDatabaseConnection(url, undefined, { statementTimeout: 1_000, queryTimeout: 1_500 });
+            const conn = createPostgresDatabaseConnection({ connectionString: url, poolConfig: { statementTimeout: 1_000, queryTimeout: 1_500 } });
             connections.push(conn);
             return createPostgresBootstrapper({ connectionString: url, connection: conn.db, sqlDir });
         };
@@ -231,7 +231,7 @@ describe("a provisioning boot", () => {
     });
 
     async function boot(url: string, options: { sqlDir?: string; adapterSqlDir?: string; provisionSchema?: boolean } = {}) {
-        const conn = createPostgresDatabaseConnection(url);
+        const conn = createPostgresDatabaseConnection({ connectionString: url });
         connections.push(conn);
         const backend = await initializeCorabaseBackend({
             app: new Hono<HonoEnv>(),

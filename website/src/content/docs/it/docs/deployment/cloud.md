@@ -1,5 +1,5 @@
 ---
-sourceHash: e75bffecf5b5a13c
+sourceHash: bc381737a21d93b9
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: Corabase Cloud è lo stesso Corabase, gestito per te. Cos'è, come collegare ed eseguire il deploy di un progetto, e cosa la beta privata non include ancora.
@@ -167,8 +167,8 @@ ha risposto e per quale motivo. Un deploy fallito termina invece su una sola rig
 causa, rimandando a `cora cloud logs` per il log di compilazione completo.
 
 Gli script possono passare `--json` per ottenere un unico oggetto contenente gli stessi dati — `apps`, `hosts`,
-`live`, `liveChecks`, `durationMs` e l'ID del deployment. A differenza del resto dei comandi di
-`cora cloud`, `deploy` non passa automaticamente al formato JSON quando viene usato in una pipe.
+`live`, `liveChecks`, `durationMs` e l'ID del deployment. Come ovunque nella
+CLI, una pipe da sola non passa al formato JSON.
 
 Ciò che questo runtime consente — pacchetti e moduli nativi, memoria e istanze,
 timeout e dimensioni del body, filesystem, segreti, storage e traffico di rete
@@ -581,7 +581,7 @@ l'indice delle pagine; l'aggiunta di un gruppo privo di documentazione comporter
 mostrare l'indice generale. Il controllo `verify:docs` vincola la tabella stessa
 a tale indice: ogni comando gestito dalla CLI deve figurare in questa sede esattamente una volta, pena il fallimento della build.
 
-Se utilizzato in una pipeline, `--help` restituisce l'output in formato JSON: la stessa sintassi d'uso, i flag e gli esempi pratici
+Con `--json`, `--help` restituisce l'output in formato JSON: la stessa sintassi d'uso, i flag e gli esempi pratici
 vengono strutturati come dati leggibili programmaticamente anziché come sequenze di escape ANSI per terminale.
 
 ## Cosa non include la beta

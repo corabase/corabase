@@ -49,6 +49,7 @@ import {
 import { capabilitiesInScopes, orgCapabilitiesInScopes } from "./token-capabilities";
 import { describeGrants } from "./tokens";
 
+import { ExitCode } from "../../cli-contract";
 /**
  * Every flag `cora cloud login` accepts.
  *
@@ -259,7 +260,7 @@ async function confirmLinkedControlPlane(url: string): Promise<void> {
     ]);
     if (!confirmed) {
         console.error(chalk.gray("  Aborted."));
-        process.exit(0);
+        process.exit(ExitCode.Success);
     }
 }
 

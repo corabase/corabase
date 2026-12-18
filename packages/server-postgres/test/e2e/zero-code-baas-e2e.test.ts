@@ -45,8 +45,8 @@ describe("Zero-code BaaS over real PostgreSQL (E2E)", () => {
         process.env.NODE_ENV = "test";
         container = await startPgContainer();
 
-        connA = createPostgresDatabaseConnection(container.connectionString, undefined, { max: 4 });
-        connB = createPostgresDatabaseConnection(container.connectionString, undefined, { max: 4 });
+        connA = createPostgresDatabaseConnection({ connectionString: container.connectionString, poolConfig: { max: 4 } });
+        connB = createPostgresDatabaseConnection({ connectionString: container.connectionString, poolConfig: { max: 4 } });
 
         replicaA = await initializeCorabaseBackend({
             app: appA,

@@ -141,7 +141,7 @@ describe("admin requests plan as the owner's (E2E)", () => {
 
     beforeAll(async () => {
         container = await startPgContainer();
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         await boot();
         corabase = await openCorabase({ databaseUrl: container.connectionString, tables: tablesFromCollections([songs, drafts]).tables });
         await corabase.sql(`INSERT INTO public.songs (owner_id, tags)

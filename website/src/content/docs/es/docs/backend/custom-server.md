@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a057c5551044c4a
+sourceHash: 3dad9aecdafb8b9b
 title: Integración de servidor personalizado
 sidebar_label: Servidor personalizado
 description: Construya el backend de Corabase a partir de piezas públicas en su propio servidor — createCorabaseBackend, sus grupos de rutas, mount, attachRealtime y start — o embeba el controlador de Postgres en Express.
@@ -155,7 +155,7 @@ app.use("/*", cors({
 app.use("/*", secureHeaders());
 
 const server = createServer({ maxHeaderSize: 64 * 1024 }, getRequestListener(app.fetch));
-const { db, pool, connectionString } = createPostgresDatabaseConnection(env.DATABASE_URL);
+const { db, pool, connectionString } = createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL });
 
 const backend = await createCorabaseBackend({
     schemaDir: path.join(root, "backend/schema"),

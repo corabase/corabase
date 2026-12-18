@@ -20,6 +20,63 @@ export function stripComments(source) {
 }
 
 /**
+ * {@link stripComments} for a reader that must not lose a file: it walks the
+ * source and blanks a comment only outside a string, a template or a regular
+ * expression, so a route string such as `"/api/*"` does not open a comment that
+ * swallows the rest of the file. Line breaks are kept.
+ *
+ * @param {string} source
+ * @returns {string}
+ */
+export function stripCommentsLexically(source) {
+    let out = "";
+    let i = 0;
+    /** The last significant character outside a comment: decides whether `/` opens a regular expression. */
+    let previous = "";
+    const regexMayFollow = () => previous === "" || /[(,=:[!&|?{};+\-*%<>~^]/.test(previous) || /\b(?:return|typeof|case|in|of|delete|void|throw|new|yield|await)$/.test(out.trimEnd());
+    while (i < source.length) {
+        const c = source[i];
+        const next = source[i + 1];
+        if (c === "/" && next === "/") {
+            while (i < source.length && source[i] !== "\n") i++;
+            continue;
+        }
+        if (c === "/" && next === "*") {
+            const end = source.indexOf("*/", i + 2);
+            const stop = end < 0 ? source.length : end + 2;
+            out += source.slice(i, stop).replace(/[^\n]/g, " ");
+            i = stop;
+            continue;
+        }
+        if (c === "\"" || c === "'" || c === "`" || (c === "/" && regexMayFollow())) {
+            let j = i + 1;
+            let inClass = false;
+            while (j < source.length) {
+                const d = source[j];
+                if (d === "\\") { j += 2; continue; }
+                if (c === "/") {
+                    if (d === "\n") break;
+                    if (d === "[") inClass = true;
+                    else if (d === "]") inClass = false;
+                    else if (d === "/" && !inClass) break;
+                } else if (d === c || (d === "\n" && c !== "`")) {
+                    break;
+                }
+                j++;
+            }
+            out += source.slice(i, j + 1);
+            previous = c === "/" ? ")" : "\"";
+            i = j + 1;
+            continue;
+        }
+        out += c;
+        if (!/\s/.test(c)) previous = c;
+        i++;
+    }
+    return out;
+}
+
+/**
  * Every file under `dir` with one of `extensions`, tests and fixtures left out.
  *
  * @param {string} dir
@@ -177,6 +234,21 @@ export function cliFlags(source, file, resolveNamed = () => undefined) {
 }
 
 /**
+ * A flag line, `cora <command> -x --long`, marked `(deprecated)` when `-x` is
+ * one of the CLI-wide short flags and names a different long flag here.
+ *
+ * @param {string} line
+ * @param {Readonly<Record<string, string>>} shortFlags letter → its CLI-wide long flag
+ * @returns {string}
+ */
+export function markDeprecatedShortFlag(line, shortFlags) {
+    const m = /\s(-[a-zA-Z])\s(--[a-z][a-z0-9-]*)$/.exec(line);
+    if (!m) return line;
+    const meaning = shortFlags[m[1]];
+    return meaning !== undefined && meaning !== m[2] ? `${line} (deprecated)` : line;
+}
+
+/**
  * Every key path `corabase.json` accepts, from its published JSON Schema:
  * `apps.<name>.type: "backend" | "static"`. Follows `$ref`, merges the
  * branches of `allOf` / `anyOf` / `if…then`, and writes a map's keys as
@@ -240,11 +312,12 @@ export function configKeyPaths(schema) {
 }
 
 /**
- * The environment variables one file reads. Four spellings count: a
- * `process.env` read (dotted or bracketed), a call whose name says env
- * (`getEnv("X")`, `requireEnv("X")`, `readEnvFlag("X")`, …), a key of a
- * `z.object` in an env schema module, and any quoted `CORABASE_*` / `REBASE_*`
- * name — the alias tables and `__<KEY>` builders spell them as strings.
+ * The environment variables one file reads. Five spellings count: a
+ * `process.env` read (dotted or bracketed), a read of an environment passed in
+ * as `env` (`env.X`, `env["X"]`), a call whose name says env (`getEnv("X")`,
+ * `requireEnv("X")`, `readEnvFlag("X")`, …), a key of a `z.object` in an env
+ * schema module, and any quoted `CORABASE_*` / `REBASE_*` name — the alias
+ * tables and `__<KEY>` builders spell them as strings.
  *
  * @param {string} source
  * @param {{ envSchemaModule?: boolean }} [options]
@@ -253,11 +326,13 @@ export function configKeyPaths(schema) {
 export function envNames(source, { envSchemaModule = false } = {}) {
     // A string with a space in it is prose — an error message quoting
     // `process.env.NAME` as an example — and reads no variable.
-    const text = stripComments(source).replace(/(["'`])(?:(?!\1)[^\\\n]|\\.)*?[ \t](?:(?!\1)[^\\\n]|\\.)*?\1/g, '""');
+    const text = stripCommentsLexically(source).replace(/(["'`])(?:(?!\1)[^\\\n]|\\.)*?[ \t](?:(?!\1)[^\\\n]|\\.)*?\1/g, '""');
     const names = new Set();
     const NAME = "[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]|[A-Z]{2,}";
     for (const m of text.matchAll(new RegExp(`process\\.env\\.(${NAME})\\b`, "g"))) names.add(m[1]);
     for (const m of text.matchAll(new RegExp(`process\\.env\\[\\s*["'\`](${NAME})["'\`]\\s*\\]`, "g"))) names.add(m[1]);
+    for (const m of text.matchAll(new RegExp(`(?<![\\w.$])env\\.(${NAME})\\b`, "g"))) names.add(m[1]);
+    for (const m of text.matchAll(new RegExp(`(?<![\\w.$])env\\[\\s*["'\`](${NAME})["'\`]\\s*\\]`, "g"))) names.add(m[1]);
     for (const m of text.matchAll(new RegExp(`\\b[a-z][A-Za-z]*Env[A-Za-z]*\\(\\s*["'\`](${NAME})["'\`]`, "g"))) names.add(m[1]);
     for (const m of text.matchAll(/["'`]((?:CORABASE|REBASE)_[A-Z0-9_]*[A-Z0-9])["'`]/g)) names.add(m[1]);
     if (envSchemaModule) {
@@ -386,4 +461,132 @@ warn: ci };
     return { bank: !ci && !fail,
 fail,
 warn: ci && !fail };
+}
+
+/**
+ * Every environment variable the shipped code reads: {@link envNames} over each
+ * package's `src` and the runtime image's entrypoint (`infra/docker`).
+ *
+ * @param {string} root
+ * @returns {Set<string>}
+ */
+export function codeEnvNames(root) {
+    const names = new Set();
+    const packages = fs.readdirSync(path.join(root, "packages")).filter(name => fs.existsSync(path.join(root, "packages", name, "src"))).sort();
+    const files = [
+        ...packages.flatMap(pkg => sourceFiles(path.join(root, "packages", pkg, "src"), [".ts", ".tsx", ".mts", ".mjs", ".js"])),
+        ...sourceFiles(path.join(root, "infra/docker"), [".mjs", ".js", ".ts"])
+    ];
+    for (const file of files) {
+        const text = fs.readFileSync(file, "utf8");
+        const envSchemaModule = /(^|\/)env\.ts$/.test(file) && text.includes("z.object(");
+        for (const name of envNames(text, { envSchemaModule })) names.add(name);
+    }
+    return names;
+}
+
+/** The English docs pages, the upgrade guides and changelogs left out: they describe names past releases read. */
+const DOCS_DIR = "website/src/content/docs/docs";
+/** The page whose tables are the environment reference: the first cell of each row there is a variable. */
+const ENV_REFERENCE_PAGE = "getting-started/configuration.md";
+
+/**
+ * The environment variables the docs name, and the ones they mention.
+ *
+ * Named is what a reader is told to set or read: `NAME=…`, `env.NAME`,
+ * `$NAME` / `${NAME}`, and a row of the environment reference
+ * (`getting-started/configuration.md`). Mentioned is any of those, or the name
+ * in code formatting anywhere (`` `NAME` ``, `` `NAME__<KEY>` ``,
+ * `` `NAME=true` ``), which is how a page documents a variable in prose.
+ *
+ * @param {string} root
+ * @returns {{ named: Map<string, string[]>, mentioned: Set<string> }}
+ */
+export function docsEnvNames(root) {
+    const NAME = "[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+";
+    const NAMED = [
+        new RegExp(`(?<![\\w.$/-])(${NAME})=`, "g"),
+        new RegExp(`(?<![\\w$])env\\.(${NAME})\\b`, "g"),
+        new RegExp(`\\$\\{(${NAME})(?::?[-?=][^}]*)?\\}`, "g"),
+        new RegExp(`\\$(${NAME})\\b`, "g")
+    ];
+    const ROW = new RegExp(`^\\|\\s*\`(${NAME})(?:__<?[A-Z]*>?)?\`\\s*\\|`, "gm");
+    const CODE = /`([A-Z][A-Z0-9_]*[A-Z0-9])(?:__<?[A-Z]*>?)?(?:=[^`]*)?`/g;
+    const named = new Map();
+    const mentioned = new Set();
+    const pages = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) return entry.name === "upgrading" ? [] : pages(full);
+        return /\.mdx?$/.test(entry.name) && !/changelog/i.test(entry.name) ? [full] : [];
+    });
+    for (const file of pages(path.join(root, DOCS_DIR)).sort()) {
+        const page = path.relative(path.join(root, DOCS_DIR), file).split(path.sep).join("/");
+        const text = fs.readFileSync(file, "utf8");
+        const name = (found) => {
+            mentioned.add(found);
+            const where = named.get(found) ?? [];
+            if (!where.includes(page)) where.push(page);
+            named.set(found, where);
+        };
+        for (const pattern of NAMED) for (const m of text.matchAll(pattern)) name(m[1]);
+        if (page === ENV_REFERENCE_PAGE) for (const m of text.matchAll(ROW)) name(m[1]);
+        for (const m of text.matchAll(CODE)) mentioned.add(m[1]);
+    }
+    return { named, mentioned };
+}
+
+/**
+ * @typedef {{ name: string, visibility: "public" | "internal", aliasOf?: string, note?: string }} EnvEntry
+ * @typedef {{ name: string, why: string }} ForeignEnvName
+ */
+
+/**
+ * What keeps the environment registry, the code and the docs in agreement.
+ * Every name the code reads is registered; every name the docs name is
+ * registered or listed as foreign (the reader's own variable in an example,
+ * another tool's); a public name is one the docs mention and an internal one
+ * is one they do not; an alias names a registered variable; and no entry is
+ * left that nothing reads or documents.
+ *
+ * @param {{ registry: readonly EnvEntry[], foreign: readonly ForeignEnvName[], code: Set<string>, docs: { named: Map<string, string[]>, mentioned: Set<string> } }} input
+ * @returns {string[]}
+ */
+export function envRegistryProblems({ registry, foreign, code, docs }) {
+    const problems = [];
+    const FILE = "tooling/scripts/env-registry.mjs";
+    const registered = new Map();
+    for (const entry of registry) {
+        if (registered.has(entry.name)) problems.push(`${entry.name} is registered twice in ${FILE}`);
+        registered.set(entry.name, entry);
+    }
+    const names = registry.map(entry => entry.name);
+    const sorted = [...names].sort();
+    if (names.join("\n") !== sorted.join("\n")) problems.push(`${FILE}: keep ENV_REGISTRY sorted by name`);
+    const foreignNames = new Set(foreign.map(entry => entry.name));
+    for (const name of [...code].sort()) {
+        if (!registered.has(name)) problems.push(`${name} is read by the code but not registered in ${FILE}`);
+        if (foreignNames.has(name)) problems.push(`${name} is read by the code, so it is not foreign: move it to ENV_REGISTRY`);
+    }
+    for (const [name, pages] of [...docs.named].sort(([a], [b]) => a.localeCompare(b))) {
+        if (!registered.has(name) && !foreignNames.has(name)) {
+            problems.push(`${name} is named in the docs (${pages.join(", ")}) but is neither registered nor listed as foreign in ${FILE}`);
+        }
+    }
+    for (const entry of registry) {
+        if (foreignNames.has(entry.name)) problems.push(`${entry.name} is both registered and listed as foreign`);
+        const documented = docs.mentioned.has(entry.name);
+        if (entry.visibility === "public" && !documented) {
+            problems.push(`${entry.name} is public but no docs page mentions it: document it, or mark it internal`);
+        }
+        if (entry.visibility === "internal" && documented) {
+            problems.push(`${entry.name} is internal but the docs mention it: mark it public, or take it out of the docs`);
+        }
+        if (entry.aliasOf !== undefined && !registered.has(entry.aliasOf)) {
+            problems.push(`${entry.name} is an alias of ${entry.aliasOf}, which is not registered`);
+        }
+        if (!code.has(entry.name) && !documented) {
+            problems.push(`${entry.name} is registered, but nothing reads it and no docs page mentions it: remove it`);
+        }
+    }
+    return problems;
 }

@@ -87,7 +87,7 @@ describe("a declared table the database does not protect is withheld (E2E)", () 
     async function boot(provisionSchema: boolean, tables = TABLES) {
         const app = new Hono<HonoEnv>();
         const server = createServer();
-        const connection = createPostgresDatabaseConnection(container.connectionString);
+        const connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         const backend = await initializeCorabaseBackend({
             app, server,
             tables,
@@ -242,7 +242,7 @@ describe("a declared table the database does not protect is withheld (E2E)", () 
             columns: { id: col.serial().primaryKey(), body: col.text() },
             rls: [{ operation: "select", access: "public" }]
         });
-        const connection = createPostgresDatabaseConnection(container.connectionString);
+        const connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         const bootstrapper = createPostgresBootstrapper({ connection: connection.db, connectionString: container.connectionString });
         const driverResult = await bootstrapper.initializeDriver({
             tables: compileSchema([notes, fine]),

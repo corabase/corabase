@@ -23,6 +23,7 @@ import { projectTarget } from "../utils/project-command";
 import { parseCommandArgs } from "../utils/args";
 import { describeFailure } from "./api-keys";
 
+import { ExitCode } from "../cli-contract";
 export const RECONCILE_USAGE = "cora schema reconcile [--drop <table>.<column>]... [--yes] [--url <server> | --project <slug>]";
 
 /** The flags `schema reconcile` takes: `--drop` and every project command's target flags. */
@@ -117,7 +118,7 @@ function fail(action: string, error: unknown, baseUrl: string): never {
     if (error instanceof CorabaseApiError && error.status === 404) {
         console.error(chalk.gray("  This backend has no reconcile route: it needs a runtime that has `cora schema reconcile`."));
     }
-    process.exit(1);
+    process.exit(ExitCode.Failure);
 }
 
 export async function schemaReconcileCommand(rawArgs: string[]): Promise<void> {
@@ -138,7 +139,7 @@ export async function schemaReconcileCommand(rawArgs: string[]): Promise<void> {
     if (plan.problems.length > 0) {
         console.error(chalk.red("\n✗ This plan cannot be applied:"));
         for (const problem of plan.problems) console.error(chalk.red(`  • ${problem}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     if (plan.statements.length === 0) {
         console.log(chalk.green("✓ Nothing to do: the database already matches what the tables declare."));
@@ -157,7 +158,7 @@ export async function schemaReconcileCommand(rawArgs: string[]): Promise<void> {
     if (!yes) {
         if (!process.stdin.isTTY) {
             console.error(chalk.red("\n✗ Not applied: confirming needs a terminal. Re-run with --yes once you have read the plan."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
         const answer = (await rl.question(`\nApply ${plan.statements.length} statement(s)? Type "yes" to continue: `)).trim();
@@ -174,7 +175,7 @@ export async function schemaReconcileCommand(rawArgs: string[]): Promise<void> {
     } catch (error) {
         if (error instanceof CorabaseApiError && error.code === "SCHEMA_RECONCILE_STALE") {
             console.error(chalk.red("✗ Not applied: the database or the tables changed since this plan was made. Run it again to review the new plan."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         fail("Failed to apply the reconcile", error, backend.baseUrl);
     }

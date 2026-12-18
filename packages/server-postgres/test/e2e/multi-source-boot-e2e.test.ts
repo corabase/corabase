@@ -123,8 +123,8 @@ describe("Two data sources, one routed collection (E2E)", () => {
         await admin.end();
         analyticsUrl = defaultUrl.replace("/rebase?", "/analytics?");
 
-        defaultConn = createPostgresDatabaseConnection(defaultUrl);
-        analyticsConn = createPostgresDatabaseConnection(analyticsUrl);
+        defaultConn = createPostgresDatabaseConnection({ connectionString: defaultUrl });
+        analyticsConn = createPostgresDatabaseConnection({ connectionString: analyticsUrl });
 
         // Provisioning, exactly as boot does it: each source is handed only the
         // collections routed to it.
@@ -217,7 +217,7 @@ describe("Two data sources, one routed collection (E2E)", () => {
         await admin.query("CREATE DATABASE ordering");
         await admin.end();
         const orderingUrl = defaultUrl.replace("/rebase?", "/ordering?");
-        const conn = createPostgresDatabaseConnection(orderingUrl);
+        const conn = createPostgresDatabaseConnection({ connectionString: orderingUrl });
         const probe = new pg.Client({ connectionString: orderingUrl });
         await probe.connect();
         try {

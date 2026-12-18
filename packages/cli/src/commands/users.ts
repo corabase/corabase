@@ -35,6 +35,7 @@ import {
 import { confirmDestructive, isJsonMode, keyValues, note, success, warn } from "./cloud/context";
 import { readImportRows } from "./data";
 
+import { ExitCode } from "../cli-contract";
 /** Everything the switch below dispatches, for the did-you-mean. */
 export const USERS_SUBCOMMANDS = [
     "list", "get", "create", "import", "update", "delete", "reset-password", "mfa-reset", "roles", "guests"
@@ -372,7 +373,7 @@ async function importUsers(rawArgs: string[]): Promise<void> {
         else if (summary.created > 0 && passwordHashAlgorithm) note("No email was sent. An account with a password hash signs in with the password it had; the others by magic link, an email code, a provider, or a password reset.");
         else if (summary.created > 0) note("No email was sent. They sign in by magic link, an email code, a provider, or a password reset.");
     }, summary);
-    if (summary.failed > 0) process.exitCode = 1;
+    if (summary.failed > 0) process.exitCode = ExitCode.Failure;
 }
 
 /**

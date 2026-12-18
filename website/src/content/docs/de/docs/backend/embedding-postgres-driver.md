@@ -1,5 +1,5 @@
 ---
-sourceHash: c71b9033349a92db
+sourceHash: 1903745d97882acb
 title: Einbetten des Postgres-Treibers
 sidebar_label: Einbetten des Postgres-Treibers
 description: Öffnen Sie den Datentreiber und den Realtime-Socket von @corabase/server-postgres in Express, Fastify oder reinem Node, ganz ohne Corabase-Server – einschließlich Read-Replicas, Drizzle und Draining.
@@ -37,7 +37,7 @@ async function startServer() {
     // outgrows Node's 16 KB.
     const server = createServer({ maxHeaderSize: 64 * 1024 }, app);
 
-    const { db, pool, connectionString } = createPostgresDatabaseConnection(process.env.DATABASE_URL!);
+    const { db, pool, connectionString } = createPostgresDatabaseConnection({ connectionString: process.env.DATABASE_URL! });
 
     // The environment, read the way the Corabase server's boot reads it:
     // DATABASE_READ_URL, DATABASE_DIRECT_URL and the REALTIME_* variables.
@@ -51,14 +51,13 @@ async function startServer() {
 
     // The realtime socket. It answers upgrades on `path` only, so a WebSocket
     // server of your own can share the same http.Server.
-    createPostgresWebSocket(
+    createPostgresWebSocket({
         server,
-        internals.realtimeService,
-        internals.driver,
-        { requireAuth: true, jwtSecret: process.env.JWT_SECRET },
-        undefined,
-        { path: "/" }
-    );
+        realtimeService: internals.realtimeService,
+        driver: internals.driver,
+        auth: { requireAuth: true, jwtSecret: process.env.JWT_SECRET },
+        path: "/"
+    });
 
     app.use(express.json());
 

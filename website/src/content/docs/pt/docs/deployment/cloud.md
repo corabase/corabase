@@ -1,5 +1,5 @@
 ---
-sourceHash: e75bffecf5b5a13c
+sourceHash: bc381737a21d93b9
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: O Corabase Cloud é o mesmo Corabase, operado para você. O que é, como um projeto se conecta e faz deploy, e o que o beta privado ainda não inclui.
@@ -94,7 +94,7 @@ Ele termina informando onde cada app responde agora e se a nova versão está at
 
 "Live" significa que o endereço respondeu após o build: o `/health` de um backend retornou `ok`, e a página de um app estático carregou (a partir deste deploy, quando a plataforma o serve). A verificação aguarda até `--live-timeout` segundos, 60 por padrão; `0` a ignora. Se um app não responder a tempo, o deploy ainda sai com código zero, porque a implantação foi bem-sucedida, e a última linha informa qual app não respondeu e o motivo. Um deploy que falha termina em uma linha, informando o app e o motivo, com `cora cloud logs` para o log completo de build.
 
-Scripts passam `--json` para receber um único objeto contendo as mesmas informações — `apps`, `hosts`, `live`, `liveChecks`, `durationMs` e o id do deploy. Diferente do restante do `cora cloud`, `deploy` não muda para JSON automaticamente quando usado em pipe.
+Scripts passam `--json` para receber um único objeto contendo as mesmas informações — `apps`, `hosts`, `live`, `liveChecks`, `durationMs` e o id do deploy. Como em toda a CLI, um pipe sozinho não muda para JSON.
 
 O que esse runtime permite — pacotes e módulos nativos, memória e instâncias, timeouts e tamanhos de body, sistema de arquivos, segredos, armazenamento e rede de saída — está em sua página própria:
 [Managed backend runtime](/docs/deployment/managed-runtime/).
@@ -335,7 +335,7 @@ Nada é validado pela CLI, propositalmente — os limites pertencem ao cluster e
 
 Cada grupo nessa tabela responde a `--help` com uma página própria — uma linha de uso, suas flags e exemplos — e `--help` nunca executa o comando. Um teste mantém o índice para as páginas, de forma que um grupo adicionado sem uma página falha o build em vez de responder com o índice. O comando `verify:docs` vincula a própria tabela a esse índice: cada grupo despachado pela CLI aparece aqui exatamente uma vez, portanto um grupo adicionado sem uma linha na tabela também falha o build.
 
-Quando usado com pipe, `--help` responde em JSON: a mesma linha de uso, flags e exemplos como uma estrutura legível em vez de sessenta linhas de sequências de escape de terminal.
+Com `--json`, `--help` responde em JSON: a mesma linha de uso, flags e exemplos como uma estrutura legível em vez de sessenta linhas de sequências de escape de terminal.
 
 ## O que o beta não inclui
 

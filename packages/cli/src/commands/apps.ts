@@ -33,6 +33,7 @@ import { readLink } from "./cloud/context";
 import { unknownCommand } from "../utils/unknown-command";
 import { foldableApps } from "../fold-static";
 
+import { ExitCode, jsonOutputRequested } from "../cli-contract";
 function printHelp(): void {
     console.log(`
 ${chalk.bold("cora apps")} — the apps this repository contributes
@@ -83,7 +84,7 @@ export async function appsCommand(subcommand: string | undefined, rawArgs: strin
 
     switch (subcommand) {
         case "list":
-            await listApps(Boolean(args["--json"]));
+            await listApps(jsonOutputRequested(rawArgs));
             break;
         case "init":
             if (positionals[1] !== undefined) {
@@ -92,18 +93,18 @@ export async function appsCommand(subcommand: string | undefined, rawArgs: strin
                 console.error(chalk.red(`✗ cora apps init takes no app name (got "${positionals[1]}").`));
                 console.error(chalk.dim("  It infers every app from this project and writes the whole corabase.json."));
                 console.error(chalk.dim("  To add one app, declare it under \"apps\" in corabase.json; to add the admin panel, run cora apps add admin."));
-                process.exit(1);
+                process.exit(ExitCode.Failure);
             }
             await initManifest(Boolean(args["--force"]));
             break;
         case "config":
-            await printAppConfig(positionals[1], Boolean(args["--json"]));
+            await printAppConfig(positionals[1], jsonOutputRequested(rawArgs));
             break;
         case "add": {
             // Loaded here: it builds from init's templates, and `apps list`
             // should not pay for loading the scaffolder.
             const { addApp } = await import("./apps-add");
-            await addApp(positionals[1], { path: args["--path"], json: Boolean(args["--json"]) });
+            await addApp(positionals[1], { path: args["--path"], json: jsonOutputRequested(rawArgs) });
             break;
         }
         default:
@@ -264,7 +265,7 @@ async function initManifest(force: boolean): Promise<void> {
         if (!force) {
             console.error(chalk.red("✗ corabase.json already exists."));
             console.error(chalk.dim("  Pass --force to replace it with an inferred one, keeping each app's name, path and cms."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         try {
             declared = loadManifest(projectRoot).manifest;
@@ -319,7 +320,7 @@ async function printAppConfig(appName: string | undefined, asJson: boolean): Pro
                 `Declared: ${Object.keys(loaded.manifest.apps).join(", ") || "(none)"}`);
         }
         console.error(chalk.red("✗ Which app? Usage: cora apps config <app>"));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const app = loaded.manifest.apps[appName];
@@ -330,7 +331,7 @@ async function printAppConfig(appName: string | undefined, asJson: boolean): Pro
         }
         console.error(chalk.red(`✗ No app named "${appName}" in corabase.json.`));
         console.error(chalk.dim(`  Declared: ${Object.keys(loaded.manifest.apps).join(", ") || "(none)"}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const link = readLink(projectRoot);
@@ -431,7 +432,7 @@ function loadManifestOrExit(projectRoot: string, asJson = false): ReturnType<typ
             for (const issue of err.issues) {
                 console.error(chalk.red(`    ${issue.path ? `${issue.path}: ` : ""}${issue.message}`));
             }
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         throw err;
     }

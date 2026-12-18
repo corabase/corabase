@@ -21,6 +21,7 @@ import { findBackendApp, GENERATED_DIR, loadManifest, manifestExists, writeManif
 import { readLink } from "./cloud/context";
 import { SCHEMA_DIR_FLAG_HELP, PATH_RESOLUTION_RULE } from "../utils/path-flags";
 import { loadProjectSchema, type ModuleAliases } from "../utils/project-schema";
+import { ExitCode } from "../cli-contract";
 
 interface GenerateSDKArgs {
     /** The schema directory: the one whose index exports the tables. */
@@ -357,25 +358,25 @@ async function fetchRemoteTables(
     } catch (err) {
         console.log(chalk.red(`  ✗ Could not reach ${url}`));
         console.log(chalk.gray(`    ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     if (response.status === 401 || response.status === 403) {
         console.log(chalk.red(`  ✗ Not authorized to read the project contract (${response.status}).`));
         console.log(chalk.gray("    The contract describes every table and relation, so it is admin-only."));
         for (const line of contractRefusalHint(credential)) console.log(chalk.gray(`    ${line}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     if (response.status === 404) {
         console.log(chalk.red("  ✗ This server has no contract endpoint."));
         console.log(chalk.gray("    It needs to be running Corabase 0.11 or newer."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     if (!response.ok) {
         console.log(chalk.red(`  ✗ Contract request failed with ${response.status}.`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const contract: unknown = await response.json();
@@ -393,15 +394,15 @@ async function fetchRemoteTables(
             console.log(chalk.red("  ✗ This server answers the contract with collections: it runs a Corabase release from before tables."));
             console.log(chalk.gray("    Upgrade the server to a release that serves `tables`, or generate from this project's"));
             console.log(chalk.gray("    own backend/schema by running `cora generate-sdk` without --from."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         console.log(chalk.red("  ✗ The contract response did not contain tables."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
     const invalid = tables.findIndex(entry => !isTableDescriptor(entry));
     if (invalid !== -1) {
         console.log(chalk.red(`  ✗ The contract's tables[${invalid}] is not a table descriptor (no slug, table, columns or relations).`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     return {
@@ -473,11 +474,11 @@ function resolveSchemaSource(from: string, cwd: string): string {
         } catch {
             console.log(chalk.red(`  ✗ "${from}" is not a valid URL.`));
             console.log(chalk.gray("    Pass a full URL, e.g. https://api.example.com, or \"link\"."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
             console.log(chalk.red("  ✗ The project URL must be http or https."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         return from;
     }
@@ -488,14 +489,14 @@ function resolveSchemaSource(from: string, cwd: string): string {
     if (!link) {
         console.log(chalk.red("  ✗ This checkout is not linked to a project."));
         console.log(chalk.gray("    Run `cora cloud link <url>`, or pass --from <url>."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     const apiUrl = link.apiUrl;
     if (!apiUrl) {
         console.log(chalk.red("  ✗ The project link has no API URL."));
         console.log(chalk.gray("    Re-link with `cora cloud link <url>` to record one."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     return apiUrl;
@@ -582,7 +583,7 @@ export async function generateSdkCommand(args: GenerateSDKArgs): Promise<void> {
             if (isSchemaDefinitionError(err)) {
                 console.log("");
                 console.log(chalk.red(`  ✗ ${err.message}`));
-                process.exit(1);
+                process.exit(ExitCode.Failure);
             }
             throw err;
         }
@@ -593,7 +594,7 @@ export async function generateSdkCommand(args: GenerateSDKArgs): Promise<void> {
 
     if (tables.length === 0) {
         console.log(chalk.red("  ✗ No tables found. Nothing to generate."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     console.log(chalk.green(`  ✓ Found ${tables.length} table(s): ${tables.map(table => table.slug).join(", ")}`));
@@ -612,7 +613,7 @@ export async function generateSdkCommand(args: GenerateSDKArgs): Promise<void> {
         if (err instanceof CodegenError) {
             console.log("");
             console.log(chalk.red(`  ✗ ${err.message}`));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         throw err;
     }
@@ -662,7 +663,7 @@ export const SCHEMA_VERSION = ${JSON.stringify(schemaVersion)};
         if (!registerDir || !fs.existsSync(path.dirname(registerDir))) {
             console.log(chalk.red(`  ✗ No backend/ directory to register the Database in${registerDir ? ` (${path.dirname(registerDir)})` : ""}.`));
             console.log(chalk.gray("    --register writes backend/generated/register.ts; run it inside a project with a backend."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
             return;
         }
         const databaseTypes = files.find((file) => file.path === "database.types.ts")?.content;
@@ -671,7 +672,7 @@ export const SCHEMA_VERSION = ${JSON.stringify(schemaVersion)};
                 writeRegistration(registerDir, databaseTypes);
             } catch (error) {
                 console.log(chalk.red(`  ✗ ${error instanceof Error ? error.message : String(error)}`));
-                process.exit(1);
+                process.exit(ExitCode.Failure);
                 return;
             }
             console.log(chalk.green(`  ✓ Registered the Database for server-side code in ${registerDir}`));

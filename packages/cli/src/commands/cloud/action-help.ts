@@ -58,7 +58,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             + "the deploy, also CORABASE_API_TOKEN, a key the app accepts for reading and writing data.",
         flags: [
             ["--claim", "Required: provision an unclaimed project and print the link that claims it"],
-            ["--name, -n <name>", "What to call the app. Default: a generated name"],
+            ["--name <name>", "What to call the app. Default: a generated name"],
             ["--no-deploy", "Provision and link only; push the tables later with `cora cloud deploy`"]
         ],
         examples: [
@@ -127,7 +127,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             + "same call, because a project without one can never deploy — it sits at "
             + "status \"provisioning\" indefinitely, and that word does not mean work is underway.",
         flags: [
-            ["--name, -n <name>", "Display name. Required (prompted only on a terminal)"],
+            ["--name <name>", "Display name. Required (prompted only on a terminal)"],
             ["--subdomain <slug>", "The <slug>.corabase.net host. Required, and not editable afterwards"],
             ["--db <managed|byodb|none>", "Which database to attach. Default: managed"],
             ["--connection-string <url>", "The PostgreSQL URL, for --db byodb"],
@@ -247,7 +247,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
         notes: [
             "Requires the organization's owner or admin role — the same gate as the console's SQL "
             + "console, because it is the same capability.",
-            "Piped or with --json it prints one object — host, port, database, username, "
+            "With --json it prints one object — host, port, database, username, "
             + "connectionString — and keeps serving, so a script can read the URL and connect.",
             "Connections go through the control plane, so they count against the project's own "
             + "database connection limit like any other client.",
@@ -1873,7 +1873,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
     }
 };
 
-/** Print one action's page — human, or its JSON description when piped. */
+/** Print one action's page — human, or its JSON description under `--json`. */
 export function printActionHelp(entry: ActionHelp): void {
     emitHelp(
         entry.command,

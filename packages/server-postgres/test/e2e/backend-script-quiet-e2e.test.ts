@@ -40,7 +40,7 @@ function scriptSource(provision: boolean): string {
         `import { createCorabaseBackend } from ${JSON.stringify(serverEntry)};`,
         `import { createPostgresAdapter, createPostgresDatabaseConnection, postgresDriverConfigFromEnv } from ${JSON.stringify(driverEntry)};`,
         `import { col, defineTable } from ${JSON.stringify(typesEntry)};`,
-        "const { db, pool, connectionString } = createPostgresDatabaseConnection(process.env.DATABASE_URL ?? \"\");",
+        "const { db, pool, connectionString } = createPostgresDatabaseConnection({ connectionString: process.env.DATABASE_URL ?? \"\" });",
         "const backend = await createCorabaseBackend({",
         "    database: createPostgresAdapter(postgresDriverConfigFromEnv({ connection: db, connectionString })),",
         `    tables: [${POSTS_TABLE}],`,

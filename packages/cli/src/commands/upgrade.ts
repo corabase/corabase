@@ -12,6 +12,8 @@ import fs from "fs";
 import path from "path";
 import { parseCommandArgs, wantsHelp } from "../utils/args";
 import { failAsJson, requireProjectRoot, type JsonFailureIssue } from "../utils/project";
+import type { CliErrorCode } from "../cli-contract";
+import { ExitCode, jsonOutputRequested } from "../cli-contract";
 import { findBackendApp, loadManifest, ManifestError, resolveBackendPaths } from "../manifest";
 import { legacyCollectionsDir, MIGRATE_COMMAND } from "../utils/legacy-layout";
 import { projectCli } from "../utils/project-cli";
@@ -181,7 +183,7 @@ export interface SkillsRefresh {
 
 /** A refusal `cora upgrade` answers with, as its `--json` envelope carries it. */
 export interface UpgradeRefusal {
-    code: string;
+    code: CliErrorCode;
     message: string;
     hint?: string;
 }
@@ -265,18 +267,18 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         command: "upgrade",
         maxPositionals: 0
     });
-    const json = flags["--json"] === true;
+    const json = jsonOutputRequested(rawArgs);
     const dryRun = flags["--dry-run"] === true;
 
     const projectRoot = requireProjectRoot();
 
     /** Every refusal, in whichever of the two languages was asked for. */
-    const refuse = (message: string, code: string, hint?: string, issues?: JsonFailureIssue[]): never => {
+    const refuse = (message: string, code: CliErrorCode, hint?: string, issues?: JsonFailureIssue[]): never => {
         if (json) failAsJson(message, code, hint, issues);
         console.error(chalk.red(`✗ ${message}`));
         for (const issue of issues ?? []) console.error(`  ${chalk.gray(issue.path ?? "")} ${issue.message}`);
         if (hint) console.error(chalk.gray(`  ${hint}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     };
 
     // A project whose corabase.json does not load cannot be built on any release,

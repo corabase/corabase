@@ -32,6 +32,7 @@ import {
 import { confirmDestructive, note, success } from "./cloud/context";
 import { shortDuration, shortTime } from "./cloud/cron";
 
+import { ExitCode } from "../cli-contract";
 /** Everything the switch below dispatches, for the did-you-mean. */
 export const CRON_SUBCOMMANDS = ["list", "get", "logs", "run", "enable", "disable", "reset"] as const;
 
@@ -223,13 +224,13 @@ async function runJob(rawArgs: string[]): Promise<void> {
         if (log && !log.success) {
             console.log(chalk.red(`  ✗ ${id} failed after ${shortDuration(log.durationMs)}: ${log.error ?? "no message"}`));
             for (const line of log.logs ?? []) console.log(`      ${line}`);
-            process.exitCode = 1;
+            process.exitCode = ExitCode.Failure;
             return;
         }
         success(`Ran ${id}${log ? ` in ${shortDuration(log.durationMs)}` : ""}.`);
         for (const line of log?.logs ?? []) console.log(`      ${line}`);
     }, body);
-    if (log && !log.success) process.exitCode = 1;
+    if (log && !log.success) process.exitCode = ExitCode.Failure;
 }
 
 export const CRON_SWITCH_FLAGS = { ...PROJECT_TARGET_FLAGS } satisfies arg.Spec;

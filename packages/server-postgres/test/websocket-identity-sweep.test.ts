@@ -141,7 +141,7 @@ beforeEach(() => {
     realtime.rescopeClient.mockImplementation(async (clientId, context) => {
         rescoped.push([clientId, context.uid]);
     });
-    createPostgresWebSocket({} as Server, realtime, fakeDataDriver(), { requireAuth: true }, adapter, { identityRecheckIntervalMs: SWEEP_MS });
+    createPostgresWebSocket({ server: {} as Server, realtimeService: realtime, driver: fakeDataDriver(), auth: { requireAuth: true }, authAdapter: adapter, identityRecheckIntervalMs: SWEEP_MS });
 });
 
 afterEach(() => {

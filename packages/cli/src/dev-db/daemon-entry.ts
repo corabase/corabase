@@ -33,6 +33,7 @@ import { NotificationProxy } from "./notification-proxy";
 import { additionalDataDir, chooseManagedPort, clearState, DAEMON_GREETING, dataDir, findFreePort, recordManagedPorts, writeState } from "./state";
 
 
+import { ExitCode } from "../cli-contract";
 /** How often to check for idleness. */
 const IDLE_CHECK_INTERVAL_MS = 60_000;
 
@@ -325,7 +326,7 @@ export async function runDaemon(args: DaemonArgs): Promise<void> {
                 await instance.db.close();
             } catch { /* already closed */ }
         }
-        process.exit(0);
+        process.exit(ExitCode.Success);
     };
 
     process.on("SIGINT", () => void shutdown("SIGINT"));

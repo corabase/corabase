@@ -48,6 +48,7 @@ import {
 } from "./context";
 import { checkCertificates, verifiedLabel, type CertificateCheck } from "./certificate";
 
+import { ExitCode } from "../../cli-contract";
 interface DomainRecord {
     type: "A" | "CNAME" | "TXT";
     name: string;
@@ -563,7 +564,7 @@ certificate: certificate ?? null,
 checks: res.checks,
 instructions: res.entry.instructions ?? null }
         );
-        if (!res.verified) process.exit(1);
+        if (!res.verified) process.exit(ExitCode.Failure);
     } catch (e) {
         reportError(e, "Failed to verify domain");
     }

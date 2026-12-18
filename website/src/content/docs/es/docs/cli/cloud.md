@@ -1,5 +1,5 @@
 ---
-sourceHash: ceea6da45de1d651
+sourceHash: 692b7d9fa18aa742
 title: cora cloud
 sidebar_label: cora cloud
 description: Los grupos de comandos para Corabase Cloud en la CLI — autenticación, enlace de proyectos, despliegues, notificaciones, configuración, organizaciones, bases de datos, recursos, cómputo, almacenamiento, clústeres, facturación y uso.
@@ -13,8 +13,8 @@ Cada grupo responde a `--help`, y `--help` nunca ejecuta el comando. La mayoría
 actúan sobre el proyecto vinculado en `.corabase/cloud.json`; `--project <id>` opera sobre
 uno sin necesidad de vincularlo.
 
-Tres opciones se aplican en todas partes: `--json` para una salida legible por máquinas (también es
-la opción predeterminada cuando se usa una tubería, excepto para `deploy`, o con `CORABASE_JSON=1`), `--url <origin>` para apuntar a un
+Tres opciones se aplican en todas partes: `--json` para una salida legible por máquinas (o
+`CORABASE_JSON=1`; una tubería por sí sola nunca la activa), `--url <origin>` para apuntar a un
 plano de control específico (o `CORABASE_CLOUD_URL`), y `--project, -p <id>`.
 
 ## Auth
@@ -158,7 +158,7 @@ id del despliegue, cuánto tiempo tomó y si la nueva versión responde allí. E
 hasta `--live-timeout` segundos (por defecto 60; `0` omite la comprobación) a que respondan
 el `/health` del backend y la dirección de cada aplicación estática. Un despliegue fallido
 termina con una sola línea que nombra la aplicación y el motivo, y finaliza con un código distinto de cero. El resumen
-se imprime incluso cuando se redirige la salida por tubería; `--json` (o `CORABASE_JSON=1`) imprime un objeto en su lugar,
+se imprime sea o no stdout una terminal; `--json` (o `CORABASE_JSON=1`) imprime un objeto en su lugar,
 con `apps`, `hosts`, `live`, `liveChecks` y `durationMs`. Un host cuyo
 certificado HTTPS aún no se haya emitido se reporta como no activo, indicando ese motivo.
 

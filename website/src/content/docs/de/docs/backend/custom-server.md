@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a057c5551044c4a
+sourceHash: 3dad9aecdafb8b9b
 title: Eigene Server-Integration
 sidebar_label: Eigener Server
 description: Erstellen Sie das Corabase-Backend aus öffentlichen Bausteinen in Ihrem eigenen Server – createCorabaseBackend, dessen Routengruppen, mount, attachRealtime und start – oder binden Sie den Postgres-Treiber in Express ein.
@@ -155,7 +155,7 @@ app.use("/*", cors({
 app.use("/*", secureHeaders());
 
 const server = createServer({ maxHeaderSize: 64 * 1024 }, getRequestListener(app.fetch));
-const { db, pool, connectionString } = createPostgresDatabaseConnection(env.DATABASE_URL);
+const { db, pool, connectionString } = createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL });
 
 const backend = await createCorabaseBackend({
     schemaDir: path.join(root, "backend/schema"),

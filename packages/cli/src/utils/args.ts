@@ -33,6 +33,7 @@ import arg from "arg";
 
 import { redactConnectionPasswords } from "./redact";
 import { suggestCommand } from "./unknown-command";
+import { CLI_SHORT_FLAGS } from "../cli-contract";
 
 /**
  * Flags accepted on top of whatever a command declares.
@@ -298,9 +299,43 @@ export function parseCommandArgs<S extends arg.Spec>({
         );
     }
 
+    warnDeprecatedShortFlags(merged, argv, command);
+
     return {
         flags: parsed,
         positionals,
         help: Boolean(parsed["--help"])
     };
+}
+
+/**
+ * The short flags on this line that name another flag than the one their
+ * letter means across the CLI ({@link CLI_SHORT_FLAGS}): `-n` for `--name`
+ * where `-n` is `--limit` everywhere else. Each still works, and says so.
+ */
+export function deprecatedShortFlagsUsed(spec: Readonly<Record<string, unknown>>, argv: readonly string[]): Array<{ short: string; long: string; meaning: string }> {
+    const used: Array<{ short: string; long: string; meaning: string }> = [];
+    for (const word of argv) {
+        if (word === "--") break;
+        if (!/^-[a-zA-Z]+$/.test(word)) continue;
+        // `-yn` is `-y -n`, as `arg` reads it.
+        for (const letter of word.slice(1)) {
+            const short = `-${letter}`;
+            const long = spec[short];
+            const meaning = CLI_SHORT_FLAGS[short];
+            if (typeof long === "string" && meaning !== undefined && long !== meaning && !used.some(u => u.short === short)) {
+                used.push({ short, long, meaning });
+            }
+        }
+    }
+    return used;
+}
+
+function warnDeprecatedShortFlags(spec: Readonly<Record<string, unknown>>, argv: readonly string[], command: string): void {
+    for (const { short, long, meaning } of deprecatedShortFlagsUsed(spec, argv)) {
+        process.stderr.write(
+            `warning: \`cora ${command} ${short}\` means ${long} here, and ${short} is ${meaning} everywhere else in the CLI. ` +
+            `Write ${long}: ${short} stops meaning ${long} in 2.0.\n`
+        );
+    }
 }

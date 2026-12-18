@@ -55,7 +55,7 @@ interface Booted {
 async function boot(url: string, beforePolicies?: (observer: pg.Client) => Promise<void>): Promise<Booted> {
     const observer = new pg.Client({ connectionString: url });
     await observer.connect();
-    const conn = createPostgresDatabaseConnection(url);
+    const conn = createPostgresDatabaseConnection({ connectionString: url });
     const quiet = [
         vi.spyOn(console, "log").mockImplementation(() => undefined),
         vi.spyOn(console, "info").mockImplementation(() => undefined),

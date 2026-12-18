@@ -196,7 +196,7 @@ describe("a live schema apply is served by the Postgres driver without a restart
         git("init", "-q");
         commitAll("init");
 
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app,
             server,

@@ -53,7 +53,7 @@ class CollectingSocket {
 type Booted = { result: InitializedDriver; end: () => Promise<void> };
 
 async function boot(url: string, cdc: string, realtime: { subscribe: boolean; provision: boolean }): Promise<Booted> {
-    const connection = createPostgresDatabaseConnection(url);
+    const connection = createPostgresDatabaseConnection({ connectionString: url });
     const previous = { direct: process.env.DATABASE_DIRECT_URL, cdc: process.env.REALTIME_CDC };
     try {
         process.env.DATABASE_DIRECT_URL = url;

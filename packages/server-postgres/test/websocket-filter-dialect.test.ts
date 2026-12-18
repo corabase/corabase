@@ -45,7 +45,7 @@ async function start(): Promise<{ port: number; seen: FetchCollectionProps[] }> 
 
     const server = http.createServer();
     servers.push(server);
-    createPostgresWebSocket(server, realtime, driver, { requireAuth: false });
+    createPostgresWebSocket({ server, realtimeService: realtime, driver, auth: { requireAuth: false } });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as { port: number };
     return { port, seen };

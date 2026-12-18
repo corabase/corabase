@@ -170,7 +170,7 @@ describe("a relation write from the parent is held to the child key's rules (E2E
                 await new Promise(r => setTimeout(r, 1000));
             }
         }
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app, server,
             tables: [threads, replies, pins, people, docs, orgs, memos, badges, owners, labels, loose, stickers, folders, folderStickers],

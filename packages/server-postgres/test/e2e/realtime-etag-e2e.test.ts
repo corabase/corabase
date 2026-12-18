@@ -168,7 +168,7 @@ describe("ETags on live row frames and PATCH (E2E)", () => {
         app.route("/api/data", new RestApiGenerator(tablesFromCollections([peopleCollection, notesCollection, docsCollection]), driver).generateRoutes());
 
         server = createServer();
-        createPostgresWebSocket(server, realtime, driver, { requireAuth: true });
+        createPostgresWebSocket({ server, realtimeService: realtime, driver, auth: { requireAuth: true } });
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
         socket = new NodeWebSocket(`ws://127.0.0.1:${(server.address() as AddressInfo).port}`);
         await new Promise<void>((resolve, reject) => {

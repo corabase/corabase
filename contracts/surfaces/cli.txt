@@ -221,7 +221,7 @@ cora api-keys create --session Boolean
 cora api-keys create --token String
 cora api-keys create --url String
 cora api-keys create --yes Boolean
-cora api-keys create -n --name
+cora api-keys create -n --name (deprecated)
 cora api-keys create -p --project
 cora api-keys create -y --yes
 cora api-keys get --anon Boolean
@@ -283,7 +283,7 @@ cora api-keys update --session Boolean
 cora api-keys update --token String
 cora api-keys update --url String
 cora api-keys update --yes Boolean
-cora api-keys update -n --name
+cora api-keys update -n --name (deprecated)
 cora api-keys update -p --project
 cora api-keys update -y --yes
 cora apps --force Boolean
@@ -314,7 +314,7 @@ cora auth keys --session Boolean
 cora auth keys --token String
 cora auth keys --url String
 cora auth keys --yes Boolean
-cora auth keys -n --name
+cora auth keys -n --name (deprecated)
 cora auth keys -p --project
 cora auth keys -y --yes
 cora auth login --anon Boolean
@@ -346,7 +346,7 @@ cora auth logout -y --yes
 cora auth reset-password --email String
 cora auth reset-password --password String
 cora auth reset-password -e --email
-cora auth reset-password -p --password
+cora auth reset-password -p --password (deprecated)
 cora auth whoami --anon Boolean
 cora auth whoami --cloud Boolean
 cora auth whoami --json Boolean
@@ -494,7 +494,7 @@ cora cloud guests --older-than String
 cora cloud init --claim Boolean
 cora cloud init --name String
 cora cloud init --no-deploy Boolean
-cora cloud init -n --name
+cora cloud init -n --name (deprecated)
 cora cloud login --code Boolean
 cora cloud login --email String
 cora cloud login --no-browser Boolean
@@ -522,7 +522,7 @@ cora cloud orgs --name String
 cora cloud orgs --org String
 cora cloud orgs --role String
 cora cloud orgs --slug String
-cora cloud orgs -n --name
+cora cloud orgs -n --name (deprecated)
 cora cloud projects --all-orgs Boolean
 cora cloud projects <action> --to-org String
 cora cloud projects create --branch String
@@ -544,7 +544,7 @@ cora cloud projects create --scale-to-zero String
 cora cloud projects create --spot String
 cora cloud projects create --storage String
 cora cloud projects create --subdomain String
-cora cloud projects create -n --name
+cora cloud projects create -n --name (deprecated)
 cora cloud projects transfer --to-org String
 cora cloud service-key --preview Boolean
 cora cloud settings --branch String
@@ -1242,10 +1242,12 @@ cora verify -q --quiet
 
 ## json error codes
 access_denied
+admin_declared
 admin_surface_unavailable
 already_claimed
 already_linked
 app_key_failed
+app_kind_not_named
 app_not_found
 app_not_named
 bad_port
@@ -1283,8 +1285,10 @@ exists
 expired_token
 file_unreadable
 forbidden
+frontend_exists
 import_failed
 input_required
+install_failed
 invalid_argument
 invalid_bundle
 invalid_code
@@ -1292,6 +1296,7 @@ invalid_credentials
 invalid_flags
 invalid_manifest
 invalid_param
+invalid_path
 invalid_response
 invalid_url
 invite_role_not_allowed
@@ -1316,9 +1321,11 @@ no_deployments
 no_git_repository
 no_org
 no_orgs
+no_package_json
 no_project
 no_project_root
 no_target
+no_version
 not_configured
 not_connected
 not_found
@@ -1330,6 +1337,7 @@ org_not_empty
 org_not_found
 organization_required
 otp_unavailable
+package_json_invalid
 password_unavailable
 payment_action_required
 payment_failed
@@ -1349,6 +1357,10 @@ realtime_error
 realtime_unavailable
 renamed
 resource_declaration_invalid
+resource_graph_missing
+resource_graph_stale
+rewrite_failed
+runtime_error
 runtime_token_refused
 runtime_token_unavailable
 runtime_too_old
@@ -1365,14 +1377,20 @@ studio_disabled
 subdomain_taken
 subdomain_unavailable
 syntax_error
+target_before_rename
+target_invalid
+target_unresolved
 timeout
 token_rejected
+unknown_app_kind
 unknown_command
 unknown_control_plane
 unreachable
 usage
+workspace_unreadable
+write_failed
 
 ## exit codes
-exit 0
-exit 1
-exit 130
+exit 0 Success
+exit 1 Failure
+exit 130 Interrupted

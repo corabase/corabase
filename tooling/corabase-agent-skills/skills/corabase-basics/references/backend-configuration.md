@@ -199,7 +199,7 @@ dotenv.config({ path: process.env.DOTENV_CONFIG_PATH, quiet: true });
 const env = loadEnv();
 
 // The adapter queries through `connection`; a `connectionString` alone opens no pool.
-const { db, connectionString } = createPostgresDatabaseConnection(env.DATABASE_URL);
+const { db, connectionString } = createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL });
 
 const app = new Hono<HonoEnv>();
 const server = createServer(getRequestListener(app.fetch));
@@ -272,7 +272,7 @@ dotenv.config({ path: process.env.DOTENV_CONFIG_PATH, quiet: true });
 const env = loadEnv();                       // validates, and generates JWT_SECRET in development
 installUnhandledRejectionHandler();          // log a stray rejection instead of exiting (process-wide)
 
-const { db, pool, connectionString } = createPostgresDatabaseConnection(env.DATABASE_URL);
+const { db, pool, connectionString } = createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL });
 const app = new Hono<HonoEnv>();
 const server = createServer(getRequestListener(app.fetch));
 

@@ -73,7 +73,7 @@ describe("corabase.sql({ database }) on two real data sources (E2E)", () => {
         // each with its own connection, keyed by the declaration.
         const source = (db: string, key: string, isDefault: boolean) => {
             const url = urlFor(container.connectionString, db);
-            const connection = createPostgresDatabaseConnection(url);
+            const connection = createPostgresDatabaseConnection({ connectionString: url });
             connections.push(connection);
             return adapterToBootstrapper(
                 createPostgresAdapter({ connection: connection.db, connectionString: url, adminConnectionString: url }),

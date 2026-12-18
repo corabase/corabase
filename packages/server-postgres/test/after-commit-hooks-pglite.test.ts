@@ -284,9 +284,14 @@ describe("afterCommit through other doors", () => {
 
     it("the realtime socket's SAVE and DELETE frames", async () => {
         mockWssInstance = null;
-        createPostgresWebSocket({} as Server, fakeSocketRealtime(), base, undefined, fakeAuthAdapter({
+        createPostgresWebSocket({
+            server: {} as Server,
+            realtimeService: fakeSocketRealtime(),
+            driver: base,
+            authAdapter: fakeAuthAdapter({
             verifyToken: async () => ({ uid: "u-socket", email: "", roles: ["editor"], isAdmin: false, isAnonymous: false })
-        }));
+        })
+        });
         const handlers: Record<string, (raw: Buffer) => Promise<void>> = {};
         const ws = {
             send: jest.fn<(data: string) => void>(),

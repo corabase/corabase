@@ -292,7 +292,7 @@ describe("REST read cost: statements and rows per request (E2E)", () => {
             }
         }
 
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app: new Hono(),
             server: createServer(),

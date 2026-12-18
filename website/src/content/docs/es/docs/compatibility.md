@@ -1,5 +1,5 @@
 ---
-sourceHash: 57fc94dc9ec9c5c1
+sourceHash: 02b881bc674c2f3f
 slug: es/docs/compatibility
 title: Compatibilidad
 description: Lo que Corabase promete entre versiones y lo que no — los seis contratos versionados, cómo falla cada uno y qué puede seguir cambiando en una versión menor.
@@ -184,7 +184,7 @@ son internas.
 | Admin (`@corabase/app`, `@corabase/cms`) | `Corabase`, `CorabaseAuth`, `CorabaseCMS`, `CorabaseShell`, `customizeTable` y sus tipos de opciones, los hooks de filas (`useRows`, `useRow`, `useRowWrites`, `useRowCount`, `useAggregate`), `CollectionPanel`, los componentes de formulario y detalle de registro, las acciones integradas, un único mecanismo de slots, un único `FieldProps`, `CorabasePlugin`, las cinco funciones del plugin de Vite | Los objetos de contexto (usa los hooks `use*`), `cms-types` como paquete, `forms`, `app/debug`, las aplicaciones guardadas |
 | Kit de UI (`@corabase/ui`) | Unos 45 componentes (nombres y props), `cls`, `ErrorBoundary`, `Icon`, los nombres de rol de los tokens | Las clases generadas, los mixins, los iconos por nombre, los gráficos, los detalles internos de `VirtualTable` |
 | CLI | `init`, `dev`, `build`, `start`, `upgrade`, `schema generate`, `schema introspect`, `schema stale`, `db push`, `db generate`, `db migrate`, `generate-sdk`, `doctor`, `verify`, `status`, `skills install` y sus flags documentados | `cora cloud`; los comandos de datos, usuarios, logs y consola; `eject`; `db branch` |
-| Configuración y entorno | Las claves de `corabase.json` (`$schema`, `corabase`, `apps.*`, `telemetry`), las rutas fijas del proyecto, unas 30 variables de entorno (`DATABASE_URL`, `JWT_*`, `CORABASE_SERVICE_KEY`, `STORAGE_TYPE` con `S3_*` y `GCS_*`, `SMTP_*` y otras), el esquema `cora`, los roles `cora_user`, `cora_admin` y `cora_admin_request`, las cabeceras `x-corabase-*` | La fontanería interna `CORABASE_*` |
+| Configuración y entorno | Las claves de `corabase.json` (`$schema`, `corabase`, `apps.*`, `telemetry`), las rutas fijas del proyecto, las variables de entorno públicas, todas las que describe la documentación (`DATABASE_URL`, `JWT_*`, `CORABASE_SERVICE_KEY`, `STORAGE_TYPE` con `S3_*` y `GCS_*`, `SMTP_*` y otras; la lista es `tooling/scripts/env-registry.mjs`), el esquema `cora`, los roles `cora_user`, `cora_admin` y `cora_admin_request`, las cabeceras `x-corabase-*` | Las variables internas de esa lista: la fontanería `CORABASE_*` no documentada |
 
 Antes de 1.0, cada barrel se reduce a estos nombres y cada superficie congelada recibe
 una línea base aplicada, de modo que una eliminación hace fallar la CI (consulta
@@ -244,9 +244,9 @@ congelada tal como está en 1.0, o fuera de la promesa donde la tabla anterior l
 | `sort` en `customizeTable` junto a `orderBy` en `CollectionPanel` | Congelado tal como está |
 | `FormContext.formex`, que entrega a un campo personalizado el controlador de `@corabase/forms` | Congelado tal como está |
 | `any` en los tipos publicados | Congelado tal como está |
-| `--json` en una tubería, siguiendo tres reglas | Congelado tal como está |
+| `--json` en una tubería, siguiendo tres reglas | Una sola regla: JSON con `--json` o `CORABASE_JSON=1`, nunca porque stdout sea una tubería |
 | Comandos con dos grafías (`auth reset-password` y `users reset-password`, `cron` y `cloud cron`) | Congelado tal como está |
-| `ALLOW_REGISTRATION` junto a `DISABLE_SELF_REGISTRATION` | Congelado tal como está |
+| `ALLOW_REGISTRATION` junto a `DISABLE_SELF_REGISTRATION` | Congelados como dos controles: `ALLOW_REGISTRATION=false` sigue admitiendo al primer usuario (la ventana de arranque), `DISABLE_SELF_REGISTRATION=true` no |
 | Los flags, códigos de salida y resultado JSON de `rls-check`; los componentes y props del kit de UI; los nombres de rol de los tokens en `theme.css` | Congelado, todavía sin barrera |
 
 ## Los contratos versionados

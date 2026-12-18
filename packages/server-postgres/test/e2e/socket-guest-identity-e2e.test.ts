@@ -198,11 +198,11 @@ describe("a guest is a guest over the Postgres socket (E2E)", () => {
         realtime.rlsUserRole = CORABASE_USER_ROLE;
 
         jwtServer = createServer();
-        createPostgresWebSocket(jwtServer, realtime, driver, { requireAuth: false });
+        createPostgresWebSocket({ server: jwtServer, realtimeService: realtime, driver, auth: { requireAuth: false } });
         await new Promise<void>(resolve => jwtServer.listen(0, resolve));
 
         adapterServer = createServer();
-        createPostgresWebSocket(adapterServer, realtime, driver, undefined, adapter);
+        createPostgresWebSocket({ server: adapterServer, realtimeService: realtime, driver, authAdapter: adapter });
         await new Promise<void>(resolve => adapterServer.listen(0, resolve));
     }, 120_000);
 

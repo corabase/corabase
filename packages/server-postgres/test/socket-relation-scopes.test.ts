@@ -113,7 +113,7 @@ describe("socket frames reaching another table through a relation", () => {
         mockWssInstance = null;
         driver = makeDriver();
         realtime = fakeSocketRealtime();
-        createPostgresWebSocket({} as Server, realtime, driver, undefined, adapter);
+        createPostgresWebSocket({ server: {} as Server, realtimeService: realtime, driver, authAdapter: adapter });
     });
 
     /** frame type, payload, the scope refused. */

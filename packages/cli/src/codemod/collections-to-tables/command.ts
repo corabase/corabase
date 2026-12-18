@@ -17,6 +17,7 @@ import { gitState, migrateCollectionsToTables } from "./migrate";
 import { rewriteSdkCalls, type SdkRewriteReport } from "./sdk-calls";
 import type { ManualStep, MigrationReport, Note } from "./types";
 
+import { ExitCode } from "../../cli-contract";
 /** The help page. */
 export function printCollectionsToTablesHelp(): void {
     console.log(`
@@ -279,7 +280,7 @@ export async function runCollectionsToTables(
     });
     if (flags.json) console.log(JSON.stringify(report, null, 2));
     else printReport(report);
-    if (report.status === "blocked" || report.status === "failed" || report.status === "rule-changes") process.exitCode = 1;
+    if (report.status === "blocked" || report.status === "failed" || report.status === "rule-changes") process.exitCode = ExitCode.Failure;
     return report;
 }
 
@@ -362,7 +363,7 @@ export async function runSdkCalls(flags: { dryRun?: boolean; json?: boolean; for
         if (!state.clean) {
             if (flags.json) console.log(JSON.stringify({ error: { message: state.reason, code: "dirty_tree" } }, null, 2));
             else console.error(chalk.red(`✗ ${state.reason}`));
-            process.exitCode = 1;
+            process.exitCode = ExitCode.Failure;
             return undefined;
         }
     }

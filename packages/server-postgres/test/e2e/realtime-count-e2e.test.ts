@@ -83,7 +83,7 @@ describe("count subscriptions (E2E)", () => {
         driver = new PostgresBackendDriver(db, realtime, registry);
         realtime.setDataDriver(driver);
         server = createServer();
-        createPostgresWebSocket(server, realtime, driver, { requireAuth: false });
+        createPostgresWebSocket({ server, realtimeService: realtime, driver, auth: { requireAuth: false } });
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
         socket = new NodeWebSocket(`ws://127.0.0.1:${(server.address() as AddressInfo).port}`);
         await new Promise<void>((resolve, reject) => {

@@ -5,6 +5,7 @@ import { configPath, endpoint, previewEvent, readConfig, readProjectPolicy, setC
 import { parseCommandArgs, wantsHelp } from "../utils/args";
 import { unknownCommand } from "../utils/unknown-command";
 
+import { ExitCode } from "../cli-contract";
 /**
  * `cora telemetry` — the command that makes the rest of it inspectable.
  *
@@ -53,7 +54,7 @@ export async function telemetryCommand(rawArgs: string[]): Promise<void> {
         case "enable":
             if (!setConsent(true)) {
                 console.error(chalk.red(`Could not write ${configPath()} — sharing was not enabled.`));
-                process.exitCode = 1;
+                process.exitCode = ExitCode.Failure;
                 return;
             }
             console.log(chalk.green("Anonymous usage sharing enabled."));
@@ -66,7 +67,7 @@ export async function telemetryCommand(rawArgs: string[]): Promise<void> {
                 // non-zero, and points at the switch that needs no disk.
                 console.error(chalk.red(`Could not write ${configPath()} — sharing is still ON.`));
                 console.error(chalk.yellow(`Set ${chalk.cyan("CORABASE_TELEMETRY_DISABLED=1")} in your environment instead; it needs no file.`));
-                process.exitCode = 1;
+                process.exitCode = ExitCode.Failure;
                 return;
             }
             console.log(chalk.gray("Anonymous usage sharing disabled. Nothing further will be sent."));

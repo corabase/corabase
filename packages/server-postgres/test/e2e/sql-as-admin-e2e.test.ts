@@ -164,7 +164,7 @@ describe("sqlAsAdmin (E2E)", () => {
     beforeAll(async () => {
         container = await startPgContainer();
         quiet.push(vi.spyOn(console, "log").mockImplementation(() => undefined), vi.spyOn(console, "info").mockImplementation(() => undefined));
-        const conn = createPostgresDatabaseConnection(container.connectionString);
+        const conn = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         try {
             const bootstrapper = createPostgresBootstrapper({ connectionString: container.connectionString, connection: conn.db });
             const driverResult = await bootstrapper.initializeDriver({ tables: tablesFromCollections([tickets]).tables, realtime: { subscribe: false, provision: false } });
@@ -240,7 +240,7 @@ describe("rebase.sqlAsAdmin in a function, on a backend with auth (E2E)", () => 
 
     beforeAll(async () => {
         container = await startPgContainer();
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         const probe = defineFunction((fn) => {
             fn.get("/", async (c) => {
                 const sql = c.req.query("sql") ?? "";
@@ -306,7 +306,7 @@ describe("the users collection, registered, keeps its grant and its policies (E2
 
     beforeAll(async () => {
         container = await startPgContainer();
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app,
             server: createServer(),

@@ -102,10 +102,10 @@ describe("access-token output mode when piped", () => {
     });
 
     it("stays in human (bare token) mode when piped unless --json is passed", () => {
-        initOutputMode(["node", "cora", "cloud", "access-token"], { whenPiped: "human" });
+        initOutputMode(["node", "cora", "cloud", "access-token"]);
         expect(isJsonMode()).toBe(false);
 
-        initOutputMode(["node", "cora", "cloud", "access-token", "--json"], { whenPiped: "human" });
+        initOutputMode(["node", "cora", "cloud", "access-token", "--json"]);
         expect(isJsonMode()).toBe(true);
     });
 });

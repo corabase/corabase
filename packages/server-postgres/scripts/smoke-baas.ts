@@ -173,7 +173,7 @@ async function main(): Promise<void> {
         await new Promise<void>(resolve => server!.listen(0, resolve));
         const baseUrl = `http://localhost:${(server.address() as { port: number }).port}`;
 
-        const { db } = createPostgresDatabaseConnection(connectionString);
+        const { db } = createPostgresDatabaseConnection({ connectionString });
         await initializeCorabaseBackend({
             // The whole point: no collections, no collectionsDir, no schema.
             server,

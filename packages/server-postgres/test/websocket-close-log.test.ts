@@ -57,7 +57,7 @@ beforeEach(async () => {
     service = new RealtimeService(db, new FixtureTableRegistry());
     service.setDataDriver(fakeCallContextDriver());
     server = http.createServer();
-    createPostgresWebSocket(server, service, fakeDataDriver(), { requireAuth: false });
+    createPostgresWebSocket({ server, realtimeService: service, driver: fakeDataDriver(), auth: { requireAuth: false } });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 });
 
@@ -144,7 +144,7 @@ describe("the line a socket's close logs", () => {
         const reaped = new RealtimeService(db, new FixtureTableRegistry());
         reaped.setDataDriver(fakeCallContextDriver());
         const reaping = http.createServer();
-        createPostgresWebSocket(reaping, reaped, fakeDataDriver(), { requireAuth: false });
+        createPostgresWebSocket({ server: reaping, realtimeService: reaped, driver: fakeDataDriver(), auth: { requireAuth: false } });
         await new Promise<void>((resolve) => reaping.listen(0, "127.0.0.1", resolve));
         try {
             const { port } = reaping.address() as { port: number };

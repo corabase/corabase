@@ -79,7 +79,11 @@ describe("socket opt-ins (E2E)", () => {
         realtime = new RealtimeService(drizzle(pool), new FixtureTableRegistry());
         await realtime.configureChannelHistory([{ match: "doc:*", limit: 50, ttl: "1h" }]);
         server = createServer();
-        createPostgresWebSocket(server, realtime, {} as PostgresBackendDriver, { requireAuth: false }, undefined, {
+        createPostgresWebSocket({
+            server,
+            realtimeService: realtime,
+            driver: {} as PostgresBackendDriver,
+            auth: { requireAuth: false },
             heartbeatIntervalMs: HEARTBEAT_MS
         });
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

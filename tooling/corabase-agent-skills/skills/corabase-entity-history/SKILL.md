@@ -26,7 +26,7 @@ import { initializeCorabaseBackend } from "@corabase/server";
 await initializeCorabaseBackend({
     app,
     server,
-    // `db` from `createPostgresDatabaseConnection(env.DATABASE_URL)`: the adapter
+    // `db` from `createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL })`: the adapter
     // needs the connection; a connection string alone opens no pool.
     database: createPostgresAdapter({ connection: db, connectionString: env.DATABASE_URL }),
     tables: [products, logs, users],
@@ -448,7 +448,7 @@ await initializeCorabaseBackend({
     app,
     server,
     database: createPostgresAdapter({
-        connection: db, // from createPostgresDatabaseConnection(env.DATABASE_URL)
+        connection: db, // from createPostgresDatabaseConnection({ connectionString: env.DATABASE_URL })
         connectionString: env.DATABASE_URL,
     }),
     tables: [products, logs, users],

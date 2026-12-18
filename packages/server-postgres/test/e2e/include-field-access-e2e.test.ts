@@ -241,7 +241,7 @@ describe("an include never embeds or counts a relation the caller may not read (
             }
         }
 
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app,
             server,

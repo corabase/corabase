@@ -92,7 +92,7 @@ describe("defineRpc against Postgres (E2E)", () => {
             vi.spyOn(console, "warn").mockImplementation(() => undefined)
         );
         container = await startPgContainer();
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app,
             server: createServer(),

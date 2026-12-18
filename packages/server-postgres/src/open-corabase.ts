@@ -50,7 +50,7 @@ export interface OpenCorabaseOptions {
      */
     databaseUrl?: string;
     /**
-     * A connection you already hold — `createPostgresDatabaseConnection(…).db`.
+     * A connection you already hold — `createPostgresDatabaseConnection({ connectionString: … }).db`.
      * It stays yours: `close()` leaves it open.
      */
     connection?: NodePgDatabase<Record<string, unknown>> & { $client: Pool };
@@ -159,7 +159,7 @@ export async function openCorabase<DB = RegisteredDatabase>(options: OpenCorabas
     // The pool size is what was asked for: `{}` keeps the environment's
     // `CORABASE_DB_POOL_MAX` ceiling out of it.
     const owned = options.databaseUrl
-        ? createPostgresDatabaseConnection(options.databaseUrl, undefined, options.pool, {})
+        ? createPostgresDatabaseConnection({ connectionString: options.databaseUrl, poolConfig: options.pool, env: {} })
         : undefined;
     const db = owned?.db ?? options.connection;
     const connectionString = owned?.connectionString ?? options.connection?.$client.options.connectionString;

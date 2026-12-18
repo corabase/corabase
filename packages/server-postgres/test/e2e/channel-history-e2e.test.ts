@@ -144,7 +144,7 @@ describe("Channel history (E2E, two real clients)", () => {
         // ordering, replay, retention — on an anonymous public channel. The
         // authenticated socket path is covered end-to-end by client-sdk-e2e.
         // The driver is unused by channel frames: a real one, over no collections.
-        createPostgresWebSocket(server, realtime, new PostgresBackendDriver(db, realtime, registry), { requireAuth: false });
+        createPostgresWebSocket({ server, realtimeService: realtime, driver: new PostgresBackendDriver(db, realtime, registry), auth: { requireAuth: false } });
 
         await new Promise<void>(resolve => server.listen(0, resolve));
         const address = server.address();

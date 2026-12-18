@@ -39,6 +39,7 @@ import {
     emit,
     ephemeralGrantFor,
     fail,
+    failPassingOn,
     grantForLink,
     isJsonMode,
     keyValues,
@@ -58,6 +59,7 @@ import { findProjectRoot } from "../../utils/project";
 import { cmsMountOf, loadManifest } from "../../manifest";
 import { cliUserAgent } from "../../utils/version";
 
+import { ExitCode } from "../../cli-contract";
 /** What `cora cloud init` parses, beside the global flags. Exported so its help page cannot drift. */
 export const INIT_FLAGS = {
     "--claim": Boolean,
@@ -140,7 +142,7 @@ export async function requestEphemeralProject(url: string, name: string | undefi
                 "not_supported"
             );
         }
-        fail(
+        failPassingOn(
             refusal?.message ?? `The control plane refused the provision (${res.status}).`,
             "Sign in with `cora cloud login` and run `cora cloud projects create --link` instead.",
             refusal?.code ?? "provision_refused"
@@ -559,5 +561,5 @@ export async function cloudInitCommand(rawArgs: string[], deps: InitDeps = DEFAU
             deploy: deployed ? { ok: deployed.ok, result: deployed.result ?? null } : null
         }
     );
-    if (deployed && !deployed.ok) process.exitCode = 1;
+    if (deployed && !deployed.ok) process.exitCode = ExitCode.Failure;
 }

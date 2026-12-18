@@ -119,9 +119,14 @@ describe("WebSocket Server authorization", () => {
         // The jwtSecret is here so the cases below exercise the auth gate rather
         // than the admin gate. `requireAuth` is now honoured on its own as well;
         // that resolution is pinned in its own block at the end of this file.
-        createPostgresWebSocket(mockServer, mockRealtimeService, mockDriver, {
+        createPostgresWebSocket({
+            server: mockServer,
+            realtimeService: mockRealtimeService,
+            driver: mockDriver,
+            auth: {
             requireAuth: true,
             jwtSecret: "test-jwt-secret"
+        }
         });
     });
 
@@ -335,9 +340,13 @@ describe("WebSocket Server authorization", () => {
 
         describe("an API key", () => {
             const withKeys = (resolved: { uid: string; roles: string[]; scopes: string[] } | { message: string }) =>
-                createPostgresWebSocket(mockServer, mockRealtimeService, mockDriver,
-                    { requireAuth: true, jwtSecret: "test-jwt-secret" }, undefined,
-                    { resolveApiKey: async () => resolved });
+                createPostgresWebSocket({
+                    server: mockServer,
+                    realtimeService: mockRealtimeService,
+                    driver: mockDriver,
+                    auth: { requireAuth: true, jwtSecret: "test-jwt-secret" },
+                    resolveApiKey: async () => resolved
+                });
 
             it("authenticates the socket with the same verification as HTTP", async () => {
                 withKeys({ uid: "api-key:k1", roles: ["service"], scopes: ["data:read:posts"] });
@@ -421,9 +430,14 @@ describe("WebSocket Server SQL error handling", () => {
 
         // See the note in the authorization suite: the jwtSecret is what makes
         // `requireAuth` take effect.
-        createPostgresWebSocket(mockServer, mockRealtimeService, mockDriver, {
+        createPostgresWebSocket({
+            server: mockServer,
+            realtimeService: mockRealtimeService,
+            driver: mockDriver,
+            auth: {
             requireAuth: true,
             jwtSecret: "test-jwt-secret"
+        }
         });
     });
 
@@ -568,27 +582,27 @@ describe("WebSocket Server requireAuth resolution", () => {
     });
 
     it("honours `requireAuth: true` with no jwtSecret — asking for auth must not grant it", async () => {
-        createPostgresWebSocket(mockServer, mockRealtimeService, mockDriver, { requireAuth: true });
+        createPostgresWebSocket({ server: mockServer, realtimeService: mockRealtimeService, driver: mockDriver, auth: { requireAuth: true } });
 
         expect(await anonymousIsRefused()).toBe(true);
         expect(mockDriver.fetchCollection).not.toHaveBeenCalled();
     });
 
     it("requires auth when an AuthAdapter is present, with no jwtSecret in config", async () => {
-        createPostgresWebSocket(
-            mockServer,
-            mockRealtimeService,
-            mockDriver,
-            {},
-            fakeAuthAdapter({})
-        );
+        createPostgresWebSocket({
+            server: mockServer,
+            realtimeService: mockRealtimeService,
+            driver: mockDriver,
+            auth: {},
+            authAdapter: fakeAuthAdapter({})
+        });
 
         expect(await anonymousIsRefused()).toBe(true);
         expect(mockDriver.fetchCollection).not.toHaveBeenCalled();
     });
 
     it("requires auth when a jwtSecret is configured and requireAuth is unset", async () => {
-        createPostgresWebSocket(mockServer, mockRealtimeService, mockDriver, { jwtSecret: "s" });
+        createPostgresWebSocket({ server: mockServer, realtimeService: mockRealtimeService, driver: mockDriver, auth: { jwtSecret: "s" } });
 
         expect(await anonymousIsRefused()).toBe(true);
     });
@@ -599,9 +613,14 @@ describe("WebSocket Server requireAuth resolution", () => {
      * fix, it is a different bug.
      */
     it("admits an anonymous client only when auth is switched off explicitly", async () => {
-        createPostgresWebSocket(mockServer, mockRealtimeService, mockDriver, {
+        createPostgresWebSocket({
+            server: mockServer,
+            realtimeService: mockRealtimeService,
+            driver: mockDriver,
+            auth: {
             requireAuth: false,
             jwtSecret: "s"
+        }
         });
 
         expect(await anonymousIsRefused()).toBe(false);
@@ -618,7 +637,7 @@ describe("WebSocket Server requireAuth resolution", () => {
      * answer, from the other half of one decision.
      */
     it("requires auth when nothing about auth is configured — matching the HTTP routes", async () => {
-        createPostgresWebSocket(mockServer, mockRealtimeService, mockDriver, {});
+        createPostgresWebSocket({ server: mockServer, realtimeService: mockRealtimeService, driver: mockDriver, auth: {} });
 
         expect(await anonymousIsRefused()).toBe(true);
         expect(mockDriver.fetchCollection).not.toHaveBeenCalled();
@@ -634,7 +653,7 @@ describe("WebSocket Server requireAuth resolution", () => {
         for (const authConfig of cases) {
             jest.clearAllMocks();
             mockWssInstance = null;
-            createPostgresWebSocket(mockServer, mockRealtimeService, mockDriver, authConfig);
+            createPostgresWebSocket({ server: mockServer, realtimeService: mockRealtimeService, driver: mockDriver, auth: authConfig });
 
             expect({ authConfig, refused: await anonymousIsRefused() })
                 .toEqual({ authConfig, refused: resolveRequireAuth(authConfig) });
@@ -694,7 +713,7 @@ payload: { n } }
         mockDriver = fakeDataDriver();
         mockDriver.fetchCollection.mockResolvedValue([]);
 
-        createPostgresWebSocket(mockServer, mockRealtimeService, mockDriver, { requireAuth: false });
+        createPostgresWebSocket({ server: mockServer, realtimeService: mockRealtimeService, driver: mockDriver, auth: { requireAuth: false } });
     });
 
     it("does not refuse channel frames at the general 2000/minute ceiling", async () => {
@@ -774,9 +793,14 @@ describe("WebSocket Server SQL audit line", () => {
         const executeSql = fakeSocketAdmin().executeSql.mockResolvedValue([{ id: 1 }]);
         const mockDriver = { ...fakeDataDriver(), admin: { executeSql } };
 
-        createPostgresWebSocket(mockServer, mockRealtimeService, mockDriver, {
+        createPostgresWebSocket({
+            server: mockServer,
+            realtimeService: mockRealtimeService,
+            driver: mockDriver,
+            auth: {
             requireAuth: true,
             jwtSecret: "test-jwt-secret"
+        }
         });
     });
 
@@ -893,9 +917,14 @@ describe("WebSocket Server SQL console scripts", () => {
         mockWssInstance = null;
         mockExtractUserFromToken.mockReturnValue({ uid: "admin-user", roles: ["admin"] });
         mockDriver = scriptDriver();
-        createPostgresWebSocket({} as Server, fakeSocketRealtime(), mockDriver, {
+        createPostgresWebSocket({
+            server: {} as Server,
+            realtimeService: fakeSocketRealtime(),
+            driver: mockDriver,
+            auth: {
             requireAuth: true,
             jwtSecret: "test-jwt-secret"
+        }
         });
     });
 
@@ -1229,9 +1258,14 @@ describe("WebSocket Server list limits", () => {
         mockDriver = rawDriver();
 
         // Auth off: this block is about the ceiling, not the gate.
-        createPostgresWebSocket(mockServer, mockRealtimeService, mockDriver, {
+        createPostgresWebSocket({
+            server: mockServer,
+            realtimeService: mockRealtimeService,
+            driver: mockDriver,
+            auth: {
             requireAuth: false,
             jwtSecret: "s"
+        }
         });
     });
 

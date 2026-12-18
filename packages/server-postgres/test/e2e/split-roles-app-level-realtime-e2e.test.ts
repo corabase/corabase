@@ -60,7 +60,7 @@ describe("split roles without change capture (E2E)", () => {
 
     async function boot(realtime: { subscribe: boolean; provision: boolean }): Promise<Booted> {
         const url = container.connectionString;
-        const connection = createPostgresDatabaseConnection(url);
+        const connection = createPostgresDatabaseConnection({ connectionString: url });
         const previous = { direct: process.env.DATABASE_DIRECT_URL, cdc: process.env.REALTIME_CDC };
         try {
             process.env.DATABASE_DIRECT_URL = url;

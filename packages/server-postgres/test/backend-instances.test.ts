@@ -28,7 +28,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { Hono } from "hono";
 import { WebSocket } from "ws";
 import { CORABASE_USER_ROLE } from "@corabase/common";
-import type { AccessModel, BackendBootstrapper, DataDriver, InitializedDriver } from "@corabase/types";
+import type { AccessModel, BackendBootstrapper, DataDriver, InitializedDriver, RealtimeSocketOptions } from "@corabase/types";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import {
     configureAccess,
@@ -156,15 +156,15 @@ function bootstrapper(name: string, db: PGlite): BackendBootstrapper {
             return { applied: 0 };
         },
         getAdmin: () => driver.admin,
-        async initializeWebsockets(server: unknown, rt: unknown, socketDriver: unknown, config: unknown, adapter: unknown, limits?: unknown) {
-            createPostgresWebSocket(
-                server as Server,
-                rt as RealtimeService,
-                socketDriver as PostgresBackendDriver,
-                config as never,
-                adapter as never,
-                limits as never
-            );
+        async initializeWebsockets(server: unknown, rt: unknown, socketDriver: unknown, config: unknown, adapter: unknown, limits?: RealtimeSocketOptions) {
+            createPostgresWebSocket({
+                server: server as Server,
+                realtimeService: rt as RealtimeService,
+                driver: socketDriver as PostgresBackendDriver,
+                auth: config as never,
+                authAdapter: adapter as never,
+                ...limits
+            });
         }
     } as unknown as BackendBootstrapper;
 }

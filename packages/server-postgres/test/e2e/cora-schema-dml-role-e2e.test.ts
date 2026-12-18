@@ -49,7 +49,7 @@ async function query(url: string, text: string): Promise<Record<string, unknown>
 /** The whole server boot, as whoever `url` names, with nothing declared. */
 async function boot(url: string): Promise<void> {
     _resetCorabaseMock?.();
-    const connection = createPostgresDatabaseConnection(url);
+    const connection = createPostgresDatabaseConnection({ connectionString: url });
     try {
         const backend = await initializeCorabaseBackend({
             app: new Hono(),

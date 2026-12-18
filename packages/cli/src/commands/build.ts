@@ -45,6 +45,7 @@ import {
 import { assertBuiltForPath, foldFrontendIntoBundle, staticBuildEnv } from "../fold-static";
 import { deriveOptionsFor, deriveResourceGraph, RESOURCE_GRAPH_FILENAME, writeResourceGraphFile } from "../resources/derive";
 
+import { ExitCode } from "../cli-contract";
 function printHelp(): void {
     console.log(`
 ${chalk.bold("cora build")} — build the apps declared in corabase.json
@@ -183,7 +184,7 @@ export async function buildCommand(rawArgs: string[] = []): Promise<void> {
             for (const issue of err.issues) {
                 console.error(chalk.red(`    ${issue.path ? `${issue.path}: ` : ""}${issue.message}`));
             }
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         throw err;
     }
@@ -197,7 +198,7 @@ export async function buildCommand(rawArgs: string[] = []): Promise<void> {
         if (unknown.length > 0) {
             console.error(chalk.red(`✗ Unknown app(s): ${unknown.join(", ")}`));
             console.error(chalk.dim(`  This repository declares: ${targets.map(t => t.name).join(", ") || "(none)"}`));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         targets = targets.filter(t => requested.includes(t.name));
     }
@@ -244,7 +245,7 @@ export async function buildCommand(rawArgs: string[] = []): Promise<void> {
         const refusal = legacyLayoutRefusal(legacy, tablesDir);
         console.error(chalk.red(`✗ ${refusal.message}`));
         console.error(chalk.dim(`  ${refusal.hint}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 
     console.log(`${chalk.bold("Corabase")} — building ${targets.length} app(s)\n`);
@@ -281,7 +282,7 @@ export async function buildCommand(rawArgs: string[] = []): Promise<void> {
                 console.error(chalk.red(`\n  ✗ ${issues.length} problem(s) in the declared resources:\n`));
                 for (const issue of issues) console.error(`    ${chalk.bold(issue.path)}  ${issue.message}`);
                 console.error("");
-                process.exitCode = 1;
+                process.exitCode = ExitCode.Failure;
                 return;
             }
             // Written alongside the bundle so the repository records what this
@@ -407,7 +408,7 @@ export async function buildCommand(rawArgs: string[] = []): Promise<void> {
                     log: (m) => console.log(m)
                 }).catch((err: unknown) => {
                     console.error(chalk.red(`    ✗ ${err instanceof Error ? err.message : String(err)}`));
-                    process.exit(1);
+                    process.exit(ExitCode.Failure);
                 });
                 for (const outcome of folded ?? []) {
                     console.log(
@@ -419,7 +420,7 @@ export async function buildCommand(rawArgs: string[] = []): Promise<void> {
         } else if (app.type === "static") {
             await buildAssetApp(projectRoot, name, app, manifest.corabase, output, { builtApps }).catch((err: unknown) => {
                 console.error(chalk.red(`  ✗ ${err instanceof Error ? err.message : String(err)}`));
-                process.exit(1);
+                process.exit(ExitCode.Failure);
             });
         }
 
@@ -556,7 +557,7 @@ async function refuseUnguardedFrontend(projectRoot: string): Promise<void> {
         await assertBackendGuarded(projectRoot);
     } catch (err) {
         console.error(chalk.red(`✗ ${err instanceof Error ? err.message : String(err)}`));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 }
 
@@ -575,6 +576,6 @@ async function runWorkspaceBuilds(projectRoot: string): Promise<void> {
         });
     } catch {
         console.error(chalk.red("\n✗ Build failed."));
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 }

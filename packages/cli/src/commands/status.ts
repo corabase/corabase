@@ -31,6 +31,7 @@ import { describeTarget } from "../dev-db/pull";
 import { parseLoopbackDsn, probeTcp } from "../utils/dev-preflight";
 import type { CorabaseBackendAppConfig } from "@corabase/types";
 
+import { ExitCode, jsonOutputRequested } from "../cli-contract";
 function usage(): void {
     console.log(`
 ${chalk.bold("cora status")} — what this project declares, and whether it is configured
@@ -110,6 +111,17 @@ export interface StatusDatabase {
     ignoredBranch: string | null;
 }
 
+/** What `cora status --json` prints on success. A refusal is the CLI's error envelope (`CliJsonError`). */
+export interface StatusJson {
+    /** The backend app's name in corabase.json. */
+    backend: string;
+    runtime: CorabaseBackendAppConfig["runtime"];
+    /** The database branch `cora dev` serves, when one is checked out. */
+    branch?: { name: string; database: string };
+    resources: ReturnType<typeof computeStatus>["resources"];
+    blocked: ReturnType<typeof computeStatus>["blocked"];
+}
+
 /**
  * Which database this project is on, decided by the same ordered rule
  * `cora dev` and `cora db url` use — and read from the project's `.env`,
@@ -171,7 +183,7 @@ export async function statusCommand(rawArgs: string[]): Promise<void> {
     // the one failure `requireProjectRoot` owns and nothing else, so a caller
     // parsing stdout got an envelope outside a project and an empty stream
     // inside a broken one — the case it actually has to handle.
-    const asJson = Boolean(flags["--json"]);
+    const asJson = jsonOutputRequested(rawArgs);
 
     let backend: { name: string; app: CorabaseBackendAppConfig };
     try {
@@ -186,7 +198,7 @@ export async function statusCommand(rawArgs: string[]): Promise<void> {
                 );
             }
             console.error(chalk.red("This project declares no backend app, so it declares no resources."));
-            process.exitCode = 1;
+            process.exitCode = ExitCode.Failure;
             return;
         }
         backend = found;
@@ -198,7 +210,7 @@ export async function statusCommand(rawArgs: string[]): Promise<void> {
             }
             console.error(chalk.red(err.message));
             for (const issue of err.issues) console.error(`  ${chalk.gray(issue.path)} ${issue.message}`);
-            process.exitCode = 1;
+            process.exitCode = ExitCode.Failure;
             return;
         }
         throw err;
@@ -219,7 +231,7 @@ export async function statusCommand(rawArgs: string[]): Promise<void> {
         console.error(chalk.red(`\n✗ ${issues.length} problem(s) in the declared resources:\n`));
         for (const issue of issues) console.error(`  ${chalk.bold(issue.path)}  ${issue.message}`);
         console.error("");
-        process.exitCode = 1;
+        process.exitCode = ExitCode.Failure;
         return;
     }
 
@@ -243,13 +255,14 @@ export async function statusCommand(rawArgs: string[]): Promise<void> {
     });
 
     if (asJson) {
-        console.log(JSON.stringify({
+        const payload: StatusJson = {
             backend: backendName,
             runtime: backendApp.runtime,
             ...(branch ? { branch: { name: branch.name, database: branch.database } } : {}),
             resources,
             blocked
-        }, null, 2));
+        };
+        console.log(JSON.stringify(payload, null, 2));
         return;
     }
 

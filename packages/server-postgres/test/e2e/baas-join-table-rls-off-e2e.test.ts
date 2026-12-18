@@ -164,7 +164,7 @@ payload }));
             INSERT INTO public.ledger VALUES ('l1', '${SENTINEL}');
         `);
 
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         const warn = vi.spyOn(logger, "warn").mockImplementation((message: string) => { warned.push(message); });
         backend = await initializeCorabaseBackend({
             app,

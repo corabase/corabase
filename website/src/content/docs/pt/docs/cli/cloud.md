@@ -1,5 +1,5 @@
 ---
-sourceHash: ceea6da45de1d651
+sourceHash: 692b7d9fa18aa742
 title: cora cloud
 sidebar_label: cora cloud
 description: Os grupos de comandos para o Corabase Cloud na CLI — autenticação, link de projetos, deploys, notificações, configuração, organizações, bancos de dados, recursos, computação, armazenamento, clusters, faturamento e uso.
@@ -13,8 +13,8 @@ Cada grupo responde a `--help`, e `--help` nunca executa o comando. A maioria do
 atua no projeto vinculado em `.corabase/cloud.json`; `--project <id>` opera em
 um sem vinculação.
 
-Três opções se aplicam a todos os lugares: `--json` para saída legível por máquina (também o
-padrão quando redirecionado por pipe, exceto para `deploy`, ou com `CORABASE_JSON=1`), `--url <origin>` para direcionar a
+Três opções se aplicam a todos os lugares: `--json` para saída legível por máquina (ou
+`CORABASE_JSON=1`; um pipe sozinho nunca a ativa), `--url <origin>` para direcionar a
 um control plane específico (ou `CORABASE_CLOUD_URL`), e `--project, -p <id>`.
 
 ## Autenticação
@@ -157,7 +157,7 @@ id do deployment, quanto tempo levou e se a nova versão responde nesse endereç
 aguarda até `--live-timeout` segundos (padrão 60; `0` ignora a verificação) para que o `/health`
 de um backend e o endereço de cada aplicação estática respondam. Um deploy que falha
 termina com uma linha informando a aplicação e o motivo, e encerra com código diferente de zero. O resumo
-é exibido mesmo em pipe; `--json` (ou `CORABASE_JSON=1`) gera um único objeto,
+é exibido seja o stdout um terminal ou não; `--json` (ou `CORABASE_JSON=1`) gera um único objeto,
 com `apps`, `hosts`, `live`, `liveChecks` e `durationMs`. Um host cujo certificado
 HTTPS ainda não foi emitido é reportado como não ativo (not live), com o respectivo motivo.
 

@@ -34,6 +34,7 @@ import { unknownCommand } from "../utils/unknown-command";
 import { cliUserAgent } from "../utils/version";
 import { serverUnreachableHint } from "../utils/dev-server";
 
+import { ExitCode } from "../cli-contract";
 /** Everything the switch below dispatches, for the did-you-mean. */
 export const API_KEYS_SUBCOMMANDS = ["list", "get", "create", "update", "revoke", "scopes"] as const;
 
@@ -60,7 +61,7 @@ export function requireBackendUrl(env: Record<string, string>, projectRoot: stri
 
     console.error(chalk.red("✗ No server to send the request to."));
     console.error(chalk.gray(`  ${address.reason}`));
-    process.exit(1);
+    process.exit(ExitCode.Failure);
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -158,7 +159,7 @@ function fail(action: string, error: unknown, connection: Connection): never {
     for (const line of describeFailure(action, error, connection.baseUrl, connection.keyVariable)) {
         console.error(line.startsWith("✗") ? chalk.red(line) : chalk.gray(line));
     }
-    process.exit(1);
+    process.exit(ExitCode.Failure);
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -517,7 +518,7 @@ async function createKey(rawArgs: string[]): Promise<void> {
         scopes = grantableScopes(held);
         if (scopes.length === 0) {
             console.error(chalk.red("✗ You hold no scope a key may carry, so --full-access has nothing to grant."));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
     } else {
         scopes = plan.scopes;
@@ -761,7 +762,7 @@ ${chalk.green.bold("Commands")}
   ${chalk.blue.bold("scopes")}            List the scopes this backend knows, and which you hold
 
 ${chalk.green.bold("create Options")}
-  ${chalk.blue("--name, -n")}        Key name ${chalk.gray("(required; or the first argument)")}
+  ${chalk.blue("--name")}            Key name ${chalk.gray("(required; or the first argument)")}
   ${chalk.blue("--scopes")}          What the key may do, comma-separated or repeated
                     ${chalk.gray("(required unless --full-access)")}
   ${chalk.blue("--full-access")}     Every scope you hold, less keys:read and keys:write
@@ -771,7 +772,7 @@ ${chalk.green.bold("create Options")}
   ${chalk.blue("--expires-at")}      Expiry as an ISO date, e.g. 2027-01-31
 
 ${chalk.green.bold("update Options")}  ${chalk.gray("only what you name changes")}
-  ${chalk.blue("--name, -n")}        New name
+  ${chalk.blue("--name")}            New name
   ${chalk.blue("--scopes")}          Replace the scopes ${chalk.gray("(never more than you hold)")}
   ${chalk.blue("--roles")}           Replace the roles
   ${chalk.blue("--rate-limit")}      Requests per 15-min window; ${chalk.blue("--no-rate-limit")} back to the server's

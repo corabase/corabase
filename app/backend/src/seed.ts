@@ -367,7 +367,7 @@ export async function runSeed() {
     // connection (bypasses RLS) — the same one the backend uses for admin ops.
     // Falls back to DATABASE_URL for local/manual runs where it is the owner.
     const seedConnectionString = env.ADMIN_CONNECTION_STRING || env.DATABASE_URL;
-    const { pool } = createPostgresDatabaseConnection(seedConnectionString, undefined, { max: 1 });
+    const { pool } = createPostgresDatabaseConnection({ connectionString: seedConnectionString, poolConfig: { max: 1 } });
     // One held connection for the whole seed, rather than the pooled `db`.
     // The clear and every insert below are one transaction, and a pooled
     // handle gives the client back after each statement — which this pool

@@ -130,7 +130,7 @@ describe("a companion follows its rule (E2E)", () => {
 
     beforeAll(async () => {
         container = await startPgContainer();
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         await boot(before);
         corabase = await openCorabase({ databaseUrl: container.connectionString, tables: tablesFromCollections([before]).tables });
         await corabase.sql("INSERT INTO public.notes (owner_id) SELECT 'u' || g FROM generate_series(1, 10) g");

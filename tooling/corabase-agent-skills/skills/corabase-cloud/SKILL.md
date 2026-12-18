@@ -604,17 +604,18 @@ off a terminal). Do not prune unasked.
 
 ---
 
-## Output is JSON whenever stdout is not a terminal
+## Output is JSON when you ask for it
 
-Every `cora cloud` command switches to machine-readable output when stdout is
-piped or redirected, when `--json` is passed, or when `CORABASE_JSON=1` is set.
-**An agent running these through a shell always gets JSON**, never the
-human-formatted output.
+Every `cora cloud` command prints machine-readable output when `--json` is
+passed or `CORABASE_JSON=1` is set, and human text otherwise. A pipe or a
+redirect does not switch it, so **an agent running these through a shell passes
+`--json`**, or sets `CORABASE_JSON=1` once for the session. A piped run with
+neither says so in one line on stderr.
 
-The one exception is `cora cloud deploy`, which prints its summary even when
-piped, because the person you are working for needs its URLs and its live/not-live
-line. Pass `--json` to get one object instead (`apps`, `hosts`, `live`,
-`liveChecks`, `durationMs`, `deploymentId`).
+`cora cloud deploy` without `--json` prints the summary the person you are
+working for needs: its URLs and its live/not-live line. With `--json` it prints
+one object instead (`apps`, `hosts`, `live`, `liveChecks`, `durationMs`,
+`deploymentId`).
 
 The contract is **one JSON value on stdout and nothing else**. Narration,
 warnings and errors go to stderr, so `stdout | jq` is always safe.
@@ -623,16 +624,10 @@ warnings and errors go to stderr, so `stdout | jq` is always safe.
 cora cloud status --json | jq -r '.blockedOn // "ready"'
 ```
 
-Failures are JSON too, and carry a stable `code`:
+Failures are JSON too, and carry a stable `code`; the exit code is `1`:
 
 ```json
 { "error": { "message": "…", "code": "platform_permission_denied", "platform": true } }
-```
-
-To see the human output from a non-interactive shell, wrap the call:
-
-```bash
-script -q /dev/null cora cloud status
 ```
 
 ---
@@ -649,7 +644,7 @@ cora cloud deploy --help
 cora cloud db create --help
 ```
 
-Piped, `--help` returns a structured description of the command — usage,
+With `--json`, `--help` returns a structured description of the command — usage,
 every flag, notes and examples — which is the right way for an agent to discover
 a command it has not used before.
 

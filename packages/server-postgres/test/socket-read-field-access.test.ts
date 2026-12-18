@@ -119,13 +119,12 @@ describe("the socket's request frames", () => {
         jest.clearAllMocks();
         mockWssInstance = null;
         driver = makeDriver();
-        createPostgresWebSocket(
-            {} as Server,
-            fakeSocketRealtime(),
+        createPostgresWebSocket({
+            server: {} as Server,
+            realtimeService: fakeSocketRealtime(),
             driver,
-            undefined,
-            adapter
-        );
+            authAdapter: adapter
+        });
     });
 
     const refusedFor = (frame: Frame, field: string) => {

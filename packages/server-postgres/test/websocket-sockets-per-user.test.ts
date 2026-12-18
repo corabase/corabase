@@ -50,7 +50,7 @@ function handler(event: string): (...args: unknown[]) => unknown {
 }
 
 function start(options?: RealtimeSocketOptions) {
-    createPostgresWebSocket({} as Server, fakeSocketRealtime(), fakeDataDriver(), { requireAuth: true }, adapter, options);
+    createPostgresWebSocket({ server: {} as Server, realtimeService: fakeSocketRealtime(), driver: fakeDataDriver(), auth: { requireAuth: true }, authAdapter: adapter, ...options });
 }
 
 function connect() {

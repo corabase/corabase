@@ -30,8 +30,8 @@ describe("the server ends a backend's idle connections", () => {
     }, 30_000);
 
     it("says so once, at WARN, and the pools still answer", async () => {
-        const main = createPostgresDatabaseConnection(container.connectionString, undefined, { max: 6 }, {});
-        const direct = createDirectDatabaseConnection(container.connectionString, undefined, { max: 3 });
+        const main = createPostgresDatabaseConnection({ connectionString: container.connectionString, poolConfig: { max: 6 }, env: {} });
+        const direct = createDirectDatabaseConnection({ connectionString: container.connectionString, poolConfig: { max: 3 } });
         try {
             // Every connection opened and handed back, so each is idle in its pool.
             const held = await Promise.all([

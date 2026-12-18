@@ -1,6 +1,6 @@
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import type { Server } from "http";
-import type { AuthenticatedUser, User } from "@corabase/types";
+import type { AuthenticatedUser, User, RealtimeSocketOptions } from "@corabase/types";
 
 let mockWssInstance: { on: jest.Mock; clients: Set<unknown> } | null = null;
 
@@ -41,7 +41,7 @@ describe("WebSocket Server identity from an auth adapter", () => {
         return { send, frames };
     };
 
-    function start(adapterUser: AuthenticatedUser, options?: Parameters<typeof createPostgresWebSocket>[5]) {
+    function start(adapterUser: AuthenticatedUser, options?: RealtimeSocketOptions) {
         scopedAs = [];
         const base = fakeDataDriver();
         base.fetchCollection.mockResolvedValue([]);
@@ -53,7 +53,7 @@ describe("WebSocket Server identity from an auth adapter", () => {
             }
         };
         const adapter = fakeAuthAdapter({ verifyToken: async () => adapterUser });
-        createPostgresWebSocket({} as Server, fakeSocketRealtime(), driver, { requireAuth: true }, adapter, options);
+        createPostgresWebSocket({ server: {} as Server, realtimeService: fakeSocketRealtime(), driver, auth: { requireAuth: true }, authAdapter: adapter, ...options });
     }
 
     beforeEach(() => {
@@ -144,8 +144,13 @@ describe("WebSocket Server scopes from an auth adapter", () => {
             admin: { executeSql },
             withAuth: async () => driver
         };
-        createPostgresWebSocket({} as Server, fakeSocketRealtime(), driver, { requireAuth: true },
-            fakeAuthAdapter({ verifyToken: async () => adapterUser }));
+        createPostgresWebSocket({
+            server: {} as Server,
+            realtimeService: fakeSocketRealtime(),
+            driver,
+            auth: { requireAuth: true },
+            authAdapter: fakeAuthAdapter({ verifyToken: async () => adapterUser })
+        });
         return { executeSql, save: base.save };
     }
 

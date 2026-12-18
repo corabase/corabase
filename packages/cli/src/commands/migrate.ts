@@ -17,6 +17,7 @@ import chalk from "chalk";
 import { parseCommandArgs, wantsHelp } from "../utils/args";
 import { unknownCommandMessage } from "../utils/unknown-command";
 
+import { ExitCode, jsonOutputRequested } from "../cli-contract";
 /** The subcommands `cora migrate` dispatches. The CLI's vocabulary and the docs verifier read this. */
 export const MIGRATE_SUBCOMMANDS = ["collections-to-tables", "sdk-calls"] as const;
 
@@ -96,7 +97,7 @@ export async function migrateCommand(subcommand: string | undefined, rawArgs: st
             await runCollectionsToTables({
                 check: flags["--check"] === true,
                 dryRun: flags["--dry-run"] === true,
-                json: flags["--json"] === true,
+                json: jsonOutputRequested(rawArgs),
                 force: flags["--force"] === true,
                 skipSdkCalls: flags["--skip-sdk-calls"] === true,
                 acceptRuleChanges: flags["--accept-rule-changes"] === true
@@ -118,7 +119,7 @@ export async function migrateCommand(subcommand: string | undefined, rawArgs: st
             });
             await runSdkCalls({
                 dryRun: flags["--dry-run"] === true,
-                json: flags["--json"] === true,
+                json: jsonOutputRequested(rawArgs),
                 force: flags["--force"] === true
             }, positionals[1]);
             return;
@@ -140,6 +141,6 @@ export async function migrateCommand(subcommand: string | undefined, rawArgs: st
             // Two subcommands: name both, whatever was typed.
             console.error(chalk.red(`✗ ${unknownCommandMessage(subcommand, MIGRATE_SUBCOMMANDS, "migrate")} ` +
                 `The subcommands are ${MIGRATE_SUBCOMMANDS.join(" and ")}.`));
-            process.exit(1);
+            process.exit(ExitCode.Failure);
     }
 }

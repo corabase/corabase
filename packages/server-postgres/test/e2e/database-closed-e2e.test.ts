@@ -105,7 +105,7 @@ describe("the database is closed to new connections (E2E)", () => {
         await admin.query("CREATE DATABASE app");
         const url = new URL(container.connectionString);
         url.pathname = "/app";
-        connection = createPostgresDatabaseConnection(url.toString());
+        connection = createPostgresDatabaseConnection({ connectionString: url.toString() });
         backend = await initializeCorabaseBackend({
             app,
             server,

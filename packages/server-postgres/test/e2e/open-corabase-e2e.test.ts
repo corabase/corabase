@@ -98,7 +98,7 @@ const ledgerCollection: LegacyCollectionConfig = {
  * history table and its function.
  */
 async function provision(url: string, collections: LegacyCollectionConfig[], options: { history: boolean }): Promise<void> {
-    const conn = createPostgresDatabaseConnection(url);
+    const conn = createPostgresDatabaseConnection({ connectionString: url });
     try {
         const bootstrapper = createPostgresBootstrapper({ connectionString: url, connection: conn.db });
         const driverResult = await bootstrapper.initializeDriver({
@@ -226,7 +226,7 @@ describe("openCorabase (E2E)", () => {
         it("the hooks a boot runs after opening honour provision: false too — auth, history, the final posture", async () => {
             const before = await catalogue(client);
             const url = urlFor(container, "untouched");
-            const conn = createPostgresDatabaseConnection(url);
+            const conn = createPostgresDatabaseConnection({ connectionString: url });
             try {
                 const bootstrapper = createPostgresBootstrapper({ connectionString: url, connection: conn.db });
                 const driverResult = await bootstrapper.initializeDriver({
@@ -398,7 +398,7 @@ describe("openCorabase (E2E)", () => {
             // A privilege a provisioning boot would hand back, taken away.
             await observer.query("REVOKE SELECT ON public.notes FROM cora_user");
             const url = urlFor(container, "app");
-            const conn = createPostgresDatabaseConnection(url);
+            const conn = createPostgresDatabaseConnection({ connectionString: url });
             try {
                 const bootstrapper = createPostgresBootstrapper({ connectionString: url, connection: conn.db });
                 const driverResult = await bootstrapper.initializeDriver({
@@ -429,7 +429,7 @@ describe("openCorabase (E2E)", () => {
                 expect(posture(debug)).toHaveLength(1);
 
                 info.mockClear();
-                const conn = createPostgresDatabaseConnection(url);
+                const conn = createPostgresDatabaseConnection({ connectionString: url });
                 try {
                     const bootstrapper = createPostgresBootstrapper({ connectionString: url, connection: conn.db });
                     await bootstrapper.initializeDriver({ tables: tablesFromCollections([notesCollection]).tables, provision: false, realtime: false });

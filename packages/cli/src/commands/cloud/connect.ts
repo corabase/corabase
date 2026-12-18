@@ -46,6 +46,7 @@ import { dotenvLine } from "./env";
 import { upsertDotenv } from "./init";
 import { bothSpellings } from "../../utils/legacy-env";
 
+import { ExitCode } from "../../cli-contract";
 /** The control-plane function that holds linked instances. */
 export const LINKED_INSTANCES_FUNCTION = "linked-instances";
 
@@ -302,7 +303,7 @@ async function linkInstance(
             "`cora cloud use <org>` makes one the default.";
         if (isJsonMode()) {
             printJson({ error: { message, code: "organization_required", hint, organizations } });
-            process.exit(1);
+            process.exit(ExitCode.Failure);
         }
         console.error("");
         console.error(chalk.red(`  ✗ ${message}`));
@@ -311,7 +312,7 @@ async function linkInstance(
         console.error("");
         console.error(chalk.gray(`  ${hint}`));
         console.error("");
-        process.exit(1);
+        process.exit(ExitCode.Failure);
     }
 }
 

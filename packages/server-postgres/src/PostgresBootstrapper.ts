@@ -629,6 +629,17 @@ function parseRealtimeCdcMode(value: string, source: string): RealtimeCdcMode {
     return "auto";
 }
 
+/** Where {@link postgresDriverConfigFromEnv} reads from. */
+export interface PostgresDriverEnvOptions {
+    /** The environment to read. Defaults to `process.env`. */
+    env?: NodeJS.ProcessEnv;
+    /**
+     * The data source the config is for. Only the default source reads the
+     * bare `DATABASE_READ_URL` and `DATABASE_DIRECT_URL`.
+     */
+    sourceKey?: string;
+}
+
 /**
  * `config` with the environment read into it, the way the server's boot reads
  * it. The one place this driver reads environment variables:
@@ -662,9 +673,9 @@ function parseRealtimeCdcMode(value: string, source: string): RealtimeCdcMode {
  */
 export function postgresDriverConfigFromEnv(
     config: PostgresDriverConfig,
-    env: NodeJS.ProcessEnv = process.env,
-    sourceKey: string = DEFAULT_DATA_SOURCE_KEY
+    options: PostgresDriverEnvOptions = {}
 ): PostgresDriverConfig {
+    const { env = process.env, sourceKey = DEFAULT_DATA_SOURCE_KEY } = options;
     const read = (name: string): string | undefined => env[name]?.trim() || undefined;
     const realtime: RealtimeChannelsConfig = { ...config.realtime };
 
@@ -1118,7 +1129,7 @@ export async function openPostgresDriver(
     if (readUrl && !(primaryUrl && sameDatabaseTarget(readUrl, primaryUrl))) {
         try {
             const { createReadReplicaConnection } = await import("./connection");
-            const readResources = createReadReplicaConnection(readUrl, mergedSchema, { ...pgConfig.poolConfig, pooled });
+            const readResources = createReadReplicaConnection({ connectionString: readUrl, schema: mergedSchema, poolConfig: { ...pgConfig.poolConfig, pooled } });
             readDb = readResources.db;
             readPool = readResources.pool;
             readRouter = new ReadRouter(readDb, () => readReplicaLagMs(readResources.pool), pgConfig.readRouting ?? readRoutingOptionsFromEnv({}));
@@ -1139,7 +1150,7 @@ export async function openPostgresDriver(
     let sessionPool: import("pg").Pool | undefined;
     if (pooled && directUrl) {
         const { createDirectDatabaseConnection } = await import("./connection");
-        const session = createDirectDatabaseConnection(directUrl, undefined, { max: 3, idleTimeoutMillis: 10_000 });
+        const session = createDirectDatabaseConnection({ connectionString: directUrl, poolConfig: { max: 3, idleTimeoutMillis: 10_000 } });
         sessionDb = session.db;
         sessionPool = session.pool;
         labelConnectionDemand(session.pool, "SQL console session pool");
@@ -2233,7 +2244,7 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
     // A bootstrapper opens one source, so the first caller's key is the
     // key: the bare URL variables are read for the default source only.
     const effectiveConfig = (sourceKey?: string): PostgresDriverConfig =>
-        resolvedConfig ??= postgresDriverConfigFromEnv(pgConfig, process.env, sourceKey);
+        resolvedConfig ??= postgresDriverConfigFromEnv(pgConfig, { sourceKey });
 
     // Applied at construction rather than threaded through every read: the
     // condition builder's static methods are reached from call sites that
@@ -3098,18 +3109,16 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // The path this adapter was told to answer on wins over the one
             // the server derived from its mount point.
             const path = realtimeConfig?.path ?? limits?.path;
-            createPostgresWebSocket(
-                server as import("http").Server,
+            createPostgresWebSocket({
+                ...limits,
+                ...(maxSocketsPerUser !== undefined ? { maxSocketsPerUser } : {}),
+                ...(path !== undefined ? { path } : {}),
+                server: server as import("http").Server,
                 realtimeService,
-                driver as PostgresBackendDriver,
-                config as { requireAuth?: boolean; jwtSecret?: string; serviceKey?: string },
-                adapter as AuthAdapter | undefined,
-                {
-                    ...limits,
-                    ...(maxSocketsPerUser !== undefined ? { maxSocketsPerUser } : {}),
-                    ...(path !== undefined ? { path } : {})
-                }
-            );
+                driver: driver as PostgresBackendDriver,
+                auth: config as { requireAuth?: boolean; jwtSecret?: string; serviceKey?: string },
+                authAdapter: adapter as AuthAdapter | undefined
+            });
         }
     };
 }

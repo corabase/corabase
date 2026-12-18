@@ -44,7 +44,7 @@ describe("a BaaS database whose tables have RLS off (E2E)", () => {
             INSERT INTO public.customers (name) VALUES ('Ada');
         `);
 
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         const warn = vi.spyOn(logger, "warn").mockImplementation((message: string) => { warned.push(message); });
         backend = await initializeCorabaseBackend({
             app,

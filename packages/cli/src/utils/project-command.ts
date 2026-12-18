@@ -3,25 +3,21 @@
  * help page, the parse refusal and the way a failed request is reported.
  *
  * The output contract is the cloud family's (`commands/cloud/context.ts`),
- * reused rather than copied: one JSON value on stdout when `--json` is given,
- * `CORABASE_JSON=1` is set or stdout is not a terminal; everything else on
- * stderr; a refusal is `{ "error": { message, code, hint } }` and exit 1; a
+ * reused rather than copied: one JSON value on stdout when `--json` is given
+ * or `CORABASE_JSON` says yes (`cli-contract.ts`); everything else on stderr;
+ * a refusal is `{ "error": { message, code, hint } }` and exit 1; a
  * destructive action refuses rather than prompts when nobody can answer.
- *
- * Help is the one difference: a project command's `--help` is the page a
- * person reads even when piped (`cora data --help | less`), and JSON only
- * when `--json` asks for it.
  */
 import {
     emit,
     fail,
+    failPassingOn,
     initOutputMode,
     isJsonMode,
     printGroupHelp,
     type GroupHelp,
     type HelpAction
 } from "../commands/cloud/context";
-import { wantsHelp } from "./args";
 import {
     PROJECT_TARGET_HELP,
     TargetError,
@@ -34,11 +30,11 @@ import {
     type RequestOptions
 } from "./project-target";
 
-export { emit, fail, isJsonMode, type HelpAction };
+export { emit, fail, failPassingOn, isJsonMode, type HelpAction };
 
 /** Latch the output mode for this run. Call first, before anything prints. */
 export function startProjectCommand(rawArgs: string[]): void {
-    initOutputMode(rawArgs, { whenPiped: wantsHelp(rawArgs) ? "human" : "json" });
+    initOutputMode(rawArgs);
 }
 
 /** A project group's help page, with the target flags as its global options. */
@@ -62,7 +58,7 @@ export function parsedLine<T>(parse: () => T): T {
 export function reportTargetError(e: unknown, target?: ProjectTarget): never {
     if (e instanceof TargetError) {
         const hint = e.code === "network_error" && target ? (unreachableHint(target) ?? e.hint) : e.hint;
-        fail(e.message, hint, e.code);
+        failPassingOn(e.message, hint, e.code);
     }
     throw e;
 }

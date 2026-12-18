@@ -73,7 +73,7 @@ async function socketServer(): Promise<number> {
     const server = createServer();
     servers.push(server);
     const adapter = createBuiltinAuthAdapter({ authRepository });
-    createPostgresWebSocket(server, realtimeStub(), fakeDataDriver(), { requireAuth: true }, adapter, {});
+    createPostgresWebSocket({ server, realtimeService: realtimeStub(), driver: fakeDataDriver(), auth: { requireAuth: true }, authAdapter: adapter });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     return (server.address() as AddressInfo).port;
 }

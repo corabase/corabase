@@ -105,7 +105,7 @@ describe("Web Push (E2E)", () => {
                 await new Promise(r => setTimeout(r, 1000));
             }
         }
-        connection = createPostgresDatabaseConnection(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
         backend = await initializeCorabaseBackend({
             app,
             server: createServer(),
