@@ -1,5 +1,5 @@
 ---
-sourceHash: 539f65e7d736c38f
+sourceHash: 261297653b8816d0
 title: Panoramica del Frontend
 sidebar_label: Frontend
 description: "Costruisci e personalizza il pannello — Corabase CMS e Corabase Studio — con React: controller, scaffold, routing e viste."
@@ -79,9 +79,9 @@ Il frontend importa il **tipo** di una tabella da `backend/schema`, mai un valor
 | `tables` | Per incorporamento e test: le tabelle di cui effettuare il rendering al posto di quelle fornite dal server (`compileTables([...])`). Se specificato, non ne viene richiesta alcuna al server |
 | `views` | Pagine di primo livello nella navigazione, o un loro builder — vedi [Viste Personalizzate](#viste-personalizzate) |
 | `homePage` | Sostituisce la home page dei contenuti |
-| `entityViews` | Schede dei record a cui qualsiasi tabella può fare riferimento tramite `key` nel proprio `entityViews` |
+| `rowViews` | Schede dei record a cui qualsiasi tabella può fare riferimento tramite `key` nel proprio `rowViews` |
 | `collectionViews` | Modalità di visualizzazione a cui qualsiasi tabella può fare riferimento tramite `key` nel proprio `customViews` |
-| `entityActions` | Azioni sui record a cui qualsiasi tabella può fare riferimento tramite `key` nel proprio `entityActions` |
+| `rowActions` | Azioni sui record a cui qualsiasi tabella può fare riferimento tramite `key` nel proprio `rowActions` |
 | `collectionEditor` | Opzioni per il controller dello schema attraverso cui l'editor RLS di Studio salva i dati (`readOnly`, `getAuthToken`) |
 | `navigationGroupMappings` | Gruppi con nome e le collezioni e viste in ciascuno di essi, in ordine |
 | `basePath` | Il prefisso URL sotto cui è montato l'admin, quando il router non dispone di un `basename` |
@@ -121,9 +121,9 @@ Tutte e ventitré le proprietà complete — la tabella in precedenza ne elencav
 | `plugins` | Istanze di plugin — vedi [Plugin](/docs/plugins) |
 | `slots` | Contributi slot dichiarati direttamente, senza un plugin |
 | `propertyConfigs` | Widget di campi personalizzati, indicizzati in base al nome referenziato in `propertyConfig` |
-| `entityViews` | Schede di visualizzazione entità personalizzate, disponibili per qualsiasi tabella che ne referenzia la `key` nel proprio `entityViews` |
+| `rowViews` | Schede di visualizzazione entità personalizzate, disponibili per qualsiasi tabella che ne referenzia la `key` nel proprio `rowViews` |
 | `collectionViews` | Modalità di visualizzazione personalizzate delle collezioni, disponibili per qualsiasi collezione tramite `key` |
-| `entityActions` | Azioni sull'entità, disponibili per qualsiasi tabella che ne referenzia la `key` nel proprio `entityActions` |
+| `rowActions` | Azioni sull'entità, disponibili per qualsiasi tabella che ne referenzia la `key` nel proprio `rowActions` |
 | `effectiveRoleController` | Simula un ruolo diverso mentre la modalità di sviluppo è attiva |
 | `simulateAccess` | Mostra "Simula accesso", il controllo per l'amministratore che esegue ogni vista dati come un ruolo, un utente o una chiave di servizio, in sola lettura, rispetto alle vere policy di row-level security. Disattivato a meno che non sia `true` |
 | `modeController` | Assegna a Corabase la modalità light/dark dell'app host; Corabase non toccherà quindi `<html>`, `prefers-color-scheme` o il localStorage — vedi [Stili](#stili) |
@@ -150,11 +150,11 @@ const { rows } = useRows("posts");
 rows[0].title;
 ```
 
-L'admin stesso effettua il rendering di un view model `Entity`: l'involucro `id` / `path` / `values` da cui le viste delle collezioni e i moduli attingono, con le date rappresentate come `Date` e le relazioni come `EntityRelation` (le classi di valori `EntityRelation`, `EntityReference`, `GeoPoint` e `Vector` provengono da `@corabase/cms-types`). Prima di ogni operazione di scrittura e di ogni filtro, l'admin converte questi valori nei tipi di trasporto grezzi all'interno del browser — le relazioni come chiavi, i vettori come elenchi di numeri, i punti come `{ latitude, longitude }`, le date come testo ISO — in modo che il server riceva lo stesso formato inviato da qualsiasi altro client. Questo strato è interno all'admin e non fa parte dell'interfaccia pubblica: a un'azione di entità, un resolver di visualizzazione, al `tableController.rows` del `Builder` di una modalità di vista, alla selezione di un'azione di collezione e a uno slot vengono sempre passate righe regolari, con l'ID di ciascun record accanto alla propria riga. Si incontra `Entity` solo copiando una delle parti interne dell'admin (`Collection.Table`, una card), a cui viene passato il record così come l'admin lo disegna. I valori di un form appartengono invece all'editor: `Date` e relazioni, nel formato gestito durante la modifica di un campo.
+L'admin stesso effettua il rendering di un view model `Entity`: l'involucro `id` / `path` / `values` da cui le viste delle collezioni e i moduli attingono, con le date rappresentate come `Date` e le relazioni come `RowRelation` (le classi di valori `RowRelation`, `RowReference`, `GeoPoint` e `Vector` provengono da `@corabase/cms-types`). Prima di ogni operazione di scrittura e di ogni filtro, l'admin converte questi valori nei tipi di trasporto grezzi all'interno del browser — le relazioni come chiavi, i vettori come elenchi di numeri, i punti come `{ latitude, longitude }`, le date come testo ISO — in modo che il server riceva lo stesso formato inviato da qualsiasi altro client. Questo strato è interno all'admin e non fa parte dell'interfaccia pubblica: a un'azione di entità, un resolver di visualizzazione, al `tableController.rows` del `Builder` di una modalità di vista, alla selezione di un'azione di collezione e a uno slot vengono sempre passate righe regolari, con l'ID di ciascun record accanto alla propria riga. Si incontra `Entity` solo copiando una delle parti interne dell'admin (`Collection.Table`, una card), a cui viene passato il record così come l'admin lo disegna. I valori di un form appartengono invece all'editor: `Date` e relazioni, nel formato gestito durante la modifica di un campo.
 
 ## Una collezione o un record all'interno di una pagina personalizzata
 
-Non è necessario caricare l'intero admin per mostrare una singola tabella. `<CollectionPanel>`, `<RecordForm>`, `<RecordDetail>` e `<FieldValue>` funzionano ovunque all'interno di `<Corabase>` e di un router React Router, senza bisogno di `<CorabaseCMS>`, `<CorabaseNavigation>` o `<CorabaseShell>`: una collezione con le colonne e la barra degli strumenti a tua scelta, il modulo di un record con solo determinati campi o con un layout personalizzato, un record in sola lettura o un singolo valore visualizzato come nell'admin. Vedi [Pannelli in una pagina personalizzata](/docs/frontend/panels).
+Non è necessario caricare l'intero admin per mostrare una singola tabella. `<CollectionPanel>`, `<RowForm>`, `<RowDetail>` e `<FieldValue>` funzionano ovunque all'interno di `<Corabase>` e di un router React Router, senza bisogno di `<CorabaseCMS>`, `<CorabaseNavigation>` o `<CorabaseShell>`: una collezione con le colonne e la barra degli strumenti a tua scelta, il modulo di un record con solo determinati campi o con un layout personalizzato, un record in sola lettura o un singolo valore visualizzato come nell'admin. Vedi [Pannelli in una pagina personalizzata](/docs/frontend/panels).
 
 ## Avanzate: layout manuale
 

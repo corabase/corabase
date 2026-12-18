@@ -1,5 +1,5 @@
 ---
-sourceHash: 670c80ae70efd379
+sourceHash: 3d5dfe883383d35c
 title: Extender Corabase
 sidebar_label: Extender Corabase
 description: "Una guía de decisión para elegir el mecanismo de extensión adecuado: plugins, slots, reemplazos de componentes, vistas de entidad, acciones y más."
@@ -32,9 +32,9 @@ Todo lo que se describe aquí corresponde al **panel de administración**. Para 
 | Añadir una columna calculada a una tabla | `additionalFields` en `customizeTable` | tabla | [Columnas adicionales](/docs/frontend/additional-columns) |
 | Reemplazar el control de un campo | `Field` en `customizeTable` | campo | [Campos personalizados](/docs/frontend/custom-fields) |
 | Registrar un tipo de campo reutilizable | `propertyConfigs` | app | [Campos personalizados](/docs/frontend/custom-fields#a-reusable-field-type) |
-| Añadir una pestaña de entidad | `entityViews` en `customizeTable` | entidad | [Vistas de entidad](/docs/frontend/entity-views) |
+| Añadir una pestaña de entidad | `rowViews` en `customizeTable` | entidad | [Vistas de entidad](/docs/frontend/entity-views) |
 | Renderizar las filas de una tabla de una manera diferente | `customViews` en `customizeTable` | tabla | [más abajo](#modos-de-vista-personalizados) |
-| Añadir una acción de fila/contexto o un botón de entidad | `entityActions` en `customizeTable` | entidad | [Acciones de entidad](/docs/frontend/entity-actions) |
+| Añadir una acción de fila/contexto o un botón de entidad | `rowActions` en `customizeTable` | entidad | [Acciones de entidad](/docs/frontend/entity-actions) |
 | Mostrar una cifra en la tarjeta de la página de inicio de una colección | Slot `home.card.widget` | app/plugin | [Slots](/docs/frontend/slots) |
 | Inyectar UI en una ubicación específica del chrome | `slots` | app/plugin | [Slots](/docs/frontend/slots) |
 | Distribuir varias extensiones como una sola unidad instalable | `plugins` | app | [Plugins](/docs/plugins) |
@@ -101,7 +101,7 @@ Dos modos: **Eject** (reemplazo completo) o **Wrap** (aumentar el original).
 
 **Alcance:** entidad (añade pestañas).
 
-Vistas personalizadas que aparecen como pestañas en la página de detalle de la entidad. Se definen por tabla en `customizeTable`, o se registran una sola vez en `<Corabase entityViews>` (o `<CorabaseCMS entityViews>`) y se referencian por `key` en el `entityViews` de una tabla.
+Vistas personalizadas que aparecen como pestañas en la página de detalle de la entidad. Se definen por tabla en `customizeTable`, o se registran una sola vez en `<Corabase rowViews>` (o `<CorabaseCMS rowViews>`) y se referencian por `key` en el `rowViews` de una tabla.
 
 → [Vistas de entidad](/docs/frontend/entity-views)
 
@@ -109,7 +109,7 @@ Vistas personalizadas que aparecen como pestañas en la página de detalle de la
 
 **Alcance:** entidad.
 
-Botones de acción personalizados en entidades individuales (publicar, archivar, clonar, etc.). Se definen por tabla en `customizeTable`, o se registran una vez en `<Corabase entityActions>` (o `<CorabaseCMS entityActions>`) y se referencian por `key` en el `entityActions` de una tabla.
+Botones de acción personalizados en entidades individuales (publicar, archivar, clonar, etc.). Se definen por tabla en `customizeTable`, o se registran una vez en `<Corabase rowActions>` (o `<CorabaseCMS rowActions>`) y se referencian por `key` en el `rowActions` de una tabla.
 
 → [Acciones de entidad](/docs/frontend/entity-actions)
 
@@ -241,5 +241,5 @@ Si lo que quieres cambiar es lo que hace el servidor en lugar de lo que muestra 
 
 - **Los `components` de una tabla se aplican sobre los `components` globales** dentro de su colección. Un reemplazo de colección sustituye a ambos; un override de colección con `wrap: true` envuelve al override global cuando existe. Consulta [Reemplazos de componentes](/docs/frontend/component-overrides#when-both-scopes-override-a-component).
 - **Las `Actions` de colección y el slot `collection.actions` son aditivos**: `Actions` se renderiza primero, seguido de las contribuciones del slot.
-- **`entityActions` y `entityViews` a nivel de app son un registro, no valores por defecto:** una tabla solo muestra uno cuando su propio `entityActions` / `entityViews` en `customizeTable` especifica su `key`.
+- **`rowActions` y `rowViews` a nivel de app son un registro, no valores por defecto:** una tabla solo muestra uno cuando su propio `rowActions` / `rowViews` en `customizeTable` especifica su `key`.
 - **Los plugins se aplican en el orden del array `plugins`**, no por `key`. Las contribuciones de slots se renderizan según su propiedad `order` (los valores menores primero, 50 por defecto), y los empates conservan ese orden. Los envoltorios de campo (field wrappers) de varios plugins se componen en ese orden, siendo el del primer plugin el más interno. Consulta [Plugins](/docs/plugins#field-wrappers-from-several-plugins).

@@ -1,7 +1,7 @@
 
 import type { PropertyConfig, AdminCollection } from "@corabase/cms-types";
 import type { EntityStatus } from "@corabase/types";
-import type { AuthController, CollectionRegistryController, CollectionConfig, Entity, EntityValues } from "@corabase/cms-types";
+import type { AuthController, CollectionRegistryController, CollectionConfig, AdminRow, RowValues } from "@corabase/cms-types";
 import { deepEqual as equal } from "fast-equals";
 import { getIn, setIn } from "@corabase/forms";
 import {
@@ -9,10 +9,10 @@ import {
     evaluateCondition,
     getDefaultValuesFor,
     getCopyValues,
-    getEntityChildViews,
+    getRowChildViews,
     findRelation,
     resolveCollectionRelations,
-    EntityRelation
+    RowRelation
 } from "@corabase/cms-types";
 import { isPlainObject } from "@corabase/utils";
 import { z } from "zod";
@@ -308,11 +308,11 @@ export function getEditHandoffValues<M extends Record<string, unknown>>({
  * read: a new record opened with the static default.
  */
 function withConditionalDefaults<M extends Record<string, unknown>>(
-    values: Partial<EntityValues<M>>,
+    values: Partial<RowValues<M>>,
     properties: AdminCollection["properties"],
     path: string,
     authController: AuthController
-): Partial<EntityValues<M>> {
+): Partial<RowValues<M>> {
     let result = values;
     for (const [key, property] of Object.entries(properties ?? {})) {
         const rule = property?.conditions?.defaultValue;
@@ -352,21 +352,21 @@ function fillDeclaredDefaults(properties: AdminCollection["properties"], values:
     return result;
 }
 
-export function getInitialEntityValues<M extends Record<string, unknown>>(
+export function getInitialRowValues<M extends Record<string, unknown>>(
     authController: AuthController,
     collection: AdminCollection,
     path: string,
     status: "new" | "existing" | "copy",
-    entity: Entity<M> | undefined,
+    entity: AdminRow<M> | undefined,
     propertyConfigs?: Record<string, PropertyConfig>
-): Partial<EntityValues<M>> {
+): Partial<RowValues<M>> {
     const properties = collection.properties;
     if ((status === "existing" || status === "copy") && entity) {
-        let values: Partial<EntityValues<M>>;
+        let values: Partial<RowValues<M>>;
         if (!collection.alwaysApplyDefaultValues) {
             values = entity.values ?? getDefaultValuesFor(properties);
         } else {
-            values = fillDeclaredDefaults(properties, entity.values ?? {}) as Partial<EntityValues<M>>;
+            values = fillDeclaredDefaults(properties, entity.values ?? {}) as Partial<RowValues<M>>;
         }
         // A copy gets its own key, and leaves behind every relation it could
         // only take by re-pointing another row — see `getCopyValues`.
@@ -404,7 +404,7 @@ export function getParentLinkValues(
     registry: Pick<CollectionRegistryController, "getCollection" | "getParentEntityIds">,
     path: string,
     collection: CollectionConfig
-): Record<string, EntityRelation> {
+): Record<string, RowRelation> {
     // Asked of the registry first: only it knows where a slug ends, and a
     // slashed root slug (`content/de-DE/podcasts`) has no parent at all.
     if (registry.getParentEntityIds(path).length === 0) return {};
@@ -416,7 +416,7 @@ export function getParentLinkValues(
     const parent = registry.getCollection(segments.slice(0, -2).join("/"));
     if (!parent) return {};
 
-    const view = getEntityChildViews(parent).find(v => v.key === relationKey);
+    const view = getRowChildViews(parent).find(v => v.key === relationKey);
     if (view?.source.kind !== "relation" || view.source.mode !== "owned") return {};
     const link = findRelation(resolveCollectionRelations(parent), view.source.relationKey);
     if (!link || (link.kind !== "hasMany" && link.kind !== "hasOne") || link.sourceKey) return {};
@@ -426,7 +426,7 @@ export function getParentLinkValues(
         if (property?.type !== "relation") continue;
         const relation = childRelations[key];
         if (relation?.kind === "belongsTo" && relation.localKey === link.foreignKeyOnTarget) {
-            return { [key]: new EntityRelation(parentId, relation.targetSlug) };
+            return { [key]: new RowRelation(parentId, relation.targetSlug) };
         }
     }
     return {};

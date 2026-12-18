@@ -5,8 +5,8 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, render } from "@testing-library/react";
 import { CorabaseApiError } from "@corabase/types";
-import { type Entity } from "@corabase/cms-types";
-import type { AdminCollection, EntityCustomViewParams, FormContext } from "@corabase/cms-types";
+import { type AdminRow } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext } from "@corabase/cms-types";
 import type { OnSavedParams } from "../../src/types/components/EntityFormProps";
 
 class ResizeObserverStub {
@@ -19,7 +19,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -31,7 +31,7 @@ jest.mock("@corabase/app", () => {
     });
 });
 
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { rowOf, saving } from "../helpers/form_rows";
 
 /**
@@ -56,7 +56,7 @@ const collection: AdminCollection = {
 };
 
 let context: FormContext<Post>;
-function Capture({ formContext }: EntityCustomViewParams<Post>) {
+function Capture({ formContext }: RowCustomViewParams<Post>) {
     context = formContext;
     return null;
 }
@@ -70,12 +70,12 @@ const optional: AdminCollection = {
 
 function open(
     status: "new" | "existing",
-    onSubmit: (values: Post) => Promise<Entity<Post>>,
+    onSubmit: (values: Post) => Promise<AdminRow<Post>>,
     of = collection,
     onSaved?: (params: OnSavedParams) => void
 ) {
     const entity = status === "existing" ? { id: "1", path: "posts", values: { title: "Stored", price: 1 } } : undefined;
-    return render(<EntityForm<Post>
+    return render(<AdminRowForm<Post>
         path="posts"
         id={entity?.id}
         collection={of}
@@ -99,7 +99,7 @@ describe("autosave", () => {
         const payloads: Post[] = [];
         const onSubmit = jest.fn(async (values: Post) => {
             payloads.push(values);
-            return { id: "1", path: "posts", values } as Entity<Post>;
+            return { id: "1", path: "posts", values } as AdminRow<Post>;
         });
         return { payloads, onSubmit };
     };
@@ -146,7 +146,7 @@ describe("autosave", () => {
     });
 
     it("marks the fields a server refusal names, as Save does", async () => {
-        const onSubmit = jest.fn(async (): Promise<Entity<Post>> => {
+        const onSubmit = jest.fn(async (): Promise<AdminRow<Post>> => {
             throw new CorabaseApiError("'price' must be at most 100 (received 300).", {
                 status: 400,
                 details: { violations: [{ field: "price", code: "max", message: "'price' must be at most 100 (received 300)." }] }
@@ -179,7 +179,7 @@ describe("an autosave is a save", () => {
             // is what an update writes to.
             const id = context.status === "existing" ? String(context.id) : String(++created);
             writes.push({ values, id });
-            return { id, path: "notes", values: { body: values.body } } as Entity<Post>;
+            return { id, path: "notes", values: { body: values.body } } as AdminRow<Post>;
         });
         return { writes, onSubmit, created: () => created };
     }
@@ -211,7 +211,7 @@ describe("an autosave is a save", () => {
         const onSubmit = jest.fn(async (values: Post) => {
             writes.push(values);
             if (writes.length === 1) await new Promise<void>((resolve) => { release = resolve; });
-            return { id: "1", path: "notes", values: { body: values.body } } as Entity<Post>;
+            return { id: "1", path: "notes", values: { body: values.body } } as AdminRow<Post>;
         });
         open("new", onSubmit, optional);
 
@@ -269,7 +269,7 @@ describe("an autosave is a save", () => {
             const id = context.status === "existing" ? String(context.id) : String(++created);
             writes.push({ values, id });
             if (writes.length === 1) await new Promise<void>((resolve) => { release = resolve; });
-            return { id, path: "notes", values: { body: values.body } } as Entity<Post>;
+            return { id, path: "notes", values: { body: values.body } } as AdminRow<Post>;
         });
         const saved: OnSavedParams[] = [];
         open("new", onSubmit, optional, (params) => saved.push(params));
@@ -304,7 +304,7 @@ describe("an autosave is a save", () => {
         const onSubmit = jest.fn(async (values: Post) => {
             writes.push(values);
             if (writes.length === 1) await new Promise<void>((resolve) => { release = resolve; });
-            return { id: "1", path: "notes", values: { body: values.body } } as Entity<Post>;
+            return { id: "1", path: "notes", values: { body: values.body } } as AdminRow<Post>;
         });
         const saved: OnSavedParams[] = [];
         open("new", onSubmit, optional, (params) => saved.push(params));

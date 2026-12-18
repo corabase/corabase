@@ -1,5 +1,5 @@
 ---
-sourceHash: 539f65e7d736c38f
+sourceHash: 261297653b8816d0
 title: Vue d'ensemble du Frontend
 sidebar_label: Frontend
 description: "Construisez et personnalisez le panneau d'administration — Corabase CMS et Corabase Studio — avec React : contrôleurs, scaffold, routage et vues."
@@ -96,9 +96,9 @@ navigateur. Le backend n'importe rien depuis le frontend.
 | `tables` | Pour l'intégration et les tests : les tables à restituer à la place de celles servies par le serveur (`compileTables([...])`). Si spécifié, le serveur n'est pas sollicité |
 | `views` | Pages de premier niveau dans la navigation, ou un constructeur de celles-ci — voir [Vues personnalisées](#vues-personnalisées) |
 | `homePage` | Remplace la page d'accueil du contenu |
-| `entityViews` | Onglets d'enregistrement que n'importe quelle table peut référencer par leur `key` dans ses `entityViews` |
+| `rowViews` | Onglets d'enregistrement que n'importe quelle table peut référencer par leur `key` dans ses `rowViews` |
 | `collectionViews` | Modes de vue que n'importe quelle table peut référencer par leur `key` dans ses `customViews` |
-| `entityActions` | Actions d'enregistrement que n'importe quelle table peut référencer par leur `key` dans ses `entityActions` |
+| `rowActions` | Actions d'enregistrement que n'importe quelle table peut référencer par leur `key` dans ses `rowActions` |
 | `collectionEditor` | Options pour le contrôleur de schéma à travers lequel l'éditeur RLS de Studio enregistre (`readOnly`, `getAuthToken`) |
 | `navigationGroupMappings` | Groupes nommés et collections et vues associées à chacun, dans l'ordre |
 | `basePath` | Le préfixe d'URL sous lequel l'administration est montée, lorsque le routeur n'a pas de `basename` |
@@ -143,9 +143,9 @@ elles n'étaient même jamais lues par le composant :
 | `plugins` | Instances de plugins — voir [Plugins](/docs/plugins) |
 | `slots` | Contributions de slots déclarées directement, sans plugin |
 | `propertyConfigs` | Widgets de champs personnalisés, indexés par le nom qu'un champ spécifie dans `propertyConfig` |
-| `entityViews` | Onglets de vue d'entité personnalisés, disponibles pour toute table mentionnant leur `key` dans ses `entityViews` |
+| `rowViews` | Onglets de vue d'entité personnalisés, disponibles pour toute table mentionnant leur `key` dans ses `rowViews` |
 | `collectionViews` | Modes de vue de collection personnalisés, disponibles pour toute collection par `key` |
-| `entityActions` | Actions d'entité, disponibles pour toute table mentionnant leur `key` dans ses `entityActions` |
+| `rowActions` | Actions d'entité, disponibles pour toute table mentionnant leur `key` dans ses `rowActions` |
 | `effectiveRoleController` | Simuler un rôle différent lorsque le mode dev est actif |
 | `simulateAccess` | Afficher « Simuler l'accès », le contrôle d'administrateur qui exécute chaque vue de données en tant que rôle, utilisateur ou clé de service, en lecture seule, par rapport aux politiques réelles de sécurité au niveau des lignes (RLS). Désactivé sauf si `true` |
 | `modeController` | Confier à Corabase le mode clair/sombre de l'application hôte ; Corabase ne touche alors jamais à `<html>`, `prefers-color-scheme` ou localStorage — voir [Styles](#styles) |
@@ -183,7 +183,7 @@ rows[0].title;
 
 L'administration elle-même effectue le rendu d'un view model `Entity` — le wrapper `id` / `path` / `values`
 à partir duquel ses vues de collections et ses formulaires effectuent leur affichage, avec les dates sous forme d'objets `Date` et une
-relation sous forme d'`EntityRelation` (les classes de valeurs `EntityRelation`, `EntityReference`,
+relation sous forme d'`RowRelation` (les classes de valeurs `RowRelation`, `RowReference`,
 `GeoPoint` et `Vector` proviennent de `@corabase/cms-types`). Avant chaque écriture et
 chaque filtre, l'administration le convertit en valeurs réseau dans le navigateur — les relations sous forme de
 clés, les vecteurs sous forme de listes de nombres, les points sous forme de `{ latitude, longitude }`, les dates sous forme de texte ISO — afin que le serveur voie ce que n'importe quel autre client envoie. Cette couche est propre à l'administration et ne fait pas partie de
@@ -197,7 +197,7 @@ les édite.
 ## Une collection ou un enregistrement dans votre propre page
 
 Vous n'avez pas besoin de toute l'administration pour afficher une seule table. `<CollectionPanel>`,
-`<RecordForm>`, `<RecordDetail>` et `<FieldValue>` fonctionnent n'importe où sous
+`<RowForm>`, `<RowDetail>` et `<FieldValue>` fonctionnent n'importe où sous
 `<Corabase>` et un routeur React Router, sans aucun `<CorabaseCMS>`,
 `<CorabaseNavigation>` ou `<CorabaseShell>` : une collection avec les colonnes et la
 barre d'outils de votre choix, le formulaire d'un enregistrement avec seulement certains champs ou votre propre

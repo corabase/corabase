@@ -1,6 +1,6 @@
 import { FilterXIcon, iconSize, IconButton, Tooltip } from "@corabase/ui";
 import type { FilterValues } from "@corabase/types";
-import { EntityTableController } from "@corabase/cms-types";
+import { AdminTableController } from "@corabase/cms-types";
 import { useTranslation } from "@corabase/app";
 
 export function ClearFilterSortButton({
@@ -10,7 +10,7 @@ export function ClearFilterSortButton({
     compact
 }: {
     enabled: boolean;
-    tableController: EntityTableController;
+    tableController: AdminTableController;
     /**
      * The collection's fixed filter. Its fields are not the user's to clear,
      * so they do not count as a filter that is set.

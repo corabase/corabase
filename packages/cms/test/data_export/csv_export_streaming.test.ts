@@ -16,7 +16,7 @@
 import { describe, expect, jest, test } from "@jest/globals";
 import * as fs from "fs";
 import * as path from "path";
-import { createCsvExportWriter, downloadEntitiesExport } from "../../src/data_export/export/export";
+import { createCsvExportWriter, downloadRowsExport } from "../../src/data_export/export/export";
 import {
     dottedKeyEntities,
     dottedKeyProperties,
@@ -93,7 +93,7 @@ describe("a streamed CSV export", () => {
         expect(writer.finish().join("")).toBe("\"id\",\"name\"\r\n");
     });
 
-    test("downloadEntitiesExport writes the same file", async () => {
+    test("downloadRowsExport writes the same file", async () => {
         jest.spyOn(console, "warn").mockImplementation(() => undefined);
         jest.spyOn(console, "debug").mockImplementation(() => undefined);
         let blob: Blob | undefined;
@@ -102,7 +102,7 @@ describe("a streamed CSV export", () => {
             return "blob:export";
         };
         URL.revokeObjectURL = () => undefined;
-        downloadEntitiesExport({
+        downloadRowsExport({
             data: fixtureEntities(),
             additionalData: fixtureAdditional(),
             properties: fixtureProperties,

@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import type { SecurityOperation, TableDescriptor, User } from "@corabase/types";
-import type { Entity } from "@corabase/cms-types";
+import type { AdminRow } from "@corabase/cms-types";
 import { checkOperation, canReadCollection } from "@corabase/cms-types";
 import { collectionFromTable } from "../../src/tables";
 import { anonymous, column, posts, rules, signedIn, table, tags, users, uuidId } from "./fixtures";
@@ -23,7 +23,7 @@ const member = signedIn([], "member-1");
 
 function can(t: TableDescriptor, caller: Caller, row: Record<string, unknown> | null = null): Record<SecurityOperation, boolean> {
     const collection = collectionFromTable(t, { tables: [t] });
-    const entity: Entity | null = row ? { id: "1", path: t.slug, values: row } : null;
+    const entity: AdminRow | null = row ? { id: "1", path: t.slug, values: row } : null;
     const out = { select: false, insert: false, update: false, delete: false, all: false };
     for (const op of OPERATIONS) out[op] = checkOperation(collection, caller, entity, op);
     return out;

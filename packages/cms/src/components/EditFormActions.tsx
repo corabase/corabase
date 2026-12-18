@@ -1,14 +1,14 @@
 
 
 import type { FormContext } from "../types/fields";
-import type { EntityAction, EntityActionClickProps, SidePanelController, AdminCollection } from "@corabase/cms-types";
+import type { RowAction, RowActionClickProps, SidePanelController, AdminCollection } from "@corabase/cms-types";
 import React, { useMemo } from "react";
-import { CorabaseContext, Entity } from "@corabase/cms-types";
-import type { EntityFormActionsProps } from "../types/components/EntityFormActionsProps";
-import { copyEntityAction, deleteEntityAction, unlinkEntityAction } from "./common/default_entity_actions";
-import { entityActionName, mergeEntityActions, resolveEntityActionState } from "../util/entity_actions";
-import { resolveEntityAction } from "../util/resolutions";
-import { rowOfEntity } from "@corabase/app";
+import { CorabaseContext, AdminRow } from "@corabase/cms-types";
+import type { RowFormActionsProps } from "../types/components/EntityFormActionsProps";
+import { copyRowAction, deleteRowAction, unlinkRowAction } from "./common/default_entity_actions";
+import { rowActionName, mergeRowActions, resolveRowActionState } from "../util/entity_actions";
+import { resolveRowAction } from "../util/resolutions";
+import { rowOfAdminRow } from "@corabase/app";
 import { Button, CircularProgress, cls, defaultBorderMixin, DialogActions, IconButton, LoadingButton, Tooltip, Typography } from "@corabase/ui";
 import { AlertCircleIcon, iconSize } from "@corabase/ui";
 import {
@@ -44,11 +44,11 @@ export function EditFormActions({
     disabled,
     status,
     pluginActions,
-    openEntityMode,
+    openRowMode,
     showDefaultActions = true,
     navigateBack,
     formContext
-}: EntityFormActionsProps) {
+}: RowFormActionsProps) {
 
     const { canCreate, canDelete } = usePermissions();
     const context = useAdminContext();
@@ -62,26 +62,26 @@ export function EditFormActions({
     const childViewSource = useChildViewSource(path);
     const isLinkedChildView = childViewSource?.kind === "relation" && childViewSource.mode === "linked";
 
-    const entityActions = useMemo((): EntityAction[] => {
-        const customEntityActions = (collection.entityActions ?? [])
-            .map(action => resolveEntityAction(action, customizationController.entityActions))
-            .filter(Boolean) as EntityAction[];
+    const rowActions = useMemo((): RowAction[] => {
+        const customEntityActions = (collection.rowActions ?? [])
+            .map(action => resolveRowAction(action, customizationController.rowActions))
+            .filter(Boolean) as RowAction[];
         const createEnabled = canCreate(collection, path);
         const deleteEnabled = entity ? canDelete(collection, path, entity.values) : false;
         const disableActions = collection.disableDefaultActions ?? [];
-        const actions: EntityAction[] = [];
+        const actions: RowAction[] = [];
         if (createEnabled && !disableActions.includes("copy"))
-            actions.push(copyEntityAction);
+            actions.push(copyRowAction);
         if (deleteEnabled && !disableActions.includes("delete"))
-            actions.push(isLinkedChildView ? unlinkEntityAction : deleteEntityAction);
+            actions.push(isLinkedChildView ? unlinkRowAction : deleteRowAction);
         if (customEntityActions)
-            return mergeEntityActions(actions, customEntityActions);
+            return mergeRowActions(actions, customEntityActions);
         return actions;
-    }, [canCreate, canDelete, collection, path, customizationController.entityActions?.length, entity, collection.disableDefaultActions, isLinkedChildView]);
+    }, [canCreate, canDelete, collection, path, customizationController.rowActions?.length, entity, collection.disableDefaultActions, isLinkedChildView]);
 
     // Record actions stay in the footer whether or not the bar carries Save;
     // they are things you do *to* the record, not ways to leave the form.
-    const formActions = entityActions.filter(a => a.includeInForm === undefined || a.includeInForm);
+    const formActions = rowActions.filter(a => a.includeInForm === undefined || a.includeInForm);
 
     return buildBottomActions({
         savingError,
@@ -94,7 +94,7 @@ export function EditFormActions({
         status,
         sideDialogContext,
         pluginActions,
-        openEntityMode,
+        openRowMode,
         navigateBack,
         formContext,
         formex,
@@ -105,8 +105,8 @@ export function EditFormActions({
 
 type ActionsViewProps<M extends Record<string, unknown>> = {
     savingError: Error | undefined,
-    entity: Entity<M> | undefined,
-    formActions: EntityAction[],
+    entity: AdminRow<M> | undefined,
+    formActions: RowAction[],
     collection: AdminCollection,
     context: CorabaseContext,
     sidePanelController: SidePanelController,
@@ -114,7 +114,7 @@ type ActionsViewProps<M extends Record<string, unknown>> = {
     status: "new" | "existing" | "copy",
     sideDialogContext: SideDialogController,
     pluginActions?: React.ReactNode[],
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
     navigateBack: () => void;
     formContext: FormContext,
     formex: FormexController<Record<string, unknown>>;
@@ -134,7 +134,7 @@ function buildBottomActions<M extends Record<string, unknown>>({
     status,
     sideDialogContext,
     pluginActions,
-    openEntityMode,
+    openRowMode,
     navigateBack,
     formContext,
     formex,
@@ -145,8 +145,8 @@ function buildBottomActions<M extends Record<string, unknown>>({
 
     const hasErrors = Object.keys(formex.errors).length > 0 && formex.submitCount > 0;
     // "Save and close" only means something where there is something to close.
-    const canClose = openEntityMode === "side_panel" || openEntityMode === "dialog";
-    const showBackToDetail = collection.defaultEntityAction === "view" && status === "existing";
+    const canClose = openRowMode === "side_panel" || openRowMode === "dialog";
+    const showBackToDetail = collection.defaultRowAction === "view" && status === "existing";
 
     // When the container carries the actions — the entity view's identity bar
     // does — this renders nothing at all. A full-width bar holding a copy icon
@@ -172,7 +172,7 @@ function buildBottomActions<M extends Record<string, unknown>>({
 
                 const props = {
                     view: "form",
-                    row: entity ? rowOfEntity(entity, collection) : undefined,
+                    row: entity ? rowOfAdminRow(entity, collection) : undefined,
                     id: entity ? String(entity.id) : undefined,
                     // The slug, not the path a Firestore collection declares for
                     // its store: actions route, copy and delete by `path`, and
@@ -181,12 +181,12 @@ function buildBottomActions<M extends Record<string, unknown>>({
                     collection: collection,
                     context,
                     sidePanelController,
-                    openEntityMode,
+                    openRowMode,
                     navigateBack,
                     formContext
-                } satisfies EntityActionClickProps<Record<string, unknown>>;
+                } satisfies RowActionClickProps<Record<string, unknown>>;
 
-                const { enabled: isEnabled, disabledReason } = resolveEntityActionState(action, props);
+                const { enabled: isEnabled, disabledReason } = resolveRowActionState(action, props);
                 return (
                     <EntityActionButton
                         key={action.key ?? action.name ?? index}
@@ -258,14 +258,14 @@ function EntityActionButton({
     disabledReason,
     props
 }: {
-    action: EntityAction,
+    action: RowAction,
     enabled: boolean,
     disabledReason?: string,
-    props: EntityActionClickProps<Record<string, unknown>>
+    props: RowActionClickProps<Record<string, unknown>>
 }) {
     const snackbarController = useSnackbarController();
     const { t } = useTranslation();
-    const name = entityActionName(action, t);
+    const name = rowActionName(action, t);
     const [loading, setLoading] = React.useState(false);
     return <Tooltip
         title={disabledReason ? `${name}: ${disabledReason}` : name}>

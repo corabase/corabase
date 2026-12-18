@@ -1,9 +1,9 @@
 import { ReactNode } from "react";
 
 import type { AppViewsBuilder } from "../types/builders";
-import type { EntityCustomView } from "../types/entity_views";
+import type { RowCustomView } from "../types/entity_views";
 import type { CollectionCustomView } from "../types/collection_views";
-import type { EntityAction } from "../types/entity_actions";
+import type { RowAction } from "../types/entity_actions";
 import type { AppView, NavigationGroupMapping } from "./navigation";
 import type { AdminCollection } from "../admin_collection";
 import type { TableCustomization } from "../table_customization";
@@ -108,16 +108,16 @@ export interface CorabaseCMSConfig {
     views?: AppView[] | AppViewsBuilder;
 
     homePage?: ReactNode;
-    entityViews?: EntityCustomView[];
+    rowViews?: RowCustomView[];
 
     /**
      * Custom collection view modes available to every collection by `key`.
      * A collection opts into one by naming that key in `admin.customViews`,
-     * the same way `entityViews` works.
+     * the same way `rowViews` works.
      */
     collectionViews?: CollectionCustomView[];
 
-    entityActions?: EntityAction[];
+    rowActions?: RowAction[];
 
     /**
      * Centralized configuration for how collections and views are grouped

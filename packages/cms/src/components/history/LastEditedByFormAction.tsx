@@ -1,5 +1,5 @@
 import type { PluginFormActionProps } from "@corabase/cms-types";
-import { hasEntityId } from "../../util/identity";
+import { hasRowId } from "../../util/identity";
 import React from "react";
 ;
 import { LastEditedByIndicator } from "./LastEditedByIndicator";
@@ -14,7 +14,7 @@ export function LastEditedByFormAction({
     status,
     collection
 }: PluginFormActionProps) {
-    if (status === "new" || status === "copy" || !hasEntityId(id)) return null;
+    if (status === "new" || status === "copy" || !hasRowId(id)) return null;
     if (!collection.history) return null;
 
     return <LastEditedByIndicator

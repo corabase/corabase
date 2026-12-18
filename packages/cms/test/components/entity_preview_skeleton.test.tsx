@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render } from "@testing-library/react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 
 /**
  * A relation card that is still loading is drawn as the card it will be.
@@ -21,7 +21,7 @@ jest.mock("../../src/hooks/useSidePanel", () => ({
     useSidePanel: () => ({ open: jest.fn(), close: jest.fn(), replace: jest.fn() })
 }));
 jest.mock("../../src/hooks/useEntityDisplay", () => ({
-    useEntityTitle: ({ entity }: { entity: Entity<{ fullName: string }> }) => ({
+    useRowTitle: ({ entity }: { entity: AdminRow<{ fullName: string }> }) => ({
         value: entity.values.fullName,
         source: { key: "fullName", value: entity.values.fullName },
         loading: false
@@ -62,7 +62,7 @@ const contacts: AdminCollection = {
     display: { title: "fullName" }
 };
 
-const magnus: Entity<Record<string, unknown>> = {
+const magnus: AdminRow<Record<string, unknown>> = {
     id: "c-1",
     path: "contacts",
     values: { fullName: "Magnus Slind-Naslund", contactKind: "person", emailStatus: "verified" }

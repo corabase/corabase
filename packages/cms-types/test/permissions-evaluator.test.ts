@@ -1,4 +1,4 @@
-import { canCreateEntity, canEditEntity, canDeleteEntity, canReadCollection, checkOperation, CollectionConfig, AuthState, Entity } from "@corabase/cms-types";
+import { canCreateRow, canEditRow, canDeleteRow, canReadCollection, checkOperation, CollectionConfig, AuthState, AdminRow } from "@corabase/cms-types";
 import { User, SecurityRule } from "@corabase/types";
 
 describe("Permissions Evaluator", () => {
@@ -49,7 +49,7 @@ describe("Permissions Evaluator", () => {
         securityRules: rules
     });
 
-    const createMockEntity = (values: Record<string, unknown>): Entity => ({
+    const createMockEntity = (values: Record<string, unknown>): AdminRow => ({
         id: "entity-123",
         path: "test",
         values
@@ -60,9 +60,9 @@ describe("Permissions Evaluator", () => {
     test("1. Implicit fallback: no rules at all returns true (optimistic UI)", () => {
         const collection = createMockCollection();
         expect(canReadCollection(collection, mockAuthController)).toBe(true);
-        expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(true);
-        expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(true);
-        expect(canDeleteEntity(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canDeleteRow(collection, mockAuthController, "test", null)).toBe(true);
     });
 
     test("2. Empty rules array [] also returns true", () => {
@@ -85,15 +85,15 @@ access: "public" },
 roles: ["admin"] }
         ]);
         // Public insert
-        expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(true);
         // No update rule → denied
-        expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", null)).toBe(false);
         // select/delete need admin → denied for author
         expect(canReadCollection(collection, mockAuthController)).toBe(false);
-        expect(canDeleteEntity(collection, mockAuthController, "test", null)).toBe(false);
+        expect(canDeleteRow(collection, mockAuthController, "test", null)).toBe(false);
         // Admin can read and delete
         expect(canReadCollection(collection, adminAuthController)).toBe(true);
-        expect(canDeleteEntity(collection, adminAuthController, "test", null)).toBe(true);
+        expect(canDeleteRow(collection, adminAuthController, "test", null)).toBe(true);
     });
 
     test("6. 'all' operation matches every CRUD action", () => {
@@ -102,9 +102,9 @@ roles: ["admin"] }
 roles: ["author"] }
         ]);
         expect(canReadCollection(collection, mockAuthController)).toBe(true);
-        expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(true);
-        expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(true);
-        expect(canDeleteEntity(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canDeleteRow(collection, mockAuthController, "test", null)).toBe(true);
         // Admin lacks 'author' role
         expect(canReadCollection(collection, adminAuthController)).toBe(false);
     });
@@ -118,14 +118,14 @@ roles: ["author"] }
         ]);
         // Admin: all operations
         expect(canReadCollection(collection, adminAuthController)).toBe(true);
-        expect(canCreateEntity(collection, adminAuthController, "test", null)).toBe(true);
-        expect(canEditEntity(collection, adminAuthController, "test", null)).toBe(true);
-        expect(canDeleteEntity(collection, adminAuthController, "test", null)).toBe(true);
+        expect(canCreateRow(collection, adminAuthController, "test", null)).toBe(true);
+        expect(canEditRow(collection, adminAuthController, "test", null)).toBe(true);
+        expect(canDeleteRow(collection, adminAuthController, "test", null)).toBe(true);
         // Author: only update, not read/create/delete
-        expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", null)).toBe(true);
         expect(canReadCollection(collection, mockAuthController)).toBe(false);
-        expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(false);
-        expect(canDeleteEntity(collection, mockAuthController, "test", null)).toBe(false);
+        expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(false);
+        expect(canDeleteRow(collection, mockAuthController, "test", null)).toBe(false);
     });
 
     test("8. Unknown operation name in rule is silently ignored", () => {
@@ -178,9 +178,9 @@ roles }
 access: "public",
 roles: [] }
         ]);
-        expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(true);
-        expect(canCreateEntity(collection, unauthenticatedController, "test", null)).toBe(true);
-        expect(canCreateEntity(collection, adminAuthController, "test", null)).toBe(true);
+        expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canCreateRow(collection, unauthenticatedController, "test", null)).toBe(true);
+        expect(canCreateRow(collection, adminAuthController, "test", null)).toBe(true);
     });
 
     test("12. Undefined roles on a public rule grants access to everyone", () => {
@@ -188,8 +188,8 @@ roles: [] }
             { operation: "insert",
 access: "public" }
         ]);
-        expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(true);
-        expect(canCreateEntity(collection, unauthenticatedController, "test", null)).toBe(true);
+        expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canCreateRow(collection, unauthenticatedController, "test", null)).toBe(true);
     });
 
     test("13. No rules match user's role → implicit deny", () => {
@@ -218,8 +218,8 @@ roles: ["public"] }
             { operation: "insert",
 roles: ["editor", "user", "moderator"] }
         ]);
-        expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(true); // 'user' matches
-        expect(canCreateEntity(collection, adminAuthController, "test", null)).toBe(false); // 'admin' doesn't match
+        expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(true); // 'user' matches
+        expect(canCreateRow(collection, adminAuthController, "test", null)).toBe(false); // 'admin' doesn't match
     });
 
     test("16. Unknown role in rule denies everyone", () => {
@@ -227,9 +227,9 @@ roles: ["editor", "user", "moderator"] }
             { operation: "insert",
 roles: ["unknown_role_xyz"] }
         ]);
-        expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(false);
-        expect(canCreateEntity(collection, adminAuthController, "test", null)).toBe(false);
-        expect(canCreateEntity(collection, unauthenticatedController, "test", null)).toBe(false);
+        expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(false);
+        expect(canCreateRow(collection, adminAuthController, "test", null)).toBe(false);
+        expect(canCreateRow(collection, unauthenticatedController, "test", null)).toBe(false);
     });
 
     // ─── Section 4: Access Shortcuts (access: "public") ───────────────────────────
@@ -252,8 +252,8 @@ ownerField: "user_id" }
         ]);
         const owned = createMockEntity({ user_id: "user-123" });
         const notOwned = createMockEntity({ user_id: "other-user" });
-        expect(canEditEntity(collection, mockAuthController, "test", owned)).toBe(true);
-        expect(canEditEntity(collection, mockAuthController, "test", notOwned)).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", owned)).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", notOwned)).toBe(false);
     });
 
     test("19. ownerField: unauthenticated user (no uid) cannot own any entity", () => {
@@ -262,7 +262,7 @@ ownerField: "user_id" }
 ownerField: "user_id" }
         ]);
         const entity = createMockEntity({ user_id: "user-123" });
-        expect(canEditEntity(collection, unauthenticatedController, "test", entity)).toBe(false);
+        expect(canEditRow(collection, unauthenticatedController, "test", entity)).toBe(false);
     });
 
     test("20. ownerField with null entity is OPTIMISTICALLY enabled (UI has no data yet)", () => {
@@ -272,9 +272,9 @@ ownerField: "user_id" }
             { operation: "update",
 ownerField: "user_uid" }
         ]);
-        expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", null)).toBe(true);
         // Even unauthenticated! The button shows, backend blocks.
-        expect(canEditEntity(collection, unauthenticatedController, "test", null)).toBe(true);
+        expect(canEditRow(collection, unauthenticatedController, "test", null)).toBe(true);
     });
 
     test("21. ownerField: admin cannot bypass ownerField without an 'admin' role rule", () => {
@@ -285,9 +285,9 @@ ownerField: "user_id" }
         const adminOwnedEntity = createMockEntity({ user_id: "admin-123" });
         const regularEntity = createMockEntity({ user_id: "user-123" });
         // Admin owns this entity
-        expect(canEditEntity(collection, adminAuthController, "test", adminOwnedEntity)).toBe(true);
+        expect(canEditRow(collection, adminAuthController, "test", adminOwnedEntity)).toBe(true);
         // Admin does NOT own this entity — denied!
-        expect(canEditEntity(collection, adminAuthController, "test", regularEntity)).toBe(false);
+        expect(canEditRow(collection, adminAuthController, "test", regularEntity)).toBe(false);
     });
 
     test("22. ownerField used in a delete rule", () => {
@@ -297,8 +297,8 @@ ownerField: "author_uid" }
         ]);
         const owned = createMockEntity({ author_uid: "user-123" });
         const notOwned = createMockEntity({ author_uid: "someone-else" });
-        expect(canDeleteEntity(collection, mockAuthController, "test", owned)).toBe(true);
-        expect(canDeleteEntity(collection, mockAuthController, "test", notOwned)).toBe(false);
+        expect(canDeleteRow(collection, mockAuthController, "test", owned)).toBe(true);
+        expect(canDeleteRow(collection, mockAuthController, "test", notOwned)).toBe(false);
     });
 
     // ─── Section 6: SQL AST Evaluation ───────────────────────────────────────────
@@ -308,8 +308,8 @@ ownerField: "author_uid" }
             { operation: "update",
 using: "status = 'published'" }
         ]);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ status: "published" }))).toBe(true);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ status: "draft" }))).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ status: "published" }))).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ status: "draft" }))).toBe(false);
     });
 
     test("24. AST: simple inequality check", () => {
@@ -317,8 +317,8 @@ using: "status = 'published'" }
             { operation: "update",
 using: "status != 'archived'" }
         ]);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ status: "draft" }))).toBe(true);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ status: "archived" }))).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ status: "draft" }))).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ status: "archived" }))).toBe(false);
     });
 
     test("25. AST: current_setting('app.user_id') comparison", () => {
@@ -326,8 +326,8 @@ using: "status != 'archived'" }
             { operation: "update",
 using: "author_uid = current_setting('app.user_id')" }
         ]);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ author_uid: "user-123" }))).toBe(true);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ author_uid: "other" }))).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ author_uid: "user-123" }))).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ author_uid: "other" }))).toBe(false);
     });
 
     test("26. AST: current_setting reversed operand order", () => {
@@ -335,8 +335,8 @@ using: "author_uid = current_setting('app.user_id')" }
             { operation: "update",
 using: "current_setting('app.user_id') = author_uid" }
         ]);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ author_uid: "user-123" }))).toBe(true);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ author_uid: "other" }))).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ author_uid: "user-123" }))).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ author_uid: "other" }))).toBe(false);
     });
 
     test("27. AST: current_setting with extra whitespace in SQL string", () => {
@@ -344,8 +344,8 @@ using: "current_setting('app.user_id') = author_uid" }
             { operation: "update",
 using: "author_uid=current_setting (  'app.user_id'  )" }
         ]);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ author_uid: "user-123" }))).toBe(true);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ author_uid: "other" }))).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ author_uid: "user-123" }))).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ author_uid: "other" }))).toBe(false);
     });
 
     test("28. AST: complex SQL with AND/OR is evaluated by the parser", () => {
@@ -356,12 +356,12 @@ using: "status IN ('published', 'draft') AND author_id = current_setting('app.us
         // IN clause is optimistic true, but AND requires author_id to match user uid
         const mismatchEntity = createMockEntity({ status: "archived",
 author_id: "someone-else" });
-        expect(canEditEntity(collection, mockAuthController, "test", mismatchEntity)).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", mismatchEntity)).toBe(false);
 
         // When author_id matches the current user, AND passes
         const matchingEntity = createMockEntity({ status: "published",
 author_id: "user-123" });
-        expect(canEditEntity(collection, mockAuthController, "test", matchingEntity)).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", matchingEntity)).toBe(true);
     });
 
     test("29. AST: null entity ALWAYS optimistically passes SQL evaluation", () => {
@@ -370,7 +370,7 @@ author_id: "user-123" });
 using: "status = 'published'" }
         ]);
         // Even a simple parseable SQL works optimistically with null entity
-        expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", null)).toBe(true);
     });
 
     // ─── Section 7: using AND withCheck (both must pass) ─────────────────────────
@@ -383,8 +383,8 @@ withCheck: "title_length > 5" }
         ]);
         // As the entity values are strings, title_length > 5 won't parse cleanly → optimistic true for withCheck
         // status = 'draft' WILL parse and must match
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ status: "draft" }))).toBe(true);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ status: "published" }))).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ status: "draft" }))).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ status: "published" }))).toBe(false);
     });
 
     test("31. using passes but withCheck fails → rule denied", () => {
@@ -396,7 +396,7 @@ withCheck: "visibility = 'public'" }
         const entity = createMockEntity({ status: "draft",
 visibility: "private" });
         // using passes (status is 'draft'), withCheck fails (visibility is 'private')
-        expect(canEditEntity(collection, mockAuthController, "test", entity)).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", entity)).toBe(false);
     });
 
     test("32. withCheck without using: evaluated independently", () => {
@@ -405,8 +405,8 @@ visibility: "private" });
 using: "true",
 withCheck: "status = 'draft'" }
         ]);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ status: "draft" }))).toBe(true);
-        expect(canEditEntity(collection, mockAuthController, "test", createMockEntity({ status: "published" }))).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ status: "draft" }))).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", createMockEntity({ status: "published" }))).toBe(false);
     });
 
     // ─── Section 8: Permissive Mode ───────────────────────────────────────────────
@@ -423,11 +423,11 @@ mode: "permissive" }
         const owned = createMockEntity({ user_id: "user-123" });
         const notOwned = createMockEntity({ user_id: "other" });
         // Admin: first rule passes
-        expect(canEditEntity(collection, adminAuthController, "test", notOwned)).toBe(true);
+        expect(canEditRow(collection, adminAuthController, "test", notOwned)).toBe(true);
         // Author: second rule passes for owned entity
-        expect(canEditEntity(collection, mockAuthController, "test", owned)).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", owned)).toBe(true);
         // Author: neither rule passes for unowned entity
-        expect(canEditEntity(collection, mockAuthController, "test", notOwned)).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", notOwned)).toBe(false);
     });
 
     test("34. A single permissive rule that fails → denied", () => {
@@ -436,7 +436,7 @@ mode: "permissive" }
 roles: ["admin"],
 mode: "permissive" }
         ]);
-        expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", null)).toBe(false);
     });
 
     // ─── Section 9: Restrictive Mode ────────────────────────────────────────────
@@ -465,8 +465,8 @@ using: "owner_id = current_setting('app.user_id')" }
         ]);
         const owned = createMockEntity({ owner_id: "user-123" });
         const notOwned = createMockEntity({ owner_id: "other-user" });
-        expect(canEditEntity(collection, mockAuthController, "test", owned)).toBe(true);
-        expect(canEditEntity(collection, mockAuthController, "test", notOwned)).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", owned)).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", notOwned)).toBe(false);
     });
 
     test("37. Restrictive rule with role filter: only applies to users with that role", () => {
@@ -485,13 +485,13 @@ using: "status = 'published'" }
         const publishedEntity = createMockEntity({ status: "published" });
 
         // Admin has no "author" role → restrictive rule does NOT apply to admin → permissive grants true
-        expect(canEditEntity(collection, adminAuthController, "test", draftEntity)).toBe(true);
+        expect(canEditRow(collection, adminAuthController, "test", draftEntity)).toBe(true);
 
         // Author HAS "author" role → restrictive rule applies → draft fails restrictive → denied
-        expect(canEditEntity(collection, mockAuthController, "test", draftEntity)).toBe(false);
+        expect(canEditRow(collection, mockAuthController, "test", draftEntity)).toBe(false);
 
         // Author + published → restrictive passes → permissive grants true
-        expect(canEditEntity(collection, mockAuthController, "test", publishedEntity)).toBe(true);
+        expect(canEditRow(collection, mockAuthController, "test", publishedEntity)).toBe(true);
     });
 
     test("38. Restrictive rule fails immediately, does not continue to permissive", () => {
@@ -507,14 +507,14 @@ using: "status = 'draft'" }
 
         // With null entity: evaluateAST("status = 'draft'", ..., null) → true (optimistic)
         // So restrictive passes → permissive also passes → true
-        expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(true);
+        expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(true);
 
         // With real entity that fails the restrictive check: immediate deny
         const publishedEntity = createMockEntity({ status: "published" });
-        expect(canCreateEntity(collection, mockAuthController, "test", publishedEntity)).toBe(false);
+        expect(canCreateRow(collection, mockAuthController, "test", publishedEntity)).toBe(false);
 
         const draftEntity = createMockEntity({ status: "draft" });
-        expect(canCreateEntity(collection, mockAuthController, "test", draftEntity)).toBe(true);
+        expect(canCreateRow(collection, mockAuthController, "test", draftEntity)).toBe(true);
     });
 
     // ─── Section 10: UI Enablability (null entity = optimistic) ─────────────────
@@ -524,23 +524,23 @@ using: "status = 'draft'" }
         test("39. Create: role-gated rule → disabled for non-matching user", () => {
             const collection = createMockCollection([{ operation: "insert",
 roles: ["admin"] }]);
-            expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(false);
-            expect(canCreateEntity(collection, adminAuthController, "test", null)).toBe(true);
-            expect(canCreateEntity(collection, unauthenticatedController, "test", null)).toBe(false);
+            expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canCreateRow(collection, adminAuthController, "test", null)).toBe(true);
+            expect(canCreateRow(collection, unauthenticatedController, "test", null)).toBe(false);
         });
 
         test("40. Edit: role-gated rule → disabled for non-matching user", () => {
             const collection = createMockCollection([{ operation: "update",
 roles: ["admin"] }]);
-            expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(false);
-            expect(canEditEntity(collection, adminAuthController, "test", null)).toBe(true);
+            expect(canEditRow(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canEditRow(collection, adminAuthController, "test", null)).toBe(true);
         });
 
         test("41. Delete: role-gated rule → disabled for non-matching user", () => {
             const collection = createMockCollection([{ operation: "delete",
 roles: ["admin"] }]);
-            expect(canDeleteEntity(collection, mockAuthController, "test", null)).toBe(false);
-            expect(canDeleteEntity(collection, adminAuthController, "test", null)).toBe(true);
+            expect(canDeleteRow(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canDeleteRow(collection, adminAuthController, "test", null)).toBe(true);
         });
 
         test("42. Read: role-gated rule → disabled for non-matching user", () => {
@@ -555,23 +555,23 @@ roles: ["admin"] }]);
                 { operation: "insert",
 using: "status = 'published' AND id IN (SELECT id FROM drafts)" }
             ]);
-            expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(true);
+            expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(true);
         });
 
         test("44. Edit: ownerField with null entity → optimistically enabled", () => {
             const collection = createMockCollection([{ operation: "update",
 ownerField: "user_uid" }]);
-            expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(true);
+            expect(canEditRow(collection, mockAuthController, "test", null)).toBe(true);
             // Even unauth! Backend will block.
-            expect(canEditEntity(collection, unauthenticatedController, "test", null)).toBe(true);
+            expect(canEditRow(collection, unauthenticatedController, "test", null)).toBe(true);
         });
 
         test("45. Delete: public rule → everyone enabled", () => {
             const collection = createMockCollection([{ operation: "delete",
 access: "public" }]);
-            expect(canDeleteEntity(collection, unauthenticatedController, "test", null)).toBe(true);
-            expect(canDeleteEntity(collection, mockAuthController, "test", null)).toBe(true);
-            expect(canDeleteEntity(collection, adminAuthController, "test", null)).toBe(true);
+            expect(canDeleteRow(collection, unauthenticatedController, "test", null)).toBe(true);
+            expect(canDeleteRow(collection, mockAuthController, "test", null)).toBe(true);
+            expect(canDeleteRow(collection, adminAuthController, "test", null)).toBe(true);
         });
 
         test("46. Read: sole restrictive rule → disabled for everyone", () => {
@@ -595,8 +595,8 @@ mode: "restrictive",
 using: "status = 'published'" }
             ]);
             // null entity → restrictive evaluateAST returns true (optimistic) → passes → permissive grants → true
-            expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(true);
-            expect(canCreateEntity(collection, unauthenticatedController, "test", null)).toBe(true);
+            expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(true);
+            expect(canCreateRow(collection, unauthenticatedController, "test", null)).toBe(true);
         });
 
         test("48. Create: admin-permissive + author-restrictive → admin enabled, author disabled (null entity)", () => {
@@ -610,11 +610,11 @@ mode: "restrictive",
 using: "status = 'draft'" }
             ]);
             // Admin: only the permissive rule applies → true
-            expect(canCreateEntity(collection, adminAuthController, "test", null)).toBe(true);
+            expect(canCreateRow(collection, adminAuthController, "test", null)).toBe(true);
             // Author: restrictive rule applies + passes (null-optimistic), BUT no permissive rule → false
-            expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(false);
             // Unauth: no rules apply → false
-            expect(canCreateEntity(collection, unauthenticatedController, "test", null)).toBe(false);
+            expect(canCreateRow(collection, unauthenticatedController, "test", null)).toBe(false);
         });
 
         test("49. Edit: any rule without matching op → disabled", () => {
@@ -622,8 +622,8 @@ using: "status = 'draft'" }
                 { operation: "insert",
 access: "public" }
             ]);
-            expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(false);
-            expect(canEditEntity(collection, unauthenticatedController, "test", null)).toBe(false);
+            expect(canEditRow(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canEditRow(collection, unauthenticatedController, "test", null)).toBe(false);
         });
 
         test("50. All CRUD disabled when all rules have unknown role", () => {
@@ -631,9 +631,9 @@ access: "public" }
                 { operation: "all",
 roles: ["nonexistent_role"] }
             ]);
-            expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(false);
-            expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(false);
-            expect(canDeleteEntity(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canEditRow(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canDeleteRow(collection, mockAuthController, "test", null)).toBe(false);
             expect(canReadCollection(collection, mockAuthController)).toBe(false);
         });
     });
@@ -651,9 +651,9 @@ mode: "permissive" },
 roles: ["author"],
 mode: "permissive" }
             ]);
-            expect(canCreateEntity(collection, adminAuthController, "test", null)).toBe(true);
-            expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(true);
-            expect(canCreateEntity(collection, unauthenticatedController, "test", null)).toBe(false);
+            expect(canCreateRow(collection, adminAuthController, "test", null)).toBe(true);
+            expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(true);
+            expect(canCreateRow(collection, unauthenticatedController, "test", null)).toBe(false);
         });
 
         test("52. Admin can delete anything, author only their own entities", () => {
@@ -666,10 +666,10 @@ ownerField: "author_uid" }
             const authorEntity = createMockEntity({ author_uid: "user-123" });
             const hackerEntity = createMockEntity({ author_uid: "hacker" });
 
-            expect(canDeleteEntity(collection, adminAuthController, "test", authorEntity)).toBe(true);
-            expect(canDeleteEntity(collection, adminAuthController, "test", hackerEntity)).toBe(true);
-            expect(canDeleteEntity(collection, mockAuthController, "test", authorEntity)).toBe(true);
-            expect(canDeleteEntity(collection, mockAuthController, "test", hackerEntity)).toBe(false);
+            expect(canDeleteRow(collection, adminAuthController, "test", authorEntity)).toBe(true);
+            expect(canDeleteRow(collection, adminAuthController, "test", hackerEntity)).toBe(true);
+            expect(canDeleteRow(collection, mockAuthController, "test", authorEntity)).toBe(true);
+            expect(canDeleteRow(collection, mockAuthController, "test", hackerEntity)).toBe(false);
         });
 
         test("53. Role OR owner combinded: admin by role, others by ownership", () => {
@@ -684,9 +684,9 @@ mode: "permissive" }
             const owned = createMockEntity({ user_id: "user-123" });
             const notOwned = createMockEntity({ user_id: "other" });
 
-            expect(canEditEntity(collection, adminAuthController, "test", notOwned)).toBe(true);
-            expect(canEditEntity(collection, mockAuthController, "test", owned)).toBe(true);
-            expect(canEditEntity(collection, mockAuthController, "test", notOwned)).toBe(false);
+            expect(canEditRow(collection, adminAuthController, "test", notOwned)).toBe(true);
+            expect(canEditRow(collection, mockAuthController, "test", owned)).toBe(true);
+            expect(canEditRow(collection, mockAuthController, "test", notOwned)).toBe(false);
         });
 
         test("54. 'all' rule permissive base + specific delete restrictive", () => {
@@ -704,9 +704,9 @@ using: "is_deletable = 'true'" }
             // Reading still works (only 'all' permissive applies to select)
             expect(canReadCollection(collection, mockAuthController)).toBe(true);
             // Deletable entity passes restrictive
-            expect(canDeleteEntity(collection, mockAuthController, "test", deletable)).toBe(true);
+            expect(canDeleteRow(collection, mockAuthController, "test", deletable)).toBe(true);
             // Non-deletable entity fails restrictive
-            expect(canDeleteEntity(collection, mockAuthController, "test", notDeletable)).toBe(false);
+            expect(canDeleteRow(collection, mockAuthController, "test", notDeletable)).toBe(false);
         });
 
         test("55. Three-user-role scenario: platform role hierarchy", () => {
@@ -735,19 +735,19 @@ roles: ["admin"] } // delete admin only
 
             // Admin
             expect(canReadCollection(collection, adminAuthController)).toBe(true);
-            expect(canCreateEntity(collection, adminAuthController, "test", null)).toBe(true);
-            expect(canEditEntity(collection, adminAuthController, "test", null)).toBe(true);
-            expect(canDeleteEntity(collection, adminAuthController, "test", null)).toBe(true);
+            expect(canCreateRow(collection, adminAuthController, "test", null)).toBe(true);
+            expect(canEditRow(collection, adminAuthController, "test", null)).toBe(true);
+            expect(canDeleteRow(collection, adminAuthController, "test", null)).toBe(true);
             // Editor
             expect(canReadCollection(collection, editorAuth)).toBe(true);
-            expect(canCreateEntity(collection, editorAuth, "test", null)).toBe(true);
-            expect(canEditEntity(collection, editorAuth, "test", null)).toBe(false);
-            expect(canDeleteEntity(collection, editorAuth, "test", null)).toBe(false);
+            expect(canCreateRow(collection, editorAuth, "test", null)).toBe(true);
+            expect(canEditRow(collection, editorAuth, "test", null)).toBe(false);
+            expect(canDeleteRow(collection, editorAuth, "test", null)).toBe(false);
             // Author (mockUser)
             expect(canReadCollection(collection, mockAuthController)).toBe(true);
-            expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(false);
-            expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(false);
-            expect(canDeleteEntity(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canEditRow(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canDeleteRow(collection, mockAuthController, "test", null)).toBe(false);
             // Unauth
             expect(canReadCollection(collection, unauthenticatedController)).toBe(false);
         });
@@ -782,17 +782,17 @@ author_id: "user-123" });
 author_id: "someone-else" });
 
             // Author can create (null entity, optimistic)
-            expect(canCreateEntity(collection, mockAuthController, "test", null)).toBe(true);
+            expect(canCreateRow(collection, mockAuthController, "test", null)).toBe(true);
             // Author can edit their own draft
-            expect(canEditEntity(collection, mockAuthController, "test", draft)).toBe(true);
+            expect(canEditRow(collection, mockAuthController, "test", draft)).toBe(true);
             // Author CANNOT edit their own published content (status = 'published' fails using)
-            expect(canEditEntity(collection, mockAuthController, "test", published)).toBe(false);
+            expect(canEditRow(collection, mockAuthController, "test", published)).toBe(false);
             // Author CANNOT edit others' drafts
-            expect(canEditEntity(collection, mockAuthController, "test", othersDraft)).toBe(false);
+            expect(canEditRow(collection, mockAuthController, "test", othersDraft)).toBe(false);
             // Author CANNOT delete
-            expect(canDeleteEntity(collection, mockAuthController, "test", null)).toBe(false);
+            expect(canDeleteRow(collection, mockAuthController, "test", null)).toBe(false);
             // Admin CAN delete
-            expect(canDeleteEntity(collection, adminAuthController, "test", null)).toBe(true);
+            expect(canDeleteRow(collection, adminAuthController, "test", null)).toBe(true);
         });
 
         test("57. Unauthenticated user: ownerField rule denies, SQL rule without roles still grants", () => {
@@ -811,7 +811,7 @@ using: "status = 'draft'" }
             ]);
             const draftOwned = createMockEntity({ user_id: null,
 status: "draft" });
-            expect(canEditEntity(collection, unauthenticatedController, "test", draftOwned)).toBe(true);
+            expect(canEditRow(collection, unauthenticatedController, "test", draftOwned)).toBe(true);
 
             // To actually restrict unauthenticated users, the 3rd rule needs a role guard:
             const restrictedCollection = createMockCollection([
@@ -823,13 +823,13 @@ ownerField: "user_id" },
 roles: ["author"],
 using: "status = 'draft'" }
             ]);
-            expect(canEditEntity(collection, unauthenticatedController, "test", draftOwned)).toBe(true);
+            expect(canEditRow(collection, unauthenticatedController, "test", draftOwned)).toBe(true);
 
             // `true`, not `false`, and the change is in `evaluatePolicy` rather
             // than here. The ownerField rule compares `user_id` (null on this
             // row) against the uid, and a comparison against NULL is now
             // "unknown" — SQL's answer — where it used to be a flat `false`.
-            // `canEditEntity` gates optimistically (`onUnknown: "allow"`), so
+            // `canEditRow` gates optimistically (`onUnknown: "allow"`), so
             // an undecided rule shows the button.
             //
             // The old `false` matched Postgres here by accident and diverged
@@ -839,7 +839,7 @@ using: "status = 'draft'" }
             // subquery) and "SQL would answer NULL, so the row is definitively
             // not granted" are both spelled "unknown", and only the first
             // deserves optimism. Recorded in docs/verification.md.
-            expect(canEditEntity(restrictedCollection, unauthenticatedController, "test", draftOwned)).toBe(true);
+            expect(canEditRow(restrictedCollection, unauthenticatedController, "test", draftOwned)).toBe(true);
 
             // Fail-closed callers — every enforcement path — are unaffected:
             // an undecided rule denies.
@@ -852,7 +852,7 @@ using: "status = 'draft'" }
             const collection = createMockCollection([{ operation: "insert",
 roles: ["admin"] }]);
             const blankAuth: AuthState<User> = { user: null };
-            expect(canCreateEntity(collection, blankAuth, "test", null)).toBe(false);
+            expect(canCreateRow(collection, blankAuth, "test", null)).toBe(false);
         });
 
         test("59. SQL injection-like string in 'using' is safely treated as unparseable → optimistic", () => {
@@ -861,7 +861,7 @@ roles: ["admin"] }]);
 using: "\"); DROP TABLE users; --" }
             ]);
             // Frontend never executes SQL, just parses. Malformed string → optimistic pass
-            expect(canEditEntity(collection, mockAuthController, "test", null)).toBe(true);
+            expect(canEditRow(collection, mockAuthController, "test", null)).toBe(true);
         });
     });
 });

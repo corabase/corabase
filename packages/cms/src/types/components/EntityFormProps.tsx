@@ -1,16 +1,16 @@
 import { EntityStatus } from "@corabase/types";
 
-import { EntityCustomViewParams, AdminCollection } from "@corabase/cms-types";
+import { RowCustomViewParams, AdminCollection } from "@corabase/cms-types";
 import { FormContext } from "../fields";
 import { FormexController } from "./formex";
-import { EntityFormActionsProps } from "./EntityFormActionsProps";
+import { RowFormActionsProps } from "./EntityFormActionsProps";
 
 /**
- * Props for the headless EntityForm component.
+ * Props for the headless AdminRowForm component.
  * This form can be used without admin context — all backend concerns
  * (save, caching, analytics, plugin slots) are provided via callbacks.
  */
-export type EntityFormProps<M extends Record<string, unknown>> = {
+export type AdminRowFormProps<M extends Record<string, unknown>> = {
     path: string;
     fullIdPath?: string;
     collection: AdminCollection<M>;
@@ -36,7 +36,7 @@ export type EntityFormProps<M extends Record<string, unknown>> = {
     /** Called with the record as it now is, after each save: its row and its id. */
     onRowChange?: (params: { row: Record<string, unknown>; id: string }) => void;
     formex?: FormexController<M>;
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
     /**
      * If true, the form will be disabled and no actions will be available
      */
@@ -46,7 +46,7 @@ export type EntityFormProps<M extends Record<string, unknown>> = {
      */
     showDefaultActions?: boolean;
 
-    EntityFormActionsComponent?: React.FC<EntityFormActionsProps>;
+    EntityFormActionsComponent?: React.FC<RowFormActionsProps>;
 
     navigateBack?: () => void;
 
@@ -57,7 +57,7 @@ export type EntityFormProps<M extends Record<string, unknown>> = {
      * `formView.Builder` and an entity view declared with `includeActions` both
      * arrive here.
      */
-    Builder?: React.ComponentType<EntityCustomViewParams<M>>;
+    Builder?: React.ComponentType<RowCustomViewParams<M>>;
 
     /**
      * Passed through to {@link Builder}: the path of parents above this record,
@@ -105,14 +105,14 @@ export type EntityFormProps<M extends Record<string, unknown>> = {
     /**
      * Called on form submit with the values to save; resolves with the record
      * as saved — its row, as the server sends it, and its id.
-     * The EntityFormBinding wrapper provides this automatically.
-     * When using EntityForm standalone, provide your own save logic.
+     * The RowFormBinding wrapper provides this automatically.
+     * When using AdminRowForm standalone, provide your own save logic.
      */
     onSubmit?: (values: M, formex: FormexController<M>) => Promise<{ row: Record<string, unknown>; id: string | number } | void> | void;
 
     /**
      * Called when form values change (deferred).
-     * The EntityFormBinding wrapper uses this for entity caching.
+     * The RowFormBinding wrapper uses this for entity caching.
      */
     onValuesChangeDeferred?: (values: M, controller: FormexController<M>) => void;
 
@@ -123,7 +123,7 @@ export type EntityFormProps<M extends Record<string, unknown>> = {
 
     /**
      * Validate that a field value is unique.
-     * The EntityFormBinding wrapper provides this via the data layer.
+     * The RowFormBinding wrapper provides this via the data layer.
      */
     uniqueFieldValidator?: (params: { name: string; value: unknown }) => Promise<boolean>;
 
@@ -131,7 +131,7 @@ export type EntityFormProps<M extends Record<string, unknown>> = {
      * Properties a new record takes from its address rather than from the
      * user: the link back to the parent of a record created under
      * `parent/{id}/{relation}`. Shown and disabled while the record is new.
-     * The EntityFormBinding wrapper fills these in.
+     * The RowFormBinding wrapper fills these in.
      */
     lockedPropertyKeys?: string[];
 

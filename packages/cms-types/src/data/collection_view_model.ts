@@ -1,15 +1,15 @@
 /**
  * The admin's view model of the rows the data layer serves.
  *
- * `@corabase/common`'s data layer (`buildCorabaseData`, `wrapAsEntityData`)
+ * `@corabase/common`'s data layer (`buildCorabaseData`, `wrapAsAdminRowData`)
  * serves rows as the wire has them; the panel registers the conversions its
- * collections need through `EntityDataOptions` — built here from a collection
- * resolver by {@link collectionEntityDataOptions}.
+ * collections need through `AdminRowDataOptions` — built here from a collection
+ * resolver by {@link collectionAdminRowDataOptions}.
  *
  * @module
  */
 import { JUNCTION_PIVOT_KEY } from "@corabase/types";
-import { EntityReference, EntityRelation, GeoPoint, Vector } from "../types/entity_values";
+import { RowReference, RowRelation, GeoPoint, Vector } from "../types/entity_values";
 import { type CollectionConfig } from "../types/collections";
 import { toWireKey } from "@corabase/utils";
 import {
@@ -17,7 +17,7 @@ import {
     type PrimaryKeyInfo
 } from "@corabase/common";
 import {
-    type EntityDataOptions
+    type AdminRowDataOptions
 } from "./entity_data";
 import {
     resolvePrimaryKeys
@@ -32,7 +32,7 @@ import { routeCrossSourceReferences, storeCrossSourceReferences } from "./cross_
 export type CollectionResolver = (slug: string) => CollectionConfig | undefined;
 
 /**
- * `EntityDataOptions` for the admin: rows addressed by their collection's
+ * `AdminRowDataOptions` for the admin: rows addressed by their collection's
  * declared key, converted to the collection's view model on the way in;
  * on the way out, cross-source references stored as ids and — towards a
  * server, over `client.data` — the view model turned back into the wire values
@@ -40,10 +40,10 @@ export type CollectionResolver = (slug: string) => CollectionConfig | undefined;
  * the collection when asked, not up front: the data layer is created by
  * `Corabase`, which sits above the admin that owns the collections.
  */
-export function collectionEntityDataOptions(
+export function collectionAdminRowDataOptions(
     resolveCollection: CollectionResolver,
-    options: Pick<EntityDataOptions, "resolveDataPath" | "resolveAccessor"> = {}
-): EntityDataOptions {
+    options: Pick<AdminRowDataOptions, "resolveDataPath" | "resolveAccessor"> = {}
+): AdminRowDataOptions {
     const viewModelOf = createViewModelConverter(resolveCollection);
     return {
         ...options,
@@ -100,7 +100,7 @@ function createPrimaryKeyResolver(resolveCollection: CollectionResolver): (slug:
  * and every relation cell "Unexpected value".
  *
  * Values already in view-model form pass through untouched: a direct driver
- * (Firestore, a custom one) that serves a `Date` or an `EntityRelation` is
+ * (Firestore, a custom one) that serves a `Date` or a `RowRelation` is
  * served by the same walk. A Corabase server never sends one — its every read
  * is the wire row.
  */
@@ -141,7 +141,7 @@ function toViewModelValues(
                 : undefined;
             const fkTarget = fkRelation?.targetSlug;
             if (fkTarget && (typeof fk === "string" || typeof fk === "number")) {
-                write(key, new EntityRelation(fk, fkTarget));
+                write(key, new RowRelation(fk, fkTarget));
             }
             continue;
         }
@@ -157,7 +157,7 @@ function toViewModelValues(
             const targetProperties = resolveCollection?.(target)?.properties;
             const targetCollection = resolveCollection?.(target);
             const toRef = (item: unknown): unknown => {
-                if (item instanceof EntityRelation) return item;
+                if (item instanceof RowRelation) return item;
                 if (typeof item === "object" && item !== null && "__type" in item) return item;
                 // The target's own columns: the id it is addressed by, and the
                 // values a relation cell renders without a second fetch.
@@ -166,7 +166,7 @@ function toViewModelValues(
                     const keys = targetCollection ? resolvePrimaryKeys(targetCollection) : [];
                     const id = keys.length > 0 ? buildCompositeId(row, keys) : row.id as string | number;
                     if (id === undefined || id === null || id === "") return item;
-                    return new EntityRelation(id, target, {
+                    return new RowRelation(id, target, {
                         id,
                         path: target,
                         values: toViewModelValues(row, targetProperties, targetCollection, resolveCollection)
@@ -175,7 +175,7 @@ function toViewModelValues(
                 // Only the foreign key came back — nothing asked for the
                 // relation. Addressable, with nothing to render but its id.
                 if (typeof item === "string" || typeof item === "number") {
-                    return new EntityRelation(item, target);
+                    return new RowRelation(item, target);
                 }
                 return item;
             };
@@ -248,7 +248,7 @@ function createStoredValuesConverter(resolveCollection: CollectionResolver) {
 /**
  * The converter values pass through on their way to a server: the view model
  * of `slug`'s collection as wire values ({@link viewModelToWire}). Applied by
- * `wrapAsEntityData` only — a driver data source (Firestore) stores the view
+ * `wrapAsAdminRowData` only — a driver data source (Firestore) stores the view
  * model's classes natively.
  */
 function createWireValuesConverter(resolveCollection: CollectionResolver) {
@@ -264,10 +264,10 @@ function createWireValuesConverter(resolveCollection: CollectionResolver) {
  * The admin's view model of a row as the values a write sends: what the REST
  * API documents and the server accepts — nothing else is accepted.
  *
- * - a relation (`EntityRelation`, or a plain `{ id }` / relation ref the
+ * - a relation (`RowRelation`, or a plain `{ id }` / relation ref the
  *   panel holds) as the related row's key — a to-many list as a list of keys,
  *   an element carrying a `_pivot` as `{ id, _pivot }`;
- * - a reference (`EntityReference`) as the referenced id;
+ * - a reference (`RowReference`) as the referenced id;
  * - a `Vector` as its list of numbers;
  * - a `GeoPoint` as `{ latitude, longitude }`;
  * - a `Date` as its ISO 8601 instant (an invalid one as `null`, as JSON has
@@ -312,7 +312,7 @@ function itemPropertyOf(property: unknown): unknown {
 
 function wireValue(value: unknown, property: unknown): unknown {
     if (value === null || value === undefined) return value;
-    if (value instanceof EntityRelation || value instanceof EntityReference) return value.id;
+    if (value instanceof RowRelation || value instanceof RowReference) return value.id;
     if (value instanceof Vector) return [...value.value];
     if (value instanceof GeoPoint) return { latitude: value.latitude, longitude: value.longitude };
     if (value instanceof Date) return isNaN(value.getTime()) ? null : value.toISOString();
@@ -335,12 +335,12 @@ function wireValue(value: unknown, property: unknown): unknown {
 
 /**
  * One filter value as a filter sends it to a server: a relation or a
- * reference the admin filters by (an `EntityRelation`, an `EntityReference`,
+ * reference the admin filters by (a `RowRelation`, a `RowReference`,
  * or the plain `{ __type: "relation" | "reference", id }` a filter persisted
  * as JSON holds) as the related row's key. Anything else unchanged.
  */
 function toWireFilterValue(value: unknown): unknown {
-    if (value instanceof EntityRelation || value instanceof EntityReference) return value.id;
+    if (value instanceof RowRelation || value instanceof RowReference) return value.id;
     if (isPlainRecord(value) && (value.__type === "relation" || value.__type === "reference")
         && (typeof value.id === "string" || typeof value.id === "number")) {
         return value.id;
@@ -350,10 +350,10 @@ function toWireFilterValue(value: unknown): unknown {
 
 /**
  * A row as the server sends it, in the admin's view model of its collection:
- * the `values` `buildCorabaseData` and `wrapAsEntityData` give an `Entity` of
- * that collection — a date as a `Date`, a relation as an `EntityRelation`,
+ * the `values` `buildCorabaseData` and `wrapAsAdminRowData` give an `Entity` of
+ * that collection — a date as a `Date`, a relation as a `RowRelation`,
  * also under its property's key where the row carries only the foreign key —
- * and a `reference` property's id as an `EntityReference`. A collection the
+ * and a `reference` property's id as a `RowReference`. A collection the
  * resolver does not know leaves the row as it is.
  *
  * For code that holds a flat row and hands it to what expects the admin's
@@ -375,7 +375,7 @@ export function rowToViewModel(
 
 /**
  * Each `reference` property's value — the referenced id, or `{ id, path }` —
- * as the `EntityReference` the admin's reference field and preview read; an
+ * as the `RowReference` the admin's reference field and preview read; an
  * array of references item by item.
  */
 function withReferences(values: Record<string, unknown>, properties: Record<string, unknown> | undefined): Record<string, unknown> {
@@ -405,13 +405,13 @@ function referencePath(property: unknown): string | undefined {
 
 function toReference(value: unknown, path: string): unknown {
     if (value === null || value === undefined || value === "") return null;
-    if (value instanceof EntityReference) return value;
+    if (value instanceof RowReference) return value;
     if ((typeof value === "string" || typeof value === "number") && path) {
-        return new EntityReference({ id: String(value), path });
+        return new RowReference({ id: String(value), path });
     }
     if (isPlainRecord(value) && (typeof value.id === "string" || typeof value.id === "number")) {
         const target = typeof value.path === "string" ? value.path : path;
-        if (target) return new EntityReference({ id: String(value.id), path: target });
+        if (target) return new RowReference({ id: String(value.id), path: target });
     }
     return value;
 }

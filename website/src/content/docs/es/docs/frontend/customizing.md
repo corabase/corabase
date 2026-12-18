@@ -1,5 +1,5 @@
 ---
-sourceHash: 5afd1484d5be874d
+sourceHash: 89b08c00b7741dfb
 title: Personalizar el Admin
 sidebar_label: Personalizar el Admin
 description: Cómo personalizar el panel de administración de Corabase — bloques de construcción, hooks y ubicaciones, con recetas probadas para singletons, configuraciones por usuario, acciones en lote, vistas de calendario, paneles de control y pantallas de inicio de sesión personalizadas.
@@ -37,7 +37,7 @@ El archivo `README.md` junto a ellos es la referencia completa de bloques de con
 ## Ejemplo: un singleton
 
 Un singleton no es un tipo especial de tabla. Es una tabla ordinaria cuya página
-siempre abre la misma fila. Al pasarle un id, `RecordForm` edita ese registro y
+siempre abre la misma fila. Al pasarle un id, `RowForm` edita ese registro y
 lo crea bajo ese id la primera vez, por lo que no es necesario inicializar datos (seeding).
 
 ```ts
@@ -57,7 +57,7 @@ export const siteSettings = defineTable("site_settings", {
 ```tsx
 // frontend/src/cms/site_settings.tsx
 import React from "react";
-import { customizeTable, RecordForm } from "@corabase/cms";
+import { customizeTable, RowForm } from "@corabase/cms";
 import type { AppView } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 import type { siteSettings } from "../../../backend/schema/site_settings";
@@ -77,7 +77,7 @@ export const siteSettingsView: AppView = {
     view: (
         <Container maxWidth={"3xl"} className={"py-8"}>
             <Typography variant={"h4"} gutterBottom>Site settings</Typography>
-            <RecordForm collection={"site_settings"} id={"site"}/>
+            <RowForm collection={"site_settings"} id={"site"}/>
         </Container>
     )
 };
@@ -99,8 +99,8 @@ valida únicamente lo que muestra; consulta
 | Una página | `<CorabaseCMS views={[{ slug, name, icon, view }]}>` |
 | Un modo de vista para una tabla | `customViews` en su `customizeTable`, o `<CorabaseCMS collectionViews>` y la clave; consulta [Modos de vista personalizados](/docs/frontend/extending#custom-view-modes) |
 | Un botón en la barra de herramientas de una colección | `Actions: [Component]` en `customizeTable` |
-| Un botón en un registro | `entityActions` en `customizeTable` — consulta [Acciones de entidad](/docs/frontend/entity-actions) |
-| Una pestaña en un registro | `entityViews` en `customizeTable` — consulta [Vistas de entidad](/docs/frontend/entity-views) |
+| Un botón en un registro | `rowActions` en `customizeTable` — consulta [Acciones de entidad](/docs/frontend/entity-actions) |
+| Una pestaña en un registro | `rowViews` en `customizeTable` — consulta [Vistas de entidad](/docs/frontend/entity-views) |
 | Cómo se edita o muestra un campo | `Field` / `Preview` en el campo dentro de `customizeTable` — consulta [Campos personalizados](/docs/frontend/custom-fields) |
 | Algo junto a una parte integrada | `<Corabase slots>` — consulta [Slots](/docs/frontend/slots) |
 | Un reemplazo para una parte integrada | `<Corabase components>` — consulta [Sustituciones de componentes](/docs/frontend/component-overrides) |
@@ -112,7 +112,7 @@ valida únicamente lo que muestra; consulta
 | Una página (`views`) | Nada: lee lo que necesites con los hooks. Se renderiza dentro del router del admin, por lo que `useUrlController().navigate(…)` (o `react-router`) funciona. |
 | Un `Builder` de modo de vista | `CollectionCustomViewParams`: `collection`, `path`, `tableController` (sus `rows` son las filas que la búsqueda y los filtros de la barra de herramientas seleccionan, tal como las envía el servidor; `loading`, `error`, …), `onRowClick(row)` para abrir una fila del modo en que la colección abre filas, `selectionController`, `highlightedIds` (ids como strings), `emptyComponent`. |
 | `Actions` | `CollectionActionsProps`: `path`, `collection`, `selectionController` (`hasSelection`, `selection`, `isSelected(id)`, `clearSelection()`), `tableController` (`rows`, y sus `ids`), `openNewDocument(defaults?)`, `context`. Convierte `selection` en filas y sus identificadores con `const { rows, ids } = await resolveSelection({ selection, data: context.data, collection })`: puede representar "todas las filas que coinciden con el filtro", no solo las marcadas. |
-| `Builder` de `entityViews` | `EntityCustomViewParams`: `collection`, el registro guardado (`row`) y su id (`id`), ambos ausentes mientras se está creando, sus valores no guardados (`modifiedValues`) y el formulario (`formContext`). |
+| `Builder` de `rowViews` | `RowCustomViewParams`: `collection`, el registro guardado (`row`) y su id (`id`), ambos ausentes mientras se está creando, sus valores no guardados (`modifiedValues`) y el formulario (`formContext`). |
 | `"Auth.LoginView"` | `{ authController }`. Inicia sesión con `authController.emailPasswordLogin?.(email, password)` (opcional: presente cuando el inicio de sesión por correo electrónico está habilitado); si falla, lanza un error y también está disponible en `authController.authProviderError`. Una vez establecido `authController.user`, el admin reemplaza tu pantalla automáticamente. |
 | Cualquier otro override | Las props de la parte que reemplaza; con `wrap: true`, estas más `OriginalComponent`. |
 

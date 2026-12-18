@@ -50,13 +50,13 @@ export interface SlotRegistry {
 
     // ── Entity row actions ────────────────────────────────────────────
     /** Per-row actions in entity tables (e.g. bulk actions, row context menus). */
-    "entity.row.actions": EntityRowActionsProps;
+    "row.actions": RowActionsSlotProps;
 
     // ── Entity field decoration ───────────────────────────────────────
     /** Inject UI before an individual form field. */
-    "entity.field.before": EntityFieldSlotProps;
+    "field.before": RowFieldSlotProps;
     /** Inject UI after an individual form field. */
-    "entity.field.after": EntityFieldSlotProps;
+    "field.after": RowFieldSlotProps;
 
     // ── Global / Shell ────────────────────────────────────────────────
     /** Cross-collection search, rendered in the app bar beside the breadcrumbs. */
@@ -77,9 +77,9 @@ export interface SlotRegistry {
  * ones that work — so a plugin author picked one off the table, registered a
  * component, saw nothing, and had no way to tell whether the fault was theirs.
  *
- * Five were implemented: `entity.field.before` and `entity.field.after` render
+ * Five were implemented: `field.before` and `field.after` render
  * in `PropertyFieldBinding` (the one component every form field goes through),
- * `entity.row.actions` in `CollectionRowActions`, and `global.search` and
+ * `row.actions` in `CollectionRowActions`, and `global.search` and
  * `shell.toolbar` in `DefaultAppBar`. Two were removed, because nothing was
  * missing that a declared slot would have supplied:
  *
@@ -263,7 +263,7 @@ export interface KanbanAddColumnProps {
 // ── New slot prop interfaces ──────────────────────────────────────────
 
 /**
- * Props for the `entity.row.actions` slot.
+ * Props for the `row.actions` slot.
  *
  * Rendered per row in a collection table, in the same hover overlay as the
  * built-in row actions — beside `edit` and the collapsed action menu.
@@ -276,7 +276,7 @@ export interface KanbanAddColumnProps {
  *
  * @group Plugins
  */
-export interface EntityRowActionsProps {
+export interface RowActionsSlotProps {
     /**
      * The row's record as the server sends it — dates as ISO strings, a
      * belongsTo as its foreign-key column, `id` only where the table has that column.
@@ -290,7 +290,7 @@ export interface EntityRowActionsProps {
 }
 
 /**
- * Props for the `entity.field.before` and `entity.field.after` slots.
+ * Props for the `field.before` and `field.after` slots.
  *
  * Rendered around every form field, from the one component every field goes
  * through — so a contribution appears beside a string field and a date field
@@ -303,7 +303,7 @@ export interface EntityRowActionsProps {
  *
  * @group Plugins
  */
-export interface EntityFieldSlotProps {
+export interface RowFieldSlotProps {
     propertyKey: string;
     property: Property;
     path: string;

@@ -7,7 +7,7 @@
  * `test/wire-read-values.test.ts` pins (a REST body or a socket frame, after
  * `JSON.parse`): the panel's every read is one of them, and this is what it
  * renders from each — a date as a `Date`, a belongsTo foreign key as an
- * addressable `EntityRelation`, an included target as an `EntityRelation`
+ * addressable `RowRelation`, an included target as a `RowRelation`
  * carrying the target's own view model, everything else as the wire has it.
  *
  * The collections are projected from the compiled descriptors
@@ -16,7 +16,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { col, defineTable, json, rel } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
-import { rowToViewModel, EntityRelation } from "@corabase/cms-types";
+import { rowToViewModel, RowRelation } from "@corabase/cms-types";
 import { collectionsFromTables } from "../../src/tables";
 
 const samples = defineTable("samples", {
@@ -106,7 +106,7 @@ describe("the view model of a wire row", () => {
         const values = viewModel({ id: 1, title: "first", publishedAt: "2026-05-06T07:08:09.000Z", authorId: 1 }, "posts");
         expect(values).toEqual({
             id: 1, title: "first", publishedAt: new Date("2026-05-06T07:08:09.000Z"), authorId: 1,
-            author: new EntityRelation(1, "authors")
+            author: new RowRelation(1, "authors")
         });
     });
 
@@ -117,7 +117,7 @@ describe("the view model of a wire row", () => {
             id: 1, title: "first", publishedAt: null, authorId: 1,
             author: { id: 1, name: "Ada", joinedAt: "2020-01-02T03:04:05.000Z" }
         }, "posts");
-        expect(values.author).toEqual(new EntityRelation("1", "authors", {
+        expect(values.author).toEqual(new RowRelation("1", "authors", {
             id: "1", path: "authors", values: { id: 1, name: "Ada", joinedAt: new Date("2020-01-02T03:04:05.000Z") }
         }));
     });
@@ -128,17 +128,17 @@ describe("the view model of a wire row", () => {
             posts: [{ id: 2, title: "second", publishedAt: null, authorId: 1 }],
             profile: { id: 1, bio: "Ada writes", authorId: 1 }
         }, "authors");
-        expect(values.posts).toEqual([new EntityRelation("2", "posts", {
+        expect(values.posts).toEqual([new RowRelation("2", "posts", {
             id: "2", path: "posts",
-            values: { id: 2, title: "second", publishedAt: null, authorId: 1, author: new EntityRelation(1, "authors") }
+            values: { id: 2, title: "second", publishedAt: null, authorId: 1, author: new RowRelation(1, "authors") }
         })]);
-        expect(values.profile).toEqual(new EntityRelation("1", "profiles", {
+        expect(values.profile).toEqual(new RowRelation("1", "profiles", {
             id: "1", path: "profiles", values: { id: 1, bio: "Ada writes", authorId: 1 }
         }));
     });
 
     it("an included manyToMany: one relation per tag", () => {
         const values = viewModel({ id: 1, title: "first", publishedAt: null, authorId: 1, tags: [{ id: 1, label: "red" }] }, "posts");
-        expect(values.tags).toEqual([new EntityRelation("1", "tags", { id: "1", path: "tags", values: { id: 1, label: "red" } })]);
+        expect(values.tags).toEqual([new RowRelation("1", "tags", { id: "1", path: "tags", values: { id: 1, label: "red" } })]);
     });
 });

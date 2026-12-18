@@ -39,7 +39,7 @@ describe("ADMIN_COLLECTION_KEYS", () => {
         // added to the admin block (add it above too) or one was moved back out to
         // the contract — and the second is a decision, not a refactor.
         // 40 since `display` joined.
-        // 41 since `hideFromEntityViews` split the drawer's answer from the
+        // 41 since `hideFromRowViews` split the drawer's answer from the
         // parent tab strip's; it is on the core list and sorted, so the count is
         // the only thing that was outstanding.
         // 42 since `customViews` opened the view switcher to app-supplied
@@ -284,7 +284,7 @@ describe("toAdminCollectionConfig", () => {
  * so do `defineCollection`'s overloads. A callback written as an arrow property
  * (`resolve: (params: …<M>) => …`) takes `M` in parameter position and makes the
  * whole block invariant in `M`; method syntax is bivariant under
- * `strictFunctionTypes`. See `EntityDisplayResolver` in `types/entity_display.ts`.
+ * `strictFunctionTypes`. See `RowDisplayResolver` in `types/entity_display.ts`.
  *
  * The assignment below is the assertion, and tsc is what runs it: this file is
  * in `tsconfig.tests.json`, so it fails `pnpm typecheck` the day a resolver is

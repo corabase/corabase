@@ -58,7 +58,7 @@ export const de = {
   "whatsnew.parts.tag": "In deinen Seiten",
   "whatsnew.parts.title": "Die Bausteine, aus denen das Panel besteht",
   "whatsnew.parts.desc":
-    "<code>CollectionPanel</code> nimmt <code>where</code>, <code>fields</code> und deine eigenen Buttons in jeder Zeile. <code>RecordForm</code> nimmt dein eigenes Layout aus <code>FormField</code>s. <code>RecordDetail</code> und <code>FieldValue</code> zeigen einen Datensatz oder einen einzelnen Wert so, wie das Panel es tut. <code>SplitView</code>, KPI-Kacheln und Diagramme stecken im UI-Kit.",
+    "<code>CollectionPanel</code> nimmt <code>where</code>, <code>fields</code> und deine eigenen Buttons in jeder Zeile. <code>RowForm</code> nimmt dein eigenes Layout aus <code>FormField</code>s. <code>RowDetail</code> und <code>FieldValue</code> zeigen einen Datensatz oder einen einzelnen Wert so, wie das Panel es tut. <code>SplitView</code>, KPI-Kacheln und Diagramme stecken im UI-Kit.",
   "whatsnew.rows.tag": "Eine Zeilenform",
   "whatsnew.rows.title": "Die Zeile des Servers, überall",
   "whatsnew.rows.desc":

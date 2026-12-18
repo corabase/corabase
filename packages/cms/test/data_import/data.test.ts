@@ -1,6 +1,6 @@
 import { describe, expect, test, jest } from "@jest/globals";
-import { ImportCollectionLookup, convertDataToEntity, flattenEntry, processValueMapping } from "../../src/data_import/utils/data";
-import { AuthController, CollectionRegistryController, Property, Properties, CollectionConfig, EntityReference, Vector } from "@corabase/cms-types";
+import { ImportCollectionLookup, convertDataToAdminRow, flattenEntry, processValueMapping } from "../../src/data_import/utils/data";
+import { AuthController, CollectionRegistryController, Property, Properties, CollectionConfig, RowReference, Vector } from "@corabase/cms-types";
 import { fakeAuthController, fakeCollection } from "../helpers/fakes";
 
 describe("Data Import Utility Functions", () => {
@@ -89,22 +89,22 @@ describe("Data Import Utility Functions", () => {
             const refProp: Property = { type: "reference", path: "users" };
 
             // Reference with explicit DB name
-            const ref1 = processValueMapping(mockAuth, "my-db:::users/user-1", mockNavigation, refProp) as EntityReference;
-            expect(ref1).toBeInstanceOf(EntityReference);
+            const ref1 = processValueMapping(mockAuth, "my-db:::users/user-1", mockNavigation, refProp) as RowReference;
+            expect(ref1).toBeInstanceOf(RowReference);
             expect(ref1.id).toBe("user-1");
             expect(ref1.path).toBe("users");
             expect(ref1.databaseId).toBe("my-db");
 
             // Reference without DB name, resolving via navigation controller
-            const ref2 = processValueMapping(mockAuth, "users/user-2", mockNavigation, refProp) as EntityReference;
-            expect(ref2).toBeInstanceOf(EntityReference);
+            const ref2 = processValueMapping(mockAuth, "users/user-2", mockNavigation, refProp) as RowReference;
+            expect(ref2).toBeInstanceOf(RowReference);
             expect(ref2.id).toBe("user-2");
             expect(ref2.path).toBe("users");
             expect(ref2.databaseId).toBe("custom-db");
 
             // Reference pointing to default DB or fallback
-            const ref3 = processValueMapping(mockAuth, "(default):::posts/post-1", mockNavigation, refProp) as EntityReference;
-            expect(ref3).toBeInstanceOf(EntityReference);
+            const ref3 = processValueMapping(mockAuth, "(default):::posts/post-1", mockNavigation, refProp) as RowReference;
+            expect(ref3).toBeInstanceOf(RowReference);
             expect(ref3.id).toBe("post-1");
             expect(ref3.path).toBe("posts");
             expect(ref3.databaseId).toBeUndefined();
@@ -161,7 +161,7 @@ describe("Data Import Utility Functions", () => {
         });
     });
 
-    describe("convertDataToEntity", () => {
+    describe("convertDataToAdminRow", () => {
         test("should map raw data into Entity structure and merge defaults", () => {
             const properties: Properties = {
                 firstName: { type: "string" },
@@ -184,7 +184,7 @@ describe("Data Import Utility Functions", () => {
                 isActive: true
             };
 
-            const entity = convertDataToEntity(
+            const entity = convertDataToAdminRow(
                 mockAuth,
                 mockNavigation,
                 rawData,
@@ -225,7 +225,7 @@ describe("Data Import Utility Functions", () => {
             };
 
             const convert = (data: Record<string, unknown>, headersMapping: Record<string, string | null>) =>
-                convertDataToEntity(mockAuth, mockNavigation, data, undefined, headersMapping, properties, "products", {}).values;
+                convertDataToAdminRow(mockAuth, mockNavigation, data, undefined, headersMapping, properties, "products", {}).values;
 
             test("a column marked \"Do not import\" is not imported", () => {
                 expect(convert({ name: "A", price: 10 }, { name: "name", price: null }))

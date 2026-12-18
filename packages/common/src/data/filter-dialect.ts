@@ -39,7 +39,7 @@ import {
  * Serialize a JS value to its querystring representation.
  * `null` is serialized as the literal string `"null"`. A relation is filtered
  * by its key: the admin converts the relations it filters by before they get
- * here (`cms-types` `collectionEntityDataOptions`).
+ * here (`cms-types` `collectionAdminRowDataOptions`).
  *
  * A `Date` is its ISO 8601 instant — what JSON makes of it on the socket and
  * in-process, so one filter names one instant through every door. `String()`

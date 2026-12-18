@@ -5,7 +5,7 @@ import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import type { EntitySelectionController, Entity } from "@corabase/cms-types";
+import type { AdminSelectionController, AdminRow } from "@corabase/cms-types";
 
 /**
  * Removing rows from a junction-backed (linked) tab in bulk.
@@ -52,7 +52,7 @@ jest.mock("@corabase/app", () => {
         useAuthController: () => ({ user: { uid: "u1" } }),
         useUserConfigurationPersistence: () => undefined,
         useAnalyticsController: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], components: {}, resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], components: {}, resolvedSlots: [] }),
         usePermissions: () => ({ canCreate: () => true, canEdit: () => true, canDelete: () => true }),
         useScrollRestoration: () => undefined,
         useDataTableController: () => tableController,
@@ -91,12 +91,12 @@ import { selectionControllerOf } from "@corabase/app";
 
 type Tag = { name: string };
 
-const tags: Entity<Tag>[] = [
+const tags: AdminRow<Tag>[] = [
     { id: "1", path: "posts/7/tags", values: { name: "red" } },
     { id: "2", path: "posts/7/tags", values: { name: "blue" } }
 ];
 
-const selectionController: EntitySelectionController<Tag> = {
+const selectionController: AdminSelectionController<Tag> = {
     selection: { type: "entities", entities: tags },
     setSelection: () => undefined,
     selectedCount: 2,

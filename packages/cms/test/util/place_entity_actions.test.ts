@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import type { EntityActionClickProps } from "@corabase/cms-types";
-import { placeEntityActions, resolveEntityActionState } from "../../src/util/entity_actions";
+import type { RowActionClickProps } from "@corabase/cms-types";
+import { placeEntityActions, resolveRowActionState } from "../../src/util/entity_actions";
 import { fitInlineActions } from "../../src/util/fit_inline_actions";
 
 /**
@@ -81,9 +81,9 @@ describe("fitInlineActions", () => {
     });
 });
 
-describe("resolveEntityActionState", () => {
+describe("resolveRowActionState", () => {
 
-    const props: EntityActionClickProps<Record<string, unknown>> = {
+    const props: RowActionClickProps<Record<string, unknown>> = {
         view: "form",
         row: { id: "7", shopify_id: null },
         id: "7",
@@ -92,13 +92,13 @@ describe("resolveEntityActionState", () => {
 
     it("is enabled without isEnabled, and never asks for a reason then", () => {
         const disabledReason = jest.fn(() => "never shown");
-        expect(resolveEntityActionState({ disabledReason }, props)).toEqual({ enabled: true });
-        expect(resolveEntityActionState({ isEnabled: () => true, disabledReason }, props)).toEqual({ enabled: true });
+        expect(resolveRowActionState({ disabledReason }, props)).toEqual({ enabled: true });
+        expect(resolveRowActionState({ isEnabled: () => true, disabledReason }, props)).toEqual({ enabled: true });
         expect(disabledReason).not.toHaveBeenCalled();
     });
 
     it("asks a disabled action why, with the props isEnabled was asked with", () => {
-        const state = resolveEntityActionState({
+        const state = resolveRowActionState({
             isEnabled: ({ row }) => Boolean(row?.shopify_id),
             disabledReason: ({ id }) => `Customer ${id} has no Shopify account`
         }, props);
@@ -106,7 +106,7 @@ describe("resolveEntityActionState", () => {
     });
 
     it("is disabled without a reason when the action gives none", () => {
-        expect(resolveEntityActionState({ isEnabled: () => false }, props)).toEqual({ enabled: false });
-        expect(resolveEntityActionState({ isEnabled: () => false, disabledReason: () => "" }, props)).toEqual({ enabled: false });
+        expect(resolveRowActionState({ isEnabled: () => false }, props)).toEqual({ enabled: false });
+        expect(resolveRowActionState({ isEnabled: () => false, disabledReason: () => "" }, props)).toEqual({ enabled: false });
     });
 });

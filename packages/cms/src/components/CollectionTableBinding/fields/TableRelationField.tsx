@@ -5,7 +5,7 @@ import { deepEqual as equal } from "fast-equals"
 
 import { RelationPreview } from "../../../preview";
 import { FilterValues } from "@corabase/types";
-import { CollectionSize, AdminCollection, getRelationFrom, getCollectionDataPath, Relation, EntityRelation, normalizeToEntityRelation, Entity } from "@corabase/cms-types";
+import { CollectionSize, AdminCollection, getRelationFrom, getCollectionDataPath, Relation, RowRelation, normalizeToRowRelation, AdminRow } from "@corabase/cms-types";
 
 import { getPreviewSizeFrom } from "../../../preview/util";
 import { } from "@corabase/app";
@@ -26,15 +26,15 @@ function relationCardinality(relation: { kind?: string; cardinality?: string } |
 type TableRelationFieldProps = {
     name: string;
     disabled: boolean;
-    internalValue: EntityRelation | EntityRelation[] | undefined | null;
-    updateValue: (newValue: (EntityRelation | EntityRelation[] | null)) => void;
+    internalValue: RowRelation | RowRelation[] | undefined | null;
+    updateValue: (newValue: (RowRelation | RowRelation[] | null)) => void;
     size: CollectionSize;
     multiselect: boolean;
     previewProperties?: string[];
     relation: Relation;
     fixedFilter?: FilterValues<string>;
     includeId?: boolean;
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
     /** The cell is selected. */
     selected?: boolean;
     /**
@@ -61,7 +61,7 @@ export function TableRelationField(props: TableRelationFieldProps) {
             relation={props.relation}
             fixedFilter={props.fixedFilter}
             includeId={props.includeId}
-            includeEntityLink={props.includeEntityLink}
+            includeRowLink={props.includeRowLink}
             selected={props.selected}
             open={props.open}
             onOpenChange={props.onOpenChange}
@@ -87,17 +87,17 @@ export const TableRelationFieldInternal = React.memo(
             fixedFilter,
             collection,
             includeId,
-            includeEntityLink,
+            includeRowLink,
             selected,
             open,
             onOpenChange
         } = props;
 
-        const onSingleEntitySelected = useCallback((entity: Entity<any>) => {
+        const onSingleEntitySelected = useCallback((entity: AdminRow<any>) => {
             updateValue(entity ? getRelationFrom(entity) : null);
         }, [updateValue]);
 
-        const onMultipleEntitiesSelected = useCallback((entities: Entity<any>[]) => {
+        const onMultipleEntitiesSelected = useCallback((entities: AdminRow<any>[]) => {
             updateValue(entities.map((e) => getRelationFrom(e)));
         }, [updateValue]);
 
@@ -147,7 +147,7 @@ export const TableRelationFieldInternal = React.memo(
             selected={selected}
             onClear={() => updateValue(multiselect ? [] : null)}>
             {items.map((item, index) => {
-                const relationItem = normalizeToEntityRelation(item);
+                const relationItem = normalizeToRowRelation(item);
                 if (!relationItem) return null;
                 return <RelationPreview key={`compact_rel_${name}_${index}`}
                     size={multiselect ? "small" : getPreviewSizeFrom(size)}
@@ -155,7 +155,7 @@ export const TableRelationFieldInternal = React.memo(
                     hover={false}
                     previewProperties={previewProperties}
                     includeId={includeId}
-                    includeEntityLink={includeEntityLink}/>;
+                    includeRowLink={includeRowLink}/>;
             })}
         </CompactEntityCellField>;
     }, equal);

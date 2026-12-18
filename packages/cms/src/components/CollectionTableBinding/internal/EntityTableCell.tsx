@@ -7,7 +7,7 @@ import { ErrorTooltip } from "@corabase/app";
 import { TableCellOpener, TableCellOpenerKind } from "./TableCellOpener";
 import { RowEntityPreviewLayout } from "../../EntityPreviewNesting";
 
-export interface EntityTableCellOpener {
+export interface RowTableCellOpener {
     kind: TableCellOpenerKind;
     open: boolean;
     /** See {@link TableCellOpener}'s `focusOnSelect`. */
@@ -20,7 +20,7 @@ export interface EntityTableCellOpener {
     onToggle: (open: boolean, cellRect: DOMRect | undefined) => void;
 }
 
-export interface EntityTableCellProps {
+export interface RowTableCellProps {
     children: React.ReactNode;
     actions?: React.ReactNode;
     /**
@@ -45,7 +45,7 @@ export interface EntityTableCellProps {
      * shown while the cell is selected. The cell keeps a slot for it at its
      * trailing edge either way, so it never moves the value.
      */
-    opener?: EntityTableCellOpener;
+    opener?: RowTableCellOpener;
     /** The cell's element, for editors that float and are positioned against it. */
     cellRef?: React.RefObject<HTMLDivElement | null>;
     onSelect?: (cellRect: DOMRect | undefined) => void;
@@ -165,8 +165,8 @@ const TableCellInner = ({
     );
 };
 
-export const EntityTableCell = React.memo<EntityTableCellProps>(
-    function EntityTableCell({
+export const RowTableCell = React.memo<RowTableCellProps>(
+    function RowTableCell({
         children,
         actions,
         size,
@@ -191,7 +191,7 @@ export const EntityTableCell = React.memo<EntityTableCellProps>(
         isDragging,
         isDraggable,
         frozen
-    }: EntityTableCellProps) {
+    }: RowTableCellProps) {
 
         const internalRef = useRef<HTMLDivElement>(null);
         const ref = cellRef ?? internalRef;
@@ -414,4 +414,4 @@ export const EntityTableCell = React.memo<EntityTableCellProps>(
     // changed property, an additional column's new builder — kept showing the
     // old one. Its parents (`PropertyTableCell`, the table's cell renderer)
     // are memoised and draw it only when something changed.
-) as React.FunctionComponent<EntityTableCellProps>;
+) as React.FunctionComponent<RowTableCellProps>;

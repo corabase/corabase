@@ -5,7 +5,7 @@ export const tagsCms = customizeTable<typeof tags>("tags", {
     icon: "Tag",
     group: "Content",
     hideFromNavigation: true,
-    hideFromEntityViews: true,
+    hideFromRowViews: true,
     display: {
         title: "name"
     },

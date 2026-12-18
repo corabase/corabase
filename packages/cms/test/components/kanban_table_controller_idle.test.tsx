@@ -53,7 +53,7 @@ jest.mock("@corabase/app", () => {
         useAuthController: () => ({ user: { uid: "u1" } }),
         useUserConfigurationPersistence: () => undefined,
         useAnalyticsController: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], components: {}, resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], components: {}, resolvedSlots: [] }),
         usePermissions: () => ({ canCreate: () => true, canEdit: () => true, canDelete: () => true }),
         useScrollRestoration: () => undefined,
         useDataTableController,

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react";
-import { Entity } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 import { useEntitySelectionController } from "../../src/components/CollectionViewBinding/useSelectionController";
 
-function entity(id: string, path = "orders"): Entity<any> {
+function entity(id: string, path = "orders"): AdminRow<any> {
     return { id, path, values: {} };
 }
 
@@ -183,7 +183,7 @@ describe("useEntitySelectionController", () => {
      */
     describe("asking every loaded row whether it is selected", () => {
 
-        function countingRows(n: number, path: string, counter: { reads: number }): Entity<any>[] {
+        function countingRows(n: number, path: string, counter: { reads: number }): AdminRow<any>[] {
             return Array.from({ length: n }, (_, i) => {
                 const id = `id_${i}`;
                 return {
@@ -193,7 +193,7 @@ describe("useEntitySelectionController", () => {
                         counter.reads++;
                         return id;
                     }
-                } as Entity<any>;
+                } as AdminRow<any>;
             });
         }
 

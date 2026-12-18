@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { AdminCollection, SelectedCellProps, StringProperty, Entity } from "@corabase/cms-types";
+import type { AdminCollection, SelectedCellProps, StringProperty, AdminRow } from "@corabase/cms-types";
 import type { DataCollectionTableController, OnCellValueChangeParams } from "@corabase/app";
 
 /**
@@ -64,7 +64,7 @@ const slugProperty: StringProperty = {
 /** A title whose only transform is `trim`: words, and the spaces between them, are valid. */
 const titleProperty: StringProperty = { type: "string", name: "Title", validation: { trim: true } };
 
-const entity: Entity<Page> = { id: "1", path: "pages", values: { slug: "old-slug" } };
+const entity: AdminRow<Page> = { id: "1", path: "pages", values: { slug: "old-slug" } };
 
 function selectionStore() {
     let selected: SelectedCellProps | undefined;
@@ -82,7 +82,7 @@ function selectionStore() {
     };
 }
 
-function renderCell(onValueChange: (params: OnCellValueChangeParams<unknown, Entity<Record<string, unknown>>>) => void,
+function renderCell(onValueChange: (params: OnCellValueChangeParams<unknown, AdminRow<Record<string, unknown>>>) => void,
     property: StringProperty = slugProperty) {
     const store = selectionStore();
     const controller: DataCollectionTableController<Record<string, unknown>> = {

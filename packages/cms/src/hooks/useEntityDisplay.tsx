@@ -1,10 +1,10 @@
-import type { AdminCollection, EntityDisplayRole, Property, Entity } from "@corabase/cms-types";
-import { ENTITY_DISPLAY_ROLES } from "@corabase/cms-types";
+import type { AdminCollection, RowDisplayRole, Property, AdminRow } from "@corabase/cms-types";
+import { ROW_DISPLAY_ROLES } from "@corabase/cms-types";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
-    type EntityDisplayCache,
-    entityDisplayKey,
-    getSharedEntityDisplayCache,
+    type RowDisplayCache,
+    rowDisplayKey,
+    getSharedRowDisplayCache,
     getDisplayPropertyKey,
     getDisplayResolver,
     getPropertyInPath,
@@ -12,9 +12,9 @@ import {
 } from "@corabase/app";
 import { getValueInPath } from "@corabase/utils";
 
-import { getEntityTitlePropertyKeyForEntity, isUserSelectProperty, resolveTitleToString } from "../util/previews";
+import { getRowTitlePropertyKeyForRow, isUserSelectProperty, resolveTitleToString } from "../util/previews";
 import { getUserLabel, useResolvedUser } from "./useResolvedUsers";
-import { rowOfEntity } from "@corabase/app";
+import { rowOfAdminRow } from "@corabase/app";
 
 /**
  * What fills one display role for one record.
@@ -53,11 +53,11 @@ export interface ResolvedDisplayValue<T = unknown> {
  * it once, and so it is emptied with the rest of the session's caches when the
  * user signs out.
  */
-export function useEntityDisplayCache(): EntityDisplayCache {
-    return getSharedEntityDisplayCache();
+export function useEntityDisplayCache(): RowDisplayCache {
+    return getSharedRowDisplayCache();
 }
 
-export interface UseEntityDisplayParams<M extends Record<string, unknown>> {
+export interface UseRowDisplayParams<M extends Record<string, unknown>> {
     /**
      * Optional because several callers look the collection up in the registry by
      * path and may not find it — a relation into a collection the panel does not
@@ -70,7 +70,7 @@ export interface UseEntityDisplayParams<M extends Record<string, unknown>> {
      * how it reaches anything the record does not carry — so a computed value is
      * only available once there is an entity to compute it from.
      */
-    entity?: Entity<M>;
+    entity?: AdminRow<M>;
     /**
      * Values to read a declared path from when they are newer than the entity:
      * the live form values while editing. Falls back to `entity.values`.
@@ -101,13 +101,13 @@ export interface UseEntityDisplayParams<M extends Record<string, unknown>> {
  * that path is now here rather than in two of the seven.
  */
 export function useEntityDisplay<T = unknown, M extends Record<string, unknown> = Record<string, unknown>>(
-    role: EntityDisplayRole,
+    role: RowDisplayRole,
     {
         collection,
         entity,
         values: valuesProp,
         enabled = true
-    }: UseEntityDisplayParams<M>
+    }: UseRowDisplayParams<M>
 ): ResolvedDisplayValue<T> {
 
     const context = useCorabaseContext();
@@ -122,7 +122,7 @@ export function useEntityDisplay<T = unknown, M extends Record<string, unknown> 
     // others are a single declared or derived key.
     const declaredKey = collection ? getDisplayPropertyKey(collection, role) : undefined;
     const propertyKey = collection && role === "title" && !declaredKey
-        ? getEntityTitlePropertyKeyForEntity(collection, values, entity?.id)
+        ? getRowTitlePropertyKeyForRow(collection, values, entity?.id)
         : declaredKey;
 
     const rawValue = values && propertyKey ? getValueInPath(values, propertyKey) : undefined;
@@ -151,7 +151,7 @@ export function useEntityDisplay<T = unknown, M extends Record<string, unknown> 
 
     const resolver = collection ? getDisplayResolver(collection, role) : undefined;
     const canResolve = Boolean(enabled && resolver && entity);
-    const key = entity ? entityDisplayKey(entity.path, entity.id, role) : undefined;
+    const key = entity ? rowDisplayKey(entity.path, entity.id, role) : undefined;
 
     const resolved = useSyncExternalStore<unknown>(
         // Subscribing unconditionally keeps the hook order stable. The store
@@ -171,7 +171,7 @@ export function useEntityDisplay<T = unknown, M extends Record<string, unknown> 
         // Asked every time the record changes, with the row the resolver is
         // handed: the cache answers from what it holds while that row is the
         // one it was computed from, and resolves again once it is not.
-        const row = rowOfEntity(entity, collection);
+        const row = rowOfAdminRow(entity, collection);
         cache.resolve(key, () => resolver({
             row,
             id: String(entity.id),
@@ -180,7 +180,7 @@ export function useEntityDisplay<T = unknown, M extends Record<string, unknown> 
             // Unreachable, and kept only so it stays that way: `resolve` records a
             // failure as "nothing" and returns a RESOLVED promise, which is why
             // the warning that used to live here could never run — see the note on
-            // `EntityDisplayCache.resolve`. The cache reports the failure itself
+            // `RowDisplayCache.resolve`. The cache reports the failure itself
             // now, once per key. This exists so that if `resolve` ever starts
             // rejecting, it surfaces as a caught no-op rather than an unhandled
             // rejection during render.
@@ -212,12 +212,12 @@ export function useEntityDisplay<T = unknown, M extends Record<string, unknown> 
  * Every display role of a record at once — what a list row, a card or a board
  * card needs, in one call rather than six.
  *
- * The role list is iterated from {@link ENTITY_DISPLAY_ROLES} so the hook order
+ * The role list is iterated from {@link ROW_DISPLAY_ROLES} so the hook order
  * is fixed and adding a role does not mean editing every caller.
  */
 export function useEntityDisplayValues<M extends Record<string, unknown>>(
-    params: UseEntityDisplayParams<M>
-): Record<EntityDisplayRole, ResolvedDisplayValue> & { loading: boolean } {
+    params: UseRowDisplayParams<M>
+): Record<RowDisplayRole, ResolvedDisplayValue> & { loading: boolean } {
 
     // Not a loop over `useEntityDisplay`: the number of hooks a component calls
     // has to be fixed at compile time, and a role added to the array later would
@@ -245,11 +245,11 @@ export function useEntityDisplayValues<M extends Record<string, unknown>>(
  * What the record is called — the one role asked for often enough on its own to
  * deserve a name.
  */
-export function useEntityTitle<M extends Record<string, unknown>>(
-    params: UseEntityDisplayParams<M>
+export function useRowTitle<M extends Record<string, unknown>>(
+    params: UseRowDisplayParams<M>
 ): ResolvedDisplayValue<string> {
     return useEntityDisplay<string, M>("title", params);
 }
 
 /** Re-exported so a caller can iterate roles without reaching into types. */
-export { ENTITY_DISPLAY_ROLES };
+export { ROW_DISPLAY_ROLES };

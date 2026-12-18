@@ -1,6 +1,6 @@
 import { SecurityOperation, SecurityRule, User } from "@corabase/types";
 import { AuthState } from "../types/auth_state";
-import { Entity } from "../types/entities";
+import { AdminRow } from "../types/entities";
 import { CollectionConfig, isPostgresCollectionConfig } from "../types/collections";
 import { securityRuleToConditions } from "@corabase/common";
 import { evaluatePolicy, PolicyEvalContext, TriState } from "@corabase/common";
@@ -127,7 +127,7 @@ function resolveTriState(value: TriState, onUnknown: UnknownResolution): boolean
 export function checkOperation<M extends Record<string, unknown>, USER extends User>(
     collection: CollectionConfig<M>,
     authContext: AuthContext<USER>,
-    entity: Entity<M> | null,
+    entity: AdminRow<M> | null,
     targetOperation: SecurityOperation,
     options?: CheckOperationOptions
 ): boolean {
@@ -193,32 +193,32 @@ export function canReadCollection<M extends Record<string, unknown>, USER extend
     return checkOperation(collection, authContext, null, "select");
 }
 
-export function canEditEntity<M extends Record<string, unknown>, USER extends User>
+export function canEditRow<M extends Record<string, unknown>, USER extends User>
     (
         collection: CollectionConfig<M>,
         authContext: AuthContext<USER>,
         path: string,
-        entity: Entity<M> | null
+        entity: AdminRow<M> | null
     ): boolean {
     return checkOperation(collection, authContext, entity, "update");
 }
 
-export function canCreateEntity<M extends Record<string, unknown>, USER extends User>
+export function canCreateRow<M extends Record<string, unknown>, USER extends User>
     (
         collection: CollectionConfig<M>,
         authContext: AuthContext<USER>,
         path: string,
-        entity: Entity<M> | null
+        entity: AdminRow<M> | null
     ): boolean {
     return checkOperation(collection, authContext, entity, "insert");
 }
 
-export function canDeleteEntity<M extends Record<string, unknown>, USER extends User>
+export function canDeleteRow<M extends Record<string, unknown>, USER extends User>
     (
         collection: CollectionConfig<M>,
         authContext: AuthContext<USER>,
         path: string,
-        entity: Entity<M> | null
+        entity: AdminRow<M> | null
     ): boolean {
     return checkOperation(collection, authContext, entity, "delete");
 }

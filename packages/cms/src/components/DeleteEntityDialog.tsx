@@ -1,15 +1,15 @@
-import { Entity } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@corabase/ui";
 import {
-    deleteEntityWithCallbacks,
+    deleteRowWithCallbacks,
     useData,
     useSnackbarController,
     useTranslation
 } from "@corabase/app";
 import { useAdminContext } from "../hooks";
-import { EntityViewBinding } from "./EntityViewBinding";
-import type { AdminCollection, EntitySelection } from "@corabase/cms-types";
+import { RowViewBinding } from "./EntityViewBinding";
+import type { AdminCollection, AdminRowSelection } from "@corabase/cms-types";
 import { resolveEntitySelection } from "../selection/resolve_selection";
 import { mapWithConcurrency } from "../util/map_with_concurrency";
 
@@ -31,15 +31,15 @@ export interface DeleteEntityDialogProps<M extends Record<string, unknown>> {
      * until {@link resolveEntitySelection} reads them, and it only does that once the
      * user has confirmed.
      */
-    target?: Entity<M> | EntitySelection<M>,
+    target?: AdminRow<M> | AdminRowSelection<M>,
     path: string,
     collection: AdminCollection<M>
     open: boolean;
     onClose: () => void;
 
-    onEntityDelete?(path: string, entity: Entity<M>): void;
+    onEntityDelete?(path: string, entity: AdminRow<M>): void;
 
-    onMultipleEntitiesDelete?(path: string, entities: Entity<M>[]): void;
+    onMultipleEntitiesDelete?(path: string, entities: AdminRow<M>[]): void;
 
     /**
      * What the DELETE at this path actually does.
@@ -52,9 +52,9 @@ export interface DeleteEntityDialogProps<M extends Record<string, unknown>> {
 }
 
 function isSelection<M extends Record<string, unknown>>(
-    target: Entity<M> | EntitySelection<M>
-): target is EntitySelection<M> {
-    return (target as EntitySelection<M>).type === "entities" || (target as EntitySelection<M>).type === "query";
+    target: AdminRow<M> | AdminRowSelection<M>
+): target is AdminRowSelection<M> {
+    return (target as AdminRowSelection<M>).type === "entities" || (target as AdminRowSelection<M>).type === "query";
 }
 
 export function DeleteEntityDialog<M extends Record<string, unknown>>({
@@ -107,11 +107,11 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
         onClose();
     }, [onClose]);
 
-    const onDeleteSuccess = useCallback((entity: Entity<any>) => {
+    const onDeleteSuccess = useCallback((entity: AdminRow<any>) => {
         console.debug("Deleted", entity);
     }, []);
 
-    const onDeleteFailure = useCallback((entity: Entity<any>, e: Error) => {
+    const onDeleteFailure = useCallback((entity: AdminRow<any>, e: Error) => {
         snackbarController.open({
             type: "error",
             title: t("error_deleting"),
@@ -122,8 +122,8 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
         console.error(e);
     }, [collection.name]);
 
-    const performDelete = useCallback((entity: Entity<M>, onFailure: (entity: Entity<any>, e: Error) => void = onDeleteFailure): Promise<boolean> =>
-        deleteEntityWithCallbacks({
+    const performDelete = useCallback((entity: AdminRow<M>, onFailure: (entity: AdminRow<any>, e: Error) => void = onDeleteFailure): Promise<boolean> =>
+        deleteRowWithCallbacks({
             data: dataClient,
             entity,
             collection: collection,
@@ -156,7 +156,7 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
         setLoading(true);
         cancelledRef.current = { aborted: false };
 
-        let entities: Entity<M>[];
+        let entities: AdminRow<M>[];
         try {
             // Reading happens *after* the confirmation, not before it: a query
             // selection over a large collection is tens of requests, and doing
@@ -196,7 +196,7 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
         // every row trips) queued a toast per row of a delete that can walk
         // 20,000 of them. The summary below names how many, and the first cause.
         const failures: Error[] = [];
-        const recordFailure = (_entity: Entity<any>, e: Error) => {
+        const recordFailure = (_entity: AdminRow<any>, e: Error) => {
             failures.push(e);
             console.error("Error deleting entity", e);
         };
@@ -304,7 +304,7 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
                     </Typography>
                 </div>}
                 {singleEntity && <div className={"p-4"}>
-                    <EntityViewBinding
+                    <RowViewBinding
                         entity={singleEntity}
                         collection={collection}
                         path={path}/>

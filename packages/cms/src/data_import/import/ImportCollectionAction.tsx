@@ -428,7 +428,7 @@ export function ImportDataPreview<M extends Record<string, unknown>>({
                 endAdornment={<div className={"h-12"}/>}
                 filterable={false}
                 sortable={false}
-                openEntityMode={"full_screen"}
+                openRowMode={"full_screen"}
                 selectionController={selectionController}
                 properties={properties}/>
         </div>

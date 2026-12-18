@@ -304,9 +304,9 @@ describe("navigateToEntity", () => {
         jest.clearAllMocks();
     });
 
-    it("opens a side panel when openEntityMode is side_panel", () => {
+    it("opens a side panel when openRowMode is side_panel", () => {
         navigateToEntity({
-            openEntityMode: "side_panel",
+            openRowMode: "side_panel",
             id: "abc",
             path: "products",
             sidePanelController: mockSidePanelController,
@@ -323,9 +323,9 @@ describe("navigateToEntity", () => {
         expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it("navigates to full screen when openEntityMode is full_screen", () => {
+    it("navigates to full screen when openRowMode is full_screen", () => {
         navigateToEntity({
-            openEntityMode: "full_screen",
+            openRowMode: "full_screen",
             id: "abc",
             path: "products",
             sidePanelController: mockSidePanelController,
@@ -338,7 +338,7 @@ describe("navigateToEntity", () => {
 
     it("appends selectedTab to full_screen URL", () => {
         navigateToEntity({
-            openEntityMode: "full_screen",
+            openRowMode: "full_screen",
             id: "abc",
             path: "products",
             selectedTab: "details",
@@ -351,7 +351,7 @@ describe("navigateToEntity", () => {
 
     it("adds #new when no id in full_screen mode", () => {
         navigateToEntity({
-            openEntityMode: "full_screen",
+            openRowMode: "full_screen",
             id: undefined,
             path: "products",
             sidePanelController: mockSidePanelController,
@@ -363,7 +363,7 @@ describe("navigateToEntity", () => {
 
     it("adds #copy when copy flag is set in full_screen mode", () => {
         navigateToEntity({
-            openEntityMode: "full_screen",
+            openRowMode: "full_screen",
             id: "abc",
             path: "products",
             copy: true,
@@ -376,7 +376,7 @@ describe("navigateToEntity", () => {
 
     it("passes replace option when replace parameter is set", () => {
         navigateToEntity({
-            openEntityMode: "full_screen",
+            openRowMode: "full_screen",
             id: "abc",
             path: "products",
             sidePanelController: mockSidePanelController,

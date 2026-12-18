@@ -71,7 +71,7 @@ export interface UiFieldPreferences {
     fieldOrder?: string[];
     widget?: "select" | "dialog";
     includeId?: boolean;
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
     referenceTo?: string;
     /** JSON-logic conditions (`{ disabled, hidden, readOnly, required … }`). */
     conditions?: { [key: string]: UiJsonValue };
@@ -129,7 +129,7 @@ export interface UiTablePreferences {
     icon?: string;
     group?: string;
     hideFromNavigation?: boolean;
-    hideFromEntityViews?: boolean;
+    hideFromRowViews?: boolean;
     defaultViewMode?: string;
     enabledViews?: string[];
     defaultSize?: "xs" | "s" | "m" | "l" | "xl";
@@ -147,8 +147,8 @@ export interface UiTablePreferences {
     inlineEditing?: boolean;
     selectionEnabled?: boolean;
     exportable?: boolean;
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
-    defaultEntityAction?: "view" | "edit";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    defaultRowAction?: "view" | "edit";
     sideDialogWidth?: number | string;
     defaultSelectedView?: string;
     formAutoSave?: boolean;
@@ -156,11 +156,11 @@ export interface UiTablePreferences {
     includeJsonView?: boolean;
     localChangesBackup?: "manual_apply" | "auto_apply" | false;
     hideIdFromForm?: boolean;
-    /** Registered entity actions, by key. */
-    entityActions?: string[];
+    /** Registered row actions, by key. */
+    rowActions?: string[];
     disableDefaultActions?: ("edit" | "copy" | "delete")[];
-    /** Registered entity views, by key. */
-    entityViews?: string[];
+    /** Registered row views, by key. */
+    rowViews?: string[];
     /** Registered collection views, by key. */
     customViews?: string[];
     fields?: { [key: string]: UiFieldPreferences };
@@ -173,12 +173,12 @@ export interface UiTablePreferences {
  * @group UI preferences
  */
 export const UI_PREFERENCE_TABLE_KEYS = [
-    "alwaysApplyDefaultValues", "customViews", "defaultEntityAction", "defaultFilter", "defaultSelectedView", "defaultSize",
-    "defaultViewMode", "disableDefaultActions", "display", "enabledViews", "entityActions", "entityViews",
-    "exportable", "fieldOrder", "fields", "formAutoSave", "group", "hideFromEntityViews", "hideFromNavigation",
+    "alwaysApplyDefaultValues", "customViews", "defaultFilter", "defaultRowAction", "defaultSelectedView",
+    "defaultSize", "defaultViewMode", "disableDefaultActions", "display", "enabledViews", "exportable",
+    "fieldOrder", "fields", "formAutoSave", "group", "hideFromNavigation", "hideFromRowViews",
     "hideIdFromCollection", "hideIdFromForm", "icon", "includeJsonView", "inlineEditing", "kanban", "listFields",
-    "localChangesBackup", "name", "openEntityMode", "pagination", "previewFields", "selectionEnabled",
-    "sideDialogWidth", "singularName", "sort"
+    "localChangesBackup", "name", "openRowMode", "pagination", "previewFields", "rowActions", "rowViews",
+    "selectionEnabled", "sideDialogWidth", "singularName", "sort"
 ] as const satisfies readonly (keyof UiTablePreferences)[];
 
 /**
@@ -188,9 +188,9 @@ export const UI_PREFERENCE_TABLE_KEYS = [
  */
 export const UI_PREFERENCE_FIELD_KEYS = [
     "canAddElements", "clearable", "columnWidth", "conditions", "disabled", "enumLabels", "enumOrder", "expanded",
-    "fieldOrder", "fields", "hidden", "hiddenInForm", "includeEntityLink", "includeId", "keyValue", "markdown",
-    "minimalistView", "mode", "multiline", "name", "of", "previewAsTag", "previewFields", "readOnly",
-    "referenceTo", "sortable", "span", "spreadChildren", "timezone", "urlPreview", "widget"
+    "fieldOrder", "fields", "hidden", "hiddenInForm", "includeId", "includeRowLink", "keyValue", "markdown",
+    "minimalistView", "mode", "multiline", "name", "of", "previewAsTag", "previewFields", "readOnly", "referenceTo",
+    "sortable", "span", "spreadChildren", "timezone", "urlPreview", "widget"
 ] as const satisfies readonly (keyof UiFieldPreferences)[];
 
 /** Compiles only when `T` is `never`. */
@@ -299,7 +299,7 @@ const fieldChecks = (): Readonly<Record<typeof UI_PREFERENCE_FIELD_KEYS[number],
     fieldOrder: stringList,
     widget: oneOf("select", "dialog"),
     includeId: boolean,
-    includeEntityLink: boolean,
+    includeRowLink: boolean,
     referenceTo: string,
     conditions: expect(value => isRecord(value) && isJson(value), "an object of JSON-logic rules"),
     fields: fieldMap,
@@ -312,7 +312,7 @@ const tableChecks = (): Readonly<Record<typeof UI_PREFERENCE_TABLE_KEYS[number],
     icon: string,
     group: string,
     hideFromNavigation: boolean,
-    hideFromEntityViews: boolean,
+    hideFromRowViews: boolean,
     defaultViewMode: string,
     enabledViews: stringList,
     defaultSize: oneOf("xs", "s", "m", "l", "xl"),
@@ -334,8 +334,8 @@ const tableChecks = (): Readonly<Record<typeof UI_PREFERENCE_TABLE_KEYS[number],
     inlineEditing: boolean,
     selectionEnabled: boolean,
     exportable: boolean,
-    openEntityMode: oneOf("side_panel", "full_screen", "split", "dialog"),
-    defaultEntityAction: oneOf("view", "edit"),
+    openRowMode: oneOf("side_panel", "full_screen", "split", "dialog"),
+    defaultRowAction: oneOf("view", "edit"),
     sideDialogWidth: expect(value => typeof value === "string" || (typeof value === "number" && value > 0), "a width"),
     defaultSelectedView: string,
     formAutoSave: boolean,
@@ -343,9 +343,9 @@ const tableChecks = (): Readonly<Record<typeof UI_PREFERENCE_TABLE_KEYS[number],
     includeJsonView: boolean,
     localChangesBackup: oneOf("manual_apply", "auto_apply", false),
     hideIdFromForm: boolean,
-    entityActions: stringList,
+    rowActions: stringList,
     disableDefaultActions: expect(value => Array.isArray(value) && value.every(item => item === "edit" || item === "copy" || item === "delete"), "a list of \"edit\" | \"copy\" | \"delete\""),
-    entityViews: stringList,
+    rowViews: stringList,
     customViews: stringList,
     fields: fieldMap
 });
@@ -412,6 +412,85 @@ export function uiTablePreferencesProblems(value: unknown): UiPreferenceProblem[
  */
 export function isUiTablePreferences(value: unknown): value is UiTablePreferences {
     return uiTablePreferencesProblems(value).length === 0;
+}
+
+/**
+ * The preference keys renamed for 1.0 (Entity became Row), old → new. A
+ * preference stored before the rename, in `cora.ui_preferences`, a UI config
+ * file or the browser's local storage, still carries the old key, and so does
+ * the delta a panel built before the rename writes. Every reader maps them with
+ * {@link upgradeUiTablePreferences}; nothing writes them.
+ *
+ * @group UI preferences
+ */
+export const UI_PREFERENCE_RENAMED_KEYS = {
+    table: {
+        defaultEntityAction: "defaultRowAction",
+        entityActions: "rowActions",
+        entityViews: "rowViews",
+        hideFromEntityViews: "hideFromRowViews",
+        openEntityMode: "openRowMode"
+    },
+    field: {
+        includeEntityLink: "includeRowLink"
+    }
+} as const satisfies {
+    table: Readonly<Record<string, typeof UI_PREFERENCE_TABLE_KEYS[number]>>;
+    field: Readonly<Record<string, typeof UI_PREFERENCE_FIELD_KEYS[number]>>;
+};
+
+function renameKeys(value: Record<string, unknown>, renamed: Readonly<Record<string, string>>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+        const next = renamed[key];
+        // The new key wins when a value carries both.
+        if (next !== undefined) {
+            if (!(next in value)) out[next] = entry;
+        } else {
+            out[key] = entry;
+        }
+    }
+    return out;
+}
+
+function upgradeField(value: unknown): unknown {
+    if (!isRecord(value)) return value;
+    const out = renameKeys(value, UI_PREFERENCE_RENAMED_KEYS.field);
+    if (isRecord(out.fields)) out.fields = upgradeFieldMap(out.fields);
+    if (out.of !== undefined) out.of = upgradeField(out.of);
+    return out;
+}
+
+function upgradeFieldMap(value: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [key, field] of Object.entries(value)) out[key] = upgradeField(field);
+    return out;
+}
+
+/**
+ * A table's preference delta with the keys renamed for 1.0 spelled the new way
+ * ({@link UI_PREFERENCE_RENAMED_KEYS}), in the table and in every field. Any
+ * other value comes back as it is, for the validator to refuse.
+ *
+ * @group UI preferences
+ */
+export function upgradeUiTablePreferences(value: unknown): unknown {
+    if (!isRecord(value)) return value;
+    const out = renameKeys(value, UI_PREFERENCE_RENAMED_KEYS.table);
+    if (isRecord(out.fields)) out.fields = upgradeFieldMap(out.fields);
+    return out;
+}
+
+/**
+ * A stored or received preference delta, read: old keys mapped to the new ones
+ * ({@link upgradeUiTablePreferences}), then validated. `undefined` when it is
+ * not a well-formed delta.
+ *
+ * @group UI preferences
+ */
+export function readUiTablePreferences(value: unknown): UiTablePreferences | undefined {
+    const upgraded = upgradeUiTablePreferences(value);
+    return isUiTablePreferences(upgraded) ? upgraded : undefined;
 }
 
 /**

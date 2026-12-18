@@ -1,13 +1,13 @@
 /**
  * Relations project to the relation properties the panel already reads:
  * `resolveCollectionRelations` resolves them, a to-one is a picker in the form,
- * a to-many is a tab (`getEntityChildViews`) with the picker beside it hidden.
+ * a to-many is a tab (`getRowChildViews`) with the picker beside it hidden.
  */
 import { describe, expect, it } from "@jest/globals";
 import type { RelationDescriptor, TableDescriptor } from "@corabase/types";
 import {
     getChildViewRelationPropertyKeys,
-    getEntityChildViews,
+    getRowChildViews,
     resolveCollectionRelations
 } from "@corabase/cms-types";
 import { getDefaultFieldId } from "../../src/components/field_ids";
@@ -117,7 +117,7 @@ describe("to-many relations", () => {
                 }
             }
         });
-        const views = getEntityChildViews(collection);
+        const views = getRowChildViews(collection);
         expect(views.map(v => [v.key, v.source])).toEqual([
             ["tags", { kind: "relation", relationKey: "tags", mode: "linked", targetSlug: "tags" }]
         ]);
@@ -133,7 +133,7 @@ describe("to-many relations", () => {
             type: "relation",
             relation: { kind: "hasMany", relationName: "comments", foreignKeyOnTarget: "post_id" }
         });
-        const tab = getEntityChildViews(collection).find(v => v.key === "comments");
+        const tab = getRowChildViews(collection).find(v => v.key === "comments");
         expect(tab?.source).toEqual({ kind: "relation", relationKey: "comments", mode: "owned", targetSlug: "comments" });
     });
 
@@ -144,7 +144,7 @@ describe("to-many relations", () => {
         }), { tables: all });
         expect(c.properties.profile).toMatchObject({ relation: { kind: "hasOne", foreignKeyOnTarget: "user_id", sourceKey: "id" } });
         expect(resolveCollectionRelations(c).profile.cardinality).toBe("one");
-        expect(getEntityChildViews(c)).toEqual([]);
+        expect(getRowChildViews(c)).toEqual([]);
     });
 
     it("via keeps its steps and cardinality, and is read-only when not writable", () => {
@@ -170,7 +170,7 @@ describe("to-many relations", () => {
         }]), { tables: [posts, users] });
         expect(c.properties).not.toHaveProperty("comments");
         expect(c.properties).not.toHaveProperty("tags");
-        expect(getEntityChildViews(c)).toEqual([]);
+        expect(getRowChildViews(c)).toEqual([]);
     });
 });
 

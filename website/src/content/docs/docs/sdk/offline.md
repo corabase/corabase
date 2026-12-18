@@ -80,7 +80,7 @@ Each queued write is one request by default, so 500 rows typed offline take 500 
 The queue stores a write as the values it sends — keys for relations, number
 lists for vectors, `{ latitude, longitude }` for points, ISO text for dates —
 and cached rows as the server's rows. A write queued offline by the previous
-version of the SDK, which stored them as classes (`EntityRelation`, `GeoPoint`,
+version of the SDK, which stored them as classes (`RowRelation`, `GeoPoint`,
 `Vector`), is converted to those values when it is read back and replayed as
 usual: nothing queued before the upgrade is lost. An older SDK that meets a
 write queued by this one leaves it queued.

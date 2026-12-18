@@ -1,7 +1,7 @@
-import { EntityRelation, buildCorabaseData } from "@corabase/cms-types";
+import { RowRelation, buildCorabaseData } from "@corabase/cms-types";
 import type { DataDriver } from "@corabase/types";
 import type { CollectionConfig, TableAccessor, CorabaseData } from "@corabase/cms-types";
-import { collectionEntityDataOptions } from "../src/data/collection_view_model";
+import { collectionAdminRowDataOptions } from "../src/data/collection_view_model";
 
 /**
  * The admin's view model, built in the browser from the row the wire serves.
@@ -58,7 +58,7 @@ describe("the admin's view model, from a flat row", () => {
     });
 
     const read = async (row: Record<string, unknown>) => {
-        const data: CorabaseData = buildCorabaseData(driverServing(row), collectionEntityDataOptions(resolveCollection));
+        const data: CorabaseData = buildCorabaseData(driverServing(row), collectionAdminRowDataOptions(resolveCollection));
         const accessor = data.table("orders") as TableAccessor;
         const res = await accessor.find();
         return res.data[0].values as Record<string, unknown>;
@@ -98,8 +98,8 @@ describe("the admin's view model, from a flat row", () => {
             customer: { id: "c1", first_name: "Ada", joined_at: "2020-01-02T03:04:05.000Z" }
         });
 
-        const relation = values.customer as EntityRelation;
-        expect(relation).toBeInstanceOf(EntityRelation);
+        const relation = values.customer as RowRelation;
+        expect(relation).toBeInstanceOf(RowRelation);
         expect(relation.path).toBe("customers");
         expect(relation.id).toBe("c1");
         // Attached, so a relation cell renders without a second fetch...
@@ -114,15 +114,15 @@ describe("the admin's view model, from a flat row", () => {
         // chip where the customer goes.
         const values = await read({ id: "o1", customerId: "c1" });
 
-        const relation = values.customer as EntityRelation;
-        expect(relation).toBeInstanceOf(EntityRelation);
+        const relation = values.customer as RowRelation;
+        expect(relation).toBeInstanceOf(RowRelation);
         expect(relation.id).toBe("c1");
         expect(relation.path).toBe("customers");
         expect(relation.data).toBeUndefined();
     });
 
     it("passes a ref through untouched, for a driver that sends one", async () => {
-        const ref = new EntityRelation("c1", "customers", { id: "c1", path: "customers", values: {} });
+        const ref = new RowRelation("c1", "customers", { id: "c1", path: "customers", values: {} });
         const values = await read({ id: "o1", customer: ref });
 
         expect(values.customer).toBe(ref);

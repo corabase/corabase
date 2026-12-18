@@ -141,8 +141,8 @@ does, with how to turn it on.
       and `useRowWrites` over the project's rows;
     - `@corabase/cms`: the admin panel's `CollectionPanel` (with
       `CollectionToolbar` and its pieces, and `onRowClick`, which hands the
-      app the clicked row as `useRows` reads it), `RecordForm` and `FormField`,
-      `RecordDetail`, `FieldValue` and `useSidePanel`, each naming its
+      app the clicked row as `useRows` reads it), `RowForm` and `FormField`,
+      `RowDetail`, `FieldValue` and `useSidePanel`, each naming its
       table by path, with your custom fields, views and actions;
     - `@corabase/ui`, the whole UI kit, `SplitView` and the KPI tiles and
       charts included.

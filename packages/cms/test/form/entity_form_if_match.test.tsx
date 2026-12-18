@@ -17,18 +17,18 @@ import type { AdminCollection, FormexController } from "@corabase/cms-types";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { act, render } from "@testing-library/react";
 import { CorabaseApiError } from "@corabase/types";
-import { type Entity } from "@corabase/cms-types";
+import { type AdminRow } from "@corabase/cms-types";
 
 type Row = Record<string, unknown>;
 
-const update = jest.fn<(id: string | number, data: Row, options?: { ifMatch?: string }) => Promise<Entity<Row>>>();
+const update = jest.fn<(id: string | number, data: Row, options?: { ifMatch?: string }) => Promise<AdminRow<Row>>>();
 const snackbar = jest.fn();
 
 jest.mock("@corabase/app", () => {
     const data = { table: () => ({ update, create: update }) };
     const overrides: Record<string, unknown> = {
         useAuthController: () => ({ user: { uid: "u1", roles: ["admin"] } }),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useData: () => data,
         useSnackbarController: () => ({ open: snackbar }),
         useSlot: () => null,
@@ -51,22 +51,22 @@ jest.mock("../../src/hooks/navigation/contexts/CollectionRegistryContext", () =>
 /** The form itself is not under test: it hands back the submit the binding built. */
 let submit: ((values: Row, formex: FormexController<Row>) => Promise<unknown>) | undefined;
 jest.mock("../../src/form/EntityForm", () => ({
-    EntityForm: ({ onSubmit }: { onSubmit: (values: Row, formex: FormexController<Row>) => Promise<unknown> }) => {
+    AdminRowForm: ({ onSubmit }: { onSubmit: (values: Row, formex: FormexController<Row>) => Promise<unknown> }) => {
         submit = onSubmit;
         return null;
     }
 }));
 
 import { CorabaseI18nProvider } from "@corabase/app";
-import { EntityFormBinding } from "../../src/form/EntityFormBinding";
+import { RowFormBinding } from "../../src/form/EntityFormBinding";
 import { rowOf, saving } from "../helpers/form_rows";
 import { fakeFormex } from "../helpers/fakes";
 
 const collection: AdminCollection = { slug: "posts", name: "Posts", properties: { title: { type: "string", name: "Title" } } };
 
-function renderBinding(entity: Entity<Row>) {
+function renderBinding(entity: AdminRow<Row>) {
     render(<CorabaseI18nProvider locale="en">
-        <EntityFormBinding<Row> path="posts" id={entity.id} row={rowOf(entity)} collection={collection} initialStatus="existing"/>
+        <RowFormBinding<Row> path="posts" id={entity.id} row={rowOf(entity)} collection={collection} initialStatus="existing"/>
     </CorabaseI18nProvider>);
 }
 

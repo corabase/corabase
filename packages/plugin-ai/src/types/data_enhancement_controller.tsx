@@ -1,8 +1,8 @@
-import { EntityValues } from "@corabase/cms-types";
+import { RowValues } from "@corabase/cms-types";
 import { EditorAIController } from "@corabase/cms";
 
 export type GenerateParams<M extends Record<string, unknown>> = {
-    values: EntityValues<M>;
+    values: RowValues<M>;
     /** Free-text instruction from the operator, if they gave one. */
     instructions?: string;
     /** Restrict the run to one field. */

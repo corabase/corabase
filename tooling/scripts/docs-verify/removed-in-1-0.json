@@ -464,6 +464,16 @@
                 ],
                 "DatabaseAdapter": [
                     "mountRoutes"
+                ],
+                "UiFieldPreferences": [
+                    "includeEntityLink"
+                ],
+                "UiTablePreferences": [
+                    "defaultEntityAction",
+                    "entityActions",
+                    "entityViews",
+                    "hideFromEntityViews",
+                    "openEntityMode"
                 ]
             }
         }
@@ -480,6 +490,30 @@
             "name": "rebaseBackendGuard",
             "export": true,
             "reason": "The frontend's backend-import guard before 0.39, an alias of `corabaseBackendGuard` until 1.0 removed it. @corabase/app is not on the API surface."
+        },
+        {
+            "package": "@corabase/cms-types",
+            "name": "EntityDataOptions",
+            "export": true,
+            "reason": "Renamed to `AdminRowDataOptions` in 1.0 (the Row naming); the 0.30 → 0.31 guides name it. @corabase/cms-types is not on the API surface."
+        },
+        {
+            "package": "@corabase/cms-types",
+            "name": "EntityReferenceProps",
+            "export": true,
+            "reason": "Renamed to `RowReferenceProps` in 1.0 (the Row naming); the 0.30 → 0.31 guides name it. @corabase/cms-types is not on the API surface."
+        },
+        {
+            "package": "@corabase/cms-types",
+            "name": "EntityActionClickProps",
+            "export": true,
+            "reason": "Renamed to `RowActionClickProps` in 1.0 (the Row naming); the 0.30 → 0.31 guides name it. @corabase/cms-types is not on the API surface."
+        },
+        {
+            "package": "@corabase/cms-types",
+            "name": "entityViews",
+            "export": false,
+            "reason": "Renamed to `rowViews` in 1.0 (the Row naming); the 0.30 → 0.31 guides name it. @corabase/cms-types is not on the API surface."
         }
     ]
 }

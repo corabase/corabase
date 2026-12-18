@@ -11,9 +11,9 @@ export const VIEW_MODES: ViewMode[] = ["list", "table", "cards", "kanban"];
 
 export const DEFAULT_VIEW_MODE: ViewMode = "list";
 
-export type OpenEntityMode = "side_panel" | "full_screen" | "split" | "dialog";
+export type OpenRowMode = "side_panel" | "full_screen" | "split" | "dialog";
 
-export const DEFAULT_OPEN_ENTITY_MODE: OpenEntityMode = "split";
+export const DEFAULT_OPEN_ENTITY_MODE: OpenRowMode = "split";
 
 /**
  * Whether `value` names a view mode this collection can actually render.
@@ -117,7 +117,7 @@ export function resolveViewMode({
 /**
  * Resolve how clicking an entity should present it.
  *
- * An explicit `collection.openEntityMode` always wins. Otherwise the mode is
+ * An explicit `collection.openRowMode` always wins. Otherwise the mode is
  * derived from the active view mode, so the presentation suits the surface the
  * user is looking at: a board keeps its columns behind an overlay, a wide table
  * hands the entity the full width, and list/card views use master-detail.
@@ -126,21 +126,21 @@ export function resolveViewMode({
  * must all resolve through it, otherwise the same entity opens differently
  * depending on how it was reached.
  */
-export function resolveOpenEntityMode({
+export function resolveOpenRowMode({
     collection,
     viewMode,
     customView
 }: {
-    collection?: Pick<AdminCollection<any>, "openEntityMode">;
+    collection?: Pick<AdminCollection<any>, "openRowMode">;
     viewMode?: ViewMode;
     /** The resolved custom view, when `viewMode` names one. */
-    customView?: Pick<CollectionCustomView, "openEntityMode">;
-}): OpenEntityMode {
-    if (collection?.openEntityMode) return collection.openEntityMode;
+    customView?: Pick<CollectionCustomView, "openRowMode">;
+}): OpenRowMode {
+    if (collection?.openRowMode) return collection.openRowMode;
     // A custom view gets to say, because only it knows whether it owns its
     // surface. Falls to the board's answer: a map or a calendar keeps its
     // canvas and shows the record over it, where "split" would halve it.
-    if (customView) return customView.openEntityMode ?? "side_panel";
+    if (customView) return customView.openRowMode ?? "side_panel";
     if (viewMode === "kanban") return "side_panel";
     if (viewMode === "table" || viewMode === "cards") return "full_screen";
     return DEFAULT_OPEN_ENTITY_MODE;

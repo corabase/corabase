@@ -19,7 +19,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render, screen } from "@testing-library/react";
-import type { AdminCollection, EntityCustomViewParams, FormContext, PostgresProperties, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext, PostgresProperties, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -31,7 +31,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -44,7 +44,7 @@ jest.mock("@corabase/app", () => {
 });
 
 import { CorabaseI18nProvider } from "@corabase/app";
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { rowOf, saving } from "../helpers/form_rows";
 
 type Row = Record<string, unknown>;
@@ -67,18 +67,18 @@ const collection: AdminCollection = { slug: "products", name: "Products", proper
 
 const stored: Row = { title: "Chair", code: "LEGACY-1", owner: null, kind: "personal", vat: null };
 
-function entityOf(values: Row): Entity<Row> {
+function entityOf(values: Row): AdminRow<Row> {
     return { id: "1", path: "products", values };
 }
 
 async function editAndSave(edit: Record<string, unknown>) {
     const onSubmit = jest.fn(async (v: Row) => entityOf({ ...stored, ...v }));
     let ctx: FormContext<Row> | undefined;
-    const Capture = ({ formContext }: EntityCustomViewParams<Row>) => {
+    const Capture = ({ formContext }: RowCustomViewParams<Row>) => {
         ctx = formContext;
         return null;
     };
-    render(<CorabaseI18nProvider locale="en"><EntityForm<Row>
+    render(<CorabaseI18nProvider locale="en"><AdminRowForm<Row>
         path="products"
         id="1"
         row={rowOf(entityOf(stored))}

@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 /**
- * `RecordDetail`: one record, read-only, in a page of the host app. It
+ * `RowDetail`: one record, read-only, in a page of the host app. It
  * fetches by id, draws through the record grid, and leaves out what the form
  * leaves out — a field a dynamic condition hides, one the user may not read.
  */
@@ -13,7 +13,7 @@ import { BrowserRouter } from "react-router";
 import type { DataDriver } from "@corabase/types";
 import type { AdminCollection } from "@corabase/cms-types";
 import { Corabase } from "@corabase/app";
-import { CollectionsProvider, RecordDetail } from "@corabase/cms";
+import { CollectionsProvider, RowDetail } from "@corabase/cms";
 import { clearFetchCache } from "../../../app/src/hooks/data/useFetch";
 import { fakeStorageSource } from "../helpers/fakes";
 import { NO_TABLES } from "../helpers/tables";
@@ -103,9 +103,9 @@ beforeEach(() => {
     };
 });
 
-describe("RecordDetail", () => {
+describe("RowDetail", () => {
     it("fetches the record and shows its values under their labels", async () => {
-        render(<Page><RecordDetail collection={invoices} id={"i1"}/></Page>);
+        render(<Page><RowDetail collection={invoices} id={"i1"}/></Page>);
 
         expect(await screen.findByText("INV-001")).toBeTruthy();
         expect(screen.getByText("Invoice number")).toBeTruthy();
@@ -116,7 +116,7 @@ describe("RecordDetail", () => {
     });
 
     it("shows only its fields, in their order", async () => {
-        render(<Page><RecordDetail collection={invoices} id={"i1"} fields={["notes", "number"]}/></Page>);
+        render(<Page><RowDetail collection={invoices} id={"i1"} fields={["notes", "number"]}/></Page>);
 
         await screen.findByText("INV-001");
         expect(shownFields()).toEqual(["notes", "number"]);
@@ -124,8 +124,8 @@ describe("RecordDetail", () => {
 
     it("hides a field a dynamic condition hides for this record", async () => {
         render(<Page>
-            <RecordDetail collection={invoices} id={"i1"}/>
-            <RecordDetail collection={invoices} id={"i2"}/>
+            <RowDetail collection={invoices} id={"i1"}/>
+            <RowDetail collection={invoices} id={"i2"}/>
         </Page>);
 
         await screen.findByText("INV-001");
@@ -137,13 +137,13 @@ describe("RecordDetail", () => {
     });
 
     it("hides a field the user may not read, and shows it to one who may", async () => {
-        const { unmount } = render(<Page roles={["editor"]}><RecordDetail collection={invoices} id={"i1"}/></Page>);
+        const { unmount } = render(<Page roles={["editor"]}><RowDetail collection={invoices} id={"i1"}/></Page>);
         await screen.findByText("INV-001");
         expect(screen.queryByText("Margin")).toBeNull();
         expect(shownFields()).not.toContain("margin");
         unmount();
 
-        render(<Page roles={["finance"]}><RecordDetail collection={invoices} id={"i1"}/></Page>);
+        render(<Page roles={["finance"]}><RowDetail collection={invoices} id={"i1"}/></Page>);
         await screen.findByText("INV-001");
         expect(screen.getByText("Margin")).toBeTruthy();
     });
@@ -151,7 +151,7 @@ describe("RecordDetail", () => {
     it("applies its overrides to a collection the scope registers", async () => {
         render(<Page>
             <CollectionsProvider externalCollections={[invoices]} tables={NO_TABLES}>
-                <RecordDetail collection={invoices} id={"i1"}
+                <RowDetail collection={invoices} id={"i1"}
                     collectionOverrides={{ properties: { ...invoices.properties, number: { type: "string", name: "Reference" } } }}/>
             </CollectionsProvider>
         </Page>);
@@ -163,7 +163,7 @@ describe("RecordDetail", () => {
     it("takes the collection by name, from the scope that registers it", async () => {
         render(<Page>
             <CollectionsProvider externalCollections={[invoices]} tables={NO_TABLES}>
-                <RecordDetail collection={"invoices"} id={"i1"} fields={["number", "notes"]}/>
+                <RowDetail collection={"invoices"} id={"i1"} fields={["number", "notes"]}/>
             </CollectionsProvider>
         </Page>);
 
@@ -182,7 +182,7 @@ describe("RecordDetail", () => {
         observer.observe(document.body, { childList: true, subtree: true, characterData: true });
         render(<Page>
             <CollectionsProvider externalCollections={[invoices]} tables={NO_TABLES}>
-                <RecordDetail collection={"invoices"} id={"i1"}/>
+                <RowDetail collection={"invoices"} id={"i1"}/>
             </CollectionsProvider>
         </Page>);
 
@@ -192,12 +192,12 @@ describe("RecordDetail", () => {
     });
 
     it("says so when no scope registers the path it names", async () => {
-        render(<Page><RecordDetail collection={"nowhere"} id={"i1"}/></Page>);
+        render(<Page><RowDetail collection={"nowhere"} id={"i1"}/></Page>);
         await waitFor(() => expect(screen.getByText("Entity not found")).toBeTruthy());
     });
 
     it("says so when no record has the id", async () => {
-        render(<Page><RecordDetail collection={invoices} id={"missing"}/></Page>);
+        render(<Page><RowDetail collection={invoices} id={"missing"}/></Page>);
         await waitFor(() => expect(screen.getByText("Entity not found")).toBeTruthy());
     });
 });

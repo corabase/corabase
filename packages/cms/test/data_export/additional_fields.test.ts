@@ -1,8 +1,8 @@
 import { describe, expect, test } from "@jest/globals";
-import type { CollectionConfig, Entity } from "@corabase/cms-types";
+import type { CollectionConfig, AdminRow } from "@corabase/cms-types";
 import { CorabaseContext } from "@corabase/cms-types";
 import { resolveAdditionalExportValues } from "../../src/data_export/export/additional_fields";
-import { getEntityCSVExportableData } from "../../src/data_export/export/export";
+import { getRowCSVExportableData } from "../../src/data_export/export/export";
 
 /**
  * A collection can add export columns two ways — `exportable.additionalFields`
@@ -19,7 +19,7 @@ describe("resolveAdditionalExportValues", () => {
         name: "People",
         properties: { name: { type: "string" }, born: { type: "date", columnType: "date" } }
     };
-    const entities: Entity<{ id: number; name: string }>[] = [
+    const entities: AdminRow<{ id: number; name: string }>[] = [
         { id: 1, path: "people", values: { id: 1, name: "Ada" } },
         { id: 2, path: "people", values: { id: 2, name: "Bob" } }
     ];
@@ -39,7 +39,7 @@ describe("resolveAdditionalExportValues", () => {
         ]);
 
         const headers = ["id", "name", "total", "shout"].map(key => ({ key, label: key }));
-        expect(getEntityCSVExportableData(entities, additional, { name: { type: "string" } }, headers, "string"))
+        expect(getRowCSVExportableData(entities, additional, { name: { type: "string" } }, headers, "string"))
             .toEqual([
                 [1, "Ada", "total-1", "Ada!"],
                 [2, "Bob", "total-2", "Bob!"]

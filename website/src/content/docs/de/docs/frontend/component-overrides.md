@@ -1,5 +1,5 @@
 ---
-sourceHash: 028b83f9cf6b5b54
+sourceHash: 557d7fa36f1fc0f0
 title: Komponenten-Überschreibungen (Swizzling)
 sidebar_label: Komponenten-Überschreibungen
 description: Standard-UI-Komponenten durch eigene Implementierungen auf Anwendungs- oder Collection-Ebene überschreiben.
@@ -167,8 +167,8 @@ Ihre Ersatzkomponente erhält dieselben Props, die der integrierten Komponente �
 `P` standardmäßig `Record<string, unknown>` ein – typisieren Sie den Parameter daher selbst oder übergeben Sie ein
 Typargument, wenn Sie möchten, dass die Props überprüft werden. Einige der integrierten Komponenten exportieren
 einen Props-Typ, den Sie importieren und wiederverwenden können: `CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps`
-und `FilterFieldBindingProps` (`@corabase/cms-types`); `EntityFormProps`,
-`EntityFormBindingProps`, `EntityFormActionsProps`, `CollectionTableBindingProps`,
+und `FilterFieldBindingProps` (`@corabase/cms-types`); `AdminRowFormProps`,
+`RowFormBindingProps`, `RowFormActionsProps`, `CollectionTableBindingProps`,
 `DetailViewBindingProps`, `DrawerNavigationItemProps` und
 `DrawerNavigationGroupProps` (`@corabase/cms`); `LoginViewProps`
 (`@corabase/app`). Für die übrigen gibt es keinen exportierten Props-Typ – schreiben Sie die Struktur, die Sie

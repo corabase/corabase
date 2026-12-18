@@ -39,7 +39,7 @@ erased at runtime.
 and switches on the property type. The container previews — array, map, one-of —
 then render `PropertyPreview` again for their inner properties, because a map
 property contains properties. `ReferencePreview` and `RelationPreview` close a
-second loop by rendering `EntityPreviewBinding`, which renders previews.
+second loop by rendering `RowPreviewBinding`, which renders previews.
 
 ### 2. Recursive field rendering (part of the SCC of 48 files)
 

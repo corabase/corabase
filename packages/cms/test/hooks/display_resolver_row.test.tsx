@@ -4,8 +4,8 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render, renderHook, screen, waitFor } from "@testing-library/react";
-import { EntityRelation } from "@corabase/cms-types";
-import type { AdminCollection, CorabaseContext, Entity } from "@corabase/cms-types";
+import { RowRelation } from "@corabase/cms-types";
+import type { AdminCollection, CorabaseContext, AdminRow } from "@corabase/cms-types";
 
 /**
  * Code in a collection config is handed the row as the server sends it, never
@@ -48,14 +48,14 @@ function ordersWith(subtitle: (params: { row: Record<string, unknown>; id: strin
     };
 }
 
-function order(id: string): Entity {
+function order(id: string): AdminRow {
     return {
         id,
         path: "row_orders",
         values: {
             id,
             placed_on: new Date("2026-11-08"),
-            customer: new EntityRelation("c7", "row_customers", { id: "c7", path: "row_customers", values: { name: "Ada" } })
+            customer: new RowRelation("c7", "row_customers", { id: "c7", path: "row_customers", values: { name: "Ada" } })
         }
     };
 }
@@ -85,7 +85,7 @@ describe("an admin.display resolver", () => {
             ids.push(id);
             return id;
         });
-        const entity: Entity = { id: 42, path: "row_orders", values: { placed_on: new Date("2026-11-08") } };
+        const entity: AdminRow = { id: 42, path: "row_orders", values: { placed_on: new Date("2026-11-08") } };
         const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, entity }));
         await waitFor(() => expect(result.current.value).toBe("42"));
         expect(ids[0]).toBe("42");
@@ -104,9 +104,9 @@ describe("an admin.display resolver", () => {
 describe("a display resolver's answer after a write", () => {
     it("follows the row: a record that changed is resolved again", async () => {
         const collection = ordersWith(({ row }) => `placed ${String(row.placed_on)}`);
-        const first: Entity = { id: "o-write", path: "row_orders", values: { placed_on: new Date("2026-11-08") } };
+        const first: AdminRow = { id: "o-write", path: "row_orders", values: { placed_on: new Date("2026-11-08") } };
         const { result, rerender } = renderHook(
-            ({ entity }: { entity: Entity }) => useEntityDisplay<string>("subtitle", { collection, entity }),
+            ({ entity }: { entity: AdminRow }) => useEntityDisplay<string>("subtitle", { collection, entity }),
             { initialProps: { entity: first } }
         );
         await waitFor(() => expect(result.current.value).toBe("placed 2026-11-08"));

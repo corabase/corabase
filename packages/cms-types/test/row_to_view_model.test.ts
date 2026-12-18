@@ -1,4 +1,4 @@
-import { type CollectionConfig, EntityReference, EntityRelation } from "@corabase/cms-types";
+import { type CollectionConfig, RowReference, RowRelation } from "@corabase/cms-types";
 import { rowToViewModel } from "../src/data/collection_view_model";
 
 /**
@@ -20,7 +20,7 @@ describe("rowToViewModel", () => {
     it("turns a date into a Date and a foreign key into the relation it names", () => {
         const values = rowToViewModel({ id: 1, published_at: "2026-11-08T09:30:00.000Z", author_id: 7 }, "posts", resolve);
         expect(values.published_at).toEqual(new Date("2026-11-08T09:30:00.000Z"));
-        expect(values.author).toEqual(new EntityRelation(7, "authors"));
+        expect(values.author).toEqual(new RowRelation(7, "authors"));
         // The foreign key stays, as it does on an entity's values.
         expect(values.author_id).toBe(7);
     });
@@ -35,10 +35,10 @@ describe("rowToViewModel", () => {
             }
         };
         const values = rowToViewModel({ id: 1, writer: 7 }, "comments", slug => slug === "comments" ? comments : resolve(slug));
-        expect(values.author).toEqual(new EntityRelation(7, "authors"));
+        expect(values.author).toEqual(new RowRelation(7, "authors"));
     });
 
-    it("turns a reference's id, or { id, path }, into an EntityReference, item by item in an array", () => {
+    it("turns a reference's id, or { id, path }, into a RowReference, item by item in an array", () => {
         const notes: CollectionConfig = {
             slug: "notes", name: "notes", engine: "firestore",
             properties: {
@@ -50,8 +50,8 @@ describe("rowToViewModel", () => {
         };
         const values = rowToViewModel({ id: "n1", owner: "u1", links: [3, { id: 4, path: "archive" }], empty: "" }, "notes",
             slug => slug === "notes" ? notes : undefined);
-        expect(values.owner).toEqual(new EntityReference({ id: "u1", path: "users" }));
-        expect(values.links).toEqual([new EntityReference({ id: "3", path: "posts" }), new EntityReference({ id: "4", path: "archive" })]);
+        expect(values.owner).toEqual(new RowReference({ id: "u1", path: "users" }));
+        expect(values.links).toEqual([new RowReference({ id: "3", path: "posts" }), new RowReference({ id: "4", path: "archive" })]);
         expect(values.empty).toBeNull();
     });
 

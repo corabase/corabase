@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useData } from "./useData";
 import { FilterValues } from "@corabase/types";
-import { EntityRelation, Entity } from "@corabase/cms-types";
+import { RowRelation, AdminRow } from "@corabase/cms-types";
 import { getRelationIncludeParams } from "../../util/previews";
 import { CollectionWindow } from "./collectionWindow";
 import { useStableFilterValues } from "./useStableFilterValues";
@@ -11,8 +11,8 @@ export interface RelationItem {
     id: string | number;
     label: string;
     description?: string;
-    data: Entity<any>;
-    relation: EntityRelation;
+    data: AdminRow<any>;
+    relation: RowRelation;
 }
 
 export interface UseRelationSelectorProps<M extends Record<string, any> = any> {
@@ -35,11 +35,11 @@ export interface UseRelationSelectorProps<M extends Record<string, any> = any> {
     /**
      * Function to extract the label from a entity
      */
-    getLabelFromEntity?: (entity: Entity<M>) => string;
+    getLabelFromEntity?: (entity: AdminRow<M>) => string;
     /**
      * Function to extract the description from a entity
      */
-    getDescriptionFromEntity?: (entity: Entity<M>) => string | undefined;
+    getDescriptionFromEntity?: (entity: AdminRow<M>) => string | undefined;
     /**
      * Property name to use as the secondary display field
      */
@@ -64,7 +64,7 @@ export interface RelationSelectorController {
     search: (searchString: string) => void;
     loadMore: () => void;
     hasMore: boolean;
-    entityToRelationItem: (entity: Entity<any>, relation: EntityRelation) => RelationItem;
+    entityToRelationItem: (entity: AdminRow<any>, relation: RowRelation) => RelationItem;
 }
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -112,7 +112,7 @@ export function useRelationSelector<M extends Record<string, any> = any>(
     }, []);
 
     // Function to convert entity to RelationItem
-    const entityToRelationItem = useCallback((entity: Entity<M>, relation?: EntityRelation): RelationItem => {
+    const entityToRelationItem = useCallback((entity: AdminRow<M>, relation?: RowRelation): RelationItem => {
         let label: string;
         let description: string | undefined;
 
@@ -146,7 +146,7 @@ export function useRelationSelector<M extends Record<string, any> = any>(
             label,
             description,
             data: entity,
-            relation: relation ? relation : new EntityRelation(entity.id, path)
+            relation: relation ? relation : new RowRelation(entity.id, path)
         };
     }, [getLabelFromEntity, getDescriptionFromEntity, descriptionProperty, path]);
 
@@ -198,7 +198,7 @@ export function useRelationSelector<M extends Record<string, any> = any>(
             onChange: (state) => {
                 if (state.rows) {
                     hasLoadedRef.current = true;
-                    setItems((state.rows as Entity<M>[]).map((e) => entityToRelationItem(e)));
+                    setItems((state.rows as AdminRow<M>[]).map((e) => entityToRelationItem(e)));
                     setHasMore(!state.complete && !state.error);
                 }
                 if (state.error) {

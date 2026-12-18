@@ -1,9 +1,9 @@
 import type { AdditionalFieldDelegate, AdminCollection } from "@corabase/cms-types";
 import { AdditionalFieldValue } from "../AdditionalFieldValue";
-import { rowOfEntity } from "@corabase/app";
+import { rowOfAdminRow } from "@corabase/app";
 import React, { useCallback, useContext, useMemo, useRef } from "react";
 import { User } from "@corabase/types";
-import { CollectionSize, CorabaseContext, Property, Entity } from "@corabase/cms-types";
+import { CollectionSize, CorabaseContext, Property, AdminRow } from "@corabase/cms-types";
 import { PropertyTableCell } from "./PropertyTableCell";
 import { ErrorBoundary } from "@corabase/ui";
 import { useCorabaseContext, useCollectionScope, useCustomizationController } from "@corabase/app";
@@ -12,7 +12,7 @@ import { CellRendererParams, VirtualTableColumn } from "@corabase/ui";
 import { CollectionRowActions } from "./CollectionRowActions";
 import { CollectionTableToolbar } from "./internal/CollectionTableToolbar";
 import { CollectionTableBindingProps } from "./CollectionTableBindingProps";
-import { EntityTableCell } from "./internal/EntityTableCell";
+import { RowTableCell } from "./internal/EntityTableCell";
 import { CustomFieldValidator } from "../../form/validation";
 import { renderSkeletonText, useDateFnsLocale } from "../../preview";
 import { propertiesToColumns } from "./column_utils";
@@ -38,7 +38,7 @@ import { deepEqual as equal } from "fast-equals";
  * options you see in collections in the top level navigation, you can
  * check {@link CollectionViewBinding}.
  *
- * The data displayed in the table is managed by a {@link EntityTableController}.
+ * The data displayed in the table is managed by an {@link AdminTableController}.
  * You can build the default, bound to a path in the driver, by using the hook
  * {@link useDataTableController}
  *
@@ -84,7 +84,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
         emptyComponent,
         getIdColumnWidth,
         enablePopupIcon,
-        openEntityMode = "side_panel",
+        openRowMode = "side_panel",
         onColumnsOrderChange,
         hideToolbar = false
     }: CollectionTableBindingProps<M>) {
@@ -97,7 +97,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
     // scrolled. `highlightedEntities` is the fallback the table has always had
     // — the row you navigated to, shown lit when nothing is selected.
     const hasSelection = Boolean(selectionController?.hasSelection);
-    const isRowHighlighted = useCallback((entity: Entity<M>) => {
+    const isRowHighlighted = useCallback((entity: AdminRow<M>) => {
         if (hasSelection) return selectionController!.isEntitySelected(entity);
         return Boolean(highlightedEntities?.some(e => e && e.id === entity.id && e.path === entity.path));
     }, [hasSelection, selectionController, highlightedEntities]);
@@ -115,9 +115,9 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
     const highlightedKey = JSON.stringify(highlightedEntities?.map(e => e ? [e.path, e.id] : null) ?? []);
     const rowActionsContext: RowActionsContextValue<M> = useMemo(() => ({
         tableRowActionsBuilder,
-        openEntityMode
+        openRowMode
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }), [tableRowActionsBuilder, openEntityMode, selectionController?.selection, highlightedKey]);
+    }), [tableRowActionsBuilder, openRowMode, selectionController?.selection, highlightedKey]);
 
     const context: CorabaseContext<USER> = useCorabaseContext<USER>();
 
@@ -160,9 +160,9 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
         isDragging,
         isDraggable,
         frozen
-    }: CellRendererParams<Entity<M>>) => {
+    }: CellRendererParams<AdminRow<M>>) => {
 
-        const entity: Entity<M> | undefined = rowData;
+        const entity: AdminRow<M> | undefined = rowData;
         if (!entity) return null;
 
         const propertyKey = column.key;
@@ -229,9 +229,9 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
         isDragging,
         isDraggable,
         frozen
-    }: CellRendererParams<Entity<M>>) => {
+    }: CellRendererParams<AdminRow<M>>) => {
 
-        const entity: Entity<M> | undefined = rowData;
+        const entity: AdminRow<M> | undefined = rowData;
         if (!entity) return null;
 
         const additionalField = additionalFieldsMap[column.key as string];
@@ -247,7 +247,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
             throw new Error("When using additional fields you need to provide a Builder or a value");
         }
 
-        const row = rowOfEntity(entity, scopedCollection);
+        const row = rowOfAdminRow(entity, scopedCollection);
         const id = String(entity.id);
         const child: React.ReactNode = Builder
             ? <Builder row={row} id={id} context={context}/>
@@ -258,7 +258,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
                 context={context as CorabaseContext}/>;
 
         return (
-            <EntityTableCell
+            <RowTableCell
                 key={`additional_table_cell_${entity.id}_${column.key}`}
                 width={width}
                 size={size}
@@ -279,7 +279,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
                 <ErrorBoundary>
                     {child}
                 </ErrorBoundary>
-            </EntityTableCell>
+            </RowTableCell>
         );
 
     }, [size, additionalFieldsMap, context, scopedCollection]);
@@ -355,7 +355,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
             : collectionColumns) as VirtualTableColumn[]
     ], [idColumn, displayedColumnIds, collectionColumns]);
 
-    const cellRenderer = useCallback((props: CellRendererParams<Entity<M>>) => {
+    const cellRenderer = useCallback((props: CellRendererParams<AdminRow<M>>) => {
         const column = props.column;
         const columns = props.columns;
         const columnKey = column.key;
@@ -388,7 +388,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
             }
         } catch (e: unknown) {
             console.error("Error rendering cell", e);
-            return <EntityTableCell
+            return <RowTableCell
                 size={size}
                 width={column.width}
                 savedTimestamp={undefined}
@@ -403,7 +403,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
                 isDraggable={props.isDraggable}
                 frozen={props.frozen}>
                 <ErrorView error={e instanceof Error ? e : new Error(String(e))}/>
-            </EntityTableCell>;
+            </RowTableCell>;
         }
     }, [additionalFieldsMap, additionalCellRenderer, propertyCellRenderer, size]);
 
@@ -448,12 +448,12 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
 
 type RowActionsContextValue<M extends Record<string, unknown>> = {
     tableRowActionsBuilder: CollectionTableBindingProps<M>["tableRowActionsBuilder"];
-    openEntityMode: NonNullable<CollectionTableBindingProps<M>["openEntityMode"]>;
+    openRowMode: NonNullable<CollectionTableBindingProps<M>["openRowMode"]>;
 };
 
 const RowActionsContext = React.createContext<RowActionsContextValue<Record<string, unknown>>>({
     tableRowActionsBuilder: undefined,
-    openEntityMode: "side_panel"
+    openRowMode: "side_panel"
 });
 
 /**
@@ -473,7 +473,7 @@ function TableRowActions<M extends Record<string, unknown>>({
     isDragging,
     isDraggable
 }: {
-    entity: Entity<M>;
+    entity: AdminRow<M>;
     size: CollectionSize;
     width: number;
     frozen?: boolean;
@@ -483,7 +483,7 @@ function TableRowActions<M extends Record<string, unknown>>({
     isDragging?: boolean;
     isDraggable?: boolean;
 }) {
-    const { tableRowActionsBuilder, openEntityMode } = useContext(RowActionsContext) as RowActionsContextValue<M>;
+    const { tableRowActionsBuilder, openRowMode } = useContext(RowActionsContext) as RowActionsContextValue<M>;
     if (tableRowActionsBuilder)
         return <>{tableRowActionsBuilder({
             entity,
@@ -496,7 +496,7 @@ function TableRowActions<M extends Record<string, unknown>>({
         frozen={frozen}
         isSelected={false}
         size={size}
-        openEntityMode={openEntityMode}
+        openRowMode={openRowMode}
         sortableNodeRef={sortableNodeRef}
         sortableStyle={sortableStyle}
         sortableAttributes={sortableAttributes}

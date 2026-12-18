@@ -2,9 +2,9 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { col, defineTable, json, rel } from "@corabase/types";
 import { compileTables } from "@corabase/common";
-import { getDefaultValuesFor, type ArrayProperty, type MapProperty, type Property, EntityRelation } from "@corabase/cms-types";
+import { getDefaultValuesFor, type ArrayProperty, type MapProperty, type Property, RowRelation } from "@corabase/cms-types";
 import type { AdminPostgresCollection, FieldProps } from "@corabase/cms-types";
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 // Not on the package entry: the provider applies customizations, apps never call these.
 import { applyTableCustomization, applyTableCustomizations } from "../../src/tables/apply_customization";
 // The projector (slice C1) is not on the package entry yet; read it from its module.
@@ -129,7 +129,7 @@ describe("applyTableCustomization: the collection level", () => {
             defaultSize: "l",
             pagination: 25,
             inlineEditing: false,
-            openEntityMode: "side_panel",
+            openRowMode: "side_panel",
             exportable: false,
             hideIdFromCollection: true
         }));
@@ -150,7 +150,7 @@ describe("applyTableCustomization: the collection level", () => {
             defaultSize: "l",
             pagination: 25,
             inlineEditing: false,
-            openEntityMode: "side_panel",
+            openRowMode: "side_panel",
             exportable: false,
             hideIdFromCollection: true
         });
@@ -203,9 +203,9 @@ describe("applyTableCustomization: the collection level", () => {
         const Toolbar = () => null;
         const value = jest.fn(() => 3);
         const out = applyTableCustomization(postsBase(), customizeTable("posts", {
-            entityActions: [{ key: "publish", name: "Publish", icon: "Send", collapsed: false, isEnabled, onClick }, "archive"],
+            rowActions: [{ key: "publish", name: "Publish", icon: "Send", collapsed: false, isEnabled, onClick }, "archive"],
             disableDefaultActions: ["copy"],
-            entityViews: [{ key: "preview", name: "Preview", Builder }, "blog_preview"],
+            rowViews: [{ key: "preview", name: "Preview", Builder }, "blog_preview"],
             customViews: [{ key: "map", name: "Map", Builder }],
             formView: { Builder, includeActions: false },
             Actions: [Toolbar],
@@ -213,13 +213,13 @@ describe("applyTableCustomization: the collection level", () => {
             additionalFields: [{ key: "score", name: "Score", value }],
             browserCallbacks: { afterRead: ({ row }) => row }
         }));
-        const [action, named] = out.entityActions ?? [];
+        const [action, named] = out.rowActions ?? [];
         expect(named).toBe("archive");
         expect(typeof action === "object" && action.onClick).toBe(onClick);
         expect(typeof action === "object" && action.isEnabled).toBe(isEnabled);
         expect(typeof action === "object" && action.collapsed).toBe(false);
         expect(out.disableDefaultActions).toEqual(["copy"]);
-        expect(out.entityViews).toEqual([{ key: "preview", name: "Preview", Builder }, "blog_preview"]);
+        expect(out.rowViews).toEqual([{ key: "preview", name: "Preview", Builder }, "blog_preview"]);
         expect(out.customViews).toEqual([{ key: "map", name: "Map", Builder }]);
         expect(out.formView).toEqual({ Builder, includeActions: false });
         expect(out.Actions).toEqual([Toolbar]);
@@ -365,13 +365,13 @@ describe("applyTableCustomization: fields", () => {
 
     it("turns a text column with referenceTo into a reference to that collection", () => {
         const out = applyTableCustomization(postsBase(), customizeTable("posts", {
-            fields: { firestoreDocId: { referenceTo: "fs_events", name: "Event", includeEntityLink: false } }
+            fields: { firestoreDocId: { referenceTo: "fs_events", name: "Event", includeRowLink: false } }
         }));
         expect(property(out, "firestoreDocId")).toEqual({
             type: "reference",
             path: "fs_events",
             name: "Event",
-            admin: { includeEntityLink: false }
+            admin: { includeRowLink: false }
         });
     });
 
@@ -494,7 +494,7 @@ describe("end to end: defineTable → descriptor → projection → customizatio
 
     it("pre-fills a relation's picker with the field's `defaultValue`, and a new record's form starts with it", () => {
         const projected = collectionsFromTables(compileTables([users, posts]));
-        const ada = new EntityRelation("u1", "users");
+        const ada = new RowRelation("u1", "users");
         const [, customized] = applyTableCustomizations(projected, [customizeTable<typeof posts>("posts", { fields: { author: { defaultValue: ada } } })]);
         const author = property(customized, "author");
         expect(author.type === "relation" && author.defaultValue).toBe(ada);
@@ -561,14 +561,14 @@ describe("end to end: defineTable → descriptor → projection → customizatio
                 orgId: { hidden: true },
                 __order: { hidden: true, disabled: true }
             },
-            entityActions: [{
+            rowActions: [{
                 key: "publish",
                 name: "Publish",
                 icon: "Send",
                 collapsed: false,
                 isEnabled: ({ row }) => row?.status !== "published",
                 onClick: ({ id, context }) =>
-                    updateRecord(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published")
+                    updateRow(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published")
             }]
         });
 

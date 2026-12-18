@@ -12,7 +12,7 @@ of your React code, so a custom field is a component you import like any other.
 
 ```tsx
 // frontend/src/cms/posts.tsx
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 import type { posts } from "../../../backend/schema/posts";
 import { CustomMarkdownEditor } from "../components/CustomMarkdownEditor";
 
@@ -47,7 +47,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
         orgId:   { hidden: true },
     },
 
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
@@ -55,7 +55,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
             collapsed: false,
             isEnabled: ({ row }) => row?.status !== "published",
             onClick: ({ id, context }) =>
-                updateRecord(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published"),
+                updateRow(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published"),
         },
     ],
 });
@@ -105,7 +105,7 @@ that names a field and every enum value is checked against the table:
 | `kanban.orderField` | a text column |
 | `enumLabels`, `enumOrder` | values the column can hold; a column with no closed set accepts neither |
 | field options | those of the column's type: `multiline` on a text column, `format` on a number |
-| `entityActions[].onClick` and friends | `row` is the table's `InferRow` |
+| `rowActions[].onClick` and friends | `row` is the table's `InferRow` |
 
 `defineTable("blog_posts", { slug: "posts", … })` is customized as
 `customizeTable<typeof posts>("posts", …)`: still one type argument. Without the
@@ -163,7 +163,7 @@ Every key is optional. A key you leave out keeps what the panel derived.
 | `icon` | `string \| ReactNode` | A Lucide icon name (`"FileText"`) or an element. |
 | `group` | `string` | The navigation group. |
 | `hideFromNavigation` | `boolean` | Not in the drawer. Still reachable by URL and as a reference target. |
-| `hideFromEntityViews` | `boolean` | Not offered as a tab on the records of tables that relate to it. |
+| `hideFromRowViews` | `boolean` | Not offered as a tab on the records of tables that relate to it. |
 
 ### Views
 
@@ -224,8 +224,8 @@ See [Filters and sort](/docs/frontend/view-modes/#filters-presets-and-sort).
 | `selectionEnabled` | `boolean` | Rows can be selected. |
 | `selectionController` | `SelectionController` | A selection you hold outside the view (`useSelectionController`). |
 | `exportable` | `boolean \| ExportConfig` | Whether the toolbar offers Export, and extra columns for it. See [Import and export](/docs/frontend/data-import-export/). |
-| `openEntityMode` | `"side_panel" \| "full_screen" \| "split" \| "dialog"` | How a record opens. |
-| `defaultEntityAction` | `"view" \| "edit"` | Whether clicking a record opens it to read or to edit. |
+| `openRowMode` | `"side_panel" \| "full_screen" \| "split" \| "dialog"` | How a record opens. |
+| `defaultRowAction` | `"view" \| "edit"` | Whether clicking a record opens it to read or to edit. |
 | `sideDialogWidth` | `number \| string` | The width of the side panel a record opens in. |
 | `defaultSelectedView` | `string \| DefaultSelectedViewBuilder` | The tab a record opens on. |
 
@@ -264,10 +264,10 @@ Each section takes:
 
 | Option | Type | Effect |
 |---|---|---|
-| `entityActions` | `(string \| TableEntityAction)[]` | Actions on a record. An object, or the key of one registered on `<CorabaseCMS entityActions>`. See [Entity actions](/docs/frontend/entity-actions/). |
+| `rowActions` | `(string \| TableRowAction)[]` | Actions on a record. An object, or the key of one registered on `<CorabaseCMS rowActions>`. See [Entity actions](/docs/frontend/entity-actions/). |
 | `disableDefaultActions` | `("edit" \| "copy" \| "delete")[]` | Built-in actions this table does not offer. |
-| `resetPasswordAction` | `false \| TableEntityAction` | The auth table only (`defineAuthTable`): `false` removes the built-in reset-password action, an action replaces it (offered whatever the auth adapter supports: its backend is yours). Ignored, with a warning, on any other table. |
-| `entityViews` | `(string \| TableEntityView)[]` | Extra tabs on a record. See [Entity views](/docs/frontend/entity-views/). |
+| `resetPasswordAction` | `false \| TableRowAction` | The auth table only (`defineAuthTable`): `false` removes the built-in reset-password action, an action replaces it (offered whatever the auth adapter supports: its backend is yours). Ignored, with a warning, on any other table. |
+| `rowViews` | `(string \| TableRowView)[]` | Extra tabs on a record. See [Entity views](/docs/frontend/entity-views/). |
 | `Actions` | `Component[]` | Components rendered in the collection's toolbar. |
 | `components` | `TableComponentOverrides` | Collection-scoped component overrides, each `{ Component, wrap? }`. See [Component overrides](/docs/frontend/component-overrides/#collection-level-component-overrides). |
 | `browserCallbacks` | `CollectionCallbacks` | Callbacks that run in the panel after the server's hooks. Presentation only: they ship to every visitor and secure nothing. See [React hooks](/docs/hooks/). |
@@ -422,11 +422,11 @@ expand editor. For a better line, name the keys that matter in
 | Option | Type | Effect |
 |---|---|---|
 | `previewFields` | `string[]` | The target's fields shown in the chip for a related row. At most three fit. |
-| `defaultValue` | `EntityRelation \| EntityRelation[]` | The related row(s) a new record's form starts with: `new EntityRelation(id, "<target slug>")` (`EntityRelation` from `@corabase/cms-types`), or a list for a to-many relation. Written only when the form is saved. A column's own default is `.default()` on the column. |
+| `defaultValue` | `RowRelation \| RowRelation[]` | The related row(s) a new record's form starts with: `new RowRelation(id, "<target slug>")` (`RowRelation` from `@corabase/cms-types`), or a list for a to-many relation. Written only when the form is saved. A column's own default is `.default()` on the column. |
 | `widget` | `"select" \| "dialog"` | How a related row is picked. |
 | `fixedFilter` | `FilterValues` | Offer only rows that pass this filter. |
 | `includeId` | `boolean` | Show the related row's id in previews. |
-| `includeEntityLink` | `boolean` | Show a link that opens the related row. |
+| `includeRowLink` | `boolean` | Show a link that opens the related row. |
 | `renderInForm` | `boolean` | Also draw a to-many relation as a picker in the form, beside its tab. |
 | `overrides` | table options without `fields` | How the target is presented in this relation's tab. |
 
@@ -482,5 +482,5 @@ config without `corabaseBackendGuard()`. See [`cora verify`](/docs/cli/#cora-ver
 - [How tables become collections](/docs/collections/): what the panel derives before any of this
 - [Fields](/docs/collections/properties/): each column type's widget and options
 - [View modes](/docs/frontend/view-modes/): table, cards, kanban, display slots, filters
-- [Entity actions](/docs/frontend/entity-actions/): `entityActions` and `updateRecord`
+- [Entity actions](/docs/frontend/entity-actions/): `rowActions` and `updateRow`
 - [Firestore beside Postgres](/docs/frontend/firebase/): `externalCollections` and references across engines

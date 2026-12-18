@@ -1,27 +1,27 @@
 
 import React, { memo, useCallback, useMemo } from "react";
-import { Entity } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 import { Checkbox, Chip, cls, defaultBorderMixin } from "@corabase/ui";
 import { StorageMarkdown } from "../../preview/components/StorageMarkdown";
 import { PropertyPreview } from "../../preview";
 import { useAuthController, useCustomizationController, useTranslation } from "@corabase/app";
 import { IconForView } from "@corabase/app";
 import { BoardItemViewProps } from "@corabase/ui";
-import { useCollectionSlotKeys, useEntitySlots, useImagePlace } from "./usePreviewSlots";
+import { useCollectionSlotKeys, useRowSlots, useImagePlace } from "./usePreviewSlots";
 import { SlotValue, TagChips } from "./SlotValue";
 import type { AdminCollection } from "@corabase/cms-types";
 
-export type BoardCardBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = BoardItemViewProps<Entity<M>> & {
+export type BoardCardBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = BoardItemViewProps<AdminRow<M>> & {
     collection: AdminCollection<M>;
-    onClick?: (entity: Entity<M>) => void;
+    onClick?: (entity: AdminRow<M>) => void;
     selected?: boolean;
-    onSelectionChange?: (entity: Entity<M>, selected: boolean) => void;
+    onSelectionChange?: (entity: AdminRow<M>, selected: boolean) => void;
     selectionEnabled?: boolean;
     /**
      * Draws the record's actions beside the card's title — the collection's
-     * `entityActions` with Copy and Delete, placed as a table row places them.
+     * `rowActions` with Copy and Delete, placed as a table row places them.
      */
-    renderActions?: (entity: Entity<M>) => React.ReactNode;
+    renderActions?: (entity: AdminRow<M>) => React.ReactNode;
 };
 
 /**
@@ -55,8 +55,8 @@ function BoardCardBindingInner<M extends Record<string, unknown> = Record<string
         customizationController.propertyConfigs
     );
 
-    const slots = useEntitySlots(
-        entity as Entity<Record<string, unknown>>,
+    const slots = useRowSlots(
+        entity as AdminRow<Record<string, unknown>>,
         collection as AdminCollection<Record<string, unknown>>,
         slotKeys
     );
@@ -257,14 +257,14 @@ export const BoardCardBinding = memo(BoardCardBindingInner) as typeof BoardCardB
 export function createBoardCardBindingComponent<M extends Record<string, unknown>>(
     collection: AdminCollection<M>,
     options: {
-        onClick?: (entity: Entity<M>) => void;
-        isEntitySelected?: (entity: Entity<M>) => boolean;
-        onSelectionChange?: (entity: Entity<M>, selected: boolean) => void;
+        onClick?: (entity: AdminRow<M>) => void;
+        isEntitySelected?: (entity: AdminRow<M>) => boolean;
+        onSelectionChange?: (entity: AdminRow<M>, selected: boolean) => void;
         selectionEnabled?: boolean;
-        renderActions?: (entity: Entity<M>) => React.ReactNode;
+        renderActions?: (entity: AdminRow<M>) => React.ReactNode;
     }
-): React.ComponentType<BoardItemViewProps<Entity<M>>> {
-    return function BoardCardBindingWrapper(props: BoardItemViewProps<Entity<M>>) {
+): React.ComponentType<BoardItemViewProps<AdminRow<M>>> {
+    return function BoardCardBindingWrapper(props: BoardItemViewProps<AdminRow<M>>) {
         return (
             <BoardCardBinding
                 {...props}

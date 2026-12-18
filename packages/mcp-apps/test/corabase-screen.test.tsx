@@ -520,7 +520,7 @@ export default function App() {
         const { calls, context } = open(appResult(`
 import { Typography } from "@corabase/ui";
 import { useRows } from "@corabase/app";
-import { CollectionPanel, RecordForm } from "@corabase/cms";
+import { CollectionPanel, RowForm } from "@corabase/cms";
 
 export default function Desk() {
     const { rows } = useRows("orders", { limit: 10 });
@@ -528,7 +528,7 @@ export default function Desk() {
         <div>
             <Typography>{"Rows: " + rows.map(row => String(row.number)).join(", ")}</Typography>
             <CollectionPanel collection="orders" viewMode="list" title={false} fields={["number"]} />
-            <RecordForm collection="orders" id="o1" />
+            <RowForm collection="orders" id="o1" />
         </div>
     );
 }`), stored());

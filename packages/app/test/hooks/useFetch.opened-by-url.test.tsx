@@ -3,7 +3,7 @@
  */
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { type ByIdReadOptions } from "@corabase/types";
-import { type CollectionConfig, EntityRelation, type Entity } from "@corabase/cms-types";
+import { type CollectionConfig, RowRelation, type AdminRow } from "@corabase/cms-types";
 import type { AdminCollection } from "@corabase/cms-types";
 
 /**
@@ -19,13 +19,13 @@ import type { AdminCollection } from "@corabase/cms-types";
  * A preview's read does not: it would load every related row of the record.
  */
 
-const STORED: Entity = {
+const STORED: AdminRow = {
     id: "1", path: "posts",
-    values: { title: "T", headId: 2, head: new EntityRelation(2, "people"), tags: [new EntityRelation(1, "tags"), new EntityRelation(2, "tags")] }
+    values: { title: "T", headId: 2, head: new RowRelation(2, "people"), tags: [new RowRelation(1, "tags"), new RowRelation(2, "tags")] }
 };
 
 /** The record as a read with `options` returns it: relations only when named. */
-function read(options?: ByIdReadOptions): Entity {
+function read(options?: ByIdReadOptions): AdminRow {
     const named = Array.isArray(options?.include) ? options.include : [];
     const { tags, ...rest } = STORED.values;
     return { ...STORED, values: named.includes("tags") || named.includes("*") ? { ...rest, tags } : rest };
@@ -35,7 +35,7 @@ let live = true;
 const mockClient = {
     table: () => live
         ? {
-            listenById: (_id: string, onUpdate: (entity: Entity | undefined) => void, _onError?: unknown, options?: ByIdReadOptions) => {
+            listenById: (_id: string, onUpdate: (entity: AdminRow | undefined) => void, _onError?: unknown, options?: ByIdReadOptions) => {
                 queueMicrotask(() => onUpdate(read(options)));
                 return () => undefined;
             }

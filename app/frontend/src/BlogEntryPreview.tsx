@@ -1,6 +1,6 @@
 
 import React, { useEffect, useState } from "react";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 import { useStorageSource } from "@corabase/app";
 import { Container, Markdown, Typography } from "@corabase/ui";
 
@@ -13,7 +13,7 @@ import { Container, Markdown, Typography } from "@corabase/ui";
  * download URLs — the same pattern end-users should follow in their
  * own custom views and SDK integrations.
  */
-export function BlogEntryPreview({ modifiedValues }: EntityCustomViewParams) {
+export function BlogEntryPreview({ modifiedValues }: RowCustomViewParams) {
 
     const storage = useStorageSource();
     const values = modifiedValues as Record<string, unknown> | undefined;

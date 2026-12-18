@@ -1,4 +1,4 @@
-import { Properties, Property, EntityReference, EntityRelation, Entity } from "@corabase/cms-types";
+import { Properties, Property, RowReference, RowRelation, AdminRow } from "@corabase/cms-types";
 import { type ArrayValuesCount, escapeCsvFormula, getArrayValuesCount, getValueInPath, unescapeCsvFormula } from "@corabase/utils";
 
 interface Header {
@@ -6,8 +6,8 @@ interface Header {
     label: string;
 }
 
-export interface DownloadEntitiesExportParams<M extends Record<string, unknown>> {
-    data: Entity<M>[];
+export interface DownloadRowsExportParams<M extends Record<string, unknown>> {
+    data: AdminRow<M>[];
     additionalData: Record<string, unknown>[] | undefined;
     properties: Properties;
     propertiesOrder: string[] | undefined;
@@ -18,7 +18,7 @@ export interface DownloadEntitiesExportParams<M extends Record<string, unknown>>
     dateExportType: "timestamp" | "string";
 }
 
-export function downloadEntitiesExport<M extends Record<string, unknown>>({
+export function downloadRowsExport<M extends Record<string, unknown>>({
     data,
     additionalData,
     properties,
@@ -28,7 +28,7 @@ export function downloadEntitiesExport<M extends Record<string, unknown>>({
     additionalHeaders,
     exportType,
     dateExportType
-}: DownloadEntitiesExportParams<M>
+}: DownloadRowsExportParams<M>
 ) {
 
     console.debug("Downloading export", {
@@ -49,13 +49,13 @@ export function downloadEntitiesExport<M extends Record<string, unknown>>({
         writer.addPage(data, additionalData);
         downloadBlob(writer.finish(), `${name}.csv`, "text/csv");
     } else {
-        const exportableData = getEntityJsonExportableData(data, additionalData, properties, dateExportType);
+        const exportableData = getRowJsonExportableData(data, additionalData, properties, dateExportType);
         const json = JSON.stringify(exportableData, null, 2);
         downloadBlob([json], `${name}.json`, "application/json");
     }
 }
 
-export function getEntityCSVExportableData(data: Entity<Record<string, unknown>>[],
+export function getRowCSVExportableData(data: AdminRow<Record<string, unknown>>[],
     additionalData: Record<string, unknown>[] | undefined,
     properties: Properties,
     headers: Header[],
@@ -65,7 +65,7 @@ export function getEntityCSVExportableData(data: Entity<Record<string, unknown>>
         .map((entry) => headers.map((header) => getValueInPath(entry, header.key)));
 }
 
-export function getEntityJsonExportableData(data: Entity<Record<string, unknown>>[],
+export function getRowJsonExportableData(data: AdminRow<Record<string, unknown>>[],
     additionalData: Record<string, unknown>[] | undefined,
     properties: Properties,
     dateExportType: "timestamp" | "string"
@@ -78,7 +78,7 @@ export function getEntityJsonExportableData(data: Entity<Record<string, unknown>
  * values, then `additionalData[i]` over them. An `additionalData` longer than
  * `data` adds rows of its own.
  */
-function mergeExportRows(data: Entity<Record<string, unknown>>[],
+function mergeExportRows(data: AdminRow<Record<string, unknown>>[],
     additionalData: Record<string, unknown>[] | undefined,
     properties: Properties,
     exportType: "csv" | "json",
@@ -193,7 +193,7 @@ export interface CsvExportWriterParams {
  */
 export interface CsvExportWriter {
     /** One page of entities, with their additional-column values index for index. */
-    addPage(data: Entity<Record<string, unknown>>[], additionalData?: Record<string, unknown>[]): void;
+    addPage(data: AdminRow<Record<string, unknown>>[], additionalData?: Record<string, unknown>[]): void;
     /** The whole file, header row first. Once: the pages are handed over. */
     finish(): BlobPart[];
 }
@@ -472,12 +472,12 @@ function toExportableDate(inputValue: unknown): Date | undefined {
 
 /**
  * The id a relation value points at, for a relation property's value — an
- * `EntityRelation`, or the same thing still in its `{ __type: "relation" }`
+ * `RowRelation`, or the same thing still in its `{ __type: "relation" }`
  * wire form. `undefined` for anything else, so a bare foreign key passes
  * through as the id it already is.
  */
 function relationIdForExport(value: unknown): string | number | undefined {
-    if (value instanceof EntityRelation) return value.id;
+    if (value instanceof RowRelation) return value.id;
     if (typeof value === "object" && value !== null
         && "__type" in value && value.__type === "relation"
         && "id" in value && (typeof value.id === "string" || typeof value.id === "number")) {
@@ -521,8 +521,8 @@ function processValueForExport(inputValue: unknown,
         } else {
             value = inputValue;
         }
-    } else if (property.type === "reference" && inputValue && typeof inputValue === "object" && "isEntityReference" in inputValue && typeof (inputValue as EntityReference).isEntityReference === "function" && (inputValue as EntityReference).isEntityReference()) {
-        const ref = inputValue ? inputValue as EntityReference : undefined;
+    } else if (property.type === "reference" && inputValue && typeof inputValue === "object" && "isEntityReference" in inputValue && typeof (inputValue as RowReference).isEntityReference === "function" && (inputValue as RowReference).isEntityReference()) {
+        const ref = inputValue ? inputValue as RowReference : undefined;
         value = ref ? ref.fullPath : null;
     } else if (property.type === "date") {
         // Not `instanceof Date`: the admin reads over REST, and the REST row

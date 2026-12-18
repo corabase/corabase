@@ -10,8 +10,8 @@ import {
     traverseValueProperty,
     Property,
     Properties,
-    EntityReference,
-    type Entity
+    RowReference,
+    type AdminRow
 } from "@corabase/cms-types";
 
 // ─────────────────────────────────────────────────────────────
@@ -244,18 +244,18 @@ name: "Bio" } as Property }
 });
 
 describe("getReferenceFrom", () => {
-    it("creates a EntityReference from a entity", () => {
-        const entity: Entity = { id: "abc123",
+    it("creates a RowReference from a entity", () => {
+        const entity: AdminRow = { id: "abc123",
 path: "users",
 values: { name: "Test" } };
         const ref = getReferenceFrom(entity);
-        expect(ref).toBeInstanceOf(EntityReference);
+        expect(ref).toBeInstanceOf(RowReference);
         expect(ref.id).toBe("abc123");
         expect(ref.path).toBe("users");
     });
 
     it("throws for non-string IDs", () => {
-        const entity: Entity = { id: 42,
+        const entity: AdminRow = { id: 42,
 path: "users",
 values: {} };
         expect(() => getReferenceFrom(entity)).toThrow("Only string IDs");

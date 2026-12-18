@@ -10,7 +10,7 @@ import type { CorabaseContext } from "@corabase/cms";
  * (`isEnabled` + `disabledReason`). The demo reseeds itself every hour, so a
  * visitor is free to press them.
  *
- * Writing a record is `updateRecord` from `@corabase/cms`; what is here is
+ * Writing a record is `updateRow` from `@corabase/cms`; what is here is
  * what the browser does besides.
  */
 

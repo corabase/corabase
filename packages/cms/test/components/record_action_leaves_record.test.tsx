@@ -5,7 +5,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import type { AdminCollection, EntityAction } from "@corabase/cms-types";
+import type { AdminCollection, RowAction } from "@corabase/cms-types";
 
 /**
  * A record's own actions leave the record when they ask to.
@@ -41,8 +41,8 @@ jest.mock("@corabase/app", () => {
 
 // The form is not under test, and needs the whole admin to render. Nor are the
 // read-only view's body and the collection views it can nest.
-jest.mock("../../src/form", () => ({ EntityFormBinding: () => null }));
-jest.mock("../../src/components/EntityViewBinding", () => ({ EntityViewBinding: () => null }));
+jest.mock("../../src/form", () => ({ RowFormBinding: () => null }));
+jest.mock("../../src/components/EntityViewBinding", () => ({ RowViewBinding: () => null }));
 jest.mock("../../src/components/CollectionViewBinding/CollectionViewBinding", () => ({ CollectionViewBinding: () => null }));
 jest.mock("../../src/hooks/navigation/contexts/CollectionRegistryContext", () => {
     const registry = {};
@@ -80,7 +80,7 @@ import { DetailViewBinding } from "../../src/components/DetailViewBinding";
 import { UrlContext } from "../../src/hooks/navigation/contexts/UrlContext";
 import { fakeAuthController, fakeUser } from "../helpers/fakes";
 
-const archive: EntityAction = {
+const archive: RowAction = {
     key: "archive",
     name: "Archive",
     onClick: ({ navigateBack }) => navigateBack?.()
@@ -90,10 +90,10 @@ const collection: AdminCollection = {
     name: "Posts",
     slug: "posts",
     properties: { title: { type: "string", name: "Title" } },
-    entityActions: [archive]
+    rowActions: [archive]
 };
 
-const customization = { plugins: [], resolvedSlots: [], entityActions: [], propertyConfigs: {}, entityViews: [] };
+const customization = { plugins: [], resolvedSlots: [], rowActions: [], propertyConfigs: {}, rowViews: [] };
 
 const urlController = {
     basePath: "/",

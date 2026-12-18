@@ -4,9 +4,9 @@
  * which keep its `Entity` view model.
  */
 import { describe, expect, it, jest } from "@jest/globals";
-import type { EntitySelection, EntitySelectionController, EntityTableController, CollectionConfig, Entity } from "@corabase/cms-types";
-import { entitySelectionControllerOf, rowSelectionOf, selectionControllerOf, tableControllerOf } from "../src/util/controller_rows";
-import { rowOfEntity } from "../src/util/entity_row";
+import type { AdminRowSelection, AdminSelectionController, AdminTableController, CollectionConfig, AdminRow } from "@corabase/cms-types";
+import { adminSelectionControllerOf, rowSelectionOf, selectionControllerOf, tableControllerOf } from "../src/util/controller_rows";
+import { rowOfAdminRow } from "../src/util/entity_row";
 
 const tasks = {
     slug: "tasks",
@@ -19,15 +19,15 @@ const tasks = {
     }
 } as CollectionConfig;
 
-function task(id: string, title: string): Entity {
+function task(id: string, title: string): AdminRow {
     return { id, path: "tasks", values: { id, title, due: new Date("2026-11-08") } };
 }
 
-function table(data: Entity[], extra: Partial<EntityTableController> = {}): EntityTableController {
+function table(data: AdminRow[], extra: Partial<AdminTableController> = {}): AdminTableController {
     return { data, dataLoading: false, noMoreToLoad: true, ...extra };
 }
 
-function selectionController(selection: EntitySelection): EntitySelectionController {
+function selectionController(selection: AdminRowSelection): AdminSelectionController {
     return {
         selection,
         setSelection: jest.fn(),
@@ -65,13 +65,13 @@ describe("tableControllerOf", () => {
         const controller = table([entity]);
         const view = tableControllerOf(controller, tasks);
         expect(tableControllerOf(controller, tasks)).toBe(view);
-        expect(view.rows[0]).toBe(rowOfEntity(entity, tasks));
+        expect(view.rows[0]).toBe(rowOfAdminRow(entity, tasks));
         // The same rows array while the data under it is the same.
         expect(tableControllerOf({ ...controller, searchString: "x" }, tasks).rows).toBe(view.rows);
     });
 
     it("hands every query-state field and callback of the controller through as it is", () => {
-        const fields: Partial<EntityTableController> = {
+        const fields: Partial<AdminTableController> = {
             onRowsRendered: jest.fn(),
             noMoreToLoad: false,
             filterValues: { title: ["==", "Plan"] },
@@ -150,7 +150,7 @@ describe("rowSelectionOf", () => {
     });
 
     it("makes rows again for another collection, from the same selection", () => {
-        const selection: EntitySelection = { type: "entities", entities: [task("t1", "Plan")] };
+        const selection: AdminRowSelection = { type: "entities", entities: [task("t1", "Plan")] };
         const bare = rowSelectionOf(selection, undefined);
         const inTasks = rowSelectionOf(selection, tasks);
         expect(bare.type === "rows" && bare.rows[0].due).toBe("2026-11-08T00:00:00.000Z");
@@ -181,9 +181,9 @@ describe("selectionControllerOf", () => {
         const entity = task("t1", "Plan");
         const controller = selectionController({ type: "entities", entities: [] });
         const view = selectionControllerOf(controller, tasks, "tasks");
-        view.toggleSelection(rowOfEntity(entity, tasks), true);
+        view.toggleSelection(rowOfAdminRow(entity, tasks), true);
         expect(controller.toggleEntitySelection).toHaveBeenCalledWith(entity, true);
-        view.setSelectedRows([rowOfEntity(entity, tasks)]);
+        view.setSelectedRows([rowOfAdminRow(entity, tasks)]);
         expect(controller.setSelectedEntities).toHaveBeenCalledWith([entity]);
     });
 
@@ -201,10 +201,10 @@ describe("selectionControllerOf", () => {
             name: "Orders",
             properties: { id: { type: "number", name: "Id", isId: true }, title: { type: "string", name: "Title" } }
         } as CollectionConfig;
-        const five: Entity = { id: "5", path: "orders", values: { id: 5, title: "Five" } };
+        const five: AdminRow = { id: "5", path: "orders", values: { id: 5, title: "Five" } };
         const controller = selectionController({ type: "entities", entities: [five] });
         const view = selectionControllerOf(controller, orders, "orders");
-        const row = rowOfEntity(five, orders);
+        const row = rowOfAdminRow(five, orders);
         // The row is its columns: the key column keeps its number.
         expect(row.id).toBe(5);
         expect(view.selection).toEqual({ type: "rows", ids: ["5"], rows: [row] });
@@ -242,7 +242,7 @@ describe("selectionControllerOf", () => {
         const controller = selectionController({ type: "entities", entities: [] });
         const view = selectionControllerOf(controller, tasks, "tasks");
         expect(selectionControllerOf(controller, tasks, "tasks")).toBe(view);
-        expect(entitySelectionControllerOf(view)).toBe(controller);
-        expect(entitySelectionControllerOf({ ...view })).toBeUndefined();
+        expect(adminSelectionControllerOf(view)).toBe(controller);
+        expect(adminSelectionControllerOf({ ...view })).toBeUndefined();
     });
 });

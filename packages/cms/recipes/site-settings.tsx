@@ -2,7 +2,7 @@
  * Recipe: a singleton — one settings record, edited on a page of its own.
  *
  * A singleton is not a special kind of table. It is an ordinary table whose
- * admin page always opens the same row. `RecordForm` given an id edits that
+ * admin page always opens the same row. `RowForm` given an id edits that
  * record, and creates it under that id the first time, so there is nothing to
  * seed.
  *
@@ -21,7 +21,7 @@
 import React from "react";
 import { col, defineTable } from "@corabase/types";
 import type { AppView } from "@corabase/cms";
-import { customizeTable, RecordForm } from "@corabase/cms";
+import { customizeTable, RowForm } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 
 /** The one row every visit to the page edits. */
@@ -53,7 +53,7 @@ export function SiteSettingsPage() {
     return (
         <Container maxWidth={"3xl"} className={"py-8"}>
             <Typography variant={"h4"} gutterBottom>Site settings</Typography>
-            <RecordForm
+            <RowForm
                 collection={"site_settings"}
                 id={SITE_SETTINGS_ID}
                 defaultValues={{ siteName: "My site", maintenanceMode: false }}/>

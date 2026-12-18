@@ -1,16 +1,16 @@
-import { saveEntityWithCallbacks } from "../src/hooks/data/save";
-import { EntityRelation } from "@corabase/cms-types";
+import { saveRowWithCallbacks } from "../src/hooks/data/save";
+import { RowRelation } from "@corabase/cms-types";
 import { fakeTableAccessor, corabaseDataOver } from "./helpers/fakes";
-import type { AdminCollection, CorabaseContext, CollectionCallbacks, CollectionConfig, Entity, CorabaseData } from "@corabase/cms-types";
+import type { AdminCollection, CorabaseContext, CollectionCallbacks, CollectionConfig, AdminRow, CorabaseData } from "@corabase/cms-types";
 
-describe("saveEntityWithCallbacks", () => {
+describe("saveRowWithCallbacks", () => {
     const mockCollection: CollectionConfig = {
         slug: "test-collection",
         name: "Test",
         properties: {}
     } as CollectionConfig;
 
-    const mockEntity: Entity = {
+    const mockEntity: AdminRow = {
         id: "entity-1",
         path: "test-collection",
         values: { name: "Test Entity" }
@@ -31,7 +31,7 @@ describe("saveEntityWithCallbacks", () => {
         const createFn = jest.fn().mockResolvedValue(mockEntity);
         const data = createMockData({ create: createFn });
 
-        await saveEntityWithCallbacks({
+        await saveRowWithCallbacks({
             collection: mockCollection,
             path: "test-collection",
             entityId: undefined,
@@ -49,7 +49,7 @@ describe("saveEntityWithCallbacks", () => {
         const createFn = jest.fn().mockResolvedValue(mockEntity);
         const data = createMockData({ create: createFn });
 
-        await saveEntityWithCallbacks({
+        await saveRowWithCallbacks({
             collection: mockCollection,
             path: "test-collection",
             entityId: "copy-id",
@@ -67,7 +67,7 @@ describe("saveEntityWithCallbacks", () => {
         const updateFn = jest.fn().mockResolvedValue(mockEntity);
         const data = createMockData({ update: updateFn });
 
-        await saveEntityWithCallbacks({
+        await saveRowWithCallbacks({
             collection: mockCollection,
             path: "test-collection",
             entityId: "entity-1",
@@ -85,7 +85,7 @@ describe("saveEntityWithCallbacks", () => {
         const data = createMockData();
 
         await expect(
-            saveEntityWithCallbacks({
+            saveRowWithCallbacks({
                 collection: mockCollection,
                 path: "test-collection",
                 entityId: undefined,
@@ -102,7 +102,7 @@ describe("saveEntityWithCallbacks", () => {
         const data = createMockData();
 
         await expect(
-            saveEntityWithCallbacks({
+            saveRowWithCallbacks({
                 collection: mockCollection,
                 path: "test-collection",
                 entityId: undefined,
@@ -119,7 +119,7 @@ describe("saveEntityWithCallbacks", () => {
         const data = createMockData();
 
         await expect(
-            saveEntityWithCallbacks({
+            saveRowWithCallbacks({
                 collection: mockCollection,
                 path: "test-collection",
                 entityId: undefined,
@@ -136,7 +136,7 @@ describe("saveEntityWithCallbacks", () => {
         const afterSave = jest.fn();
         const data = createMockData();
 
-        await saveEntityWithCallbacks({
+        await saveRowWithCallbacks({
             collection: mockCollection,
             path: "test-collection",
             entityId: undefined,
@@ -158,7 +158,7 @@ describe("saveEntityWithCallbacks", () => {
         const data = createMockData({ create: createFn });
 
         await expect(
-            saveEntityWithCallbacks({
+            saveRowWithCallbacks({
                 collection: mockCollection,
                 path: "test-collection",
                 entityId: undefined,
@@ -195,7 +195,7 @@ describe("saveEntityWithCallbacks", () => {
             const createFn = jest.fn().mockResolvedValue(mockEntity);
             const data = createMockData({ create: createFn });
 
-            await saveEntityWithCallbacks({
+            await saveRowWithCallbacks({
                 collection: withCallbacks({
                     beforeSave: ({ values }: { values: Record<string, unknown> }) =>
                         ({ ...values, slug: "new-entity" })
@@ -225,7 +225,7 @@ describe("saveEntityWithCallbacks", () => {
             const createFn = jest.fn().mockResolvedValue(mockEntity);
             const values = { name: "New Entity" };
 
-            await saveEntityWithCallbacks({
+            await saveRowWithCallbacks({
                 collection: withCallbacks({ beforeSave }),
                 path: "test-collection",
                 entityId: undefined,
@@ -254,15 +254,15 @@ describe("saveEntityWithCallbacks", () => {
                     tags: { type: "relation", name: "Tags", relation: { kind: "manyToMany", target: () => tags, through: { table: "post_tags", sourceColumn: "post_id", targetColumn: "tag_id" } } }
                 }
             } as CollectionConfig;
-            const author = new EntityRelation("p1", "people", { id: "p1", path: "people", values: { name: "Ada" } });
+            const author = new RowRelation("p1", "people", { id: "p1", path: "people", values: { name: "Ada" } });
             const tagged = [
-                new EntityRelation("g1", "tags", { id: "g1", path: "tags", values: { label: "news" } }),
-                new EntityRelation("g2", "tags", { id: "g2", path: "tags", values: { label: "tech" } })
+                new RowRelation("g1", "tags", { id: "g1", path: "tags", values: { label: "news" } }),
+                new RowRelation("g2", "tags", { id: "g2", path: "tags", values: { label: "tech" } })
             ];
 
             async function create(beforeSave: (props: { values: Record<string, unknown> }) => Record<string, unknown>) {
                 const createFn = jest.fn().mockResolvedValue({ id: "n1", path: "posts", values: {} });
-                await saveEntityWithCallbacks({
+                await saveRowWithCallbacks({
                     collection: { ...posts, browserCallbacks: { beforeSave } } as AdminCollection,
                     path: "posts",
                     entityId: undefined,
@@ -316,7 +316,7 @@ describe("saveEntityWithCallbacks", () => {
 
             it("writes a to-many given as ids", async () => {
                 const written = await create(({ values }) => ({ ...values, tags: ["g2"] }));
-                expect((written.tags as EntityRelation[]).map((tag) => tag.id)).toEqual(["g2"]);
+                expect((written.tags as RowRelation[]).map((tag) => tag.id)).toEqual(["g2"]);
             });
         });
 
@@ -333,7 +333,7 @@ describe("saveEntityWithCallbacks", () => {
                 }
             } as CollectionConfig;
             const due = new Date("2026-11-08T09:30:00.000Z");
-            const assignee = new EntityRelation("p1", "people", { id: "p1", path: "people", values: { id: "p1", name: "Ada" } });
+            const assignee = new RowRelation("p1", "people", { id: "p1", path: "people", values: { id: "p1", name: "Ada" } });
             const seen: { values: Record<string, unknown>; previousValues?: Record<string, unknown> }[] = [];
             const after: Record<string, unknown>[] = [];
             const updateFn = jest.fn().mockResolvedValue({
@@ -355,7 +355,7 @@ describe("saveEntityWithCallbacks", () => {
                     }
                 }
             };
-            await saveEntityWithCallbacks({
+            await saveRowWithCallbacks({
                 collection,
                 path: "tasks",
                 entityId: "t1",
@@ -387,7 +387,7 @@ describe("saveEntityWithCallbacks", () => {
             const data = createMockData({ create: createFn });
 
             await expect(
-                saveEntityWithCallbacks({
+                saveRowWithCallbacks({
                     collection: withCallbacks({
                         beforeSave: () => { throw new Error("Price cannot be negative"); }
                     }),
@@ -415,7 +415,7 @@ describe("saveEntityWithCallbacks", () => {
             // columns, and the panel's injected afterSave — the credentials
             // dialog — can only read it from the saved row. Passing the
             // submitted values here would show the dialog nothing.
-            const saved: Entity = {
+            const saved: AdminRow = {
                 id: "user-1",
                 path: "users",
                 values: { email: "a@b.c", temporaryPassword: "hunter2", invitationSent: false }
@@ -423,7 +423,7 @@ describe("saveEntityWithCallbacks", () => {
             const afterSave = jest.fn();
             const data = createMockData({ create: jest.fn().mockResolvedValue(saved) });
 
-            await saveEntityWithCallbacks({
+            await saveRowWithCallbacks({
                 collection: withCallbacks({ afterSave }),
                 path: "users",
                 entityId: undefined,
@@ -445,7 +445,7 @@ describe("saveEntityWithCallbacks", () => {
             const order: string[] = [];
             const data = createMockData();
 
-            await saveEntityWithCallbacks({
+            await saveRowWithCallbacks({
                 collection: withCallbacks({
                     afterSave: async () => {
                         await Promise.resolve();
@@ -476,7 +476,7 @@ describe("saveEntityWithCallbacks", () => {
             const open = jest.fn();
             const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
 
-            const saved = await saveEntityWithCallbacks({
+            const saved = await saveRowWithCallbacks({
                 collection: withCallbacks({
                     afterSave: () => { throw new Error("webhook down"); },
                     afterSaveError: collectionAfterSaveError
@@ -510,7 +510,7 @@ describe("saveEntityWithCallbacks", () => {
             const data = createMockData({ create: jest.fn().mockRejectedValue(new Error("DB failure")) });
 
             await expect(
-                saveEntityWithCallbacks({
+                saveRowWithCallbacks({
                     collection: withCallbacks({ afterSaveError }),
                     path: "test-collection",
                     entityId: undefined,
@@ -532,7 +532,7 @@ describe("saveEntityWithCallbacks", () => {
             const createFn = jest.fn().mockResolvedValue(mockEntity);
             const data = createMockData({ create: createFn });
 
-            await saveEntityWithCallbacks({
+            await saveRowWithCallbacks({
                 collection: {
                     ...mockCollection,
                     callbacks: { beforeSave: serverCallback, afterSave: serverCallback }

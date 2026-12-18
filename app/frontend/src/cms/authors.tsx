@@ -6,7 +6,7 @@ import { joinParts } from "./lib/display";
 export const authorsCms = customizeTable<typeof authors>("authors", {
     icon: "User",
     group: "Content",
-    entityActions: [
+    rowActions: [
         {
             key: "email",
             name: "Email author",

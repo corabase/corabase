@@ -1,8 +1,8 @@
 
-import type { EntityAction, EntityActionClickProps, AdminCollection } from "@corabase/cms-types";
+import type { RowAction, RowActionClickProps, AdminCollection } from "@corabase/cms-types";
 import React, { MouseEvent, useCallback } from "react";
 
-import { CollectionSize, EntitySelectionController, Entity } from "@corabase/cms-types";
+import { CollectionSize, AdminSelectionController, AdminRow } from "@corabase/cms-types";
 import {
     Badge,
     Checkbox,
@@ -17,12 +17,12 @@ import {
 } from "@corabase/ui";
 import { useTranslation, useSlot } from "@corabase/app";
 import { getIcon } from "@corabase/app";
-import { getEntityFromCache } from "@corabase/app";
+import { getRowFromCache } from "@corabase/app";
 import { getLocalChangesBackup } from "@corabase/app";
 import { useAdminContext } from "../../hooks/useAdminContext";
-import { entityActionName, placeEntityActions, resolveEntityActionState } from "../../util/entity_actions";
+import { rowActionName, placeEntityActions, resolveRowActionState } from "../../util/entity_actions";
 import { ActionMenuLabel } from "../common/ActionMenuLabel";
-import { rowOfEntity, selectionControllerOf } from "@corabase/app";
+import { rowOfAdminRow, selectionControllerOf } from "@corabase/app";
 
 /**
  *
@@ -52,7 +52,7 @@ export const CollectionRowActions = function CollectionRowActions({
     actions = [],
     hideId,
     selectionController,
-    openEntityMode,
+    openRowMode,
     sortableNodeRef,
     sortableStyle,
     sortableAttributes,
@@ -60,7 +60,7 @@ export const CollectionRowActions = function CollectionRowActions({
     isDraggable
 }:
     {
-        entity: Entity<any>,
+        entity: AdminRow<any>,
         collection?: AdminCollection<any>,
         path?: string,
         width: number,
@@ -68,13 +68,13 @@ export const CollectionRowActions = function CollectionRowActions({
         size: CollectionSize,
         isSelected?: boolean,
         selectionEnabled?: boolean,
-        actions?: EntityAction[],
+        actions?: RowAction[],
         hideId?: boolean,
         onCollectionChange?: () => void,
-        selectionController?: EntitySelectionController;
+        selectionController?: AdminSelectionController;
         highlightRow?: (id: string | number) => void;
         unhighlightRow?: (id: string | number) => void;
-        openEntityMode: "side_panel" | "full_screen" | "split" | "dialog";
+        openRowMode: "side_panel" | "full_screen" | "split" | "dialog";
         // Sortable props for dnd-kit integration
         sortableNodeRef?: (node: HTMLElement | null) => void;
         sortableStyle?: React.CSSProperties;
@@ -92,7 +92,7 @@ export const CollectionRowActions = function CollectionRowActions({
     // per-row action goes. `collection`, `path` and `selectionController` are
     // forwarded as they arrive: a relation picker renders rows with no
     // collection path, and a table can be shown with selection off.
-    const row = rowOfEntity(entity, collection);
+    const row = rowOfAdminRow(entity, collection);
     // The selection as an app's code reads it: rows and ids.
     const rowSelectionController = selectionController
         ? selectionControllerOf(selectionController, collection, path ?? entity.path)
@@ -105,7 +105,7 @@ export const CollectionRowActions = function CollectionRowActions({
         selectionController: rowSelectionController,
         context
     }), [row, entity.id, path, collection, rowSelectionController, context]);
-    const slotActions = useSlot("entity.row.actions", rowSlotProps);
+    const slotActions = useSlot("row.actions", rowSlotProps);
 
     const onCheckedChange = useCallback((checked: boolean) => {
         selectionController?.toggleEntitySelection(entity, checked);
@@ -120,13 +120,13 @@ export const CollectionRowActions = function CollectionRowActions({
     const collapsedGroups = [placed.own, placed.generic, placed.destructive].filter(group => group.length > 0);
     const hasCollapsedActions = collapsedGroups.length > 0;
     const enableLocalChangesBackup = collection ? getLocalChangesBackup(collection) : false;
-    const hasDraft = enableLocalChangesBackup ? getEntityFromCache(path + "/" + entity.id) : false;
+    const hasDraft = enableLocalChangesBackup ? getRowFromCache(path + "/" + entity.id) : false;
     const iconSize = "small" as const;
 
     // What every action on this row is called with, and asked `isEnabled`
     // with — the same question the record's own action bar asks, so an action
     // its record does not allow is disabled here too.
-    const clickProps: EntityActionClickProps<Record<string, unknown>> = {
+    const clickProps: RowActionClickProps<Record<string, unknown>> = {
         view: "collection",
         row,
         id: String(entity.id),
@@ -140,9 +140,9 @@ export const CollectionRowActions = function CollectionRowActions({
         highlightRow,
         unhighlightRow,
         onCollectionChange,
-        openEntityMode: openEntityMode ?? collection?.openEntityMode
+        openRowMode: openRowMode ?? collection?.openRowMode
     };
-    const actionState = (action: EntityAction) => resolveEntityActionState(action, clickProps);
+    const actionState = (action: RowAction) => resolveRowActionState(action, clickProps);
 
     const content = (
         <div
@@ -187,7 +187,7 @@ export const CollectionRowActions = function CollectionRowActions({
                     {uncollapsedActions.map((action, index) => {
                         const isEditAction = action.key === "edit";
                         const { enabled, disabledReason } = actionState(action);
-                        const name = entityActionName(action, t);
+                        const name = rowActionName(action, t);
                         const tooltip = isEditAction && hasDraft
                             ? t("unsaved_local_changes")
                             : disabledReason ? `${name}: ${disabledReason}` : name;
@@ -242,7 +242,7 @@ export const CollectionRowActions = function CollectionRowActions({
                                                 action.onClick(clickProps);
                                             }}>
                                             {getIcon(action.icon, undefined, undefined, "smallest")}
-                                            <ActionMenuLabel name={entityActionName(action, t)} disabledReason={disabledReason}/>
+                                            <ActionMenuLabel name={rowActionName(action, t)} disabledReason={disabledReason}/>
                                         </MenuItem>;
                                     })}
                                 </React.Fragment>

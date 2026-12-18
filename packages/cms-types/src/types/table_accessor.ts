@@ -11,12 +11,12 @@ import type {
     WhereFor,
     WhereValueFor
 } from "@corabase/types";
-import type { Entity, EntityValues } from "./entities";
+import type { AdminRow, RowValues } from "./entities";
 
 /**
  * The admin's accessor: every table read and written as `Entity` view models
  * (`{ id, path, values }`). `buildCorabaseData` builds it over a driver's rows,
- * `wrapAsEntityData` over the SDK client; the SDK itself (`SDKTableClient`,
+ * `wrapAsAdminRowData` over the SDK client; the SDK itself (`SDKTableClient`,
  * `CorabaseSdkData` in `@corabase/types`) serves plain rows.
  *
  * @module
@@ -28,7 +28,7 @@ import type { Entity, EntityValues } from "./entities";
  */
 export interface FindResponse<M extends Record<string, unknown> = Record<string, unknown>> {
     /** Array of entities matching the query */
-    data: Entity<M>[];
+    data: AdminRow<M>[];
     /** Pagination metadata */
     meta: {
         total: number;
@@ -97,7 +97,7 @@ export interface TableAccessor<M extends Record<string, unknown> = Record<string
     /**
      * Find a single record by its ID.
      */
-    findById(id: string | number, options?: ByIdReadOptions): Promise<Entity<M> | undefined>;
+    findById(id: string | number, options?: ByIdReadOptions): Promise<AdminRow<M> | undefined>;
 
     /**
      * Create a new record.
@@ -105,7 +105,7 @@ export interface TableAccessor<M extends Record<string, unknown> = Record<string
      * @param id Optional specific ID to use for the new record.
      * @returns The created entity
      */
-    create(data: Partial<EntityValues<M>>, id?: string | number): Promise<Entity<M>>;
+    create(data: Partial<RowValues<M>>, id?: string | number): Promise<AdminRow<M>>;
 
     /**
      * Create many records in a single transaction.
@@ -114,27 +114,27 @@ export interface TableAccessor<M extends Record<string, unknown> = Record<string
      * write in bulk, and callers should fall back to `create` per record.
      */
     createMany?(
-        data: Partial<EntityValues<M>>[],
+        data: Partial<RowValues<M>>[],
         options?: { upsert?: boolean; onConflict?: readonly string[]; where?: WhereFor<M>; ignoreDuplicates?: boolean }
-    ): Promise<Entity<M>[]>;
+    ): Promise<AdminRow<M>[]>;
 
     /**
      * Update an existing record by ID.
      *
      * `options.ifMatch` is the version the edit was made against
-     * ({@link Entity.etag}): the write is refused with `412
+     * ({@link AdminRow.etag}): the write is refused with `412
      * PRECONDITION_FAILED` when the row has changed since. A data source that
      * cannot check one ignores it, and the write is unconditional.
      * @returns The updated entity
      */
-    update(id: string | number, data: Partial<EntityValues<M>>, options?: { ifMatch?: string }): Promise<Entity<M>>;
+    update(id: string | number, data: Partial<RowValues<M>>, options?: { ifMatch?: string }): Promise<AdminRow<M>>;
 
     /**
      * Update many records in a single transaction.
      *
      * See {@link SDKTableClient.updateMany}. Optional, as `createMany` is.
      */
-    updateMany?(updates: { id: string | number; data: Partial<EntityValues<M>> }[]): Promise<Entity<M>[]>;
+    updateMany?(updates: { id: string | number; data: Partial<RowValues<M>> }[]): Promise<AdminRow<M>[]>;
 
     /**
      * Delete many records in a single transaction.
@@ -144,7 +144,7 @@ export interface TableAccessor<M extends Record<string, unknown> = Record<string
     deleteMany?(ids: (string | number)[]): Promise<void>;
 
     /** See {@link SDKTableClient.updateWhere}. Optional, as `createMany` is. */
-    updateWhere?(query: FilteredWriteParams<M>, data: Partial<EntityValues<M>>): Promise<Entity<M>[]>;
+    updateWhere?(query: FilteredWriteParams<M>, data: Partial<RowValues<M>>): Promise<AdminRow<M>[]>;
 
     /** See {@link SDKTableClient.deleteWhere}. Optional, as `createMany` is. */
     deleteWhere?(query: FilteredWriteParams<M>): Promise<number>;
@@ -165,7 +165,7 @@ export interface TableAccessor<M extends Record<string, unknown> = Record<string
      * record as `findById(id, options)` reads it.
      * Optional method.
      */
-    listenById?(id: string | number, onUpdate: (entity: Entity<M> | undefined) => void, onError?: (error: Error) => void, options?: ByIdReadOptions): () => void;
+    listenById?(id: string | number, onUpdate: (entity: AdminRow<M> | undefined) => void, onError?: (error: Error) => void, options?: ByIdReadOptions): () => void;
 
     /**
      * {@link SDKTableClient.listenCount}: the matching rows' count, live.

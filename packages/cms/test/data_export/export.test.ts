@@ -2,10 +2,10 @@ import { describe, expect, test } from "@jest/globals";
 import {
     entryToCSVRow,
     escapeCsvFormula,
-    getEntityCSVExportableData,
-    getEntityJsonExportableData
+    getRowCSVExportableData,
+    getRowJsonExportableData
 } from "../../src/data_export/export/export";
-import { Properties, EntityReference, EntityRelation, GeoPoint, Entity } from "@corabase/cms-types";
+import { Properties, RowReference, RowRelation, GeoPoint, AdminRow } from "@corabase/cms-types";
 import { fakeCollection } from "../helpers/fakes";
 
 describe("Export Utility Functions", () => {
@@ -27,9 +27,9 @@ describe("Export Utility Functions", () => {
      * stay dead (`docs/bug-classes.md` class 7).
      */
     const birthDateOnTheWire = birthDate.toISOString();
-    const mockReference = new EntityReference({ id: "user-99", path: "users", databaseId: "custom" });
+    const mockReference = new RowReference({ id: "user-99", path: "users", databaseId: "custom" });
 
-    const mockEntities: Entity<any>[] = [
+    const mockEntities: AdminRow<any>[] = [
         {
             id: "entity-1",
             path: "users",
@@ -52,7 +52,7 @@ describe("Export Utility Functions", () => {
         }
     ];
 
-    describe("getEntityCSVExportableData", () => {
+    describe("getRowCSVExportableData", () => {
         test("should format entity values correctly with date as string", () => {
             const headers = [
                 { label: "id", key: "id" },
@@ -62,7 +62,7 @@ describe("Export Utility Functions", () => {
                 { label: "favoriteUser", key: "favoriteUser" }
             ];
 
-            const result = getEntityCSVExportableData(
+            const result = getRowCSVExportableData(
                 mockEntities,
                 undefined,
                 mockProperties,
@@ -82,7 +82,7 @@ describe("Export Utility Functions", () => {
                 { label: "birthDate", key: "birthDate" }
             ];
 
-            const result = getEntityCSVExportableData(
+            const result = getRowCSVExportableData(
                 mockEntities,
                 undefined,
                 mockProperties,
@@ -99,33 +99,33 @@ describe("Export Utility Functions", () => {
         test("the two date options produce different output on rows from the REST pipeline", () => {
             const headers = [{ label: "birthDate", key: "birthDate" }];
 
-            const asString = getEntityCSVExportableData(mockEntities, undefined, mockProperties, headers, "string");
-            const asTimestamp = getEntityCSVExportableData(mockEntities, undefined, mockProperties, headers, "timestamp");
+            const asString = getRowCSVExportableData(mockEntities, undefined, mockProperties, headers, "string");
+            const asTimestamp = getRowCSVExportableData(mockEntities, undefined, mockProperties, headers, "timestamp");
 
             expect(asString).not.toEqual(asTimestamp);
         });
 
         test("a Date instance — the driver/WebSocket shape — still converts", () => {
             const headers = [{ label: "birthDate", key: "birthDate" }];
-            const drivenEntities: Entity<any>[] = [{
+            const drivenEntities: AdminRow<any>[] = [{
                 id: "entity-1",
                 path: "users",
                 values: { birthDate }
             }];
 
-            expect(getEntityCSVExportableData(drivenEntities, undefined, mockProperties, headers, "timestamp"))
+            expect(getRowCSVExportableData(drivenEntities, undefined, mockProperties, headers, "timestamp"))
                 .toEqual([[birthDate.getTime()]]);
         });
 
         test("an unreadable date is exported as it arrived, not as a timestamp", () => {
             const headers = [{ label: "birthDate", key: "birthDate" }];
-            const entities: Entity<any>[] = [{
+            const entities: AdminRow<any>[] = [{
                 id: "entity-1",
                 path: "users",
                 values: { birthDate: "not a date" }
             }];
 
-            expect(getEntityCSVExportableData(entities, undefined, mockProperties, headers, "timestamp"))
+            expect(getRowCSVExportableData(entities, undefined, mockProperties, headers, "timestamp"))
                 .toEqual([["not a date"]]);
         });
 
@@ -141,7 +141,7 @@ describe("Export Utility Functions", () => {
                 { extraColumn: "ExtraBob" }
             ];
 
-            const result = getEntityCSVExportableData(
+            const result = getRowCSVExportableData(
                 mockEntities,
                 additionalData,
                 mockProperties,
@@ -156,9 +156,9 @@ describe("Export Utility Functions", () => {
         });
     });
 
-    describe("getEntityJsonExportableData", () => {
+    describe("getRowJsonExportableData", () => {
         test("should process and return processed objects array", () => {
-            const result = getEntityJsonExportableData(
+            const result = getRowJsonExportableData(
                 mockEntities,
                 undefined,
                 mockProperties,
@@ -189,7 +189,7 @@ describe("Export Utility Functions", () => {
                 { extraJsonField: "data2" }
             ];
 
-            const result = getEntityJsonExportableData(
+            const result = getRowJsonExportableData(
                 mockEntities,
                 additionalData,
                 mockProperties,
@@ -218,7 +218,7 @@ describe("Export Utility Functions", () => {
     });
 
     /**
-     * The admin's rows carry an `EntityRelation` for every relation — even one
+     * The admin's rows carry a `RowRelation` for every relation — even one
      * nobody included, built from the foreign key — and a geopoint is an
      * object. `toCSVCell` ran `String()` on both, so every such cell in the
      * file read `[object Object]`.
@@ -230,15 +230,15 @@ describe("Export Utility Functions", () => {
             tags: { type: "relation", relation: { target: () => fakeCollection("tags"), kind: "manyToMany" } },
             location: { type: "geopoint" }
         };
-        const entities: Entity<any>[] = [{
+        const entities: AdminRow<any>[] = [{
             id: 1,
             path: "posts",
             values: {
                 title: "A",
-                author: new EntityRelation(7, "authors"),
+                author: new RowRelation(7, "authors"),
                 tags: [
-                    new EntityRelation(3, "tags", { id: 3, path: "tags", values: { name: "x" } }),
-                    new EntityRelation("t-4", "tags")
+                    new RowRelation(3, "tags", { id: 3, path: "tags", values: { name: "x" } }),
+                    new RowRelation("t-4", "tags")
                 ],
                 location: new GeoPoint(41.9, 12.5)
             }
@@ -255,7 +255,7 @@ describe("Export Utility Functions", () => {
         const headers = ["id", "title", "author", "tags", "location"].map(key => ({ key, label: key }));
 
         test("a CSV export writes a relation as its id and a geopoint as JSON", () => {
-            const rows = getEntityCSVExportableData(entities, undefined, properties, headers, "string");
+            const rows = getRowCSVExportableData(entities, undefined, properties, headers, "string");
             const csv = rows.map(row => entryToCSVRow(row)).join("");
 
             expect(csv).not.toContain("[object Object]");
@@ -269,12 +269,12 @@ describe("Export Utility Functions", () => {
                 { key: "tags[0]", label: "tags[0]" },
                 { key: "tags[1]", label: "tags[1]" }
             ];
-            expect(getEntityCSVExportableData(entities, undefined, properties, flatHeaders, "string"))
+            expect(getRowCSVExportableData(entities, undefined, properties, flatHeaders, "string"))
                 .toEqual([[3, "t-4"], [undefined, undefined]]);
         });
 
         test("a JSON export writes a relation as its id", () => {
-            const [first] = getEntityJsonExportableData(entities, undefined, properties, "string");
+            const [first] = getRowJsonExportableData(entities, undefined, properties, "string");
 
             expect(first).toEqual({
                 id: 1,
@@ -286,8 +286,8 @@ describe("Export Utility Functions", () => {
         });
 
         test("a relation that arrived as its bare foreign key is exported as it is", () => {
-            const bare: Entity<any>[] = [{ id: 1, path: "posts", values: { author: 7, tags: [3] } }];
-            expect(getEntityJsonExportableData(bare, undefined, properties, "string"))
+            const bare: AdminRow<any>[] = [{ id: 1, path: "posts", values: { author: 7, tags: [3] } }];
+            expect(getRowJsonExportableData(bare, undefined, properties, "string"))
                 .toEqual([{ id: 1, author: 7, tags: [3] }]);
         });
 
@@ -295,8 +295,8 @@ describe("Export Utility Functions", () => {
             const arrayOfRelations: Properties = {
                 tags: { type: "array", of: { type: "relation", relation: { target: () => fakeCollection("tags"), kind: "manyToMany" } } }
             };
-            const rows: Entity<any>[] = [{ id: 1, path: "posts", values: { tags: [new EntityRelation(3, "tags")] } }];
-            expect(getEntityJsonExportableData(rows, undefined, arrayOfRelations, "string"))
+            const rows: AdminRow<any>[] = [{ id: 1, path: "posts", values: { tags: [new RowRelation(3, "tags")] } }];
+            expect(getRowJsonExportableData(rows, undefined, arrayOfRelations, "string"))
                 .toEqual([{ id: 1, tags: [3] }]);
         });
 
@@ -350,7 +350,7 @@ describe("export processing scales with the property count", () => {
             properties["p" + i] = { type: "string" };
             values["p" + i] = "v" + i;
         }
-        const data: Entity<Record<string, unknown>>[] = Array.from({ length: rowCount },
+        const data: AdminRow<Record<string, unknown>>[] = Array.from({ length: rowCount },
             (_, i) => ({ id: String(i), path: "items", values }));
         // The fastest of several runs: the run least disturbed by the rest of
         // the machine. A median of five still moved with the load of a full
@@ -358,7 +358,7 @@ describe("export processing scales with the property count", () => {
         let fastest = Infinity;
         for (let run = 0; run < 7; run++) {
             const t0 = performance.now();
-            getEntityJsonExportableData(data, undefined, properties, "string");
+            getRowJsonExportableData(data, undefined, properties, "string");
             fastest = Math.min(fastest, performance.now() - t0);
         }
         return fastest;
@@ -377,7 +377,7 @@ describe("export processing scales with the property count", () => {
 
     test("keeps the values' own keys first and in order, and adds the declared ones after", () => {
         const properties: Properties = { b: { type: "string" }, c: { type: "number" }, missing: { type: "string" } };
-        const [row] = getEntityJsonExportableData(
+        const [row] = getRowJsonExportableData(
             [{ id: "1", path: "items", values: { a: "x", b: "y", c: 3 } }],
             undefined, properties, "string") as Record<string, unknown>[];
         expect(Object.keys(row)).toEqual(["id", "a", "b", "c"]);
@@ -403,12 +403,12 @@ describe("an empty map in a JSON export", () => {
     };
 
     test("a null map stays null, and a missing one stays missing", () => {
-        const rows: Entity<any>[] = [
+        const rows: AdminRow<any>[] = [
             { id: "1", path: "people", values: { address: null } },
             { id: "2", path: "people", values: {} },
             { id: "3", path: "people", values: { address: { street: "Main", since: "2020-01-02T00:00:00.000Z" } } }
         ];
-        expect(JSON.parse(JSON.stringify(getEntityJsonExportableData(rows, undefined, properties, "timestamp")))).toEqual([
+        expect(JSON.parse(JSON.stringify(getRowJsonExportableData(rows, undefined, properties, "timestamp")))).toEqual([
             { id: "1", address: null },
             { id: "2" },
             { id: "3", address: { street: "Main", since: Date.UTC(2020, 0, 2) } }

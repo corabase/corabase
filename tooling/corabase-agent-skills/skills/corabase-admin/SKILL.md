@@ -21,8 +21,8 @@ The `@corabase/cms` package provides the admin-panel layer for Corabase. It hand
 | Navigate to a collection view | `useUrlController()` | `@corabase/cms` |
 | Look up a collection by slug | `useCollectionRegistryController()` | `@corabase/cms` |
 | Embed a collection in a custom page | `<CollectionPanel>` | `@corabase/cms` |
-| One record's form in your own page | `<RecordForm>` | `@corabase/cms` |
-| One record, read-only, in your own page | `<RecordDetail>` | `@corabase/cms` |
+| One record's form in your own page | `<RowForm>` | `@corabase/cms` |
+| One record, read-only, in your own page | `<RowDetail>` | `@corabase/cms` |
 | One value of a row, drawn as the admin draws it | `<FieldValue>` | `@corabase/cms` |
 | Add custom top-level views | `<CorabaseCMS views={[...]}>` | `@corabase/cms` |
 | Replace how one field is edited or shown | `fields: { <key>: { Field, Preview } }` in `customizeTable` | see §12 |
@@ -268,7 +268,7 @@ type CollectionRegistryController<
     resolveCollectionPath: (path: string, preferredDriver?: string) => string;
 
     /** Get all parent entity references for a path */
-    getParentReferencesFromPath: (path: string) => EntityReference[];
+    getParentReferencesFromPath: (path: string) => RowReference[];
 
     /** Get parent collection slugs for a path */
     getParentCollectionSlugs: (path: string) => string[];
@@ -340,7 +340,7 @@ type CollectionPanelProps = {
     updateUrl?: boolean;
 
     /** Entity open mode when clicking */
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
 
     /** Container CSS class */
     className?: string;
@@ -363,7 +363,7 @@ type CollectionPanelProps = {
 
     /** Your JSX on every row, card and kanban card (the table's last column),
      *  handed the row and its id; a click on it does not open the record */
-    rowActions?: (row: Record<string, unknown>, id: string) => React.ReactNode;
+    renderRowActions?: (row: Record<string, unknown>, id: string) => React.ReactNode;
 
     /** Called with the clicked row instead of opening it (rows, cards, kanban, Edit).
      *  The row as the server sends it, as useRows reads it: ISO date strings,
@@ -390,7 +390,7 @@ type CollectionPanelProps = {
 <CollectionPanel
     collection="orders"
     title={false}
-    openEntityMode="dialog"
+    openRowMode="dialog"
     collectionOverrides={{
         defaultFilter: { status: ["!=", "completed"] }
     }}
@@ -404,7 +404,7 @@ type CollectionPanelProps = {
     fields={["number", "status", "total"]}
     where={{ status: ["==", "pending"] }}
     toolbar="compact"
-    rowActions={(order, id) => <Button size="small" onClick={() => update("orders", id, { status: "shipped" })}>Ship</Button>}
+    renderRowActions={(order, id) => <Button size="small" onClick={() => update("orders", id, { status: "shipped" })}>Ship</Button>}
     onRowClick={(order, id) => setSelectedId(id)}
     className="max-h-[480px]"
 />
@@ -413,7 +413,7 @@ type CollectionPanelProps = {
 A panel sizes to its rows: with no height from its parent, or only a
 `max-height`, it draws its toolbar and rows and scrolls past that. It lays
 itself out by its own width, not the window's. The collection's
-`entityActions` draw on rows, cards and kanban cards alike.
+`rowActions` draw on rows, cards and kanban cards alike.
 
 > **IMPORTANT FOR AGENTS:** `CollectionPanel` defaults `updateUrl` to `false` so embedded panels don't hijack the browser URL. Only set `updateUrl={true}` if you explicitly need URL sync.
 
@@ -427,7 +427,7 @@ there is no router-less mode.
 
 ```tsx
 import { Corabase } from "@corabase/app";
-import { CollectionPanel, RecordForm } from "@corabase/cms";
+import { CollectionPanel, RowForm } from "@corabase/cms";
 
 <Corabase client={client} authController={authController}>
     <BrowserRouter>
@@ -436,14 +436,14 @@ import { CollectionPanel, RecordForm } from "@corabase/cms";
 
         {/* One record's form — loaded by id, saved through <Corabase>'s data layer.
             Leave out id to create a record. */}
-        <RecordForm collection={postsCollection} id="123"
+        <RowForm collection={postsCollection} id="123"
             onSaved={({ id }) => console.log("saved", id)}
             onClose={() => navigate("/posts")}/>
     </BrowserRouter>
 </Corabase>
 ```
 
-- `RecordForm` props (0.29+): `fields?: string[]` shows only those fields,
+- `RowForm` props (0.29+): `fields?: string[]` shows only those fields,
   in that order; its children replace the generated fields with your JSX,
   where `<FormField name="title"/>` (`@corabase/cms`) draws one field;
   `compact?: boolean` is the dense form (no rail, no record metadata, medium
@@ -453,7 +453,7 @@ import { CollectionPanel, RecordForm } from "@corabase/cms";
   field with no default shows an error naming it and will not save.
 - Two forms on one page do not share DOM ids. In tests, find a field by
   `[data-form-field="title"]` inside the form's `[data-form-path="posts"]`.
-- `RecordDetail` (0.29+) is the read-only twin: `collection`, `id`,
+- `RowDetail` (0.29+) is the read-only twin: `collection`, `id`,
   `path?`, `fields?`, `collectionOverrides?`, `className?`. It draws the record
   as the admin's record page does, and leaves out a field a `conditions.hidden`
   rule hides for that record or one the user may not read.
@@ -993,19 +993,19 @@ The admin package exports the following components (from `@corabase/cms`):
 |-----------|-------------|
 | `CorabaseCMS` | Declarative admin config (`tableCustomizations`, `externalCollections`, views, editor) — renders nothing |
 | `CorabaseShell` | App shell (drawer, nav, routes, layout) — renders the actual UI |
-| `CollectionPanel` | Embed a collection view inside custom pages — `collection` by name or as a value; `where`, `orderBy`, `fields`, `toolbar`, `rowActions`, `onRowClick` (0.29+) |
-| `RecordForm` | One record's form in a page of your own app (0.25+); `fields`, `FormField` children, `compact`, `collectionOverrides` (0.29+) |
+| `CollectionPanel` | Embed a collection view inside custom pages — `collection` by name or as a value; `where`, `orderBy`, `fields`, `toolbar`, `renderRowActions`, `onRowClick` (0.29+) |
+| `RowForm` | One record's form in a page of your own app (0.25+); `fields`, `FormField` children, `compact`, `collectionOverrides` (0.29+) |
 | `FormField` | One field of the record form it is rendered in, by property name (0.29+) |
-| `RecordDetail` | One record, read-only, in a page of your own app; `fields`, `collectionOverrides` (0.29+) |
+| `RowDetail` | One record, read-only, in a page of your own app; `fields`, `collectionOverrides` (0.29+) |
 | `FieldValue` | One value of a flat row, drawn as the admin draws it (0.29+) |
 | `CollectionsProvider` | The minimal scope for collection views and record forms outside the CMS (0.25+) |
 | `CollectionViewBinding` | The collection view, bound to Corabase data |
 | `CollectionTableBinding` | The table rendering of a collection |
 | `CollectionCardViewBinding` | The card/grid rendering of a collection |
-| `EntityViewBinding` | Entity detail/edit view |
+| `RowViewBinding` | Entity detail/edit view |
 | `EditViewBinding` / `DetailViewBinding` | The record's edit view, and its read-only view — the two `Entity.SidePanel` switches between (0.26+) |
-| `EntityPreviewBinding` | Reference/relation preview chip |
-| `EntityCardBinding` | Card representation of an entity |
+| `RowPreviewBinding` | Reference/relation preview chip |
+| `RowCardBinding` | Card representation of an entity |
 | `SelectionTableBinding` / `SelectableTable` | Table for selecting entities |
 | `SideDialogs` | Side dialog container |
 | `SidePanelProvider` | Context provider for the side panel controller |
@@ -1023,7 +1023,7 @@ The admin package exports the following components (from `@corabase/cms`):
 > `"Entity.MissingReference"` are string keys in the `OverridableComponentName`
 > union — what you pass to `components={{ … }}` to *replace* a component. There
 > is no `import { EntityPreview } from "@corabase/cms"`; the component that
-> ships is `EntityPreviewBinding`. Importing a slot name gets you `undefined`.
+> ships is `RowPreviewBinding`. Importing a slot name gets you `undefined`.
 > Each name's default component, and the file to copy it from, is the table in
 > the `corabase-customize-admin` skill ("Copying a built-in part").
 
@@ -1053,9 +1053,9 @@ The admin package exports the following components (from `@corabase/cms`):
 | `removeInitialAndTrailingSlashes(path)` | Strip both |
 | `getLastSegment(path)` | Get last path segment |
 | `getCollectionBySlugWithin(collections, slug)` | Find collection in array |
-| `mergeEntityActions(...)` | Merge entity action arrays |
-| `resolveEntityAction(...)` | Resolve an entity action |
-| `resolveEntityView(...)` | Resolve an entity view |
+| `mergeRowActions(...)` | Merge entity action arrays |
+| `resolveRowAction(...)` | Resolve an entity action |
+| `resolveRowView(...)` | Resolve an entity view |
 | `isReferenceProperty(prop)` | Check if property is a reference |
 | `isRelationProperty(prop)` | Check if property is a relation |
 | `getIconForProperty(prop)` | Get icon for a property type |
@@ -1064,12 +1064,12 @@ The admin package exports the following components (from `@corabase/cms`):
 
 ```typescript
 import {
-    editEntityAction,
-    copyEntityAction,
-    deleteEntityAction,
-    unlinkEntityAction, // 0.26+: removes a row from a junction-backed tab, deleting nothing
+    editRowAction,
+    copyRowAction,
+    deleteRowAction,
+    unlinkRowAction, // 0.26+: removes a row from a junction-backed tab, deleting nothing
     resetPasswordAction
 } from "@corabase/cms";
 ```
 
-These are pre-built `EntityAction` objects that can be added to a collection's `entityActions` array.
+These are pre-built `RowAction` objects that can be added to a collection's `rowActions` array.

@@ -172,7 +172,7 @@ function SideDialogView({
     }), [blocked, setBlocked, setBlockedNavigationMessage, width, onCloseRequest, setPendingClose]);
 
     const additionalProps = panel?.additional as SidePanelBindingProps | undefined;
-    const isDialogMode = additionalProps?.collection?.openEntityMode === "dialog";
+    const isDialogMode = additionalProps?.collection?.openRowMode === "dialog";
 
     return (
         <SideDialogContext.Provider value={contextValue}>

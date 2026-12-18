@@ -4,12 +4,12 @@ import { useCorabaseAuthController } from "../../src/auth/useCorabaseAuthControl
 import { useAuthSubscription } from "../../src/hooks/useAuthSubscription";
 import { clearSessionCaches } from "../../src/auth/session_caches";
 import { useScrollRestoration } from "../../src/components/common/useScrollRestoration";
-import { entityDisplayKey, getSharedEntityDisplayCache } from "../../src/collections/entity-display-cache";
+import { rowDisplayKey, getSharedRowDisplayCache } from "../../src/collections/entity-display-cache";
 import {
-    getEntityFromCache,
-    getEntityFromMemoryCache,
-    saveEntityToCache,
-    saveEntityToMemoryCache
+    getRowFromCache,
+    getRowFromMemoryCache,
+    saveRowToCache,
+    saveRowToMemoryCache
 } from "../../src/util/entity_cache";
 import type { ClientAuth } from "../../src/auth/types";
 import { fakeAuthConfig, fakeClientAuth } from "../helpers/fakes";
@@ -96,7 +96,7 @@ const controllers = {
 };
 
 const salariesRow = { id: "ceo", path: "salaries", values: { amount: 900000 } };
-const displayKey = entityDisplayKey("salaries", "ceo", "title");
+const displayKey = rowDisplayKey("salaries", "ceo", "title");
 
 function fillSessionCaches() {
     renderHook(() => useScrollRestoration()).result.current.updateCollectionScroll({
@@ -104,8 +104,8 @@ function fillSessionCaches() {
         scrollOffset: 120,
         data: [salariesRow]
     });
-    saveEntityToMemoryCache("salaries/ceo", { amount: 1 });
-    void getSharedEntityDisplayCache().resolve(displayKey, () => "CEO salary");
+    saveRowToMemoryCache("salaries/ceo", { amount: 1 });
+    void getSharedRowDisplayCache().resolve(displayKey, () => "CEO salary");
 }
 
 function scrollCacheRows() {
@@ -129,8 +129,8 @@ describe.each(Object.entries(controllers))("session caches and %s", (_name, moun
         await emit("SIGNED_OUT", null);
 
         expect(scrollCacheRows()).toBeUndefined();
-        expect(getEntityFromMemoryCache("salaries/ceo")).toBeUndefined();
-        expect(getSharedEntityDisplayCache().peek(displayKey)).toBeUndefined();
+        expect(getRowFromMemoryCache("salaries/ceo")).toBeUndefined();
+        expect(getSharedRowDisplayCache().peek(displayKey)).toBeUndefined();
     });
 
     it("drops them when a different user signs in without a sign-out in between", async () => {
@@ -142,7 +142,7 @@ describe.each(Object.entries(controllers))("session caches and %s", (_name, moun
         await emit("SIGNED_IN", session("intern"));
 
         expect(scrollCacheRows()).toBeUndefined();
-        expect(getSharedEntityDisplayCache().peek(displayKey)).toBeUndefined();
+        expect(getSharedRowDisplayCache().peek(displayKey)).toBeUndefined();
     });
 
     it("keeps them across a token refresh", async () => {
@@ -154,21 +154,21 @@ describe.each(Object.entries(controllers))("session caches and %s", (_name, moun
         await emit("TOKEN_REFRESHED", session("admin"));
 
         expect(scrollCacheRows()).toEqual([salariesRow]);
-        expect(getSharedEntityDisplayCache().peek(displayKey)).toBe("CEO salary");
+        expect(getSharedRowDisplayCache().peek(displayKey)).toBe("CEO salary");
     });
 
     it("keeps a local draft for the same user coming back, and drops it for anybody else", async () => {
         const { auth, emit } = fakeAuth();
         mount(auth);
         await emit("SIGNED_IN", session("admin"));
-        saveEntityToCache("salaries/ceo", { amount: 1_000_000 });
+        saveRowToCache("salaries/ceo", { amount: 1_000_000 });
 
         await emit("SIGNED_OUT", null);
         await emit("SIGNED_IN", session("admin"));
-        expect(getEntityFromCache("salaries/ceo")).toEqual({ amount: 1_000_000 });
+        expect(getRowFromCache("salaries/ceo")).toEqual({ amount: 1_000_000 });
 
         await emit("SIGNED_OUT", null);
         await emit("SIGNED_IN", session("intern"));
-        expect(getEntityFromCache("salaries/ceo")).toBeUndefined();
+        expect(getRowFromCache("salaries/ceo")).toBeUndefined();
     });
 });

@@ -14,7 +14,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render } from "@testing-library/react";
-import type { SelectedCellProps, DateProperty, Entity } from "@corabase/cms-types";
+import type { SelectedCellProps, DateProperty, AdminRow } from "@corabase/cms-types";
 import type { DataCollectionTableController, OnCellValueChangeParams } from "@corabase/app";
 
 if (typeof globalThis.ResizeObserver === "undefined") {
@@ -74,7 +74,7 @@ function renderDateCell() {
         size: "m"
     };
     const value = new Date(2025, 4, 12);
-    const entity: Entity<Record<string, unknown>> = { id: "1", path: "posts", values: { published: value } };
+    const entity: AdminRow<Record<string, unknown>> = { id: "1", path: "posts", values: { published: value } };
     const view = render(<SelectableTableContext.Provider value={controller}>
         <PropertyTableCell propertyKey={"published"}
             columnIndex={1}

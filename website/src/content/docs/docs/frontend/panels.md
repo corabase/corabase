@@ -1,7 +1,7 @@
 ---
 title: Panels in a page of your own
 sidebar_label: Panels in your own pages
-description: "Show one table, one record's form, one record or one value in a page of your own: CollectionPanel, RecordForm, RecordDetail, FieldValue and CollectionsProvider, with no admin shell around them."
+description: "Show one table, one record's form, one record or one value in a page of your own: CollectionPanel, RowForm, RowDetail, FieldValue and CollectionsProvider, with no admin shell around them."
 ---
 
 You do not need the whole admin to show one table. `<CollectionPanel>` takes
@@ -54,7 +54,7 @@ import { Button } from "@corabase/ui";
     where={{ status: ["==", "pending"] }}
     orderBy="placed_at:desc"
     toolbar="compact"
-    rowActions={(order, id) => (
+    renderRowActions={(order, id) => (
         <Button size="small" onClick={() => update("orders", id, { status: "shipped" })}>Ship</Button>
     )}
     onRowClick={(order, id) => setSelected(id)}
@@ -91,7 +91,7 @@ nested collection by its full path.
   `useSidePanel().open` take. `row.id` is the record's `id` column, where the
   table has one, with that column's type: `5` for an integer key, whose id is
   `"5"`.
-- `rowActions` — your own JSX on every row, card and kanban card, handed the
+- `renderRowActions` — your own JSX on every row, card and kanban card, handed the
   row and its id: an "Approve", a "Ship". In the table it is the last column,
   always visible; on a list row, a card and a kanban card it sits beside the
   collection's own actions. A click on it does not open the record, and it
@@ -114,7 +114,7 @@ nested collection by its full path.
 - `updateUrl` — off by default: the panel neither reads nor writes the page's
   `__view`, filter and sort parameters.
 
-The collection's `entityActions` draw on every row, card and kanban card, as
+The collection's `rowActions` draw on every row, card and kanban card, as
 buttons when declared `collapsed: false` and in the row's menu otherwise — an
 "Approve" on every card is one action.
 
@@ -131,7 +131,7 @@ place, pass `fields`.
 
 ## One record's form
 
-`<RecordForm>` does the same for one record's form (it was `EntityFormPanel`
+`<RowForm>` does the same for one record's form (it was `RowFormPanel`
 before 0.29). It loads the record
 by `id`, saves it through `<Corabase>`'s data layer as the admin's own
 form does, and calls `onSaved` after every save with the saved record as the
@@ -140,14 +140,14 @@ record. `onClose` is called when the form asks to be left, for example after
 its record is deleted:
 
 ```tsx
-<RecordForm
+<RowForm
     collection="posts"
     id={postId}
     onSaved={({ id }) => console.log("saved", id)}
     onClose={() => navigate("/posts")}/>
 ```
 
-Like `CollectionPanel`, the form and `RecordDetail` take a table by its slug
+Like `CollectionPanel`, the form and `RowDetail` take a table by its slug
 (`path="posts"` works too). Every table the server serves is known to them,
 under `<CorabaseCMS>`, under a `CollectionsProvider`, or with no scope above, in
 which case the panel brings its own. An external collection is handed over as
@@ -166,21 +166,21 @@ replace the generated fields with your own JSX, in which
 generated form gives it:
 
 ```tsx
-import { RecordForm, FormField } from "@corabase/cms";
+import { RowForm, FormField } from "@corabase/cms";
 
-<RecordForm collection="orders" id={orderId}>
+<RowForm collection="orders" id={orderId}>
     <div className="grid grid-cols-2 gap-4">
         <FormField name="customer"/>
         <FormField name="status"/>
     </div>
     <FormField name="notes"/>
-</RecordForm>
+</RowForm>
 ```
 
 `compact` is the dense form for a side card or a 350–700px panel: no rail
 beside the fields (what it holds folds into the column), no record metadata,
 medium-height controls and tighter padding:
-`<RecordForm collection="orders" id={orderId} fields={["status", "notes"]} compact/>`.
+`<RowForm collection="orders" id={orderId} fields={["status", "notes"]} compact/>`.
 
 Either way the form validates only the fields it shows; the server still
 checks the whole record. A form that creates a record and leaves out a
@@ -193,7 +193,7 @@ Each form scopes its DOM ids, so two forms can share a page. To find a field
 from a test, select `[data-form-field="title"]` inside the form's
 `[data-form-path="posts"]`.
 
-`<RecordDetail>` is the read-only twin of `RecordForm`. It loads the
+`<RowDetail>` is the read-only twin of `RowForm`. It loads the
 record by `id` and draws it as the admin's record page does: the same
 sections and labels, with each value as its preview, so an enum shows as its
 chip, a date in its timezone and a relation as its target's title. It takes
@@ -202,9 +202,9 @@ the form leaves out: one a `conditions.hidden` rule hides for this record, and
 one the signed-in user may not read.
 
 ```tsx
-import { RecordDetail } from "@corabase/cms";
+import { RowDetail } from "@corabase/cms";
 
-<RecordDetail
+<RowDetail
     collection="orders"
     id={orderId}
     fields={["customer", "status", "total"]}/>

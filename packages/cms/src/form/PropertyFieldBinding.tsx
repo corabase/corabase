@@ -268,8 +268,8 @@ function FieldInternal<CustomProps, M extends Record<string, unknown>>
         collection: context.collection,
         context: corabaseContext
     }), [propertyKey, property, context.path, context.id, context.collection, corabaseContext]);
-    const beforeField = useSlot("entity.field.before", fieldSlotProps);
-    const afterField = useSlot("entity.field.after", fieldSlotProps);
+    const beforeField = useSlot("field.before", fieldSlotProps);
+    const afterField = useSlot("field.after", fieldSlotProps);
 
     const customFieldProps: unknown = property.admin?.customProps;
     const { value, error, touched, isSubmitting } = slice;
@@ -368,7 +368,7 @@ type MemoisedFieldProps = {
 /**
  * The field's own component, rendered again only when its own slice of the
  * form changed — value, error, touched, the flags — or when the context it
- * draws the record from did (see `fieldContext` in `EntityForm`). Every field
+ * draws the record from did (see `fieldContext` in `AdminRowForm`). Every field
  * of the form used to re-render on every keystroke anywhere in it.
  *
  * A field that may read *another* field's value while rendering cannot know

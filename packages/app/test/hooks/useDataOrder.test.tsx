@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { renderHook, waitFor } from "@testing-library/react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 
 /**
  * Pinning rows to the top of a table — the relation picker's dialog does it
@@ -34,7 +34,7 @@ import { useDataOrder } from "../../src/hooks/data/useDataOrder";
 import { useDataTableController } from "../../src/components/common/useDataTableController";
 
 type Tag = { label: string };
-const tag = (id: string): Entity<Tag> => ({ id, path: "tags", values: { label: id } });
+const tag = (id: string): AdminRow<Tag> => ({ id, path: "tags", values: { label: id } });
 
 const collection: AdminCollection<Tag> = {
     slug: "tags",
@@ -49,7 +49,7 @@ describe("useDataOrder", () => {
         const data = [tag("a"), tag("b"), tag("c")];
         const pinned = [tag("c")];
         const { result, rerender } = renderHook(
-            (props: { data: Entity<Tag>[]; pinned: Entity<Tag>[] }) => useDataOrder({ data: props.data, entitiesDisplayedFirst: props.pinned }),
+            (props: { data: AdminRow<Tag>[]; pinned: AdminRow<Tag>[] }) => useDataOrder({ data: props.data, entitiesDisplayedFirst: props.pinned }),
             { initialProps: { data, pinned } });
         const first = result.current;
         expect(first.map(e => e.id)).toEqual(["c", "a", "b"]);

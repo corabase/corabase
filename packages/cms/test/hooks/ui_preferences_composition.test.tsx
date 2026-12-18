@@ -85,8 +85,8 @@ describe("the composition order", () => {
 
     it("adds registered actions beside the code's objects, never instead of them", () => {
         const publish = { key: "publish", name: "Publish", onClick: async () => undefined };
-        const collection = compose({ code: { entityActions: [publish] }, workspace: { entityActions: ["archive"] } });
-        expect(collection.entityActions).toEqual([publish, "archive"]);
+        const collection = compose({ code: { rowActions: [publish] }, workspace: { rowActions: ["archive"] } });
+        expect(collection.rowActions).toEqual([publish, "archive"]);
     });
 
     it("drops a colour that is not a chip colour key", () => {

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5f5b745b2f622490
+sourceHash: 9acafa0b28b6dc92
 title: "Receita: Publicação editorial"
 sidebar_label: Publicação editorial
 description: "Execute um blog ou redação no Corabase: redatores e editores, revisão, publicação agendada, rascunhos de posts ativos, lançamentos, pré-visualizações, traduções, biblioteca de mídia, blocos de conteúdo, feeds, notas editoriais e importação do WordPress."
@@ -153,7 +153,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
             },
         },
     },
-    entityActions: [
+    rowActions: [
         {
             key: "submit",
             name: "Submit for review",
@@ -181,7 +181,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
             },
         },
     ],
-    entityViews: [
+    rowViews: [
         { key: "preview", name: "Preview", Builder: PostPreview },
         { key: "notes", name: "Notes", Builder: EditorialNotes },
     ],
@@ -277,7 +277,7 @@ export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
     // Read-only in the form. Not `.readOnly()` on the column: that refuses
     // every API write, the insert of "Draft changes" below included.
     fields: { postId: { readOnly: true } },
-    entityActions: [
+    rowActions: [
         {
             key: "apply",
             name: "Publish changes",
@@ -297,12 +297,12 @@ export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
 ```
 
 Em seguida, crie uma ação em `posts` que inicia um rascunho a partir de um post publicado e
-adicione `draftChanges` aos `entityActions` de `postsCms`:
+adicione `draftChanges` aos `rowActions` de `postsCms`:
 
 ```typescript
-import type { TableEntityAction } from "@corabase/cms";
+import type { TableRowAction } from "@corabase/cms";
 
-export const draftChanges: TableEntityAction = {
+export const draftChanges: TableRowAction = {
     key: "draft-changes",
     name: "Draft changes",
     icon: "FilePen",
@@ -397,7 +397,7 @@ salvas, exibindo o post exatamente como ele será lido antes de qualquer salvame
 
 ```tsx
 // frontend/src/editorial/PostPreview.tsx
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 
 type Block = { type: string; value?: Record<string, unknown> };
@@ -408,7 +408,7 @@ function blocksOf(value: unknown): Block[] {
         typeof block === "object" && block !== null && "type" in block && typeof block.type === "string");
 }
 
-export default function PostPreview({ modifiedValues }: EntityCustomViewParams) {
+export default function PostPreview({ modifiedValues }: RowCustomViewParams) {
     const title = typeof modifiedValues?.title === "string" ? modifiedValues.title : "Untitled";
     return (
         <Container maxWidth={"3xl"} className={"py-8 flex flex-col gap-4"}>
@@ -457,13 +457,13 @@ Mantenha-a fora do menu lateral com `hideFromNavigation: true` em seu
 ```tsx
 // frontend/src/editorial/EditorialNotes.tsx
 import { useState } from "react";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 import { useRowWrites, useRows } from "@corabase/app";
 import { Button, Container, TextField, Typography } from "@corabase/ui";
 
 type Note = { id: number; postId: string; body: string; createdBy: string; createdAt: string };
 
-export default function EditorialNotes({ id }: EntityCustomViewParams) {
+export default function EditorialNotes({ id }: RowCustomViewParams) {
     const postId = id ?? "";
     const [text, setText] = useState("");
     const { rows } = useRows<Note>("post_notes", { where: { postId: ["==", postId] }, orderBy: ["createdAt", "asc"] });

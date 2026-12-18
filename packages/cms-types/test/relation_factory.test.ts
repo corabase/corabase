@@ -1,5 +1,5 @@
 import { createRelationRefWithData } from "@corabase/cms-types";
-import type { Entity } from "@corabase/cms-types";
+import type { AdminRow } from "@corabase/cms-types";
 import { resolveCollectionRelations } from "../src/util/collection_relations";
 import type { CollectionConfig } from "../src/types/collections";
 
@@ -7,7 +7,7 @@ import type { CollectionConfig } from "../src/types/collections";
 // createRelationRefWithData
 // ─────────────────────────────────────────────────────────────
 describe("createRelationRefWithData", () => {
-    const entity: Entity = {
+    const entity: AdminRow = {
         id: "e1",
         path: "orders",
         values: { total: 100 }

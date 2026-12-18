@@ -14,7 +14,7 @@ import path from "node:path";
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react";
-import type { AdminCollection, EntitySelection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRowSelection, AdminRow } from "@corabase/cms-types";
 
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
@@ -29,7 +29,7 @@ jest.mock("@corabase/app", () => {
     });
 });
 jest.mock("../../src/hooks", () => ({ useAdminContext: () => ({}) }));
-jest.mock("../../src/components/EntityViewBinding", () => ({ EntityViewBinding: () => null }));
+jest.mock("../../src/components/EntityViewBinding", () => ({ RowViewBinding: () => null }));
 
 import { CorabaseI18nProvider } from "@corabase/app";
 import { DeleteEntityDialog } from "../../src/components/DeleteEntityDialog";
@@ -38,13 +38,13 @@ const SOURCE = path.resolve(__dirname, "../../src/components/DeleteEntityDialog.
 
 const collection: AdminCollection<Record<string, unknown>> = { slug: "products", name: "Products", properties: {} };
 
-const rows = Array.from({ length: 3 }, (_, i): Entity<Record<string, unknown>> => ({
+const rows = Array.from({ length: 3 }, (_, i): AdminRow<Record<string, unknown>> => ({
     id: String(i + 1),
     path: "products",
     values: {}
 }));
 
-function renderInGerman(target: Entity<Record<string, unknown>> | EntitySelection<Record<string, unknown>>, variant: "delete" | "unlink") {
+function renderInGerman(target: AdminRow<Record<string, unknown>> | AdminRowSelection<Record<string, unknown>>, variant: "delete" | "unlink") {
     return render(
         <CorabaseI18nProvider locale="de">
             <DeleteEntityDialog

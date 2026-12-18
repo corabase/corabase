@@ -30,7 +30,13 @@ const RENAMED_TABLE_KEYS: Readonly<Record<string, string>> = {
     titleProperty: "`display.title`",
     slug: "the first argument of `customizeTable`",
     callbacks: "`hooks` on `defineTable` (server hooks never ship to the browser)",
-    securityRules: "`rls` on `defineTable`"
+    securityRules: "`rls` on `defineTable`",
+    // Renamed for 1.0 (Entity became Row); `cora upgrade` rewrites them.
+    openEntityMode: "`openRowMode`",
+    defaultEntityAction: "`defaultRowAction`",
+    entityActions: "`rowActions`",
+    entityViews: "`rowViews`",
+    hideFromEntityViews: "`hideFromRowViews`"
 };
 
 /** Old property and property-`admin` names, and what each is called in a field customization. */
@@ -45,7 +51,9 @@ const RENAMED_FIELD_KEYS: Readonly<Record<string, string>> = {
     storagePath: "`storage.path`",
     type: "the column's builder on `defineTable`",
     relation: "`relations` on `defineTable`",
-    userSelect: "`.userId()` on the column in `backend/schema` (who may pick users is a schema fact the server reads)"
+    userSelect: "`.userId()` on the column in `backend/schema` (who may pick users is a schema fact the server reads)",
+    // Renamed for 1.0 (Entity became Row); `cora upgrade` rewrites it.
+    includeEntityLink: "`includeRowLink`"
 };
 
 const TABLE_KEYS: ReadonlySet<string> = new Set(TABLE_CUSTOMIZATION_KEYS);
@@ -184,7 +192,7 @@ function validateOptions(options: unknown, where: string, allowFields: boolean):
         if (typeof kanban.columnField !== "string") throw new Error(`${where}.kanban.columnField must name the column the board groups by.`);
     }
 
-    validateEntries(options.entityActions, `${where}.entityActions`, (action, at) => {
+    validateEntries(options.rowActions, `${where}.rowActions`, (action, at) => {
         if (typeof action.name !== "string") throw new Error(`${at} needs a \`name\`.`);
         if (typeof action.onClick !== "function") throw new Error(`${at} needs an \`onClick\` function.`);
     });
@@ -194,7 +202,7 @@ function validateOptions(options: unknown, where: string, allowFields: boolean):
         if (typeof resetPassword.name !== "string") throw new Error(`${where}.resetPasswordAction needs a \`name\`.`);
         if (typeof resetPassword.onClick !== "function") throw new Error(`${where}.resetPasswordAction needs an \`onClick\` function.`);
     }
-    validateEntries(options.entityViews, `${where}.entityViews`, (view, at) => assertComponent(view.Builder, `${at}.Builder`));
+    validateEntries(options.rowViews, `${where}.rowViews`, (view, at) => assertComponent(view.Builder, `${at}.Builder`));
     validateEntries(options.customViews, `${where}.customViews`, (view, at) => {
         if (view.Builder === undefined) throw new Error(`${at} needs a \`Builder\` component.`);
         assertComponent(view.Builder, `${at}.Builder`);

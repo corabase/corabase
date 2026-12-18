@@ -1,13 +1,13 @@
 import React, { useMemo } from "react";
-import type { PropertyConfig, AdminCollection, EntityDisplayRole } from "@corabase/cms-types";
-import { getEntityImagePreviewPropertyKey } from "@corabase/app";
+import type { PropertyConfig, AdminCollection, RowDisplayRole } from "@corabase/cms-types";
+import { getRowImagePreviewPropertyKey } from "@corabase/app";
 import { getDisplayPropertyKey } from "@corabase/app";
 import { getTitlePropertyCandidates, looksLikeIdentifierValue } from "@corabase/app";
-import { getEntityFromCache } from "@corabase/app";
-import { getEntityPreviewKeys } from "../../util/previews";
+import { getRowFromCache } from "@corabase/app";
+import { getRowPreviewKeys } from "../../util/previews";
 import { getValueInPath } from "@corabase/utils";
 import { formatCollectionDate, type FormatCollectionDateOptions } from "../../util/format_collection_date";
-import type { AuthController, Property, RelationProperty, EntityRelation, Entity } from "@corabase/cms-types";
+import type { AuthController, Property, RelationProperty, RowRelation, AdminRow } from "@corabase/cms-types";
 import { ChipColorScheme, CHIP_COLORS, CHIP_SEED_KEYS, useUiLabels } from "@corabase/ui";
 import { useEntityDisplay } from "../../hooks/useEntityDisplay";
 
@@ -46,7 +46,7 @@ export interface PreviewSlot {
      * image frame. The role is the one thing that distinguishes them, so it
      * travels with the slot rather than being re-derived at each call site.
      */
-    role?: EntityDisplayRole;
+    role?: RowDisplayRole;
 }
 
 /**
@@ -93,7 +93,7 @@ export interface RelationChipSlot {
  * which ones to render and how.  This eliminates duplicated inference
  * logic across view components.
  */
-export interface EntityPreviewSlots {
+export interface RowPreviewSlots {
     /** MEDIA — image thumbnail or `undefined` (view falls back to icon) */
     image: PreviewSlot | undefined;
     /** PRIMARY — title / name field */
@@ -114,7 +114,7 @@ export interface EntityPreviewSlots {
      * timestamp" that means *labels*, so guessing would scatter arbitrary chips
      * across every row of every panel that never asked for them.
      *
-     * The role existed on `EntityDisplay` and in `useEntityDisplay` before this
+     * The role existed on `RowDisplay` and in `useEntityDisplay` before this
      * field did, which is why a declared `display.tags` resolved correctly and
      * then had nowhere to go.
      */
@@ -138,7 +138,7 @@ export interface CollectionSlotKeys {
     relationKeys: string[];
     statusKey: string | undefined;
     dateKey: string | undefined;
-    /** Declared only — see {@link EntityPreviewSlots.tags}. */
+    /** Declared only — see {@link RowPreviewSlots.tags}. */
     tagsKey: string | undefined;
 }
 
@@ -156,9 +156,9 @@ export function resolveCollectionSlotKeys(
     // is titled by its id, and its relations stay chips below it.
     const titleKeyCandidates = getTitlePropertyCandidates(collection);
     const titleKey = titleKeyCandidates[0];
-    // `getEntityImagePreviewPropertyKey` prefers `display.image` itself, so
+    // `getRowImagePreviewPropertyKey` prefers `display.image` itself, so
     // every caller of it — this, the reference card, the board — agrees.
-    const imageKey = getEntityImagePreviewPropertyKey(collection);
+    const imageKey = getRowImagePreviewPropertyKey(collection);
 
     // Status: declared, else the first string-enum that isn't the title.
     //
@@ -246,7 +246,7 @@ export function resolveCollectionSlotKeys(
     // When propertiesOrder is not set, also exclude relation keys (they render as chips).
     // Prefer string fields (especially multiline/description-like) over numbers.
     const excludeKeys = new Set([titleKey, imageKey, statusKey, dateKey, ...relationKeys]);
-    const previewKeys = getEntityPreviewKeys(authController, collection, propertyConfigs, undefined, 10)
+    const previewKeys = getRowPreviewKeys(authController, collection, propertyConfigs, undefined, 10)
         .filter(k => !excludeKeys.has(k) && k !== "id");
 
     // When propertiesOrder is set, respect the developer-defined order (no re-sorting).
@@ -308,7 +308,7 @@ export function useImagePlace(imageKey: string | undefined): boolean {
 function resolveImageSlot(
     collection: AdminCollection<Record<string, unknown>>,
     imageKey: string,
-    entity: Entity<Record<string, unknown>>
+    entity: AdminRow<Record<string, unknown>>
 ): PreviewSlot | undefined {
     const imageProperty = collection.properties[imageKey];
     if (!imageProperty) return undefined;
@@ -342,7 +342,7 @@ function resolveImageSlot(
  * empties, and strings that turn out to be an id at runtime.
  */
 function resolveEntityTitleKey(
-    entity: Entity<Record<string, unknown>>,
+    entity: AdminRow<Record<string, unknown>>,
     candidates: string[]
 ): string | undefined {
     for (const key of candidates) {
@@ -385,12 +385,12 @@ export function useCollectionSlotKeys(
  * `React.memo` render functions or loops without violating hook rules.
  */
 export function resolveEntitySlots(
-    entity: Entity<Record<string, unknown>>,
+    entity: AdminRow<Record<string, unknown>>,
     collection: AdminCollection<Record<string, unknown>>,
     slotKeys: CollectionSlotKeys,
     /** How the date slot is written: the relative phrases' language, say. */
     dateOptions?: FormatCollectionDateOptions
-): EntityPreviewSlots {
+): RowPreviewSlots {
     const { titleKey, titleKeyCandidates, imageKey, subtitleKey, relationKeys, statusKey, dateKey, tagsKey } = slotKeys;
 
     // Image
@@ -440,13 +440,13 @@ value: val };
         const isMany = relationCardinality(prop.relation) === "many";
 
         if (isMany && Array.isArray(val)) {
-            // cardinality:"many" → array of EntityRelation
+            // cardinality:"many" → array of RowRelation
             totalCount = val.length;
             for (let i = 0; i < Math.min(val.length, MAX_CHIPS_PER_RELATION); i++) {
                 const rel = val[i];
                 if (rel && typeof rel === "object") {
-                    const displayName = resolveRelationDisplayName(rel as EntityRelation, prop);
-                    const id = (rel as EntityRelation).id ?? i;
+                    const displayName = resolveRelationDisplayName(rel as RowRelation, prop);
+                    const id = (rel as RowRelation).id ?? i;
                     if (displayName) {
                         items.push({ displayName,
 id });
@@ -454,7 +454,7 @@ id });
                 }
             }
         } else if (!isMany && val && typeof val === "object") {
-            // cardinality:"one" → single EntityRelation
+            // cardinality:"one" → single RowRelation
             const obj = val as Record<string, unknown>;
             const isRelation = ("__type" in obj && obj.__type === "relation")
                 || (typeof obj.isEntityRelation === "function"
@@ -462,7 +462,7 @@ id });
             if (isRelation) {
                 const displayName = resolveRelationDisplayName(obj, prop);
                 totalCount = 1;
-                // An `EntityRelation`'s id, or the wire ref's: a string or a number either way.
+                // A `RowRelation`'s id, or the wire ref's: a string or a number either way.
                 const id = obj.id;
                 if (displayName && (typeof id === "string" || typeof id === "number")) {
                     items.push({ displayName,
@@ -549,12 +549,12 @@ value: val };
 // ── Relation display name resolution ─────────────────────────────────
 
 /**
- * Extract a human-readable display name from an eagerly-loaded EntityRelation.
+ * Extract a human-readable display name from an eagerly-loaded RowRelation.
  * Uses the target collection's title property when available, otherwise
  * walks the entity values for the first short string; with neither, the id.
  */
 export function resolveRelationDisplayName(
-    relation: EntityRelation | Record<string, unknown>,
+    relation: RowRelation | Record<string, unknown>,
     prop: RelationProperty
 ): string | undefined {
     const name = loadedRelationName(relation, prop);
@@ -570,11 +570,11 @@ export function resolveRelationDisplayName(
  * printing the key as though it were the name.
  */
 export function loadedRelationName(
-    relation: EntityRelation | Record<string, unknown>,
+    relation: RowRelation | Record<string, unknown>,
     prop: RelationProperty
 ): string | undefined {
-    // Support both EntityRelation instances and plain objects
-    const data = "data" in relation ? (relation as EntityRelation).data : undefined;
+    // Support both RowRelation instances and plain objects
+    const data = "data" in relation ? (relation as RowRelation).data : undefined;
 
     // Resolve target collection from either `prop.relation.target()` or `prop.relation?.target()` (inline API)
     let targetCollection: AdminCollection | undefined;
@@ -633,7 +633,7 @@ export function loadedRelationName(
             const slug = targetCollection.slug ?? ("table" in targetCollection ? targetCollection.table : undefined);
             if (slug) {
                 const cacheKey = `${slug}/${id}`;
-                const cached = getEntityFromCache(cacheKey) as { values?: Record<string, unknown> } | undefined;
+                const cached = getRowFromCache(cacheKey) as { values?: Record<string, unknown> } | undefined;
                 if (cached?.values) {
                     const result = extractDisplayName(cached.values);
                     if (result) return result;
@@ -665,11 +665,11 @@ export function loadedRelationName(
  * Every role is hooked unconditionally, so the hook order is fixed regardless of
  * what a given collection declares.
  */
-export function useEntitySlots(
-    entity: Entity<Record<string, unknown>>,
+export function useRowSlots(
+    entity: AdminRow<Record<string, unknown>>,
     collection: AdminCollection<Record<string, unknown>>,
     slotKeys: CollectionSlotKeys
-): EntityPreviewSlots {
+): RowPreviewSlots {
 
     const relativeTimeLabels = useUiLabels().relativeTime;
     const derived = useMemo(
@@ -694,7 +694,7 @@ entity };
         // to say about a value with no property behind it, and `SlotValue` needs
         // it to tell a computed image from a computed title.
         const computed = (
-            role: EntityDisplayRole,
+            role: RowDisplayRole,
             resolved: { value: unknown, source?: unknown }
         ): PreviewSlot | undefined =>
             resolved.value !== undefined && resolved.source === undefined

@@ -9,9 +9,9 @@
  */
 
 /**
- * Props for creating a EntityReference
+ * Props for creating a RowReference
  */
-export interface EntityReferenceProps {
+export interface RowReferenceProps {
     /** ID of the entity */
     id: string;
     /** Path of the collection (relative to the root of the database) */
@@ -27,15 +27,15 @@ export interface EntityReferenceProps {
  *
  * @example
  * // Simple reference (most common case - single driver, single db)
- * new EntityReference({ id: "123", path: "users" })
+ * new RowReference({ id: "123", path: "users" })
  *
  * // Reference to a different driver (e.g., Firestore)
- * new EntityReference({ id: "123", path: "analytics", driver: "firestore" })
+ * new RowReference({ id: "123", path: "analytics", driver: "firestore" })
  *
  * // Reference to a specific database within a driver
- * new EntityReference({ id: "123", path: "orders", driver: "postgres", databaseId: "orders_db" })
+ * new RowReference({ id: "123", path: "orders", driver: "postgres", databaseId: "orders_db" })
  */
-export class EntityReference {
+export class RowReference {
 
     readonly __type = "reference";
     /**
@@ -65,12 +65,12 @@ export class EntityReference {
      *
      * @example
      * // Simple reference (most common case)
-     * new EntityReference({ id: "123", path: "users" })
+     * new RowReference({ id: "123", path: "users" })
      *
      * // With driver
-     * new EntityReference({ id: "123", path: "analytics", driver: "firestore" })
+     * new RowReference({ id: "123", path: "analytics", driver: "firestore" })
      */
-    constructor(props: EntityReferenceProps) {
+    constructor(props: RowReferenceProps) {
         this.id = props.id;
         this.path = props.path;
         this.driver = props.driver;
@@ -112,7 +112,7 @@ export class EntityReference {
 /**
  * Class used to create a reference to a entity in a different path
  */
-export class EntityRelation {
+export class RowRelation {
 
     readonly __type = "relation";
     /**

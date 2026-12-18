@@ -1,5 +1,5 @@
 ---
-sourceHash: a53b6609d6c01c53
+sourceHash: e670ec9bba453964
 title: Synchronisation hors ligne et « Local-First »
 sidebar_label: Hors ligne
 description: Activez le moteur de synchronisation local-first du SDK typé Corabase — une base de données locale de lignes, des écritures hors ligne instantanées avec rollback et des requêtes réactives en direct.
@@ -78,7 +78,7 @@ Chaque écriture en file d'attente correspond à une seule requête par défaut,
 
 ### Écritures mises en file d'attente par une version antérieure
 
-La file d'attente stocke une écriture sous forme des valeurs qu'elle envoie — les clés pour les relations, les listes de nombres pour les vecteurs, `{ latitude, longitude }` pour les points, le texte ISO pour les dates — et les lignes en cache sous forme des lignes du serveur. Une écriture mise en file d'attente hors ligne par la version précédente du SDK, qui les stockait sous forme de classes (`EntityRelation`, `GeoPoint`, `Vector`), est convertie vers ces valeurs lors de sa relecture et rejouée comme d'habitude : rien de ce qui a été mis en attente avant la mise à niveau n'est perdu. Un SDK plus ancien rencontrant une écriture mise en attente par celui-ci la laisse dans la file.
+La file d'attente stocke une écriture sous forme des valeurs qu'elle envoie — les clés pour les relations, les listes de nombres pour les vecteurs, `{ latitude, longitude }` pour les points, le texte ISO pour les dates — et les lignes en cache sous forme des lignes du serveur. Une écriture mise en file d'attente hors ligne par la version précédente du SDK, qui les stockait sous forme de classes (`RowRelation`, `GeoPoint`, `Vector`), est convertie vers ces valeurs lors de sa relecture et rejouée comme d'habitude : rien de ce qui a été mis en attente avant la mise à niveau n'est perdu. Un SDK plus ancien rencontrant une écriture mise en attente par celui-ci la laisse dans la file.
 
 ## Requêtes en direct
 

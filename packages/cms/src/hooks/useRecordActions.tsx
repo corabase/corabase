@@ -1,10 +1,10 @@
-import type { EntityAction, EntityActionClickProps, AdminCollection, Entity } from "@corabase/cms-types";
+import type { RowAction, RowActionClickProps, AdminCollection, AdminRow } from "@corabase/cms-types";
 import { useCallback, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { getIcon, useCustomizationController, usePermissions, useSnackbarController, useTranslation } from "@corabase/app";
-import { copyEntityAction, deleteEntityAction, unlinkEntityAction } from "../components/common/default_entity_actions";
-import { entityActionName, mergeEntityActions, placeEntityActions, resolveEntityActionState, type PlacedEntityActions } from "../util/entity_actions";
-import { resolveEntityAction } from "../util/resolutions";
+import { copyRowAction, deleteRowAction, unlinkRowAction } from "../components/common/default_entity_actions";
+import { rowActionName, mergeRowActions, placeEntityActions, resolveRowActionState, type PlacedEntityActions } from "../util/entity_actions";
+import { resolveRowAction } from "../util/resolutions";
 import { useChildViewSource } from "./useChildViewSource";
 import { useUrlController } from "./navigation/contexts/UrlContext";
 import { withListState } from "../util/view_mode";
@@ -14,12 +14,12 @@ import { useSideDialogContext } from "../components/SideDialogs";
 export interface UseRecordActionsParams<M extends Record<string, unknown>> {
     collection: AdminCollection<M>;
     path: string;
-    entity?: Entity<M>;
+    entity?: AdminRow<M>;
     /**
      * What every action is called with — and asked `isEnabled` with. Undefined
      * until there is a record to act on.
      */
-    clickProps?: EntityActionClickProps<Record<string, unknown>>;
+    clickProps?: RowActionClickProps<Record<string, unknown>>;
 }
 
 /**
@@ -49,23 +49,23 @@ export function useRecordActions<M extends Record<string, unknown>>({
     const childViewSource = useChildViewSource(path);
     const isLinkedChildView = childViewSource?.kind === "relation" && childViewSource.mode === "linked";
 
-    const actions = useMemo((): EntityAction[] => {
-        const customEntityActions = (collection.entityActions ?? [])
-            .map(action => resolveEntityAction(action, customizationController.entityActions))
-            .filter(Boolean) as EntityAction[];
+    const actions = useMemo((): RowAction[] => {
+        const customEntityActions = (collection.rowActions ?? [])
+            .map(action => resolveRowAction(action, customizationController.rowActions))
+            .filter(Boolean) as RowAction[];
 
         const createEnabled = canCreate(collection, path);
         const deleteEnabled = entity ? canDelete(collection, path, entity.values) : false;
         const disableActions = collection.disableDefaultActions ?? [];
 
-        const defaults: EntityAction[] = [];
+        const defaults: RowAction[] = [];
         if (createEnabled && !disableActions.includes("copy"))
-            defaults.push(copyEntityAction);
+            defaults.push(copyRowAction);
         if (deleteEnabled && !disableActions.includes("delete"))
-            defaults.push(isLinkedChildView ? unlinkEntityAction : deleteEntityAction);
+            defaults.push(isLinkedChildView ? unlinkRowAction : deleteRowAction);
 
         const merged = customEntityActions.length
-            ? mergeEntityActions(defaults, customEntityActions)
+            ? mergeRowActions(defaults, customEntityActions)
             : defaults;
 
         return merged.filter(a => a.includeInForm === undefined || a.includeInForm);
@@ -74,7 +74,7 @@ export function useRecordActions<M extends Record<string, unknown>>({
         canDelete,
         collection,
         path,
-        customizationController.entityActions?.length,
+        customizationController.rowActions?.length,
         entity,
         collection.disableDefaultActions,
         isLinkedChildView
@@ -83,20 +83,20 @@ export function useRecordActions<M extends Record<string, unknown>>({
     return useMemo(() => {
         if (!clickProps?.row || !actions.length) return undefined;
 
-        const report = (action: EntityAction, error: unknown) => {
+        const report = (action: RowAction, error: unknown) => {
             console.error("Error executing action", action.key ?? action.name, error);
             snackbarController.open({
                 type: "error",
-                message: `${entityActionName(action, t)}: ${error instanceof Error ? error.message : String(error)}`
+                message: `${rowActionName(action, t)}: ${error instanceof Error ? error.message : String(error)}`
             });
         };
 
-        const items = actions.map((action, index): RecordActionItem & Pick<EntityAction, "collapsed"> => ({
+        const items = actions.map((action, index): RecordActionItem & Pick<RowAction, "collapsed"> => ({
             key: action.key ?? `${action.name}_${index}`,
-            name: entityActionName(action, t),
+            name: rowActionName(action, t),
             icon: getIcon(action.icon, undefined, undefined, "smallest"),
             collapsed: action.collapsed,
-            ...resolveEntityActionState(action, clickProps),
+            ...resolveRowActionState(action, clickProps),
             // A failure reaches the user rather than the console alone, wherever
             // the action was clicked from. A promise is handed back only when the
             // action returned one, so a button shows a spinner for work that is

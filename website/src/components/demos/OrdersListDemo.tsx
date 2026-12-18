@@ -303,7 +303,7 @@ function OrderRow({ order, isHovered, isActive, columns, onHover, onLeave }: {
 /* ─── The record, as the panel edits it ───────────────────────────────────
    Read off the shipped markup of a split-pane record:
 
-     EntityForm / FieldBlock  the 52px top bar on the SHEET, the folder tab
+     AdminRowForm / FieldBlock  the 52px top bar on the SHEET, the folder tab
                               strip, and the record pane's own `bg-surface-card`
      one-line fields          the FireCMS field: a filled box with no edge
                               (`field`), 64px plus its transparent 1px border,

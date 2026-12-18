@@ -67,7 +67,7 @@ export function App() {
         [dataEnhancementPlugin]
     );
 
-    const entityViews = React.useMemo(() => [
+    const rowViews = React.useMemo(() => [
         {
             key: "blog_preview",
             name: "Preview",
@@ -115,7 +115,7 @@ export function App() {
                 tableCustomizations={tableCustomizations}
                 uiConfig={uiConfig}
                 collectionEditor={collectionEditor}
-                entityViews={entityViews}
+                rowViews={rowViews}
                 collectionViews={collectionViews}
                 views={customViews}
             />

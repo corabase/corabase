@@ -155,7 +155,7 @@ export class CollectionRegistry {
         const normalizedCollections = collections.map(c => this.normalizeCollection({ ...c }));
 
         // Phase 1: Register all top-level collections first (without recursion).
-        // This ensures that injected entityViews (e.g. History tab) are preserved.
+        // This ensures that injected rowViews (e.g. History tab) are preserved.
         // Without this, _registerRecursively could register a relation-target collection
         // (e.g. Tags from Posts.relations) using the raw module object (without injected views)
         // before the top-level Tags collection (with injected views) gets its turn.
@@ -296,7 +296,7 @@ export class CollectionRegistry {
 
         // `childCollections` is deliberately NOT populated here.
         //
-        // It used to be, from the same many-relations `getEntityChildViews`
+        // It used to be, from the same many-relations `getRowChildViews`
         // reads — but stamped with the *target's* slug rather than the relation
         // key, and then cached onto the collection, so the registry's version
         // shadowed the correct one for every consumer downstream. Deriving on

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5afd1484d5be874d
+sourceHash: 89b08c00b7741dfb
 title: Personalizando o Admin
 sidebar_label: Personalizando o Admin
 description: Como personalizar o admin do Corabase — blocos de construção, hooks e locais, com receitas testadas para singletons, configurações por usuário, ações em massa, visualizações em calendário, dashboards e telas de login personalizadas.
@@ -37,7 +37,7 @@ O `README.md` ao lado deles é a referência completa de blocos de construção,
 ## Exemplo: um singleton
 
 Um singleton não é um tipo especial de tabela. É uma tabela comum cuja página
-sempre abre a mesma linha. Ao receber um id, o `RecordForm` edita esse registro e
+sempre abre a mesma linha. Ao receber um id, o `RowForm` edita esse registro e
 o cria sob esse id na primeira vez, portanto, não é necessário fazer seeding de dados.
 
 ```ts
@@ -57,7 +57,7 @@ export const siteSettings = defineTable("site_settings", {
 ```tsx
 // frontend/src/cms/site_settings.tsx
 import React from "react";
-import { customizeTable, RecordForm } from "@corabase/cms";
+import { customizeTable, RowForm } from "@corabase/cms";
 import type { AppView } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 import type { siteSettings } from "../../../backend/schema/site_settings";
@@ -77,7 +77,7 @@ export const siteSettingsView: AppView = {
     view: (
         <Container maxWidth={"3xl"} className={"py-8"}>
             <Typography variant={"h4"} gutterBottom>Site settings</Typography>
-            <RecordForm collection={"site_settings"} id={"site"}/>
+            <RowForm collection={"site_settings"} id={"site"}/>
         </Container>
     )
 };
@@ -99,8 +99,8 @@ valida apenas o que exibe — consulte
 | Uma página | `<CorabaseCMS views={[{ slug, name, icon, view }]}>` |
 | Um modo de visualização para uma tabela | `customViews` em seu `customizeTable`, ou `<CorabaseCMS collectionViews>` e a chave — consulte [Modos de visualização personalizados](/docs/frontend/extending#custom-view-modes) |
 | Um botão na barra de ferramentas de uma coleção | `Actions: [Component]` em `customizeTable` |
-| Um botão em um registro | `entityActions` em `customizeTable` — consulte [Ações de Entidade](/docs/frontend/entity-actions) |
-| Uma aba em um registro | `entityViews` em `customizeTable` — consulte [Visualizações de Entidade](/docs/frontend/entity-views) |
+| Um botão em um registro | `rowActions` em `customizeTable` — consulte [Ações de Entidade](/docs/frontend/entity-actions) |
+| Uma aba em um registro | `rowViews` em `customizeTable` — consulte [Visualizações de Entidade](/docs/frontend/entity-views) |
 | Como um campo é editado ou exibido | `Field` / `Preview` no campo em `customizeTable` — consulte [Campos Personalizados](/docs/frontend/custom-fields) |
 | Algo ao lado de uma parte integrada | `<Corabase slots>` — consulte [Slots](/docs/frontend/slots) |
 | Uma substituição para uma parte integrada | `<Corabase components>` — consulte [Substituições de Componentes](/docs/frontend/component-overrides) |
@@ -112,7 +112,7 @@ valida apenas o que exibe — consulte
 | Uma página (`views`) | Nada: leia o que você precisa com os hooks. Ela renderiza dentro do roteador do admin, então `useUrlController().navigate(…)` (ou `react-router`) funciona. |
 | Um `Builder` de modo de visualização | `CollectionCustomViewParams`: `collection`, `path`, `tableController` (suas `rows` são as linhas que a busca e os filtros da barra de ferramentas selecionam, conforme o servidor as envia; `loading`, `error`, …), `onRowClick(row)` para abrir uma linha da mesma forma que a coleção abre linhas, `selectionController`, `highlightedIds` (ids como strings), `emptyComponent`. |
 | `Actions` | `CollectionActionsProps`: `path`, `collection`, `selectionController` (`hasSelection`, `selection`, `isSelected(id)`, `clearSelection()`), `tableController` (`rows`, e seus `ids`), `openNewDocument(defaults?)`, `context`. Transforme `selection` em linhas e seus ids com `const { rows, ids } = await resolveSelection({ selection, data: context.data, collection })` — ela pode representar "todas as linhas que correspondem ao filtro", não apenas as marcadas. |
-| `Builder` de `entityViews` | `EntityCustomViewParams`: `collection`, o registro salvo (`row`) e seu id (`id`), ambos ausentes enquanto ele estiver sendo criado, seus valores não salvos (`modifiedValues`) e o formulário (`formContext`). |
+| `Builder` de `rowViews` | `RowCustomViewParams`: `collection`, o registro salvo (`row`) e seu id (`id`), ambos ausentes enquanto ele estiver sendo criado, seus valores não salvos (`modifiedValues`) e o formulário (`formContext`). |
 | `"Auth.LoginView"` | `{ authController }`. Faça login com `authController.emailPasswordLogin?.(email, password)` (opcional: presente quando o login por e-mail está habilitado); uma falha lança um erro e também fica disponível em `authController.authProviderError`. Assim que `authController.user` for definido, o admin substitui sua tela automaticamente. |
 | Qualquer outro override | As props da parte que ele substitui; com `wrap: true`, essas props mais `OriginalComponent`. |
 

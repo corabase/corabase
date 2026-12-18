@@ -2,11 +2,11 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react";
 
-import { EntityCardBinding } from "../../src/components/CollectionViewBinding/EntityCardBinding";
+import { RowCardBinding } from "../../src/components/CollectionViewBinding/EntityCardBinding";
 import { BoardCardBinding } from "../../src/components/CollectionViewBinding/BoardCardBinding";
 
 /**
@@ -45,7 +45,7 @@ const collection: AdminCollection = {
     }
 };
 
-const entity: Entity = {
+const entity: AdminRow = {
     id: "p1",
     path: "posts",
     values: { title: "Hello" }
@@ -63,7 +63,7 @@ function hiddenAncestorOf(element: HTMLElement): HTMLElement | null {
 describe("hover-revealed card controls on a touch screen", () => {
 
     it("the collection card shows its action bar and checkbox", () => {
-        render(<EntityCardBinding
+        render(<RowCardBinding
             entity={entity}
             collection={collection}
             selectionEnabled

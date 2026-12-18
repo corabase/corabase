@@ -21,7 +21,7 @@ import {
 } from "@corabase/types";
 import {
     type TableAccessor,
-    type Entity,
+    type AdminRow,
     type FindResponse,
     type CorabaseData
 } from "@corabase/cms-types";
@@ -294,7 +294,7 @@ export function fakeTableAccessor<M extends Record<string, unknown> = Record<str
 
 
 /** A one-page `find` answer over `data`. */
-export function findResponse<M extends Record<string, unknown>>(data: Entity<M>[], hasMore = false): FindResponse<M> {
+export function findResponse<M extends Record<string, unknown>>(data: AdminRow<M>[], hasMore = false): FindResponse<M> {
     return { data, meta: { total: data.length, limit: Math.max(data.length, 1), offset: 0, hasMore } };
 }
 

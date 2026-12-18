@@ -8,14 +8,14 @@ description: Add custom action buttons to entities for archiving, publishing, ex
 
 Entity actions are buttons on a record: publish, archive, clone, or trigger an
 outside workflow. They are declared per table in `customizeTable`, and
-`updateRecord` covers the write most of them make.
+`updateRow` covers the write most of them make.
 
 ## Defining Entity Actions
 
 ```tsx
 // frontend/src/cms/products.tsx
 import React from "react";
-import { customizeTable, updateRecord, resolveSelection } from "@corabase/cms";
+import { customizeTable, updateRow, resolveSelection } from "@corabase/cms";
 import type { CollectionActionsProps } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
 
@@ -28,14 +28,14 @@ function PublishSelected({ selectionController, collection, context }: Collectio
             data: context.data,
             collection
         });
-        for (const id of ids) await updateRecord(context, "products", id, { status: "active" });
+        for (const id of ids) await updateRow(context, "products", id, { status: "active" });
         context.snackbarController?.open({ type: "success", message: `${ids.length} published` });
     };
     return <button onClick={publish}>Publish selected</button>;
 }
 
 export const productsCms = customizeTable<typeof products>("products", {
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
@@ -44,7 +44,7 @@ export const productsCms = customizeTable<typeof products>("products", {
             isEnabled: ({ row }) => row?.status !== "active",
             disabledReason: () => "Already active",
             onClick: ({ id, context }) =>
-                updateRecord<typeof products>(context, "products", id,
+                updateRow<typeof products>(context, "products", id,
                     { status: "active", publishedAt: new Date().toISOString() }, "Product published"),
         },
         {
@@ -66,12 +66,12 @@ export const productsCms = customizeTable<typeof products>("products", {
 With the table as the type argument, `row` in `onClick`, `isEnabled` and
 `disabledReason` is the table's row type, so `row?.status` is checked against
 the column's values. An entry may also be a string: the `key` of an action
-registered once on `<CorabaseCMS entityActions>` (or `<Corabase entityActions>`),
+registered once on `<CorabaseCMS rowActions>` (or `<Corabase rowActions>`),
 for actions several tables share.
 
-## `updateRecord`
+## `updateRow`
 
-`updateRecord(context, slug, id, patch, message?)` writes `patch` onto one
+`updateRow(context, slug, id, patch, message?)` writes `patch` onto one
 record, then shows `message` as a success notification when given.
 
 - It writes through `context.data`, the same request the form makes, so the
@@ -80,7 +80,7 @@ record, then shows `message` as a success notification when given.
 - It takes what an action's `onClick` receives as it is. A missing `context` or
   `id` (an action on a record not created yet) writes nothing.
 - A refused write throws, and the action reports the error to the user.
-- `updateRecord<typeof products>(…)` checks `patch` against what an update of
+- `updateRow<typeof products>(…)` checks `patch` against what an update of
   the table accepts. A date goes in as its ISO string, as the server takes it.
 
 ## What an action is handed

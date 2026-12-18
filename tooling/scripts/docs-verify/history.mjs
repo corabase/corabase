@@ -90,7 +90,8 @@ function linesOf(root, file) {
  * - a changelog (`CHANGELOG.md` at the root or a docs mirror): the version of
  *   the nearest `## [x.y.z]` heading above the fence. `[Unreleased]` is not
  *   history.
- * - an upgrade page `upgrading/<a>-<b>-to-<c>-<d>.mdx`: the version it upgrades
+ * - an upgrade page `upgrading/<a>-<b>-to-<c>-<d>.mdx` (or one of its parts,
+ *   `…-<d>-imports.mdx`, `…-<d>-by-hand.mdx`): the version it upgrades
  *   TO, `<c>.<d>` — the guide describes the API on both sides of that hop.
  *
  * @param {string} root
@@ -98,7 +99,7 @@ function linesOf(root, file) {
  * @param {number} line 1-based line of the fence's first body line
  */
 export function historicalVersionOf(root, file, line) {
-    const upgrade = /(?:^|\/)upgrading\/(\d+)-(\d+)-to-(\d+)-(\d+)\.mdx?$/.exec(file);
+    const upgrade = /(?:^|\/)upgrading\/(\d+)-(\d+)-to-(\d+)-(\d+)(?:-[a-z]+(?:-[a-z]+)*)?\.mdx?$/.exec(file);
     if (upgrade) return `${upgrade[3]}.${upgrade[4]}`;
     if (!/(?:^|\/)CHANGELOG\.md$/.test(file)) return null;
     const lines = linesOf(root, file);

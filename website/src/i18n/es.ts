@@ -59,7 +59,7 @@ export const es = {
   "whatsnew.parts.tag": "En tus páginas",
   "whatsnew.parts.title": "Las piezas con las que está hecho el panel",
   "whatsnew.parts.desc":
-    "<code>CollectionPanel</code> acepta <code>where</code>, <code>fields</code> y tus propios botones en cada fila. <code>RecordForm</code> acepta tu propia disposición de <code>FormField</code>s. <code>RecordDetail</code> y <code>FieldValue</code> dibujan un registro, o un solo valor, como lo hace el panel. <code>SplitView</code>, los indicadores KPI y los gráficos están en el kit de UI.",
+    "<code>CollectionPanel</code> acepta <code>where</code>, <code>fields</code> y tus propios botones en cada fila. <code>RowForm</code> acepta tu propia disposición de <code>FormField</code>s. <code>RowDetail</code> y <code>FieldValue</code> dibujan un registro, o un solo valor, como lo hace el panel. <code>SplitView</code>, los indicadores KPI y los gráficos están en el kit de UI.",
   "whatsnew.rows.tag": "Una sola forma de fila",
   "whatsnew.rows.title": "La fila del servidor, en todas partes",
   "whatsnew.rows.desc":

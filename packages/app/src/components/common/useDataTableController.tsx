@@ -13,7 +13,7 @@ import { getRelationIncludeParams } from "../../util/previews";
 import { copyRow, fromWireRow, toWireRow } from "../../util/wire_row";
 import { FilterValues, OrderBySpec, OrderByTuple, User, WhereFilterOp } from "@corabase/types";
 import { normalizeOrderBy, serializeOrderBy } from "@corabase/common";
-import { EntityTableController, CorabaseContext, SelectedCellProps, AdminCollection, EntityReference, EntityRelation, Entity } from "@corabase/cms-types";
+import { AdminTableController, CorabaseContext, SelectedCellProps, AdminCollection, RowReference, RowRelation, AdminRow } from "@corabase/cms-types";
 import { ScrollRestorationController } from "./useScrollRestoration";
 
 export const DEFAULT_PAGE_SIZE = 50;
@@ -41,7 +41,7 @@ export type DataTableControllerProps<M extends Record<string, any> = any> = {
      * List of entities that will be displayed on top, no matter the ordering.
      * This is used for reference fields selection
      */
-    entitiesDisplayedFirst?: Entity<M>[];
+    entitiesDisplayedFirst?: AdminRow<M>[];
 
     lastDeleteTimestamp?: number;
 
@@ -72,7 +72,7 @@ export type DataTableControllerProps<M extends Record<string, any> = any> = {
  * Use this hook to build a controller for the {@link DataCollectionTable}.
  * This controller is bound to data in a path in your specified driver.
  *
- * Note that you can build your own hook returning a {@link EntityTableController}
+ * Note that you can build your own hook returning an {@link AdminTableController}
  * if you would like to display different data.
  *
  * @param path
@@ -94,7 +94,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
         updateUrl,
         enabled = true
     }: DataTableControllerProps<M>)
-    : EntityTableController<M> {
+    : AdminTableController<M> {
 
     const {
         defaultFilter,
@@ -267,12 +267,12 @@ export function useDataTableController<M extends Record<string, any> = any, USER
         if (!collectionScroll || collectionScroll.data.length === 0) return undefined;
         const offset = collectionScroll.dataOffset ?? 0;
         return {
-            seed: { offset, rows: collectionScroll.data as Entity<M>[] },
-            rows: offset === 0 ? collectionScroll.data as Entity<M>[] : [],
+            seed: { offset, rows: collectionScroll.data as AdminRow<M>[] },
+            rows: offset === 0 ? collectionScroll.data as AdminRow<M>[] : [],
             sparse: offset === 0
                 ? undefined
                 : Array.from({ length: offset + collectionScroll.data.length },
-                    (_, i) => i < offset ? undefined : collectionScroll.data[i - offset] as Entity<M>)
+                    (_, i) => i < offset ? undefined : collectionScroll.data[i - offset] as AdminRow<M>)
         };
     });
     // Handed to the first window only: a later one reads a different query.
@@ -301,8 +301,8 @@ export function useDataTableController<M extends Record<string, any> = any, USER
 
     const context: CorabaseContext<USER> = useCorabaseContext();
 
-    const [rawData, setRawData] = useState<Entity<M>[]>(restored?.rows ?? []);
-    const [sparseData, setSparseData] = useState<(Entity<M> | undefined)[] | undefined>(restored?.sparse);
+    const [rawData, setRawData] = useState<AdminRow<M>[]>(restored?.rows ?? []);
+    const [sparseData, setSparseData] = useState<(AdminRow<M> | undefined)[] | undefined>(restored?.sparse);
     const rawDataRef = React.useRef(rawData);
     rawDataRef.current = rawData;
 
@@ -427,7 +427,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
         // again here applied it twice. This block is the panel's.
         const afterRead = collection.browserCallbacks?.afterRead;
         const process = afterRead
-            ? async (entities: Entity<M>[]): Promise<Entity<M>[]> => {
+            ? async (entities: AdminRow<M>[]): Promise<AdminRow<M>[]> => {
                 try {
                     // afterRead is handed a copy of the row as the server
                     // sends it; what it changes, in place or in a new object,
@@ -698,17 +698,17 @@ function encodeFilterAndSort(filterValues?: FilterValues<string>, sortBy?: Order
                                 encodedValue = val.toISOString();
                             } else if (Array.isArray(val)) {
                                 encodedValue = JSON.stringify(val, (k, v) => {
-                                    if (v instanceof EntityRelation) {
+                                    if (v instanceof RowRelation) {
                                         return encodeRelation(v);
                                     }
-                                    if (v instanceof EntityReference) {
+                                    if (v instanceof RowReference) {
                                         return encodeReference(v);
                                     }
                                     return v;
                                 });
-                            } else if (val instanceof EntityRelation) {
+                            } else if (val instanceof RowRelation) {
                                 encodedValue = encodeRelation(val);
-                            } else if (val instanceof EntityReference) {
+                            } else if (val instanceof RowReference) {
                                 encodedValue = encodeReference(val);
                             }
                         }
@@ -788,10 +788,10 @@ function isDate(dateString: string): boolean {
     return date.toISOString() === dateString;
 }
 
-function encodeReference(val: EntityReference) {
+function encodeReference(val: RowReference) {
     return `ref::${val.path}/${val.id}`;
 }
-function encodeRelation(val: EntityRelation) {
+function encodeRelation(val: RowRelation) {
     return `rel::${val.path}/${val.id}`;
 }
 
@@ -812,8 +812,8 @@ function splitEncodedAddress(value: string): { path: string; id: string } {
     };
 }
 
-function decodeString(val: string): EntityReference | EntityRelation | Date | string {
-    let parsedFilterVal: EntityReference | EntityRelation | Date | string = val;
+function decodeString(val: string): RowReference | RowRelation | Date | string {
+    let parsedFilterVal: RowReference | RowRelation | Date | string = val;
     if (isDate(val)) {
         try {
             parsedFilterVal = new Date(val);
@@ -827,12 +827,12 @@ function decodeString(val: string): EntityReference | EntityRelation | Date | st
                 if (typeof value === "string") {
                     if (value.startsWith("ref::")) {
                         const { path, id } = splitEncodedAddress(value);
-                        return new EntityReference({ id,
+                        return new RowReference({ id,
 path });
                     }
                     if (value.startsWith("rel::")) {
                         const { path, id } = splitEncodedAddress(value);
-                        return new EntityRelation(id, path);
+                        return new RowRelation(id, path);
                     }
                 }
                 return value;
@@ -845,12 +845,12 @@ path });
     if (typeof parsedFilterVal === "string") {
         if (parsedFilterVal.startsWith("ref::")) {
             const { path, id } = splitEncodedAddress(parsedFilterVal);
-            return new EntityReference({ id,
+            return new RowReference({ id,
 path });
         }
         if (parsedFilterVal.startsWith("rel::")) {
             const { path, id } = splitEncodedAddress(parsedFilterVal);
-            return new EntityRelation(id, path);
+            return new RowRelation(id, path);
         }
     }
     return parsedFilterVal;

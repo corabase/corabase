@@ -3,7 +3,7 @@
  */
 import React from "react";
 import { renderHook } from "@testing-library/react";
-import { EntityReference } from "@corabase/cms-types";
+import { RowReference } from "@corabase/cms-types";
 import type { AdminCollection } from "@corabase/cms-types";
 
 /**
@@ -97,10 +97,10 @@ describe("useDataTableController — a hand-written filter URL", () => {
         // `ref::<path>/<id>`: the id is the last segment. Splitting on the first
         // slash made this a reference to the record `de-DE` of `content`.
         expect(filtersFrom(`?episode_op=%3D%3D&episode_value=${encodeURIComponent("ref::content/de-DE/podcasts/abc123")}`))
-            .toEqual({ episode: ["==", new EntityReference({ id: "abc123",
+            .toEqual({ episode: ["==", new RowReference({ id: "abc123",
 path: "content/de-DE/podcasts" })] });
         expect(filtersFrom(`?movement_op=%3D%3D&movement_value=${encodeURIComponent("ref::medico/v2.0.0/joints/j1/movements/m1")}`))
-            .toEqual({ movement: ["==", new EntityReference({ id: "m1",
+            .toEqual({ movement: ["==", new RowReference({ id: "m1",
 path: "medico/v2.0.0/joints/j1/movements" })] });
     });
 

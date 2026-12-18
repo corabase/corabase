@@ -6,7 +6,7 @@ import type { ComponentOverrideMap } from "@corabase/cms-types";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { buildThemeStyleSheet, CenteredView, deriveCorabaseTheme, TooltipProvider, Typography } from "@corabase/ui";
 import { AccessSimulation, User, DataDriver, DataSourceDefinition, DEFAULT_DATA_SOURCE_KEY, StorageSource, StorageSourceDefinition, DEFAULT_STORAGE_SOURCE_KEY } from "@corabase/types";
-import { CorabaseContext, UNRENDERED_SLOTS, CollectionRegistryController, CollectionRegistry, collectionEntityDataOptions, buildCorabaseData, wrapAsEntityData, CorabaseData } from "@corabase/cms-types";
+import { CorabaseContext, UNRENDERED_SLOTS, CollectionRegistryController, CollectionRegistry, collectionAdminRowDataOptions, buildCorabaseData, wrapAsAdminRowData, CorabaseData } from "@corabase/cms-types";
 import { PluginProviderStack } from "./PluginProviderStack";
 import { PluginLifecycleManager } from "./PluginLifecycleManager";
 import { AuthControllerContext, CollectionResolverRegistrationContext, CollectionResolver, CollectionResolverRegistration, DataPathResolver } from "../contexts";
@@ -102,9 +102,9 @@ export function Corabase<USER extends User, DB = unknown>(props: CorabaseProps<U
         slots: directSlots = EMPTY_SLOTS,
         onAnalyticsEvent,
         propertyConfigs,
-        entityViews,
+        rowViews,
         collectionViews,
-        entityActions,
+        rowActions,
 
         effectiveRoleController,
         simulateAccess = false,
@@ -221,7 +221,7 @@ export function Corabase<USER extends User, DB = unknown>(props: CorabaseProps<U
     // The data layer's hooks, built from those resolvers: rows addressed by
     // their collection's key and converted to its view model (`@corabase/cms-types`).
     const entityDataOptions = useMemo(
-        () => collectionEntityDataOptions(collectionResolvers.resolveCollection, { resolveDataPath: collectionResolvers.resolveDataPath }),
+        () => collectionAdminRowDataOptions(collectionResolvers.resolveCollection, { resolveDataPath: collectionResolvers.resolveDataPath }),
         [collectionResolvers]
     );
 
@@ -333,8 +333,8 @@ export function Corabase<USER extends User, DB = unknown>(props: CorabaseProps<U
         if (registeredDefault) return registeredDefault;
         // admin boundary: the SDK client returns flat rows; wrap them into the
         // Entity view-model the admin (`useData()`) renders.
-        if (simulatedClient) return withDataChanges(wrapAsEntityData(simulatedClient.data, entityDataOptions), dataChanges);
-        if (client?.data) return withDataChanges(wrapAsEntityData(client.data, entityDataOptions), dataChanges);
+        if (simulatedClient) return withDataChanges(wrapAsAdminRowData(simulatedClient.data, entityDataOptions), dataChanges);
+        if (client?.data) return withDataChanges(wrapAsAdminRowData(client.data, entityDataOptions), dataChanges);
         const built = Object.values(dataSourcesValue.sources);
         if (built.length === 1) return built[0];
         if (built.length > 1) {
@@ -538,12 +538,12 @@ export function Corabase<USER extends User, DB = unknown>(props: CorabaseProps<U
         entityLinkBuilder,
         plugins,
         resolvedSlots,
-        entityViews: entityViews ?? [],
+        rowViews: rowViews ?? [],
         collectionViews: collectionViews ?? [],
-        entityActions: entityActions ?? [],
+        rowActions: rowActions ?? [],
         propertyConfigs: propertyConfigs ?? {},
         components: componentsProp
-    }), [dateTimeFormat, locale, entityLinkBuilder, plugins, resolvedSlots, entityViews, collectionViews, entityActions, propertyConfigs, componentsProp]);
+    }), [dateTimeFormat, locale, entityLinkBuilder, plugins, resolvedSlots, rowViews, collectionViews, rowActions, propertyConfigs, componentsProp]);
 
     // Keyed on the handler: an inline one — gated on consent, say — closes over
     // that render's state, and the first one frozen kept its consent forever.

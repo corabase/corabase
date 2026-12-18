@@ -1,5 +1,5 @@
 ---
-sourceHash: 08fc1eb2bab0e194
+sourceHash: 25fa67888500de3b
 title: Colonne aggiuntive
 sidebar_label: Colonne aggiuntive
 description: Aggiungi colonne calcolate/virtuali alle tabelle delle collezioni che derivano valori dai dati delle entità.
@@ -9,7 +9,7 @@ description: Aggiungi colonne calcolate/virtuali alle tabelle delle collezioni c
 
 Le colonne aggiuntive consentono di visualizzare dati calcolati o derivati nella tabella della collezione senza archiviarli nel database.
 
-Una colonna calcolata appartiene alla tabella. Il record mostra già i valori da cui viene calcolata, quindi non è presente sul record a meno che il form non lo richieda: indica la sua `key` in `form.sections` o `form.sidebar` (vedi [Form layout](/docs/frontend/form-layout/)), o nei `fields` forniti a un `RecordForm` o `RecordDetail`.
+Una colonna calcolata appartiene alla tabella. Il record mostra già i valori da cui viene calcolata, quindi non è presente sul record a meno che il form non lo richieda: indica la sua `key` in `form.sections` o `form.sidebar` (vedi [Form layout](/docs/frontend/form-layout/)), o nei `fields` forniti a un `RowForm` o `RowDetail`.
 
 ## Definizione delle colonne aggiuntive
 

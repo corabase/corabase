@@ -1,13 +1,13 @@
-import type { AdminCollection, EntityAction, EntityActionClickProps, EntitySelectionController } from "@corabase/cms-types";
-import { Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowAction, RowActionClickProps, AdminSelectionController } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 import React, { useCallback, useContext } from "react";
 import { getIcon, useTranslation } from "@corabase/app";
 import { IconButton, Menu, MenuItem, MoreVerticalIcon, Separator, Tooltip } from "@corabase/ui";
 import { useAdminContext } from "../../hooks/useAdminContext";
-import { entityActionName, placeEntityActions, resolveEntityActionState } from "../../util/entity_actions";
+import { rowActionName, placeEntityActions, resolveRowActionState } from "../../util/entity_actions";
 import { ActionMenuLabel } from "../common/ActionMenuLabel";
-import { rowOfEntity, selectionControllerOf } from "@corabase/app";
-import type { OpenEntityMode } from "../../util/view_mode";
+import { rowOfAdminRow, selectionControllerOf } from "@corabase/app";
+import type { OpenRowMode } from "../../util/view_mode";
 import { RowActionsSlot } from "./RowActions";
 
 /**
@@ -15,11 +15,11 @@ import { RowActionsSlot } from "./RowActions";
  * has, and what the table hands an action it runs.
  */
 export type EntityActionsScope<M extends Record<string, unknown> = Record<string, unknown>> = {
-    getActions: (entity: Entity<M>) => EntityAction[];
+    getActions: (entity: AdminRow<M>) => RowAction[];
     collection: AdminCollection<M>;
     path: string;
-    openEntityMode: OpenEntityMode;
-    selectionController?: EntitySelectionController<M>;
+    openRowMode: OpenRowMode;
+    selectionController?: AdminSelectionController<M>;
     onCollectionChange: () => void;
     highlightRow: (id: string | number) => void;
     unhighlightRow: () => void;
@@ -38,7 +38,7 @@ export const EntityActionsScopeContext = React.createContext<EntityActionsScope 
  * collection's own, then Copy, then Delete apart. Edit is left out: clicking
  * the card is what opens it.
  */
-function CollectionEntityActions({ entity }: { entity: Entity<Record<string, unknown>> }) {
+function CollectionEntityActions({ entity }: { entity: AdminRow<Record<string, unknown>> }) {
     const scope = useContext(EntityActionsScopeContext);
     const context = useAdminContext();
     const { t } = useTranslation();
@@ -50,9 +50,9 @@ function CollectionEntityActions({ entity }: { entity: Entity<Record<string, unk
     if (actions.length === 0) return rowActions;
 
     const placed = placeEntityActions(actions);
-    const clickProps: EntityActionClickProps<Record<string, unknown>> = {
+    const clickProps: RowActionClickProps<Record<string, unknown>> = {
         view: "collection",
-        row: rowOfEntity(entity, scope.collection),
+        row: rowOfAdminRow(entity, scope.collection),
         id: String(entity.id),
         path: scope.path,
         collection: scope.collection,
@@ -64,16 +64,16 @@ function CollectionEntityActions({ entity }: { entity: Entity<Record<string, unk
         highlightRow: scope.highlightRow,
         unhighlightRow: scope.unhighlightRow,
         onCollectionChange: scope.onCollectionChange,
-        openEntityMode: scope.openEntityMode
+        openRowMode: scope.openRowMode
     };
 
     // Only keep *enabled* inline actions on the card surface; disabled ones
     // stay available inside the overflow menu (with their reason) instead of
     // stamping dead dimmed icons onto every card.
-    const enabledInline: EntityAction[] = [];
-    const disabledInline: EntityAction[] = [];
+    const enabledInline: RowAction[] = [];
+    const disabledInline: RowAction[] = [];
     for (const action of placed.inline) {
-        const { enabled } = resolveEntityActionState(action, clickProps);
+        const { enabled } = resolveRowActionState(action, clickProps);
         if (enabled) enabledInline.push(action);
         else disabledInline.push(action);
     }
@@ -84,7 +84,7 @@ function CollectionEntityActions({ entity }: { entity: Entity<Record<string, unk
         <div className="flex items-center gap-0.5 shrink-0" onClick={stopPropagation}>
             {rowActions}
             {enabledInline.map((action, index) => {
-                const name = entityActionName(action, t);
+                const name = rowActionName(action, t);
                 return (
                     <Tooltip key={action.key ?? index} title={name} asChild={true}>
                         <IconButton
@@ -109,7 +109,7 @@ function CollectionEntityActions({ entity }: { entity: Entity<Record<string, unk
                         <React.Fragment key={groupIndex}>
                             {groupIndex > 0 && <Separator orientation={"horizontal"}/>}
                             {group.map((action, index) => {
-                                const { enabled, disabledReason } = resolveEntityActionState(action, clickProps);
+                                const { enabled, disabledReason } = resolveRowActionState(action, clickProps);
                                 return <MenuItem
                                     key={action.key ?? index}
                                     disabled={!enabled}
@@ -118,7 +118,7 @@ function CollectionEntityActions({ entity }: { entity: Entity<Record<string, unk
                                         action.onClick(clickProps);
                                     }}>
                                     {getIcon(action.icon, undefined, undefined, "smallest")}
-                                    <ActionMenuLabel name={entityActionName(action, t)} disabledReason={disabledReason}/>
+                                    <ActionMenuLabel name={rowActionName(action, t)} disabledReason={disabledReason}/>
                                 </MenuItem>;
                             })}
                         </React.Fragment>
@@ -132,6 +132,6 @@ function CollectionEntityActions({ entity }: { entity: Entity<Record<string, unk
  * Draws a record's actions where a card puts them. One function for the life
  * of the module, so a memoised card is never redrawn for a new one.
  */
-export function renderCollectionEntityActions(entity: Entity<Record<string, unknown>>): React.ReactNode {
+export function renderCollectionEntityActions(entity: AdminRow<Record<string, unknown>>): React.ReactNode {
     return <CollectionEntityActions entity={entity}/>;
 }

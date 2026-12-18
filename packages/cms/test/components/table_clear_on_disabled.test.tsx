@@ -13,7 +13,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render } from "@testing-library/react";
-import type { SelectedCellProps, Property, StringProperty, Entity } from "@corabase/cms-types";
+import type { SelectedCellProps, Property, StringProperty, AdminRow } from "@corabase/cms-types";
 import type { DataCollectionTableController, OnCellValueChangeParams } from "@corabase/app";
 
 if (typeof globalThis.ResizeObserver === "undefined") {
@@ -73,7 +73,7 @@ function Cell({ property, readonly, onValueChange }: {
         onValueChange,
         size: "m"
     };
-    const entity: Entity<Record<string, unknown>> = { id: "1", path: "things", values: { legacy_code: "ABC-123" } };
+    const entity: AdminRow<Record<string, unknown>> = { id: "1", path: "things", values: { legacy_code: "ABC-123" } };
     return <SelectableTableContext.Provider value={controller}>
         <PropertyTableCell propertyKey={"legacy_code"}
             columnIndex={1}

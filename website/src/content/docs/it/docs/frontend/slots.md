@@ -1,5 +1,5 @@
 ---
-sourceHash: 937fba04634ac70f
+sourceHash: ed054333451c54dd
 title: Slot
 sidebar_label: Slot
 description: Riferimento per tutti gli slot dei punti di estensione UI disponibili in Corabase — posizioni con nome in cui è possibile inserire componenti personalizzati.
@@ -100,9 +100,9 @@ e `isSelected(id)` interroga una singola riga.
 | `form.actions.top` | `PluginFormActionProps` | Azioni sopra la barra delle azioni del form |
 | `form.before` | `PluginFormActionProps` | Contenuto prima del titolo/elenco dei campi del form |
 | `form.after` | `PluginFormActionProps` | Contenuto dopo l'elenco dei campi del form |
-| `entity.row.actions` | `EntityRowActionsProps` | Azioni per riga nelle tabelle delle collezioni, accanto agli strumenti di riga integrati. Riceve la riga così come inviata dal server (`row`), il relativo `id`, `path`, `collection`, il `selectionController` della tabella e il `context` |
-| `entity.field.before` | `EntityFieldSlotProps` | UI inserita prima di un singolo campo del form. Riceve `propertyKey` e `property` del campo, oltre a `path` e `id` del record (assente quando è nuovo) |
-| `entity.field.after` | `EntityFieldSlotProps` | UI inserita dopo un singolo campo del form |
+| `row.actions` | `RowActionsSlotProps` | Azioni per riga nelle tabelle delle collezioni, accanto agli strumenti di riga integrati. Riceve la riga così come inviata dal server (`row`), il relativo `id`, `path`, `collection`, il `selectionController` della tabella e il `context` |
+| `field.before` | `RowFieldSlotProps` | UI inserita prima di un singolo campo del form. Riceve `propertyKey` e `property` del campo, oltre a `path` e `id` del record (assente quando è nuovo) |
+| `field.after` | `RowFieldSlotProps` | UI inserita dopo un singolo campo del form |
 
 #### Globale / Shell
 

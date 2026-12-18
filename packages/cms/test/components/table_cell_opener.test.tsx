@@ -4,7 +4,7 @@
 import React from "react";
 import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { SelectedCellProps, ArrayProperty, BooleanProperty, DateProperty, NumberProperty, Property, StringProperty, Entity } from "@corabase/cms-types";
+import type { SelectedCellProps, ArrayProperty, BooleanProperty, DateProperty, NumberProperty, Property, StringProperty, AdminRow } from "@corabase/cms-types";
 import type { DataCollectionTableController } from "@corabase/app";
 
 /**
@@ -94,7 +94,7 @@ function renderCell(property: Property, value: unknown) {
         onValueChange: () => undefined,
         size: "m"
     };
-    const entity: Entity<Record<string, unknown>> = { id: "1", path: "posts", values: { field: value } };
+    const entity: AdminRow<Record<string, unknown>> = { id: "1", path: "posts", values: { field: value } };
     const view = render(
         <SelectableTableContext.Provider value={controller}>
             <PropertyTableCell propertyKey={"field"}

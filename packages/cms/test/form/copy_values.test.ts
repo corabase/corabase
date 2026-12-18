@@ -9,8 +9,8 @@
  * form itself opens with.
  */
 import type { AdminCollection, AuthController } from "@corabase/cms-types";
-import { type CollectionConfig, EntityRelation } from "@corabase/cms-types";
-import { getInitialEntityValues } from "../../src/form/form_utils";
+import { type CollectionConfig, RowRelation } from "@corabase/cms-types";
+import { getInitialRowValues } from "../../src/form/form_utils";
 
 const target = (slug: string) => (): CollectionConfig => ({ slug, table: slug, name: slug, properties: { id: { type: "string", isId: true } } });
 
@@ -42,18 +42,18 @@ const authors: AdminCollection = {
 const stored = {
     id: "a-1",
     name: "Ada",
-    editor: new EntityRelation("e-1", "editors"),
-    posts: [new EntityRelation("p-1", "posts"), new EntityRelation("p-2", "posts")],
-    profile: new EntityRelation("pr-1", "profiles"),
-    tags: [new EntityRelation("t-1", "tags")],
-    badge: new EntityRelation("b-1", "badges"),
-    drafts: [new EntityRelation("d-1", "drafts")]
+    editor: new RowRelation("e-1", "editors"),
+    posts: [new RowRelation("p-1", "posts"), new RowRelation("p-2", "posts")],
+    profile: new RowRelation("pr-1", "profiles"),
+    tags: [new RowRelation("t-1", "tags")],
+    badge: new RowRelation("b-1", "badges"),
+    drafts: [new RowRelation("d-1", "drafts")]
 };
 
 const authController = {} as AuthController;
 
 describe("the values a duplicate opens with", () => {
-    const copy = getInitialEntityValues(authController, authors, "authors", "copy", {
+    const copy = getInitialRowValues(authController, authors, "authors", "copy", {
         id: "a-1",
         path: "authors",
         values: stored
@@ -77,7 +77,7 @@ describe("the values a duplicate opens with", () => {
     });
 
     it("leaves an edit of the original alone", () => {
-        const existing = getInitialEntityValues(authController, authors, "authors", "existing", {
+        const existing = getInitialRowValues(authController, authors, "authors", "existing", {
             id: "a-1",
             path: "authors",
             values: stored

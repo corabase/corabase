@@ -8,9 +8,9 @@
  * This test simulates the save flow to identify where the conversion happens.
  */
 import { describe, expect, it } from "@jest/globals";
-import { updateDateAutoValues, traverseValuesProperties, Properties, DateProperty, EntityReference, GeoPoint } from "@corabase/cms-types";
+import { updateDateAutoValues, traverseValuesProperties, Properties, DateProperty, RowReference, RowRelation, GeoPoint } from "@corabase/cms-types";
 import { mergeDeep, removeFunctions, removeUndefined } from "@corabase/utils";
-import { getEntityFromCache, saveEntityToCache } from "../src/util/entity_cache";
+import { getRowFromCache, saveRowToCache } from "../src/util/entity_cache";
 
 // Helper to create a date property with autoValue
 function createAutoDateProperty(autoValue: "on_create" | "on_update"): DateProperty {
@@ -252,22 +252,22 @@ name: "Title" },
 
         it("revives a Date saved to the cache as a Date, not an ISO string", () => {
             const updatedOn = new Date("2025-01-01T10:00:00Z");
-            saveEntityToCache("products/date-round-trip", { updated_on: updatedOn });
+            saveRowToCache("products/date-round-trip", { updated_on: updatedOn });
 
-            const cached = getEntityFromCache("products/date-round-trip") as { updated_on: Date };
+            const cached = getRowFromCache("products/date-round-trip") as { updated_on: Date };
 
             expect(cached.updated_on).toBeInstanceOf(Date);
             expect(cached.updated_on.toISOString()).toBe("2025-01-01T10:00:00.000Z");
         });
 
         it("revives nested Date objects, not just top-level ones", () => {
-            saveEntityToCache("products/nested-date", {
+            saveRowToCache("products/nested-date", {
                 metadata: {
                     history: [{ at: new Date("2024-06-30T23:59:59Z") }]
                 }
             });
 
-            const cached = getEntityFromCache("products/nested-date") as {
+            const cached = getRowFromCache("products/nested-date") as {
                 metadata: { history: { at: Date }[] }
             };
 
@@ -275,10 +275,32 @@ name: "Title" },
             expect(cached.metadata.history[0].at.toISOString()).toBe("2024-06-30T23:59:59.000Z");
         });
 
-        it("keeps a plain ISO string a string, so the reviver cannot over-reach", () => {
-            saveEntityToCache("products/string-date", { note: "2025-01-01T10:00:00.000Z" });
+        it("writes a reference and a relation under their 1.0 tags, and reads them back", () => {
+            saveRowToCache("products/refs", { maker: new RowReference({ id: "m1", path: "makers" }), tag: new RowRelation("t1", "tags") });
+            const stored = sessionStorage.getItem("entity_cache::products/refs") ?? "";
+            expect(stored).toContain("\"__type\":\"RowReference\"");
+            expect(stored).toContain("\"__type\":\"RowRelation\"");
+            const cached = getRowFromCache("products/refs") as { maker: unknown, tag: unknown };
+            expect(cached.maker).toBeInstanceOf(RowReference);
+            expect(cached.tag).toBeInstanceOf(RowRelation);
+        });
 
-            const cached = getEntityFromCache("products/string-date") as { note: unknown };
+        it("reads a backup written before 1.0, tagged EntityReference and EntityRelation", () => {
+            sessionStorage.setItem("entity_cache::products/old-refs", JSON.stringify({
+                maker: { __type: "EntityReference", id: "m1", path: "makers" },
+                tag: { __type: "EntityRelation", id: "t1", path: "tags" }
+            }));
+            const cached = getRowFromCache("products/old-refs") as { maker: RowReference, tag: RowRelation };
+            expect(cached.maker).toBeInstanceOf(RowReference);
+            expect(cached.maker.id).toBe("m1");
+            expect(cached.tag).toBeInstanceOf(RowRelation);
+            expect(cached.tag.path).toBe("tags");
+        });
+
+        it("keeps a plain ISO string a string, so the reviver cannot over-reach", () => {
+            saveRowToCache("products/string-date", { note: "2025-01-01T10:00:00.000Z" });
+
+            const cached = getRowFromCache("products/string-date") as { note: unknown };
 
             expect(typeof cached.note).toBe("string");
         });

@@ -42,7 +42,7 @@ function FormStub({ row, children }: { row?: { title?: unknown }, children?: Rea
 jest.mock("@corabase/app", () => {
     const data = { table: () => ({}) };
     const corabaseContext = {};
-    const customization = { plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], components: {}, resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], components: {}, resolvedSlots: [] };
     const noSlots: unknown[] = [];
     const snackbar = { open: () => undefined, close: () => undefined };
     const analytics = {};

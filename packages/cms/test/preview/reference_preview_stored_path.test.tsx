@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, beforeEach } from "@jest/globals";
 import { render, screen } from "@testing-library/react";
-import { EntityReference } from "@corabase/cms-types";
+import { RowReference } from "@corabase/cms-types";
 
 /**
  * A reference previewed from where it is stored.
@@ -39,7 +39,7 @@ jest.mock("@corabase/ui", () => ({
 }));
 
 jest.mock("../../src/components/EntityPreviewBinding", () => ({
-    EntityPreviewBinding: ({ collection }: { collection: { name: string } }) => <div data-testid="card">{collection.name}</div>,
+    RowPreviewBinding: ({ collection }: { collection: { name: string } }) => <div data-testid="card">{collection.name}</div>,
     EntityPreviewContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>
 }));
 
@@ -80,7 +80,7 @@ describe("ReferencePreview of a reference to a collection stored under a declare
 
     it("previews the Firestore record when read from a Firestore record", () => {
         scope = { dataSource: "firestore", engine: "firestore" };
-        render(<ReferencePreview reference={new EntityReference({ id: "abc", path: "diagnosis" })}/>);
+        render(<ReferencePreview reference={new RowReference({ id: "abc", path: "diagnosis" })}/>);
 
         expect(screen.getByTestId("card").textContent).toBe("Diagnosis (Firestore)");
         expect(collectionsAskedFor).toEqual(["fs_diagnosis"]);
@@ -89,14 +89,14 @@ describe("ReferencePreview of a reference to a collection stored under a declare
 
     it("follows the reference's own driver", () => {
         scope = undefined;
-        render(<ReferencePreview reference={new EntityReference({ id: "abc", path: "diagnosis", driver: "firestore" })}/>);
+        render(<ReferencePreview reference={new RowReference({ id: "abc", path: "diagnosis", driver: "firestore" })}/>);
 
         expect(fetched.map(props => props.path)).toEqual(["fs_diagnosis"]);
     });
 
     it("previews the Postgres record otherwise, as before", () => {
         scope = { dataSource: "(default)", engine: "postgres" };
-        render(<ReferencePreview reference={new EntityReference({ id: "abc", path: "diagnosis" })}/>);
+        render(<ReferencePreview reference={new RowReference({ id: "abc", path: "diagnosis" })}/>);
 
         expect(screen.getByTestId("card").textContent).toBe("Diagnosis (Postgres)");
         expect(fetched.map(props => props.path)).toEqual(["diagnosis"]);
@@ -107,7 +107,7 @@ describe("ReferencePreview of a reference to a collection stored under a declare
         // data source as its `driver`: in a Firestore scope it is still the
         // Postgres row, not the Firestore collection stored at the same path.
         scope = { dataSource: "firestore", engine: "firestore" };
-        render(<ReferencePreview reference={new EntityReference({ id: "abc", path: "diagnosis", driver: "(default)" })}/>);
+        render(<ReferencePreview reference={new RowReference({ id: "abc", path: "diagnosis", driver: "(default)" })}/>);
 
         expect(screen.getByTestId("card").textContent).toBe("Diagnosis (Postgres)");
         expect(fetched.map(props => props.path)).toEqual(["diagnosis"]);

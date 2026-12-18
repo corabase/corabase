@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import type { AdditionalFieldDelegate, Entity } from "@corabase/cms-types";
+import type { AdditionalFieldDelegate, AdminRow } from "@corabase/cms-types";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { act, fireEvent, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -17,7 +17,7 @@ import { MemoryRouter } from "react-router";
  * cell. Counted with the real view, table and cells: the table's cell
  * renderer and each property cell ask `isDisabled` of their property once per
  * run, a property cell calls `useSelectableTableController` once per render,
- * and the row actions call `useSlot("entity.row.actions")` once per render.
+ * and the row actions call `useSlot("row.actions")` once per render.
  */
 
 if (typeof globalThis.ResizeObserver === "undefined") {
@@ -32,8 +32,8 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 const ROWS = 200;
 
 const mockState: {
-    rows: Entity<Record<string, unknown>>[];
-    sparse?: (Entity<Record<string, unknown>> | undefined)[];
+    rows: AdminRow<Record<string, unknown>>[];
+    sparse?: (AdminRow<Record<string, unknown>> | undefined)[];
     tick: number;
     listeners: Set<() => void>;
     controller: Record<string, unknown> | undefined;
@@ -76,7 +76,7 @@ jest.mock("@corabase/app", () => {
     const corabaseContext = { authController: auth };
     const permissions = { canCreate: () => true, canEdit: () => true, canDelete: () => true };
     const analytics = {};
-    const customization = { plugins: [], propertyConfigs: {}, entityActions: [], components: {}, resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, rowActions: [], components: {}, resolvedSlots: [] };
     const noSlots: unknown[] = [];
     const subscribe = (listener: () => void) => {
         mockState.listeners.add(listener);
@@ -124,7 +124,7 @@ jest.mock("@corabase/app", () => {
             return mockState.controller;
         },
         useSlot: (slot: string) => {
-            if (slot === "entity.row.actions") mockState.rowActionRenders++;
+            if (slot === "row.actions") mockState.rowActionRenders++;
             return noSlots;
         }
     };
@@ -188,7 +188,7 @@ import { CollectionViewBinding } from "../../src/components/CollectionViewBindin
 const properties: Record<string, { type: "string"; name: string }> = {};
 for (let p = 0; p < 12; p++) properties[`text_${p}`] = { type: "string", name: `Text ${p}` };
 
-function buildRow(i: number): Entity<Record<string, unknown>> {
+function buildRow(i: number): AdminRow<Record<string, unknown>> {
     const values: Record<string, unknown> = {};
     for (let p = 0; p < 12; p++) values[`text_${p}`] = `Row ${i} value ${p}`;
     return { id: `id_${i}`, path: "products", values };

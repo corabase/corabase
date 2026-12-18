@@ -90,7 +90,7 @@ export type CollectionPanelOptions = {
      * a "Ship" — handed the row as the server sends it and its id:
      *
      * ```tsx
-     * <CollectionPanel collection="orders" rowActions={(row, id) =>
+     * <CollectionPanel collection="orders" renderRowActions={(row, id) =>
      *     <Button size="small" onClick={() => update("orders", id, { status: "shipped" })}>Ship</Button>}/>
      * ```
      *
@@ -98,7 +98,7 @@ export type CollectionPanelOptions = {
      * card it sits beside the collection's own actions. A click on it does
      * not open the record.
      */
-    rowActions?: RowActionsRenderer;
+    renderRowActions?: RowActionsRenderer;
 
     /**
      * Maximum number of entities to display.
@@ -124,7 +124,7 @@ export type CollectionPanelOptions = {
     /**
      * Override the entity open mode when clicking a entity.
      */
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
 
     /**
      * The ids of the rows drawn as selected — the one a page shows beside
@@ -141,7 +141,7 @@ export type CollectionPanelOptions = {
 
     /**
      * Any additional collection-level overrides (e.g. `previewProperties`,
-     * `enabledViews`, `entityActions`, `defaultFilter`, etc.).
+     * `enabledViews`, `rowActions`, `defaultFilter`, etc.).
      */
     collectionOverrides?: Partial<AdminCollection>;
 
@@ -185,7 +185,7 @@ export type CollectionPanelOptions = {
 
     /**
      * Called with the row and its id when one is clicked, instead of the
-     * panel opening it. Without it the record opens as `openEntityMode` says.
+     * panel opening it. Without it the record opens as `openRowMode` says.
      *
      * The row is the one the server sends — the shape `useRows`, `useRow`
      * and `FieldValue` take: ISO date strings (`YYYY-MM-DD` for a date-only
@@ -253,14 +253,14 @@ function CollectionPanelInner({
     fields,
     toolbar,
     onRowClick,
-    rowActions,
+    renderRowActions,
     className
 }: ScopedPanelProps & { mergedCollection: AdminCollection; overrides: Partial<AdminCollection> }) {
     const ResolvedCollectionView = useComponentOverride("Collection.View", CollectionViewBinding);
     const toolbarNode = toolbarOf(toolbar);
     const rowActionsScope = useMemo(
-        () => rowActions ? { path: path ?? mergedCollection.slug, render: rowActions } : null,
-        [path, mergedCollection.slug, rowActions]);
+        () => renderRowActions ? { path: path ?? mergedCollection.slug, render: renderRowActions } : null,
+        [path, mergedCollection.slug, renderRowActions]);
     // The list draws its title as its own heading: there the panel draws none,
     // and hands the view its title instead.
     const [viewDrawsTitle, setViewDrawsTitle] = useState(false);
@@ -333,19 +333,19 @@ function CollectionPanelInScope(props: ScopedPanelProps) {
     const {
         viewMode,
         limit,
-        openEntityMode,
+        openRowMode,
         className,
         collectionOverrides,
         where,
         orderBy,
-        rowActions,
+        renderRowActions,
         collection: collectionProp
     } = props;
     const order = orderBy ? orderByTuple(orderBy) : undefined;
     const orderKey = order ? order.join(":") : undefined;
     // Whether, not which: the column reads the renderer through context, so a
     // new function each render leaves the collection alone.
-    const hasRowActions = rowActions !== undefined;
+    const hasRowActions = renderRowActions !== undefined;
     const path = props.path ?? collectionProp?.slug ?? "";
     const collectionRegistry = useCollectionRegistryController();
     const navigationState = useNavigationStateController();
@@ -373,7 +373,7 @@ function CollectionPanelInScope(props: ScopedPanelProps) {
             ...(viewMode && { defaultViewMode: viewMode }),
             ...(order && { sort: order }),
             ...(limit && { pagination: limit }),
-            ...(openEntityMode && { openEntityMode }),
+            ...(openRowMode && { openRowMode }),
             ...(stableWhere && {
                 fixedFilter: { ...(baseCollection?.fixedFilter ?? {}), ...(collectionOverrides?.fixedFilter ?? {}), ...stableWhere }
             }),
@@ -383,12 +383,12 @@ function CollectionPanelInScope(props: ScopedPanelProps) {
         };
         // Without CMS routes a record has no page of its own, nor a split
         // beside the list that a URL selects: it opens over the page.
-        if (!routesMounted && (merged.openEntityMode ?? baseCollection?.openEntityMode) !== "dialog") {
-            return { ...merged, openEntityMode: "side_panel" };
+        if (!routesMounted && (merged.openRowMode ?? baseCollection?.openRowMode) !== "dialog") {
+            return { ...merged, openRowMode: "side_panel" };
         }
         return merged;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `order` by its key: `orderBy` is an inline tuple at most call sites.
-    }, [baseCollection, collectionOverrides, viewMode, orderKey, limit, openEntityMode, stableWhere, hasRowActions, routesMounted]);
+    }, [baseCollection, collectionOverrides, viewMode, orderKey, limit, openRowMode, stableWhere, hasRowActions, routesMounted]);
 
     const mergedCollection = useMemo(
         () => baseCollection ? { ...baseCollection, ...overrides } as AdminCollection : undefined,

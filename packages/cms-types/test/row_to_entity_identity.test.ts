@@ -3,7 +3,7 @@
  * columns. This is the seam where the address is minted — from the collection's
  * primary keys, not from anything the server wrote into the payload.
  */
-import { collectionEntityDataOptions } from "../src/data/collection_view_model";
+import { collectionAdminRowDataOptions } from "../src/data/collection_view_model";
 import { DataDriver } from "@corabase/types";
 import { type CollectionConfig, buildCorabaseData } from "@corabase/cms-types";
 import { inertDriver } from "./helpers/inert-driver";
@@ -48,7 +48,7 @@ const makeDriver = (): DataDriver => inertDriver({
 });
 
 const dataWith = (resolve?: (slug: string) => CollectionConfig | undefined) =>
-    buildCorabaseData(makeDriver(), resolve ? collectionEntityDataOptions(resolve) : undefined);
+    buildCorabaseData(makeDriver(), resolve ? collectionAdminRowDataOptions(resolve) : undefined);
 
 describe("rowToEntity — the address is derived, not carried", () => {
 
@@ -110,7 +110,7 @@ role: "admin" });
         // collections — so the resolver is registered after the fact. A miss
         // must not be memoized, or the collection stays address-less forever.
         let registry: Record<string, CollectionConfig> = {};
-        const data = buildCorabaseData(makeDriver(), collectionEntityDataOptions(slug => registry[slug]));
+        const data = buildCorabaseData(makeDriver(), collectionAdminRowDataOptions(slug => registry[slug]));
 
         const before = await data.table("products").find();
         expect(before.data[0].id).toBe(42); // no keys yet: falls back to row.id

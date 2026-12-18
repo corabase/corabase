@@ -1,5 +1,5 @@
 ---
-sourceHash: 82ffe7ea1d331e43
+sourceHash: d606ffe65936077d
 title: Entity Views
 sidebar_label: Entity Views
 description: Añade pestañas y vistas personalizadas a las páginas de detalles de entidades para previsualizaciones, analíticas, datos relacionados o interfaces de usuario personalizadas.
@@ -23,15 +23,15 @@ import type { products } from "../../../backend/schema/products";
 import { ArticlePreview } from "../../../../../components/ArticlePreview";
 
 export const productsCms = customizeTable<typeof products>("products", {
-    entityViews: [
+    rowViews: [
         { key: "preview", name: "Preview", Builder: ArticlePreview, position: "start" },
-        "related",   // registered once on <CorabaseCMS entityViews>
+        "related",   // registered once on <CorabaseCMS rowViews>
     ],
 });
 ```
 
 Una entrada es una vista, o la `key` de una registrada una sola vez en
-`<CorabaseCMS entityViews>` (o `<Corabase entityViews>`), para pestañas que varias
+`<CorabaseCMS rowViews>` (o `<Corabase rowViews>`), para pestañas que varias
 tablas comparten. Una vista registrada solo se muestra en las tablas que nombran su clave.
 `position: "start"` coloca la pestaña antes de la del formulario; de lo contrario, se coloca después.
 
@@ -42,9 +42,9 @@ tablas comparten. Una vista registrada solo se muestra en las tablas que nombran
 ```tsx
 // frontend/src/components/ArticlePreview.tsx
 import React from "react";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 
-export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) {
+export function ArticlePreview({ row, modifiedValues }: RowCustomViewParams) {
     // modifiedValues has the unsaved, live form values; row is the saved
     // record. Both are open records, so narrow before rendering.
     const title = String(modifiedValues?.title ?? row?.title ?? "");
@@ -59,13 +59,13 @@ export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) 
 }
 ```
 
-### EntityCustomViewParams
+### RowCustomViewParams
 
 | Prop | Tipo | Descripción |
 |------|------|-------------|
 | `row` | `Record<string, unknown>` | El registro guardado tal como el servidor envía la fila: fechas como cadenas ISO, un belongsTo como su columna de clave foránea, `id` solo donde la tabla tenga esa columna. Ausente mientras se está creando uno nuevo |
 | `id` | `string` | El id del registro guardado, además de `row`: su clave primaria como una cadena, las partes de una compuesta unidas por `:::`. Lo que reciben `useSidePanel().open` y `useRowWrites().update`. Ausente mientras se está creando uno nuevo |
-| `modifiedValues` | `EntityValues` | Valores actuales del formulario, incluidas las modificaciones no guardadas (en vivo a medida que el usuario escribe), tipados para el editor: una fecha es un `Date` |
+| `modifiedValues` | `RowValues` | Valores actuales del formulario, incluidas las modificaciones no guardadas (en vivo a medida que el usuario escribe), tipados para el editor: una fecha es un `Date` |
 | `formContext` | `FormContext` | Contexto completo del formulario |
 | `collection` | `AdminCollection` | La colección tal como la resolvió el CMS |
 

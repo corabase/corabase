@@ -2,7 +2,7 @@ import type { ArrayProperty, StringProperty } from "@corabase/cms-types";
 import * as React from "react";
 import { useMemo } from "react";
 
-import { StorageConfig, Entity } from "@corabase/cms-types";
+import { StorageConfig, AdminRow } from "@corabase/cms-types";
 import { PreviewSize } from "../../../types";
 import { useDropzone } from "react-dropzone";
 import { PropertyPreview } from "../../../preview";
@@ -35,7 +35,7 @@ export function TableStorageUpload(props: {
     selected: boolean;
     focused: boolean;
     property: StringProperty | ArrayProperty;
-    entity: Entity<Record<string, unknown>>;
+    entity: AdminRow<Record<string, unknown>>;
     path: string;
     previewSize: PreviewSize;
     openPopup?: (cellRect?: DOMRect) => void;
@@ -118,7 +118,7 @@ interface StorageUploadProps {
     autoFocus: boolean;
     selected: boolean;
     disabled: boolean;
-    entity: Entity<Record<string, unknown>>;
+    entity: AdminRow<Record<string, unknown>>;
     previewSize: PreviewSize;
     storage: StorageConfig;
     onFilesAdded: (acceptedFiles: File[]) => void;
@@ -293,7 +293,7 @@ interface TableStorageItemPreviewProps {
     property: StringProperty;
     value: string,
     size: PreviewSize;
-    entity: Entity<Record<string, unknown>>;
+    entity: AdminRow<Record<string, unknown>>;
 }
 
 export function TableStorageItemPreview({

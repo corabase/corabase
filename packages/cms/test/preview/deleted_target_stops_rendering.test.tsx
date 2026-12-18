@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, beforeEach } from "@jest/globals";
 import { render, screen } from "@testing-library/react";
-import { EntityReference, EntityRelation } from "@corabase/cms-types";
+import { RowReference, RowRelation } from "@corabase/cms-types";
 
 /**
  * What a preview shows once its target row is gone.
@@ -42,7 +42,7 @@ jest.mock("@corabase/ui", () => ({
 }));
 
 jest.mock("../../src/components/EntityPreviewBinding", () => ({
-    EntityPreviewBinding: ({ entity }: { entity: { values: { name: string } } }) =>
+    RowPreviewBinding: ({ entity }: { entity: { values: { name: string } } }) =>
         <div data-testid="card">{entity.values.name}</div>,
     EntityPreviewContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>
 }));
@@ -83,7 +83,7 @@ describe("a preview whose target row is deleted", () => {
     });
 
     it("stops rendering the relation card the moment the fetch reports it gone", () => {
-        const relation = new EntityRelation("42", "authors");
+        const relation = new RowRelation("42", "authors");
 
         fetchState.entity = author;
         const view = render(<RelationPreview relation={relation}/>);
@@ -99,7 +99,7 @@ describe("a preview whose target row is deleted", () => {
     });
 
     it("does the same for a reference", () => {
-        const reference = new EntityReference({ id: "42", path: "authors" });
+        const reference = new RowReference({ id: "42", path: "authors" });
 
         fetchState.entity = author;
         const view = render(<ReferencePreview reference={reference}/>);
@@ -116,7 +116,7 @@ describe("a preview whose target row is deleted", () => {
         // The session-wide half: the Map was keyed by `path/id`, so a second
         // component asking for the same target got the pre-deletion copy even
         // though it had never fetched anything itself.
-        const relation = new EntityRelation("42", "authors");
+        const relation = new RowRelation("42", "authors");
 
         fetchState.entity = author;
         render(<RelationPreview relation={relation}/>);

@@ -1,7 +1,7 @@
 
-import type { EntityCustomView, AdminCollection } from "@corabase/cms-types";
+import type { RowCustomView, AdminCollection } from "@corabase/cms-types";
 import { SDKTableClient, User } from "@corabase/types";
-import { CorabaseContext, Entity } from "@corabase/cms-types";
+import { CorabaseContext, AdminRow } from "@corabase/cms-types";
 import { useEffect, useState, useMemo } from "react";
 import { getNavigationEntriesFromPath } from "@corabase/app";
 import { useAdminContext } from "./useAdminContext";
@@ -11,7 +11,7 @@ import { useAdminContext } from "./useAdminContext";
  * @group Hooks and utilities
  */
 export type ResolvedNavigationEntry<M extends Record<string, unknown>> =
-    | ResolvedNavigationEntity<M>
+    | ResolvedNavigationRow<M>
     | ResolvedNavigationCollection<M>
     | ResolvedNavigationEntityCustom<M>;
 
@@ -19,9 +19,9 @@ export type ResolvedNavigationEntry<M extends Record<string, unknown>> =
  * @see resolveNavigationFrom
  * @group Hooks and utilities
  */
-export interface ResolvedNavigationEntity<M extends Record<string, unknown>> {
+export interface ResolvedNavigationRow<M extends Record<string, unknown>> {
     type: "entity";
-    entity: Entity<M>;
+    entity: AdminRow<M>;
     entityId: string | number;
     path: string;
     parentCollection: AdminCollection<M>;
@@ -44,7 +44,7 @@ export interface ResolvedNavigationCollection<M extends Record<string, unknown>>
 interface ResolvedNavigationEntityCustom<M extends Record<string, unknown>> {
     type: "custom_view";
     path: string;
-    view: EntityCustomView<M>;
+    view: RowCustomView<M>;
 }
 
 /**

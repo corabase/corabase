@@ -1,4 +1,4 @@
-import type { Property, Entity } from "@corabase/cms-types";
+import type { Property, AdminRow } from "@corabase/cms-types";
 import { CollectionSize, SelectedCellProps } from "@corabase/cms-types";
 
 export type DataCollectionTableController<M extends Record<string, unknown>> = {
@@ -25,7 +25,7 @@ export type DataCollectionTableController<M extends Record<string, unknown>> = {
      * Callback used when the value of a cell has changed.
      * @param params
      */
-    onValueChange?: (params: OnCellValueChangeParams<unknown, Entity<M>>) => void;
+    onValueChange?: (params: OnCellValueChangeParams<unknown, AdminRow<M>>) => void;
     /**
      * Size of the elements in the collection
      */
@@ -58,7 +58,7 @@ export type UniqueFieldValidator = (props: {
  * Callback when a cell has changed in a table
  * @group Collection components
  */
-export type OnCellValueChange<T, M extends Record<string, unknown>> = (params: OnCellValueChangeParams<T, Entity<M>>) => Promise<void> | void;
+export type OnCellValueChange<T, M extends Record<string, unknown>> = (params: OnCellValueChangeParams<T, AdminRow<M>>) => Promise<void> | void;
 
 /**
  * @group Collection components

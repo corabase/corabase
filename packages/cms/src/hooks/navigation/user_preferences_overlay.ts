@@ -14,16 +14,16 @@ import type { UiFieldPreferences, UiTablePreferences } from "@corabase/types";
 
 /** Table keys whose view-model key has the same name. */
 const SAME_NAME = [
-    "name", "singularName", "icon", "group", "hideFromNavigation", "hideFromEntityViews", "defaultViewMode", "enabledViews",
-    "defaultSize", "hideIdFromCollection", "pagination", "inlineEditing", "selectionEnabled", "exportable", "openEntityMode",
-    "defaultEntityAction", "sideDialogWidth", "defaultSelectedView", "formAutoSave", "alwaysApplyDefaultValues",
+    "name", "singularName", "icon", "group", "hideFromNavigation", "hideFromRowViews", "defaultViewMode", "enabledViews",
+    "defaultSize", "hideIdFromCollection", "pagination", "inlineEditing", "selectionEnabled", "exportable", "openRowMode",
+    "defaultRowAction", "sideDialogWidth", "defaultSelectedView", "formAutoSave", "alwaysApplyDefaultValues",
     "includeJsonView", "localChangesBackup", "hideIdFromForm", "disableDefaultActions", "sort", "defaultFilter"
 ] as const satisfies readonly (keyof UiTablePreferences)[];
 
 /** Field keys that are `admin.*` options of the property under the same name. */
 const ADMIN_SAME_NAME = [
     "readOnly", "columnWidth", "span", "multiline", "markdown", "previewAsTag", "clearable", "urlPreview", "expanded",
-    "minimalistView", "sortable", "canAddElements", "spreadChildren", "widget", "includeId", "includeEntityLink"
+    "minimalistView", "sortable", "canAddElements", "spreadChildren", "widget", "includeId", "includeRowLink"
 ] as const satisfies readonly (keyof UiFieldPreferences)[];
 
 function fieldOverlay(field: UiFieldPreferences): Record<string, unknown> {

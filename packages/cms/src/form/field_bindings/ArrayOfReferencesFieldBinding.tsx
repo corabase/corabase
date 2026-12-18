@@ -2,7 +2,7 @@ import { useEntitySelectionDialog } from "../../hooks/useSelectionDialog";
 
 import type { FieldProps } from "../../types/fields";
 import React, { useCallback, useMemo } from "react";
-import { EntityReference, Entity } from "@corabase/cms-types";
+import { RowReference, AdminRow } from "@corabase/cms-types";
 import { ReferencePreview } from "../../preview";
 import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
@@ -15,7 +15,7 @@ import { useCollectionRegistryController } from "../../hooks/navigation/contexts
 import { useReferencePaths } from "../../hooks/useReferencePaths";
 import type { AdminCollection, ArrayProperty, Property } from "@corabase/cms-types";
 
-type ArrayOfReferencesFieldProps = FieldProps<ArrayProperty, EntityReference[]>;
+type ArrayOfReferencesFieldProps = FieldProps<ArrayProperty, RowReference[]>;
 
 /**
  * This field allows selecting multiple references.
@@ -60,7 +60,7 @@ export function ArrayOfReferencesFieldBinding({
         throw Error(`Couldn't find the corresponding collection for the path: ${ofProperty.path}`);
     }
 
-    const onMultipleEntitiesSelected = useCallback((entities: Entity<Record<string, unknown>>[]) => {
+    const onMultipleEntitiesSelected = useCallback((entities: AdminRow<Record<string, unknown>>[]) => {
         const refs = entities.map(e => referenceTo(e));
         setValue(refs);
     }, [setValue, referenceTo]);
@@ -100,7 +100,7 @@ export function ArrayOfReferencesFieldBinding({
                 hover={!disabled}
                 reference={entryValue}
                 includeId={ofProperty.admin?.includeId}
-                includeEntityLink={ofProperty.admin?.includeEntityLink}
+                includeRowLink={ofProperty.admin?.includeRowLink}
             />
         );
     }, [ofProperty.path, ofProperty.admin?.previewProperties, value, disabled, isSubmitting]);

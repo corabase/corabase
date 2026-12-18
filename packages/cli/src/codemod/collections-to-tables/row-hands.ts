@@ -7,7 +7,7 @@
  *
  * Found in the project's frontend code as the run leaves it — a parameter typed
  * with one of the slot prop types, or a function written in a customization's
- * `entityActions` / `entityViews` / `display` / `additionalFields` — each is
+ * `rowActions` / `rowViews` / `display` / `additionalFields` — each is
  * rewritten when its body reads `entity` only as `entity.values.x`,
  * `entity.values` or `entity.id` (`row.x`, `row`, `id`), and listed in one
  * grouped step with its file and line otherwise.
@@ -20,10 +20,10 @@ import type { PlanContext } from "./plan-context";
 import { relativeToRoot } from "./plan-context";
 
 /** The prop types of the slots that take a row: a parameter typed with one is a row-shaped hand. */
-const SLOT_TYPES = /\b(EntityCustomViewParams|EntityActionClickProps|AdditionalFieldDelegateProps|TableDisplayResolver|EntityCustomView|EntityAction|TableEntityAction|TableEntityView|TableAdditionalField)\b/;
+const SLOT_TYPES = /\b(EntityCustomViewParams|RowCustomViewParams|EntityActionClickProps|RowActionClickProps|AdditionalFieldDelegateProps|TableDisplayResolver|EntityCustomView|RowCustomView|EntityAction|RowAction|TableEntityAction|TableRowAction|TableEntityView|TableRowView|TableAdditionalField)\b/;
 
 /** The customization keys whose functions take a row. */
-const SLOT_KEYS = new Set(["entityActions", "entityViews", "display", "additionalFields"]);
+const SLOT_KEYS = new Set(["rowActions", "rowViews", "entityActions", "entityViews", "display", "additionalFields"]);
 
 const SOURCE = /\.(ts|tsx|js|jsx|mts|mjs)$/;
 const IGNORED = new Set(["node_modules", "dist", "build", "generated", ".git", "coverage"]);

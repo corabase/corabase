@@ -3,7 +3,7 @@
  */
 import { MAX_LIST_LIMIT, resolveClientListLimit } from "@corabase/types";
 import type { FindParams } from "@corabase/types";
-import type { Entity, FindResponse } from "@corabase/cms-types";
+import type { AdminRow, FindResponse } from "@corabase/cms-types";
 import { CollectionWindow, CollectionWindowState, REREAD_INTERVAL_MS } from "../../src/hooks/data/collectionWindow";
 
 /**
@@ -13,13 +13,13 @@ import { CollectionWindow, CollectionWindowState, REREAD_INTERVAL_MS } from "../
 
 type Row = { name: string };
 
-function rowsOf(n: number, prefix = "r"): Entity<Row>[] {
+function rowsOf(n: number, prefix = "r"): AdminRow<Row>[] {
     return Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, path: "items", values: { name: `${prefix}${i}` } }));
 }
 
 /** A collection served the way the API serves it: by offset, under the ceiling. */
 class FakeCollection {
-    rows: Entity<Row>[];
+    rows: AdminRow<Row>[];
     reads: { limit: number; offset: number }[] = [];
     /** What each one-shot read asked of the count: `undefined` is a `COUNT(*)`. */
     countModes: (FindParams<Row>["count"])[] = [];
@@ -28,7 +28,7 @@ class FakeCollection {
     gate: Promise<void> | undefined;
     failWith: Error | undefined;
 
-    constructor(rows: Entity<Row>[]) {
+    constructor(rows: AdminRow<Row>[]) {
         this.rows = rows;
     }
 

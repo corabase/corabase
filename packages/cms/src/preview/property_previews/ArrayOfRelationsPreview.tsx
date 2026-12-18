@@ -1,11 +1,11 @@
 import type { ArrayProperty, RelationProperty } from "@corabase/cms-types";
-import { EntityRelation } from "@corabase/cms-types";
+import { RowRelation } from "@corabase/cms-types";
 import type { PropertyPreviewProps } from "../../types/components/PropertyPreviewProps";
-import { normalizeToEntityRelation } from "@corabase/cms-types";
+import { normalizeToRowRelation } from "@corabase/cms-types";
 import { getRelationTargetPath } from "../../util/relations";
 import { RelationPreview } from "../components/RelationPreview";
 import { useIsNestedEntityPreview } from "../../components/EntityPreviewNesting";
-import { InlineEntityListPreview } from "../components/InlineEntityListPreview";
+import { InlineRowListPreview } from "../components/InlineEntityListPreview";
 
 /**
  * @group Preview components
@@ -35,9 +35,9 @@ export function ArrayOfRelationsPreview({
     // See ArrayOfReferencesPreview: nested lists stay on one wrapping line.
     if (nested || textOnly || size === "small") {
         const relations = ((value ?? []) as unknown[])
-            .map(relation => normalizeToEntityRelation(relation, "relation", relationTargetPath))
-            .filter((relation): relation is EntityRelation => Boolean(relation));
-        return <InlineEntityListPreview
+            .map(relation => normalizeToRowRelation(relation, "relation", relationTargetPath))
+            .filter((relation): relation is RowRelation => Boolean(relation));
+        return <InlineRowListPreview
             items={relations}
             renderItem={(relation, index) => <RelationPreview
                 key={`preview_array_rel_${propertyKey}_${index}`}
@@ -47,7 +47,7 @@ export function ArrayOfRelationsPreview({
                 relation={relation}
                 textOnly={textOnly}
                 includeId={ofProperty.admin?.includeId}
-                includeEntityLink={ofProperty.admin?.includeEntityLink}
+                includeRowLink={ofProperty.admin?.includeRowLink}
             />}/>;
     }
 
@@ -55,7 +55,7 @@ export function ArrayOfRelationsPreview({
         <div className="flex flex-col w-full gap-0.5">
             {value ?
                 (value as unknown[]).map((relation: unknown, index: number) => {
-                    const entityRelation = normalizeToEntityRelation(relation, "relation", relationTargetPath);
+                    const entityRelation = normalizeToRowRelation(relation, "relation", relationTargetPath);
 
                     if (!entityRelation) return null;
 
@@ -68,7 +68,7 @@ export function ArrayOfRelationsPreview({
                                 size={"small"}
                                 relation={entityRelation}
                                 includeId={ofProperty.admin?.includeId}
-                                includeEntityLink={ofProperty.admin?.includeEntityLink}
+                                includeRowLink={ofProperty.admin?.includeRowLink}
                             />
                         </div>
                     );

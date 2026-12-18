@@ -1,5 +1,5 @@
 ---
-sourceHash: 028b83f9cf6b5b54
+sourceHash: 557d7fa36f1fc0f0
 title: Surcharges de composants (Swizzling)
 sidebar_label: Surcharges de composants
 description: Remplacez les composants d'interface par défaut par des implémentations personnalisées au niveau de l'application ou de la collection.
@@ -167,8 +167,8 @@ dictionnaire de surcharges ne définit pas de type de props par clé — `Compon
 `Record<string, unknown>` à `P` — typez donc vous-même le paramètre, ou fournissez un argument
 de type, lorsque vous souhaitez vérifier les props. Quelques composants intégrés exportent un
 type de props que vous pouvez importer et réutiliser : `CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps`
-et `FilterFieldBindingProps` (`@corabase/cms-types`) ; `EntityFormProps`,
-`EntityFormBindingProps`, `EntityFormActionsProps`, `CollectionTableBindingProps`,
+et `FilterFieldBindingProps` (`@corabase/cms-types`) ; `AdminRowFormProps`,
+`RowFormBindingProps`, `RowFormActionsProps`, `CollectionTableBindingProps`,
 `DetailViewBindingProps`, `DrawerNavigationItemProps` et
 `DrawerNavigationGroupProps` (`@corabase/cms`) ; `LoginViewProps`
 (`@corabase/app`). Les autres n'ont aucun type de props exporté — écrivez la structure que

@@ -20,7 +20,7 @@ import {
 } from "@corabase/ui";
 import { FormexController } from "@corabase/forms";
 import { useSnackbarController, useTranslation } from "@corabase/app";
-import { flattenKeys, removeEntityFromCache } from "@corabase/app";
+import { flattenKeys, removeRowFromCache } from "@corabase/app";
 ;
 import { PropertyCollectionView } from "../../components/PropertyCollectionView";
 import { overlayEdit } from "../form_utils";
@@ -75,7 +75,7 @@ export function LocalChangesMenu<M extends Record<string, unknown>>({
     };
 
     const handleDiscard = () => {
-        removeEntityFromCache(cacheKey);
+        removeRowFromCache(cacheKey);
         snackbarController.open({
             type: "info",
             message: t("local_changes_discarded")

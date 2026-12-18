@@ -15,8 +15,8 @@ import { render } from "@testing-library/react";
 
 const mockSeen: Record<string, unknown>[] = [];
 
-jest.mock("../../src/components/RecordForm", () => ({
-    RecordForm: (props: Record<string, unknown>) => {
+jest.mock("../../src/components/RowForm", () => ({
+    RowForm: (props: Record<string, unknown>) => {
         mockSeen.push(props);
         return null;
     }
@@ -27,22 +27,22 @@ jest.mock("../../src/hooks/navigation/contexts/CollectionRegistryContext", () =>
 }));
 
 import { APP_MODULE_EXPORTS } from "../../src/mcp_view/app_modules";
-import type { RecordFormProps } from "../../src/components/RecordForm";
+import type { RowFormProps } from "../../src/components/RowForm";
 
 const orders: AdminCollection = { slug: "orders", name: "Orders", properties: { status: { type: "string" } } };
 
-function isPanel(value: unknown): value is React.ComponentType<RecordFormProps> {
+function isPanel(value: unknown): value is React.ComponentType<RowFormProps> {
     return typeof value === "function";
 }
 
-/** The component an app gets for `import { RecordForm } from "@corabase/cms"`. */
-function served(): React.ComponentType<RecordFormProps> {
-    const panel: unknown = Reflect.get(APP_MODULE_EXPORTS["@corabase/cms"], "RecordForm");
-    if (!isPanel(panel)) throw new Error("no RecordForm");
+/** The component an app gets for `import { RowForm } from "@corabase/cms"`. */
+function served(): React.ComponentType<RowFormProps> {
+    const panel: unknown = Reflect.get(APP_MODULE_EXPORTS["@corabase/cms"], "RowForm");
+    if (!isPanel(panel)) throw new Error("no RowForm");
     return panel;
 }
 
-describe("an app's RecordForm", () => {
+describe("an app's RowForm", () => {
     it("turns formAutoSave off over its overrides, and keeps the rest", () => {
         const Panel = served();
         render(<Panel collection={orders} defaultValues={{ status: "shipped" }}

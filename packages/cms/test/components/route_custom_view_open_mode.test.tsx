@@ -4,7 +4,7 @@
  * The router and the collection view decide how a record opens from the same
  * inputs, custom views included.
  *
- * A row click in a custom view that declares `openEntityMode: "full_screen"`
+ * A row click in a custom view that declares `openRowMode: "full_screen"`
  * navigates to `/c/products/5?__view=price-map`. The router resolved the view
  * mode without the collection's custom views, so `price-map` read as unknown,
  * fell back to the list, resolved "split", and mounted the collection view with
@@ -17,8 +17,8 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import type { AdminCollection, CollectionCustomView } from "@corabase/cms-types";
 
-const priceMap: CollectionCustomView = { key: "price-map", name: "Price map", openEntityMode: "full_screen", Builder: () => null };
-const registered: CollectionCustomView = { key: "calendar", name: "Calendar", openEntityMode: "full_screen", Builder: () => null };
+const priceMap: CollectionCustomView = { key: "price-map", name: "Price map", openRowMode: "full_screen", Builder: () => null };
+const registered: CollectionCustomView = { key: "calendar", name: "Calendar", openRowMode: "full_screen", Builder: () => null };
 
 const products = {
     slug: "products",

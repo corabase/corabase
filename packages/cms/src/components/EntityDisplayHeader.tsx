@@ -1,4 +1,4 @@
-import type { AdminCollection, Property, Entity } from "@corabase/cms-types";
+import type { AdminCollection, Property, AdminRow } from "@corabase/cms-types";
 import React from "react";
 import { Chip, cls, Typography } from "@corabase/ui";
 
@@ -27,7 +27,7 @@ import { PropertyPreview } from "../preview";
 export const HEADER_DISPLAY_ROLES = ["subtitle", "image", "status", "tags"] as const;
 
 export interface EntityDisplayHeaderProps<M extends Record<string, unknown>> {
-    entity: Entity<M>;
+    entity: AdminRow<M>;
     collection: AdminCollection<M>;
     /**
      * Render the title. Off when an identity bar above already shows it — which

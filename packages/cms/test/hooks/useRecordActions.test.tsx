@@ -3,7 +3,7 @@
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { renderHook } from "@testing-library/react";
-import type { AdminCollection, EntityAction, EntityActionClickProps } from "@corabase/cms-types";
+import type { AdminCollection, RowAction, RowActionClickProps } from "@corabase/cms-types";
 
 /**
  * A record action that fails says so.
@@ -19,7 +19,7 @@ const snackbarOpen = jest.fn();
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         usePermissions: () => ({ canCreate: () => true, canDelete: () => true }),
-        useCustomizationController: () => ({ entityActions: [] }),
+        useCustomizationController: () => ({ rowActions: [] }),
         useSnackbarController: () => ({ open: snackbarOpen }),
         getIcon: () => undefined
     };
@@ -37,14 +37,14 @@ import { useRecordActions } from "../../src/hooks/useRecordActions";
 
 const entity = { id: "7", path: "customers", values: {} };
 
-function placedFor(action: EntityAction) {
+function placedFor(action: RowAction) {
     const collection: AdminCollection = {
         name: "Customers",
         slug: "customers",
         properties: {},
-        entityActions: [action]
+        rowActions: [action]
     };
-    const clickProps: EntityActionClickProps<Record<string, unknown>> = { view: "form", row: { id: entity.id }, id: entity.id, path: "customers", collection };
+    const clickProps: RowActionClickProps<Record<string, unknown>> = { view: "form", row: { id: entity.id }, id: entity.id, path: "customers", collection };
     const { result } = renderHook(() => useRecordActions({ collection, path: "customers", entity, clickProps }));
     return result.current!;
 }

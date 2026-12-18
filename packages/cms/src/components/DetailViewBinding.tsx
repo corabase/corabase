@@ -1,11 +1,11 @@
-import { hasEntityId } from "../util/identity";
-import type { EntityCustomViewParams, AdminCollection } from "@corabase/cms-types";
+import { hasRowId } from "../util/identity";
+import type { RowCustomViewParams, AdminCollection } from "@corabase/cms-types";
 import type { FormContext } from "../types/fields";
 import type { PluginFormActionProps } from "@corabase/cms-types";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EntityStatus } from "@corabase/types";
-import { Property, Entity } from "@corabase/cms-types";
-import { PluginProviderStack, useComponentOverride, CollectionScopeProvider, getAdminEntityChildViews } from "@corabase/app";
+import { Property, AdminRow } from "@corabase/cms-types";
+import { PluginProviderStack, useComponentOverride, CollectionScopeProvider, getAdminRowChildViews } from "@corabase/app";
 
 import { CollectionViewBinding } from "./CollectionViewBinding/CollectionViewBinding";
 import { EntityViewBody, useReadOnlyFormContext } from "./EntityViewBody";
@@ -37,7 +37,7 @@ import { ErrorView, usePermissions, useTranslation, getIcon } from "@corabase/ap
 import { removeInitialAndTrailingSlashes, resolveDefaultSelectedView } from "@corabase/app";
 import { withListState } from "../util/view_mode";
 import { resolvedSelectedEntityView } from "../util/resolutions";
-import { rowOfEntity } from "@corabase/app";
+import { rowOfAdminRow } from "@corabase/app";
 import {
     useCustomizationController,
     useFetch,
@@ -175,7 +175,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
     barActionsStart,
     onShowList
 }: DetailViewBindingProps<M> & {
-    entity?: Entity<M>,
+    entity?: AdminRow<M>,
     dataLoading: boolean,
 }) {
     const ResolvedCollectionView = useComponentOverride("Collection.View", CollectionViewBinding);
@@ -192,12 +192,12 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
         return entity ? canEditHook(collection, path, entity.values) : false;
     }, [canEditHook, entity, collection, path]);
 
-    const [usedEntity, setUsedEntity] = useState<Entity<M> | undefined>(entity);
+    const [usedEntity, setUsedEntity] = useState<AdminRow<M> | undefined>(entity);
     useEffect(() => {
         if (entity) setUsedEntity(entity);
     }, [entity]);
     // The record as the entity views and the actions are handed it.
-    const usedRow = usedEntity ? rowOfEntity(usedEntity, collection) : undefined;
+    const usedRow = usedEntity ? rowOfAdminRow(usedEntity, collection) : undefined;
 
     const defaultSelectedView = useMemo(() => resolveDefaultSelectedView(
         collection.defaultSelectedView,
@@ -222,15 +222,15 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
         }
     }, [selectedTabProp, defaultSelectedView]);
 
-    // `hideFromEntityViews`, not `hideFromNavigation`: the latter governs the
+    // `hideFromRowViews`, not `hideFromNavigation`: the latter governs the
     // drawer. Filtering tabs on it defeated the introspection generator, which
     // sets `hideFromNavigation` on owned-child tables precisely *because* "every
     // inbound foreign key renders as a tab on the parent" — so the rows it
     // deliberately kept out of the drawer became reachable from nowhere.
-    const childViews = getAdminEntityChildViews(collection).filter(v => !v.collection.hideFromEntityViews);
+    const childViews = getAdminRowChildViews(collection).filter(v => !v.collection.hideFromRowViews);
     const subcollections = childViews.map(v => v.collection);
     const subcollectionsCount = subcollections?.length ?? 0;
-    const customViews = collection.entityViews ?? [];
+    const customViews = collection.rowViews ?? [];
     const customViewsCount = customViews?.length ?? 0;
     const includeJsonView = collection.includeJsonView === undefined ? true : collection.includeJsonView;
     const includeHistoryView = Boolean(collection.history);
@@ -280,7 +280,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
         entity: usedEntity,
         collection,
         path,
-        openEntityMode: layout
+        openRowMode: layout
     });
 
     // Plugin slots
@@ -293,7 +293,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
         collection: collection!,
         context,
         formContext: readOnlyFormContext as FormContext<Record<string, unknown>> | undefined,
-        openEntityMode: layout,
+        openRowMode: layout,
         disabled: true
     }), [entityId, parentCollectionSlugs, parentEntityIds, path, collection, context, readOnlyFormContext, layout]);
     const pluginActionsTop = useSlot("form.actions.top", formActionTopProps);
@@ -312,7 +312,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
             collection: collection as AdminCollection,
             context,
             sidePanelController: adminContext.sidePanelController,
-            openEntityMode: layout,
+            openRowMode: layout,
             navigateBack: leaveRecord
         }
         : undefined, [usedEntity, usedRow, path, collection, context, adminContext.sidePanelController, layout, leaveRecord]);
@@ -342,7 +342,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
             if (!customView) return null;
             const Builder = customView.Builder;
             if (!Builder) return null;
-            if (!hasEntityId(entityId)) return null;
+            if (!hasRowId(entityId)) return null;
 
             const isActive = activeTab === customView.key;
             const hasBeenMounted = mountedTabsRef.current.has(customView.key);
@@ -395,7 +395,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
                             parentEntityIds={[...parentEntityIds, String(usedEntity?.id)]}
                             updateUrl={false}
                             {...subcollection}
-                            openEntityMode={layout} />
+                            openRowMode={layout} />
                         : <div className="flex items-center justify-center w-full h-full p-3">
                             <Typography variant={"label"}>
                                 {/* No `?? "…"` here: `t` returns the key itself
@@ -422,14 +422,14 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
         });
     }, [onTabChange, path, entityId, collection]);
 
-    // The record's body, drawn where `RecordDetail` draws it.
+    // The record's body, drawn where `RowDetail` draws it.
     const propertyDetailView = () => usedEntity
         ? <EntityViewBody<M>
             entity={usedEntity}
             collection={collection}
             path={path}
             formContext={readOnlyFormContext}
-            openEntityMode={layout}
+            openRowMode={layout}
             parentCollectionSlugs={parentCollectionSlugs}
             parentEntityIds={parentEntityIds}
         />
@@ -511,7 +511,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
 
     const fullScreenButton = !barActions && // Not in split: the list panel beside it carries the close control,
     // and an expand button there competes with it.
-    (layout === "side_panel" || layout === "dialog") && hasEntityId(entityId) ? (
+    (layout === "side_panel" || layout === "dialog") && hasRowId(entityId) ? (
         <Tooltip title={"Open full screen"}>
             <IconButton aria-label={"Open full screen"}
                 size="small"
@@ -568,7 +568,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
             onViewHistory={includeHistoryView ? () => setInspectorTab("history") : undefined}
             externalLink={usedEntity
                 ? customizationController?.entityLinkBuilder?.({
-                    row: rowOfEntity(usedEntity, collection),
+                    row: rowOfAdminRow(usedEntity, collection),
                     id: String(usedEntity.id),
                     path: usedEntity.path
                 })
@@ -649,7 +649,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
 
             <div className={"flex-1 min-w-0 flex flex-col"}>
                 {globalLoading
-                    ? <EntityFormSkeleton collection={collection} openEntityMode={layout} mode={"read"}/>
+                    ? <EntityFormSkeleton collection={collection} openRowMode={layout} mode={"read"}/>
                     : mainView}
 
                 {customViewsView}
@@ -661,7 +661,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
                 onTabChange={setInspectorTab}
                 onClose={() => setInspectorTab(null)}
                 collection={collection as AdminCollection}
-                entity={usedEntity as Entity<Record<string, unknown>> | undefined}
+                entity={usedEntity as AdminRow<Record<string, unknown>> | undefined}
                 formContext={readOnlyFormContext as FormContext<Record<string, unknown>> | undefined}
                 values={usedEntity?.values}
                 includeHistory={includeHistoryView}/>

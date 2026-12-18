@@ -16,7 +16,7 @@
 import React from "react";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { EntityTableController } from "@corabase/cms-types";
+import type { AdminTableController } from "@corabase/cms-types";
 import { Button, Dialog, DialogTitle, isKeyHandled, Menu, MenuItem } from "@corabase/ui";
 
 const mockNavigate = jest.fn();

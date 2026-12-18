@@ -7,7 +7,7 @@
  * nothing at all.
  */
 import type { AdminCollection, AuthController } from "@corabase/cms-types";
-import { getInitialEntityValues } from "../../src/form/form_utils";
+import { getInitialRowValues } from "../../src/form/form_utils";
 import { fakeAuthController } from "../helpers/fakes";
 
 const collection = (alwaysApplyDefaultValues: boolean): AdminCollection => ({
@@ -40,7 +40,7 @@ const row = {
     seo: { robots: null, title: "Kept" }
 };
 
-const open = (flag: boolean) => getInitialEntityValues(fakeAuthController(), collection(flag), "posts", "existing", {
+const open = (flag: boolean) => getInitialRowValues(fakeAuthController(), collection(flag), "posts", "existing", {
     id: "p-1",
     path: "posts",
     values: row

@@ -343,15 +343,15 @@ describe("mergeDeep", () => {
         });
     });
 
-    it("should preserve EntityReference class instances instead of merging them as plain objects", () => {
-        // Simulate EntityReference-like class with isEntityReference method
-        class EntityReference {
+    it("should preserve RowReference class instances instead of merging them as plain objects", () => {
+        // Simulate RowReference-like class with isEntityReference method
+        class RowReference {
             constructor(public id: string, public path: string) { }
             isEntityReference() { return true; }
         }
 
-        const ref1 = new EntityReference("id1", "collection/path1");
-        const ref2 = new EntityReference("id2", "collection/path2");
+        const ref1 = new RowReference("id1", "collection/path1");
+        const ref2 = new RowReference("id2", "collection/path2");
 
         const target = { ref: ref1,
 other: "value" };
@@ -389,12 +389,12 @@ other: "value" };
     });
 
     it("should still merge plain objects normally while preserving class instances", () => {
-        class EntityReference {
+        class RowReference {
             constructor(public id: string, public path: string) { }
             isEntityReference() { return true; }
         }
 
-        const ref = new EntityReference("id1", "collection/path1");
+        const ref = new RowReference("id1", "collection/path1");
 
         const target = {
             ref: ref,

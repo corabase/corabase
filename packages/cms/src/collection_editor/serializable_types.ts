@@ -149,7 +149,7 @@ export interface SerializableAdminReferenceOptions extends SerializableAdminBase
     previewProperties?: string[];
     fixedFilter?: FilterValues<string>;
     includeId?: boolean;
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
 }
 
 /** JSON-serializable version of `AdminRelationOptions`. */
@@ -158,7 +158,7 @@ export interface SerializableAdminRelationOptions extends SerializableAdminBaseO
     widget?: "select" | "dialog";
     fixedFilter?: FilterValues<string>;
     includeId?: boolean;
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
     renderInForm?: boolean;
 }
 
@@ -421,9 +421,9 @@ export type SerializableProperties = {
  *
  * Strips all non-serializable fields:
  * - Functions: `callbacks`, `childCollections`, `additionalFields`, `defaultSelectedView` (fn)
- * - React nodes: `icon` (ReactNode variant), `entityViews`, `formView`
+ * - React nodes: `icon` (ReactNode variant), `rowViews`, `formView`
  * - Runtime objects: `selectionController`, `overrides`
- * - Component refs: `Actions`, `components`, `entityActions`
+ * - Component refs: `Actions`, `components`, `rowActions`
  * - `exportable` when it's an `ExportConfig` (contains functions)
  * - `auth` when it's an `AuthCollectionConfig` (contains functions)
  *
@@ -452,8 +452,8 @@ export interface SerializableCollectionConfig {
     listProperties?: string[];
 
     // ── Display config ────────────────────────────────────────────────
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
-    defaultEntityAction?: "view" | "edit";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    defaultRowAction?: "view" | "edit";
     defaultViewMode?: ViewMode;
     enabledViews?: ViewMode[];
     /**

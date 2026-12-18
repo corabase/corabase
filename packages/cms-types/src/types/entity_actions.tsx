@@ -11,7 +11,7 @@ import type { AdminCollection } from "@corabase/cms-types";
  * A entity action is a custom action that can be performed on a entity.
  * They are displayed in the entity view and in the collection view.
  */
-export interface EntityAction<M extends Record<string, unknown> = Record<string, unknown>, USER extends User = User> {
+export interface RowAction<M extends Record<string, unknown> = Record<string, unknown>, USER extends User = User> {
     /**
      * Title of the action
      */
@@ -30,7 +30,7 @@ export interface EntityAction<M extends Record<string, unknown> = Record<string,
     /**
      * Key of the action. You only need to provide this if you want to
      * override the default actions, or if you are not passing the action
-     * directly to the `entityActions` prop of a collection.
+     * directly to the `rowActions` prop of a collection.
      * You can define your actions at the app level, in which case you
      * must provide a key.
      * The default actions are:
@@ -47,7 +47,7 @@ export interface EntityAction<M extends Record<string, unknown> = Record<string,
      * which is plain `.ts` with no React dependency — an element would drag the
      * whole UI layer into a backend that only loads the collection for its schema.
      * It also matches how every other icon in a collection is written
-     * (`admin.icon`, `entityViews[].icon`), which were already strings while this
+     * (`admin.icon`, `rowViews[].icon`), which were already strings while this
      * one alone was not.
      */
     icon?: React.ReactElement | string;
@@ -56,13 +56,13 @@ export interface EntityAction<M extends Record<string, unknown> = Record<string,
      * Callback when the action is clicked
      * @param props
      */
-    onClick(props: EntityActionClickProps<M, USER>): Promise<void> | void;
+    onClick(props: RowActionClickProps<M, USER>): Promise<void> | void;
 
     /**
      * Optional callback in case you want to disable the action
      * @param props
      */
-    isEnabled?(props: EntityActionClickProps<M, USER>): boolean;
+    isEnabled?(props: RowActionClickProps<M, USER>): boolean;
 
     /**
      * Why the action is unavailable, asked only when {@link isEnabled} returns
@@ -77,7 +77,7 @@ export interface EntityAction<M extends Record<string, unknown> = Record<string,
      * function-typed property is checked strictly against `M`, which made an
      * `AdminCollection<Product>` no longer an `AdminCollection`.
      */
-    disabledReason?(props: EntityActionClickProps<M, USER>): string | undefined;
+    disabledReason?(props: RowActionClickProps<M, USER>): string | undefined;
 
     /**
      * When true, this action is rendered inline on each row in the list view.
@@ -112,7 +112,7 @@ export interface EntityAction<M extends Record<string, unknown> = Record<string,
 
 }
 
-export type EntityActionClickProps<M extends Record<string, unknown>, USER extends User = User> = {
+export type RowActionClickProps<M extends Record<string, unknown>, USER extends User = User> = {
     /**
      * The record the action runs on, as the server sends the row — the shape
      * `useRows` and `context.data` return: dates as ISO strings, a belongsTo
@@ -156,7 +156,7 @@ export type EntityActionClickProps<M extends Record<string, unknown>, USER exten
     /**
      * If the action is rendered in the form, is it open in a side panel or full screen?
      */
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
 
     /**
      * Optional selection controller, present if the action is being called from a collection view

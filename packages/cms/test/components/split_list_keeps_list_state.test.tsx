@@ -14,7 +14,7 @@
 import React from "react";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { act, render } from "@testing-library/react";
-import type { EntityTableController } from "@corabase/cms-types";
+import type { AdminTableController } from "@corabase/cms-types";
 
 const mockNavigate = jest.fn();
 jest.mock("react-router", () => ({

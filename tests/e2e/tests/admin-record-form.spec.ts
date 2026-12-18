@@ -185,7 +185,7 @@ test.describe("record form", () => {
     test("a post's tags can be edited in its form", async ({ page, request }) => {
         // Posts put `tags` (a many-to-many) in the form's rail. A
         // many-relation the record lists as a tab is left out of the form,
-        // but tags are `hideFromEntityViews`: no tab, so the picker stays.
+        // but tags are `hideFromRowViews`: no tab, so the picker stays.
         const [post] = await fetchRows(request, "posts", "limit=1");
         await go(page, `/c/posts/${post.id}/edit`);
         await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(String(post.title), { timeout: 30_000 });

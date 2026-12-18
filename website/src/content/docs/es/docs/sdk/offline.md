@@ -1,5 +1,5 @@
 ---
-sourceHash: a53b6609d6c01c53
+sourceHash: e670ec9bba453964
 title: Sincronización offline y local-first
 sidebar_label: Offline
 description: Habilite el motor de sincronización local-first del SDK tipado de Corabase — una base de datos local de filas, escrituras offline instantáneas con rollback y consultas en vivo reactivas.
@@ -78,7 +78,7 @@ Cada escritura en cola es una petición por defecto, por lo que 500 filas escrit
 
 ### Escrituras puestas en cola por una versión anterior
 
-La cola almacena una escritura como los valores que envía —claves para relaciones, listas de números para vectores, `{ latitude, longitude }` para puntos, texto ISO para fechas— y las filas en caché como las filas del servidor. Una escritura puesta en cola offline por la versión anterior del SDK, que las almacenaba como clases (`EntityRelation`, `GeoPoint`, `Vector`), se convierte a esos valores cuando se vuelve a leer y se reproduce normalmente: nada de lo encolado antes de la actualización se pierde. Un SDK más antiguo que encuentre una escritura encolada por este la dejará en cola.
+La cola almacena una escritura como los valores que envía —claves para relaciones, listas de números para vectores, `{ latitude, longitude }` para puntos, texto ISO para fechas— y las filas en caché como las filas del servidor. Una escritura puesta en cola offline por la versión anterior del SDK, que las almacenaba como clases (`RowRelation`, `GeoPoint`, `Vector`), se convierte a esos valores cuando se vuelve a leer y se reproduce normalmente: nada de lo encolado antes de la actualización se pierde. Un SDK más antiguo que encuentre una escritura encolada por este la dejará en cola.
 
 ## Consultas en vivo
 

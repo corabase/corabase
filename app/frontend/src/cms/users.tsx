@@ -5,7 +5,7 @@ import { text, copyToClipboard } from "./lib/actions";
 export const usersCms = customizeTable<typeof users>("users", {
     icon: "Users",
     group: "Settings",
-    entityActions: [
+    rowActions: [
         {
             key: "copy_email",
             name: "Copy email address",
@@ -16,7 +16,7 @@ export const usersCms = customizeTable<typeof users>("users", {
                 copyToClipboard(context, String(row.email), "Email address copied")
         }
     ],
-    openEntityMode: "dialog",
+    openRowMode: "dialog",
     disableDefaultActions: ["copy"],
     sort: [
         ["roles", "desc"],

@@ -4,10 +4,10 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import type { SecurityOperation, User } from "@corabase/types";
-import type { Entity } from "@corabase/cms-types";
+import type { AdminRow } from "@corabase/cms-types";
 import { col, defineAuthTable, defineTable, rel } from "@corabase/types";
 import { compileTables } from "@corabase/common";
-import { checkOperation, getEntityChildViews, resolveCollectionRelations } from "@corabase/cms-types";
+import { checkOperation, getRowChildViews, resolveCollectionRelations } from "@corabase/cms-types";
 import { getDefaultFieldId } from "../../src/components/field_ids";
 import { collectionsFromTables } from "../../src/tables";
 
@@ -76,7 +76,7 @@ const user = (roles: string[], uid = "u-1"): { user: User } => ({
 const anonymous: { user: User | null } = { user: null };
 const OPS: SecurityOperation[] = ["select", "insert", "update", "delete"];
 const allowed = (caller: { user: User | null }, values: Record<string, unknown> | null = null): SecurityOperation[] => {
-    const entity: Entity | null = values ? { id: "1", path: "posts", values } : null;
+    const entity: AdminRow | null = values ? { id: "1", path: "posts", values } : null;
     return OPS.filter(op => checkOperation(projectedPosts, caller, entity, op));
 };
 
@@ -125,7 +125,7 @@ describe("posts, compiled and projected", () => {
         expect(projectedPosts.properties.author).toMatchObject({ validation: { required: true } });
         expect(relations.tags).toMatchObject({ kind: "manyToMany", through: { table: "posts_tags" } });
         expect(relations.tags.target()).toBe(projectedTags);
-        expect(getEntityChildViews(projectedPosts).map(view => view.key)).toEqual(["tags"]);
+        expect(getRowChildViews(projectedPosts).map(view => view.key)).toEqual(["tags"]);
     });
 
     it("carries the table features, and leaves presentation to the panel", () => {

@@ -1,5 +1,5 @@
 import { FindParams, OrderByTuple, SDKTableClient } from "@corabase/types";
-import { EntitySelection, RowSelection, SelectionQuery, CollectionConfig, resolvePrimaryKeys, Entity } from "@corabase/cms-types";
+import { AdminRowSelection, RowSelection, SelectionQuery, CollectionConfig, resolvePrimaryKeys, AdminRow } from "@corabase/cms-types";
 import { buildCompositeId } from "@corabase/common";
 import { getRelationIncludeParams } from "@corabase/app";
 import { EntityPageAccessor, walkEntityPages } from "../util/entity_pages";
@@ -95,7 +95,7 @@ export interface ResolveSelectionParams<M extends Record<string, unknown>> {
  * @internal
  */
 export interface ResolveEntitySelectionParams<M extends Record<string, unknown>> {
-    selection: EntitySelection<M>;
+    selection: AdminRowSelection<M>;
     /**
      * Reads the rows a query selection stands for. Only consulted in query
      * mode — an entities selection is already resolved and never hits the
@@ -201,7 +201,7 @@ export async function resolveEntitySelection<M extends Record<string, unknown>>(
     maxRows = MAX_SELECTION_ROWS,
     onProgress,
     signal
-}: ResolveEntitySelectionParams<M>): Promise<Entity<M>[]> {
+}: ResolveEntitySelectionParams<M>): Promise<AdminRow<M>[]> {
 
     if (selection.type === "entities") {
         onProgress?.(selection.entities.length, selection.entities.length);
@@ -242,12 +242,12 @@ async function walkQuerySelection<M extends Record<string, unknown>>({
     query: SelectionQuery<M>;
     count: number | undefined;
     excludedCount: number;
-    keep: (entity: Entity<M>) => boolean;
+    keep: (entity: AdminRow<M>) => boolean;
     pageSize?: number;
     maxRows?: number;
     onProgress?: (loaded: number, total: number | undefined) => void;
     signal?: { aborted: boolean };
-}): Promise<Entity<M>[]> {
+}): Promise<AdminRow<M>[]> {
     // The count was taken when the selection was made, so it can only be a
     // forecast — but it is the one the user was shown and agreed to, and
     // refusing before the walk beats refusing forty pages in.

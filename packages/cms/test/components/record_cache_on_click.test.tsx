@@ -5,7 +5,7 @@ import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import type { Entity } from "@corabase/cms-types";
+import type { AdminRow } from "@corabase/cms-types";
 
 /**
  * A record opened from a list opens with the row's values on screen while its
@@ -23,7 +23,7 @@ if (typeof globalThis.ResizeObserver === "undefined") {
     Object.defineProperty(globalThis, "ResizeObserver", { value: NoopResizeObserver, configurable: true });
 }
 
-const rows: Entity[] = Array.from({ length: 3 }, (_, i) => ({ id: `t${i}`, path: "tasks", values: { name: `Task ${i}` } }));
+const rows: AdminRow[] = Array.from({ length: 3 }, (_, i) => ({ id: `t${i}`, path: "tasks", values: { name: `Task ${i}` } }));
 
 const tableController = {
     data: rows,
@@ -54,7 +54,7 @@ jest.mock("@corabase/app", () => {
         useAuthController: () => ({ user: { uid: "u1" } }),
         useUserConfigurationPersistence: () => undefined,
         useAnalyticsController: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], components: {}, resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], components: {}, resolvedSlots: [] }),
         usePermissions: () => ({ canCreate: () => true, canEdit: () => true, canDelete: () => true }),
         useScrollRestoration: () => undefined,
         useDataTableController: () => tableController,

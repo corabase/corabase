@@ -1,8 +1,8 @@
 /**
  * Master-detail: a record opened from the list view.
  *
- * No demo collection declares `openEntityMode: "split"`, but the list view
- * resolves to it (`resolveOpenEntityMode`: list and cards are master-detail
+ * No demo collection declares `openRowMode: "split"`, but the list view
+ * resolves to it (`resolveOpenRowMode`: list and cards are master-detail
  * unless a collection says otherwise), so orders in their list view are the
  * split under test. Wide, the list and the record sit side by side; narrow,
  * the record takes the screen and the list comes back when it is closed —

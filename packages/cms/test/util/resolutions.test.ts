@@ -2,72 +2,72 @@
  * @jest-environment jsdom
  */
 import {
-    resolveEntityView,
-    resolveEntityAction,
+    resolveRowView,
+    resolveRowAction,
     resolveCollectionViews,
     resolvedSelectedEntityView
 } from "../../src/util/resolutions";
 import type {
-    EntityCustomView,
-    EntityAction,
+    RowCustomView,
+    RowAction,
     CollectionCustomView,
     CustomizationController
 } from "@corabase/cms-types";
 import { fakeCustomization } from "../helpers/fakes";
 
 // ---------------------------------------------------------------------------
-// resolveEntityView
+// resolveRowView
 // ---------------------------------------------------------------------------
-describe("resolveEntityView", () => {
-    const view1: EntityCustomView = { key: "overview",
+describe("resolveRowView", () => {
+    const view1: RowCustomView = { key: "overview",
 name: "Overview",
 Builder: jest.fn() };
-    const view2: EntityCustomView = { key: "analytics",
+    const view2: RowCustomView = { key: "analytics",
 name: "Analytics",
 Builder: jest.fn() };
     const contextViews = [view1, view2];
 
     it("returns the view object directly when not a string", () => {
-        expect(resolveEntityView(view1)).toBe(view1);
+        expect(resolveRowView(view1)).toBe(view1);
     });
 
-    it("resolves a string key to a matching EntityCustomView", () => {
-        expect(resolveEntityView("analytics", contextViews)).toBe(view2);
+    it("resolves a string key to a matching RowCustomView", () => {
+        expect(resolveRowView("analytics", contextViews)).toBe(view2);
     });
 
     it("returns undefined when string key has no match", () => {
-        expect(resolveEntityView("missing", contextViews)).toBeUndefined();
+        expect(resolveRowView("missing", contextViews)).toBeUndefined();
     });
 
     it("returns undefined when string key and no context views provided", () => {
-        expect(resolveEntityView("overview", undefined)).toBeUndefined();
+        expect(resolveRowView("overview", undefined)).toBeUndefined();
     });
 });
 
 // ---------------------------------------------------------------------------
-// resolveEntityAction
+// resolveRowAction
 // ---------------------------------------------------------------------------
-describe("resolveEntityAction", () => {
-    const action1: EntityAction = { key: "publish",
-name: "Publish" } as EntityAction;
-    const action2: EntityAction = { key: "archive",
-name: "Archive" } as EntityAction;
+describe("resolveRowAction", () => {
+    const action1: RowAction = { key: "publish",
+name: "Publish" } as RowAction;
+    const action2: RowAction = { key: "archive",
+name: "Archive" } as RowAction;
     const contextActions = [action1, action2];
 
     it("returns the action object directly when not a string", () => {
-        expect(resolveEntityAction(action1)).toBe(action1);
+        expect(resolveRowAction(action1)).toBe(action1);
     });
 
-    it("resolves a string key to a matching EntityAction", () => {
-        expect(resolveEntityAction("archive", contextActions)).toBe(action2);
+    it("resolves a string key to a matching RowAction", () => {
+        expect(resolveRowAction("archive", contextActions)).toBe(action2);
     });
 
     it("returns undefined when string key has no match", () => {
-        expect(resolveEntityAction("missing", contextActions)).toBeUndefined();
+        expect(resolveRowAction("missing", contextActions)).toBeUndefined();
     });
 
     it("returns undefined when string key and no context actions provided", () => {
-        expect(resolveEntityAction("publish", undefined)).toBeUndefined();
+        expect(resolveRowAction("publish", undefined)).toBeUndefined();
     });
 });
 
@@ -75,21 +75,21 @@ name: "Archive" } as EntityAction;
 // resolvedSelectedEntityView
 // ---------------------------------------------------------------------------
 describe("resolvedSelectedEntityView", () => {
-    const view1: EntityCustomView = {
+    const view1: RowCustomView = {
         key: "overview",
         name: "Overview",
         Builder: jest.fn(),
         includeActions: false
     };
 
-    const view2: EntityCustomView = {
+    const view2: RowCustomView = {
         key: "form",
         name: "Form",
         Builder: jest.fn(),
         includeActions: true
     };
 
-    const mockCustomizationController = fakeCustomization({ entityViews: [view1, view2] });
+    const mockCustomizationController = fakeCustomization({ rowViews: [view1, view2] });
 
     it("resolves all custom views", () => {
         const result = resolvedSelectedEntityView(

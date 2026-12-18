@@ -4,7 +4,7 @@
 /**
  * A customization, rendered: the record form of a customized table draws the
  * `Field` component the customization imported by value, and an entity action
- * whose `onClick` calls `updateRecord` writes through the panel's data layer,
+ * whose `onClick` calls `updateRow` writes through the panel's data layer,
  * says so, and the form shows the new value.
  */
 import React from "react";
@@ -16,7 +16,7 @@ import { col, defineTable } from "@corabase/types";
 import { compileTables } from "@corabase/common";
 import type { FieldProps } from "@corabase/cms-types";
 import { Corabase } from "@corabase/app";
-import { CollectionPanel, CollectionsProvider, customizeTable, RecordForm, updateRecord } from "@corabase/cms";
+import { CollectionPanel, CollectionsProvider, customizeTable, RowForm, updateRow } from "@corabase/cms";
 import { clearFetchCache } from "../../../app/src/hooks/data/useFetch";
 import { fakeStorageSource } from "../helpers/fakes";
 
@@ -68,14 +68,14 @@ const postsCms = customizeTable<typeof posts>("posts", {
         content: { Field: CustomMarkdownEditor },
         status: { enumLabels: { draft: { label: "Draft", color: "gray" }, published: { label: "Published", color: "green" } } }
     },
-    entityActions: [{
+    rowActions: [{
         key: "publish",
         name: "Publish",
         icon: "Send",
         collapsed: false,
         isEnabled: ({ row }) => row?.status !== "published",
         onClick: ({ id, context }) =>
-            updateRecord(context, "posts", id, { status: "published", publishDate: "2026-11-12T10:00:00.000Z" }, "Published")
+            updateRow(context, "posts", id, { status: "published", publishDate: "2026-11-12T10:00:00.000Z" }, "Published")
     }]
 });
 
@@ -130,7 +130,7 @@ beforeEach(() => {
 
 describe("a customized table, rendered", () => {
     it("draws the customization's Field component, by value, with the record's value", async () => {
-        renderIn(<RecordForm collection={"posts"} id={"p1"}/>);
+        renderIn(<RowForm collection={"posts"} id={"p1"}/>);
         const editor = await screen.findByTestId("custom-markdown-editor");
         expect(editor).toHaveProperty("value", "# Hello");
         // The fields the customization left alone keep the built-in controls.
@@ -142,7 +142,7 @@ describe("a customized table, rendered", () => {
         expect(screen.getByTestId("custom-markdown-editor")).toHaveProperty("value", "# Hello again");
     });
 
-    it("runs an entity action that writes the record with updateRecord", async () => {
+    it("runs an entity action that writes the record with updateRow", async () => {
         renderIn(<CollectionPanel collection={"posts"} viewMode={"cards"}/>);
         expect(await screen.findByText("Hello world")).toBeTruthy();
 
@@ -155,7 +155,7 @@ describe("a customized table, rendered", () => {
             expect.objectContaining({ id: "p1", values: expect.objectContaining({ status: "published", publishDate: "2026-11-12T10:00:00.000Z" }) })
         ]));
         expect(rows[0]).toMatchObject({ id: "p1", status: "published" });
-        // The snackbar `updateRecord` opens.
+        // The snackbar `updateRow` opens.
         expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("Published"));
     });
 

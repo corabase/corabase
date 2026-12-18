@@ -166,8 +166,8 @@ override map does not name a props type per key — `ComponentOverride<P>` defau
 `P` to `Record<string, unknown>` — so type the parameter yourself, or pass a type
 argument, when you want the props checked. A few of the built-ins do export a
 props type you can import and reuse: `CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps`
-and `FilterFieldBindingProps` (`@corabase/cms-types`); `EntityFormProps`,
-`EntityFormBindingProps`, `EntityFormActionsProps`, `CollectionTableBindingProps`,
+and `FilterFieldBindingProps` (`@corabase/cms-types`); `AdminRowFormProps`,
+`RowFormBindingProps`, `RowFormActionsProps`, `CollectionTableBindingProps`,
 `DetailViewBindingProps`, `DrawerNavigationItemProps` and
 `DrawerNavigationGroupProps` (`@corabase/cms`); `LoginViewProps`
 (`@corabase/app`). The rest have no exported props type — write the shape you

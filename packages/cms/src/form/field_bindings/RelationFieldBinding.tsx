@@ -9,7 +9,7 @@ import { FormDensityContext } from "../FormFieldsContext";
 import { EntityPreviewContainer } from "../../components/EntityPreviewBinding";
 import { ErrorView, IconForView, useTranslation } from "@corabase/app";
 import { getIconForProperty } from "../../util/property_utils";
-import { getRelationFrom, resolveRelationProperty, getCollectionDataPath, Relation, normalizeToEntityRelation, Entity } from "@corabase/cms-types";
+import { getRelationFrom, resolveRelationProperty, getCollectionDataPath, Relation, normalizeToRowRelation, AdminRow } from "@corabase/cms-types";
 import { cls } from "@corabase/ui";
 import { RelationPreview } from "../../preview";
 import { RelationSelector } from "../../components/RelationSelector";
@@ -75,7 +75,7 @@ function RelationSelectorBinding({
     manyRelation
 }: FieldProps<RelationProperty> & { relation: Relation; manyRelation: boolean }) {
     const isInspector = useContext(FormDensityContext) === "inspector";
-    const normalizedSingle = (!manyRelation && value && !Array.isArray(value)) ? normalizeToEntityRelation(value) : null;
+    const normalizedSingle = (!manyRelation && value && !Array.isArray(value)) ? normalizeToRowRelation(value) : null;
     const singleValue = normalizedSingle ?? null;
     const multipleValue = (manyRelation && Array.isArray(value)) ? value : [];
 
@@ -134,7 +134,7 @@ function SingleRelationFieldBinding({
     relation
 }: FieldProps<RelationProperty> & { relation: Relation | undefined }) {
     const { t } = useTranslation();
-    const normalizedValue = value && !Array.isArray(value) ? normalizeToEntityRelation(value) : null;
+    const normalizedValue = value && !Array.isArray(value) ? normalizeToRowRelation(value) : null;
     const validValue = !!normalizedValue;
 
     const collection = relation?.target();
@@ -143,7 +143,7 @@ function SingleRelationFieldBinding({
         throw Error(`Couldn't find the corresponding collection for the relation: ${propertyKey}`);
     }
 
-    const onSingleEntitySelected = useCallback((e: Entity<Record<string, unknown>> | null) => {
+    const onSingleEntitySelected = useCallback((e: AdminRow<Record<string, unknown>> | null) => {
         setValue(e ? getRelationFrom(e) : null);
     }, [setValue]);
 
@@ -185,7 +185,7 @@ function SingleRelationFieldBinding({
                     size={size}
                     onClick={disabled || isSubmitting ? undefined : onEntryClick}
                     relation={usedRelation}
-                    includeEntityLink={property.admin?.includeEntityLink}
+                    includeRowLink={property.admin?.includeRowLink}
                     includeId={property.admin?.includeId}
                 />}
 

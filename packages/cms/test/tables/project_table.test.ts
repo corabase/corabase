@@ -42,7 +42,7 @@ describe("the collection", () => {
         // An authored collection that said nothing opened as the list, a record
         // in the side panel: a projected table must open the same way.
         expect(collection).not.toHaveProperty("defaultViewMode");
-        expect(collection).not.toHaveProperty("openEntityMode");
+        expect(collection).not.toHaveProperty("openRowMode");
         expect(collectionFromTable(table("order_items", { columns: [uuidId()] }), { tables: [] }))
             .toMatchObject({ name: "Order Items", singularName: "Order Item" });
     });

@@ -1,7 +1,7 @@
 
 import type { OrderByTuple } from "@corabase/types";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CollectionSize, EntityAction, EntityActionClickProps, EntityTableController, EntitySelectionController, AdminCollection, resolveProperty, Entity } from "@corabase/cms-types";
+import { CollectionSize, RowAction, RowActionClickProps, AdminTableController, AdminSelectionController, AdminCollection, resolveProperty, AdminRow } from "@corabase/cms-types";
 import type { PropertyConfig, Properties, Property, AuthState } from "@corabase/cms-types";
 import {
     ArrowDownIcon,
@@ -29,25 +29,25 @@ import { getDisplayResolver, hasDeclaredDisplay, selectionControllerOf } from "@
 import { useTranslation } from "@corabase/app";
 import { getValueInPath } from "@corabase/utils";
 import { formatCollectionDate } from "../../util/format_collection_date";
-import { loadedRelationName, relationCardinality, resolveRelationDisplayName, useCollectionSlotKeys, useEntitySlots, useImagePlace, type CollectionSlotKeys, type EntityPreviewSlots } from "./usePreviewSlots";
+import { loadedRelationName, relationCardinality, resolveRelationDisplayName, useCollectionSlotKeys, useRowSlots, useImagePlace, type CollectionSlotKeys, type RowPreviewSlots } from "./usePreviewSlots";
 import { SlotValue, TagChips } from "./SlotValue";
 import { Highlighted } from "./SearchHighlight";
 import { useSearchExplanation, MatchExplanation, fieldLabel } from "./SearchExplanation";
 import { useAdminContext } from "../../hooks/useAdminContext";
 import { RowActionsSlot } from "./RowActions";
-import { resolveEntityAction } from "../../util/resolutions";
-import { entityActionName, resolveEntityActionState } from "../../util/entity_actions";
-import { rowOfEntity } from "@corabase/app";
+import { resolveRowAction } from "../../util/resolutions";
+import { rowActionName, resolveRowActionState } from "../../util/entity_actions";
+import { rowOfAdminRow } from "@corabase/app";
 import { getSortablePropertyOptions } from "../CollectionTableBinding/column_utils";
 import { getResolvedPropertyInPath } from "../../util/property_utils";
 
 export type CollectionListViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
-    tableController: EntityTableController<M>;
-    onEntityClick?: (entity: Entity<M>) => void;
-    selectionController?: EntitySelectionController<M>;
+    tableController: AdminTableController<M>;
+    onEntityClick?: (entity: AdminRow<M>) => void;
+    selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
-    highlightedEntities?: Entity<M>[];
+    highlightedEntities?: AdminRow<M>[];
     emptyComponent?: React.ReactNode;
 
     /**
@@ -69,7 +69,7 @@ export type CollectionListViewBindingProps<M extends Record<string, unknown> = R
      * Callback to get entity actions for a given entity.
      * Only actions with `showActionsInListView: true` will be rendered.
      */
-    getActionsForEntity?: (params: { entity?: Entity<M>, customEntityActions?: EntityAction[] }) => EntityAction[];
+    getActionsForEntity?: (params: { entity?: AdminRow<M>, customEntityActions?: RowAction[] }) => RowAction[];
 
     /**
      * Full path of the collection, used as context for action handlers.
@@ -79,7 +79,7 @@ export type CollectionListViewBindingProps<M extends Record<string, unknown> = R
     /**
      * How entities open when an action triggers navigation.
      */
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
 };
 
 /**
@@ -216,7 +216,7 @@ const ACTION_BUTTON_GAP = 2;
 const ACTIONS_SAMPLE_SIZE = 20;
 
 /** Stable empty array for when no list-view actions are available. */
-const EMPTY_LIST_VIEW_ACTIONS: EntityAction[] = [];
+const EMPTY_LIST_VIEW_ACTIONS: RowAction[] = [];
 
 /**
  * Returns true if a property type should NOT be rendered via
@@ -345,7 +345,7 @@ export function CollectionListViewBinding<M extends Record<string, unknown> = Re
     selectedEntityId,
     getActionsForEntity,
     path,
-    openEntityMode
+    openRowMode
 }: CollectionListViewBindingProps<M>) {
     const authController = useAuthController();
     const customizationController = useCustomizationController();
@@ -690,16 +690,16 @@ export function CollectionListViewBinding<M extends Record<string, unknown> = Re
     }, [filteredKeys, sortedKeys, lastFilteredKeys, lastSortedKeys, shownKeys, resolvedCollection, sortableKeys]);
 
     // ── Compute list-view-visible actions per entity ──
-    const getListViewActions = useCallback((entity: Entity<M>): EntityAction[] => {
+    const getListViewActions = useCallback((entity: AdminRow<M>): RowAction[] => {
         if (!getActionsForEntity) return EMPTY_LIST_VIEW_ACTIONS;
-        const customEntityActions = (collection.entityActions ?? [])
-            .map(action => resolveEntityAction(action, customizationController.entityActions))
-            .filter(Boolean) as EntityAction<M>[];
+        const customEntityActions = (collection.rowActions ?? [])
+            .map(action => resolveRowAction(action, customizationController.rowActions))
+            .filter(Boolean) as RowAction<M>[];
         const allActions = getActionsForEntity({ entity,
 customEntityActions });
         const shown = allActions.filter(a => a.showActionsInListView);
         return shown.length > 0 ? shown : EMPTY_LIST_VIEW_ACTIONS;
-    }, [getActionsForEntity, collection.entityActions, customizationController.entityActions]);
+    }, [getActionsForEntity, collection.rowActions, customizationController.rowActions]);
 
     // One array per row for as long as the row object and the actions are the
     // same: `ListRow` is memoised, and a new array per render — `filter`
@@ -709,8 +709,8 @@ customEntityActions });
     // `getListViewActions` is the cache's key, not an input: a new actions
     // function has to start an empty cache, so it stays in the array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    const listViewActionsCache = useMemo(() => new WeakMap<Entity<M>, EntityAction[]>(), [getListViewActions]);
-    const listViewActionsFor = useCallback((entity: Entity<M>): EntityAction[] => {
+    const listViewActionsCache = useMemo(() => new WeakMap<AdminRow<M>, RowAction[]>(), [getListViewActions]);
+    const listViewActionsFor = useCallback((entity: AdminRow<M>): RowAction[] => {
         let actions = listViewActionsCache.get(entity);
         if (!actions) {
             actions = getListViewActions(entity);
@@ -734,7 +734,7 @@ customEntityActions });
      * Needs a thumbnail to ride on: at `xs` there is none, so the checkbox keeps
      * its cell.
      */
-    const combineSelection = openEntityMode === "split" && selectedEntityId !== undefined && showImage;
+    const combineSelection = openRowMode === "split" && selectedEntityId !== undefined && showImage;
 
     /**
      * How much room the action buttons take, reserved identically in the header
@@ -786,7 +786,7 @@ customEntityActions });
         return columns.filter(col => !dropped.has(col.key));
     }, [declaredColumns, requestedColumns, containerWidth, selectionEnabled, combineSelection, showImage, actionsWidth]);
 
-    const handleEntityClick = useCallback((entity: Entity<M>) => {
+    const handleEntityClick = useCallback((entity: AdminRow<M>) => {
         analyticsController.onAnalyticsEvent?.("entity_click", {
             path: entity.path,
             entityId: entity.id
@@ -799,15 +799,15 @@ customEntityActions });
     // every row on each tick to redraw the one that was ticked.
     const selectionControllerRef = useRef(selectionController);
     selectionControllerRef.current = selectionController;
-    const handleSelectionChange = useCallback((entity: Entity<M>, selected: boolean) => {
+    const handleSelectionChange = useCallback((entity: AdminRow<M>, selected: boolean) => {
         selectionControllerRef.current?.toggleEntitySelection(entity, selected);
     }, []);
 
-    const isEntitySelected = useCallback((entity: Entity<M>) => {
+    const isEntitySelected = useCallback((entity: AdminRow<M>) => {
         return selectionController?.isEntitySelected(entity) ?? false;
     }, [selectionController]);
 
-    const isEntityHighlighted = useCallback((entity: Entity<M>) => {
+    const isEntityHighlighted = useCallback((entity: AdminRow<M>) => {
         return highlightedEntities?.some(e => e.id === entity.id && e.path === entity.path) ?? false;
     }, [highlightedEntities]);
 
@@ -823,7 +823,7 @@ customEntityActions });
     );
     const highlightedIds = useMemo(() => new Set(highlightedEntities?.map(e => e.id)), [highlightedEntities]);
 
-    const handleRowSelectionChange = useCallback((entity: Entity<M>, selected: boolean) => {
+    const handleRowSelectionChange = useCallback((entity: AdminRow<M>, selected: boolean) => {
         handleSelectionChange(entity, selected);
     }, [handleSelectionChange]);
 
@@ -903,7 +903,7 @@ position });
 
     return (
         <div ref={containerRef} className="w-full">
-            <ListView<Entity<M>>
+            <ListView<AdminRow<M>>
                 data={sparseData ?? data}
                 onRowsRendered={onRowsRendered}
                 dataLoading={dataLoading}
@@ -958,11 +958,11 @@ position });
                                 // `isEnabled` with it — so a row without any
                                 // is not drawn again for every selection.
                                 selectionController={listViewActions.length > 0 ? selectionController : undefined}
-                                openEntityMode={openEntityMode}
+                                openRowMode={openRowMode}
                             />
                         </div>
                     );
-                }, [resolvedCollection, selectionEnabled, combineSelection, visibleColumns, slotKeys, rowClasses, showImage, size, selectedEntityId, listViewActionsFor, actionsWidth, context, path, selectionController, openEntityMode, handleRowSelectionChange, handleEntityClick, searchString])}
+                }, [resolvedCollection, selectionEnabled, combineSelection, visibleColumns, slotKeys, rowClasses, showImage, size, selectedEntityId, listViewActionsFor, actionsWidth, context, path, selectionController, openRowMode, handleRowSelectionChange, handleEntityClick, searchString])}
             />
         </div>
     );
@@ -997,17 +997,17 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
     context,
     path,
     selectionController,
-    openEntityMode,
+    openRowMode,
     searchString
 }: {
-    entity: Entity<M>;
+    entity: AdminRow<M>;
     /** The active search, so a row can show where it matched. */
     searchString?: string;
     collection: AdminCollection<M>;
-    onClick?: (entity: Entity<M>) => void;
+    onClick?: (entity: AdminRow<M>) => void;
     selected?: boolean;
     highlighted?: boolean;
-    onSelectionChange?: (entity: Entity<M>, selected: boolean) => void;
+    onSelectionChange?: (entity: AdminRow<M>, selected: boolean) => void;
     selectionEnabled?: boolean;
     /**
      * Fold the selection checkbox onto the thumbnail instead of giving it a cell
@@ -1023,21 +1023,21 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
     size: CollectionSize;
     isLast: boolean;
     isActive?: boolean;
-    listViewActions?: EntityAction[];
+    listViewActions?: RowAction[];
     /** Reserved width of the actions cell, shared with the header. */
     actionsWidth?: number;
     context?: ReturnType<typeof useAdminContext>;
     path?: string;
-    selectionController?: EntitySelectionController<M>;
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    selectionController?: AdminSelectionController<M>;
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
 }) {
     const { t } = useTranslation();
     // ── Resolve slots ──
     // A hook now, not a pure call: a `display` resolver may have to fetch what
     // fills a slot, so the row subscribes to the result and re-renders when it
     // lands. `ListRow` is memoized, which is what keeps that to the one row.
-    const slots = useEntitySlots(
-        entity as Entity<Record<string, unknown>>,
+    const slots = useRowSlots(
+        entity as AdminRow<Record<string, unknown>>,
         collection as AdminCollection<Record<string, unknown>>,
         slotKeys
     );
@@ -1273,9 +1273,9 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
                     style={{ minWidth: actionsWidth }}
                     onClick={(e) => e.stopPropagation()}>
                     {listViewActions.map((action, index) => {
-                        const clickProps: EntityActionClickProps<Record<string, unknown>> = {
+                        const clickProps: RowActionClickProps<Record<string, unknown>> = {
                             view: "collection",
-                            row: rowOfEntity(entity, collection),
+                            row: rowOfAdminRow(entity, collection),
                             id: String(entity.id),
                             path: path ?? entity.path,
                             collection,
@@ -1284,11 +1284,11 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
                             selectionController: selectionController
                                 ? selectionControllerOf(selectionController, collection, path ?? entity.path)
                                 : undefined,
-                            openEntityMode: openEntityMode ?? collection?.openEntityMode ?? "full_screen"
+                            openRowMode: openRowMode ?? collection?.openRowMode ?? "full_screen"
                         };
                         // Asked here as the record's own action bar asks it.
-                        const { enabled, disabledReason } = resolveEntityActionState(action, clickProps);
-                        const name = entityActionName(action, t);
+                        const { enabled, disabledReason } = resolveRowActionState(action, clickProps);
+                        const name = rowActionName(action, t);
                         // Wrapped when disabled: the icon then takes no pointer
                         // events, and the tooltip saying why has to open anyway.
                         return (
@@ -1309,19 +1309,19 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
                     })}
                 </div>
             )}
-            <RowActionsSlot entity={entity as Entity<Record<string, unknown>>} collection={collection as AdminCollection}
+            <RowActionsSlot entity={entity as AdminRow<Record<string, unknown>>} collection={collection as AdminCollection}
                 path={path} className={"flex items-center gap-1 flex-shrink-0 ml-2"}/>
         </div>
     );
 }) as <M extends Record<string, unknown>>(props: {
-    entity: Entity<M>;
+    entity: AdminRow<M>;
     collection: AdminCollection<M>;
     /** The active search, so a row can show where it matched. */
     searchString?: string;
-    onClick?: (entity: Entity<M>) => void;
+    onClick?: (entity: AdminRow<M>) => void;
     selected?: boolean;
     highlighted?: boolean;
-    onSelectionChange?: (entity: Entity<M>, selected: boolean) => void;
+    onSelectionChange?: (entity: AdminRow<M>, selected: boolean) => void;
     selectionEnabled?: boolean;
     combineSelection?: boolean;
     columns: ListColumn[];
@@ -1331,13 +1331,13 @@ const ListRow = React.memo(function ListRow<M extends Record<string, unknown>>({
     size: CollectionSize;
     isLast: boolean;
     isActive?: boolean;
-    listViewActions?: EntityAction[];
+    listViewActions?: RowAction[];
     /** Reserved width of the actions cell, shared with the header. */
     actionsWidth?: number;
     context?: ReturnType<typeof useAdminContext>;
     path?: string;
-    selectionController?: EntitySelectionController<M>;
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    selectionController?: AdminSelectionController<M>;
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
 }) => React.ReactElement;
 
 /**
@@ -1354,8 +1354,8 @@ function ListCell<M extends Record<string, unknown>>({
     slots
 }: {
     column: ListColumn;
-    entity: Entity<M>;
-    slots: EntityPreviewSlots;
+    entity: AdminRow<M>;
+    slots: RowPreviewSlots;
 }) {
     const relativeTimeLabels = useUiLabels().relativeTime;
     const { propertyConfigs } = useCustomizationController();

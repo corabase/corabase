@@ -1,6 +1,6 @@
 import React, { useCallback, useContext } from "react";
 import { deepEqual as equal } from "fast-equals";
-import type { AdminCollection, ResolvePropertyProps, Property, Entity, AuthState } from "@corabase/cms-types";
+import type { AdminCollection, ResolvePropertyProps, Property, AdminRow, AuthState } from "@corabase/cms-types";
 import type { ResolvedFormField } from "@corabase/app";
 import { isHidden, useAuthController, useCustomizationController, useCorabaseContext } from "@corabase/app";
 import { effectiveAccess } from "@corabase/cms-types";
@@ -9,7 +9,7 @@ import { FormexController, useFormexSelector } from "@corabase/forms";
 
 import type { FormContext, PropertyFieldBindingProps } from "../types/fields";
 import { AdditionalFieldValue } from "../components/AdditionalFieldValue";
-import { rowOfEntity } from "@corabase/app";
+import { rowOfAdminRow } from "@corabase/app";
 import { FieldBlock, isSelfLabellingProperty, LABEL_ICON_SIZE, spanClass } from "./components/FieldBlock";
 import { labelsInsideControl } from "./label_placement";
 import { PropertyFieldBinding } from "./PropertyFieldBinding";
@@ -22,7 +22,7 @@ type CollectionProperty = NonNullable<AdminCollection["properties"][string]>;
  * What a record form gives every field it renders: the rules that place,
  * label, disable and hide one, and the context it binds to.
  *
- * `EntityForm` provides it, and every field of the form is drawn through
+ * `AdminRowForm` provides it, and every field of the form is drawn through
  * {@link FormFieldsContextValue.renderField} — the generated sections, the
  * rail and `<FormField>` alike — so a field has one set of rules wherever it
  * sits.
@@ -35,9 +35,9 @@ export interface FormFieldsContextValue {
     collection: AdminCollection<Values>;
     path: string;
     entityId?: string | number;
-    entity?: Entity<Values>;
+    entity?: AdminRow<Values>;
     status: "new" | "existing" | "copy";
-    /** The memoised context the bindings take; see `EntityForm`. */
+    /** The memoised context the bindings take; see `AdminRowForm`. */
     fieldContext: FormContext<Values>;
     /** What the form opened with, which `conditions` read as the previous values. */
     previousValues: Partial<Values>;
@@ -174,7 +174,7 @@ const FormFieldCell = React.memo(function FieldCell({ field }: { field: Resolved
         if (!AdditionalFieldBuilder && !additionalField.value) {
             throw new Error("When using additional fields you need to provide a Builder or a value");
         }
-        const row = rowOfEntity(entity, collection);
+        const row = rowOfAdminRow(entity, collection);
         const id = String(entity.id);
         const child = AdditionalFieldBuilder
             ? <AdditionalFieldBuilder row={row} id={id} context={corabaseContext}/>

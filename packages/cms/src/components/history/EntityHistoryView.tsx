@@ -1,6 +1,6 @@
 
-import type { EntityCustomViewParams, Entity } from "@corabase/cms-types";
-import { hasEntityId } from "../../util/identity";
+import type { RowCustomViewParams, AdminRow } from "@corabase/cms-types";
+import { hasRowId } from "../../util/identity";
 import { useRef, useEffect } from "react";
 import { cls, IconButton, Label, Tooltip, Typography } from "@corabase/ui";
 import { ErrorBoundary, HistoryIcon } from "@corabase/ui";
@@ -19,9 +19,9 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
     collection,
     formContext,
     refreshToken
-}: Omit<EntityCustomViewParams<M>, "row"> & {
+}: Omit<RowCustomViewParams<M>, "row"> & {
     /** The record whose revisions are listed: the inspector's, which holds the admin's own view model. */
-    entity?: Entity<M>;
+    entity?: AdminRow<M>;
     /** Bumped once per save, so the list picks up the revision it just made. */
     refreshToken?: number;
 }) {
@@ -43,7 +43,7 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
     } = useHistory({
         slug,
         entityId,
-        enabled: hasEntityId(entityId),
+        enabled: hasRowId(entityId),
         pageSize: 10,
         refreshToken
     });

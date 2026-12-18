@@ -5,7 +5,7 @@ import React from "react";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import type { PostgresProperties, Entity } from "@corabase/cms-types";
+import type { PostgresProperties, AdminRow } from "@corabase/cms-types";
 
 /**
  * The collection view shows what it is given now, not what it was given first.
@@ -33,7 +33,7 @@ const mockState: {
     listeners: Set<() => void>;
     searchString: string | undefined;
     controller: Record<string, unknown> | undefined;
-    rows: Entity<Record<string, unknown>>[];
+    rows: AdminRow<Record<string, unknown>>[];
 } = { tick: 0, listeners: new Set(), searchString: undefined, controller: undefined, rows: [] };
 
 /** The table controller's state changes, as a search typed in the toolbar does. */
@@ -76,7 +76,7 @@ jest.mock("@corabase/app", () => {
     const customization = {
         plugins: [],
         propertyConfigs: {},
-        entityActions: [],
+        rowActions: [],
         components: {},
         resolvedSlots: [{ slot: "collection.header.action", Component: HeaderProbe }]
     };

@@ -1,5 +1,5 @@
 ---
-sourceHash: 82ffe7ea1d331e43
+sourceHash: d606ffe65936077d
 title: Entitätsansichten (Entity Views)
 sidebar_label: Entity Views
 description: Fügen Sie benutzerdefinierte Tabs und Ansichten zu Entitätsdetailseiten für Vorschauen, Analysen, verknüpfte Daten oder benutzerdefinierte UIs hinzu.
@@ -23,15 +23,15 @@ import type { products } from "../../../backend/schema/products";
 import { ArticlePreview } from "../../../../../components/ArticlePreview";
 
 export const productsCms = customizeTable<typeof products>("products", {
-    entityViews: [
+    rowViews: [
         { key: "preview", name: "Preview", Builder: ArticlePreview, position: "start" },
-        "related",   // registered once on <CorabaseCMS entityViews>
+        "related",   // registered once on <CorabaseCMS rowViews>
     ],
 });
 ```
 
 Ein Eintrag ist entweder eine Ansicht oder der `key` einer Ansicht, die einmalig unter
-`<CorabaseCMS entityViews>` (oder `<Corabase entityViews>`) registriert wurde, für Tabs,
+`<CorabaseCMS rowViews>` (oder `<Corabase rowViews>`) registriert wurde, für Tabs,
 die mehrere Tabellen teilen. Eine registrierte Ansicht wird nur auf den Tabellen angezeigt, die ihren Schlüssel angeben.
 `position: "start"` platziert den Tab vor dem Formular-Tab; andernfalls wird er dahinter eingefügt.
 
@@ -42,9 +42,9 @@ die mehrere Tabellen teilen. Eine registrierte Ansicht wird nur auf den Tabellen
 ```tsx
 // frontend/src/components/ArticlePreview.tsx
 import React from "react";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 
-export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) {
+export function ArticlePreview({ row, modifiedValues }: RowCustomViewParams) {
     // modifiedValues has the unsaved, live form values; row is the saved
     // record. Both are open records, so narrow before rendering.
     const title = String(modifiedValues?.title ?? row?.title ?? "");
@@ -59,13 +59,13 @@ export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) 
 }
 ```
 
-### EntityCustomViewParams
+### RowCustomViewParams
 
 | Prop | Typ | Beschreibung |
 |------|------|-------------|
 | `row` | `Record<string, unknown>` | Der gespeicherte Datensatz, wie ihn der Server für die Zeile sendet: Datumsangaben als ISO-Strings, ein belongsTo als Fremdschlüsselspalte, `id` nur dort, wo die Tabelle diese Spalte besitzt. Nicht vorhanden, solange ein neuer Datensatz erstellt wird |
 | `id` | `string` | Die ID des gespeicherten Datensatzes neben `row`: sein Primärschlüssel als String, bei zusammengesetzten Schlüsseln werden die Teile durch `:::` verbunden. Was `useSidePanel().open` und `useRowWrites().update` erwarten. Nicht vorhanden, solange ein neuer Datensatz erstellt wird |
-| `modifiedValues` | `EntityValues` | Aktuelle Formularwerte inklusive ungespeicherter Änderungen (live während der Benutzereingabe), typisiert für den Editor: ein Datum ist ein `Date` |
+| `modifiedValues` | `RowValues` | Aktuelle Formularwerte inklusive ungespeicherter Änderungen (live während der Benutzereingabe), typisiert für den Editor: ein Datum ist ein `Date` |
 | `formContext` | `FormContext` | Vollständiger Formularkontext |
 | `collection` | `AdminCollection` | Die Collection, wie sie vom CMS aufgelöst wurde |
 

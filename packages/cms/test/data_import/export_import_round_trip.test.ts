@@ -6,16 +6,16 @@ import {
     DataType,
     Properties,
     Property,
-    EntityReference,
-    EntityRelation,
+    RowReference,
+    RowRelation,
     GeoPoint,
     Vector,
-    Entity
+    AdminRow
 } from "@corabase/cms-types";
-import { downloadEntitiesExport, entryToCSVRow, getEntityCSVExportableData } from "../../src/data_export/export/export";
+import { downloadRowsExport, entryToCSVRow, getRowCSVExportableData } from "../../src/data_export/export/export";
 import { parseCsvToObjects } from "../../src/data_import/utils/csv";
 import { mapJsonParse, unflattenObject } from "../../src/data_import/utils/transforms";
-import { ImportCollectionLookup, ImportConversionProblem, convertDataToEntity, convertImportData } from "../../src/data_import/utils/data";
+import { ImportCollectionLookup, ImportConversionProblem, convertDataToAdminRow, convertImportData } from "../../src/data_import/utils/data";
 import { convertFileToJson } from "../../src/data_import/utils/file_to_json";
 import { buildHeadersMappingFromData } from "../../src/data_import/utils/import_columns";
 import { guessIdColumn } from "../../src/data_import/utils/id_column";
@@ -53,14 +53,14 @@ const noAuth = fakeAuthController();
 const noCollections: ImportCollectionLookup = { getCollection: () => undefined };
 
 function roundTrip(values: Record<string, unknown>) {
-    const entity: Entity<Record<string, unknown>> = { id: "1", path: "places", values };
+    const entity: AdminRow<Record<string, unknown>> = { id: "1", path: "places", values };
     const headers = ["id", ...Object.keys(properties)].map(key => ({ key, label: key }));
-    const rows = getEntityCSVExportableData([entity], undefined, properties, headers, "string");
+    const rows = getRowCSVExportableData([entity], undefined, properties, headers, "string");
     const csv = entryToCSVRow(headers.map(h => h.label)) + rows.map(r => entryToCSVRow(r)).join("");
     const parsed = parseCsvToObjects(csv).data.map(mapJsonParse).map(unflattenObject);
     const mapping = Object.fromEntries(Object.keys(properties).map(key => [key, key]));
     const problems: Omit<ImportConversionProblem, "row">[] = [];
-    const imported = convertDataToEntity(noAuth, noCollections,
+    const imported = convertDataToAdminRow(noAuth, noCollections,
         parsed[0], "id", mapping, properties, "places", {}, (p) => problems.push(p));
     return { values: imported.values, problems };
 }
@@ -75,7 +75,7 @@ describe("export → import of a CSV", () => {
     test("reports a geopoint or map cell that is not one, instead of storing the text", () => {
         const properties2 = { location: { type: "geopoint" }, attrs: { type: "map" } } satisfies Properties;
         const problems: Omit<ImportConversionProblem, "row">[] = [];
-        const imported = convertDataToEntity(noAuth, noCollections,
+        const imported = convertDataToAdminRow(noAuth, noCollections,
             { location: "41.9, 12.5", attrs: "red" }, undefined, { location: "location", attrs: "attrs" },
             properties2, "places", {}, (p) => problems.push(p));
         expect(imported.values).toEqual({});
@@ -106,7 +106,7 @@ type RoundTripCase = {
     imported?: unknown;
 };
 
-const author = (id: string) => new EntityReference({ id, path: "authors" });
+const author = (id: string) => new RowReference({ id, path: "authors" });
 
 const fieldCases = {
     text_field: { property: { type: "string" }, value: "Rome, \"the eternal\" city; =1+1 stays text" },
@@ -139,7 +139,7 @@ const fieldCases = {
     },
     // The export writes a relation as the id it points at, and that id is
     // what the import writes back.
-    relation: { property: { type: "relation" }, value: new EntityRelation(7, "authors"), imported: 7 },
+    relation: { property: { type: "relation" }, value: new RowRelation(7, "authors"), imported: 7 },
     date_time: { property: { type: "date", mode: "date_time" }, value: new Date("2024-03-05T10:20:30.000Z") },
     group: {
         property: {
@@ -183,7 +183,7 @@ const edgeCases = {
     boolean_as_text: { property: { type: "string" }, value: "true" },
     relations: {
         property: { type: "relation" },
-        value: [new EntityRelation(7, "authors"), new EntityRelation(8, "authors")],
+        value: [new RowRelation(7, "authors"), new RowRelation(8, "authors")],
         imported: [7, 8]
     },
     nested_key_value: {
@@ -233,8 +233,8 @@ afterEach(() => {
 });
 
 /** The file the export dialog downloads for this record, written by the export itself. */
-function exportFile(entity: Entity<Record<string, unknown>>, options: ExportOptions): File {
-    downloadEntitiesExport({
+function exportFile(entity: AdminRow<Record<string, unknown>>, options: ExportOptions): File {
+    downloadRowsExport({
         data: [entity],
         additionalData: undefined,
         properties: collectionProperties,
@@ -284,7 +284,7 @@ describe("a record of every field type, exported and imported back", () => {
     });
 
     test.each(exportOptions)("$exportType, arrays flattened: $flattenArrays, dates as $dateExportType", async (options) => {
-        const entity: Entity<Record<string, unknown>> = { id: "1", path: "places", values: original };
+        const entity: AdminRow<Record<string, unknown>> = { id: "1", path: "places", values: original };
         const { headersMapping, idColumn, entities, problems } = await importFile(exportFile(entity, options));
 
         expect(idColumn).toBe("id");

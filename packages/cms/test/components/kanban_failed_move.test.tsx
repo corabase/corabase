@@ -6,19 +6,19 @@
  * The move is shown optimistically before the save; when the save failed the
  * failure only reached the console. The board was asked to refresh from two
  * places — the save's error callback and the `catch` after it, since
- * `saveEntityWithCallbacks` calls the callback *and* rethrows — and nothing on
+ * `saveRowWithCallbacks` calls the callback *and* rethrows — and nothing on
  * screen explained why the card then jumped back.
  */
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react";
-import type { AdminCollection, AnalyticsController, CorabaseContext, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AnalyticsController, CorabaseContext, AdminRow } from "@corabase/cms-types";
 import type { BoardItem } from "@corabase/ui";
 import type { BoardDataController } from "../../src/components/CollectionViewBinding/useBoardDataController";
 
 const snackbarOpen = jest.fn();
 
 jest.mock("@corabase/app", () => ({
-    saveEntityWithCallbacks: async ({ afterSaveError }: { afterSaveError?: (e: Error) => void }) => {
+    saveRowWithCallbacks: async ({ afterSaveError }: { afterSaveError?: (e: Error) => void }) => {
         const error = new Error("permission denied for table tasks");
         afterSaveError?.(error);
         throw error;
@@ -34,7 +34,7 @@ type Task = { status: string };
 
 const collection: AdminCollection<Task> = { slug: "tasks", name: "Tasks", properties: {} };
 
-const card: Entity<Task> = { id: "1", path: "tasks", values: { status: "todo" } };
+const card: AdminRow<Task> = { id: "1", path: "tasks", values: { status: "todo" } };
 
 describe("useKanbanDragAndDrop — a refused move", () => {
 
@@ -66,7 +66,7 @@ describe("useKanbanDragAndDrop — a refused move", () => {
             analyticsController: {}
         }));
 
-        const items: BoardItem<Entity<Task>>[] = [{ id: "1", data: card }];
+        const items: BoardItem<AdminRow<Task>>[] = [{ id: "1", data: card }];
         await act(async () => {
             await result.current.handleItemsReorder(items, { itemId: "1", sourceColumn: "todo", targetColumn: "done" });
         });

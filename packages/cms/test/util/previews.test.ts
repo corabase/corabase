@@ -2,8 +2,8 @@
  * @jest-environment jsdom
  */
 import {
-    getEntityPreviewKeys,
-    getEntityTitlePropertyKey,
+    getRowPreviewKeys,
+    getRowTitlePropertyKey,
     resolveTitleToString
 } from "../../src/util/previews";
 import type { AdminCollection, AuthController, PropertyConfig, CollectionConfig, Property } from "@corabase/cms-types";
@@ -14,9 +14,9 @@ const mockAuthController = fakeAuthController({ user: fakeUser("test") });
 const fields: Record<string, PropertyConfig> = {};
 
 // ---------------------------------------------------------------------------
-// getEntityPreviewKeys
+// getRowPreviewKeys
 // ---------------------------------------------------------------------------
-describe("getEntityPreviewKeys", () => {
+describe("getRowPreviewKeys", () => {
     it("returns previewProperties when explicitly passed", () => {
         const collection: AdminCollection = {
             slug: "test",
@@ -31,7 +31,7 @@ name: "Status" }
             }
         };
 
-        const result = getEntityPreviewKeys(mockAuthController, collection, fields, ["title", "status"]);
+        const result = getRowPreviewKeys(mockAuthController, collection, fields, ["title", "status"]);
         expect(result).toEqual(["title", "status"]);
     });
 
@@ -48,7 +48,7 @@ name: "Body" }
             }
         };
 
-        const result = getEntityPreviewKeys(mockAuthController, collection, fields);
+        const result = getRowPreviewKeys(mockAuthController, collection, fields);
         expect(result).toEqual(["body"]);
     });
 
@@ -68,7 +68,7 @@ name: "Extra" }
             }
         };
 
-        const result = getEntityPreviewKeys(mockAuthController, collection, fields);
+        const result = getRowPreviewKeys(mockAuthController, collection, fields);
         expect(result).toHaveLength(3);
         expect(result).toEqual(["title", "body", "count"]);
     });
@@ -88,7 +88,7 @@ name: "Body" }
             }
         };
 
-        const result = getEntityPreviewKeys(mockAuthController, collection, fields);
+        const result = getRowPreviewKeys(mockAuthController, collection, fields);
         expect(result).not.toContain("author");
     });
 
@@ -104,7 +104,7 @@ name: "Tags" }
             }
         };
 
-        const result = getEntityPreviewKeys(mockAuthController, collection, fields);
+        const result = getRowPreviewKeys(mockAuthController, collection, fields);
         expect(result).not.toContain("tags");
     });
 
@@ -121,7 +121,7 @@ name: "Title" }
             }
         };
 
-        const result = getEntityPreviewKeys(mockAuthController, collection, fields);
+        const result = getRowPreviewKeys(mockAuthController, collection, fields);
         expect(result).not.toContain("id");
     });
 
@@ -140,7 +140,7 @@ name: "Body" }
             }
         };
 
-        const result = getEntityPreviewKeys(mockAuthController, collection, fields);
+        const result = getRowPreviewKeys(mockAuthController, collection, fields);
         expect(result).not.toContain("secret");
         expect(result).toContain("title");
         expect(result).toContain("body");
@@ -162,7 +162,7 @@ name: "D" }
             }
         };
 
-        const result = getEntityPreviewKeys(mockAuthController, collection, fields, undefined, 2);
+        const result = getRowPreviewKeys(mockAuthController, collection, fields, undefined, 2);
         expect(result).toHaveLength(2);
     });
 
@@ -176,7 +176,7 @@ name: "Title" }
             }
         };
 
-        const result = getEntityPreviewKeys(mockAuthController, collection, fields, ["title", "nonexistent"]);
+        const result = getRowPreviewKeys(mockAuthController, collection, fields, ["title", "nonexistent"]);
         expect(result).toEqual(["title"]);
     });
 
@@ -210,7 +210,7 @@ name: "Twitter" }
     };
 
     it("does not spend a card line on a Markdown field when plain ones remain", () => {
-        const result = getEntityPreviewKeys(mockAuthController, authorsCollection, fields);
+        const result = getRowPreviewKeys(mockAuthController, authorsCollection, fields);
         expect(result).not.toContain("bio");
         expect(result).toEqual(["name", "email", "twitter"]);
     });
@@ -226,11 +226,11 @@ admin: { markdown: true } }
             }
         };
 
-        expect(getEntityPreviewKeys(mockAuthController, collection, fields)).toEqual(["body"]);
+        expect(getRowPreviewKeys(mockAuthController, collection, fields)).toEqual(["body"]);
     });
 
     it("still returns a Markdown field when the collection asks for it by name", () => {
-        const result = getEntityPreviewKeys(mockAuthController, authorsCollection, fields, ["bio"]);
+        const result = getRowPreviewKeys(mockAuthController, authorsCollection, fields, ["bio"]);
         expect(result).toEqual(["bio"]);
     });
 
@@ -257,7 +257,7 @@ name: "Tag" } }
             }
         };
 
-        const result = getEntityPreviewKeys(mockAuthController, collection, fields);
+        const result = getRowPreviewKeys(mockAuthController, collection, fields);
         expect(result).not.toContain("address");
         expect(result).not.toContain("contacts");
         expect(result).toEqual(["title", "tags"]);
@@ -280,14 +280,14 @@ name: "Status" }
             }
         };
 
-        expect(getEntityPreviewKeys(mockAuthController, collection, fields)).toEqual(["status", "description"]);
+        expect(getRowPreviewKeys(mockAuthController, collection, fields)).toEqual(["status", "description"]);
     });
 });
 
 // ---------------------------------------------------------------------------
-// getEntityTitlePropertyKey
+// getRowTitlePropertyKey
 // ---------------------------------------------------------------------------
-describe("getEntityTitlePropertyKey", () => {
+describe("getRowTitlePropertyKey", () => {
     it("returns the explicit display.title when set", () => {
         const collection: AdminCollection = {
             slug: "test",
@@ -302,7 +302,7 @@ admin: { multiline: true } }
             }
         };
 
-        expect(getEntityTitlePropertyKey(collection)).toBe("name");
+        expect(getRowTitlePropertyKey(collection)).toBe("name");
     });
 
     it("auto-detects first single-line text field as title", () => {
@@ -320,7 +320,7 @@ admin: { multiline: true } }
             }
         };
 
-        expect(getEntityTitlePropertyKey(collection)).toBe("title");
+        expect(getRowTitlePropertyKey(collection)).toBe("title");
     });
 
     it("skips multiline text fields", () => {
@@ -336,7 +336,7 @@ name: "Name" }
             }
         };
 
-        expect(getEntityTitlePropertyKey(collection)).toBe("name");
+        expect(getRowTitlePropertyKey(collection)).toBe("name");
     });
 
     it("skips markdown text fields", () => {
@@ -352,7 +352,7 @@ name: "Slug" }
             }
         };
 
-        expect(getEntityTitlePropertyKey(collection)).toBe("slug");
+        expect(getRowTitlePropertyKey(collection)).toBe("slug");
     });
 
     it("skips storage text fields", () => {
@@ -368,7 +368,7 @@ name: "Label" }
             }
         };
 
-        expect(getEntityTitlePropertyKey(collection)).toBe("label");
+        expect(getRowTitlePropertyKey(collection)).toBe("label");
     });
 
     it("skips isId fields", () => {
@@ -384,7 +384,7 @@ name: "Name" }
             }
         };
 
-        expect(getEntityTitlePropertyKey(collection)).toBe("name");
+        expect(getRowTitlePropertyKey(collection)).toBe("name");
     });
 
     it("returns undefined when no suitable title field exists", () => {
@@ -399,7 +399,7 @@ name: "Flag" }
             }
         };
 
-        expect(getEntityTitlePropertyKey(collection)).toBeUndefined();
+        expect(getRowTitlePropertyKey(collection)).toBeUndefined();
     });
 
     it("skips hidden properties when auto-detecting title", () => {
@@ -415,7 +415,7 @@ name: "Name" }
             }
         };
 
-        expect(getEntityTitlePropertyKey(collection)).toBe("name");
+        expect(getRowTitlePropertyKey(collection)).toBe("name");
     });
 });
 

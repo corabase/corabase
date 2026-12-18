@@ -5,7 +5,7 @@ import React from "react";
 import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { WhereFilterOp } from "@corabase/types";
-import type { DateProperty, Property, Entity } from "@corabase/cms-types";
+import type { DateProperty, Property, AdminRow } from "@corabase/cms-types";
 
 /**
  * The table's date cell and the date filter read and write a date the way the
@@ -62,7 +62,7 @@ const inTokyo = { type: "date", name: "Due", mode: "date_time", timezone: "Asia/
 const startOfThe15th = new Date("2026-03-15T00:00:00.000Z");
 const endOfThe15th = new Date("2026-03-15T23:30:00.000Z");
 
-const entity: Entity<Record<string, unknown>> = { id: "1", path: "tasks", values: {} };
+const entity: AdminRow<Record<string, unknown>> = { id: "1", path: "tasks", values: {} };
 
 function renderCell(property: Property, value: Date | null, updateValue: (value: unknown) => void = () => undefined) {
     const binding = getTableBindingForProperty(property, true);

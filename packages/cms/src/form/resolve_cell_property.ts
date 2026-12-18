@@ -1,4 +1,4 @@
-import type { AuthController, PropertyConfig, Properties, Property, Entity } from "@corabase/cms-types";
+import type { AuthController, PropertyConfig, Properties, Property, AdminRow } from "@corabase/cms-types";
 import { isPropertyBuilder } from "@corabase/cms-types";
 import { resolveFormProperty, resolvePropertiesForValidation } from "./resolve_form_properties";
 
@@ -26,7 +26,7 @@ const resolvedByRow = new WeakMap<object, Map<string, { raw: Property; resolved:
 export function resolveCellProperty(
     property: Property,
     propertyKey: string,
-    entity: Entity<Record<string, unknown>>,
+    entity: AdminRow<Record<string, unknown>>,
     context: CellResolutionContext
 ): Property | null {
     if (!isPropertyBuilder(property) && !property.conditions) return property;

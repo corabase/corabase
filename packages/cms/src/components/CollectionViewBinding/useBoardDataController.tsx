@@ -1,6 +1,6 @@
 
 import { FilterValues } from "@corabase/types";
-import { Entity } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CollectionWindow, CollectionWindowState, copyRow, fromWireRow, getRelationIncludeParams, toWireRow, useData, useDataChangeVersion, useCorabaseContext } from "@corabase/app";
 import type { AdminCollection } from "@corabase/cms-types";
@@ -39,7 +39,7 @@ function shallowEqualValues(
  */
 export interface BoardColumnData<M extends Record<string, unknown> = Record<string, unknown>> {
     /** Entities loaded for this column */
-    entities: Entity<M>[];
+    entities: AdminRow<M>[];
     /** Whether the column is currently loading data */
     loading: boolean;
     /** Whether there are more items to load */
@@ -167,7 +167,7 @@ export function useBoardDataController<M extends Record<string, unknown> = any, 
     const isCleaningUpRef = useRef(false);
 
     // Track items that are currently in an optimistic state (awaiting DB sync)
-    const pendingItemsRef = useRef<Record<string, { entity: Entity<M>, expectedValues: Record<string, any> }>>({});
+    const pendingItemsRef = useRef<Record<string, { entity: AdminRow<M>, expectedValues: Record<string, any> }>>({});
 
     // Stable keys for dependency comparison
     const columnsKey = useMemo(() => [...columns].sort().join(","), [columns]);
@@ -288,7 +288,7 @@ export function useBoardDataController<M extends Record<string, unknown> = any, 
         }));
 
         // onUpdate callback
-        const onUpdate = async (entities: Entity<M>[], state: Omit<CollectionWindowState, "rows">) => {
+        const onUpdate = async (entities: AdminRow<M>[], state: Omit<CollectionWindowState, "rows">) => {
             if (!isCurrent()) return;
             const sequence = ++updateSequence;
 
@@ -475,7 +475,7 @@ values: { ...e.values,
             onChange: (state) => {
                 if (!isCurrent()) return;
                 if (state.rows) {
-                    void onUpdate(state.rows as Entity<M>[], state);
+                    void onUpdate(state.rows as AdminRow<M>[], state);
                     return;
                 }
                 if (state.error) {
@@ -686,7 +686,7 @@ values: { ...e.values,
     const moveItemOptimistically = useCallback((itemId: string, sourceColumn: COLUMN, targetColumn: COLUMN, newValues?: Record<string, any>, newIndex?: number) => {
         setColumnData(prev => {
             const updated = { ...prev };
-            let itemToMove: Entity<M> | undefined;
+            let itemToMove: AdminRow<M> | undefined;
 
             const sourceEntities = [...(updated[sourceColumn]?.entities || [])];
             const itemIndex = sourceEntities.findIndex(e => String(e.id) === itemId);

@@ -16,7 +16,7 @@
  * number.
  */
 import React from "react";
-import type { AdminCollection, PostgresProperties, Entity } from "@corabase/cms-types";
+import type { AdminCollection, PostgresProperties, AdminRow } from "@corabase/cms-types";
 import { beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, render } from "@testing-library/react";
 
@@ -27,7 +27,7 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 
 jest.mock("@corabase/app", () => {
     const actual = jest.requireActual("@corabase/app") as Record<string, unknown>;
-    const customization = { plugins: [], propertyConfigs: {}, locale: undefined, entityActions: [], resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, locale: undefined, rowActions: [], resolvedSlots: [] };
     const translation = { t: (key: string) => key };
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
@@ -94,7 +94,7 @@ function MusicPreview({ value }: { value?: string[] }) {
     return <span data-testid="music-preview">{(value ?? []).map(code => code.toUpperCase()).join(" + ")}</span>;
 }
 
-const rows: Entity[] = [{
+const rows: AdminRow[] = [{
     id: 1,
     path: "games",
     values: {

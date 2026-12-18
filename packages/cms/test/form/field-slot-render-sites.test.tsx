@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 /**
- * `entity.field.before` and `entity.field.after`, rendering around a real field.
+ * `field.before` and `field.after`, rendering around a real field.
  *
  * They render in `PropertyFieldBinding` rather than in each field binding, and
  * that choice is the thing worth pinning: a slot honoured by the string field
@@ -88,16 +88,16 @@ describe("the field slots render around every form field", () => {
         const order = Array.from(container.querySelectorAll("[data-testid]"))
             .map(n => n.getAttribute("data-testid"));
         expect(order).toEqual([
-            "slot:entity.field.before",
+            "slot:field.before",
             "the-field",
-            "slot:entity.field.after"
+            "slot:field.after"
         ]);
     });
 
     test("are told which field they are decorating, by the key the field itself uses", () => {
         renderField("friends[2]");
 
-        for (const slot of ["entity.field.before", "entity.field.after"]) {
+        for (const slot of ["field.before", "field.after"]) {
             expect(seen[slot][0]).toMatchObject({
                 propertyKey: "friends[2]",
                 property: { type: "string", name: "Street" },
@@ -111,6 +111,6 @@ describe("the field slots render around every form field", () => {
 
     test("get the same props, so a contribution can serve both", () => {
         renderField();
-        expect(seen["entity.field.before"][0]).toEqual(seen["entity.field.after"][0]);
+        expect(seen["field.before"][0]).toEqual(seen["field.after"][0]);
     });
 });

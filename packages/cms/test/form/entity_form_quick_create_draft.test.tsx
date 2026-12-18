@@ -12,7 +12,7 @@
 import React from "react";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { act, render } from "@testing-library/react";
-import type { AdminCollection, EntityCustomViewParams, FormContext, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -23,14 +23,14 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 
 type Row = Record<string, unknown>;
 
-const create = jest.fn<(data: Row) => Promise<Entity<Row>>>();
+const create = jest.fn<(data: Row) => Promise<AdminRow<Row>>>();
 
 jest.mock("@corabase/app", () => {
     const data = { table: () => ({ create, update: create }) };
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
         useAuthController: () => ({ user: { uid: "u1", roles: ["admin"] } }),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useData: () => data,
         useSnackbarController: () => ({ open: () => undefined }),
         useSlot: () => null,
@@ -51,12 +51,12 @@ jest.mock("../../src/hooks/navigation/contexts/CollectionRegistryContext", () =>
 });
 
 import { CorabaseI18nProvider } from "@corabase/app";
-import { EntityFormBinding } from "../../src/form/EntityFormBinding";
+import { RowFormBinding } from "../../src/form/EntityFormBinding";
 
 const collection: AdminCollection = { slug: "tags", name: "Tags", singularName: "Tag", properties: { name: { type: "string", name: "Name" } } };
 
 let context: FormContext<Row>;
-function Capture({ formContext }: EntityCustomViewParams<Row>) {
+function Capture({ formContext }: RowCustomViewParams<Row>) {
     context = formContext;
     return null;
 }
@@ -65,7 +65,7 @@ function Capture({ formContext }: EntityCustomViewParams<Row>) {
 function NewTagPanel() {
     const [open, setOpen] = React.useState(true);
     if (!open) return null;
-    return <EntityFormBinding<Row>
+    return <RowFormBinding<Row>
         path="tags"
         collection={collection}
         initialStatus="new"

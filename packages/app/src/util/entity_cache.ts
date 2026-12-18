@@ -1,4 +1,4 @@
-import { EntityReference, EntityRelation, GeoPoint, Vector } from "@corabase/cms-types";
+import { RowReference, RowRelation, GeoPoint, Vector } from "@corabase/cms-types";
 import { isObject, isPlainObject } from "@corabase/utils";
 
 // Define a unique prefix for entity keys in sessionStorage to avoid key collisions
@@ -37,10 +37,10 @@ function customReplacer(this: Record<string, unknown>, key: string): unknown {
         };
     }
 
-    // Handle EntityReference
-    if (value instanceof EntityReference) {
+    // Handle RowReference
+    if (value instanceof RowReference) {
         return {
-            __type: "EntityReference",
+            __type: "RowReference",
             id: value.id,
             path: value.path,
             driver: value.driver,
@@ -48,9 +48,9 @@ function customReplacer(this: Record<string, unknown>, key: string): unknown {
         };
     }
 
-    if (value instanceof EntityRelation) {
+    if (value instanceof RowRelation) {
         return {
-            __type: "EntityRelation",
+            __type: "RowRelation",
             id: value.id,
             path: value.path,
             data: value.data
@@ -86,16 +86,20 @@ function customReviver(_key: string, value: unknown): unknown {
             case "Date":
                 return new Date(record.value as string);
             case "reference":
+            // Written before 1.0, when the class was `EntityReference`.
             case "EntityReference":
-                return new EntityReference({
+            case "RowReference":
+                return new RowReference({
                     id: record.id as string,
                     path: record.path as string,
                     driver: record.driver as string | undefined,
                     databaseId: record.databaseId as string | undefined
                 });
             case "relation":
+            // Written before 1.0, when the class was `EntityRelation`.
             case "EntityRelation":
-                return new EntityRelation(record.id as string, record.path as string, record.data as Record<string, unknown> | undefined);
+            case "RowRelation":
+                return new RowRelation(record.id as string, record.path as string, record.data as Record<string, unknown> | undefined);
             case "GeoPoint":
                 return new GeoPoint(record.latitude as number, record.longitude as number);
             case "Vector":
@@ -111,12 +115,12 @@ function customReviver(_key: string, value: unknown): unknown {
  * Saves data to the local-changes backup in `sessionStorage`.
  *
  * The backup only — a draft that survives a reload is not an edit in flight.
- * {@link saveEntityToMemoryCache} is the other channel; see {@link entityCache}
+ * {@link saveRowToMemoryCache} is the other channel; see {@link entityCache}
  * for what separates them.
  * @param path - The unique path/key for the data.
  * @param data - The data to cache and persist.
  */
-export function saveEntityToCache(path: string, data: object): void {
+export function saveRowToCache(path: string, data: object): void {
     // Persist the data individually in sessionStorage
     if (isSessionStorageAvailable) {
         try {
@@ -138,7 +142,7 @@ export function saveEntityToCache(path: string, data: object): void {
  * from then on, and an edit left behind here is one that reopens a record dirty
  * long after the user stopped looking at it.
  */
-export function removeEntityFromMemoryCache(path: string): void {
+export function removeRowFromMemoryCache(path: string): void {
     entityCache.delete(path);
 }
 
@@ -146,11 +150,11 @@ export function removeEntityFromMemoryCache(path: string): void {
  * Parks an edit in flight for the layout about to take over. See
  * {@link entityCache}: this is the handoff, not the backup.
  */
-export function saveEntityToMemoryCache(path: string, data: object): void {
+export function saveRowToMemoryCache(path: string, data: object): void {
     entityCache.set(path, data);
 }
 
-export function getEntityFromMemoryCache(path: string): object | undefined {
+export function getRowFromMemoryCache(path: string): object | undefined {
     return entityCache.get(path);
 }
 
@@ -158,7 +162,7 @@ export function getEntityFromMemoryCache(path: string): object | undefined {
  * Drops every edit in flight. They were parked by a user who is no longer
  * signed in, so nobody is taking them over.
  */
-export function clearEntityMemoryCache(): void {
+export function clearRowMemoryCache(): void {
     entityCache.clear();
 }
 
@@ -167,7 +171,7 @@ export function clearEntityMemoryCache(): void {
  * every record. For when the drafts belong to somebody other than the user now
  * signed in.
  */
-export function clearEntityDrafts(): void {
+export function clearRowDrafts(): void {
     if (!isSessionStorageAvailable) return;
     try {
         const keys: string[] = [];
@@ -186,12 +190,12 @@ export function clearEntityDrafts(): void {
  * Retrieves a entity from the local-changes backup in `sessionStorage`.
  *
  * The backup only — the handoff channel is read through
- * {@link getEntityFromMemoryCache}, and the two mean different things to the
+ * {@link getRowFromMemoryCache}, and the two mean different things to the
  * form that receives them.
  * @param path - The unique path/key for the entity.
  * @returns The cached entity or `undefined` if not found.
  */
-export function getEntityFromCache(path: string): object | undefined {
+export function getRowFromCache(path: string): object | undefined {
 
     // If not in the cache, attempt to load it from sessionStorage
     if (isSessionStorageAvailable) {
@@ -218,7 +222,7 @@ export function getEntityFromCache(path: string): object | undefined {
  * Removes a entity from both the in-memory cache and `sessionStorage`.
  * @param path - The unique path/key for the entity to remove.
  */
-export function removeEntityFromCache(path: string): void {
+export function removeRowFromCache(path: string): void {
 
     console.debug("Removing entity from cache", path);
 

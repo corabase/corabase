@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import type { EntityReference, Entity } from "@corabase/cms-types";
+import type { RowReference, AdminRow } from "@corabase/cms-types";
 import { useCollectionScope } from "@corabase/app";
 import { resolveDataSource } from "@corabase/common";
 import { getReferenceFrom } from "@corabase/cms-types";
@@ -37,7 +37,7 @@ export function useReferencePaths(): {
      * scope — that source's key as its `driver`, which routes its preview
      * there and makes it stored as an id.
      */
-    referenceTo: (entity: Entity<Record<string, unknown>>) => EntityReference;
+    referenceTo: (entity: AdminRow<Record<string, unknown>>) => RowReference;
 } {
     const collectionRegistry = useCollectionRegistryController();
     const scope = useCollectionScope();
@@ -53,7 +53,7 @@ export function useReferencePaths(): {
         [collectionRegistry]);
 
     const referenceTo = useCallback(
-        (entity: Entity<Record<string, unknown>>) => {
+        (entity: AdminRow<Record<string, unknown>>) => {
             const targetKey = resolveDataSource(collectionRegistry.getCollection(entity.path)).key;
             const driver = entity.driver ?? (targetKey !== scopeKey ? targetKey : undefined);
             return getReferenceFrom({ ...entity, driver }, collectionRegistry.resolveDataPath(entity.path));

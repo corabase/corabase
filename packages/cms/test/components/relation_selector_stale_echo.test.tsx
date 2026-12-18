@@ -4,7 +4,7 @@
 import React from "react";
 import { beforeAll, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { type Relation, EntityRelation } from "@corabase/cms-types";
+import { type Relation, RowRelation } from "@corabase/cms-types";
 
 /**
  * The picker shows the record its value holds, however the value got there.
@@ -59,7 +59,7 @@ jest.mock("@corabase/app", () => ({
     }),
     getTitlePropertyKey: () => "name",
     // The record a saved row stands for: the panel hands the picker the row.
-    entityOfRow: (row: Record<string, unknown>, id: string | number, path: string) => ({ id, path, values: row })
+    adminRowOfRow: (row: Record<string, unknown>, id: string | number, path: string) => ({ id, path, values: row })
 }));
 
 import { RelationSelector } from "../../src/components/RelationSelector";
@@ -90,7 +90,7 @@ const relation: Relation = {
     })
 };
 
-const company = (id: string) => new EntityRelation(id, "companies", { id, path: "companies", values: { name: id } });
+const company = (id: string) => new RowRelation(id, "companies", { id, path: "companies", values: { name: id } });
 
 const shown = () => screen.getAllByTestId("preview").map(e => e.textContent).join(",");
 

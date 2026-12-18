@@ -34,7 +34,7 @@ describe("resetPasswordAction injection & adminPasswordReset capability", () => 
 
     async function resolveActions(authController: AuthController, collection = usersCollection) {
         const resolved = await resolveCollections([collection], authController, data, undefined);
-        return (resolved[0]?.entityActions ?? []).map((a) => typeof a === "string" ? a : a.key);
+        return (resolved[0]?.rowActions ?? []).map((a) => typeof a === "string" ? a : a.key);
     }
 
     it("injects the action when the adapter reports adminPasswordReset support", async () => {
@@ -103,7 +103,7 @@ describe("resetPasswordAction injection & adminPasswordReset capability", () => 
  * runs that block, and the Vite plugin strips its bodies on the way into the
  * bundle, so the dialog never opened and a temporary password the server had
  * just minted, and will not repeat, was never shown to anyone. It goes on
- * `browserCallbacks`, which `saveEntityWithCallbacks` actually runs.
+ * `browserCallbacks`, which `saveRowWithCallbacks` actually runs.
  */
 describe("creation-result dialog injection", () => {
 
@@ -233,7 +233,7 @@ describe("customizeTable(\"users\", { resetPasswordAction }) on a defineAuthTabl
             externalCollections: []
         });
         const resolved = await resolveCollections([collection], authController, fakeSdkData(), undefined);
-        return resolved[0]?.entityActions ?? [];
+        return resolved[0]?.rowActions ?? [];
     }
 
     it("offers the built-in reset by default", async () => {

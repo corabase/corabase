@@ -1,4 +1,4 @@
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 import { text, copyToClipboard } from "./lib/actions";
 import { joinParts, fullName, included, money } from "./lib/display";
@@ -6,7 +6,7 @@ import { joinParts, fullName, included, money } from "./lib/display";
 export const ordersCms = customizeTable<typeof orders>("orders", {
     icon: "ShoppingCart",
     group: "E-Commerce",
-    entityActions: [
+    rowActions: [
         {
             key: "ship",
             name: "Mark as shipped",
@@ -21,7 +21,7 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
                 return "Waiting for payment";
             },
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, {
+                updateRow(context, collection?.slug ?? path, id, {
                     status: "shipped",
                     shipped_date: new Date().toISOString(),
                     tracking_number: text(row.tracking_number)
@@ -38,7 +38,7 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
                 ? "Already delivered"
                 : "Ship the order first",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id,
+                updateRow(context, collection?.slug ?? path, id,
                     { status: "delivered", delivered_date: new Date().toISOString() }, "Order marked as delivered")
         },
         {
@@ -59,11 +59,11 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
                 ? "Already refunded"
                 : "Nothing to refund: the order is not paid",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id,
+                updateRow(context, collection?.slug ?? path, id,
                     { payment_status: "refunded", status: "refunded" }, "Order refunded")
         }
     ],
-    defaultEntityAction: "view",
+    defaultRowAction: "view",
     defaultViewMode: "table",
     kanban: {
         columnField: "status",

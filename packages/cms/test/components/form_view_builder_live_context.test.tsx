@@ -5,7 +5,7 @@ import React from "react";
 import { describe, expect, it, jest, beforeEach, afterEach } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import type { AdminCollection, AdminCollectionOptions, CustomizationController, EntityCustomViewParams } from "@corabase/cms-types";
+import type { AdminCollection, AdminCollectionOptions, CustomizationController, RowCustomViewParams } from "@corabase/cms-types";
 
 /**
  * A collection's `formView` Builder is the record's editor, not a picture of it.
@@ -52,8 +52,8 @@ let canEdit = true;
 const customization: CustomizationController = {
     plugins: [],
     propertyConfigs: {},
-    entityActions: [],
-    entityViews: [],
+    rowActions: [],
+    rowViews: [],
     resolvedSlots: []
 };
 
@@ -107,9 +107,9 @@ const urlController = {
 const collectionRegistry = fakeCollectionRegistry([], { getCollection: () => undefined });
 
 /** Every set of props the Builder has rendered with, newest last. */
-let received: EntityCustomViewParams[] = [];
+let received: RowCustomViewParams[] = [];
 
-function MailboxSettings(props: EntityCustomViewParams) {
+function MailboxSettings(props: RowCustomViewParams) {
     received.push(props);
     const { formContext } = props;
     return (
@@ -170,7 +170,7 @@ function renderRecord(
     );
 }
 
-/** The read-only detail view — `defaultEntityAction: "view"`'s first screen. */
+/** The read-only detail view — `defaultRowAction: "view"`'s first screen. */
 function renderDetail(collection: AdminCollection) {
     return render(
         <CorabaseI18nProvider locale={"en"}>
@@ -312,14 +312,14 @@ describe("an entity view tab beside a formView", () => {
         // context. With a formView there was no form, so "until" was forever:
         // every tab of such a collection was read-only for as long as the
         // record stayed open.
-        const tabProps: EntityCustomViewParams[] = [];
-        const Activity = (props: EntityCustomViewParams) => {
+        const tabProps: RowCustomViewParams[] = [];
+        const Activity = (props: RowCustomViewParams) => {
             tabProps.push(props);
             return <div>{"Activity"}</div>;
         };
         renderRecord(collectionWith({
             formView: { Builder: MailboxSettings },
-            entityViews: [{ key: "activity", name: "Activity", Builder: Activity }]
+            rowViews: [{ key: "activity", name: "Activity", Builder: Activity }]
         }), { entityId: "m1", selectedTab: "activity" });
 
         await waitFor(() => expect(tabProps.length).toBeGreaterThan(0));
@@ -438,13 +438,13 @@ describe("the read-only detail view", () => {
     });
 
     it("hands an entity view tab the record's id beside the row", async () => {
-        const tabProps: EntityCustomViewParams[] = [];
-        const Activity = (props: EntityCustomViewParams) => {
+        const tabProps: RowCustomViewParams[] = [];
+        const Activity = (props: RowCustomViewParams) => {
             tabProps.push(props);
             return <div>{"Activity"}</div>;
         };
         renderDetail(collectionWith({
-            entityViews: [{ key: "activity", name: "Activity", Builder: Activity }],
+            rowViews: [{ key: "activity", name: "Activity", Builder: Activity }],
             defaultSelectedView: "activity"
         }));
 

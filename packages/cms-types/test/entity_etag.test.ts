@@ -8,8 +8,8 @@
  * and `update(id, data, { ifMatch })` hands it to the SDK.
  */
 import type { SDKTableClient } from "@corabase/types";
-import type { Entity } from "@corabase/cms-types";
-import { wrapAsEntityData } from "../src/data/entity_data";
+import type { AdminRow } from "@corabase/cms-types";
+import { wrapAsAdminRowData } from "../src/data/entity_data";
 import { withETag } from "@corabase/common";
 import { sdkClient } from "./helpers/inert-driver";
 
@@ -25,7 +25,7 @@ describe("an entity carries the version of the row it was built from", () => {
         const update = jest.fn(async (_id: string | number, data: Row, _options?: { ifMatch?: string }) =>
             withETag({ id: "1", ...data }, "\"v2\""));
         let frame: ((row: Row | undefined) => void) | undefined;
-        const data = wrapAsEntityData(sdkWith({
+        const data = wrapAsAdminRowData(sdkWith({
             findById: async () => withETag({ id: "1", title: "a" }, "\"v1\""),
             update,
             listenById: (_id: string, onUpdate: (row: Row | undefined) => void) => {
@@ -40,7 +40,7 @@ describe("an entity carries the version of the row it was built from", () => {
         // A sibling of `values`, never one of them.
         expect(read?.values).toEqual({ id: "1", title: "a" });
 
-        const live: (Entity | undefined)[] = [];
+        const live: (AdminRow | undefined)[] = [];
         posts.listenById!("1", (entity) => live.push(entity));
         frame!(withETag({ id: "1", title: "b" }, "\"v3\""));
         expect(live[0]?.etag).toBe("\"v3\"");
@@ -52,7 +52,7 @@ describe("an entity carries the version of the row it was built from", () => {
 
     it("a row with no version builds an entity with no `etag` key, and updates without options", async () => {
         const update = jest.fn(async (_id: string | number, data: Row) => ({ id: "1", ...data }));
-        const data = wrapAsEntityData(sdkWith({ findById: async () => ({ id: "1", title: "a" }), update }));
+        const data = wrapAsAdminRowData(sdkWith({ findById: async () => ({ id: "1", title: "a" }), update }));
         const posts = data.table("posts");
 
         expect(await posts.findById("1")).toEqual({ id: "1", path: "posts", values: { id: "1", title: "a" } });

@@ -6,7 +6,7 @@ import { fullName, joinParts, money } from "./lib/display";
 export const customersCms = customizeTable<typeof customers>("customers", {
     icon: "Users",
     group: "E-Commerce",
-    entityActions: [
+    rowActions: [
         {
             key: "email",
             name: "Email customer",
@@ -28,7 +28,7 @@ export const customersCms = customizeTable<typeof customers>("customers", {
                 copyToClipboard(context, String(row.email), "Email address copied")
         }
     ],
-    defaultEntityAction: "view",
+    defaultRowAction: "view",
     display: {
         title: ({ row }) => fullName(row),
         subtitle: ({ row }) => joinParts(row.company, row.email),

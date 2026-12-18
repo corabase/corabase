@@ -131,7 +131,7 @@ export interface FieldBlockProps {
  *
  * The same block frames the read-only rendering of a record, so a field sits in
  * the same place, at the same width, under the same label whether or not you are
- * editing it — see {@link EntityViewBinding}.
+ * editing it — see {@link RowViewBinding}.
  *
  * The label is one size down from the control it names (13px against the body's
  * 14) with its icon matched to it at 14px. Labels are scaffolding: you read them

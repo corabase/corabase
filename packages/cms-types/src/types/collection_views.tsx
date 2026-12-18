@@ -10,7 +10,7 @@ import type { CollectionSize, SelectionController, TableController, ViewMode } f
  * This is the middle scope of custom UI. The other two already exist and this
  * is not a substitute for either:
  *
- * - one record → `entityViews` (the entity tab strip)
+ * - one record → `rowViews` (the entity tab strip)
  * - one collection's rows, rendered differently → **this**
  * - a workflow spanning several collections → `AppView` (`views={[…]}`)
  *
@@ -52,11 +52,11 @@ export type CollectionCustomView<M extends Record<string, unknown> = Record<stri
 
     /**
      * How clicking a record should present it, overriding what
-     * `resolveOpenEntityMode` would otherwise derive from the view mode.
+     * `resolveOpenRowMode` would otherwise derive from the view mode.
      * Defaults to `"side_panel"`, which is what the board uses: a custom view
      * usually owns its whole surface and should keep it.
      */
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
 
     /**
      * Whether the size selector applies to this view. Off by default — most
@@ -94,7 +94,7 @@ export interface CollectionCustomViewParams<M extends Record<string, unknown> = 
 
     /**
      * Open a row — one of `tableController.rows`. Routes through the
-     * collection's resolved `openEntityMode`, so the side panel, split view
+     * collection's resolved `openRowMode`, so the side panel, split view
      * and full-screen form all work without the view knowing which one it got.
      */
     onRowClick?: (row: Record<string, unknown>) => void;

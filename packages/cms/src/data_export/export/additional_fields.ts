@@ -1,6 +1,6 @@
-import type { CollectionConfig, Entity } from "@corabase/cms-types";
+import type { CollectionConfig, AdminRow } from "@corabase/cms-types";
 import { AdditionalFieldDelegate, ExportMappingFunction, CorabaseContext } from "@corabase/cms-types";
-import { rowOfEntity } from "@corabase/app";
+import { rowOfAdminRow } from "@corabase/app";
 
 /**
  * Additional-field builders run per row and may do I/O, so a `Promise.all` over
@@ -31,7 +31,7 @@ export async function resolveAdditionalExportValues<M extends Record<string, unk
     additionalFields,
     context
 }: {
-    entities: Entity<M>[];
+    entities: AdminRow<M>[];
     /** What the rows are converted by. */
     collection: CollectionConfig | undefined;
     exportFields: ExportMappingFunction[] | undefined;
@@ -46,7 +46,7 @@ export async function resolveAdditionalExportValues<M extends Record<string, unk
             return Object.fromEntries(await Promise.all(exportFields.map(async (column) => [
                 column.key,
                 await column.builder({
-                    row: rowOfEntity(entity, collection),
+                    row: rowOfAdminRow(entity, collection),
                     id: String(entity.id),
                     context
                 })
@@ -61,7 +61,7 @@ export async function resolveAdditionalExportValues<M extends Record<string, unk
                 .map(async (field) => [
                     field.key,
                     await field.value!({
-                        row: rowOfEntity(entity, collection),
+                        row: rowOfAdminRow(entity, collection),
                         id: String(entity.id),
                         context
                     })

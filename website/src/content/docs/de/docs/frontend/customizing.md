@@ -1,5 +1,5 @@
 ---
-sourceHash: 5afd1484d5be874d
+sourceHash: 89b08c00b7741dfb
 title: Admin anpassen
 sidebar_label: Admin anpassen
 description: So passen Sie den Corabase-Admin an – Bausteine, Hooks und Orte, mit getesteten Rezepten für Singletons, benutzerspezifische Einstellungen, Massenaktionen, Kalenderansichten, Dashboards und eigene Login-Bildschirme.
@@ -30,7 +30,7 @@ Die `README.md` daneben dient als vollständige Referenz für Bausteine, Hooks u
 
 ## Beispiel: Ein Singleton
 
-Ein Singleton ist keine spezielle Art von Tabelle. Es ist eine ganz normale Tabelle, deren Seite immer dieselbe Zeile öffnet. Wird `RecordForm` eine ID übergeben, bearbeitet es diesen Datensatz und erstellt ihn beim ersten Mal unter dieser ID, sodass kein Seeding erforderlich ist.
+Ein Singleton ist keine spezielle Art von Tabelle. Es ist eine ganz normale Tabelle, deren Seite immer dieselbe Zeile öffnet. Wird `RowForm` eine ID übergeben, bearbeitet es diesen Datensatz und erstellt ihn beim ersten Mal unter dieser ID, sodass kein Seeding erforderlich ist.
 
 ```ts
 // backend/schema/site_settings.ts: `cora db push` creates the table.
@@ -49,7 +49,7 @@ export const siteSettings = defineTable("site_settings", {
 ```tsx
 // frontend/src/cms/site_settings.tsx
 import React from "react";
-import { customizeTable, RecordForm } from "@corabase/cms";
+import { customizeTable, RowForm } from "@corabase/cms";
 import type { AppView } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 import type { siteSettings } from "../../../backend/schema/site_settings";
@@ -69,7 +69,7 @@ export const siteSettingsView: AppView = {
     view: (
         <Container maxWidth={"3xl"} className={"py-8"}>
             <Typography variant={"h4"} gutterBottom>Site settings</Typography>
-            <RecordForm collection={"site_settings"} id={"site"}/>
+            <RowForm collection={"site_settings"} id={"site"}/>
         </Container>
     )
 };
@@ -86,8 +86,8 @@ Um nur einige der Felder anzuzeigen, übergeben Sie `fields={["siteName"]}`. Um 
 | Eine Seite | `<CorabaseCMS views={[{ slug, name, icon, view }]}>` |
 | Einen Ansichtsmodus für eine Tabelle | `customViews` in dessen `customizeTable` oder `<CorabaseCMS collectionViews>` und den Schlüssel – siehe [Benutzerdefinierte Ansichtsmodi](/docs/frontend/extending#custom-view-modes) |
 | Einen Button in der Toolbar einer Collection | `Actions: [Component]` in `customizeTable` |
-| Einen Button auf einem Datensatz | `entityActions` in `customizeTable` – siehe [Entity Actions](/docs/frontend/entity-actions) |
-| Einen Tab auf einem Datensatz | `entityViews` in `customizeTable` – siehe [Entity Views](/docs/frontend/entity-views) |
+| Einen Button auf einem Datensatz | `rowActions` in `customizeTable` – siehe [Entity Actions](/docs/frontend/entity-actions) |
+| Einen Tab auf einem Datensatz | `rowViews` in `customizeTable` – siehe [Entity Views](/docs/frontend/entity-views) |
 | Wie ein Feld bearbeitet oder angezeigt wird | `Field` / `Preview` für das Feld in `customizeTable` – siehe [Benutzerdefinierte Felder](/docs/frontend/custom-fields) |
 | Etwas neben einer integrierten Komponente | `<Corabase slots>` – siehe [Slots](/docs/frontend/slots) |
 | Einen Ersatz für eine integrierte Komponente | `<Corabase components>` – siehe [Komponenten-Overrides](/docs/frontend/component-overrides) |
@@ -99,7 +99,7 @@ Um nur einige der Felder anzuzeigen, übergeben Sie `fields={["siteName"]}`. Um 
 | Eine Seite (`views`) | Nichts: Lesen Sie das, was Sie benötigen, über die Hooks aus. Sie wird innerhalb des Admin-Routers gerendert, daher funktioniert `useUrlController().navigate(…)` (oder `react-router`). |
 | Ein Ansichtsmodus-`Builder` | `CollectionCustomViewParams`: `collection`, `path`, `tableController` (dessen `rows` sind die Zeilen, die durch Suche und Filter der Toolbar ausgewählt wurden, wie vom Server gesendet; `loading`, `error`, …), `onRowClick(row)` zum Öffnen einer Zeile so, wie die Collection Zeilen öffnet, `selectionController`, `highlightedIds` (IDs als Strings), `emptyComponent`. |
 | `Actions` | `CollectionActionsProps`: `path`, `collection`, `selectionController` (`hasSelection`, `selection`, `isSelected(id)`, `clearSelection()`), `tableController` (`rows` und deren `ids`), `openNewDocument(defaults?)`, `context`. Wandeln Sie `selection` mit `const { rows, ids } = await resolveSelection({ selection, data: context.data, collection })` in Zeilen und deren IDs um – dies kann für „jede Zeile, die dem Filter entspricht“ stehen, nicht nur für die angehakten. |
-| `entityViews`-`Builder` | `EntityCustomViewParams`: `collection`, der gespeicherte Datensatz (`row`) und dessen ID (`id`), beide abwesend während der Erstellung, seine ungespeicherten Werte (`modifiedValues`) und das Formular (`formContext`). |
+| `rowViews`-`Builder` | `RowCustomViewParams`: `collection`, der gespeicherte Datensatz (`row`) und dessen ID (`id`), beide abwesend während der Erstellung, seine ungespeicherten Werte (`modifiedValues`) und das Formular (`formContext`). |
 | `"Auth.LoginView"` | `{ authController }`. Anmelden mit `authController.emailPasswordLogin?.(email, password)` (optional: vorhanden, wenn die E-Mail-Anmeldung aktiviert ist); ein Fehler löst eine Exception aus und ist auch unter `authController.authProviderError` verfügbar. Sobald `authController.user` gesetzt ist, ersetzt der Admin den Bildschirm automatisch. |
 | Jeder andere Override | Die Props der Komponente, die ersetzt wird; mit `wrap: true` diese zusätzlich zu `OriginalComponent`. |
 

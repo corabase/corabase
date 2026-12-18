@@ -37,8 +37,8 @@ export const MCP_APP_MODULES = {
         "CollectionFiltersButton",
         "CollectionViewModeToggle",
         "CollectionAddButton",
-        "RecordForm",
-        "RecordDetail",
+        "RowForm",
+        "RowDetail",
         "FormField",
         "FieldValue",
         "useSidePanel"
@@ -68,3 +68,21 @@ export const MCP_APP_MODULE_ALIASES = {
     "@rebasepro/app": "@corabase/app",
     "@rebasepro/cms": "@corabase/cms"
 } as const satisfies Readonly<Record<string, McpAppModule>>;
+
+/**
+ * Export names an app stored before 1.0 imports, by module, each with the name
+ * of {@link MCP_APP_MODULES} it is now: `RecordForm` and `RecordDetail` became
+ * `RowForm` and `RowDetail`.
+ *
+ * A saved app's source is data, kept as it was written, and open_app compiles
+ * it again each time it opens. So the compiler takes these names as the ones
+ * they became, and the view's module registry serves each under both names.
+ * Kept out of `MCP_APP_MODULES` for the same reason as
+ * {@link MCP_APP_MODULE_ALIASES}: a new app is told the current names only.
+ */
+export const MCP_APP_EXPORT_ALIASES = {
+    "@corabase/cms": {
+        RecordForm: "RowForm",
+        RecordDetail: "RowDetail"
+    }
+} as const satisfies { readonly "@corabase/cms": Readonly<Record<string, typeof MCP_APP_MODULES["@corabase/cms"][number]>> };

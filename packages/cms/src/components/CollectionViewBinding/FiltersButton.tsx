@@ -1,4 +1,4 @@
-import type { EntityTableController, Properties } from "@corabase/cms-types";
+import type { AdminTableController, Properties } from "@corabase/cms-types";
 import type { FilterValues } from "@corabase/types";
 import React, { useState } from "react";
 import { useTranslation } from "@corabase/app";
@@ -15,7 +15,7 @@ export function FiltersButton<M extends Record<string, unknown>>({
     fixedFilter,
     iconOnly
 }: {
-    tableController: EntityTableController<M>;
+    tableController: AdminTableController<M>;
     properties: Properties;
     /** The collection's scope: not a filter the person set, so not counted. */
     fixedFilter?: FilterValues<string>;

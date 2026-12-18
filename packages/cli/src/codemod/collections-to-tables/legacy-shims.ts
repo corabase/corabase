@@ -17,6 +17,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { ROW_RENAMED_EXPORTS } from "../row-names";
 
 /**
  * The directory one run writes its shims into, and what it wrote there.
@@ -155,7 +156,7 @@ type Importer = (file: string) => Promise<Record<string, unknown>>;
 /**
  * Shims for the names a 0.30 `config/` imports from a package that 0.31 moved
  * elsewhere — `import { EntityRelation } from "@corabase/types"`, now in
- * `@corabase/cms-types` — so the collection files load with 0.31's packages
+ * `@corabase/cms-types` (as `RowRelation` since 1.0) — so the collection files load with 0.31's packages
  * installed. A name is re-exported from its new package only when the package
  * as installed no longer exports it and the new one does: a project still on
  * 0.30 packages loads exactly as before.
@@ -196,9 +197,13 @@ export async function movedNameAliases(
             if (row.symbol in installed) continue;
             const destination = resolveFrom(configDir, aliases, row.to);
             if (!destination) continue;
-            const exported = row.as ?? row.symbol;
+            const moved = row.as ?? row.symbol;
             const module = await load(destination);
-            if (!module || !(exported in module)) continue;
+            if (!module) continue;
+            // 1.0 renamed some of them again (`EntityRelation` → `RowRelation`).
+            const renamed = ROW_RENAMED_EXPORTS[moved];
+            const exported = moved in module ? moved : renamed !== undefined && renamed in module ? renamed : undefined;
+            if (exported === undefined) continue;
             byDestination.set(destination, [...(byDestination.get(destination) ?? []), exported === row.symbol ? row.symbol : `${exported} as ${row.symbol}`]);
         }
         if (byDestination.size === 0) continue;

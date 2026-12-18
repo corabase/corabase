@@ -28,7 +28,7 @@ class ManualResizeObserver {
 }
 Object.defineProperty(globalThis, "ResizeObserver", { value: ManualResizeObserver, configurable: true, writable: true });
 
-import { EntityTableCell, measuredTableCellCount } from "../../src/components/CollectionTableBinding/internal/EntityTableCell";
+import { RowTableCell, measuredTableCellCount } from "../../src/components/CollectionTableBinding/internal/EntityTableCell";
 
 function resize(height: number) {
     act(() => deliver!(Array.from(observed).map(target => ({ target, contentRect: { height } }))));
@@ -39,9 +39,9 @@ const faded = (container: HTMLElement) => Boolean(container.querySelector(".item
 describe("a table cell taller than its row", () => {
 
     it("fades when its content outgrows the row, and stops when it fits again", () => {
-        const { container, unmount } = render(<EntityTableCell size={"m"} width={200} align={"left"} disabled={false} value={"x"}>
+        const { container, unmount } = render(<RowTableCell size={"m"} width={200} align={"left"} disabled={false} value={"x"}>
             <span>content</span>
-        </EntityTableCell>);
+        </RowTableCell>);
         expect(faded(container)).toBe(false);
 
         resize(getRowHeight("m") + 40);
@@ -56,9 +56,9 @@ describe("a table cell taller than its row", () => {
         const before = observersCreated;
         const { unmount } = render(<>
             {Array.from({ length: 50 }, (_, i) =>
-                <EntityTableCell key={i} size={"s"} width={100} align={"left"} disabled={false} value={i}>
+                <RowTableCell key={i} size={"s"} width={100} align={"left"} disabled={false} value={i}>
                     <span>{i}</span>
-                </EntityTableCell>)}
+                </RowTableCell>)}
         </>);
         expect(measuredTableCellCount()).toBe(50);
         expect(observersCreated - before).toBeLessThanOrEqual(1);

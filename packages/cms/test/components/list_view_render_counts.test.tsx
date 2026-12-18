@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render } from "@testing-library/react";
-import type { AdminCollection, EntityAction, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowAction, AdminRow } from "@corabase/cms-types";
 
 /**
  * The list view's rows are memoised, and a render of the list that changes no
@@ -12,7 +12,7 @@ import type { AdminCollection, EntityAction, Entity } from "@corabase/cms-types"
  * render — `filter` returns one even when nothing passes — and a selection
  * handler that changed with every tick, so every visible row was drawn again
  * on every emit, push and tick. Rows are counted by their one call to
- * `useEntitySlots`.
+ * `useRowSlots`.
  */
 
 if (typeof globalThis.ResizeObserver === "undefined") {
@@ -26,7 +26,7 @@ jest.mock("@corabase/app", () => {
     const actual = jest.requireActual("@corabase/app") as Record<string, unknown>;
     const auth = { user: null };
     const analytics = {};
-    const customization = { plugins: [], propertyConfigs: {}, locale: undefined, entityActions: [], resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, locale: undefined, rowActions: [], resolvedSlots: [] };
     const data = { table: () => ({}) };
     const translation = { t: (key: string) => key };
     const overrides: Record<string, unknown> = {
@@ -47,13 +47,13 @@ const mockAdminContext = {};
 jest.mock("../../src/hooks/useAdminContext", () => ({ useAdminContext: () => mockAdminContext }));
 jest.mock("../../src/components/CollectionViewBinding/usePreviewSlots", () => {
     const actual = jest.requireActual("../../src/components/CollectionViewBinding/usePreviewSlots") as Record<string, unknown>;
-    const useEntitySlots = actual.useEntitySlots as (...args: unknown[]) => unknown;
+    const useRowSlots = actual.useRowSlots as (...args: unknown[]) => unknown;
     return {
         ...actual,
-        useEntitySlots: (...args: unknown[]) => {
+        useRowSlots: (...args: unknown[]) => {
             mockCounts.rowRenders++;
-            mockCounts.renderedIds.push(String((args[0] as Entity).id));
-            return useEntitySlots(...args);
+            mockCounts.renderedIds.push(String((args[0] as AdminRow).id));
+            return useRowSlots(...args);
         }
     };
 });
@@ -70,17 +70,17 @@ const collection: AdminCollection = {
     }
 };
 
-const row = (i: number): Entity => ({
+const row = (i: number): AdminRow => ({
     id: `id_${i}`,
     path: "products",
     values: { name: `Product ${i}`, status: i % 2 ? "a" : "b" }
 });
 
 // What the collection view hands the list: actions, none of them shown in it.
-const editOnly: EntityAction = { key: "edit", name: "Edit", onClick: () => undefined };
+const editOnly: RowAction = { key: "edit", name: "Edit", onClick: () => undefined };
 const getActionsForEntity = () => [editOnly];
 
-function List({ data, tick }: { data: Entity[]; tick: number }) {
+function List({ data, tick }: { data: AdminRow[]; tick: number }) {
     const selectionController = useEntitySelectionController();
     const tableController = React.useMemo(() => ({
         data,

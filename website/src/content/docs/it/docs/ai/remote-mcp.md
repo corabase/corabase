@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d26bb4ea7bd15a5
+sourceHash: a761fbfcbcf89937
 title: L'endpoint MCP remoto
 sidebar_label: Endpoint MCP remoto
 description: Espone MCP da un backend distribuito su /mcp, consentendo alle persone che usano la tua app di connettere Claude o Cursor a proprio nome — OAuth con schermata di consenso, diciassette tool sotto tre scope, ogni chiamata soggetta alla propria row-level security.
@@ -73,7 +73,7 @@ Il pannello di amministrazione offre gli stessi passaggi. Il suo drawer include 
   - `show_record` apre il form di una singola riga (`id`), o un form per una nuova riga precompilato con i `values` inseriti dal modello, consentendo all'utente di verificare e salvare autonomamente.
   - `show_app` esegue un'app scritta dal modello per l'attività corrente: un componente React (`code`) e le `tables` che legge. Importa i pacchetti nativi di Corabase, quindi lo stesso codice funziona anche nel tuo progetto:
     - `@corabase/app`: `useRows`, `useRow`, `useRowCount`, `useAggregate` e `useRowWrites` sulle righe del progetto;
-    - `@corabase/cms`: il `CollectionPanel` del pannello di amministrazione (con `CollectionToolbar` e i suoi componenti, e `onRowClick`, che passa all'app la riga selezionata così come viene letta da `useRows`), `RecordForm` e `FormField`, `RecordDetail`, `FieldValue` e `useSidePanel`, ciascuno specificando la tabella tramite percorso, con i tuoi campi, viste e azioni personalizzati;
+    - `@corabase/cms`: il `CollectionPanel` del pannello di amministrazione (con `CollectionToolbar` e i suoi componenti, e `onRowClick`, che passa all'app la riga selezionata così come viene letta da `useRows`), `RowForm` e `FormField`, `RowDetail`, `FieldValue` e `useSidePanel`, ciascuno specificando la tabella tramite percorso, con i tuoi campi, viste e azioni personalizzati;
     - `@corabase/ui`: l'intero kit UI, inclusi `SplitView`, riquadri KPI e grafici.
 
     Il server la compila preventivamente, quindi un errore di sintassi, un modulo non esposto dalla vista o un nome non esportato da `@corabase/cms` o `@corabase/app` costituirà l'errore della chiamata, completo di riga. Un errore generato durante l'esecuzione viene mostrato al suo posto e comunicato al modello con il messaggio successivo dell'utente. Un'app può utilizzare solo le tabelle che elenca. I suoi stili si basano sulle classi di utilità standard di Tailwind, compilate con la vista prima dell'arrivo di qualsiasi app: un valore arbitrario come `h-[560px]` non ha alcun effetto in questo contesto, pertanto una dimensione esatta va indicata tramite `style`.

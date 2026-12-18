@@ -3,7 +3,7 @@ import { useEntitySelectionDialog } from "../../hooks/useSelectionDialog";
 import type { FieldProps } from "../../types/fields";
 import React, { useCallback, useMemo } from "react";
 
-import { EntityReference, Entity } from "@corabase/cms-types";
+import { RowReference, AdminRow } from "@corabase/cms-types";
 import { ErrorView } from "@corabase/app";
 import { ReadOnlyFieldBinding } from "./ReadOnlyFieldBinding";
 import { FieldHelperText } from "../components/FieldHelperText";
@@ -55,7 +55,7 @@ function ReferenceFieldBindingInternal({
     }
 
     const { t } = useTranslation();
-    const refValue = value as EntityReference | null | undefined;
+    const refValue = value as RowReference | null | undefined;
 
     const validValue = refValue && typeof refValue === "object" && "isEntityReference" in refValue && refValue.isEntityReference();
 
@@ -70,7 +70,7 @@ function ReferenceFieldBindingInternal({
         throw Error(`Couldn't find the corresponding collection for the path: ${property.path}`);
     }
 
-    const onSingleEntitySelected = useCallback((e: Entity<Record<string, unknown>> | null) => {
+    const onSingleEntitySelected = useCallback((e: AdminRow<Record<string, unknown>> | null) => {
         const ref = e ? referenceTo(e) : null;
         setValue(ref);
     }, [setValue, propertyKey, referenceTo]);
@@ -112,7 +112,7 @@ function ReferenceFieldBindingInternal({
                     size={size}
                     onClick={disabled || isSubmitting ? undefined : onEntryClick}
                     reference={refValue}
-                    includeEntityLink={property.admin?.includeEntityLink}
+                    includeRowLink={property.admin?.includeRowLink}
                     includeId={property.admin?.includeId}
                 />}
 

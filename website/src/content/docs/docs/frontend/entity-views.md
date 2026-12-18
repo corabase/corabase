@@ -22,15 +22,15 @@ import type { products } from "../../../backend/schema/products";
 import { ArticlePreview } from "../components/ArticlePreview";
 
 export const productsCms = customizeTable<typeof products>("products", {
-    entityViews: [
+    rowViews: [
         { key: "preview", name: "Preview", Builder: ArticlePreview, position: "start" },
-        "related",   // registered once on <CorabaseCMS entityViews>
+        "related",   // registered once on <CorabaseCMS rowViews>
     ],
 });
 ```
 
 An entry is a view, or the `key` of one registered once on
-`<CorabaseCMS entityViews>` (or `<Corabase entityViews>`), for tabs several tables
+`<CorabaseCMS rowViews>` (or `<Corabase rowViews>`), for tabs several tables
 share. A registered view shows only on the tables that name its key.
 `position: "start"` puts the tab before the form's; it goes after otherwise.
 
@@ -41,9 +41,9 @@ share. A registered view shows only on the tables that name its key.
 ```tsx
 // frontend/src/components/ArticlePreview.tsx
 import React from "react";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 
-export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) {
+export function ArticlePreview({ row, modifiedValues }: RowCustomViewParams) {
     // modifiedValues has the unsaved, live form values; row is the saved
     // record. Both are open records, so narrow before rendering.
     const title = String(modifiedValues?.title ?? row?.title ?? "");
@@ -58,13 +58,13 @@ export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) 
 }
 ```
 
-### EntityCustomViewParams
+### RowCustomViewParams
 
 | Prop | Type | Description |
 |------|------|-------------|
 | `row` | `Record<string, unknown>` | The saved record as the server sends the row: dates as ISO strings, a belongsTo as its foreign-key column, `id` only where the table has that column. Absent while a new one is being created |
 | `id` | `string` | The saved record's id, beside `row`: its primary key as a string, a composite one's parts joined by `:::`. What `useSidePanel().open` and `useRowWrites().update` take. Absent while a new one is being created |
-| `modifiedValues` | `EntityValues` | Current form values, unsaved edits included (live as user types), typed for the editor: a date is a `Date` |
+| `modifiedValues` | `RowValues` | Current form values, unsaved edits included (live as user types), typed for the editor: a date is a `Date` |
 | `formContext` | `FormContext` | Full form context |
 | `collection` | `AdminCollection` | The collection as the CMS resolved it |
 

@@ -12,8 +12,8 @@ for a configuration flag for the feature (there is no `singleton: true`, no
 
 There are three things to know:
 
-1. **Building blocks** you render: `CollectionPanel`, `RecordForm`,
-   `FormField`, `RecordDetail`, `FieldValue`, `CollectionsProvider`,
+1. **Building blocks** you render: `CollectionPanel`, `RowForm`,
+   `FormField`, `RowDetail`, `FieldValue`, `CollectionsProvider`,
    `CorabaseAuthGate` (`@corabase/cms`), `LoginView`
    (`@corabase/app`) and the UI kit (`@corabase/ui`: `SplitView` for
    master-detail, `KpiGrid` / `KpiTile` / `ChartCard` / `BarChart` /
@@ -32,8 +32,8 @@ There are three things to know:
    `useCollectionRegistryController`, `resolveSelection` (`@corabase/cms`).
 3. **Places**: a page (`<CorabaseCMS views>`), a collection view mode
    (`collectionViews` + `customViews` in the table's `customizeTable`), a
-   toolbar button (`Actions`), a record button (`entityActions`), a record tab
-   (`entityViews`), a field (`fields.<key>.Field` / `Preview`) — all options of
+   toolbar button (`Actions`), a record button (`rowActions`), a record tab
+   (`rowViews`), a field (`fields.<key>.Field` / `Preview`) — all options of
    `customizeTable<typeof table>("slug", { … })` in `frontend/src/cms/`,
    components imported by value — something
    beside a built-in part (`<Corabase slots>`), or a replacement for a built-in
@@ -109,21 +109,21 @@ import only package entry points, so they compile as copied.
 
 ## Rules
 
-- **A singleton is a normal table + a page with `RecordForm` at a
+- **A singleton is a normal table + a page with `RowForm` at a
   fixed `id`.** The form creates the record under that id on first save;
   nothing needs seeding. Hide its collection from navigation with
   `hideFromNavigation: true` in the table's `customizeTable`.
-- **A form showing some fields, or laid out your way, is `RecordForm`
+- **A form showing some fields, or laid out your way, is `RowForm`
   with `fields` or `FormField` children** (0.29+) — not a form of your own.
   `fields={["name", "status"]}` shows those, in that order.
-  `<RecordForm collection="orders" id={id}><div>…<FormField name="status"/>…</div></RecordForm>`
+  `<RowForm collection="orders" id={id}><div>…<FormField name="status"/>…</div></RowForm>`
   is your own JSX; each `FormField` draws one field with the form's label,
   size and rules. `compact` is the dense form for a side card. The form
   validates only the fields it shows, and refuses to create a record (naming the
   fields) when a required field without a default is left out — show it, or
   give it a default. `collectionOverrides` changes the collection for that form
   only.
-- **A record to read, not edit, is `RecordDetail`** (0.29+), with the same
+- **A record to read, not edit, is `RowDetail`** (0.29+), with the same
   `collection`, `id`, `fields` and `collectionOverrides` as the form. It
   hides what the form hides: a field a `conditions.hidden` rule hides for that
   record, or one the user may not read.
@@ -142,7 +142,7 @@ import only package entry points, so they compile as copied.
   `resolveSelection({ selection, data: context.data, collection })`,
   `CollectionPanel`'s `onRowClick`, a view mode's `tableController.rows`, a
   collection action's `selectionController.selection` and what
-  `browserCallbacks` and `entityActions` are handed. The record's id comes
+  `browserCallbacks` and `rowActions` are handed. The record's id comes
   beside its row, as a string: `id` beside a `row`, `ids` beside `rows` at the
   same positions (`tableController.ids[i]`; `resolveSelection` returns
   `{ rows, ids }`). Write and open with it, never `String(row.id)` — a
@@ -152,14 +152,14 @@ import only package entry points, so they compile as copied.
   `context.data` is the same. An `Entity` (`{ id, path, values }`) is only what
   a copy of one of the admin's own parts is handed. Don't call `fetch` on the
   REST API from admin code.
-- **A button on every row and card of one panel is its `rowActions`**:
-  `rowActions={(row, id) => <Button size="small" onClick={…}>Ship</Button>}`
+- **A button on every row and card of one panel is its `renderRowActions`**:
+  `renderRowActions={(row, id) => <Button size="small" onClick={…}>Ship</Button>}`
   — the table's last column, beside the actions on a list row, a card and a
   kanban card. An action every view of the collection offers is an
-  `entityActions` entry with `collapsed: false` in the table's `customizeTable`. Not a column of your own.
+  `rowActions` entry with `collapsed: false` in the table's `customizeTable`. Not a column of your own.
 - **A list beside the picked record is `SplitView`** with a `CollectionPanel`
-  (`onRowClick`, `highlightedIds`) as `master` and an `RecordForm` or
-  `RecordDetail` as `detail`. It lays out by its container's width, so it
+  (`onRowClick`, `highlightedIds`) as `master` and a `RowForm` or
+  `RowDetail` as `detail`. It lays out by its container's width, so it
   drills down in a narrow frame by itself; give its parent a height.
 - **Draw with `@corabase/ui`** so the page matches the admin (see the
   `corabase-design-language` skill). For KPIs and charts, use the metric blocks
@@ -195,17 +195,17 @@ import internals, and a file may sit elsewhere — find it by its
 |---|---|---|
 | `Auth.LoginView` | `LoginView` | `packages/app/src/components/LoginView/LoginView.tsx` |
 | `Collection.Actions` | `CollectionViewActions` | `packages/cms/src/components/CollectionViewBinding/CollectionViewActions.tsx` |
-| `Collection.Card` | `EntityCardBinding` | `packages/cms/src/components/CollectionViewBinding/EntityCardBinding.tsx` |
+| `Collection.Card` | `RowCardBinding` | `packages/cms/src/components/CollectionViewBinding/EntityCardBinding.tsx` |
 | `Collection.EmptyState` | `DefaultCollectionEmptyState` | `packages/cms/src/components/CollectionViewBinding/DefaultCollectionEmptyState.tsx` |
 | `Collection.FilterField` | `DefaultFilterField` | `packages/cms/src/components/SelectableTable/filters/FilterFieldBinding.tsx` |
 | `Collection.Table` | `CollectionTableBinding` | `packages/cms/src/components/CollectionTableBinding/CollectionTableBinding.tsx` |
 | `Collection.View` | `CollectionViewBinding` | `packages/cms/src/components/CollectionViewBinding/CollectionViewBinding.tsx` |
 | `DetailView` | `DetailViewBinding` | `packages/cms/src/components/DetailViewBinding.tsx` |
 | `EditView.FormActions` | `EditFormActions` | `packages/cms/src/components/EditFormActions.tsx` |
-| `Entity.Form` | `EntityFormBinding` | `packages/cms/src/form/EntityFormBinding.tsx` |
+| `Entity.Form` | `RowFormBinding` | `packages/cms/src/form/EntityFormBinding.tsx` |
 | `Entity.MissingReference` | `DefaultMissingReference` | `packages/cms/src/components/DefaultMissingReference.tsx` |
 | `Entity.SidePanel` | `SidePanelBinding` | `packages/cms/src/components/SidePanelBinding.tsx` |
-| `EntityPreview` | `EntityPreviewBinding` | `packages/cms/src/components/EntityPreviewBinding.tsx` |
+| `EntityPreview` | `RowPreviewBinding` | `packages/cms/src/components/EntityPreviewBinding.tsx` |
 | `HomePage` | `ContentHomePage` | `packages/cms/src/components/HomePage/ContentHomePage.tsx` |
 | `HomePage.CollectionCard` | `NavigationCardBinding` | `packages/cms/src/components/HomePage/NavigationCardBinding.tsx` |
 | `Shell.AppBar` | `DefaultAppBar` | `packages/cms/src/components/DefaultAppBar.tsx` |
@@ -235,8 +235,8 @@ reimplement those internals; customize around them:
   `Collection.EmptyState`, all copyable), add a view mode with
   `collectionViews`, or `wrap: true`.
 - **`DetailView`** — the record view: identity bar, tabs, inspector, split-list
-  buttons, around tab ids that are URL values. Use `entityViews`,
-  `entityActions`, the `form.*` slots, or the copyable `Entity.Form` and
+  buttons, around tab ids that are URL values. Use `rowViews`,
+  `rowActions`, the `form.*` slots, or the copyable `Entity.Form` and
   `EditView.FormActions`.
 - **`HomePage`** — copyable except its drag-and-drop reordering. A home page of
   your own composes `NavigationGroup`, `NavigationCardBinding` and

@@ -119,7 +119,7 @@ export type CollectionViewBindingProps<M extends Record<string, unknown>> = {
     /**
      * Called with the row and its id when one is clicked, instead of the
      * view opening it. Without it the record opens as the collection's
-     * `openEntityMode` says. The row is the server's, as `useRows` returns
+     * `openRowMode` says. The row is the server's, as `useRows` returns
      * it; the id is the string `highlightedIds` and `useSidePanel().open`
      * take.
      */
@@ -136,7 +136,7 @@ const PROPS_COMPARED_BY_VALUE = new Set<string>([
     "path", "parentCollectionSlugs", "parentEntityIds", "isSubCollection", "className",
     "properties", "propertiesOrder", "hideIdFromCollection", "inlineEditing", "selectionEnabled",
     "selectionController", "Actions", "defaultSize", "includeJsonView", "additionalFields",
-    "sideDialogWidth", "openEntityMode", "exportable", "history", "fixedFilter",
+    "sideDialogWidth", "openRowMode", "exportable", "history", "fixedFilter",
     "selectedEntityId", "selectedTab", "collectionOverrides", "highlightedIds", "fields"
 ]);
 

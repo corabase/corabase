@@ -2,13 +2,13 @@
 import * as React from "react";
 import { DefaultMissingReference } from "../../components/DefaultMissingReference";
 
-import { EntityReference } from "@corabase/cms-types";
+import { RowReference } from "@corabase/cms-types";
 import type { PreviewSize } from "../../types/components/PropertyPreviewProps";
 import { useCustomizationController, useBatchedFetch, useComponentOverride, CollectionScopeProvider } from "@corabase/app";
 import { Skeleton } from "@corabase/ui";
 import { ErrorBoundary } from "@corabase/ui";
 import { ErrorView } from "@corabase/app";
-import { EntityPreviewBinding, EntityPreviewBindingData, EntityPreviewContainer } from "../../components/EntityPreviewBinding";
+import { RowPreviewBinding, EntityPreviewBindingData, EntityPreviewContainer } from "../../components/EntityPreviewBinding";
 import {
     InlineEntityPreview,
     InlineEntityPreviewMissing,
@@ -21,12 +21,12 @@ import type { AdminCollection } from "@corabase/cms-types";
 
 export type ReferencePreviewProps = {
     disabled?: boolean;
-    reference: EntityReference,
+    reference: RowReference,
     size?: PreviewSize;
     previewProperties?: string[];
     onClick?: (e: React.SyntheticEvent) => void;
     hover?: boolean;
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
     includeId?: boolean;
     textOnly?: boolean;
 };
@@ -62,7 +62,7 @@ function ReferencePreviewInternalInner({
     size,
     hover,
     onClick,
-    includeEntityLink = true,
+    includeRowLink = true,
     includeId = true,
     textOnly,
     path,
@@ -98,7 +98,7 @@ function ReferencePreviewInternalInner({
         previewProperties={previewProperties}
         size={size}
         disabled={disabled}
-        includeEntityLink={includeEntityLink}
+        includeRowLink={includeRowLink}
         includeId={includeId}
         onClick={onClick}
         textOnly={textOnly}
@@ -138,7 +138,7 @@ function ReferencePreviewExisting<M extends Record<string, unknown> = Record<str
     previewProperties,
     size,
     disabled,
-    includeEntityLink,
+    includeRowLink,
     includeId,
     onClick,
     hover,
@@ -148,7 +148,7 @@ function ReferencePreviewExisting<M extends Record<string, unknown> = Record<str
     collection: AdminCollection<M>
 }) {
 
-    const ResolvedEntityPreview = useComponentOverride("EntityPreview", EntityPreviewBinding);
+    const ResolvedEntityPreview = useComponentOverride("EntityPreview", RowPreviewBinding);
     const customizationController = useCustomizationController();
     const nested = useIsNestedEntityPreview();
     const layout = useEntityPreviewLayout();
@@ -235,17 +235,17 @@ function ReferencePreviewExisting<M extends Record<string, unknown> = Record<str
             onClick={onClick}
             // In a title slot the row itself is the click target; only a
             // preview nested inside a card opens its own side panel.
-            includeEntityLink={!textOnly && includeEntityLink !== false}/>;
+            includeRowLink={!textOnly && includeRowLink !== false}/>;
     }
 
     // See RelationPreview: a row of a table cell, not a card taller than it.
-    if (layout === "row" && ResolvedEntityPreview === EntityPreviewBinding) {
+    if (layout === "row" && ResolvedEntityPreview === RowPreviewBinding) {
         return <EntityPreviewBindingData layout={"row"}
             size={size}
             entity={usedEntity}
             collection={collection}
             previewKeys={previewProperties}
-            includeEntityLink={!disabled && includeEntityLink !== false}/>;
+            includeRowLink={!disabled && includeRowLink !== false}/>;
     }
 
     return <ResolvedEntityPreview size={size}
@@ -254,7 +254,7 @@ function ReferencePreviewExisting<M extends Record<string, unknown> = Record<str
         entity={usedEntity}
         collection={collection}
         onClick={onClick}
-        includeEntityLink={includeEntityLink}
+        includeRowLink={includeRowLink}
         includeId={includeId}
         hover={hover}/>;
 

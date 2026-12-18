@@ -1,4 +1,4 @@
-import type { CollectionConfig, TableAccessor, Entity } from "@corabase/cms-types";
+import type { CollectionConfig, TableAccessor, AdminRow } from "@corabase/cms-types";
 import { findEntitiesByIds } from "../../util/find_entities_by_ids";
 
 /**
@@ -51,7 +51,7 @@ export interface ImportSaveError extends Error {
 }
 
 /** The row a bulk write takes: the values, with the chosen id as a column. */
-function toBulkRow(entity: Partial<Entity<any>>): Record<string, unknown> {
+function toBulkRow(entity: Partial<AdminRow<any>>): Record<string, unknown> {
     const values = { ...(entity.values ?? {}) } as Record<string, unknown>;
     if (entity.id !== undefined && entity.id !== null && entity.id !== "") {
         // Exactly what single-row `create(values, id)` puts on the wire.
@@ -97,7 +97,7 @@ const BULK_ENVELOPE_BYTES = 64;
  * Where the batch starting at `start` ends: at `maxRows` rows, or before the
  * row that would take the body past `maxBytes` — never before one row.
  */
-function batchEnd(data: Partial<Entity<any>>[], start: number, maxRows: number, maxBytes: number): number {
+function batchEnd(data: Partial<AdminRow<any>>[], start: number, maxRows: number, maxBytes: number): number {
     let bytes = BULK_ENVELOPE_BYTES;
     let end = start;
     while (end < data.length && end - start < maxRows) {
@@ -162,7 +162,7 @@ function isAuthCollection(collection: CollectionConfig | undefined): boolean {
  * an import had their passwords set under another system's rules. The server
  * honours it only for an administrator.
  */
-function toUserCreationRow(entity: Partial<Entity<any>>): Record<string, unknown> {
+function toUserCreationRow(entity: Partial<AdminRow<any>>): Record<string, unknown> {
     const row = toBulkRow(entity);
     return typeof row.password === "string" && row.password !== "" ? { ...row, skipPasswordPolicy: true } : row;
 }
@@ -180,14 +180,14 @@ function toUserCreationRow(entity: Partial<Entity<any>>): Record<string, unknown
  * which the server runs through user creation).
  */
 async function writeUpdatesAndCreates(accessor: ImportAccessor,
-    batch: Partial<Entity<any>>[],
+    batch: Partial<AdminRow<any>>[],
     collection: CollectionConfig,
     createMany: NonNullable<TableAccessor["createMany"]>,
     upsert: boolean): Promise<void> {
 
     const ids = batch.map(entity => entity.id).filter((id): id is string | number => id !== undefined && id !== null && id !== "");
     const stored = await findEntitiesByIds(accessor, collection, ids);
-    const isUpdate = (entity: Partial<Entity<any>>) => entity.id !== undefined && entity.id !== null && stored.has(String(entity.id));
+    const isUpdate = (entity: Partial<AdminRow<any>>) => entity.id !== undefined && entity.id !== null && stored.has(String(entity.id));
 
     const updates = batch.filter(isUpdate);
     if (updates.length > 0) {
@@ -224,7 +224,7 @@ async function writeUpdatesAndCreates(accessor: ImportAccessor,
  * its own transaction.
  */
 async function writeBatch(accessor: ImportAccessor,
-    batch: Partial<Entity<any>>[],
+    batch: Partial<AdminRow<any>>[],
     bulkUnsupported: { current: boolean },
     written: { count: number },
     collection: CollectionConfig | undefined): Promise<void> {
@@ -292,9 +292,9 @@ async function writeBatch(accessor: ImportAccessor,
  *
  * @throws {ImportSaveError} naming the rows that were not written.
  */
-export async function saveImportedEntities(dataClient: { table(slug: string): ImportAccessor },
+export async function saveImportedRows(dataClient: { table(slug: string): ImportAccessor },
     path: string,
-    data: Partial<Entity<any>>[],
+    data: Partial<AdminRow<any>>[],
     {
         offset = 0,
         batchSize = IMPORT_BATCH_SIZE,

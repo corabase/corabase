@@ -10,9 +10,11 @@
  *   one the model wrote.
  * - An app stored before the packages were renamed imports `@rebasepro/*`:
  *   it compiles as the same modules, and is held to the same names.
+ * - An app stored before 1.0 imports `RecordForm` and `RecordDetail`: they
+ *   compile as `RowForm` and `RowDetail`, and only when the server says so.
  */
 import { describe, expect, it } from "vitest";
-import { MCP_APP_MODULES, MCP_APP_MODULE_ALIASES } from "@corabase/types";
+import { MCP_APP_EXPORT_ALIASES, MCP_APP_MODULES, MCP_APP_MODULE_ALIASES } from "@corabase/types";
 import { MAX_APP_SOURCE, compileApp } from "../src/compile";
 
 function failure(source: string): string {
@@ -101,6 +103,20 @@ describe("compiling an app", () => {
         if (result.ok) throw new Error("expected a refusal");
         expect(result.error).toContain("\"useData\" from \"@rebasepro/app\" (line 1)");
         expect(result.error).toContain("From \"@corabase/app\" it serves useRows, useRow, useRowCount, useAggregate, useRowWrites");
+    });
+
+    it("compiles an app stored before 1.0, which imports RecordForm and RecordDetail", () => {
+        const stored = [
+            "import { RecordForm, RecordDetail as Detail, FormField } from \"@corabase/cms\";",
+            "export default function App() { return <><RecordForm collection=\"orders\" id=\"1\"/><Detail collection=\"orders\" id=\"1\"/><FormField name=\"x\"/></>; }"
+        ].join("\n");
+        const result = compileApp(stored, MCP_APP_MODULES, {}, MCP_APP_EXPORT_ALIASES);
+        if (!result.ok) throw new Error(result.error);
+        expect(result.code).toContain("_cms.RecordForm");
+        // Without the aliases the old names are refused, and the refusal names the current ones.
+        const refused = failure(stored);
+        expect(refused).toContain("\"RecordForm\" from \"@corabase/cms\" (line 1)");
+        expect(refused).toContain("RowForm, RowDetail");
     });
 
     it("tells an agent the current names only, and takes no old name it was not given", () => {

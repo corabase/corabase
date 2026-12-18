@@ -18,11 +18,11 @@ always match the version you have installed.
 
 | Recipe | What it shows |
 |---|---|
-| [Site settings singleton](site-settings.tsx) | One settings record on its own page, created on first save. A page + `RecordForm` at a fixed id. |
+| [Site settings singleton](site-settings.tsx) | One settings record on its own page, created on first save. A page + `RowForm` at a fixed id. |
 | [Per-user preferences](my-preferences.tsx) | Each user edits their own record, keyed by their uid. |
 | [Bulk set status](bulk-set-status.tsx) | A toolbar button that updates every selected row with `useRowWrites`. |
-| [Approval queue](approval-queue.tsx) | The rows waiting for review, Approve and Reject on every row and card (`entityActions` through `collectionOverrides`), and a live count (`useRowCount`). |
-| [Master-detail](master-detail.tsx) | `SplitView`: a `CollectionPanel` (`fields`, `onRowClick`, `highlightedIds`) beside the picked row's `RecordForm` (`fields`); in a narrow container the form covers the list. |
+| [Approval queue](approval-queue.tsx) | The rows waiting for review, Approve and Reject on every row and card (`rowActions` through `collectionOverrides`), and a live count (`useRowCount`). |
+| [Master-detail](master-detail.tsx) | `SplitView`: a `CollectionPanel` (`fields`, `onRowClick`, `highlightedIds`) beside the picked row's `RowForm` (`fields`); in a narrow container the form covers the list. |
 | [Calendar view](calendar-view.tsx) | A new view mode for a collection: rows on a month grid. |
 | [Orders dashboard](orders-dashboard.tsx) | A total (`useRowCount`) and a count per status (`useAggregate`), drawn with `KpiTile` and `BarChart`; the total opens the collection (`KpiTile` `href` + `onClick`) and each bar opens it filtered to that status. |
 | [Custom login screen](custom-login.tsx) | Replacing a built-in screen through `<Corabase components>`. |
@@ -33,12 +33,12 @@ always match the version you have installed.
 |---|---|
 | Show a collection: table, cards, board, its toolbar and record panel | `CollectionPanel`: `fields` for the columns, `where` to narrow it, `orderBy`, `toolbar` (`"compact"`, `"none"`, or composed) |
 | Do something with the row clicked, instead of opening it | `CollectionPanel` `onRowClick(row, id)` |
-| A button on every row or card (Approve, Ship) | `CollectionPanel` `rowActions={(row, id) => <Button…/>}` |
-| Edit one record, or some of its fields | `RecordForm` with `id`, and `fields`, or `FormField` children; `compact` for a side card |
-| Show one record read-only | `RecordDetail` |
+| A button on every row or card (Approve, Ship) | `CollectionPanel` `renderRowActions={(row, id) => <Button…/>}` |
+| Edit one record, or some of its fields | `RowForm` with `id`, and `fields`, or `FormField` children; `compact` for a side card |
+| Show one record read-only | `RowDetail` |
 | Show one value of a row in your own JSX | `FieldValue` |
 | A list beside the picked record, folding to drill-down when narrow | `SplitView` (master-detail recipe) |
-| A button on every row and card | `entityActions`: the collection's `admin.entityActions`, or one panel's `collectionOverrides.entityActions` |
+| A button on every row and card | `rowActions`: the collection's `admin.rowActions`, or one panel's `collectionOverrides.rowActions` |
 | Read rows, one row, a count or an aggregate | `useRows`, `useRow`, `useRowCount`, `useAggregate` |
 | Create, change or delete rows | `useRowWrites` |
 | KPI figures and charts | `KpiGrid` + `KpiTile`, `ChartCard` + `BarChart` / `TimeSeriesChart`, fed by `useRowCount` / `useAggregate` |
@@ -49,11 +49,11 @@ Components you render anywhere under `<Corabase>` and a router.
 
 | Name | Package | What it is |
 |---|---|---|
-| `CollectionPanel` | `@corabase/cms` | A collection's table, cards, board or custom view, with its toolbar, filters and record panel. `collection="orders"` names it. `fields` picks what it shows, `where` which rows it holds (as `useRows` takes it, and following state), `orderBy` their order, `rowActions` your JSX on every row and card, `toolbar` replaces or removes its toolbar, `onRowClick` takes the clicked row, as `useRows` reads it, instead of opening it. It sizes to its rows. |
+| `CollectionPanel` | `@corabase/cms` | A collection's table, cards, board or custom view, with its toolbar, filters and record panel. `collection="orders"` names it. `fields` picks what it shows, `where` which rows it holds (as `useRows` takes it, and following state), `orderBy` their order, `renderRowActions` your JSX on every row and card, `toolbar` replaces or removes its toolbar, `onRowClick` takes the clicked row, as `useRows` reads it, instead of opening it. It sizes to its rows. |
 | `CollectionToolbar` | `@corabase/cms` | A collection panel's toolbar, for its `toolbar` prop: the full one, or `start` / `end` holding `CollectionSearchBar`, `CollectionFiltersButton`, `CollectionViewModeToggle` and `CollectionAddButton`. |
-| `RecordForm` | `@corabase/cms` | One record's form: loads it, validates, saves. `collection="orders"` names a registered collection; a collection value works too. `FormField` children lay it out your way, and `compact` makes it dense. Given an id no record has yet, it creates it there. `fields` shows some fields, in order; `collectionOverrides` changes the collection for this form only. It validates only the fields it shows. |
-| `FormField` | `@corabase/cms` | One field of the record form it sits in, by property name: `<FormField name="status"/>`, inside `RecordForm`, as its children, or a `formView.Builder`. |
-| `RecordDetail` | `@corabase/cms` | One record, read-only, drawn as the admin's record page draws it. Takes `fields` and `collectionOverrides` like `RecordForm`, and leaves out what the form leaves out: a field a `conditions.hidden` rule hides for this record, or one the user may not read. |
+| `RowForm` | `@corabase/cms` | One record's form: loads it, validates, saves. `collection="orders"` names a registered collection; a collection value works too. `FormField` children lay it out your way, and `compact` makes it dense. Given an id no record has yet, it creates it there. `fields` shows some fields, in order; `collectionOverrides` changes the collection for this form only. It validates only the fields it shows. |
+| `FormField` | `@corabase/cms` | One field of the record form it sits in, by property name: `<FormField name="status"/>`, inside `RowForm`, as its children, or a `formView.Builder`. |
+| `RowDetail` | `@corabase/cms` | One record, read-only, drawn as the admin's record page draws it. Takes `fields` and `collectionOverrides` like `RowForm`, and leaves out what the form leaves out: a field a `conditions.hidden` rule hides for this record, or one the user may not read. |
 | `FieldValue` | `@corabase/cms` | One value of a row as the server sends it (`useRows`, `client.data`), drawn as the admin draws it: `<FieldValue collection="orders" field="status" value={order.status}/>`; a belongsTo's foreign key (`field="customer" value={order.customerId}`) draws the related record's title. An enum is its chip, a date is in its timezone, a belongsTo is read from its foreign-key column and shown as its target's title. |
 | `CollectionsProvider` | `@corabase/cms` | Makes collections known to the blocks in a page of your own that has no admin shell around it. |
 | `SplitView` | `@corabase/ui` | Master beside detail when its own container is wide (768px+), the detail over the master under a back bar when narrow. `master`, `detail` (absent or `false`: the master alone), `selected`, `onClearSelection`, `detailTitle`. Fills its parent, so give the parent a height. |
@@ -92,8 +92,8 @@ Components you render anywhere under `<Corabase>` and a router.
 | A page | `<CorabaseCMS views={[{ slug, name, icon, view }]}>` | site settings, dashboard, master-detail |
 | A view mode for a collection | `collectionViews={[{ key, name, Builder }]}` + `admin.customViews: ["key"]` | calendar view |
 | A button in a collection's toolbar | `admin.Actions: [Component]` | bulk set status |
-| A button on a record, and on every row and card | `admin.entityActions: [{ key, name, icon, onClick, collapsed: false }]`, or for one panel `collectionOverrides.entityActions` | approval queue |
-| A tab on a record | `admin.entityViews: [{ key, name, Builder }]` | |
+| A button on a record, and on every row and card | `admin.rowActions: [{ key, name, icon, onClick, collapsed: false }]`, or for one panel `collectionOverrides.rowActions` | approval queue |
+| A tab on a record | `admin.rowViews: [{ key, name, Builder }]` | |
 | How one field is edited or shown | `admin.Field` / `admin.Preview` on the property | |
 | Something beside a built-in part | `<Corabase slots={[{ slot, Component }]}>` (`home.cards`, `form.after`, `collection.toolbar`, …) | |
 | A replacement for a built-in part | `<Corabase components={{ "Auth.LoginView": { Component } }}>` — or `wrap: true` to keep the original inside yours | custom login |
@@ -105,8 +105,8 @@ Components you render anywhere under `<Corabase>` and a router.
 | A page (`views`) | Nothing: read what you need with the hooks. It renders inside the admin's router, so `useUrlController().navigate(…)` (or `react-router`) works. |
 | A view mode `Builder` | `CollectionCustomViewParams`: `collection`, `path`, `tableController` (its `rows` are the rows the toolbar's search and filters select, `ids` their ids at the same positions; `loading`, `error`, …), `onRowClick(row)` to open a row the way the collection opens rows, `selectionController`, `highlightedIds`, `emptyComponent`. |
 | `admin.Actions` | `CollectionActionsProps`: `path`, `collection`, `selectionController` (`hasSelection`, `selection`, `isSelected(id)`, `setSelectedRows(rows)`, `clearSelection()`), `tableController` (`rows`, `ids`), `openNewDocument(defaults?)`. `context`, whose `data` reads rows. Turn `selection` into rows and their ids with `const { rows, ids } = await resolveSelection({ selection, data: context.data, collection })` — it may stand for "every row matching the filter", not only the ticked ones. |
-| `entityActions` `onClick` | `EntityActionClickProps`: `row` (the record, as the server sends it), `id`, `path`, `collection`, `context`, `view` (`"collection"` or `"form"`). |
-| `admin.entityViews` `Builder` | `EntityCustomViewParams`: `collection`, the saved record (`row`) and its id (`id`), both absent while it is being created, the form's values with unsaved edits (`modifiedValues`) and the form (`formContext`). |
+| `rowActions` `onClick` | `RowActionClickProps`: `row` (the record, as the server sends it), `id`, `path`, `collection`, `context`, `view` (`"collection"` or `"form"`). |
+| `admin.rowViews` `Builder` | `RowCustomViewParams`: `collection`, the saved record (`row`) and its id (`id`), both absent while it is being created, the form's values with unsaved edits (`modifiedValues`) and the form (`formContext`). |
 | `"Auth.LoginView"` | `{ authController }`. Sign in with `authController.emailPasswordLogin?.(email, password)` (optional: present when email sign-in is enabled); a failure throws and is also on `authController.authProviderError`. Once `authController.user` is set the admin replaces your screen by itself. |
 | Any other override | The props of the part it replaces; with `wrap: true`, those plus `OriginalComponent`. |
 
@@ -115,7 +115,7 @@ Components you render anywhere under `<Corabase>` and a router.
 - **Rows are the server's rows** wherever your code asks for them: `useRows`,
   `useRow`, `useRowWrites`' results, `context.data`, `resolveSelection`,
   `CollectionPanel`'s `onRowClick`, `client.data` — and what a collection's
-  `browserCallbacks`, its `entityActions`, `admin.display` resolvers,
+  `browserCallbacks`, its `rowActions`, `admin.display` resolvers,
   `additionalFields`, entity views, a form's `context.row`, a view mode
   `Builder`'s `tableController.rows`, a collection action's selection and the
   slots are handed. A row is a flat object, exactly the table's columns (an
@@ -137,10 +137,10 @@ Components you render anywhere under `<Corabase>` and a router.
 - **An `Entity` is the admin's own record**, handed only to a copy of one of
   its parts (`Collection.Table`, a card). It is `{ id, path, values }`: fields
   are on `entity.values`, and there dates are `Date` objects and a relation an
-  `EntityRelation`. `getDatePropertyTimezone(property)` names the zone the
+  `RowRelation`. `getDatePropertyTimezone(property)` names the zone the
   admin shows any date property in.
 - **Defaults for a new record:** a property's `defaultValue` applies everywhere a
-  record is created; `RecordForm`'s `defaultValues` apply to that form only,
+  record is created; `RowForm`'s `defaultValues` apply to that form only,
   on top of them.
 - **Enum fields:** the values are the column's (`col.enum(["draft", …])` on
   `defineTable`); their labels and colours are `fields.status.enumLabels` in
@@ -170,7 +170,7 @@ export. That holds for every part except three, and the three are deliberate.
   `wrap: true`.
 - **`DetailView`** is the record view's composition: identity bar, tabs,
   inspector and the split list's buttons, around tab ids that are URL values.
-  Customize a record with `admin.entityViews`, `admin.entityActions`, the
+  Customize a record with `admin.rowViews`, `admin.rowActions`, the
   `form.*` slots, or the `Entity.Form` and `EditView.FormActions` overrides,
   which copy.
 - **`HomePage`** copies but for its drag-and-drop reordering of cards and

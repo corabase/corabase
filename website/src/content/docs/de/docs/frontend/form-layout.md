@@ -1,5 +1,5 @@
 ---
-sourceHash: 8e05cd0ccd123155
+sourceHash: a0edeb657a09b235
 title: Formular-Layout
 sidebar_label: Formular-Layout
 description: "Gestalten Sie das Formular eines Datensatzes: Feldbreiten in einem vierspaltigen Raster, betitelte und einklappbare Abschnitte, die Metadaten-Leiste und eine Komponente, die das generierte Formular ersetzt."
@@ -110,17 +110,17 @@ blendet die ID vollständig aus dem Formular aus.
 ## Ersetzen des Formulars
 
 `formView` tauscht das generierte Formular gegen eine eigene, als Wert importierte
-Komponente aus. Sie empfängt dieselben `EntityCustomViewParams` wie eine
+Komponente aus. Sie empfängt dieselben `RowCustomViewParams` wie eine
 [Entity View](/docs/frontend/entity-views/). `includeActions: true` behält
 Speichern und Verwerfen in der Leiste des Datensatzes bei, während dieser auf dem Bildschirm angezeigt wird.
 
 ```tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 
-function OrderForm({ row, modifiedValues }: EntityCustomViewParams) {
+function OrderForm({ row, modifiedValues }: RowCustomViewParams) {
     return <h2>{String(modifiedValues?.reference ?? row?.reference ?? "New order")}</h2>;
 }
 
@@ -131,7 +131,7 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
 
 Für kleinere Änderungen können Sie stattdessen nur einen Teil des Formulars überschreiben (`Entity.Form`, siehe
 [Component Overrides](/docs/frontend/component-overrides/)) oder einige
-Felder mit `<RecordForm>` und `<FormField>` auf einer eigenen Seite selbst anordnen
+Felder mit `<RowForm>` und `<FormField>` auf einer eigenen Seite selbst anordnen
 (siehe [Panels](/docs/frontend/panels/)).
 
 ## Weitere Formularoptionen

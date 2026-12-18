@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "@jest/globals";
 import { deleteApp, initializeApp } from "firebase/app";
 import { doc, DocumentReference, getFirestore, refEqual, terminate } from "firebase/firestore";
-import { EntityReference } from "@corabase/cms-types";
+import { RowReference } from "@corabase/cms-types";
 import { firestoreToCorabaseModel, corabaseToFirestoreModel } from "../src/hooks/useFirestoreDriver";
 
 /**
@@ -23,8 +23,8 @@ afterAll(() => terminate(firestore).then(() => deleteApp(app)));
 /** The driver of the `firestore` data source, as `useFirestoreDataSource({ key: "firestore" })` builds it. */
 const own = { dataSourceKey: "firestore" };
 
-const postgresCustomer = new EntityReference({ id: "42", path: "customers", driver: "(default)" });
-const firestoreCustomer = new EntityReference({ id: "c1", path: "customers", driver: "firestore" });
+const postgresCustomer = new RowReference({ id: "42", path: "customers", driver: "(default)" });
+const firestoreCustomer = new RowReference({ id: "c1", path: "customers", driver: "firestore" });
 
 describe("a reference to a record of another data source", () => {
 
@@ -57,19 +57,19 @@ describe("a reference to a record of another data source", () => {
 describe("a reference to a document of the same Firestore", () => {
 
     it("is still a DocumentReference, whether it names its data source or not", () => {
-        for (const reference of [firestoreCustomer, new EntityReference({ id: "c1", path: "customers" })]) {
+        for (const reference of [firestoreCustomer, new RowReference({ id: "c1", path: "customers" })]) {
             const stored = corabaseToFirestoreModel(reference, firestore, own);
             expect(stored).toBeInstanceOf(DocumentReference);
             expect(stored instanceof DocumentReference ? stored.path : undefined).toBe("customers/c1");
         }
         // The engine name means the same thing as the key.
-        const byEngine = new EntityReference({ id: "c1", path: "customers", driver: "firestore" });
+        const byEngine = new RowReference({ id: "c1", path: "customers", driver: "firestore" });
         expect(corabaseToFirestoreModel(byEngine, firestore, { dataSourceKey: "analytics" })).toBeInstanceOf(DocumentReference);
     });
 
     it("reads back carrying the data source it was read from", () => {
         const read = firestoreToCorabaseModel({ customer: doc(firestore, "customers", "c1") }, own);
-        expect(read).toEqual({ customer: new EntityReference({ id: "c1", path: "customers", databaseId: "(default)", driver: "firestore" }) });
+        expect(read).toEqual({ customer: new RowReference({ id: "c1", path: "customers", databaseId: "(default)", driver: "firestore" }) });
 
         // Round trip: written back as the same DocumentReference.
         const value = read !== null && typeof read === "object" ? Reflect.get(read, "customer") : undefined;
@@ -79,6 +79,6 @@ describe("a reference to a document of the same Firestore", () => {
 
     it("reads back without a data source when the driver knows none, as before", () => {
         expect(firestoreToCorabaseModel(doc(firestore, "customers", "c1")))
-            .toEqual(new EntityReference({ id: "c1", path: "customers", databaseId: "(default)" }));
+            .toEqual(new RowReference({ id: "c1", path: "customers", databaseId: "(default)" }));
     });
 });

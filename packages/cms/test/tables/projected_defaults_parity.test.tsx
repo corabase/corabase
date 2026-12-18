@@ -20,8 +20,8 @@ import { renderHook } from "@testing-library/react";
 import type { AdminCollection, PostgresCollectionConfig } from "@corabase/cms-types";
 import { col, defineTable, json, rel } from "@corabase/types";
 import { compileTables } from "@corabase/common";
-import { getAdminEntityChildViews, getFormFieldKeys, resolveFormLayout, useColumnIds } from "@corabase/app";
-import { resolveOpenEntityMode, resolveViewMode } from "../../src/util/view_mode";
+import { getAdminRowChildViews, getFormFieldKeys, resolveFormLayout, useColumnIds } from "@corabase/app";
+import { resolveOpenRowMode, resolveViewMode } from "../../src/util/view_mode";
 import { collectionsFromTables } from "../../src/tables";
 
 // ── The demo's tables, as `app/backend/schema` defines them ──────────────────
@@ -191,9 +191,9 @@ const mainOrderItems: PostgresCollectionConfig = {
 
 /** The collection-level presentation keys: none may be stated by either side. */
 const PRESENTATION_KEYS = [
-    "defaultViewMode", "openEntityMode", "enabledViews", "customViews", "entityViews", "entityActions",
+    "defaultViewMode", "openRowMode", "enabledViews", "customViews", "rowViews", "rowActions",
     "display", "form", "propertiesOrder", "kanban", "orderProperty", "icon", "group",
-    "hideFromNavigation", "hideFromEntityViews", "hideIdFromCollection", "hideIdFromForm", "includeJsonView",
+    "hideFromNavigation", "hideFromRowViews", "hideIdFromCollection", "hideIdFromForm", "includeJsonView",
     "previewProperties", "listProperties", "filterPresets", "defaultSize", "sort"
 ] as const;
 
@@ -204,7 +204,7 @@ function viewConfig(collection: AdminCollection) {
     const { result: columns } = renderHook(() => useColumnIds(collection, true));
     return {
         viewMode,
-        openEntityMode: resolveOpenEntityMode({ collection, viewMode }),
+        openRowMode: resolveOpenRowMode({ collection, viewMode }),
         presentation: Object.fromEntries(PRESENTATION_KEYS.map(key => [key, collection[key]])),
         columns: columns.current.map(column => ({ key: column.key, disabled: column.disabled })),
         form: {
@@ -213,8 +213,8 @@ function viewConfig(collection: AdminCollection) {
             sidebar: layout.sidebar.map(field => field.key),
             showRecordMeta: layout.showRecordMeta
         },
-        tabs: getAdminEntityChildViews(collection)
-            .filter(view => !view.collection.hideFromEntityViews)
+        tabs: getAdminRowChildViews(collection)
+            .filter(view => !view.collection.hideFromRowViews)
             .map(view => ({ key: view.key, source: view.source.kind }))
     };
 }
@@ -232,7 +232,7 @@ describe("a projected table resolves to the view config of an unconfigured main 
         for (const slug of ["tags", "order_items", "posts"]) {
             const config = viewConfig(projectedOf(slug));
             expect(config.viewMode).toBe("list");
-            expect(config.openEntityMode).toBe("split");
+            expect(config.openRowMode).toBe("split");
         }
     });
 });

@@ -1,7 +1,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MAX_LIST_LIMIT } from "@corabase/types";
-import { EntityTableController, EntitySelectionController, AdminCollection, resolveEnumValues, EnumValueConfig, Entity } from "@corabase/cms-types";
+import { AdminTableController, AdminSelectionController, AdminCollection, resolveEnumValues, EnumValueConfig, AdminRow } from "@corabase/cms-types";
 import { BoardCardBinding } from "./BoardCardBinding";
 import {
     Alert,
@@ -26,8 +26,8 @@ import {
 } from "@corabase/ui";
 import { getPropertyInPath } from "../../util/property_utils";
 import {
-    saveEntityWithCallbacks,
-    SaveEntityWithCallbacksProps,
+    saveRowWithCallbacks,
+    SaveRowWithCallbacksProps,
     useAuthController,
     useCustomizationController,
     useData,
@@ -44,17 +44,17 @@ import { generateNKeysBetween } from "fractional-indexing";
 
 export type CollectionBoardViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
-    tableController: EntityTableController<M>;
+    tableController: AdminTableController<M>;
     fullPath: string;
     parentCollectionSlugs?: string[], parentEntityIds?: string[];
     columnProperty: string;
-    onEntityClick?: (entity: Entity<M>) => void;
-    selectionController?: EntitySelectionController<M>;
+    onEntityClick?: (entity: AdminRow<M>) => void;
+    selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
-    highlightedEntities?: Entity<M>[];
+    highlightedEntities?: AdminRow<M>[];
     emptyComponent?: React.ReactNode;
     /** Called when entities are deleted - used for optimistic count updates */
-    deletedEntities?: Entity<M>[];
+    deletedEntities?: AdminRow<M>[];
     /**
      * The collection the cards are drawn from, where it is not `collection`:
      * a view given `fields` fills the cards from those alone, while the board
@@ -62,7 +62,7 @@ export type CollectionBoardViewBindingProps<M extends Record<string, unknown> = 
      */
     cardCollection?: AdminCollection<M>;
     /** Draws a record's actions on its card. */
-    renderActions?: (entity: Entity<M>) => React.ReactNode;
+    renderActions?: (entity: AdminRow<M>) => React.ReactNode;
 };
 
 /**
@@ -219,12 +219,12 @@ export function CollectionBoardViewBinding<M extends Record<string, unknown> = R
 
     // Build all entities from all columns for operations that need the full list
     const allEntities = useMemo(() => {
-        const entities: Entity<M>[] = [];
+        const entities: AdminRow<M>[] = [];
         const seenIds = new Set<string>();
         columns.forEach(col => {
             const colData = boardDataController.columnData[col];
             if (colData?.entities) {
-                colData.entities.forEach((entity: Entity<M>) => {
+                colData.entities.forEach((entity: AdminRow<M>) => {
                     const idStr = String(entity.id);
                     if (!seenIds.has(idStr)) {
                         seenIds.add(idStr);
@@ -313,7 +313,7 @@ parentEntityIds,
         // more usable than a missing one — dropping a card next to it cannot
         // produce a key between the two — so it earns the same offer to
         // initialise the column.
-        return allEntities.some((entity: Entity<M>) => !isValidOrderKey(entity.values?.[orderProperty]));
+        return allEntities.some((entity: AdminRow<M>) => !isValidOrderKey(entity.values?.[orderProperty]));
     }, [allEntities, orderProperty, dataLoading, missingOrderCount]);
 
     // Create a lookup map of entity ID → column from boardDataController data
@@ -323,7 +323,7 @@ parentEntityIds,
         columns.forEach(col => {
             const colData = boardDataController.columnData[col];
             if (colData?.entities) {
-                colData.entities.forEach((entity: Entity<M>) => {
+                colData.entities.forEach((entity: AdminRow<M>) => {
                     map[String(entity.id)] = col;
                 });
             }
@@ -332,8 +332,8 @@ parentEntityIds,
     }, [columns, boardDataController.columnData]);
 
     // Convert entities to board items per column (data already sorted by orderProperty from controller)
-    const boardItems: BoardItem<Entity<M>>[] = useMemo(() => {
-        return allEntities.map((entity: Entity<M>) => ({
+    const boardItems: BoardItem<AdminRow<M>>[] = useMemo(() => {
+        return allEntities.map((entity: AdminRow<M>) => ({
             id: String(entity.id),
             data: entity
         }));
@@ -356,7 +356,7 @@ parentEntityIds,
     }, [columns, boardDataController.columnData]);
 
     // Use the lookup map to assign columns - ensures items stay in the column they were fetched for
-    const assignColumn = useCallback((item: BoardItem<Entity<M>>): string => {
+    const assignColumn = useCallback((item: BoardItem<AdminRow<M>>): string => {
         const column = entityColumnMap[item.id];
         if (column) return column;
         // Fallback: read from entity values (for newly created items or edge cases)
@@ -408,21 +408,21 @@ parentEntityIds,
             const allDocsRes = await dataClient.table(fullPath).find({
                 limit: MAX_LIST_LIMIT
             });
-            const allDocs = allDocsRes.data as Entity<M>[];
+            const allDocs = allDocsRes.data as AdminRow<M>[];
 
             // Entities without a usable order key. Testing only for null here
             // meant a column full of unusable values — `"12"`, `"6"` — offered
             // an Initialize button that updated nothing and never went away.
-            const entitiesToUpdate = allDocs.filter((entity: Entity<M>) =>
+            const entitiesToUpdate = allDocs.filter((entity: AdminRow<M>) =>
                 !isValidOrderKey(entity.values?.[orderProperty]));
 
             // Generate string fractional keys for all entities that need them
             const keys = generateNKeysBetween(null, null, entitiesToUpdate.length, ORDER_KEY_DIGITS);
             const updates: Promise<void>[] = [];
-            entitiesToUpdate.forEach((entity: Entity<M>, index: number) => {
+            entitiesToUpdate.forEach((entity: AdminRow<M>, index: number) => {
                 const updatedValues = setIn({ ...entity.values }, orderProperty, keys[index]);
 
-                const saveProps: SaveEntityWithCallbacksProps<Record<string, unknown>> = {
+                const saveProps: SaveRowWithCallbacksProps<Record<string, unknown>> = {
                     path: entity.path,
                     entityId: entity.id,
                     values: updatedValues as M,
@@ -432,7 +432,7 @@ parentEntityIds,
                 };
 
                 updates.push(
-                    saveEntityWithCallbacks({
+                    saveRowWithCallbacks({
                         ...saveProps,
                         collection,
                         data: dataClient,
@@ -458,15 +458,15 @@ parentEntityIds,
         }
     }, [orderProperty, fullPath, collection, dataClient, context, boardDataController, analyticsController]);
 
-    const handleEntityClick = useCallback((entity: Entity<M>) => {
+    const handleEntityClick = useCallback((entity: AdminRow<M>) => {
         onEntityClick?.(entity);
     }, [onEntityClick]);
 
-    const handleSelectionChange = useCallback((entity: Entity<M>, selected: boolean) => {
+    const handleSelectionChange = useCallback((entity: AdminRow<M>, selected: boolean) => {
         selectionController?.toggleEntitySelection(entity, selected);
     }, [selectionController]);
 
-    const isEntitySelected = useCallback((entity: Entity<M>) => {
+    const isEntitySelected = useCallback((entity: AdminRow<M>) => {
         return selectionController?.isEntitySelected(entity) ?? false;
     }, [selectionController]);
 
@@ -486,10 +486,10 @@ parentEntityIds,
     renderActionsRef.current = renderActions;
 
     // Stable callback wrappers — identity never changes, delegates to refs.
-    const stableOnClick = useCallback((entity: Entity<M>) => {
+    const stableOnClick = useCallback((entity: AdminRow<M>) => {
         handleEntityClickRef.current(entity);
     }, []);
-    const stableOnSelectionChange = useCallback((entity: Entity<M>, sel: boolean) => {
+    const stableOnSelectionChange = useCallback((entity: AdminRow<M>, sel: boolean) => {
         handleSelectionChangeRef.current(entity, sel);
     }, []);
 
@@ -498,7 +498,7 @@ parentEntityIds,
     // When ItemComponent identity changes, React.memo'd SortableItem remounts
     // the card → DOM is destroyed/recreated → CSS :hover state is lost → flicker.
     const ItemComponent = useMemo(() => {
-        const Comp = (props: BoardItemViewProps<Entity<M>>) => (
+        const Comp = (props: BoardItemViewProps<AdminRow<M>>) => (
             <BoardCardBinding
                 {...props}
                 collection={(cardCollectionRef.current ?? collectionRef.current) as AdminCollection<M>}

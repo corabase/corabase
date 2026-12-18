@@ -11,7 +11,7 @@ import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react";
 import type { DataDriver } from "@corabase/types";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import { Corabase, RlsSimulationContext } from "@corabase/app";
 import type { RlsSimulationController } from "@corabase/app";
 
@@ -58,7 +58,7 @@ const posts: AdminCollection = {
     }
 } as AdminCollection;
 
-const entity: Entity<Record<string, unknown>> = { id: "p1", path: "posts", values: { title: "Current title" } };
+const entity: AdminRow<Record<string, unknown>> = { id: "p1", path: "posts", values: { title: "Current title" } };
 
 const driver: DataDriver = {
     key: "memory",

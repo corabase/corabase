@@ -1,4 +1,4 @@
-import type { CollectionConfig, Entity } from "@corabase/cms-types";
+import type { CollectionConfig, AdminRow } from "@corabase/cms-types";
 import { buildCompositeId } from "@corabase/common";
 import { rowToViewModel, resolvePrimaryKeys } from "@corabase/cms-types";
 import { toWireRow } from "./wire_row";
@@ -6,9 +6,9 @@ import { toWireRow } from "./wire_row";
 const NO_CONFIG: CollectionConfig = { slug: "", name: "", properties: {} };
 
 /** The row made for each record the admin holds, by the collection it was made by. */
-const rowsByEntity = new WeakMap<Entity, WeakMap<CollectionConfig, Record<string, unknown>>>();
+const rowsByEntity = new WeakMap<AdminRow, WeakMap<CollectionConfig, Record<string, unknown>>>();
 /** The record each of those rows was made from. */
-const entitiesByRow = new WeakMap<Record<string, unknown>, Entity>();
+const entitiesByRow = new WeakMap<Record<string, unknown>, AdminRow>();
 
 /**
  * A record the admin holds as its view model, as the server sends the row —
@@ -23,7 +23,7 @@ const entitiesByRow = new WeakMap<Record<string, unknown>, Entity>();
  *
  * @internal
  */
-export function rowOfEntity(entity: Entity, collection: CollectionConfig | undefined): Record<string, unknown> {
+export function rowOfAdminRow(entity: AdminRow, collection: CollectionConfig | undefined): Record<string, unknown> {
     const config = collection ?? NO_CONFIG;
     let byCollection = rowsByEntity.get(entity);
     const cached = byCollection?.get(config);
@@ -68,18 +68,18 @@ export function idOfRow(row: Record<string, unknown>, collection: CollectionConf
 
 /**
  * The record a row handed to app code stands for — the admin's own view model
- * of it when the row came from {@link rowOfEntity}, which keeps what the row
+ * of it when the row came from {@link rowOfAdminRow}, which keeps what the row
  * left out (a relation's target columns, a date's instance); otherwise built
  * from the row.
  *
  * @internal
  */
-export function entityOfRow(
+export function adminRowOfRow(
     row: Record<string, unknown>,
     id: string | number,
     path: string,
     collection: CollectionConfig | undefined
-): Entity {
+): AdminRow {
     const held = entitiesByRow.get(row);
     if (held) return held;
     if (!collection?.properties) return { id, path, values: row };

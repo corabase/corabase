@@ -1,6 +1,6 @@
 import React, { useId, useMemo, useState } from "react";
 import { VirtualTableWhereFilterOp } from "@corabase/ui";
-import { Relation, EntityRelation } from "@corabase/cms-types";
+import { Relation, RowRelation } from "@corabase/cms-types";
 import { Checkbox, Label, Select, SelectItem } from "@corabase/ui";
 import { RelationSelector } from "../../RelationSelector";
 import { isNullFilterOperator, nullFilterOperatorFor, valueOperatorFor } from "./null_filter";
@@ -17,8 +17,8 @@ function relationCardinality(relation: { kind?: string; cardinality?: string } |
 
 interface RelationFilterFieldProps {
     name: string,
-    value?: [VirtualTableWhereFilterOp, EntityRelation | EntityRelation[] | null | undefined];
-    setValue: (value?: [VirtualTableWhereFilterOp, EntityRelation | EntityRelation[] | null]) => void;
+    value?: [VirtualTableWhereFilterOp, RowRelation | RowRelation[] | null | undefined];
+    setValue: (value?: [VirtualTableWhereFilterOp, RowRelation | RowRelation[] | null]) => void;
     relation: Relation; // relation config provided externally
     hidden: boolean;
     setHidden: (value: boolean) => void;
@@ -116,15 +116,15 @@ export function RelationFilterField({
 
     const [fieldOperation, fieldValue] = value || [possibleOperations[0], undefined];
     const [operation, setOperation] = useState<VirtualTableWhereFilterOp>(fieldOperation);
-    const [internalValue, setInternalValue] = useState<EntityRelation | EntityRelation[] | undefined | null>(fieldValue);
+    const [internalValue, setInternalValue] = useState<RowRelation | RowRelation[] | undefined | null>(fieldValue);
 
-    function updateFilter(op: VirtualTableWhereFilterOp, val?: EntityRelation | EntityRelation[] | null) {
+    function updateFilter(op: VirtualTableWhereFilterOp, val?: RowRelation | RowRelation[] | null) {
 
         const prevOpIsArray = multipleSelectOperations.includes(operation);
         const newOpIsArray = multipleSelectOperations.includes(op);
         let newValue = val;
         if (prevOpIsArray !== newOpIsArray) {
-            newValue = newOpIsArray ? (newValue instanceof EntityRelation ? [newValue] : []) : undefined;
+            newValue = newOpIsArray ? (newValue instanceof RowRelation ? [newValue] : []) : undefined;
         }
 
         setOperation(op);
@@ -153,11 +153,11 @@ export function RelationFilterField({
 
     const relationSelectorValue = useMemo(() => {
         if (internalValue === null || internalValue === undefined) return undefined;
-        if (Array.isArray(internalValue)) return internalValue.map(ref => new EntityRelation(ref.id, ref.path));
-        return new EntityRelation(internalValue.id, internalValue.path);
+        if (Array.isArray(internalValue)) return internalValue.map(ref => new RowRelation(ref.id, ref.path));
+        return new RowRelation(internalValue.id, internalValue.path);
     }, [internalValue]);
 
-    const handleRelationSelectorChange = (newVal?: EntityRelation | EntityRelation[] | null) => {
+    const handleRelationSelectorChange = (newVal?: RowRelation | RowRelation[] | null) => {
         if (newVal === null) {
             updateFilter(operation, null);
             return;

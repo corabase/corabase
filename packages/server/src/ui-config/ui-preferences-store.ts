@@ -20,7 +20,7 @@
  * @module
  */
 import type { DataDriver, UiPreferenceScope, UiPreferences, UiTablePreferences } from "@corabase/types";
-import { isSQLAdmin, isUiTablePreferences, mergeUiTablePreferences } from "@corabase/types";
+import { isSQLAdmin, mergeUiTablePreferences, readUiTablePreferences } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
 import { createDdlBootstrapper, provisioningExec, type SqlExec } from "../boot/ddl-bootstrap";
 import { logger } from "../utils/logger";
@@ -69,7 +69,9 @@ function storedPreferences(value: unknown, where: string): UiTablePreferences | 
             parsed = undefined;
         }
     }
-    if (isRecord(parsed) && isUiTablePreferences(parsed)) return parsed;
+    // A row stored before 1.0 spells `openEntityMode` and friends: read under the new keys.
+    const read = isRecord(parsed) ? readUiTablePreferences(parsed) : undefined;
+    if (read) return read;
     // A row written by an older server, or by hand, that is no longer a valid
     // preference: skipped rather than served, so no view renders from it.
     logger.warn(`[ui-config] Ignoring the stored preferences of ${where}: they are not valid table preferences.`);

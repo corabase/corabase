@@ -1,5 +1,5 @@
 ---
-sourceHash: 8e05cd0ccd123155
+sourceHash: a0edeb657a09b235
 title: Layout del form
 sidebar_label: Layout del form
 description: "Organizza il form di un record: larghezze dei campi su una griglia a quattro colonne, sezioni con titolo e comprimibili, la barra laterale dei metadati e un componente che sostituisce il form generato."
@@ -80,15 +80,15 @@ Ogni voce viene verificata rispetto alla tabella. Le voci che il server non invi
 
 ## Sostituire il form
 
-`formView` sostituisce il form generato con un componente personalizzato, importato per valore. Riceve gli stessi parametri `EntityCustomViewParams` di una [vista entità](/docs/frontend/entity-views/). `includeActions: true` mantiene i pulsanti Salva e Annulla nella barra del record mentre è visibile a schermo.
+`formView` sostituisce il form generato con un componente personalizzato, importato per valore. Riceve gli stessi parametri `RowCustomViewParams` di una [vista entità](/docs/frontend/entity-views/). `includeActions: true` mantiene i pulsanti Salva e Annulla nella barra del record mentre è visibile a schermo.
 
 ```tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 
-function OrderForm({ row, modifiedValues }: EntityCustomViewParams) {
+function OrderForm({ row, modifiedValues }: RowCustomViewParams) {
     return <h2>{String(modifiedValues?.reference ?? row?.reference ?? "New order")}</h2>;
 }
 
@@ -97,7 +97,7 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
 });
 ```
 
-Per una modifica più mirata, sostituisci invece una singola parte del form (`Entity.Form`, consulta [Sovrascrittura dei componenti](/docs/frontend/component-overrides/)), oppure organizza autonomamente alcuni campi con `<RecordForm>` e `<FormField>` all'interno di una pagina personalizzata (consulta [Pannelli](/docs/frontend/panels/)).
+Per una modifica più mirata, sostituisci invece una singola parte del form (`Entity.Form`, consulta [Sovrascrittura dei componenti](/docs/frontend/component-overrides/)), oppure organizza autonomamente alcuni campi con `<RowForm>` e `<FormField>` all'interno di una pagina personalizzata (consulta [Pannelli](/docs/frontend/panels/)).
 
 ## Altre opzioni del form
 

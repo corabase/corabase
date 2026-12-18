@@ -48,7 +48,7 @@ jest.mock("@corabase/app", () => {
         useCorabaseContext: () => ({ authController: { user: { uid: "u1" } } }),
         useUserConfigurationPersistence: () => undefined,
         useAnalyticsController: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], components: {}, resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], components: {}, resolvedSlots: [] }),
         usePermissions: () => ({ canCreate: () => true, canEdit: () => true, canDelete: () => true }),
         useScrollRestoration: () => undefined,
         useDataTableController: () => tableController,
@@ -87,7 +87,7 @@ describe("a failed refresh over rows already shown", () => {
                         name={"Products"}
                         path={"products"}
                         defaultViewMode={"list"}
-                        openEntityMode={"full_screen"}
+                        openRowMode={"full_screen"}
                         properties={{ name: { type: "string", name: "Name" } }}/>
                 </MemoryRouter>
             );

@@ -1,5 +1,5 @@
 ---
-sourceHash: 4c723af5203de1ed
+sourceHash: 76727aa0a4fabb55
 title: Relationen im Admin-Panel
 sidebar_label: Relationen im Admin-Panel
 description: "Wie das CMS die Relationen einer Tabelle darstellt: eine Auswahl für ein belongsTo, ein Tab unter dem Datensatz für jede To-Many-Relation, eigene versus geteilte Zeilen, dieselben Regeln über REST und die customizeTable-Optionen für Relationsfelder."
@@ -102,7 +102,7 @@ Weise binden Sie eine bereits vorhandene Zeile an.
 
 - **To-One-Relationen**: Ein `belongsTo` oder ein `hasOne` ist ein Feld des Datensatzes,
   keine Liste. Schreibzugriffe über einen To-One-Pfad werden abgewiesen.
-- **Eine Tabelle mit `hideFromEntityViews`** in ihrem `customizeTable` wird nicht als Tab
+- **Eine Tabelle mit `hideFromRowViews`** in ihrem `customizeTable` wird nicht als Tab
   auf den Datensätzen von Tabellen angeboten, die sich auf sie beziehen.
 
 ## Relationsfelder anpassen
@@ -117,7 +117,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
         author: {
             previewFields: ["displayName", "email"],
             widget: "dialog",
-            includeEntityLink: true,
+            includeRowLink: true,
         },
         featuredTags: {
             name: "Featured",
@@ -134,7 +134,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
 | `widget` | `"select"` wählt aus einem Dropdown-Menü, `"dialog"` aus einer durchsuchbaren Tabelle. |
 | `fixedFilter` | Bietet nur Zeilen an, die diesen Filter erfüllen. |
 | `includeId` | Zeigt die ID der verknüpften Zeile in Vorschauen an. |
-| `includeEntityLink` | Zeigt einen Link an, der die verknüpfte Zeile öffnet. |
+| `includeRowLink` | Zeigt einen Link an, der die verknüpfte Zeile öffnet. |
 | `renderInForm` | Stellt eine To-Many-Relation zusätzlich als Auswahl im Formular neben ihrem Tab dar. |
 | `overrides` | Wie das Ziel im Tab dieser Relation dargestellt wird: jede Tabellenoption außer `fields`. |
 

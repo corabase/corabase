@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from "@jest/globals";
 import { AuthController, CollectionRegistryController, Properties } from "@corabase/cms-types";
 import { convertFileToJson } from "../../src/data_import/utils/file_to_json";
-import { ImportCollectionLookup, convertDataToEntity, processValueMapping } from "../../src/data_import/utils/data";
+import { ImportCollectionLookup, convertDataToAdminRow, processValueMapping } from "../../src/data_import/utils/data";
 import { fakeAuthController } from "../helpers/fakes";
 
 /**
@@ -31,7 +31,7 @@ describe("CSV cells are read against the property they are imported into", () =>
         const file = new File([csv], "products.csv", { type: "text/csv" });
         const { data, propertiesOrder } = await convertFileToJson(file);
         const headersMapping = Object.fromEntries(propertiesOrder.map(h => [h, h]));
-        return data.map(row => convertDataToEntity(auth, navigation, row as Record<string, unknown>,
+        return data.map(row => convertDataToAdminRow(auth, navigation, row as Record<string, unknown>,
             idColumn, headersMapping, properties, "products", defaultValues));
     }
 

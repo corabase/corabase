@@ -1,5 +1,5 @@
 import { getPropertyInPath } from "../../util";
-import { AuthController, AdminCollection, CollectionRegistryController, isPropertyBuilder, ArrayProperty, DataType, Properties, Property, EntityReference, GeoPoint, Vector, Entity } from "@corabase/cms-types";
+import { AuthController, AdminCollection, CollectionRegistryController, isPropertyBuilder, ArrayProperty, DataType, Properties, Property, RowReference, GeoPoint, Vector, AdminRow } from "@corabase/cms-types";
 import { unflattenObject } from "./transforms";
 import { ColumnTarget, importColumns } from "./import_columns";
 import { inferTypeFromValue, readNumberExactly } from "@corabase/inference";
@@ -64,17 +64,17 @@ export function convertImportData(authController: AuthController,
     headersMapping: Record<string, string | null>,
     properties: Properties,
     path: string,
-    defaultValues: Record<string, any>): { entities: Entity<any>[], problems: ImportConversionProblem[] } {
+    defaultValues: Record<string, any>): { entities: AdminRow<any>[], problems: ImportConversionProblem[] } {
     const problems: ImportConversionProblem[] = [];
     const dateOrders = slashDateOrdersByColumn(data, properties, mappedColumnTarget(headersMapping));
-    const entities = data.map((row, index) => convertDataToEntity(authController, navigation,
+    const entities = data.map((row, index) => convertDataToAdminRow(authController, navigation,
         row as Record<string, unknown>, idColumn, headersMapping, properties, path, defaultValues,
         (problem) => problems.push({ row: index, ...problem }),
         dateOrders));
     return { entities, problems };
 }
 
-export function convertDataToEntity(authController: AuthController,
+export function convertDataToAdminRow(authController: AuthController,
     navigation: ImportCollectionLookup,
     data: Record<any, any>,
     idColumn: string | undefined,
@@ -83,7 +83,7 @@ export function convertDataToEntity(authController: AuthController,
     path: string,
     defaultValues: Record<string, any>,
     onProblem?: (problem: Omit<ImportConversionProblem, "row">) => void,
-    dateOrders?: Record<string, SlashDateOrder | undefined>): Entity<any> {
+    dateOrders?: Record<string, SlashDateOrder | undefined>): AdminRow<any> {
     const flatObject = flattenEntry(data, properties, mappedColumnTarget(headersMapping));
     if (idColumn)
         delete flatObject[idColumn];
@@ -344,7 +344,7 @@ export function processValueMapping(authController: AuthController,
             databaseId = targetCollection?.databaseId;
         }
 
-        return new EntityReference({ id: entityId,
+        return new RowReference({ id: entityId,
 path,
 databaseId });
 

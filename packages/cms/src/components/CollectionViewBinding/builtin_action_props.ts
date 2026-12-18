@@ -2,8 +2,8 @@ import type { User } from "@corabase/types";
 import type {
     AdminCollection,
     CollectionActionsProps,
-    EntitySelectionController,
-    EntityTableController
+    AdminSelectionController,
+    AdminTableController
 } from "@corabase/cms-types";
 
 /**
@@ -18,6 +18,6 @@ export type BuiltInCollectionActionProps<
     USER extends User = User,
     EC extends AdminCollection<M> = AdminCollection<M>
 > = Omit<CollectionActionsProps<M, USER, EC>, "selectionController" | "tableController"> & {
-    selectionController: EntitySelectionController<M>;
-    tableController: EntityTableController<M>;
+    selectionController: AdminSelectionController<M>;
+    tableController: AdminTableController<M>;
 };

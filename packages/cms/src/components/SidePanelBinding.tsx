@@ -1,6 +1,6 @@
 
 import type { SidePanelBindingProps, AdminCollection } from "@corabase/cms-types";
-import { hasEntityId } from "../util/identity";
+import { hasRowId } from "../util/identity";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { OnSavedParams } from "../types/components/EntityFormProps";
@@ -111,7 +111,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                 path: params.path,
                 id: params.id,
                 selectedTab: params.selectedTab,
-                updateUrl: collection?.openEntityMode !== "dialog",
+                updateUrl: collection?.openRowMode !== "dialog",
                 collection: params.collection
             });
         } else {
@@ -134,10 +134,10 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
     // Dialog mode deliberately stays out of the URL, so it is the only case that
     // needs local edit state. Everywhere else `edit` is a path segment, which
     // keeps refresh and the back button working the same way they do in split.
-    const isDialogMode = collection?.openEntityMode === "dialog";
+    const isDialogMode = collection?.openRowMode === "dialog";
     const [editInDialog, setEditInDialog] = useState(false);
     const showEditInPanel = isDialogMode ? editInDialog : selectedTab === "edit";
-    const isDetailMode = collection?.defaultEntityAction === "view" && !showEditInPanel && hasEntityId(entityId);
+    const isDetailMode = collection?.defaultRowAction === "view" && !showEditInPanel && hasRowId(entityId);
 
     // Reset edit mode when switching entities
     useEffect(() => {
@@ -145,7 +145,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
     }, [entityId]);
 
     const openEditView = useCallback(() => {
-        if (isDialogMode || !hasEntityId(entityId)) {
+        if (isDialogMode || !hasRowId(entityId)) {
             setEditInDialog(true);
             return;
         }
@@ -159,7 +159,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
     }, [isDialogMode, entityId, path, collection, sidePanelController]);
 
     const closeEditView = useCallback(() => {
-        if (isDialogMode || !hasEntityId(entityId)) {
+        if (isDialogMode || !hasRowId(entityId)) {
             setEditInDialog(false);
             return;
         }
@@ -185,7 +185,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
     useEffect(() => {
         if (hasCorrectedDefaultView.current) return;
         if (selectedTab) return; // Already has a tab — no correction needed
-        if (!hasEntityId(entityId) || !collection?.defaultSelectedView) return;
+        if (!hasRowId(entityId) || !collection?.defaultSelectedView) return;
 
         const effectiveDefault = resolveDefaultSelectedView(
             collection.defaultSelectedView,
@@ -197,7 +197,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                 path,
                 id: entityId,
                 selectedTab: effectiveDefault,
-                updateUrl: collection.openEntityMode !== "dialog",
+                updateUrl: collection.openRowMode !== "dialog",
                 collection
             });
         }
@@ -260,7 +260,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                 {isDetailMode
                     ? <ResolvedDetailView
                         path={path}
-                        layout={collection?.openEntityMode === "dialog" ? "dialog" : "side_panel"}
+                        layout={collection?.openRowMode === "dialog" ? "dialog" : "side_panel"}
                         collection={collection as AdminCollection}
                         entityId={entityId!}
                         parentCollectionSlugs={parentCollectionSlugs}
@@ -272,7 +272,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                                 className="self-center"
                                 size={"small"}
                                 onClick={() => {
-                                    if (hasEntityId(entityId)) {
+                                    if (hasRowId(entityId)) {
                                         const fullScreenUrl = urlController.buildUrlCollectionPath(`${path}/${entityId}`);
                                         navigate(fullScreenUrl, { state: null });
                                     }
@@ -285,7 +285,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                             selectedTab,
                             collection: paramCollection
                         }) => {
-                            if (collection?.openEntityMode === "dialog" || paramCollection?.openEntityMode === "dialog") {
+                            if (collection?.openRowMode === "dialog" || paramCollection?.openRowMode === "dialog") {
                                 return;
                             }
                             if (tabEntityId) {
@@ -302,7 +302,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                     : <EditViewBinding
                         {...props}
                         entityId={entityId}
-                        layout={collection?.openEntityMode === "dialog" ? "dialog" : "side_panel"}
+                        layout={collection?.openRowMode === "dialog" ? "dialog" : "side_panel"}
                         collection={collection as AdminCollection}
                         parentCollectionSlugs={parentCollectionSlugs} parentEntityIds={parentEntityIds}
                         onValuesModified={onValuesModified}
@@ -324,7 +324,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                                     carryEdit?.();
                                     setBlocked(false);
                                     setBlockedNavigationMessage(undefined);
-                                    if (hasEntityId(entityId)) {
+                                    if (hasRowId(entityId)) {
                                         const fullScreenUrl = urlController.buildUrlCollectionPath(`${path}/${entityId}`);
                                         navigate(fullScreenUrl, { state: null });
                                     } else {
@@ -340,7 +340,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                             selectedTab,
                             collection: paramCollection
                         }) => {
-                            if (collection?.openEntityMode === "dialog" || paramCollection?.openEntityMode === "dialog") {
+                            if (collection?.openRowMode === "dialog" || paramCollection?.openRowMode === "dialog") {
                                 return;
                             }
                             if (tabEntityId) {

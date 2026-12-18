@@ -158,18 +158,18 @@ const { data: posts } = await corabase.data.table('posts').find();
 
 | Method | Signature | Returns | Description |
 |--------|-----------|---------|-------------|
-| `find` | `find(params?)` | `{ data: Entity[], meta }` | List documents with filtering/pagination |
-| `findById` | `findById(id)` | `Entity \| undefined` | Get a single document by ID |
-| `create` | `create(data, id?)` | `Entity` | Create a new document |
-| `update` | `update(id, data)` | `Entity` | Update an existing document |
+| `find` | `find(params?)` | `{ data: Row[], meta }` | List documents with filtering/pagination |
+| `findById` | `findById(id)` | `Row \| undefined` | Get a single document by ID |
+| `create` | `create(data, id?)` | `Row` | Create a new document |
+| `update` | `update(id, data)` | `Row` | Update an existing document |
 | `delete` | `delete(id)` | `void` | Delete a document |
 | `count` | `count(params?)` | `number` | Count matching documents |
-| `createMany` | `createMany(rows, { upsert? })` | `Entity[]` | Insert many rows in one transaction |
-| `updateMany` | `updateMany([{ id, data }])` | `Entity[]` | Update many rows in one transaction |
+| `createMany` | `createMany(rows, { upsert? })` | `Row[]` | Insert many rows in one transaction |
+| `updateMany` | `updateMany([{ id, data }])` | `Row[]` | Update many rows in one transaction |
 | `deleteMany` | `deleteMany(ids)` | `void` | Delete many rows by id |
-| `findAll` | `findAll(params?)` | `Entity[]` | Every matching row, paging internally |
-| `iterate` | `iterate(params?)` | `AsyncIterable<Entity>` | Stream matching rows page by page |
-| `upsert` | `upsert(data, { onConflict? })` | `Entity` | Insert, or update the row matching on the primary key (or `onConflict` columns) |
+| `findAll` | `findAll(params?)` | `Row[]` | Every matching row, paging internally |
+| `iterate` | `iterate(params?)` | `AsyncIterable<Row>` | Stream matching rows page by page |
+| `upsert` | `upsert(data, { onConflict? })` | `Row` | Insert, or update the row matching on the primary key (or `onConflict` columns) |
 | `aggregate` | `aggregate({ select, groupBy?, where?, … })` | rows (+ `meta`) | `count`/`sum`/`avg`/`min`/`max`/`countDistinct`/`mode`/`percentile`/`distinct`/`fingerprint` — see **Aggregates** |
 | `refresh` | `refresh({ concurrently? })` | `void` | Recompute a materialized view (`defineView(…, { materialized: true })`) |
 
@@ -274,7 +274,7 @@ The `find()` method returns a response with data and pagination metadata:
 ```typescript
 const response = await corabase.data.posts.find({ limit: 20, offset: 0 });
 
-// response.data  → Entity[]
+// response.data  → Row[] (RowOf<"posts">: the row as the server sends it)
 // response.meta  → { total: number, limit: number, offset: number, hasMore: boolean }
 ```
 

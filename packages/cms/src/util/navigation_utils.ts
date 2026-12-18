@@ -1,6 +1,6 @@
 
 import type { UrlController, SidePanelBindingProps, SidePanelController, NavigateOptions, AdminCollection } from "@corabase/cms-types";
-import { hasEntityId } from "./identity";
+import { hasRowId } from "./identity";
 import { withListState } from "./view_mode";
 
 // Canonical path utilities — single source of truth in @corabase/common
@@ -11,7 +11,7 @@ export { removeInitialAndTrailingSlashes, removeInitialSlash, removeTrailingSlas
  * This is an admin-specific UI concern and lives here (not in common).
  */
 export function navigateToEntity({
-    openEntityMode,
+    openRowMode,
     collection,
     id,
     copy,
@@ -26,7 +26,7 @@ export function navigateToEntity({
 }:
 
     {
-        openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+        openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
         collection?: AdminCollection;
         /** Id of the record to open; unset opens the form for a new record. */
         id?: string | number;
@@ -56,9 +56,9 @@ export function navigateToEntity({
 
     // No CMS route serves this page (a collection embedded in the host app's
     // own page): there is no URL to go to, so the record opens over the page.
-    const mode = navigation.routesMounted === false && openEntityMode !== "dialog"
+    const mode = navigation.routesMounted === false && openRowMode !== "dialog"
         ? "side_panel"
-        : openEntityMode;
+        : openRowMode;
 
     if (mode === "side_panel" || mode === "dialog") {
 
@@ -75,14 +75,14 @@ export function navigateToEntity({
         });
 
     } else {
-        let to = navigation.buildUrlCollectionPath(hasEntityId(id) ? `${path}/${id}` : path);
-        if (hasEntityId(id) && selectedTab) {
+        let to = navigation.buildUrlCollectionPath(hasRowId(id) ? `${path}/${id}` : path);
+        if (hasRowId(id) && selectedTab) {
             to += `/${selectedTab}`;
         }
         // The whole list state, not just the view mode: a record opened from a
         // search must come back to that search.
         to = withListState(to);
-        if (!hasEntityId(id)) {
+        if (!hasRowId(id)) {
             to += "#new";
         }
         if (copy) {

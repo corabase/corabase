@@ -3,7 +3,7 @@ import type { WhereFilterOp } from "@corabase/types";
 import type { Property } from "@corabase/cms-types";
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { FilterValues } from "@corabase/types";
-import { CollectionSize, EntityTableController, SelectedCellProps, AdminCollection, Entity } from "@corabase/cms-types";
+import { CollectionSize, AdminTableController, SelectedCellProps, AdminCollection, AdminRow } from "@corabase/cms-types";
 import { CellRendererParams, VirtualTable, VirtualTableColumn, VirtualTableFilterValues, VirtualTableSortKey, OnRowClickParams } from "@corabase/ui";
 import { DEFAULT_PAGE_SIZE, DataCollectionTableController, OnCellValueChange, OnColumnResizeParams } from "@corabase/app";
 import { FilterFormFieldProps } from "@corabase/ui";
@@ -21,7 +21,7 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
 
     columns: VirtualTableColumn[];
 
-    cellRenderer: (props: CellRendererParams<Entity<M>>) => React.ReactNode;
+    cellRenderer: (props: CellRendererParams<AdminRow<M>>) => React.ReactNode;
 
     /**
      * Builder for creating the buttons in each row
@@ -29,7 +29,7 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
      * @param size
      */
     tableRowActionsBuilder?: (params: {
-        entity: Entity<M>,
+        entity: AdminRow<M>,
         size: CollectionSize,
         width: number,
         frozen?: boolean
@@ -38,7 +38,7 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
     /**
      * Callback when anywhere on the table is clicked
      */
-    onEntityClick?(entity: Entity<M>): void;
+    onEntityClick?(entity: AdminRow<M>): void;
 
     /**
      * Callback when a column is resized
@@ -53,9 +53,9 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
     /**
      * Controller holding the logic for the table
      * {@link useDataTableController}
-     * {@link EntityTableController}
+     * {@link AdminTableController}
      */
-    tableController: EntityTableController<M>;
+    tableController: AdminTableController<M>;
 
     filterable?: boolean;
 
@@ -65,7 +65,7 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
 
     fixedFilter?: FilterValues<keyof M extends string ? keyof M : never>;
 
-    highlightedRow?: (data: Entity<M>) => boolean;
+    highlightedRow?: (data: AdminRow<M>) => boolean;
 
     size?: CollectionSize;
 
@@ -115,7 +115,7 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
  * options you see in collections in the top level navigation, you can
  * check {@link CollectionViewBinding}.
  *
- * The data displayed in the table is managed by a {@link EntityTableController}.
+ * The data displayed in the table is managed by an {@link AdminTableController}.
  * You can build the default, bound to a path in the driver, by using the hook
  * {@link useDataTableController}
  *
@@ -183,7 +183,7 @@ export const SelectableTable = function SelectableTable<M extends Record<string,
         setItemCount?.(pageSize);
     }, [pageSize]);
 
-    const onRowClick = useCallback(({ rowData }: OnRowClickParams<Entity<M>>) => {
+    const onRowClick = useCallback(({ rowData }: OnRowClickParams<AdminRow<M>>) => {
         if (inlineEditing)
             return;
         return onEntityClick && onEntityClick(rowData);
@@ -305,7 +305,7 @@ export const SelectableTable = function SelectableTable<M extends Record<string,
                     onScroll={onScroll}
                     checkFilterCombination={checkFilterCombination}
                     createFilterField={filterable ? createFilterField : undefined}
-                    rowClassName={useCallback((entity: Entity<M>) => {
+                    rowClassName={useCallback((entity: AdminRow<M>) => {
                         return highlightedRow?.(entity) ? "!bg-surface-raised" : "";
                     }, [highlightedRow])}
                     className="grow"

@@ -8,7 +8,7 @@
  * its own: a diff that walked into it found nothing to report, and the edit
  * was dropped from the save without a word.
  */
-import { EntityRelation } from "@corabase/cms-types";
+import { RowRelation } from "@corabase/cms-types";
 import { getChangedProperties, getChanges, getEditHandoffValues } from "../../src/form/form_utils";
 
 const january = new Date("2026-01-01T10:00:00Z");
@@ -20,7 +20,7 @@ type Post = {
     address: { street?: string; city?: string; openedAt?: Date };
     meta: Record<string, unknown>;
     location: { latitude: number; longitude: number };
-    author: EntityRelation | null;
+    author: RowRelation | null;
 };
 
 const stored: Post = {
@@ -29,7 +29,7 @@ const stored: Post = {
     address: { street: "Main 1", city: "Rome" },
     meta: { a: 1, b: 2 },
     location: { latitude: 1, longitude: 2 },
-    author: new EntityRelation(1, "authors", { name: "Ada" })
+    author: new RowRelation(1, "authors", { name: "Ada" })
 };
 
 describe("getChangedProperties", () => {
@@ -86,7 +86,7 @@ describe("getChangedProperties", () => {
     });
 
     it("sends a changed relation as the relation", () => {
-        const author = new EntityRelation(2, "authors");
+        const author = new RowRelation(2, "authors");
         const changes = getChangedProperties<Post>({ ...stored, author }, stored);
         expect(changes.author).toBe(author);
     });
@@ -106,7 +106,7 @@ describe("getChanges", () => {
     });
 
     it("reports a class instance whole", () => {
-        const author = new EntityRelation(2, "authors");
+        const author = new RowRelation(2, "authors");
         expect(getChanges<Post>({ ...stored, author }, stored).author).toBe(author);
     });
 

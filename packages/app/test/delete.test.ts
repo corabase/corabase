@@ -1,9 +1,9 @@
-import { deleteEntityWithCallbacks } from "../src/hooks/data/delete";
-import type { AdminCollection, CorabaseContext, CollectionCallbacks, Entity, CorabaseData } from "@corabase/cms-types";
+import { deleteRowWithCallbacks } from "../src/hooks/data/delete";
+import type { AdminCollection, CorabaseContext, CollectionCallbacks, AdminRow, CorabaseData } from "@corabase/cms-types";
 import { fakeTableAccessor, corabaseDataOver } from "./helpers/fakes";
 
 /**
- * `deleteEntityWithCallbacks` has been named that since it was written and ran
+ * `deleteRowWithCallbacks` has been named that since it was written and ran
  * no callbacks at all — it even took a `callbacks` prop and dropped it on the
  * floor. These cover the block it runs now.
  *
@@ -13,9 +13,9 @@ import { fakeTableAccessor, corabaseDataOver } from "./helpers/fakes";
  * transport, where the panel deletes from the store itself and no server is in
  * the path to run anything.
  */
-describe("deleteEntityWithCallbacks", () => {
+describe("deleteRowWithCallbacks", () => {
 
-    const mockEntity: Entity = {
+    const mockEntity: AdminRow = {
         id: "entity-1",
         path: "test-collection",
         values: { name: "Test Entity" }
@@ -38,7 +38,7 @@ describe("deleteEntityWithCallbacks", () => {
         const deleteFn = jest.fn().mockResolvedValue(undefined);
         const onDeleteSuccess = jest.fn();
 
-        const result = await deleteEntityWithCallbacks({
+        const result = await deleteRowWithCallbacks({
             data: createMockData(deleteFn),
             entity: mockEntity,
             collection: collectionWith(),
@@ -55,7 +55,7 @@ describe("deleteEntityWithCallbacks", () => {
         const deleteFn = jest.fn().mockResolvedValue(undefined);
         const onDeleteFailure = jest.fn();
 
-        const result = await deleteEntityWithCallbacks({
+        const result = await deleteRowWithCallbacks({
             data: createMockData(deleteFn),
             entity: mockEntity,
             collection: collectionWith({
@@ -76,7 +76,7 @@ describe("deleteEntityWithCallbacks", () => {
         const beforeDelete = jest.fn();
         const afterDelete = jest.fn();
 
-        await deleteEntityWithCallbacks({
+        await deleteRowWithCallbacks({
             data: createMockData(),
             entity: mockEntity,
             collection: collectionWith({ beforeDelete, afterDelete }),
@@ -95,7 +95,7 @@ describe("deleteEntityWithCallbacks", () => {
     it("hands them the row as the server sends it: a date as its ISO string", async () => {
         const beforeDelete = jest.fn();
 
-        await deleteEntityWithCallbacks({
+        await deleteRowWithCallbacks({
             data: createMockData(),
             entity: { id: "entity-1", path: "test-collection", values: { name: "Test Entity", due: new Date("2026-11-08T09:30:00.000Z") } },
             collection: {
@@ -116,7 +116,7 @@ describe("deleteEntityWithCallbacks", () => {
         const afterDelete = jest.fn();
         const onDeleteFailure = jest.fn();
 
-        const result = await deleteEntityWithCallbacks({
+        const result = await deleteRowWithCallbacks({
             data: createMockData(jest.fn().mockRejectedValue(new Error("DB failure"))),
             entity: mockEntity,
             collection: collectionWith({ afterDelete }),
@@ -132,7 +132,7 @@ describe("deleteEntityWithCallbacks", () => {
     it("does not run the server's `callbacks`", async () => {
         const serverCallback = jest.fn();
 
-        await deleteEntityWithCallbacks({
+        await deleteRowWithCallbacks({
             data: createMockData(),
             entity: mockEntity,
             collection: {

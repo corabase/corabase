@@ -17,7 +17,7 @@ import { isPathWithinRecord } from "../util/navigation_utils";
 import { tabOfUrlSegment } from "../util/view_constants";
 import { UnsavedChangesDialog } from "@corabase/app";
 import { CenteredView, CircularProgressCenter } from "@corabase/ui";
-import { NavigationViewCollectionInternal, NavigationViewEntityCustomInternal, NavigationViewInternal } from "@corabase/app";
+import { NavigationViewCollectionInternal, NavigationViewRowCustomInternal, NavigationViewInternal } from "@corabase/app";
 import { getNavigationEntriesFromPath } from "@corabase/app";
 import { toArray } from "@corabase/utils";
 import { useCollectionRegistryController } from "../hooks/navigation/contexts/CollectionRegistryContext";
@@ -222,7 +222,7 @@ function CorabaseRouteContent() {
 
 }
 
-function getSelectedTabFromUrl(isNew: boolean, lastCustomView: NavigationViewCollectionInternal<any> | NavigationViewEntityCustomInternal<any> | undefined) {
+function getSelectedTabFromUrl(isNew: boolean, lastCustomView: NavigationViewCollectionInternal<any> | NavigationViewRowCustomInternal<any> | undefined) {
     if (isNew) {
         return undefined;
     } else if (lastCustomView) {
@@ -272,7 +272,7 @@ function EntityFullScreenRoute({
 
     const lastCustomView = [...navigationEntriesAfterEntity].reverse().find(
         (entry) => entry.type === "custom_view" || entry.type === "collection"
-    ) as NavigationViewCollectionInternal<any> | NavigationViewEntityCustomInternal<any> | undefined;
+    ) as NavigationViewCollectionInternal<any> | NavigationViewRowCustomInternal<any> | undefined;
 
     const entityId = lastEntityEntry && "entityId" in lastEntityEntry ? lastEntityEntry.entityId : undefined;
 
@@ -371,7 +371,7 @@ function EntityFullScreenRoute({
     const collectionPath = urlController.resolveDatabasePathsFrom(fullIdPath);
     const isEditRoute = pathname.endsWith("/edit") || pathname.split("/").pop() === "edit";
     // Determine if this is a detail-view-first collection showing the view page
-    const isDetailMode = collection.defaultEntityAction === "view" && !isNew && !isCopy && entityId && !isEditRoute;
+    const isDetailMode = collection.defaultRowAction === "view" && !isNew && !isCopy && entityId && !isEditRoute;
 
     // A record is full screen either because its collection has no list to show
     // beside it, or because the user folded that list away. Only the second is

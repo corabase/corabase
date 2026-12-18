@@ -1,5 +1,5 @@
 ---
-sourceHash: 08fc1eb2bab0e194
+sourceHash: 25fa67888500de3b
 title: Colonnes supplémentaires
 sidebar_label: Colonnes supplémentaires
 description: Ajoutez des colonnes calculées/virtuelles aux tables de collection qui dérivent des valeurs à partir des données de l'entité.
@@ -9,7 +9,7 @@ description: Ajoutez des colonnes calculées/virtuelles aux tables de collection
 
 Les colonnes supplémentaires vous permettent d'afficher des données calculées ou dérivées dans la table de collection sans les stocker dans la base de données.
 
-Une colonne calculée appartient à la table. L'enregistrement affiche déjà les valeurs à partir desquelles elle est calculée, elle ne figure donc pas sur l'enregistrement à moins que le formulaire ne le demande : indiquez sa `key` dans `form.sections` ou `form.sidebar` (voir [Form layout](/docs/frontend/form-layout/)), ou dans les `fields` fournis à un `RecordForm` ou `RecordDetail`.
+Une colonne calculée appartient à la table. L'enregistrement affiche déjà les valeurs à partir desquelles elle est calculée, elle ne figure donc pas sur l'enregistrement à moins que le formulaire ne le demande : indiquez sa `key` dans `form.sections` ou `form.sidebar` (voir [Form layout](/docs/frontend/form-layout/)), ou dans les `fields` fournis à un `RowForm` ou `RowDetail`.
 
 ## Définir des colonnes supplémentaires
 

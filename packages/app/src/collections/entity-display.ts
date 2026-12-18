@@ -9,8 +9,8 @@
  */
 import type {
     AdminCollection,
-    EntityDisplayResolver,
-    EntityDisplayRole
+    RowDisplayResolver,
+    RowDisplayRole
 } from "@corabase/cms-types";
 
 /**
@@ -22,13 +22,13 @@ import type {
  */
 function getDeclaredSource<M extends Record<string, unknown>>(
     collection: AdminCollection<M>,
-    role: EntityDisplayRole
-): string | EntityDisplayResolver<M, unknown> | undefined {
+    role: RowDisplayRole
+): string | RowDisplayResolver<M, unknown> | undefined {
     const display = collection.display as Record<string, unknown> | undefined;
     const declared = display?.[role];
     return declared === undefined
         ? undefined
-        : declared as string | EntityDisplayResolver<M, unknown>;
+        : declared as string | RowDisplayResolver<M, unknown>;
 }
 
 /**
@@ -41,7 +41,7 @@ function getDeclaredSource<M extends Record<string, unknown>>(
  */
 export function getDisplayPropertyKey<M extends Record<string, unknown>>(
     collection: AdminCollection<M>,
-    role: EntityDisplayRole
+    role: RowDisplayRole
 ): string | undefined {
     const declared = getDeclaredSource(collection, role);
     return typeof declared === "string" ? declared : undefined;
@@ -54,8 +54,8 @@ export function getDisplayPropertyKey<M extends Record<string, unknown>>(
  */
 export function getDisplayResolver<M extends Record<string, unknown>>(
     collection: AdminCollection<M>,
-    role: EntityDisplayRole
-): EntityDisplayResolver<M, unknown> | undefined {
+    role: RowDisplayRole
+): RowDisplayResolver<M, unknown> | undefined {
     const declared = getDeclaredSource(collection, role);
     return typeof declared === "function" ? declared : undefined;
 }
@@ -71,7 +71,7 @@ export function getDisplayResolver<M extends Record<string, unknown>>(
  */
 export function hasDeclaredDisplay<M extends Record<string, unknown>>(
     collection: AdminCollection<M>,
-    role: EntityDisplayRole
+    role: RowDisplayRole
 ): boolean {
     return getDeclaredSource(collection, role) !== undefined;
 }

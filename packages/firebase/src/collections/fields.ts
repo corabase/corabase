@@ -1,6 +1,6 @@
 // Types only: brings the admin augmentation (`admin` on every property kind)
 // into any program that reads these field types.
-import type { FirebaseProperties, FirebaseProperty, InferEntityType, Property } from "@corabase/cms-types";
+import type { FirebaseProperties, FirebaseProperty, InferPropertiesRow, Property } from "@corabase/cms-types";
 
 /**
  * The keys a Firestore field adds to the property it describes. Each is a
@@ -128,9 +128,9 @@ export type FirestoreFieldsAsProperties<FS> = {
 
 /**
  * The document type a collection's fields describe — what `defineCollection`
- * infers from `properties`, through the same `InferEntityType`. A field with
+ * infers from `properties`, through the same `InferPropertiesRow`. A field with
  * `required: true` (or `validation.required: true`) is a required key; a
- * reference is an `EntityReference`, a date a `Date`, a map its own document.
+ * reference is a `RowReference`, a date a `Date`, a map its own document.
  *
  * Tolerant of a field map with an error in it: a field that does not
  * normalise to a property widens to any property instead of collapsing the
@@ -139,7 +139,7 @@ export type FirestoreFieldsAsProperties<FS> = {
  *
  * @group Firebase
  */
-export type FirestoreDocumentOf<FS> = InferEntityType<{
+export type FirestoreDocumentOf<FS> = InferPropertiesRow<{
     [K in keyof FirestoreFieldsAsProperties<FS>]: FirestoreFieldsAsProperties<FS>[K] extends Property
         ? FirestoreFieldsAsProperties<FS>[K]
         : Property;

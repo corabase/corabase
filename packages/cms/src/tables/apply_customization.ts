@@ -174,7 +174,7 @@ function presentationOf(customization: TableCustomizationOptions, known: Known |
     set(admin, "icon", c.icon);
     set(admin, "group", c.group);
     set(admin, "hideFromNavigation", c.hideFromNavigation);
-    set(admin, "hideFromEntityViews", c.hideFromEntityViews);
+    set(admin, "hideFromRowViews", c.hideFromRowViews);
 
     set(admin, "defaultViewMode", c.defaultViewMode);
     set(admin, "enabledViews", c.enabledViews ? [...c.enabledViews] : undefined);
@@ -206,8 +206,8 @@ function presentationOf(customization: TableCustomizationOptions, known: Known |
     set(admin, "selectionEnabled", c.selectionEnabled);
     set(admin, "selectionController", c.selectionController);
     set(admin, "exportable", c.exportable);
-    set(admin, "openEntityMode", c.openEntityMode);
-    set(admin, "defaultEntityAction", c.defaultEntityAction);
+    set(admin, "openRowMode", c.openRowMode);
+    set(admin, "defaultRowAction", c.defaultRowAction);
     set(admin, "sideDialogWidth", c.sideDialogWidth);
     set(admin, "defaultSelectedView", c.defaultSelectedView);
 
@@ -219,9 +219,9 @@ function presentationOf(customization: TableCustomizationOptions, known: Known |
     set(admin, "localChangesBackup", c.localChangesBackup);
     set(admin, "hideIdFromForm", c.hideIdFromForm);
 
-    set(admin, "entityActions", c.entityActions ? [...c.entityActions] : undefined);
+    set(admin, "rowActions", c.rowActions ? [...c.rowActions] : undefined);
     set(admin, "disableDefaultActions", c.disableDefaultActions ? [...c.disableDefaultActions] : undefined);
-    set(admin, "entityViews", c.entityViews ? [...c.entityViews] : undefined);
+    set(admin, "rowViews", c.rowViews ? [...c.rowViews] : undefined);
     set(admin, "Actions", c.Actions ? [...c.Actions] : undefined);
     set(admin, "components", c.components ? { ...c.components } : undefined);
     set(admin, "browserCallbacks", c.browserCallbacks);
@@ -266,8 +266,8 @@ const FIELD_KEYS_BY_TYPE: Readonly<Record<Property["type"], readonly string[]>> 
     boolean: [],
     date: ["clearable", "mode", "timezone"],
     geopoint: [],
-    reference: ["previewFields", "fixedFilter", "includeId", "includeEntityLink"],
-    relation: ["previewFields", "widget", "fixedFilter", "includeId", "includeEntityLink", "renderInForm", "overrides", "defaultValue"],
+    reference: ["previewFields", "fixedFilter", "includeId", "includeRowLink"],
+    relation: ["previewFields", "widget", "fixedFilter", "includeId", "includeRowLink", "renderInForm", "overrides", "defaultValue"],
     array: ["expanded", "minimalistView", "sortable", "canAddElements", "of", "oneOf", "enumLabels", "enumOrder", "storage"],
     map: ["expanded", "minimalistView", "spreadChildren", "previewFields", "keyValue", "fields", "fieldOrder"],
     vector: ["clearable"],
@@ -534,7 +534,7 @@ function applyTyped(property: Property, field: AnyFieldCustomization, where: str
             set(admin, "previewProperties", field.previewFields ? [...field.previewFields] : undefined);
             set(admin, "fixedFilter", field.fixedFilter);
             set(admin, "includeId", field.includeId);
-            set(admin, "includeEntityLink", field.includeEntityLink);
+            set(admin, "includeRowLink", field.includeRowLink);
             return { ...property, admin };
         }
         case "relation": {
@@ -543,7 +543,7 @@ function applyTyped(property: Property, field: AnyFieldCustomization, where: str
             set(admin, "widget", field.widget);
             set(admin, "fixedFilter", field.fixedFilter);
             set(admin, "includeId", field.includeId);
-            set(admin, "includeEntityLink", field.includeEntityLink);
+            set(admin, "includeRowLink", field.includeRowLink);
             set(admin, "renderInForm", field.renderInForm);
             const out = { ...property, admin };
             // The form's pre-fill: what `getDefaultValuesFor` starts a new record with.

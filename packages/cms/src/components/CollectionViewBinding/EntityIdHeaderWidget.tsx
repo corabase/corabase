@@ -1,5 +1,5 @@
 import type { AdminCollection } from "@corabase/cms-types";
-import { EntityReference } from "@corabase/cms-types";
+import { RowReference } from "@corabase/cms-types";
 import React from "react";
 import { useTranslation } from "@corabase/app";
 import {
@@ -16,7 +16,7 @@ import {
 } from "@corabase/ui";
 import { ReferencePreview } from "../../preview";
 import { navigateToEntity } from "../../util/navigation_utils";
-import { OpenEntityMode } from "../../util/view_mode";
+import { OpenRowMode } from "../../util/view_mode";
 import { useUrlController } from "../../hooks/navigation/contexts/UrlContext";
 import { useSidePanel } from "../../hooks/useSidePanel";
 import { addRecentId, getRecentIds } from "./utils";
@@ -29,7 +29,7 @@ export function EntityIdHeaderWidget({
     collection,
     path,
     idPath,
-    openEntityMode
+    openRowMode
 }: {
     collection: AdminCollection,
     path: string,
@@ -38,7 +38,7 @@ export function EntityIdHeaderWidget({
      * Resolved by the parent so that finding an entity by id lands it in the
      * same surface a row click would — not a different one.
      */
-    openEntityMode: OpenEntityMode
+    openRowMode: OpenRowMode
 }) {
 
     const { t } = useTranslation();
@@ -71,7 +71,7 @@ export function EntityIdHeaderWidget({
                             const entityId = searchString.trim();
                             setRecentIds(addRecentId(collection.slug, entityId).map(String));
                             navigateToEntity({
-                                openEntityMode,
+                                openRowMode,
                                 collection,
                                 id: entityId,
                                 path,
@@ -103,14 +103,14 @@ export function EntityIdHeaderWidget({
                     </form>
                     {recentIds && recentIds.length > 0 && <div className="flex flex-col gap-2 p-2">
                         {recentIds.map(id => (
-                            <ReferencePreview reference={new EntityReference({ id,
+                            <ReferencePreview reference={new RowReference({ id,
 path })}
                                 key={id}
                                 hover={true}
                                 onClick={() => {
                                     setOpenPopup(false);
                                     navigateToEntity({
-                                        openEntityMode,
+                                        openRowMode,
                                         collection,
                                         id,
                                         path,
@@ -119,7 +119,7 @@ path })}
                                         navigation: urlController
                                     })
                                 }}
-                                includeEntityLink={false}
+                                includeRowLink={false}
                                 size={"small"}/>
                         ))}
                     </div>}

@@ -305,7 +305,7 @@ export interface PluginFormActionProps<USER extends User = User, EC extends Admi
     disabled: boolean;
     formContext?: FormContext;
     context: CorabaseContext<USER>;
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
 }
 
 /**

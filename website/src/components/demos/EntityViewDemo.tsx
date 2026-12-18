@@ -345,7 +345,7 @@ maxWidth: width }}
   );
 }
 
-/* ─── Entity Row ─── (VirtualTableRow + EntityTableCell)
+/* ─── Entity Row ─── (VirtualTableRow + RowTableCell)
 
    Cells are plain: a table cell is padding, an optional selection border and
    the value. The `bg-surface-field` boxes with a chevron that used to wrap the

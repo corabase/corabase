@@ -60,7 +60,7 @@ export interface RoutedCorabaseDataParams<T extends RoutableData = CorabaseData>
  *
  * @example
  * const data = buildRoutedCorabaseData({
- *     defaultData: wrapAsEntityData(client.data, entityDataOptions),
+ *     defaultData: wrapAsAdminRowData(client.data, entityDataOptions),
  *     sources: { analytics: buildCorabaseData(firestoreDriver) },
  *     resolveKey: (path) => resolveDataSource(registry.getCollection(path), defs).key
  * });

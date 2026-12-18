@@ -5,7 +5,7 @@
  * The queue is the collection's own panel narrowed to `status == "pending"`
  * with `where`, the filter `useRowCount` takes too, so it has the
  * collection's table, cards, search and record panel for free. The two
- * buttons are the collection's `entityActions`, given for this panel only
+ * buttons are the collection's `rowActions`, given for this panel only
  * through `collectionOverrides`: `collapsed: false` draws each as a button on every row of the
  * table and on every card and board card, not inside the ⋮ menu.
  *
@@ -18,7 +18,7 @@
  * `COLLECTION` / `STATUS_FIELD` and the three values to your own.
  */
 import React, { useMemo } from "react";
-import type { AdminCollection, AppView, EntityAction } from "@corabase/cms";
+import type { AdminCollection, AppView, RowAction } from "@corabase/cms";
 import type { FilterValues } from "@corabase/types";
 import { useRowCount, useRowWrites, useSnackbarController } from "@corabase/app";
 import { CollectionPanel } from "@corabase/cms";
@@ -38,7 +38,7 @@ export function ApprovalQueue() {
 
     // Memoised: a new object every render would redraw every row.
     const overrides = useMemo<Partial<AdminCollection>>(() => {
-        const decide = (name: string, icon: string, status: string): EntityAction => ({
+        const decide = (name: string, icon: string, status: string): RowAction => ({
             key: status,
             name,
             icon,
@@ -54,7 +54,7 @@ export function ApprovalQueue() {
             }
         });
         return {
-            entityActions: [decide("Approve", "Check", "approved"), decide("Reject", "X", "rejected")]
+            rowActions: [decide("Approve", "Check", "approved"), decide("Reject", "X", "rejected")]
         };
     }, [update, snackbar]);
 

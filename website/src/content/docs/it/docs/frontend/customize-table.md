@@ -1,5 +1,5 @@
 ---
-sourceHash: 248bdaa35d935005
+sourceHash: 164de2d09f52585e
 title: customizeTable
 sidebar_label: customizeTable
 description: "customizeTable definisce come la collection di una tabella si differenzia da ciò che il CMS ricava: etichette, icona, viste, kanban, display slot, layout del form, azioni e opzioni per campo con componenti React importati per valore. Tutte le opzioni, con relativo tipo ed effetto."
@@ -14,7 +14,7 @@ che importi come qualsiasi altro.
 
 ```tsx
 // frontend/src/cms/posts.tsx
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 import type { posts } from "../../../backend/schema/posts";
 import { CustomMarkdownEditor } from "../../../../../components/CustomMarkdownEditor";
 
@@ -49,7 +49,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
         orgId:   { hidden: true },
     },
 
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
@@ -57,7 +57,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
             collapsed: false,
             isEnabled: ({ row }) => row?.status !== "published",
             onClick: ({ id, context }) =>
-                updateRecord(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published"),
+                updateRow(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published"),
         },
     ],
 });
@@ -109,7 +109,7 @@ rispetto alla tabella:
 | `kanban.orderField` | una colonna di testo |
 | `enumLabels`, `enumOrder` | valori che la colonna può contenere; una colonna senza un set chiuso non accetta nessuno dei due |
 | opzioni del campo | quelle del tipo della colonna: `multiline` su una colonna di testo, `format` su un numero |
-| `entityActions[].onClick` e correlati | `row` è l'`InferRow` della tabella |
+| `rowActions[].onClick` e correlati | `row` è l'`InferRow` della tabella |
 
 `defineTable("blog_posts", { slug: "posts", … })` si personalizza come
 `customizeTable<typeof posts>("posts", …)`: sempre un solo argomento di tipo.
@@ -171,7 +171,7 @@ derivato.
 | `icon` | `string \| ReactNode` | Il nome di un'icona Lucide (`"FileText"`) o un elemento. |
 | `group` | `string` | Il gruppo di navigazione. |
 | `hideFromNavigation` | `boolean` | Non presente nel drawer. Sempre raggiungibile tramite URL e come target di riferimento. |
-| `hideFromEntityViews` | `boolean` | Non offerta come scheda sui record delle tabelle ad essa collegate. |
+| `hideFromRowViews` | `boolean` | Non offerta come scheda sui record delle tabelle ad essa collegate. |
 
 ### Viste
 
@@ -232,8 +232,8 @@ Vedi [Filtri e ordinamento](/docs/frontend/view-modes/#filters-presets-and-sort)
 | `selectionEnabled` | `boolean` | Le righe possono essere selezionate. |
 | `selectionController` | `SelectionController` | Una selezione gestita all'esterno della vista (`useSelectionController`). |
 | `exportable` | `boolean \| ExportConfig` | Determina se la barra degli strumenti offre l'esportazione e le relative colonne aggiuntive. Vedi [Importazione ed esportazione](/docs/frontend/data-import-export/). |
-| `openEntityMode` | `"side_panel" \| "full_screen" \| "split" \| "dialog"` | Come si apre un record. |
-| `defaultEntityAction` | `"view" \| "edit"` | Determina se facendo clic su un record questo si apre in lettura o in modifica. |
+| `openRowMode` | `"side_panel" \| "full_screen" \| "split" \| "dialog"` | Come si apre un record. |
+| `defaultRowAction` | `"view" \| "edit"` | Determina se facendo clic su un record questo si apre in lettura o in modifica. |
 | `sideDialogWidth` | `number \| string` | La larghezza del pannello laterale in cui si apre un record. |
 | `defaultSelectedView` | `string \| DefaultSelectedViewBuilder` | La scheda su cui si apre un record. |
 
@@ -272,10 +272,10 @@ Ogni sezione accetta:
 
 | Opzione | Tipo | Effetto |
 |---|---|---|
-| `entityActions` | `(string \| TableEntityAction)[]` | Azioni su un record. Un oggetto o la chiave di un'azione registrata su `<CorabaseCMS entityActions>`. Vedi [Azioni di entità](/docs/frontend/entity-actions/). |
+| `rowActions` | `(string \| TableRowAction)[]` | Azioni su un record. Un oggetto o la chiave di un'azione registrata su `<CorabaseCMS rowActions>`. Vedi [Azioni di entità](/docs/frontend/entity-actions/). |
 | `disableDefaultActions` | `("edit" \| "copy" \| "delete")[]` | Azioni integrate non offerte da questa tabella. |
-| `resetPasswordAction` | `false \| TableEntityAction` | Solo per la tabella di autenticazione (`defineAuthTable`): `false` rimuove l'azione integrata di reimpostazione della password, un'azione la sostituisce (offerta indipendentemente da ciò che supporta l'adattatore di autenticazione: il backend è tuo). Ignorato, con un avviso, su qualsiasi altra tabella. |
-| `entityViews` | `(string \| TableEntityView)[]` | Schede aggiuntive su un record. Vedi [Viste di entità](/docs/frontend/entity-views/). |
+| `resetPasswordAction` | `false \| TableRowAction` | Solo per la tabella di autenticazione (`defineAuthTable`): `false` rimuove l'azione integrata di reimpostazione della password, un'azione la sostituisce (offerta indipendentemente da ciò che supporta l'adattatore di autenticazione: il backend è tuo). Ignorato, con un avviso, su qualsiasi altra tabella. |
+| `rowViews` | `(string \| TableRowView)[]` | Schede aggiuntive su un record. Vedi [Viste di entità](/docs/frontend/entity-views/). |
 | `Actions` | `Component[]` | Componenti renderizzati nella barra degli strumenti della collection. |
 | `components` | `TableComponentOverrides` | Override dei componenti con ambito di collection, ciascuno `{ Component, wrap? }`. Vedi [Override dei componenti](/docs/frontend/component-overrides/#collection-level-component-overrides). |
 | `browserCallbacks` | `CollectionCallbacks` | Callback eseguiti nel pannello dopo gli hook del server. Solo a scopo di presentazione: vengono inviati a ogni visitatore e non garantiscono alcuna sicurezza. Vedi [Hook React](/docs/hooks/). |
@@ -433,11 +433,11 @@ oppure assegna al campo un componente `Preview`.
 | Opzione | Tipo | Effetto |
 |---|---|---|
 | `previewFields` | `string[]` | I campi della destinazione mostrati nel chip per una riga correlata. Ne possono rientrare al massimo tre. |
-| `defaultValue` | `EntityRelation \| EntityRelation[]` | La riga correlata (o le righe) con cui si avvia il form di un nuovo record: `new EntityRelation(id, "<target slug>")` (`EntityRelation` da `@corabase/cms-types`), o un elenco per una relazione uno-a-molti. Scritto solo quando il form viene salvato. Il valore predefinito intrinseco di una colonna è definito con `.default()` sulla colonna stessa. |
+| `defaultValue` | `RowRelation \| RowRelation[]` | La riga correlata (o le righe) con cui si avvia il form di un nuovo record: `new RowRelation(id, "<target slug>")` (`RowRelation` da `@corabase/cms-types`), o un elenco per una relazione uno-a-molti. Scritto solo quando il form viene salvato. Il valore predefinito intrinseco di una colonna è definito con `.default()` sulla colonna stessa. |
 | `widget` | `"select" \| "dialog"` | Come viene selezionata una riga correlata. |
 | `fixedFilter` | `FilterValues` | Propone solo le righe che soddisfano questo filtro. |
 | `includeId` | `boolean` | Mostra l'id della riga correlata nelle anteprime. |
-| `includeEntityLink` | `boolean` | Mostra un link che apre la riga correlata. |
+| `includeRowLink` | `boolean` | Mostra un link che apre la riga correlata. |
 | `renderInForm` | `boolean` | Visualizza inoltre una relazione uno-a-molti come selettore nel form, accanto alla sua scheda. |
 | `overrides` | opzioni della tabella senza `fields` | Come viene presentata la destinazione nella scheda di questa relazione. |
 
@@ -498,5 +498,5 @@ personalizzate due volte, un `ui-config.json` che non viene passato ad alcun
 - [Come le tabelle diventano collection](/docs/collections/): cosa ricava il pannello prima di tutto questo
 - [Campi](/docs/collections/properties/): widget e opzioni per ciascun tipo di colonna
 - [Modalità di visualizzazione](/docs/frontend/view-modes/): tabella, schede, kanban, display slot, filtri
-- [Azioni di entità](/docs/frontend/entity-actions/): `entityActions` e `updateRecord`
+- [Azioni di entità](/docs/frontend/entity-actions/): `rowActions` e `updateRow`
 - [Firestore accanto a Postgres](/docs/frontend/firebase/): `externalCollections` e riferimenti tra motori diversi

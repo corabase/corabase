@@ -5,7 +5,7 @@ import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render } from "@testing-library/react";
 import type { StorageSource } from "@corabase/types";
-import type { AdminCollection, EntityCustomViewParams, FormContext, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -17,7 +17,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined }),
         useStorageSource: () => ({})
@@ -30,7 +30,7 @@ jest.mock("@corabase/app", () => {
     });
 });
 
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { StorageUploadProgress } from "../../src/form/components/StorageUploadProgress";
 import { rowOf, saving } from "../helpers/form_rows";
 import { fakeStorageSource } from "../helpers/fakes";
@@ -61,7 +61,7 @@ const storageSource = fakeStorageSource({
 });
 
 let context: FormContext<Post>;
-function UploadingField({ formContext }: EntityCustomViewParams<Post>) {
+function UploadingField({ formContext }: RowCustomViewParams<Post>) {
     context = formContext;
     const [entry] = React.useState(() => ({ id: 1, file: new File(["x"], "cat.png"), fileName: "cat.png", size: "medium" as const }));
     return <StorageUploadProgress
@@ -75,17 +75,17 @@ function UploadingField({ formContext }: EntityCustomViewParams<Post>) {
         }}/>;
 }
 
-describe("EntityForm: Save and an upload in progress", () => {
+describe("AdminRowForm: Save and an upload in progress", () => {
     it("waits for the upload and saves its path", async () => {
         const payloads: Post[] = [];
-        render(<EntityForm<Post>
+        render(<AdminRowForm<Post>
             path="posts"
             collection={collection}
             initialStatus="new"
             Builder={UploadingField}
             onSubmit={saving(async (values: Post) => {
                 payloads.push(values);
-                return { id: "1", path: "posts", values } as Entity<Post>;
+                return { id: "1", path: "posts", values } as AdminRow<Post>;
             })}/>);
 
         await act(async () => {

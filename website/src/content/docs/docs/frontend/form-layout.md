@@ -109,17 +109,17 @@ hides the id from the form altogether.
 ## Replacing the form
 
 `formView` swaps the generated form for a component of your own, imported by
-value. It receives the same `EntityCustomViewParams` an
+value. It receives the same `RowCustomViewParams` an
 [entity view](/docs/frontend/entity-views/) does. `includeActions: true` keeps
 Save and Discard in the record's bar while it is on screen.
 
 ```tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 
-function OrderForm({ row, modifiedValues }: EntityCustomViewParams) {
+function OrderForm({ row, modifiedValues }: RowCustomViewParams) {
     return <h2>{String(modifiedValues?.reference ?? row?.reference ?? "New order")}</h2>;
 }
 
@@ -130,7 +130,7 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
 
 For a smaller change, override one part of the form instead (`Entity.Form`, see
 [Component overrides](/docs/frontend/component-overrides/)), or lay out some
-fields yourself with `<RecordForm>` and `<FormField>` in a page of your own
+fields yourself with `<RowForm>` and `<FormField>` in a page of your own
 (see [Panels](/docs/frontend/panels/)).
 
 ## Other form options

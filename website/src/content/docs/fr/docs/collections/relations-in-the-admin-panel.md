@@ -1,5 +1,5 @@
 ---
-sourceHash: 4c723af5203de1ed
+sourceHash: 76727aa0a4fabb55
 title: Les relations dans le panneau d'administration
 sidebar_label: Les relations dans le panneau d'administration
 description: "Comment le CMS affiche les relations d'une table : un sélecteur pour un belongsTo, un onglet sous l'enregistrement pour chaque relation to-many, lignes exclusives vs partagées, les mêmes règles via REST, et les options customizeTable pour les champs de relation."
@@ -101,7 +101,7 @@ qui existe déjà.
 
 - **Relations to-one** : un `belongsTo` ou un `hasOne` est un champ de l'enregistrement, pas
   une liste. L'écriture via un chemin to-one est rejetée.
-- **Une table avec `hideFromEntityViews`** dans son `customizeTable` n'est pas proposée
+- **Une table avec `hideFromRowViews`** dans son `customizeTable` n'est pas proposée
   sous forme d'onglet sur les enregistrements des tables qui lui sont associées.
 
 ## Personnaliser les champs de relation
@@ -116,7 +116,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
         author: {
             previewFields: ["displayName", "email"],
             widget: "dialog",
-            includeEntityLink: true,
+            includeRowLink: true,
         },
         featuredTags: {
             name: "Featured",
@@ -133,7 +133,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
 | `widget` | `"select"` sélectionne depuis un menu déroulant, `"dialog"` depuis un tableau avec recherche. |
 | `fixedFilter` | Ne propose que les lignes qui correspondent à ce filtre. |
 | `includeId` | Affiche l'identifiant (id) de la ligne associée dans les aperçus. |
-| `includeEntityLink` | Affiche un lien permettant d'ouvrir la ligne associée. |
+| `includeRowLink` | Affiche un lien permettant d'ouvrir la ligne associée. |
 | `renderInForm` | Affiche également une relation to-many sous forme de sélecteur dans le formulaire, à côté de son onglet. |
 | `overrides` | Comment la cible est présentée dans l'onglet de cette relation : n'importe quelle option de table à l'exception de `fields`. |
 

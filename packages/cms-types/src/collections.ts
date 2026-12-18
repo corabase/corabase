@@ -20,7 +20,7 @@
 // bundler's habit. `check:headless` loads this graph and proves it.
 import type React from "react";
 import type { EntityStatus, FilterValues, OrderByTuple, User } from "@corabase/types";
-import type { Entity } from "./types/entities";
+import type { AdminRow } from "./types/entities";
 import type { Property } from "./types/properties";
 
 import type { CorabaseContext } from "./corabase_context";
@@ -50,7 +50,7 @@ export interface KanbanConfig<M extends Record<string, unknown> = Record<string,
      * Tightening this is a worthwhile change, but it is a refactor of those call
      * sites rather than a type edit. Verified by trying it: `columnProperty:
      * Extract<keyof M, string>` alone produced ~15 errors, and doing it alongside
-     * `entityViews`/`formView`/`Actions` produced 95.
+     * `rowViews`/`formView`/`Actions` produced 95.
      */
     columnProperty: Extract<keyof M, string> | (string & {});
 }
@@ -178,11 +178,11 @@ export interface SelectionQuery<M extends Record<string, unknown> = Record<strin
  *
  * @group Models
  */
-export type EntitySelection<M extends Record<string, unknown> = Record<string, unknown>> =
+export type AdminRowSelection<M extends Record<string, unknown> = Record<string, unknown>> =
     | {
         type: "entities";
         /** The rows that were picked, in the order they were picked. */
-        entities: Entity<M>[];
+        entities: AdminRow<M>[];
     }
     | {
         type: "query";
@@ -196,7 +196,7 @@ export type EntitySelection<M extends Record<string, unknown> = Record<string, u
          * except that one") and cheaper — dropping to a list would have to read
          * every row first.
          */
-        excluded: Entity<M>[];
+        excluded: AdminRow<M>[];
         /**
          * The server's count for `query` when the selection was made.
          *
@@ -215,13 +215,13 @@ export type EntitySelection<M extends Record<string, unknown> = Record<string, u
  *
  * @group Models
  */
-export interface EntitySelectionController<M extends Record<string, unknown> = Record<string, unknown>> {
+export interface AdminSelectionController<M extends Record<string, unknown> = Record<string, unknown>> {
 
     /** What is selected: the rows, or the query they stand for. */
-    selection: EntitySelection<M>;
+    selection: AdminRowSelection<M>;
 
-    setSelection(selection: EntitySelection<M>): void;
-    setSelection(action: (prev: EntitySelection<M>) => EntitySelection<M>): void;
+    setSelection(selection: AdminRowSelection<M>): void;
+    setSelection(action: (prev: AdminRowSelection<M>) => AdminRowSelection<M>): void;
 
     /**
      * How many rows are selected.
@@ -236,7 +236,7 @@ export interface EntitySelectionController<M extends Record<string, unknown> = R
     hasSelection: boolean;
 
     /** Replace the selection with exactly these rows. */
-    setSelectedEntities(entities: Entity<M>[]): void;
+    setSelectedEntities(entities: AdminRow<M>[]): void;
 
     /**
      * Select every row matching `query`, minus whatever gets unticked later.
@@ -248,8 +248,8 @@ export interface EntitySelectionController<M extends Record<string, unknown> = R
 
     clearSelection(): void;
 
-    isEntitySelected(entity: Entity<M>): boolean;
-    toggleEntitySelection(entity: Entity<M>, newSelectedState?: boolean): void;
+    isEntitySelected(entity: AdminRow<M>): boolean;
+    toggleEntitySelection(entity: AdminRow<M>, newSelectedState?: boolean): void;
 }
 
 /**
@@ -563,8 +563,8 @@ export type TableController<M extends Record<string, unknown> = Record<string, u
  *
  * @group Models
  */
-export type EntityTableController<M extends Record<string, unknown> = Record<string, unknown>> = {
-    data: Entity<M>[];
+export type AdminTableController<M extends Record<string, unknown> = Record<string, unknown>> = {
+    data: AdminRow<M>[];
     /**
      * `data` by position in the collection, with `undefined` where a row
      * exists but has not been read: the rows above a scroll position a view
@@ -573,7 +573,7 @@ export type EntityTableController<M extends Record<string, unknown> = Record<str
      * (`onRowsRendered`). A view that draws it shows a placeholder for each
      * `undefined`; `data` holds the rows read, in order.
      */
-    sparseData?: (Entity<M> | undefined)[];
+    sparseData?: (AdminRow<M> | undefined)[];
     /**
      * Called by a view with the positions of the rows it draws in
      * `sparseData ?? data` (end exclusive), and with `undefined` when it stops

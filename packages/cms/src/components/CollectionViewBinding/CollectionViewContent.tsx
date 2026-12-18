@@ -48,7 +48,7 @@ export function CollectionViewContent({ state }: { state: CollectionViewState })
         tableSize,
         selectedEntityId,
         getActionsForEntity,
-        openEntityMode,
+        openRowMode,
         pluginAddColumnComponents,
         headerActionsScope,
         ResolvedCollectionTable,
@@ -152,7 +152,7 @@ export function CollectionViewContent({ state }: { state: CollectionViewState })
             selectedEntityId={selectedEntityId}
             getActionsForEntity={getActionsForEntity}
             path={path}
-            openEntityMode={openEntityMode}
+            openRowMode={openRowMode}
         />
     ) : (
         <PluginAddColumnsContext.Provider value={pluginAddColumnComponents}>
@@ -185,7 +185,7 @@ export function CollectionViewContent({ state }: { state: CollectionViewState })
                     AddColumnComponent={addColumnComponentInternal}
                     getIdColumnWidth={getIdColumnWidth}
                     additionalIDHeaderWidget={idHeaderWidget}
-                    openEntityMode={openEntityMode}
+                    openRowMode={openRowMode}
                     onColumnsOrderChange={onColumnsOrderChange}
                 />
             </PluginHeaderActionsContext.Provider>

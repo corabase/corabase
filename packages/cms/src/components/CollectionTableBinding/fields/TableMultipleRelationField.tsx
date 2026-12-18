@@ -6,7 +6,7 @@ import { deepEqual as equal } from "fast-equals";
 
 import { RelationPreview } from "../../../preview";
 import { FilterValues } from "@corabase/types";
-import { AdminCollection, getRelationFrom, getCollectionDataPath, Relation, normalizeToEntityRelation, EntityRelation, Entity } from "@corabase/cms-types";
+import { AdminCollection, getRelationFrom, getCollectionDataPath, Relation, normalizeToRowRelation, RowRelation, AdminRow } from "@corabase/cms-types";
 import { } from "@corabase/app";
 import { ErrorView } from "@corabase/app";
 import { CompactEntityCellField } from "./CompactEntityCellField";
@@ -14,13 +14,13 @@ import { CompactEntityCellField } from "./CompactEntityCellField";
 type TableMultipleRelationFieldProps = {
     name: string;
     disabled: boolean;
-    internalValue: EntityRelation[] | undefined | null;
-    updateValue: (newValue: EntityRelation[] | null) => void;
+    internalValue: RowRelation[] | undefined | null;
+    updateValue: (newValue: RowRelation[] | null) => void;
     previewProperties?: string[];
     relation: Relation;
     fixedFilter?: FilterValues<string>;
     includeId?: boolean;
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
     /** The cell is selected. */
     selected?: boolean;
     /** See `TableRelationField`. */
@@ -46,7 +46,7 @@ export const TableMultipleRelationFieldInternal = React.memo(
             fixedFilter,
             collection,
             includeId,
-            includeEntityLink,
+            includeRowLink,
             selected,
             open,
             onOpenChange
@@ -54,7 +54,7 @@ export const TableMultipleRelationFieldInternal = React.memo(
 
         const value = Array.isArray(internalValue) ? internalValue : [];
 
-        const onMultipleEntitiesSelected = useCallback((entities: Entity<any>[]) => {
+        const onMultipleEntitiesSelected = useCallback((entities: AdminRow<any>[]) => {
             updateValue(entities.map(e => getRelationFrom(e)));
         }, [updateValue]);
 
@@ -96,7 +96,7 @@ export const TableMultipleRelationFieldInternal = React.memo(
             selected={selected}
             onClear={() => updateValue([])}>
             {value.map((item, index) => {
-                const relationItem = normalizeToEntityRelation(item);
+                const relationItem = normalizeToRowRelation(item);
                 if (!relationItem) return null;
                 return <RelationPreview key={`compact_rel_${name}_${index}`}
                     size={"small"}
@@ -104,7 +104,7 @@ export const TableMultipleRelationFieldInternal = React.memo(
                     hover={false}
                     previewProperties={previewProperties}
                     includeId={includeId}
-                    includeEntityLink={includeEntityLink}/>;
+                    includeRowLink={includeRowLink}/>;
             })}
         </CompactEntityCellField>;
     }, equal);

@@ -4,7 +4,7 @@ import type { SearchMatch } from "@corabase/types";
  * Representation of a entity fetched from the driver
  * @group Models
  */
-export interface Entity<M extends Record<string, unknown> = Record<string, unknown>> {
+export interface AdminRow<M extends Record<string, unknown> = Record<string, unknown>> {
 
     /**
      * ID of the entity
@@ -20,7 +20,7 @@ export interface Entity<M extends Record<string, unknown> = Record<string, unkno
     /**
      * Current values
      */
-    values: EntityValues<M>;
+    values: RowValues<M>;
 
     /**
      * Why this entity is in a search result: which declared fields matched, and
@@ -63,4 +63,4 @@ export interface Entity<M extends Record<string, unknown> = Record<string, unkno
  * entity collection.
  * @group Models
  */
-export type EntityValues<M extends Record<string, unknown>> = M;
+export type RowValues<M extends Record<string, unknown>> = M;

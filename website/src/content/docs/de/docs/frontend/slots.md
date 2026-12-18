@@ -1,5 +1,5 @@
 ---
-sourceHash: 937fba04634ac70f
+sourceHash: ed054333451c54dd
 title: Slots
 sidebar_label: Slots
 description: Referenz für alle in Corabase verfügbaren UI-Erweiterungspunkt-Slots – benannte Stellen, an denen Sie benutzerdefinierte Komponenten einfügen können.
@@ -94,9 +94,9 @@ Wenn einem Sammlungs-Slot der `tableController` oder `selectionController` der A
 | `form.actions.top` | `PluginFormActionProps` | Aktionen oberhalb der Formular-Aktionsleiste |
 | `form.before` | `PluginFormActionProps` | Inhalt vor dem Formulartitel/der Feldliste |
 | `form.after` | `PluginFormActionProps` | Inhalt nach der Formularfeldliste |
-| `entity.row.actions` | `EntityRowActionsProps` | Zeilenbasierte Aktionen in Sammlungstabellen, neben den integrierten Zeilentools. Übergibt die Zeile, wie der Server sie sendet (`row`), deren `id`, `path`, `collection`, den `selectionController` der Tabelle und `context` |
-| `entity.field.before` | `EntityFieldSlotProps` | Vor einem einzelnen Formularfeld eingefügte UI. Übergibt `propertyKey` und `property` des Felds sowie `path` und `id` des Datensatzes (fehlt, solange er neu ist) |
-| `entity.field.after` | `EntityFieldSlotProps` | Nach einem einzelnen Formularfeld eingefügte UI |
+| `row.actions` | `RowActionsSlotProps` | Zeilenbasierte Aktionen in Sammlungstabellen, neben den integrierten Zeilentools. Übergibt die Zeile, wie der Server sie sendet (`row`), deren `id`, `path`, `collection`, den `selectionController` der Tabelle und `context` |
+| `field.before` | `RowFieldSlotProps` | Vor einem einzelnen Formularfeld eingefügte UI. Übergibt `propertyKey` und `property` des Felds sowie `path` und `id` des Datensatzes (fehlt, solange er neu ist) |
+| `field.after` | `RowFieldSlotProps` | Nach einem einzelnen Formularfeld eingefügte UI |
 
 #### Global / Shell
 

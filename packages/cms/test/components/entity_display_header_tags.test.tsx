@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react";
-import type { AdminCollection, Property, Entity } from "@corabase/cms-types";
+import type { AdminCollection, Property, AdminRow } from "@corabase/cms-types";
 
 /**
  * A record header's `tags` role, filled by a property, renders through that
@@ -59,7 +59,7 @@ const orders: AdminCollection = {
     display: { tags: "payment_status" }
 };
 
-const order: Entity<Record<string, unknown>> = { id: "o1", path: "orders", values: { payment_status: "unpaid" } };
+const order: AdminRow<Record<string, unknown>> = { id: "o1", path: "orders", values: { payment_status: "unpaid" } };
 
 describe("EntityDisplayHeader tags", () => {
 

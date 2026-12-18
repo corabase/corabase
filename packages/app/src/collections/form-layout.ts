@@ -168,7 +168,7 @@ export function pairKind(property: Property): PairKind | undefined {
     if (property.admin?.Field) return undefined;
     if (property.conditions) return undefined;
     // Nor does one the form may not render for its user: a field-level read
-    // rule (or `excludeFromApi`) hides it, as `EntityForm` does.
+    // rule (or `excludeFromApi`) hides it, as `AdminRowForm` does.
     if (effectiveAccess(property)) return undefined;
     if ((property.name?.length ?? 0) > PAIR_MAX_LABEL) return undefined;
     if ((property.description?.length ?? 0) > PAIR_MAX_DESCRIPTION) return undefined;

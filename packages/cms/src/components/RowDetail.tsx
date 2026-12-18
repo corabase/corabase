@@ -11,7 +11,7 @@ import { CollectionsProvider } from "./CollectionsProvider";
 import { EntityViewBody, useReadOnlyFormContext } from "./EntityViewBody";
 import { PanelNotFound } from "./PanelNotFound";
 import { collectionPropOf, type ScopedRecordPanelProps } from "./collection_prop";
-import type { RecordPanelCollection } from "./RecordForm";
+import type { RowPanelCollection } from "./RowForm";
 
 import type { TableDescriptor } from "@corabase/types";
 
@@ -19,19 +19,19 @@ import type { TableDescriptor } from "@corabase/types";
 const NO_TABLES: readonly TableDescriptor[] = [];
 
 /**
- * Props for {@link RecordDetail}.
+ * Props for {@link RowDetail}.
  *
  * @group Components
  */
-export type RecordDetailProps<M extends Record<string, unknown> = Record<string, unknown>> =
-    RecordDetailOptions<M> & RecordPanelCollection<M>;
+export type RowDetailProps<M extends Record<string, unknown> = Record<string, unknown>> =
+    RowDetailOptions<M> & RowPanelCollection<M>;
 
 /**
- * The options of an {@link RecordDetail}, beside its collection.
+ * The options of a {@link RowDetail}, beside its collection.
  *
  * @group Components
  */
-export type RecordDetailOptions<M extends Record<string, unknown> = Record<string, unknown>> = {
+export type RowDetailOptions<M extends Record<string, unknown> = Record<string, unknown>> = {
     /** The record to show. */
     id: string | number;
 
@@ -46,7 +46,7 @@ export type RecordDetailOptions<M extends Record<string, unknown> = Record<strin
 
     /**
      * Collection settings for this view only, applied over the registered
-     * collection the way `CollectionPanel` and `RecordForm` apply their
+     * collection the way `CollectionPanel` and `RowForm` apply their
      * own: a shallow merge, so `properties` given here replaces the
      * collection's whole map.
      */
@@ -56,7 +56,7 @@ export type RecordDetailOptions<M extends Record<string, unknown> = Record<strin
 /**
  * One record, read-only — loaded by id, drawn the way the CMS's own detail
  * view draws it — to drop into a page of your own app. The read-only twin of
- * `RecordForm`.
+ * `RowForm`.
  *
  * Each field renders its `PropertyPreview`: an enum as its chip, a date in its
  * timezone, a relation as its target's title, a property's own
@@ -73,7 +73,7 @@ export type RecordDetailOptions<M extends Record<string, unknown> = Record<strin
  * ```tsx
  * <Corabase client={client} authController={authController}>
  *     <BrowserRouter>
- *         <RecordDetail collection={ordersCollection} id="123"
+ *         <RowDetail collection={ordersCollection} id="123"
  *             fields={["customer", "status", "total"]}/>
  *     </BrowserRouter>
  * </Corabase>
@@ -81,21 +81,21 @@ export type RecordDetailOptions<M extends Record<string, unknown> = Record<strin
  *
  * @group Components
  */
-export function RecordDetail<M extends Record<string, unknown> = Record<string, unknown>>(rawProps: RecordDetailProps<M>) {
+export function RowDetail<M extends Record<string, unknown> = Record<string, unknown>>(rawProps: RowDetailProps<M>) {
     const inScope = useContext(CollectionsScopeContext);
     const collectionRegistry = useCollectionRegistryController();
     const navigationState = useNavigationStateController();
     const { collection, path } = collectionPropOf<AdminCollection<M>>(rawProps.collection, rawProps.path);
-    const props: ScopedRecordPanelProps<RecordDetailOptions<M>, M> = { ...rawProps, collection, path };
+    const props: ScopedRecordPanelProps<RowDetailOptions<M>, M> = { ...rawProps, collection, path };
     const ownCollections = useMemo(() => collection ? [collection] : [], [collection]);
 
-    // As `RecordForm`: a collection handed over as a value brings its own
+    // As `RowForm`: a collection handed over as a value brings its own
     // scope where none is above, or where the one above has settled without
     // it. One named by path is looked up in the scope above.
     const needsOwnScope = collection !== undefined && (!inScope
         || (!navigationState.loading && !isRegistered(collectionRegistry.collections, path)));
     const recordKey = `${path}/${props.id}`;
-    // As `RecordForm`: named by path with no scope above, it is not found.
+    // As `RowForm`: named by path with no scope above, it is not found.
     if (!inScope && collection === undefined) return <PanelNotFound className={props.className}/>;
     if (needsOwnScope) {
         return (
@@ -114,12 +114,12 @@ function RecordDetailInScope<M extends Record<string, unknown>>({
     className,
     fields,
     collectionOverrides
-}: ScopedRecordPanelProps<RecordDetailOptions<M>, M>) {
+}: ScopedRecordPanelProps<RowDetailOptions<M>, M>) {
     const path = pathProp;
     const collectionRegistry = useCollectionRegistryController<Record<string, unknown>, AdminCollection<M>>();
     const navigationState = useNavigationStateController();
 
-    // The registry's copy, as in `RecordForm`: it carries the plugins'
+    // The registry's copy, as in `RowForm`: it carries the plugins'
     // changes and the user's saved overrides. Looked up once per registry, and
     // the overrides compared by value, because the record's subscription is
     // keyed on the collection it was opened with.
@@ -147,7 +147,7 @@ function RecordDetailInScope<M extends Record<string, unknown>>({
         entity,
         collection: collection ?? collectionProp,
         path,
-        openEntityMode: "full_screen"
+        openRowMode: "full_screen"
     });
 
     if (!collection) {

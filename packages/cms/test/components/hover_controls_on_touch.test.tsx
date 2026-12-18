@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 
 /**
  * Controls revealed on hover are shown where nothing can hover.
@@ -30,7 +30,7 @@ jest.mock("@corabase/app", () => {
         useTranslation: () => ({ t: (key: string) => key }),
         useSlot: () => [],
         getIcon: () => null,
-        getEntityFromCache: () => undefined,
+        getRowFromCache: () => undefined,
         getLocalChangesBackup: () => false
     };
     return new Proxy({}, {
@@ -63,7 +63,7 @@ const posts: AdminCollection = {
     properties: { title: { type: "string", name: "Title" } }
 };
 
-const post: Entity = { id: "7", path: "posts", values: { title: "Hello" } };
+const post: AdminRow = { id: "7", path: "posts", values: { title: "Hello" } };
 
 describe("hover-revealed controls on a touch screen", () => {
 
@@ -76,7 +76,7 @@ describe("hover-revealed controls on a touch screen", () => {
             selectionEnabled
             isSelected={false}
             actions={[{ key: "edit", name: "Edit", collapsed: false, onClick: () => undefined }]}
-            openEntityMode="side_panel"/>);
+            openRowMode="side_panel"/>);
         const hidden = hiddenAncestorOf(screen.getByRole("checkbox"));
         expect(hidden).not.toBeNull();
         expect(hidden!.classList.contains(TOUCH)).toBe(true);

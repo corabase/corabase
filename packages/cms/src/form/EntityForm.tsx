@@ -2,13 +2,13 @@
 import type { FormContext } from "../types/fields";
 import React, { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { EntityStatus } from "@corabase/types";
-import type { EntityFormProps } from "../types/components/EntityFormProps";
+import type { AdminRowFormProps } from "../types/components/EntityFormProps";
 import { deepEqual as equal } from "fast-equals";
 
 import { ErrorBoundary, isKeyHandled } from "@corabase/ui";
 import { useDebouncedCallback } from "@corabase/ui";
-import { getDefaultValuesFor, getCopyValues, Entity, EntityValues } from "@corabase/cms-types";
-import { hasEntityId } from "../util/identity";
+import { getDefaultValuesFor, getCopyValues, AdminRow, RowValues } from "@corabase/cms-types";
+import { hasRowId } from "../util/identity";
 import { isDisabled, isReadOnly } from "@corabase/app";
 import { useAuthController, useCustomizationController, useTranslation } from "@corabase/app";
 
@@ -18,7 +18,7 @@ import type { AdminCollection, Properties, Property } from "@corabase/cms-types"
 import { Alert, Button, CircularProgressCenter, cls, defaultBorderMixin, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@corabase/ui";
 import { Formex, FormexController, replayEdits, useCreateFormex } from "@corabase/forms";
 
-import { FormRail, RecordMeta } from "./components/FormRail";
+import { FormRail, RowMeta } from "./components/FormRail";
 import { FormSections } from "./components/FormSections";
 import { useRailVisible } from "./components/useRailVisible";
 import { FormFieldsContext, renderFormField } from "./FormFieldsContext";
@@ -31,12 +31,12 @@ import { ErrorFocus } from "./components/ErrorFocus";
 import { applyValueTransforms, CustomFieldValidator, getEntitySchema, uniqueValueErrors } from "./validation";
 import { formViewer, resolvePropertiesForValidation, withoutUnwritableDefaults } from "./resolve_form_properties";
 import { EntityFormActions } from "./EntityFormActions";
-import type { EntityFormActionsProps } from "../types/components/EntityFormActionsProps";
+import type { RowFormActionsProps } from "../types/components/EntityFormActionsProps";
 import { LocalChangesMenu } from "./components/LocalChangesMenu";
 import { useUndoableDiscard } from "./useUndoableDiscard";
 import { ownsKeystroke, registerKeyboardScope } from "./form_keyboard_scope";
 import { createFormUploadTracker, FormUploadsContext } from "./form_uploads";
-import { entityOfRow, idOfRow, rowOfEntity } from "@corabase/app";
+import { adminRowOfRow, idOfRow, rowOfAdminRow } from "@corabase/app";
 
 import {
     getChangedProperties,
@@ -53,11 +53,11 @@ type CollectionProperty = NonNullable<AdminCollection["properties"][string]>;
  *
  * Renders a form for a entity collection without any admin or backend dependencies.
  * All backend concerns (save, caching, analytics, plugin slots) are provided via
- * callback props. For admin-connected usage, use {@link EntityFormBinding} instead.
+ * callback props. For admin-connected usage, use {@link RowFormBinding} instead.
  *
  * @group Components
  */
-export function EntityForm<M extends Record<string, unknown>>({
+export function AdminRowForm<M extends Record<string, unknown>>({
     path,
     id: entityIdProp,
     collection,
@@ -71,7 +71,7 @@ export function EntityForm<M extends Record<string, unknown>>({
     className,
     onStatusChange,
     onRowChange,
-    openEntityMode = "full_screen",
+    openRowMode = "full_screen",
     formex: formexProp,
     disabled: disabledProp,
     Builder,
@@ -101,7 +101,7 @@ export function EntityForm<M extends Record<string, unknown>>({
     manualApplyLocalChanges,
     localChangesCacheKey,
     onClearLocalChanges
-}: EntityFormProps<M>) {
+}: AdminRowFormProps<M>) {
 
     const navigateBack = useCallback(() => {
         if (navigateBackProp) {
@@ -115,7 +115,7 @@ export function EntityForm<M extends Record<string, unknown>>({
     // The record the row stands for: the admin's own, where the row came from
     // it — its relations' loaded targets, its dates and its version kept.
     const entityProp = useMemo(() => rowProp
-        ? entityOfRow(rowProp, entityIdProp ?? idOfRow(rowProp, collection) ?? "", path, collection) as Entity<M>
+        ? adminRowOfRow(rowProp, entityIdProp ?? idOfRow(rowProp, collection) ?? "", path, collection) as AdminRow<M>
         : undefined, [rowProp, entityIdProp, path, collection]);
 
     /**
@@ -125,7 +125,7 @@ export function EntityForm<M extends Record<string, unknown>>({
      * used on its own) left an "existing" form with no record: it re-seeded
      * itself with the defaults and refused the next Save.
      */
-    const [savedEntity, setSavedEntity] = useState<Entity<M> | undefined>(undefined);
+    const [savedEntity, setSavedEntity] = useState<AdminRow<M> | undefined>(undefined);
     const entity = entityProp ?? (status === "existing" ? savedEntity : undefined);
 
     const updateStatus = (status: EntityStatus) => {
@@ -144,7 +144,7 @@ export function EntityForm<M extends Record<string, unknown>>({
      * The autosave being written, until it lands or fails. Resolves with what
      * it sent and the record it saved, when it saved one.
      */
-    const autoSaveWrite = useRef<Promise<{ sent: M, saved: Entity<M> } | undefined> | undefined>(undefined);
+    const autoSaveWrite = useRef<Promise<{ sent: M, saved: AdminRow<M> } | undefined> | undefined>(undefined);
     useDebouncedCallback(valuesToBeSaved, () => {
         if (!valuesToBeSaved || !onSubmitProp) return;
         if (autoSaveWrite.current) {
@@ -177,7 +177,7 @@ export function EntityForm<M extends Record<string, unknown>>({
                 // autosave created the record again. Not reported through
                 // `onSaved`, which is the user's Save: a layout closes the
                 // editor or moves to the record's page on it.
-                const saved = entityOfRow(result.row, result.id, path, collection) as Entity<M>;
+                const saved = adminRowOfRow(result.row, result.id, path, collection) as AdminRow<M>;
                 afterSave(saved, { auto: true });
                 followSaved(pending, saved);
                 return { sent: pending, saved };
@@ -208,12 +208,12 @@ export function EntityForm<M extends Record<string, unknown>>({
      * keystrokes; following them only through the baseline would mark each
      * one as changed elsewhere.
      */
-    const followSaved = (sent: M, saved: Entity<M>) => {
+    const followSaved = (sent: M, saved: AdminRow<M>) => {
         const live = formexRef.current;
         const savedValues = (saved.values ?? sent) as M;
         const typedSince = !equal(live.values, sent);
         const current = typedSince ? replayEdits(sent, savedValues, live.values).values : savedValues;
-        lastSavedValues.current = savedValues as EntityValues<M>;
+        lastSavedValues.current = savedValues as RowValues<M>;
         live.resetForm({ values: savedValues, touched: live.touched });
         if (typedSince) live.setValues(current);
     };
@@ -271,18 +271,18 @@ export function EntityForm<M extends Record<string, unknown>>({
         ? (hasLocalChangesProp && !localChangesCleared)
         : false;
 
-    const onSubmit = (values: EntityValues<M>, formexController: FormexController<EntityValues<M>>) => {
+    const onSubmit = (values: RowValues<M>, formexController: FormexController<RowValues<M>>) => {
 
         setSavingError(undefined);
 
         if (status === "existing") {
             if (!entity?.id) throw Error("Form misconfiguration when saving, no id for existing entity");
         } else if (status !== "new" && status !== "copy") {
-            throw Error("New FormType added, check EntityForm");
+            throw Error("New FormType added, check AdminRowForm");
         }
 
         if (!onSubmitProp) {
-            console.warn("EntityForm: no onSubmit callback provided. Form submission has no effect.");
+            console.warn("AdminRowForm: no onSubmit callback provided. Form submission has no effect.");
             formexController.setSubmitting(false);
             return;
         }
@@ -345,7 +345,7 @@ export function EntityForm<M extends Record<string, unknown>>({
         initialValues: baseInitialValues as M,
         beforeSubmit: uploadTracker.wait,
         initialModifiedValues: initialModifiedValues as M | undefined,
-        debugId: `EntityForm:${path}/${entityIdProp}`,
+        debugId: `AdminRowForm:${path}/${entityIdProp}`,
         initialTouched,
         onSubmit,
         onReset: () => {
@@ -437,20 +437,20 @@ export function EntityForm<M extends Record<string, unknown>>({
      * `reportAs`: the status the form had when the user pressed Save, for a
      * Save that waited for an autosave in flight (see `save`).
      */
-    const afterSave = (updatedEntity: Entity<M>, { auto = false, reportAs }: { auto?: boolean, reportAs?: EntityStatus } = {}) => {
+    const afterSave = (updatedEntity: AdminRow<M>, { auto = false, reportAs }: { auto?: boolean, reportAs?: EntityStatus } = {}) => {
         setSavedEntity(updatedEntity);
         onResetProp?.();
         onValuesModified?.(false, updatedEntity.values);
-        onRowChange?.({ row: rowOfEntity(updatedEntity, collection), id: String(updatedEntity.id) });
+        onRowChange?.({ row: rowOfAdminRow(updatedEntity, collection), id: String(updatedEntity.id) });
         updateStatus("existing");
         setEntityId(updatedEntity.id);
 
         if (!auto) reportSaved(updatedEntity, reportAs ?? status);
     };
 
-    const reportSaved = (savedEntity: Entity<M>, savedStatus: EntityStatus) => {
+    const reportSaved = (savedEntity: AdminRow<M>, savedStatus: EntityStatus) => {
         onSaved?.({
-            row: rowOfEntity(savedEntity, collection),
+            row: rowOfAdminRow(savedEntity, collection),
             id: String(savedEntity.id),
             status: savedStatus,
             path,
@@ -461,16 +461,16 @@ export function EntityForm<M extends Record<string, unknown>>({
     // What the form opened with counts as saved: a New form nobody touched
     // has nothing to autosave. Seeded with `entity?.values`, which a new
     // record does not have, the first autosave wrote a record of defaults.
-    const lastSavedValues = useRef<EntityValues<M> | undefined>(baseInitialValues as EntityValues<M>);
+    const lastSavedValues = useRef<RowValues<M> | undefined>(baseInitialValues as RowValues<M>);
     /** What a save of `values` writes. */
-    const payloadFor = (values: EntityValues<M>): EntityValues<M> => {
+    const payloadFor = (values: RowValues<M>): RowValues<M> => {
         // The string transforms a property declares change what is written;
         // validation has already judged the transformed value.
         const writtenValues = applyValueTransforms(values, collection.properties);
         // An existing record sends only what changed; a new one or a copy
         // sends what it holds, less what the user could not have written.
         return status === "existing"
-            ? getChangedProperties<M>(writtenValues, entity?.values || {}) as EntityValues<M>
+            ? getChangedProperties<M>(writtenValues, entity?.values || {}) as RowValues<M>
             : withoutUnwritableDefaults<M>(
                 status === "new"
                     ? withoutUnsetNulls(writtenValues, baseInitialValues as Partial<M>)
@@ -478,7 +478,7 @@ export function EntityForm<M extends Record<string, unknown>>({
                 baseInitialValues as Partial<M>,
                 collection.properties,
                 formViewer(authController)
-            ) as EntityValues<M>;
+            ) as RowValues<M>;
     };
 
     /**
@@ -488,9 +488,9 @@ export function EntityForm<M extends Record<string, unknown>>({
      * never closed.
      */
     const save = async (
-        values: EntityValues<M>,
+        values: RowValues<M>,
         { auto = false, reportAs }: { auto?: boolean, reportAs?: EntityStatus } = {}
-    ): Promise<Entity<M> | void> => {
+    ): Promise<AdminRow<M> | void> => {
         const write = autoSaveWrite.current;
         if (!auto && write) {
             // An autosave is being written, and what it returns decides what
@@ -500,7 +500,7 @@ export function EntityForm<M extends Record<string, unknown>>({
             // Save waits for the write, and runs once the form — and its
             // container's `onSubmit` — have caught up with what it returned.
             const pressedAs = reportAs ?? status;
-            return new Promise<Entity<M> | void>((resolve, reject) => {
+            return new Promise<AdminRow<M> | void>((resolve, reject) => {
                 write.then((landed) => setSaveAfterAutoSave({
                     // The values the Save was pressed with, moved onto the
                     // record the autosave saved: what the server filled in
@@ -541,7 +541,7 @@ export function EntityForm<M extends Record<string, unknown>>({
         return Promise.resolve(onSubmitProp(valuesToSave as M, formex))
             .then((result) => {
                 if (!result) return;
-                const saved = entityOfRow(result.row, result.id, path, collection) as Entity<M>;
+                const saved = adminRowOfRow(result.row, result.id, path, collection) as AdminRow<M>;
                 afterSave(saved, { reportAs });
                 return saved;
             })
@@ -557,9 +557,9 @@ export function EntityForm<M extends Record<string, unknown>>({
 
     /** A Save that waited for an autosave in flight, run on the render after it landed. */
     const [saveAfterAutoSave, setSaveAfterAutoSave] = useState<{
-        values: EntityValues<M>,
+        values: RowValues<M>,
         reportAs: EntityStatus,
-        resolve: (saved: Entity<M> | void) => void,
+        resolve: (saved: AdminRow<M> | void) => void,
         reject: (error: unknown) => void
     } | undefined>(undefined);
     useEffect(() => {
@@ -572,7 +572,7 @@ export function EntityForm<M extends Record<string, unknown>>({
 
     const disabled = formex.isSubmitting || Boolean(disabledProp);
     // The record as app code is handed it: the form's context, a Builder.
-    const row = entity ? rowOfEntity(entity, collection) : undefined;
+    const row = entity ? rowOfAdminRow(entity, collection) : undefined;
 
     const formContext: FormContext<M> = {
         setFieldValue: useCallback((key: string, value: unknown) => formex.setFieldValue(key, value), []),
@@ -586,7 +586,7 @@ export function EntityForm<M extends Record<string, unknown>>({
         row,
         savingError,
         status,
-        openEntityMode,
+        openRowMode,
         disabled,
         isSaving: formex.isSubmitting || isSavingAutoSave
     };
@@ -623,13 +623,13 @@ export function EntityForm<M extends Record<string, unknown>>({
         row,
         savingError,
         status,
-        openEntityMode,
+        openRowMode,
         disabled,
         isSaving
         // `formex.version` is a key, not an input: a reset or re-seed has to
         // hand the fields a new context even though nothing above reads it.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }), [formContext.setFieldValue, collection, entityId, path, row, savingError, status, openEntityMode, disabled, isSaving, formex.version]);
+    }), [formContext.setFieldValue, collection, entityId, path, row, savingError, status, openRowMode, disabled, isSaving, formex.version]);
 
     useEffect(() => {
         onFormContextReady?.(formContext);
@@ -940,7 +940,7 @@ export function EntityForm<M extends Record<string, unknown>>({
         collection: collection as AdminCollection<Record<string, unknown>>,
         path,
         entityId,
-        entity: entity as Entity<Record<string, unknown>> | undefined,
+        entity: entity as AdminRow<Record<string, unknown>> | undefined,
         status,
         fieldContext: fieldContext as FormContext<Record<string, unknown>>,
         previousValues: baseInitialValues as Partial<Record<string, unknown>>,
@@ -1016,7 +1016,7 @@ export function EntityForm<M extends Record<string, unknown>>({
                 truncated chip in the bar. */}
             {!showRail && !compact && layout.showRecordMeta && status === "existing" && entity && (
                 <div className={cls("mt-8 pt-5 border-t max-w-sm", defaultBorderMixin)}>
-                    <RecordMeta entity={entity as Entity<Record<string, unknown>>}/>
+                    <RowMeta entity={entity as AdminRow<Record<string, unknown>>}/>
                 </div>
             )}
         </>;
@@ -1047,7 +1047,7 @@ export function EntityForm<M extends Record<string, unknown>>({
 
             {children}
 
-            {hasEntityId(initialEntityId) && !entity && initialStatus !== "new" && <Alert color={"info"} size={"small"}>
+            {hasRowId(initialEntityId) && !entity && initialStatus !== "new" && <Alert color={"info"} size={"small"}>
                 {t("entity_does_not_exist")}
             </Alert>}
 
@@ -1107,7 +1107,7 @@ export function EntityForm<M extends Record<string, unknown>>({
     </ErrorBoundary>;
 
     useEffect(() => {
-        if (hasEntityId(entityId) && onIdChange)
+        if (hasRowId(entityId) && onIdChange)
             onIdChange(entityId);
     }, [entityId, onIdChange]);
 
@@ -1115,7 +1115,7 @@ export function EntityForm<M extends Record<string, unknown>>({
         throw Error("INTERNAL: Collection and path must be defined in form context");
     }
 
-    const EntityFormActionsRender = EntityFormActionsComponent as React.FC<EntityFormActionsProps>;
+    const EntityFormActionsRender = EntityFormActionsComponent as React.FC<RowFormActionsProps>;
 
     const dialogActions = <EntityFormActionsRender
         collection={collection}
@@ -1126,7 +1126,7 @@ export function EntityForm<M extends Record<string, unknown>>({
         disabled={actionsDisabled}
         status={status}
         pluginActions={pluginActionsProp ?? []}
-        openEntityMode={openEntityMode}
+        openRowMode={openRowMode}
         showDefaultActions={showDefaultActions}
         navigateBack={navigateBack}
         formContext={formContext as FormContext<Record<string, unknown>>}
@@ -1182,7 +1182,7 @@ export function EntityForm<M extends Record<string, unknown>>({
                                 "@container/col w-full max-w-3xl @7xl/form:max-w-4xl 2xl:max-w-4xl flex flex-col",
                                 compact
                                     ? "pt-3 pb-4 px-3"
-                                    : openEntityMode === "dialog"
+                                    : openRowMode === "dialog"
                                         ? "pt-5 pb-8 px-6 sm:px-8"
                                         : "pt-6 pb-12 px-5 sm:px-8"
                             )}>
@@ -1209,7 +1209,7 @@ export function EntityForm<M extends Record<string, unknown>>({
                     {showRail && <FormRail
                         fields={layout.sidebar}
                         showRecordMeta={layout.showRecordMeta && status === "existing"}
-                        entity={entity as Entity<Record<string, unknown>> | undefined}/>}
+                        entity={entity as AdminRow<Record<string, unknown>> | undefined}/>}
                 </div>
 
                 {dialogActions}
@@ -1238,7 +1238,7 @@ function isEmptyValue(value: unknown): boolean {
         || (Array.isArray(value) && value.length === 0);
 }
 
-function useOnAutoSave<M extends Record<string, unknown>>(autoSave: undefined | boolean, formex: FormexController<M>, lastSavedValues: React.MutableRefObject<EntityValues<M> | undefined>, save: (values: EntityValues<M>, options: { auto: boolean }) => Promise<Entity<M> | void>) {
+function useOnAutoSave<M extends Record<string, unknown>>(autoSave: undefined | boolean, formex: FormexController<M>, lastSavedValues: React.MutableRefObject<RowValues<M> | undefined>, save: (values: RowValues<M>, options: { auto: boolean }) => Promise<AdminRow<M> | void>) {
     useEffect(() => {
         if (!autoSave) return;
         if (formex.values && !equal(formex.values, lastSavedValues.current)) {

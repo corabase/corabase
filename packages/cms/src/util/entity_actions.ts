@@ -1,15 +1,15 @@
-import type { EntityAction, EntityActionClickProps } from "@corabase/cms-types";
+import type { RowAction, RowActionClickProps } from "@corabase/cms-types";
 
 const reservedKeys = ["edit", "copy", "delete"];
 
-export function mergeEntityActions(currentActions: EntityAction[], newActions: EntityAction[]): EntityAction[] {
+export function mergeRowActions(currentActions: RowAction[], newActions: RowAction[]): RowAction[] {
     // given the current actions, replace the ones with the same key
     // and append the new ones
-    const updatedActions: EntityAction[] = [];
+    const updatedActions: RowAction[] = [];
     currentActions.forEach(action => {
         const newAction = newActions.find(a => a.key === action.key);
         if (newAction) {
-            const mergedAction: EntityAction = {
+            const mergedAction: RowAction = {
                 ...action,
                 ...newAction
             };
@@ -33,10 +33,10 @@ export function mergeEntityActions(currentActions: EntityAction[], newActions: E
 }
 
 /**
- * The name an action shows: its {@link EntityAction.nameKey} translated, with
+ * The name an action shows: its {@link RowAction.nameKey} translated, with
  * its `name` where the key has no translation, or its `name` as written.
  */
-export function entityActionName(action: Pick<EntityAction, "name" | "nameKey">,
+export function rowActionName(action: Pick<RowAction, "name" | "nameKey">,
     t: (key: string, vars?: Record<string, string | number>) => string): string {
     return action.nameKey ? t(action.nameKey, { defaultValue: action.name }) : action.name;
 }
@@ -44,7 +44,7 @@ export function entityActionName(action: Pick<EntityAction, "name" | "nameKey">,
 const genericKeys = ["edit", "copy"];
 const destructiveKeys = ["delete", "unlink"];
 
-export interface PlacedEntityActions<A = EntityAction> {
+export interface PlacedEntityActions<A = RowAction> {
     /** Declared `collapsed: false`: buttons of their own, in declaration order. */
     inline: A[];
     /** The collection's own actions that wait in the menu. */
@@ -69,7 +69,7 @@ export interface PlacedEntityActions<A = EntityAction> {
  * that holds for the built-ins too: a Delete declared `collapsed: false` is a
  * button.
  */
-export function placeEntityActions<A extends Pick<EntityAction, "key" | "collapsed">>(actions: A[]): PlacedEntityActions<A> {
+export function placeEntityActions<A extends Pick<RowAction, "key" | "collapsed">>(actions: A[]): PlacedEntityActions<A> {
     const placed: PlacedEntityActions<A> = { inline: [], own: [], generic: [], destructive: [] };
     for (const action of actions) {
         if (action.collapsed === false) placed.inline.push(action);
@@ -80,7 +80,7 @@ export function placeEntityActions<A extends Pick<EntityAction, "key" | "collaps
     return placed;
 }
 
-export interface EntityActionState {
+export interface RowActionState {
     enabled: boolean;
     /** Only when disabled, and only if the action says why. */
     disabledReason?: string;
@@ -91,10 +91,10 @@ export interface EntityActionState {
  * one question every surface that draws an action asks, so a reason declared
  * once shows on the record's bar, its menu and the collection's rows alike.
  */
-export function resolveEntityActionState(
-    action: Pick<EntityAction, "isEnabled" | "disabledReason">,
-    props: EntityActionClickProps<Record<string, unknown>>
-): EntityActionState {
+export function resolveRowActionState(
+    action: Pick<RowAction, "isEnabled" | "disabledReason">,
+    props: RowActionClickProps<Record<string, unknown>>
+): RowActionState {
     if (!action.isEnabled || action.isEnabled(props)) return { enabled: true };
     const reason = action.disabledReason?.(props);
     return reason ? { enabled: false, disabledReason: reason } : { enabled: false };

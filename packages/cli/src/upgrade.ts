@@ -32,6 +32,8 @@ import { renameProjectFileLiterals } from "./upgrade-project-files";
 import { execFileSync } from "child_process";
 import { isDeepStrictEqual } from "util";
 import { getPMCommands } from "./utils/package-manager";
+import { upgradeUiTablePreferences } from "@corabase/types";
+import { rewriteRowNamesInProse, rewriteRowNamesInSource, type TsMorph } from "./codemod/row-names";
 
 /** The dependency blocks a pin is moved in. `peerDependencies` is not one. */
 export const PIN_FIELDS = ["dependencies", "devDependencies", "optionalDependencies"] as const;
@@ -1673,4 +1675,78 @@ export function rewriteLegacyImports(projectRoot: string, dryRun = false, git: G
         changed.push(relativeTo(projectRoot, full));
     });
     return changed.sort();
+}
+
+/** The source files the Row rename reads: what ts-morph parses. */
+const ROW_NAMES_SOURCE = /\.(?:[cm]?[jt]sx?)$/;
+
+/**
+ * Rewrite the admin names renamed for 1.0 (Entity and Record became Row) in
+ * the project's own source, its agent instruction files and its stored UI
+ * preferences file:
+ *
+ * - source: imports of the renamed exports and their uses, the
+ *   `customizeTable` options and `<CorabaseCMS>` props of the family,
+ *   `CollectionPanel`'s `rowActions` render prop (now `renderRowActions`) and
+ *   the slot names ({@link rewriteRowNamesInSource});
+ * - `AGENTS.md`, `ai-instructions.md` and the other instruction files: the
+ *   names as words ({@link rewriteRowNamesInProse});
+ * - `ui-config.json`: each table's preferences under the renamed keys, as the
+ *   server already reads them ({@link upgradeUiTablePreferences}).
+ *
+ * Returns the files changed (or that would change, under `dryRun`), relative
+ * to the project root with forward slashes.
+ */
+export async function rewriteRowNames(projectRoot: string, dryRun = false, git: GitRunner = runGit): Promise<string[]> {
+    const candidates: { full: string; kind: "source" | "prose" | "preferences" }[] = [];
+    walkProjectSource(projectRoot, git, (full, name, dir) => {
+        if (isAgentInstructions(name, dir)) candidates.push({ full, kind: "prose" });
+        else if (ROW_NAMES_SOURCE.test(name)) candidates.push({ full, kind: "source" });
+        else if (name === "ui-config.json") candidates.push({ full, kind: "preferences" });
+    });
+    let tsm: TsMorph | undefined;
+    const changed: string[] = [];
+    for (const { full, kind } of candidates) {
+        let text: string;
+        try {
+            text = fs.readFileSync(full, "utf8");
+        } catch {
+            continue;
+        }
+        let next = text;
+        if (kind === "source") {
+            if (!/@corabase\//.test(text)) continue;
+            tsm ??= await import("ts-morph");
+            try {
+                next = rewriteRowNamesInSource(text, path.basename(full), tsm);
+            } catch {
+                continue;
+            }
+        } else if (kind === "prose") {
+            next = rewriteRowNamesInProse(text);
+        } else {
+            next = upgradeUiConfigFile(text);
+        }
+        if (next === text) continue;
+        if (!dryRun) fs.writeFileSync(full, next);
+        changed.push(relativeTo(projectRoot, full));
+    }
+    return changed.sort();
+}
+
+/** A `ui-config.json` (`{ tables: { <slug>: preferences } }`) with every table's preferences upgraded; the text as it was when nothing changes or it is not that file. */
+function upgradeUiConfigFile(text: string): string {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        return text;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || !("tables" in parsed)) return text;
+    const tables = parsed.tables;
+    if (typeof tables !== "object" || tables === null || Array.isArray(tables)) return text;
+    const upgraded = Object.fromEntries(Object.entries(tables).map(([slug, preferences]) => [slug, upgradeUiTablePreferences(preferences)]));
+    if (JSON.stringify(upgraded) === JSON.stringify(tables)) return text;
+    const indent = /\n([ \t]+)"/.exec(text)?.[1] ?? "  ";
+    return JSON.stringify({ ...parsed, tables: upgraded }, null, indent) + (text.endsWith("\n") ? "\n" : "");
 }

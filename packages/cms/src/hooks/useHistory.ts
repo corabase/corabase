@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
-import { hasEntityId } from "../util/identity";
+import { hasRowId } from "../util/identity";
 import { useApiBase, useApiConfig, useRlsSimulation } from "@corabase/app";
 import { simulationHeaders } from "@corabase/types";
 import type { EntityHistoryEntry } from "@corabase/types";
@@ -11,7 +11,7 @@ import type { EntityHistoryEntry } from "@corabase/types";
  */
 export type HistoryEntryData = EntityHistoryEntry;
 
-export interface UseEntityHistoryResult {
+export interface UseRowHistoryResult {
     entries: HistoryEntryData[];
     total: number;
     isLoading: boolean;
@@ -42,7 +42,7 @@ export function useHistory(params: {
      * so the revision you just created never appears.
      */
     refreshToken?: number;
-}): UseEntityHistoryResult {
+}): UseRowHistoryResult {
     const { slug, entityId, enabled = true, pageSize = 10, refreshToken } = params;
     const apiConfig = useApiConfig();
     const apiBase = useApiBase();
@@ -69,7 +69,7 @@ export function useHistory(params: {
         currentOffset: number,
         signal?: AbortSignal
     ) => {
-        if (!apiConfig?.apiUrl || !hasEntityId(entityId) || !enabled) return;
+        if (!apiConfig?.apiUrl || !hasRowId(entityId) || !enabled) return;
 
         setIsLoading(true);
         setError(undefined);
@@ -128,7 +128,7 @@ signal });
             setOffset(0);
         }
 
-        if (!enabled || !hasEntityId(entityId)) return;
+        if (!enabled || !hasRowId(entityId)) return;
 
         const abortController = new AbortController();
         // When entity changed, always fetch from offset 0
@@ -150,7 +150,7 @@ signal });
     }, [isLoading, hasMore, pageSize, entries.length, total]);
 
     const revert = useCallback(async (historyId: string): Promise<Record<string, unknown>> => {
-        if (!apiConfig?.apiUrl || !hasEntityId(entityId)) {
+        if (!apiConfig?.apiUrl || !hasRowId(entityId)) {
             throw new Error("Cannot revert: missing API configuration or entity ID");
         }
 

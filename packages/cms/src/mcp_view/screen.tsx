@@ -12,7 +12,7 @@ import {
     iconSize
 } from "@corabase/ui";
 import { CollectionPanel } from "../components/CollectionPanel";
-import { RecordForm } from "../components/RecordForm";
+import { RowForm } from "../components/RowForm";
 import { useCollectionRegistryController } from "../hooks/navigation/contexts/CollectionRegistryContext";
 import type { HostContext, ViewBridge } from "./bridge";
 import { describeFailedWrite, type WriteFailure, type WriteIntent, type WritePlan } from "./tool_driver";
@@ -188,7 +188,7 @@ function RecordView({ block, collection }: { block: RecordBlock; collection: Adm
     const id = block.id ?? created;
     return (
         <Card className="min-w-0 overflow-hidden">
-            <RecordForm
+            <RowForm
                 key={String(id ?? "new")}
                 collection={collection}
                 id={id}

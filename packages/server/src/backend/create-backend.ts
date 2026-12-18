@@ -41,6 +41,7 @@ import {
     validateScopes,
     resourceKeyOf,
     DEFAULT_STORAGE_SOURCE_KEY,
+    MCP_APP_EXPORT_ALIASES,
     MCP_APP_MODULES,
     type AdminScope,
     type AuthConfigDocument,
@@ -5374,7 +5375,9 @@ async function loadMcpApps(): Promise<readonly McpAppResource[]> {
  */
 async function loadAppCompiler(): Promise<McpAppCompiler> {
     const { compileApp } = await import("@corabase/mcp-apps");
-    return source => compileApp(source, MCP_APP_MODULES);
+    // `MCP_APP_EXPORT_ALIASES`: a saved app is compiled again when it opens,
+    // and one saved before 1.0 imports `RecordForm` and `RecordDetail`.
+    return source => compileApp(source, MCP_APP_MODULES, {}, MCP_APP_EXPORT_ALIASES);
 }
 
 /**

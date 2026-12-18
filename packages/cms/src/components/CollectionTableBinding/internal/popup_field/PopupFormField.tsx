@@ -1,11 +1,11 @@
-import { hasEntityId } from "../../../../util/identity";
+import { hasRowId } from "../../../../util/identity";
 
 import type { FormContext, PropertyFieldBindingProps } from "../../../../types/fields";
 import React, { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
 import { Button, DialogActions, IconButton, Portal, Typography, XIcon } from "@corabase/ui";
 
-import { Entity, EntityValues } from "@corabase/cms-types";
+import { AdminRow, RowValues } from "@corabase/cms-types";
 import { PluginProviderStack, useTranslation } from "@corabase/app";
 import { Formex, FormexController, getIn, useCreateFormex } from "@corabase/forms";
 import { useDraggable } from "./useDraggable";
@@ -18,7 +18,7 @@ import { useAuthController, useCustomizationController, useData, useCorabaseCont
 import type { OnCellValueChangeParams } from "@corabase/app";
 import { isDisabled, isReadOnly } from "@corabase/app";
 import type { AdminCollection, Properties, Property } from "@corabase/cms-types";
-import { rowOfEntity } from "@corabase/app";
+import { rowOfAdminRow } from "@corabase/app";
 
 interface PopupFormFieldProps<M extends Record<string, unknown>> {
     customFieldValidator?: CustomFieldValidator;
@@ -64,10 +64,10 @@ export function PopupFormFieldLoading<M extends Record<string, unknown>>({
     container
 }: PopupFormFieldProps<M>) {
     const dataClient = useData();
-    const [entity, setEntity] = useState<Entity<M> | undefined>(undefined);
+    const [entity, setEntity] = useState<AdminRow<M> | undefined>(undefined);
     useEffect(() => {
-        if (hasEntityId(entityId) && inputCollection) {
-            dataClient.table(path).findById(entityId).then((result) => setEntity(result as Entity<M> | undefined));
+        if (hasRowId(entityId) && inputCollection) {
+            dataClient.table(path).findById(entityId).then((result) => setEntity(result as AdminRow<M> | undefined));
         }
     }, [entityId, inputCollection, dataClient, path]);
 
@@ -101,7 +101,7 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
     container,
     entity
 }: PopupFormFieldProps<M> & {
-    entity?: Entity<M>
+    entity?: AdminRow<M>
 }) {
     const { t } = useTranslation();
 
@@ -207,7 +207,7 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
     // the popup holds: a `conditions` rule or a `dynamicProps` validation
     // depends on them, as it does in the record form.
     const validationSchemaFor = (values: Partial<M>) => {
-        if (!collection || !hasEntityId(entityId) || !propertyKey) return undefined;
+        if (!collection || !hasRowId(entityId) || !propertyKey) return undefined;
         return getEntitySchema(
             entityId,
             cellValidationProperties<M>(collection.properties, propertyKey as string, values, entity?.values, entityId, {
@@ -262,7 +262,7 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
     };
 
     const formex = useCreateFormex<M>({
-        initialValues: (entity?.values ?? {}) as EntityValues<M>,
+        initialValues: (entity?.values ?? {}) as RowValues<M>,
         validation: async (values) => {
             const validationSchema = validationSchemaFor(values);
             if (!validationSchema) return {};
@@ -295,7 +295,7 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
     const formContext: FormContext<M> = {
         collection: collection,
         id: entityId,
-        row: entity ? rowOfEntity(entity, collection) : undefined,
+        row: entity ? rowOfAdminRow(entity, collection) : undefined,
         values,
         path,
         setFieldValue,
@@ -303,7 +303,7 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
         submit: handleSubmit,
         formex,
         status: "existing",
-        openEntityMode: "side_panel",
+        openRowMode: "side_panel",
         disabled: false
     };
 

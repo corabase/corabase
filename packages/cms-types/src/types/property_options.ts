@@ -299,7 +299,7 @@ export interface AdminReferenceOptions extends AdminPropertyOptions {
     includeId?: boolean;
 
     /** Show a link that opens the referenced entity. Defaults to `true`. */
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
 }
 
 /**
@@ -330,7 +330,7 @@ export interface AdminRelationOptions extends AdminPropertyOptions {
     includeId?: boolean;
 
     /** Show a link that opens the related entity. Defaults to `true`. */
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
 
     /**
      * Render a **many**-relation as a picker inside the entity form as well as

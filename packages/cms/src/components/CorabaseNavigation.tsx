@@ -22,7 +22,7 @@ import {
 import { resolveDataSource } from "@corabase/common";
 import { buildRoutedCorabaseData } from "@corabase/cms-types";
 
-import type { CollectionCustomView, CollectionEditorOptions, EntityCustomView, EntityAction, CorabasePlugin, AdminCollection, TableCustomization } from "@corabase/cms-types";
+import type { CollectionCustomView, CollectionEditorOptions, RowCustomView, RowAction, CorabasePlugin, AdminCollection, TableCustomization } from "@corabase/cms-types";
 import { CorabaseApiError } from "@corabase/types";
 import type { UrlController, NavigationStateController, CollectionRegistryController } from "@corabase/cms-types";
 
@@ -342,15 +342,15 @@ export function CorabaseNavigation({ children }: CorabaseNavigationProps) {
         };
     }, [builtNavigationStateController, tablesInUse, tablesError, reloadTables, t]);
 
-    // ── Merge admin-registered entityViews/entityActions into the customization controller ──
+    // ── Merge admin-registered rowViews/rowActions into the customization controller ──
     // The <Corabase> component builds the customizationController from its own props,
     // but entity views passed to <CorabaseCMS> are stored in the registry and not
     // automatically merged. We re-provide an enriched controller here so that
     // downstream consumers (EditViewBinding, side panels, etc.) can resolve
     // string-keyed entity views like "blog_preview".
     const enrichedCustomizationController = useMemo(() => {
-        const cmsEntityViews = (registry.cmsConfig?.entityViews ?? []) as EntityCustomView[];
-        const cmsEntityActions = (registry.cmsConfig?.entityActions ?? []) as EntityAction[];
+        const cmsEntityViews = (registry.cmsConfig?.rowViews ?? []) as RowCustomView[];
+        const cmsEntityActions = (registry.cmsConfig?.rowActions ?? []) as RowAction[];
         // Collection view modes ride the same channel, for the same reason:
         // `admin.customViews: ["map"]` has to find the component somewhere.
         const cmsCollectionViews = (registry.cmsConfig?.collectionViews ?? []) as CollectionCustomView[];
@@ -359,20 +359,20 @@ export function CorabaseNavigation({ children }: CorabaseNavigationProps) {
         }
         return {
             ...parentCustomizationController,
-            entityViews: [
-                ...(parentCustomizationController.entityViews ?? []),
-                ...cmsEntityViews.filter(v => !(parentCustomizationController.entityViews ?? []).some(ev => ev.key === v.key))
+            rowViews: [
+                ...(parentCustomizationController.rowViews ?? []),
+                ...cmsEntityViews.filter(v => !(parentCustomizationController.rowViews ?? []).some(ev => ev.key === v.key))
             ],
-            entityActions: [
-                ...(parentCustomizationController.entityActions ?? []),
-                ...cmsEntityActions.filter(a => !(parentCustomizationController.entityActions ?? []).some(ea => ea.key === a.key))
+            rowActions: [
+                ...(parentCustomizationController.rowActions ?? []),
+                ...cmsEntityActions.filter(a => !(parentCustomizationController.rowActions ?? []).some(ea => ea.key === a.key))
             ],
             collectionViews: [
                 ...(parentCustomizationController.collectionViews ?? []),
                 ...cmsCollectionViews.filter(v => !(parentCustomizationController.collectionViews ?? []).some(cv => cv.key === v.key))
             ]
         };
-    }, [parentCustomizationController, registry.cmsConfig?.entityViews, registry.cmsConfig?.entityActions, registry.cmsConfig?.collectionViews]);
+    }, [parentCustomizationController, registry.cmsConfig?.rowViews, registry.cmsConfig?.rowActions, registry.cmsConfig?.collectionViews]);
 
     // ── Inner content with all context providers ──────────────────────
     // Re-provide CorabaseDataContext with the routed data so that every admin

@@ -3,7 +3,7 @@
  */
 import React from "react";
 import { act, render } from "@testing-library/react";
-import type { AdminCollection, Entity, FindResponse } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow, FindResponse } from "@corabase/cms-types";
 import { findResponse } from "../helpers/fakes";
 
 /**
@@ -47,7 +47,7 @@ const collection: AdminCollection = {
     properties: { id: { type: "number", isId: "increment" }, name: { type: "string" } }
 };
 
-const entity = (id: number): Entity => ({ id: String(id), path: "authors", values: { name: `Author ${id}` } });
+const entity = (id: number): AdminRow => ({ id: String(id), path: "authors", values: { name: `Author ${id}` } });
 
 function Cell({ id }: { id: number }) {
     const { entity: e, dataLoading } = useBatchedFetch({ path: "authors", entityId: id, collection });

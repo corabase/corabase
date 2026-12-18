@@ -3,7 +3,7 @@
  */
 import React from "react";
 import { act, renderHook } from "@testing-library/react";
-import { type CollectionConfig, EntityReference } from "@corabase/cms-types";
+import { type CollectionConfig, RowReference } from "@corabase/cms-types";
 import type { AdminCollection } from "@corabase/cms-types";
 import { CollectionScopeProvider } from "@corabase/app";
 import { useBuildCollectionRegistryController } from "../../src/hooks/navigation/useBuildCollectionRegistryController";
@@ -97,7 +97,7 @@ describe("useReferencePaths", () => {
         const { paths } = renderReferencePaths(exercises);
 
         const reference = paths.referenceTo({ id: "abc", path: "fs_diagnosis", values: {} });
-        expect(reference).toBeInstanceOf(EntityReference);
+        expect(reference).toBeInstanceOf(RowReference);
         expect(reference.pathWithId).toBe("diagnosis/abc");
         expect(paths.referenceTo({ id: "e1", path: "exercises", values: {} }).pathWithId).toBe("exercises/e1");
     });

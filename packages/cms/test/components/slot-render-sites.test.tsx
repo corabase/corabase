@@ -12,7 +12,7 @@
  *
  * This renders the three components and checks what arrives. The props are the
  * half most likely to be wrong and the half a plugin author notices first —
- * `entity.row.actions` is worth nothing without the row it is for.
+ * `row.actions` is worth nothing without the row it is for.
  */
 import React from "react";
 import { describe, expect, test, jest, beforeEach } from "@jest/globals";
@@ -57,10 +57,10 @@ jest.mock("@corabase/app", () => ({
     McpConnectButton: () => null,
     UserSettingsView: () => <span/>,
     getIcon: () => <svg/>,
-    getEntityFromCache: () => undefined,
+    getRowFromCache: () => undefined,
     getLocalChangesBackup: () => false,
     // The collection below declares no properties, so its row is its values.
-    rowOfEntity: (entity: { id: string | number; values: Record<string, unknown> }) => ({ id: entity.id, ...entity.values }),
+    rowOfAdminRow: (entity: { id: string | number; values: Record<string, unknown> }) => ({ id: entity.id, ...entity.values }),
     selectionControllerOf: jest.requireActual<typeof import("../../../app/src/util/controller_rows")>("../../../app/src/util/controller_rows").selectionControllerOf
 }));
 
@@ -112,9 +112,9 @@ describe("the shell slots render in the app bar", () => {
     });
 });
 
-// ── The table row: `entity.row.actions` ──────────────────────────────────────
+// ── The table row: `row.actions` ──────────────────────────────────────
 
-describe("`entity.row.actions` renders per row", () => {
+describe("`row.actions` renders per row", () => {
     const entity = { id: 42, values: { id: 42, title: "Hello" }, path: "posts" };
     const collection: AdminCollection = { slug: "posts", name: "Posts", properties: {} };
 
@@ -126,7 +126,7 @@ describe("`entity.row.actions` renders per row", () => {
                 path={"posts"}
                 width={140}
                 size={"m"}
-                openEntityMode={"side_panel"}
+                openRowMode={"side_panel"}
                 {...props}
             />
         );
@@ -138,12 +138,12 @@ describe("`entity.row.actions` renders per row", () => {
         // this the slot would work on collections with actions and silently not
         // on the rest.
         renderRow();
-        expect(screen.getByTestId("slot:entity.row.actions")).toBeTruthy();
+        expect(screen.getByTestId("slot:row.actions")).toBeTruthy();
     });
 
     test("is handed the row it is for, and the row's address", () => {
         renderRow();
-        expect(seen["entity.row.actions"][0]).toMatchObject({
+        expect(seen["row.actions"][0]).toMatchObject({
             row: { id: 42, title: "Hello" },
             // The admin's id for the record, beside the row: a string.
             id: "42",
@@ -162,13 +162,13 @@ describe("`entity.row.actions` renders per row", () => {
             toggleEntitySelection
         };
         renderRow({ selectionController });
-        const forwarded = seen["entity.row.actions"][0].selectionController;
+        const forwarded = seen["row.actions"][0].selectionController;
         if (!isSelectionController(forwarded)) throw new Error("no selection controller forwarded");
         expect(forwarded.selection).toEqual({ type: "rows", ids: [], rows: [] });
-        forwarded.toggleSelection({ id: seen["entity.row.actions"][0].id }, true);
-        expect(toggleEntitySelection).toHaveBeenCalledWith(expect.objectContaining({ id: seen["entity.row.actions"][0].id }), true);
+        forwarded.toggleSelection({ id: seen["row.actions"][0].id }, true);
+        expect(toggleEntitySelection).toHaveBeenCalledWith(expect.objectContaining({ id: seen["row.actions"][0].id }), true);
 
         renderRow();
-        expect(seen["entity.row.actions"][1].selectionController).toBeUndefined();
+        expect(seen["row.actions"][1].selectionController).toBeUndefined();
     });
 });

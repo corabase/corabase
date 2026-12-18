@@ -4,8 +4,8 @@
 /**
  * `validation.unique` is checked by the form on save.
  *
- * `EntityFormBinding` builds a validator that asks the data source whether
- * another record holds the value, and `EntityForm` threads it into the schema
+ * `RowFormBinding` builds a validator that asks the data source whether
+ * another record holds the value, and `AdminRowForm` threads it into the schema
  * builder — which then never called it. A duplicate went to the server and
  * came back as a failed save with nothing on the field. It is asked on submit
  * (never per keystroke), only for a value this edit set, and only once the
@@ -14,7 +14,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { AdminCollection, EntityCustomViewParams, FormContext, PostgresProperties, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext, PostgresProperties, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -26,7 +26,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1", roles: ["admin"] } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -39,7 +39,7 @@ jest.mock("@corabase/app", () => {
 });
 
 import { AuthControllerContext, CustomizationControllerContext, CorabaseI18nProvider } from "@corabase/app";
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { rowOf, saving } from "../helpers/form_rows";
 import { fakeAuthController, fakeCustomization, fakeUser } from "../helpers/fakes";
 
@@ -51,7 +51,7 @@ const properties: PostgresProperties = {
     code: { type: "string", name: "Code", validation: { unique: true, min: 3 } }
 };
 
-function entityOf(values: Row): Entity<Row> {
+function entityOf(values: Row): AdminRow<Row> {
     return { id: "1", path: "products", values };
 }
 
@@ -64,7 +64,7 @@ function setup(stored: Row | undefined, taken: string[]) {
         <AuthControllerContext.Provider value={fakeAuthController({ user: fakeUser("u1") })}>
             <CustomizationControllerContext.Provider
                 value={fakeCustomization()}>
-                <EntityForm<Row>
+                <AdminRowForm<Row>
                     path="products"
                     id={stored ? "1" : undefined}
                     row={rowOf(stored ? entityOf(stored) : undefined)}

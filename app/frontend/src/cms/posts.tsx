@@ -1,4 +1,4 @@
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 import type { posts } from "../../../backend/schema/posts";
 import { includedRows } from "./lib/display";
 
@@ -7,7 +7,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
     singularName: "Blog post",
     icon: "FileText",
     group: "Content",
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
@@ -16,7 +16,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
             isEnabled: ({ row }) => row?.status !== "published",
             disabledReason: () => "Already published",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id,
+                updateRow(context, collection?.slug ?? path, id,
                     { status: "published", publish_date: new Date().toISOString() }, "Post published")
         },
         {
@@ -28,7 +28,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
                 ? "Already published"
                 : "Already waiting for review",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, { status: "needs_review" }, "Sent for review")
+                updateRow(context, collection?.slug ?? path, id, { status: "needs_review" }, "Sent for review")
         },
         {
             key: "unpublish",
@@ -37,7 +37,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
             isEnabled: ({ row }) => row?.status === "published",
             disabledReason: () => "This post is not published",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, { status: "draft" }, "Post moved back to drafts")
+                updateRow(context, collection?.slug ?? path, id, { status: "draft" }, "Post moved back to drafts")
         }
     ],
     defaultViewMode: "cards",
@@ -83,7 +83,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
         "updated_at",
         "__order"
     ],
-    entityViews: ["blog_preview"],
+    rowViews: ["blog_preview"],
     filterPresets: [
         {
             label: "Published",

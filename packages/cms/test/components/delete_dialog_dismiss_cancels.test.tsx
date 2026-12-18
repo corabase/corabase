@@ -11,16 +11,16 @@
 import React from "react";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { AdminCollection, EntitySelection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRowSelection, AdminRow } from "@corabase/cms-types";
 
-type PendingDelete = { entity: Entity<Record<string, unknown>>; resolve: (ok: boolean) => void };
+type PendingDelete = { entity: AdminRow<Record<string, unknown>>; resolve: (ok: boolean) => void };
 const pending: PendingDelete[] = [];
 
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useData: () => ({ table: () => ({}) }),
         useSnackbarController: () => ({ open: () => undefined, close: () => undefined }),
-        deleteEntityWithCallbacks: ({ entity }: { entity: Entity<Record<string, unknown>> }) =>
+        deleteRowWithCallbacks: ({ entity }: { entity: AdminRow<Record<string, unknown>> }) =>
             new Promise<boolean>(resolve => pending.push({ entity, resolve }))
     };
     return new Proxy({}, {
@@ -31,20 +31,20 @@ jest.mock("@corabase/app", () => {
     });
 });
 jest.mock("../../src/hooks", () => ({ useAdminContext: () => ({}) }));
-jest.mock("../../src/components/EntityViewBinding", () => ({ EntityViewBinding: () => null }));
+jest.mock("../../src/components/EntityViewBinding", () => ({ RowViewBinding: () => null }));
 
 import { CorabaseI18nProvider } from "@corabase/app";
 import { DeleteEntityDialog } from "../../src/components/DeleteEntityDialog";
 
 const collection: AdminCollection<Record<string, unknown>> = { slug: "products", name: "Products", properties: {} };
 
-const rows = Array.from({ length: 40 }, (_, i): Entity<Record<string, unknown>> => ({
+const rows = Array.from({ length: 40 }, (_, i): AdminRow<Record<string, unknown>> => ({
     id: String(i + 1),
     path: "products",
     values: {}
 }));
 
-const selection: EntitySelection<Record<string, unknown>> = { type: "entities", entities: rows };
+const selection: AdminRowSelection<Record<string, unknown>> = { type: "entities", entities: rows };
 
 const flush = () => act(async () => {
     await new Promise(resolve => setTimeout(resolve, 0));

@@ -12,7 +12,9 @@
  * have an entry here — a destination, or an explicit `dropped` with why.
  *
  * A destination is a key of the customization (`"fieldOrder"`) or a path into
- * one (`"kanban.orderField"`). Keep the literals plain: the gate test reads
+ * one (`"kanban.orderField"`). The keys renamed for 1.0 (`entityActions` →
+ * `rowActions` and the rest of that family) are listed under both names: a
+ * legacy file spells the old one, the admin model the new one. Keep the literals plain: the gate test reads
  * this file as source.
  */
 
@@ -27,7 +29,8 @@ export const COLLECTION_ADMIN_DESTINATIONS: Readonly<Record<string, Destination>
     browserCallbacks: "browserCallbacks",
     components: "components",
     customViews: "customViews",
-    defaultEntityAction: "defaultEntityAction",
+    defaultEntityAction: "defaultRowAction",
+    defaultRowAction: "defaultRowAction",
     defaultFilter: "defaultFilter",
     defaultSelectedView: "defaultSelectedView",
     defaultSize: "defaultSize",
@@ -35,8 +38,8 @@ export const COLLECTION_ADMIN_DESTINATIONS: Readonly<Record<string, Destination>
     disableDefaultActions: "disableDefaultActions",
     display: "display",
     enabledViews: "enabledViews",
-    entityActions: "entityActions",
-    entityViews: "entityViews",
+    entityActions: "rowActions",
+    entityViews: "rowViews",
     exportable: "exportable",
     filterPresets: "filterPresets",
     fixedFilter: "fixedFilter",
@@ -44,7 +47,8 @@ export const COLLECTION_ADMIN_DESTINATIONS: Readonly<Record<string, Destination>
     formAutoSave: "formAutoSave",
     formView: "formView",
     group: "group",
-    hideFromEntityViews: "hideFromEntityViews",
+    hideFromEntityViews: "hideFromRowViews",
+    hideFromRowViews: "hideFromRowViews",
     hideFromNavigation: "hideFromNavigation",
     hideIdFromCollection: "hideIdFromCollection",
     hideIdFromForm: "hideIdFromForm",
@@ -54,11 +58,14 @@ export const COLLECTION_ADMIN_DESTINATIONS: Readonly<Record<string, Destination>
     kanban: "kanban",
     listProperties: "listFields",
     localChangesBackup: "localChangesBackup",
-    openEntityMode: "openEntityMode",
+    openEntityMode: "openRowMode",
+    openRowMode: "openRowMode",
     orderProperty: "kanban.orderField",
     pagination: "pagination",
     previewProperties: "previewFields",
     propertiesOrder: "fieldOrder",
+    rowActions: "rowActions",
+    rowViews: "rowViews",
     selectionController: "selectionController",
     selectionEnabled: "selectionEnabled",
     sideDialogWidth: "sideDialogWidth",
@@ -86,8 +93,9 @@ export const PROPERTY_ADMIN_DESTINATIONS: Readonly<Record<string, Destination>> 
     fixedFilter: "fixedFilter",
     format: "format",
     hideFromCollection: "hidden",
-    includeEntityLink: "includeEntityLink",
+    includeEntityLink: "includeRowLink",
     includeId: "includeId",
+    includeRowLink: "includeRowLink",
     markdown: "markdown",
     minimalistView: "minimalistView",
     multiline: "multiline",

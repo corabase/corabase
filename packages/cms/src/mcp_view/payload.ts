@@ -13,7 +13,7 @@
  */
 import {
     ALL_WHERE_FILTER_OPS,
-    isUiTablePreferences,
+    readUiTablePreferences,
     type FilterValues,
     type TableDescriptor,
     type UiPreferences,
@@ -168,7 +168,8 @@ function layerOf(raw: unknown): UiPreferences {
     const tables: UiPreferences["tables"] = {};
     const listed = isRecord(raw) && isRecord(raw.tables) ? raw.tables : {};
     for (const [slug, preferences] of Object.entries(listed)) {
-        if (isUiTablePreferences(preferences)) tables[slug] = preferences;
+        const read = readUiTablePreferences(preferences);
+        if (read) tables[slug] = read;
     }
     return { tables };
 }

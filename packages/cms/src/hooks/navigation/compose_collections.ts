@@ -67,7 +67,7 @@ function describe(collection: PanelCollection): string {
 export function composeCollections({ tables, tableCustomizations, externalCollections, uiConfig, workspacePreferences }: CollectionSources): PanelCollection[] {
     const shipped = uiConfigPreferences(uiConfig);
     // A relation opens its target as the panel registers it, not as it was
-    // projected: the target's `customizeTable` (`hideFromEntityViews`, its
+    // projected: the target's `customizeTable` (`hideFromRowViews`, its
     // display, its columns) is what a tab, a picker or a preview of it must
     // read, as they read an authored collection's `target: () => other`. The
     // thunks are called after the composition below has filled this map, and

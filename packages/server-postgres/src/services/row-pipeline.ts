@@ -13,7 +13,7 @@ import type { RuntimeTable } from "../model/runtime-table";
  * serve this row: columns under their own names, a foreign key as a key,
  * temporal columns as RFC 3339, numeric ones as numbers, and a relation only
  * when an `include` names it, as the target's own row. The admin panel's view
- * model (dates as `Date`, relations as `EntityRelation`) is built in the
+ * model (dates as `Date`, relations as `RowRelation`) is built in the
  * browser from this row and the table descriptor; nothing here produces a
  * `{ __type: … }` envelope.
  *

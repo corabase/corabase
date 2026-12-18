@@ -9,7 +9,7 @@ export const HISTORY_TAB_VALUE = "__corabase_history";
  * The history tab's value before the rename to Corabase. An address bookmarked
  * then still opens the history tab ({@link tabOfUrlSegment}), a table whose
  * `defaultSelectedView` names it still opens on it ({@link tabOfSelectedView}),
- * and a table whose `entityViews` names it still gets the built-in view.
+ * and a table whose `rowViews` names it still gets the built-in view.
  */
 export const LEGACY_HISTORY_TAB_VALUE = "__rebase_history";
 

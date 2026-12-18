@@ -95,9 +95,9 @@ browser. The backend imports nothing from the frontend.
 | `tables` | For embedding and tests: the tables to render instead of the ones the server serves (`compileTables([...])`). Given, the server is asked for none |
 | `views` | Top-level pages in the navigation, or a builder of them — see [Custom Views](#custom-views) |
 | `homePage` | Replaces the content home page |
-| `entityViews` | Record tabs any table can name by `key` in its `entityViews` |
+| `rowViews` | Record tabs any table can name by `key` in its `rowViews` |
 | `collectionViews` | View modes any table can name by `key` in its `customViews` |
-| `entityActions` | Record actions any table can name by `key` in its `entityActions` |
+| `rowActions` | Record actions any table can name by `key` in its `rowActions` |
 | `collectionEditor` | Options for the schema controller the Studio's RLS editor saves through (`readOnly`, `getAuthToken`) |
 | `navigationGroupMappings` | Named groups and the collections and views in each, in order |
 | `basePath` | The URL prefix the admin is mounted under, when the router has no `basename` |
@@ -142,9 +142,9 @@ were props the component never read:
 | `plugins` | Plugin instances — see [Plugins](/docs/plugins) |
 | `slots` | Slot contributions declared directly, without a plugin |
 | `propertyConfigs` | Custom field widgets, keyed by the name a field names in `propertyConfig` |
-| `entityViews` | Custom entity view tabs, available to any table that names their `key` in its `entityViews` |
+| `rowViews` | Custom entity view tabs, available to any table that names their `key` in its `rowViews` |
 | `collectionViews` | Custom collection view modes, available to any collection by `key` |
-| `entityActions` | Entity actions, available to any table that names their `key` in its `entityActions` |
+| `rowActions` | Entity actions, available to any table that names their `key` in its `rowActions` |
 | `effectiveRoleController` | Simulate a different role while dev mode is on |
 | `simulateAccess` | Show "Simulate access", the administrator's control that runs every data view as a role, a user or a service key, read-only, against the real row-level security policies. Off unless `true` |
 | `modeController` | Hand Corabase the host app's light/dark mode; Corabase then never touches `<html>`, `prefers-color-scheme` or localStorage — see [Styling](#styling) |
@@ -182,7 +182,7 @@ rows[0].title;
 
 The admin itself renders an `Entity` view model — the `id` / `path` / `values`
 wrapper its collection views and forms draw from, with dates as `Date`s and a
-relation as an `EntityRelation` (the value classes `EntityRelation`, `EntityReference`,
+relation as a `RowRelation` (the value classes `RowRelation`, `RowReference`,
 `GeoPoint` and `Vector` come from `@corabase/cms-types`). Before every write and
 every filter the admin converts it to wire values in the browser — relations as
 keys, vectors as number lists, points as `{ latitude, longitude }`, dates as ISO
@@ -197,7 +197,7 @@ edits them.
 ## One collection or one record in a page of your own
 
 You do not need the whole admin to show one table. `<CollectionPanel>`,
-`<RecordForm>`, `<RecordDetail>` and `<FieldValue>` work anywhere under
+`<RowForm>`, `<RowDetail>` and `<FieldValue>` work anywhere under
 `<Corabase>` and a React Router router, with no `<CorabaseCMS>`,
 `<CorabaseNavigation>` or `<CorabaseShell>`: a collection with the columns and
 toolbar you choose, one record's form with only some fields or your own

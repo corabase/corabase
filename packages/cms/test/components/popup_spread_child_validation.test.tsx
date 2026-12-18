@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import type { OnCellValueChangeParams } from "@corabase/app";
 import type { PropertyFieldBindingProps } from "../../src/types/fields";
 
@@ -75,7 +75,7 @@ const collection: AdminCollection<Customer> = {
 
 async function saveStreet(street: string | null) {
     const onCellValueChange = jest.fn<(params: OnCellValueChangeParams<unknown, Customer>) => void>();
-    const entity: Entity<Customer> = { id: "1", path: "customers", values: { address: { street, city: "Berlin" } } };
+    const entity: AdminRow<Customer> = { id: "1", path: "customers", values: { address: { street, city: "Berlin" } } };
     render(
         <PopupFormFieldInternal<Customer>
             tableKey="t"

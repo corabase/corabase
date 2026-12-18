@@ -2,7 +2,7 @@
 import React, { useCallback } from "react";
 
 import { useTranslation } from "@corabase/app";
-import { Properties, Entity } from "@corabase/cms-types";
+import { Properties, AdminRow } from "@corabase/cms-types";
 import {
     BooleanSwitchWithLabel,
     Button,
@@ -19,10 +19,10 @@ import {
     Tooltip,
     Typography
 } from "@corabase/ui";
-import { downloadEntitiesExport } from "./export";
+import { downloadRowsExport } from "./export";
 
 export type BasicExportActionProps = {
-    data: Entity<any>[];
+    data: AdminRow<any>[];
     properties: Properties;
     propertiesOrder?: string[];
 }
@@ -50,7 +50,7 @@ export function BasicExportAction({
     }, [setOpen]);
 
     const onOkClicked = useCallback(() => {
-        downloadEntitiesExport({
+        downloadRowsExport({
             data,
             additionalData: [],
             properties,

@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server";
 import { deleteApp, FirebaseApp, initializeApp } from "firebase/app";
 import { getDatabase, goOffline, ref, set } from "firebase/database";
 import { DataDriver } from "@corabase/types";
-import { EntityReference } from "@corabase/cms-types";
+import { RowReference } from "@corabase/cms-types";
 import { useFirebaseRTDBDelegate } from "../src/hooks/useFirebaseRealTimeDBDelegate";
 
 /*
@@ -119,12 +119,12 @@ describe("useFirebaseRTDBDelegate", () => {
             await driver.save({
                 path: "referencing_posts",
                 id: "p1",
-                values: { title: "hi", author: new EntityReference({ id: "7", path: "authors" }) },
+                values: { title: "hi", author: new RowReference({ id: "7", path: "authors" }) },
                 status: "new"
             });
 
             const row = await driver.fetchOne({ path: "referencing_posts", id: "p1" });
-            expect(row?.author).toBeInstanceOf(EntityReference);
+            expect(row?.author).toBeInstanceOf(RowReference);
             expect(row?.author).toMatchObject({ id: "7", path: "authors" });
         });
 

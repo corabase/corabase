@@ -1,8 +1,8 @@
 ---
-sourceHash: f2a69ff306d8083a
+sourceHash: 72540a50b7e6811f
 title: Panels auf einer eigenen Seite
 sidebar_label: Panels auf eigenen Seiten
-description: "Zeigen Sie eine Tabelle, das Formular eines Datensatzes, einen Datensatz oder einen Wert auf einer eigenen Seite an: CollectionPanel, RecordForm, RecordDetail, FieldValue und CollectionsProvider, ganz ohne Admin-Shell drumherum."
+description: "Zeigen Sie eine Tabelle, das Formular eines Datensatzes, einen Datensatz oder einen Wert auf einer eigenen Seite an: CollectionPanel, RowForm, RowDetail, FieldValue und CollectionsProvider, ganz ohne Admin-Shell drumherum."
 ---
 
 Sie benötigen nicht das gesamte Admin-Panel, um eine Tabelle anzuzeigen. `<CollectionPanel>` übernimmt
@@ -55,7 +55,7 @@ import { Button } from "@corabase/ui";
     where={{ status: ["==", "pending"] }}
     orderBy="placed_at:desc"
     toolbar="compact"
-    rowActions={(order, id) => (
+    renderRowActions={(order, id) => (
         <Button size="small" onClick={() => update("orders", id, { status: "shipped" })}>Ship</Button>
     )}
     onRowClick={(order, id) => setSelected(id)}
@@ -89,7 +89,7 @@ verschachtelte Collection über ihren vollständigen Pfad.
   adressiert – sein Primärschlüssel, wobei die Teile eines zusammengesetzten Schlüssels mit `:::` verknüpft sind –,
   den `highlightedIds` und `useSidePanel().open` annehmen. `row.id` ist die `id`-Spalte des Datensatzes, sofern
   die Tabelle eine hat, mit dem Typ dieser Spalte: `5` für einen Integer-Schlüssel, dessen ID `"5"` ist.
-- `rowActions` — Ihr eigenes JSX in jeder Zeile, Karte und Kanban-Karte, dem die Zeile und ihre ID übergeben
+- `renderRowActions` — Ihr eigenes JSX in jeder Zeile, Karte und Kanban-Karte, dem die Zeile und ihre ID übergeben
   werden: z. B. ein „Approve“, ein „Ship“. In der Tabelle ist dies die letzte Spalte, immer sichtbar; in einer
   Listenansicht, auf einer Karte und einer Kanban-Karte befindet es sich neben den Aktionen der Collection
   selbst. Ein Klick darauf öffnet den Datensatz nicht, und es wird mit dem Status Ihrer Komponente neu gerendert,
@@ -111,7 +111,7 @@ verschachtelte Collection über ihren vollständigen Pfad.
 - `updateUrl` — standardmäßig deaktiviert: Das Panel liest oder schreibt weder die `__view`-, Filter- noch
   Sortierparameter der Seite.
 
-Die `entityActions` der Collection werden auf jeder Zeile, Karte und Kanban-Karte gerendert – als Buttons,
+Die `rowActions` der Collection werden auf jeder Zeile, Karte und Kanban-Karte gerendert – als Buttons,
 wenn `collapsed: false` deklariert ist, und ansonsten im Menü der Zeile; ein „Genehmigen“ auf jeder Karte
 ist eine solche Aktion.
 
@@ -127,21 +127,21 @@ wird, wird nach den benannten Feldern dargestellt. Um ein Feld überall aus der 
 
 ## Das Formular eines einzelnen Datensatzes
 
-`<RecordForm>` tut dasselbe für das Formular eines einzelnen Datensatzes (vor 0.29 hieß es `EntityFormPanel`). Es lädt den Datensatz anhand der
+`<RowForm>` tut dasselbe für das Formular eines einzelnen Datensatzes (vor 0.29 hieß es `RowFormPanel`). Es lädt den Datensatz anhand der
 `id`, speichert ihn über die Datenschicht von `<Corabase>` wie das Formular des Admin-Panels selbst und ruft
 nach jedem Speichern `onSaved` mit dem gespeicherten Datensatz so auf, wie der Server die Zeile sendet:
 `row` und seine `id`. Lassen Sie `id` weg, um einen Datensatz zu erstellen. `onClose` wird aufgerufen, wenn
 das Formular verlassen werden soll, beispielsweise nachdem der Datensatz gelöscht wurde:
 
 ```tsx
-<RecordForm
+<RowForm
     collection="posts"
     id={postId}
     onSaved={({ id }) => console.log("saved", id)}
     onClose={() => navigate("/posts")}/>
 ```
 
-Wie `CollectionPanel` akzeptieren das Formular und `RecordDetail` eine Tabelle anhand ihres Slugs
+Wie `CollectionPanel` akzeptieren das Formular und `RowDetail` eine Tabelle anhand ihres Slugs
 (`path="posts"` funktioniert ebenfalls). Jede vom Server bereitgestellte Tabelle ist ihnen bekannt – unter
 `<CorabaseCMS>`, unter einem `CollectionsProvider` oder ganz ohne übergeordneten Scope; in diesem Fall bringt das
 Panel seinen eigenen mit. Eine externe Collection wird als Wert übergeben. Wird ein Pfad angegeben, der von
@@ -159,21 +159,21 @@ ihre Gruppierung bei. Children ersetzen die generierten Felder durch Ihr eigenes
 generierte Formular dafür vorsieht:
 
 ```tsx
-import { RecordForm, FormField } from "@corabase/cms";
+import { RowForm, FormField } from "@corabase/cms";
 
-<RecordForm collection="orders" id={orderId}>
+<RowForm collection="orders" id={orderId}>
     <div className="grid grid-cols-2 gap-4">
         <FormField name="customer"/>
         <FormField name="status"/>
     </div>
     <FormField name="notes"/>
-</RecordForm>
+</RowForm>
 ```
 
 `compact` ist die kompakte Form für eine seitliche Karte oder ein 350–700px breites Panel: keine Seitenleiste
 (Rail) neben den Feldern (ihr Inhalt wird in die Spalte eingefügt), keine Metadaten des Datensatzes,
 Steuerelemente mittlerer Höhe und engere Abstände:
-`<RecordForm collection="orders" id={orderId} fields={["status", "notes"]} compact/>`.
+`<RowForm collection="orders" id={orderId} fields={["status", "notes"]} compact/>`.
 
 In beiden Fällen validiert das Formular nur die angezeigten Felder; der Server prüft weiterhin den gesamten
 Datensatz. Ein Formular, das einen Datensatz erstellt und ein Pflichtfeld ohne Standardwert auslässt, weist
@@ -185,7 +185,7 @@ Jedes Formular begrenzt den Gültigkeitsbereich seiner DOM-IDs, sodass sich zwei
 können. Um ein Feld aus einem Test heraus zu finden, wählen Sie `[data-form-field="title"]` innerhalb von
 `[data-form-path="posts"]` des Formulars aus.
 
-`<RecordDetail>` ist das schreibgeschützte Gegenstück zu `RecordForm`. Es lädt den Datensatz anhand der `id`
+`<RowDetail>` ist das schreibgeschützte Gegenstück zu `RowForm`. Es lädt den Datensatz anhand der `id`
 und stellt ihn so dar, wie es die Datensatzseite des Admin-Panels tut: dieselben Abschnitte und Beschriftungen,
 wobei jeder Wert als Vorschau dargestellt wird – ein Enum also als Chip, ein Datum in seiner Zeitzone und
 eine Relation als Titel ihres Ziels. Es akzeptiert `fields` und `collectionOverrides` wie das Formular und
@@ -193,9 +193,9 @@ lässt dieselben Felder aus wie dieses: Felder, die eine `conditions.hidden`-Reg
 ausblendet, sowie solche, die der angemeldete Benutzer nicht lesen darf.
 
 ```tsx
-import { RecordDetail } from "@corabase/cms";
+import { RowDetail } from "@corabase/cms";
 
-<RecordDetail
+<RowDetail
     collection="orders"
     id={orderId}
     fields={["customer", "status", "total"]}/>

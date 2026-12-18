@@ -26,7 +26,7 @@ import { ComponentOverrideContext } from "../contexts/ComponentOverrideContext";
  * ```tsx
  * import { useComponentOverride } from "@corabase/app";
  *
- * function EntityFormWrapper(props: EntityFormProps) {
+ * function EntityFormWrapper(props: AdminRowFormProps) {
  *     const ResolvedForm = useComponentOverride("Entity.Form", DefaultEntityForm);
  *     return <ResolvedForm {...props} />;
  * }

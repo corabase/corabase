@@ -13,7 +13,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { AdminCollection, FormContext, PostgresProperties, StringProperty, Entity } from "@corabase/cms-types";
+import type { AdminCollection, FormContext, PostgresProperties, StringProperty, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -25,7 +25,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -38,7 +38,7 @@ jest.mock("@corabase/app", () => {
 });
 
 import { AuthControllerContext, CustomizationControllerContext, CorabaseI18nProvider } from "@corabase/app";
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { getTableBindingForProperty } from "../../src/components/CollectionTableBinding/table_bindings";
 import { rowOf, saving } from "../helpers/form_rows";
 import { fakeAuthController, fakeCustomization, fakeUser } from "../helpers/fakes";
@@ -59,11 +59,11 @@ async function clearAndSave(stored: Post, field: "subtitle" | "summary", typeFir
         <AuthControllerContext.Provider value={fakeAuthController({ user: fakeUser("u1") })}>
             <CustomizationControllerContext.Provider
                 value={fakeCustomization()}>
-                <EntityForm<Post>
+                <AdminRowForm<Post>
                     path="posts"
                     id="1"
                     collection={collection}
-                    row={rowOf({ id: "1", path: "posts", values: stored } as Entity<Post>)}
+                    row={rowOf({ id: "1", path: "posts", values: stored } as AdminRow<Post>)}
                     initialStatus="existing"
                     onFormContextReady={(c) => {
                         ctx = c;

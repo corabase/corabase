@@ -1,5 +1,5 @@
 import React from "react";
-import { DataType, Property, Entity } from "@corabase/cms-types";
+import { DataType, Property, AdminRow } from "@corabase/cms-types";
 
 export type ImportConfig = {
 
@@ -12,8 +12,8 @@ export type ImportConfig = {
     importData: object[];
     setImportData: React.Dispatch<React.SetStateAction<object[]>>;
 
-    entities: Entity<any>[];
-    setEntities: React.Dispatch<React.SetStateAction<Entity<any>[]>>;
+    entities: AdminRow<any>[];
+    setEntities: React.Dispatch<React.SetStateAction<AdminRow<any>[]>>;
 
     // mapping of the column name in the import file to the property key in the data model
     headersMapping: Record<string, string | null>;

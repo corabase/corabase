@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { getIn, setIn } from "@corabase/forms";
 import { CorabaseContext, AdminCollection, CorabaseData } from "@corabase/cms-types";
-import { OnCellValueChange, saveEntityWithCallbacks, SaveEntityWithCallbacksProps, UniqueFieldValidator } from "@corabase/app";
+import { OnCellValueChange, saveRowWithCallbacks, SaveRowWithCallbacksProps, UniqueFieldValidator } from "@corabase/app";
 
 export interface UseCollectionInlineEditorParams<M extends Record<string, unknown>> {
     path: string;
@@ -55,7 +55,7 @@ export function useCollectionInlineEditor<M extends Record<string, unknown>>({
         const updatedRow = setIn(entity.values ?? {}, propertyKey, value);
         const updatedValues: Partial<Record<string, unknown>> = { [column]: getIn(updatedRow, column) };
 
-        const saveProps: SaveEntityWithCallbacksProps<Record<string, unknown>> = {
+        const saveProps: SaveRowWithCallbacksProps<Record<string, unknown>> = {
             path: entity.path ?? path,
             entityId: entity.id,
             values: updatedValues,
@@ -64,7 +64,7 @@ export function useCollectionInlineEditor<M extends Record<string, unknown>>({
             status: "existing"
         };
 
-        return saveEntityWithCallbacks({
+        return saveRowWithCallbacks({
             ...saveProps,
             collection,
             data: dataClient,

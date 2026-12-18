@@ -6,7 +6,7 @@
  *
  * @group Models
  */
-export type EntityLinkBuilder = (params: {
+export type RowLinkBuilder = (params: {
     row: Record<string, unknown>;
     id: string | number;
     path: string;

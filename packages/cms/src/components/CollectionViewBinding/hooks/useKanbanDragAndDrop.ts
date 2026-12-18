@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { setIn } from "@corabase/forms";
-import { CorabaseContext, AnalyticsController, AdminCollection, CorabaseData, Entity } from "@corabase/cms-types";
-import { saveEntityWithCallbacks, SaveEntityWithCallbacksProps, useSnackbarController, useTranslation } from "@corabase/app";
+import { CorabaseContext, AnalyticsController, AdminCollection, CorabaseData, AdminRow } from "@corabase/cms-types";
+import { saveRowWithCallbacks, SaveRowWithCallbacksProps, useSnackbarController, useTranslation } from "@corabase/app";
 import { BoardItem } from "@corabase/ui";
 import { BoardDataController } from "../useBoardDataController";
 import { generateKeyBetween } from "fractional-indexing";
@@ -79,7 +79,7 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
     // to compute a single new sort key for the moved item.
     // Only one DB write per drag — the moved item gets its new key.
     const handleItemsReorder = useCallback(async (
-        items: BoardItem<Entity<M>>[],
+        items: BoardItem<AdminRow<M>>[],
         moveInfo?: { itemId: string; sourceColumn: string; targetColumn: string; }
     ) => {
         const entity = items.find(item => item.id === moveInfo?.itemId)?.data;
@@ -159,7 +159,7 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
             );
         }
 
-        const saveProps: SaveEntityWithCallbacksProps<Record<string, unknown>> = {
+        const saveProps: SaveRowWithCallbacksProps<Record<string, unknown>> = {
             path: entity.path,
             entityId: entity.id,
             values: updatedValues as M,
@@ -168,13 +168,13 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
             status: "existing"
         };
 
-        // `saveEntityWithCallbacks` reports a failure to `afterSaveError` and
+        // `saveRowWithCallbacks` reports a failure to `afterSaveError` and
         // then rethrows it, so it is handled once, here. The card was moved
         // before the save: refreshing drops that optimistic move and paints
         // the column the database still has it in, and the snackbar says why
         // it went back.
         try {
-            await saveEntityWithCallbacks({
+            await saveRowWithCallbacks({
                 ...saveProps,
                 collection,
                 data: dataClient,

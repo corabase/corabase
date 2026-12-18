@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import { beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
@@ -34,7 +34,7 @@ jest.mock("../../src/components/SideDialogs", () => {
 });
 
 type Tag = { name: string };
-const rows: Entity<Tag>[] = [
+const rows: AdminRow<Tag>[] = [
     { id: "1", path: "tags", values: { name: "wrong" } },
     { id: "2", path: "tags", values: { name: "right" } }
 ];
@@ -44,7 +44,7 @@ const rows: Entity<Tag>[] = [
 jest.mock("../../src/components/CollectionTableBinding", () => ({
     CollectionTableBinding: ({ actions, onEntityClick }: {
         actions?: React.ReactNode,
-        onEntityClick?: (entity: Entity<Tag>) => void
+        onEntityClick?: (entity: AdminRow<Tag>) => void
     }) => <div>
         {rows.map(row => <button key={row.id} onClick={() => onEntityClick?.(row)}>{`row ${row.values.name}`}</button>)}
         {actions}
@@ -76,8 +76,8 @@ jest.mock("@corabase/app", () => {
         usePermissions: () => permissions,
         useTranslation: () => translation,
         // The collection declares no relations or dates: a record's row is its values.
-        rowOfEntity: (entity: Entity<Tag>) => entity.values,
-        entityOfRow: (row: Record<string, unknown>, id: string | number, path: string) => ({ id, path, values: row })
+        rowOfAdminRow: (entity: AdminRow<Tag>) => entity.values,
+        adminRowOfRow: (row: Record<string, unknown>, id: string | number, path: string) => ({ id, path, values: row })
     };
 });
 
