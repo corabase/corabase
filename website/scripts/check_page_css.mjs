@@ -120,44 +120,71 @@ async function styles(route, theme, inlineOnly) {
     return { fonts, elements };
 }
 
+/**
+ * The differences between one full render and one inline-only render of a
+ * page, each with a key that names it independently of the run.
+ * @param {string} route @param {"light" | "dark"} theme
+ * @returns {Promise<{ found: Map<string, string>, regrouped: number }>}
+ */
+async function compare(route, theme) {
+    const found = new Map();
+    const [full, inline] = [await styles(route, theme, false), await styles(route, theme, true)];
+    if (full.fonts !== inline.fonts) {
+        found.set(`fonts:${full.fonts}|${inline.fonts}`, `fonts loaded with the stylesheets: ${full.fonts}; without: ${inline.fonts || "none"}`);
+    }
+    /** Elements grouped by island, compared position by position within a group of equal size. */
+    const group = (list) => list.reduce((m, el) => (el ? m.set(el.island, [...(m.get(el.island) ?? []), el]) : m), new Map());
+    const [fullGroups, inlineGroups] = [group(full.elements), group(inline.elements)];
+    let regrouped = 0;
+    const pairs = [];
+    for (const [island, a] of fullGroups) {
+        const b = inlineGroups.get(island) ?? [];
+        if (a.length === b.length) a.forEach((el, i) => pairs.push([el, b[i]]));
+        else if (island === -1) found.set(`count:${a.length}|${b.length}`, `${a.length} static elements with the stylesheets, ${b.length} without`);
+        else regrouped++;
+    }
+    pairs.forEach(([a, b]) => {
+        if (!a || !b || a.classes !== b.classes) return; // island-rendered, or a script changed its classes
+        const props = PROPS.filter((_, j) => a.values[j] !== b.values[j]);
+        if (!props.length) return;
+        const key = a.label + props.map((p) => `${p}:${a.values[PROPS.indexOf(p)]}>${b.values[PROPS.indexOf(p)]}`).join();
+        if (found.has(key)) return;
+        found.set(key, `    ${a.label.slice(0, 100)}\n      ${props.map((p) => `${p}: ${a.values[PROPS.indexOf(p)]} → ${b.values[PROPS.indexOf(p)]}`).join(" | ").slice(0, 400)}`);
+    });
+    return { found, regrouped };
+}
+
+/**
+ * A page is rendered again when it differs, and only what differs on every
+ * attempt fails it. A rule the inliner missed is missing on every load; what a
+ * hydrated island shows depends on when it is read (the live demos inside the
+ * /cms/ carousel move on their own), and on 2026-12-17 one such read failed
+ * `/cms/` once in three runs with nothing missing.
+ */
+const ATTEMPTS = 3;
+
 let failures = 0;
 for (const route of pages) {
     for (const theme of /** @type {const} */ (["light", "dark"])) {
-        const [full, inline] = [await styles(route, theme, false), await styles(route, theme, true)];
-        if (full.fonts !== inline.fonts) {
-            console.log(`✗ ${route} (${theme}): fonts loaded with the stylesheets: ${full.fonts}; without: ${inline.fonts || "none"}`);
-            failures++;
+        let { found: persistent, regrouped } = await compare(route, theme);
+        let attempts = 1;
+        while (persistent.size && attempts < ATTEMPTS) {
+            const again = await compare(route, theme);
+            attempts++;
+            persistent = new Map([...persistent].filter(([key]) => again.found.has(key)));
+            regrouped = Math.max(regrouped, again.regrouped);
         }
-        const [fullAll, inlineAll] = [full.elements, inline.elements];
-        /** Elements grouped by island, compared position by position within a group of equal size. */
-        const group = (list) => list.reduce((m, el) => (el ? m.set(el.island, [...(m.get(el.island) ?? []), el]) : m), new Map());
-        const [fullGroups, inlineGroups] = [group(fullAll), group(inlineAll)];
-        const pairs = [];
-        let regrouped = 0;
-        for (const [island, a] of fullGroups) {
-            const b = inlineGroups.get(island) ?? [];
-            if (a.length === b.length) a.forEach((el, i) => pairs.push([el, b[i]]));
-            else if (island === -1) {
-                console.log(`✗ ${route} (${theme}): ${a.length} static elements with the stylesheets, ${b.length} without`);
-                failures++;
-            } else regrouped++;
-        }
-        const seen = new Set();
-        const diffs = [];
-        pairs.forEach(([a, b]) => {
-            if (!a || !b || a.classes !== b.classes) return; // island-rendered, or a script changed its classes
-            const props = PROPS.filter((_, j) => a.values[j] !== b.values[j]);
-            if (!props.length) return;
-            const key = a.label + props.join();
-            if (seen.has(key)) return;
-            seen.add(key);
-            diffs.push(`    ${a.label.slice(0, 100)}\n      ${props.map((p) => `${p}: ${a.values[PROPS.indexOf(p)]} → ${b.values[PROPS.indexOf(p)]}`).join(" | ").slice(0, 400)}`);
-        });
-        if (diffs.length) {
+        if (persistent.size) {
             failures++;
-            console.log(`✗ ${route} (${theme}): ${diffs.length} elements styled differently from the inlined CSS alone`);
-            console.log(diffs.slice(0, 12).join("\n"));
-        } else console.log(`✓ ${route} (${theme})${regrouped ? ` (${regrouped} islands rendered differently on the two loads, not compared)` : ""}`);
+            console.log(`✗ ${route} (${theme}): ${persistent.size} difference(s) from the inlined CSS alone, on all ${attempts} renders`);
+            console.log([...persistent.values()].slice(0, 12).join("\n"));
+        } else {
+            const notes = [
+                regrouped ? `${regrouped} islands rendered differently on the two loads, not compared` : "",
+                attempts > 1 ? `a difference on render 1 did not repeat in ${attempts - 1} more` : ""
+            ].filter(Boolean);
+            console.log(`✓ ${route} (${theme})${notes.length ? ` (${notes.join("; ")})` : ""}`);
+        }
     }
 }
 await browser.close();
