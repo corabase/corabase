@@ -1,7 +1,7 @@
 // admin-specific types take priority over base types when names conflict
 export type {
-    EntityFormActionsProps,
-    EntityFormProps,
+    RowFormActionsProps,
+    AdminRowFormProps,
     FieldProps,
     FormContext,
     OnSavedParams,
@@ -14,17 +14,17 @@ export type { RichTextEditorProps, RichTextEditorTextSize, JSONContent, EditorAI
 // The markdown field's AI controller, as a plugin gives it to a form (light: no editor import).
 export { EditorAIControllerProvider } from "./contexts/EditorAIControllerContext";
 export {
-    EntityForm,
-    EntityFormBinding,
+    AdminRowForm,
+    RowFormBinding,
     FormField,
-    getInitialEntityValues,
+    getInitialRowValues,
     getParentLinkValues,
     getTouchedPropertyValues,
     getUnappliedLocalChanges,
     overlayEdit
 } from "./form";
 export type {
-    EntityFormBindingProps,
+    RowFormBindingProps,
     FormFieldProps
 } from "./form";
 export {
@@ -42,12 +42,12 @@ export {
     CorabaseRoute
 } from "./routes";
 // `customizeTable`: a frontend file's deltas over a Postgres table's default
-// collection, folded in by `applyTableCustomization`; `updateRecord` is the
+// collection, folded in by `applyTableCustomization`; `updateRow` is the
 // write an entity action most often makes.
 export { customizeTable } from "./tables/customize_table";
 // (nothing public left from "./tables/apply_customization")
 // (nothing public left from "./tables/apply_customization")
-export { updateRecord } from "./tables/update_record";
+export { updateRow } from "./tables/update_record";
 // (nothing public left from "./tables/project_table")
 // (nothing public left from "./tables/project_table")
 // (nothing public left from "./hooks/navigation/compose_collections")
@@ -76,9 +76,9 @@ export type {
     CollectionWidgetsSlotProps,
     CorabaseContext,
     CorabasePlugin,
-    EntityAction,
-    EntityCustomViewParams,
-    EntityFieldSlotProps,
+    RowAction,
+    RowCustomViewParams,
+    RowFieldSlotProps,
     EnumValueConfig,
     FieldPreviewProps,
     HomeCardWidgetSlotProps,
@@ -87,26 +87,26 @@ export type {
     OverridableComponentName,
     Property,
     StringProperty,
-    TableEntityAction
+    TableRowAction
 } from "@corabase/cms-types";
 // What a custom field or preview reads an enum column's values through.
 export { resolveEnumValues } from "@corabase/cms-types";
 
 // Components — explicitly listed to avoid conflicts with ./types re-exports
-export { EntityViewBinding, SelectionTableBinding, SelectableTable, CollectionViewBinding, CollectionViewActions, CollectionCardViewBinding, EntityCardBinding, useSelectionController, CollectionTableBinding, CollectionRowActions, VirtualTableInput, ArrayContainer, type ArrayEntryParams, ReferenceWidget, EntityPreviewBinding, getFieldConfig, getFieldId, getDefaultFieldConfig, editEntityAction, copyEntityAction, deleteEntityAction, resetPasswordAction, SidePanelProvider, Scaffold, AppBar, Drawer, DefaultDrawer, DrawerFooterActions, DrawerNavigationItem, DrawerNavigationGroup, AdminModeSyncer, CorabaseCMS, CorabaseShell, CorabaseAuthGate, CorabaseNavigation, CorabaseLayout, CorabaseRouteDefs, SideDialogs, useApp, CollectionPanel, CollectionsProvider, RecordForm, RecordDetail, FieldValue } from "./components";
+export { RowViewBinding, SelectionTableBinding, SelectableTable, CollectionViewBinding, CollectionViewActions, CollectionCardViewBinding, RowCardBinding, useSelectionController, CollectionTableBinding, CollectionRowActions, VirtualTableInput, ArrayContainer, type ArrayEntryParams, ReferenceWidget, RowPreviewBinding, getFieldConfig, getFieldId, getDefaultFieldConfig, editRowAction, copyRowAction, deleteRowAction, resetPasswordAction, SidePanelProvider, Scaffold, AppBar, Drawer, DefaultDrawer, DrawerFooterActions, DrawerNavigationItem, DrawerNavigationGroup, AdminModeSyncer, CorabaseCMS, CorabaseShell, CorabaseAuthGate, CorabaseNavigation, CorabaseLayout, CorabaseRouteDefs, SideDialogs, useApp, CollectionPanel, CollectionsProvider, RowForm, RowDetail, FieldValue } from "./components";
 export type {
-    EntityViewBindingProps,
+    RowViewBindingProps,
     CollectionViewBindingProps,
     SelectionProps,
     SelectableTableProps,
     CollectionPanelProps,
     CollectionPanelOptions,
     CollectionsProviderProps,
-    RecordFormProps,
-    RecordFormOptions,
-    RecordDetailProps,
-    RecordDetailOptions,
-    RecordPanelCollection,
+    RowFormProps,
+    RowFormOptions,
+    RowDetailProps,
+    RowDetailOptions,
+    RowPanelCollection,
     FieldValueProps,
     DrawerNavigationGroupProps,
     DrawerNavigationItemProps
@@ -139,17 +139,17 @@ export type {
     NavigationFrom,
     NavigationFromProps,
     ResolvedNavigationCollection,
-    ResolvedNavigationEntity,
+    ResolvedNavigationRow,
     ResolvedNavigationEntry,
     SideDialogPanelProps,
     SideDialogsController,
-    UseEntityHistoryResult
+    UseRowHistoryResult
 } from "./hooks";
 // Util
-export { addInitialSlash, removeInitialSlash, removeTrailingSlash, removeInitialAndTrailingSlashes, getLastSegment, getCollectionBySlugWithin, mergeEntityActions, resolveEntityAction, resolveEntityView, isReferenceProperty, isRelationProperty, getIconForWidget, getIconForProperty, getPropertyInPath, getResolvedPropertyInPath, getPropertiesWithPropertiesOrder, getEntityPreviewKeys, getEntityTitlePropertyKey } from "./util";
+export { addInitialSlash, removeInitialSlash, removeTrailingSlash, removeInitialAndTrailingSlashes, getLastSegment, getCollectionBySlugWithin, mergeRowActions, resolveRowAction, resolveRowView, isReferenceProperty, isRelationProperty, getIconForWidget, getIconForProperty, getPropertyInPath, getResolvedPropertyInPath, getPropertiesWithPropertiesOrder, getRowPreviewKeys, getRowTitlePropertyKey } from "./util";
 
 // Moved from @corabase/common: only the panel asks these.
-export { hasEntityId } from "./util/identity";
+export { hasRowId } from "./util/identity";
 export { getRelationTargetPath } from "./util/relations";
 
 // Selecting rows across a paginated view: the banner and the select-all
@@ -230,8 +230,8 @@ export { useCollectionLargeLayout } from "./components/CollectionViewBinding/use
 // every cell sits in, a property's cell, an `additionalFields` value, and the
 // columns a collection's properties make.
 export type { CollectionTableBindingProps } from "./components/CollectionTableBinding/CollectionTableBindingProps";
-export { EntityTableCell } from "./components/CollectionTableBinding/internal/EntityTableCell";
-export type { EntityTableCellProps, EntityTableCellOpener } from "./components/CollectionTableBinding/internal/EntityTableCell";
+export { RowTableCell } from "./components/CollectionTableBinding/internal/EntityTableCell";
+export type { RowTableCellProps, RowTableCellOpener } from "./components/CollectionTableBinding/internal/EntityTableCell";
 export { PropertyTableCell } from "./components/CollectionTableBinding/PropertyTableCell";
 export type { PropertyTableCellProps } from "./components/CollectionTableBinding/PropertyTableCell";
 export { AdditionalFieldValue } from "./components/AdditionalFieldValue";
@@ -242,10 +242,10 @@ export type { CustomFieldValidator } from "./form/validation";
 
 // What fills a record's title, image, status and date slots, and how a slot is
 // drawn — the same answer on every card, row and preview of a collection.
-export { resolveCollectionSlotKeys, useCollectionSlotKeys, useEntitySlots, useImagePlace } from "./components/CollectionViewBinding/usePreviewSlots";
+export { resolveCollectionSlotKeys, useCollectionSlotKeys, useRowSlots, useImagePlace } from "./components/CollectionViewBinding/usePreviewSlots";
 export type {
     CollectionSlotKeys,
-    EntityPreviewSlots,
+    RowPreviewSlots,
     PreviewSlot,
     DatePreviewSlot,
     RelationChipSlot,
@@ -253,8 +253,8 @@ export type {
 } from "./components/CollectionViewBinding/usePreviewSlots";
 export { SlotValue, TagChips } from "./components/CollectionViewBinding/SlotValue";
 export type { SlotValueProps } from "./components/CollectionViewBinding/SlotValue";
-export { useEntityTitle } from "./hooks/useEntityDisplay";
-export type { UseEntityDisplayParams, ResolvedDisplayValue } from "./hooks/useEntityDisplay";
+export { useRowTitle } from "./hooks/useEntityDisplay";
+export type { UseRowDisplayParams, ResolvedDisplayValue } from "./hooks/useEntityDisplay";
 // Why a row is in a search's results: the terms marked in what it shows, and
 // the match in a field it does not.
 export { useSearchExplanation, MatchExplanation, fieldLabel } from "./components/CollectionViewBinding/SearchExplanation";
@@ -262,15 +262,15 @@ export { Highlighted } from "./components/CollectionViewBinding/SearchHighlight"
 
 // A preview inside another collapses to a chip; a copy of `EntityPreview`
 // marks its children so references below it do too.
-export { NestedEntityPreviewBoundary } from "./components/EntityPreviewNesting";
-export type { EntityPreviewLayout } from "./components/EntityPreviewNesting";
+export { NestedRowPreviewBoundary } from "./components/EntityPreviewNesting";
+export type { RowPreviewLayout } from "./components/EntityPreviewNesting";
 export { isEmptyPreviewValue } from "./preview/util";
 
 // A record's actions, drawn the way the record's bar and the rows draw them,
 // and what a form needs from the side dialog it sits in and the list it is in.
-export { unlinkEntityAction } from "./components/common/default_entity_actions";
-export { entityActionName, resolveEntityActionState } from "./util/entity_actions";
-export type { EntityActionState } from "./util/entity_actions";
+export { unlinkRowAction } from "./components/common/default_entity_actions";
+export { rowActionName, resolveRowActionState } from "./util/entity_actions";
+export type { RowActionState } from "./util/entity_actions";
 export { useSideDialogContext } from "./components/SideDialogs";
 export type { SideDialogController } from "./components/SideDialogs";
 export { useChildViewSource } from "./hooks/useChildViewSource";

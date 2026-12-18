@@ -122,7 +122,7 @@ This package is **framework-agnostic** in the sense that it doesn't depend on an
 |---|---|
 | `iconsSearch` / `getIcon` | Fuzzy icon search, and an icon element by key |
 | `createFormexStub` | Create a form stub for testing |
-| `saveEntityToCache` / `getEntityFromCache` | Local-changes backup of unsaved edits (`sessionStorage`) |
+| `saveRowToCache` / `getRowFromCache` | Local-changes backup of unsaved edits (`sessionStorage`) |
 | `useStorageUploadController` | File upload progress controller |
 | `previews` | Preview rendering utilities |
 | `enums` / `constants` | Shared enums and constant values |

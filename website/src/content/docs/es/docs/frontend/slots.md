@@ -1,5 +1,5 @@
 ---
-sourceHash: 937fba04634ac70f
+sourceHash: ed054333451c54dd
 title: Slots
 sidebar_label: Slots
 description: Referencia para todos los slots de puntos de extensión de la interfaz de usuario disponibles en Corabase — ubicaciones con nombre donde puedes inyectar componentes personalizados.
@@ -100,9 +100,9 @@ y `isSelected(id)` consulta sobre una fila específica.
 | `form.actions.top` | `PluginFormActionProps` | Acciones encima de la barra de acciones del formulario |
 | `form.before` | `PluginFormActionProps` | Contenido antes del título/lista de campos del formulario |
 | `form.after` | `PluginFormActionProps` | Contenido después de la lista de campos del formulario |
-| `entity.row.actions` | `EntityRowActionsProps` | Acciones por fila en tablas de colección, junto a las herramientas de fila integradas. Recibe la fila tal como la envía el servidor (`row`), su `id`, `path`, `collection`, el `selectionController` de la tabla y `context` |
-| `entity.field.before` | `EntityFieldSlotProps` | UI inyectada antes de un campo de formulario individual. Recibe el `propertyKey` y `property` del campo, y el `path` e `id` del registro (ausente mientras sea nuevo) |
-| `entity.field.after` | `EntityFieldSlotProps` | UI inyectada después de un campo de formulario individual |
+| `row.actions` | `RowActionsSlotProps` | Acciones por fila en tablas de colección, junto a las herramientas de fila integradas. Recibe la fila tal como la envía el servidor (`row`), su `id`, `path`, `collection`, el `selectionController` de la tabla y `context` |
+| `field.before` | `RowFieldSlotProps` | UI inyectada antes de un campo de formulario individual. Recibe el `propertyKey` y `property` del campo, y el `path` e `id` del registro (ausente mientras sea nuevo) |
+| `field.after` | `RowFieldSlotProps` | UI inyectada después de un campo de formulario individual |
 
 #### Global / Shell
 

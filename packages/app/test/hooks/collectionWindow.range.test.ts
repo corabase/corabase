@@ -3,7 +3,7 @@
  */
 import { resolveClientListLimit } from "@corabase/types";
 import type { FindParams } from "@corabase/types";
-import type { Entity, FindResponse } from "@corabase/cms-types";
+import type { AdminRow, FindResponse } from "@corabase/cms-types";
 import { CollectionWindow, CollectionWindowState } from "../../src/hooks/data/collectionWindow";
 
 /**
@@ -19,16 +19,16 @@ import { CollectionWindow, CollectionWindowState } from "../../src/hooks/data/co
 
 type Row = { name: string; rank: number };
 
-function rowsOf(n: number, prefix = "r"): Entity<Row>[] {
+function rowsOf(n: number, prefix = "r"): AdminRow<Row>[] {
     return Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, path: "items", values: { name: `${prefix}${i}`, rank: i } }));
 }
 
 class FakeCollection {
-    rows: Entity<Row>[];
+    rows: AdminRow<Row>[];
     reads: { limit: number; offset: number }[] = [];
     push: (() => void) | undefined;
 
-    constructor(rows: Entity<Row>[]) {
+    constructor(rows: AdminRow<Row>[]) {
         this.rows = rows;
     }
 
@@ -61,7 +61,7 @@ const flush = async () => {
     for (let i = 0; i < 100; i++) await Promise.resolve();
 };
 
-async function scrolledTo(collection: FakeCollection, held: number, options: { pageSize?: number; seed?: { offset: number; rows: Entity<Row>[] } } = {}) {
+async function scrolledTo(collection: FakeCollection, held: number, options: { pageSize?: number; seed?: { offset: number; rows: AdminRow<Row>[] } } = {}) {
     const states: CollectionWindowState<Row>[] = [];
     const pageSize = options.pageSize ?? 50;
     const window = new CollectionWindow<Row>({

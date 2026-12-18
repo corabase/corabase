@@ -1,4 +1,4 @@
-import { EntityDisplayCache, entityDisplayKey } from "../../src/collections/entity-display-cache";
+import { RowDisplayCache, rowDisplayKey } from "../../src/collections/entity-display-cache";
 
 /**
  * The store behind a computed display value.
@@ -9,12 +9,12 @@ import { EntityDisplayCache, entityDisplayKey } from "../../src/collections/enti
  * distinguishable from "not resolved yet" or every row flashes its fallback on
  * every mount.
  */
-const key = entityDisplayKey("exercises", "e1", "title");
+const key = rowDisplayKey("exercises", "e1", "title");
 
-describe("EntityDisplayCache", () => {
+describe("RowDisplayCache", () => {
 
     it("resolves once and serves the value afterwards", async () => {
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
         const resolver = jest.fn(() => "Deep squat");
 
         expect(await cache.resolve(key, resolver)).toBe("Deep squat");
@@ -24,7 +24,7 @@ describe("EntityDisplayCache", () => {
     });
 
     it("shares one in-flight call between concurrent askers", async () => {
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
         let release: (value: string) => void = () => undefined;
         const resolver = jest.fn(() => new Promise<string>(resolve => {
             release = resolve;
@@ -41,14 +41,14 @@ describe("EntityDisplayCache", () => {
 
     it("never puts a synchronous resolver into the loading state", () => {
         // Otherwise every caller renders its fallback for one frame, for nothing.
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
         cache.resolve(key, () => "Deep squat");
         expect(cache.isLoading(key)).toBe(false);
         expect(cache.peek(key)).toBe("Deep squat");
     });
 
     it("keeps 'resolved to nothing' distinct from 'not resolved yet'", async () => {
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
         expect(cache.peek(key)).toBeUndefined();
 
         await cache.resolve(key, () => undefined);
@@ -56,20 +56,20 @@ describe("EntityDisplayCache", () => {
     });
 
     it("treats an empty or blank string as nothing", async () => {
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
         await cache.resolve(key, () => "   ");
         expect(cache.peek(key)).toBeNull();
     });
 
     it("trims what it stores", async () => {
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
         await cache.resolve(key, () => "  Deep squat  ");
         expect(cache.peek(key)).toBe("Deep squat");
     });
 
     it("treats an empty array as nothing, so tags fall back", async () => {
-        const cache = new EntityDisplayCache();
-        const tagsKey = entityDisplayKey("exercises", "e1", "tags");
+        const cache = new RowDisplayCache();
+        const tagsKey = rowDisplayKey("exercises", "e1", "tags");
         await cache.resolve(tagsKey, () => []);
         expect(cache.peek(tagsKey)).toBeNull();
     });
@@ -77,7 +77,7 @@ describe("EntityDisplayCache", () => {
     it("records a rejection as nothing rather than retrying it forever", async () => {
         // Muted: the failure is reported now, and the report is asserted below.
         const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
         const resolver = jest.fn(() => Promise.reject(new Error("offline")));
 
         expect(await cache.resolve(key, resolver)).toBeNull();
@@ -88,7 +88,7 @@ describe("EntityDisplayCache", () => {
 
     it("records a throw the same way", async () => {
         const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
         const resolver = jest.fn(() => {
             throw new Error("boom");
         });
@@ -101,7 +101,7 @@ describe("EntityDisplayCache", () => {
 
     /**
      * Recording the failure and reporting it are two obligations, and the tests
-     * above only ever covered the first. `EntityDisplayResolver`'s contract says a
+     * above only ever covered the first. `RowDisplayResolver`'s contract says a
      * resolver that throws "is treated as `undefined` and logged once" — and the
      * one `console.warn` that said why lived in `useEntityDisplay`, attached as a
      * `.catch()` on this method. But both failure paths here swallow and return a
@@ -118,7 +118,7 @@ describe("EntityDisplayCache", () => {
      */
     it("says why, once, when a resolver rejects", async () => {
         const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
         const resolver = jest.fn(() => Promise.reject(new Error("offline")));
 
         expect(await cache.resolve(key, resolver)).toBeNull();
@@ -131,7 +131,7 @@ describe("EntityDisplayCache", () => {
 
     it("says why when a resolver throws synchronously", async () => {
         const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
         const resolver = jest.fn(() => {
             throw new Error("boom");
         });
@@ -143,10 +143,10 @@ describe("EntityDisplayCache", () => {
 
     it("names the role and the record, and carries the cause", async () => {
         const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
         const cause = new Error("offline");
 
-        await cache.resolve(entityDisplayKey("exercises", "e1", "tags"), () => Promise.reject(cause));
+        await cache.resolve(rowDisplayKey("exercises", "e1", "tags"), () => Promise.reject(cause));
 
         const [message, reported] = warn.mock.calls[0];
         // Without the key the reader has a warning and no way to find the
@@ -163,63 +163,63 @@ describe("EntityDisplayCache", () => {
         // this role". Warning about it would make the log useless for finding
         // real failures.
         const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-        const cache = new EntityDisplayCache();
+        const cache = new RowDisplayCache();
 
         expect(await cache.resolve(key, () => undefined)).toBeNull();
-        expect(await cache.resolve(entityDisplayKey("exercises", "e2", "title"), async () => undefined)).toBeNull();
+        expect(await cache.resolve(rowDisplayKey("exercises", "e2", "title"), async () => undefined)).toBeNull();
 
         expect(warn).not.toHaveBeenCalled();
         warn.mockRestore();
     });
 
     it("keys by role, so one record's title and image do not collide", async () => {
-        const cache = new EntityDisplayCache();
-        await cache.resolve(entityDisplayKey("exercises", "e1", "title"), () => "Deep squat");
-        await cache.resolve(entityDisplayKey("exercises", "e1", "image"), () => "squat.png");
+        const cache = new RowDisplayCache();
+        await cache.resolve(rowDisplayKey("exercises", "e1", "title"), () => "Deep squat");
+        await cache.resolve(rowDisplayKey("exercises", "e1", "image"), () => "squat.png");
 
-        expect(cache.peek(entityDisplayKey("exercises", "e1", "title"))).toBe("Deep squat");
-        expect(cache.peek(entityDisplayKey("exercises", "e1", "image"))).toBe("squat.png");
+        expect(cache.peek(rowDisplayKey("exercises", "e1", "title"))).toBe("Deep squat");
+        expect(cache.peek(rowDisplayKey("exercises", "e1", "image"))).toBe("squat.png");
     });
 
     it("keys by record, so two rows do not share a title", async () => {
-        const cache = new EntityDisplayCache();
-        await cache.resolve(entityDisplayKey("exercises", "e1", "title"), () => "Deep squat");
-        await cache.resolve(entityDisplayKey("exercises", "e2", "title"), () => "Hip hinge");
+        const cache = new RowDisplayCache();
+        await cache.resolve(rowDisplayKey("exercises", "e1", "title"), () => "Deep squat");
+        await cache.resolve(rowDisplayKey("exercises", "e2", "title"), () => "Hip hinge");
 
-        expect(cache.peek(entityDisplayKey("exercises", "e1", "title"))).toBe("Deep squat");
-        expect(cache.peek(entityDisplayKey("exercises", "e2", "title"))).toBe("Hip hinge");
+        expect(cache.peek(rowDisplayKey("exercises", "e1", "title"))).toBe("Deep squat");
+        expect(cache.peek(rowDisplayKey("exercises", "e2", "title"))).toBe("Hip hinge");
     });
 
     describe("invalidate", () => {
 
         it("drops one record's roles and leaves its neighbours alone", async () => {
-            const cache = new EntityDisplayCache();
-            await cache.resolve(entityDisplayKey("exercises", "e1", "title"), () => "Deep squat");
-            await cache.resolve(entityDisplayKey("exercises", "e1", "image"), () => "squat.png");
-            await cache.resolve(entityDisplayKey("exercises", "e2", "title"), () => "Hip hinge");
+            const cache = new RowDisplayCache();
+            await cache.resolve(rowDisplayKey("exercises", "e1", "title"), () => "Deep squat");
+            await cache.resolve(rowDisplayKey("exercises", "e1", "image"), () => "squat.png");
+            await cache.resolve(rowDisplayKey("exercises", "e2", "title"), () => "Hip hinge");
 
             cache.invalidate("exercises", "e1");
 
-            expect(cache.peek(entityDisplayKey("exercises", "e1", "title"))).toBeUndefined();
-            expect(cache.peek(entityDisplayKey("exercises", "e1", "image"))).toBeUndefined();
-            expect(cache.peek(entityDisplayKey("exercises", "e2", "title"))).toBe("Hip hinge");
+            expect(cache.peek(rowDisplayKey("exercises", "e1", "title"))).toBeUndefined();
+            expect(cache.peek(rowDisplayKey("exercises", "e1", "image"))).toBeUndefined();
+            expect(cache.peek(rowDisplayKey("exercises", "e2", "title"))).toBe("Hip hinge");
         });
 
         it("drops a whole collection when given no id", async () => {
-            const cache = new EntityDisplayCache();
-            await cache.resolve(entityDisplayKey("exercises", "e1", "title"), () => "Deep squat");
-            await cache.resolve(entityDisplayKey("exercises", "e2", "title"), () => "Hip hinge");
-            await cache.resolve(entityDisplayKey("customers", "c1", "title"), () => "Mary");
+            const cache = new RowDisplayCache();
+            await cache.resolve(rowDisplayKey("exercises", "e1", "title"), () => "Deep squat");
+            await cache.resolve(rowDisplayKey("exercises", "e2", "title"), () => "Hip hinge");
+            await cache.resolve(rowDisplayKey("customers", "c1", "title"), () => "Mary");
 
             cache.invalidate("exercises");
 
-            expect(cache.peek(entityDisplayKey("exercises", "e1", "title"))).toBeUndefined();
-            expect(cache.peek(entityDisplayKey("exercises", "e2", "title"))).toBeUndefined();
-            expect(cache.peek(entityDisplayKey("customers", "c1", "title"))).toBe("Mary");
+            expect(cache.peek(rowDisplayKey("exercises", "e1", "title"))).toBeUndefined();
+            expect(cache.peek(rowDisplayKey("exercises", "e2", "title"))).toBeUndefined();
+            expect(cache.peek(rowDisplayKey("customers", "c1", "title"))).toBe("Mary");
         });
 
         it("resolves again after being invalidated", async () => {
-            const cache = new EntityDisplayCache();
+            const cache = new RowDisplayCache();
             const resolver = jest.fn()
                 .mockReturnValueOnce("Deep squat")
                 .mockReturnValueOnce("Deep squat (revised)");
@@ -233,7 +233,7 @@ describe("EntityDisplayCache", () => {
     describe("the row a value was computed from", () => {
 
         it("serves the value while the row is the same one", async () => {
-            const cache = new EntityDisplayCache();
+            const cache = new RowDisplayCache();
             const resolver = jest.fn(() => "7 in stock");
 
             await cache.resolve(key, resolver, { stock: 7 });
@@ -244,7 +244,7 @@ describe("EntityDisplayCache", () => {
         it("resolves again once the row changed", async () => {
             // A product card's subtitle kept saying "7 in stock" after a
             // restock wrote 57, for as long as the page stayed open.
-            const cache = new EntityDisplayCache();
+            const cache = new RowDisplayCache();
             const subtitle = (row: { stock: number }) => () => `${row.stock} in stock`;
 
             await cache.resolve(key, subtitle({ stock: 7 }), { stock: 7 });
@@ -253,7 +253,7 @@ describe("EntityDisplayCache", () => {
         });
 
         it("keeps the previous answer up while the new one is in flight", async () => {
-            const cache = new EntityDisplayCache();
+            const cache = new RowDisplayCache();
             await cache.resolve(key, () => "7 in stock", { stock: 7 });
 
             let release: (value: string) => void = () => undefined;
@@ -269,7 +269,7 @@ describe("EntityDisplayCache", () => {
         });
 
         it("never lets a slow answer for an old row land over a newer one", async () => {
-            const cache = new EntityDisplayCache();
+            const cache = new RowDisplayCache();
             let releaseOld: (value: string) => void = () => undefined;
             const old = cache.resolve(key, () => new Promise<string>(resolve => {
                 releaseOld = resolve;
@@ -282,7 +282,7 @@ describe("EntityDisplayCache", () => {
         });
 
         it("is not consulted by a caller that names no row", async () => {
-            const cache = new EntityDisplayCache();
+            const cache = new RowDisplayCache();
             const resolver = jest.fn(() => "7 in stock");
             await cache.resolve(key, resolver, { stock: 7 });
 
@@ -294,7 +294,7 @@ describe("EntityDisplayCache", () => {
     describe("subscribe", () => {
 
         it("notifies when a value lands", async () => {
-            const cache = new EntityDisplayCache();
+            const cache = new RowDisplayCache();
             const listener = jest.fn();
             cache.subscribe(listener);
 
@@ -303,7 +303,7 @@ describe("EntityDisplayCache", () => {
         });
 
         it("stops notifying once unsubscribed", async () => {
-            const cache = new EntityDisplayCache();
+            const cache = new RowDisplayCache();
             const listener = jest.fn();
             cache.subscribe(listener)();
 
@@ -314,7 +314,7 @@ describe("EntityDisplayCache", () => {
         it("stays quiet when invalidating something it never held", () => {
             // The list re-renders on every notification, and a save invalidates
             // whether or not the row had a computed title.
-            const cache = new EntityDisplayCache();
+            const cache = new RowDisplayCache();
             const listener = jest.fn();
             cache.subscribe(listener);
 

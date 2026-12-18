@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { renderHook } from "@testing-library/react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 
 /**
  * The record cache is what lets a record open with its values on screen while
@@ -20,7 +20,7 @@ jest.mock("../../src/hooks/useCorabaseContext", () => ({ useCorabaseContext: () 
 import { clearFetchCache, populateFetchCache, useFetch } from "../../src/hooks/data/useFetch";
 
 const collection: AdminCollection = { slug: "products", name: "Products", properties: {} };
-const row = (i: number): Entity => ({ id: `p${i}`, path: "products", values: { i } });
+const row = (i: number): AdminRow => ({ id: `p${i}`, path: "products", values: { i } });
 
 /** Whether `useFetch` opens this record with a cached entity on screen. */
 function opensCached(id: string): boolean {

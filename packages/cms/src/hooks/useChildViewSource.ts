@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { ChildViewSource } from "@corabase/cms-types";
-import { getEntityChildViews } from "@corabase/cms-types";
+import { getRowChildViews } from "@corabase/cms-types";
 
 import { useCollectionRegistryController } from "./navigation/contexts/CollectionRegistryContext";
 
@@ -46,6 +46,6 @@ export function useChildViewSource(path: string | undefined): ChildViewSource | 
         }
         if (!parentCollection) return undefined;
 
-        return getEntityChildViews(parentCollection).find(view => view.key === childKey)?.source;
+        return getRowChildViews(parentCollection).find(view => view.key === childKey)?.source;
     }, [path, collectionRegistry]);
 }

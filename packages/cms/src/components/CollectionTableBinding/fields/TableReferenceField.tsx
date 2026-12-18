@@ -5,7 +5,7 @@ import { deepEqual as equal } from "fast-equals"
 
 import { ReferencePreview } from "../../../preview";
 import { FilterValues } from "@corabase/types";
-import { CollectionSize, AdminCollection, EntityReference, Entity } from "@corabase/cms-types";
+import { CollectionSize, AdminCollection, RowReference, AdminRow } from "@corabase/cms-types";
 
 import { getPreviewSizeFrom } from "../../../preview/util";
 import { useComponentOverride, ErrorView, CollectionScopeProvider } from "@corabase/app";
@@ -17,15 +17,15 @@ import { DefaultMissingReference } from "../../DefaultMissingReference";
 type TableReferenceFieldProps = {
     name: string;
     disabled: boolean;
-    internalValue: EntityReference | EntityReference[] | undefined | null;
-    updateValue: (newValue: (EntityReference | EntityReference[] | null)) => void;
+    internalValue: RowReference | RowReference[] | undefined | null;
+    updateValue: (newValue: (RowReference | RowReference[] | null)) => void;
     size: CollectionSize;
     multiselect: boolean;
     previewProperties?: string[];
     path: string;
     fixedFilter?: FilterValues<string>;
     includeId?: boolean;
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
     /** The cell is selected. */
     selected?: boolean;
     /**
@@ -91,7 +91,7 @@ export const TableReferenceFieldInternal = React.memo(
             fixedFilter,
             collection,
             includeId,
-            includeEntityLink,
+            includeRowLink,
             selected,
             open,
             onOpenChange
@@ -99,11 +99,11 @@ export const TableReferenceFieldInternal = React.memo(
 
         const { referenceTo } = useReferencePaths();
 
-        const onSingleEntitySelected = useCallback((entity: Entity<any>) => {
+        const onSingleEntitySelected = useCallback((entity: AdminRow<any>) => {
             updateValue(entity ? referenceTo(entity) : null);
         }, [updateValue, referenceTo]);
 
-        const onMultipleEntitiesSelected = useCallback((entities: Entity<any>[]) => {
+        const onMultipleEntitiesSelected = useCallback((entities: AdminRow<any>[]) => {
             updateValue(entities.map((e) => referenceTo(e)));
         }, [updateValue, referenceTo]);
 
@@ -147,7 +147,7 @@ export const TableReferenceFieldInternal = React.memo(
         // One line at every row size: the inline previews (each title opens
         // its record), the cell's opener to pick and a cross to clear. A single
         // record takes the row's preview size; a list stays lines.
-        const refs: EntityReference[] = !internalValue ? [] : (Array.isArray(internalValue) ? internalValue : [internalValue]);
+        const refs: RowReference[] = !internalValue ? [] : (Array.isArray(internalValue) ? internalValue : [internalValue]);
         return <CompactEntityCellField empty={valueNotSet}
             disabled={disabled}
             selected={selected}
@@ -161,7 +161,7 @@ export const TableReferenceFieldInternal = React.memo(
                         disabled={!path}
                         previewProperties={previewProperties}
                         includeId={includeId}
-                        includeEntityLink={includeEntityLink}/>
+                        includeRowLink={includeRowLink}/>
                     : <ErrorView key={`compact_ref_${name}_${index}`} error={"Value is not a reference"}/>)}
         </CompactEntityCellField>;
     }, equal);

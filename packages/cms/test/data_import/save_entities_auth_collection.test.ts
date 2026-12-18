@@ -1,7 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import { CorabaseApiError } from "@corabase/types";
-import { type CollectionConfig, type Entity } from "@corabase/cms-types";
-import { saveImportedEntities } from "../../src/data_import/utils/save_entities";
+import { type CollectionConfig, type AdminRow } from "@corabase/cms-types";
+import { saveImportedRows } from "../../src/data_import/utils/save_entities";
 import { entityOf, foundRows, idsAskedFor, importAccessor, importClient, notUsed } from "./import_accessor";
 
 /**
@@ -61,7 +61,7 @@ function makeClient(existing: Record<string, Record<string, unknown>>) {
     return { dataClient: importClient(accessor), stored, calls };
 }
 
-const row = (id: string | undefined, values: Record<string, unknown>): Partial<Entity> =>
+const row = (id: string | undefined, values: Record<string, unknown>): Partial<AdminRow> =>
     ({ ...(id ? { id } : {}), path: "users", values });
 
 describe("an import into the auth collection", () => {
@@ -70,7 +70,7 @@ describe("an import into the auth collection", () => {
             "u-1": { id: "u-1", email: "ada@example.com", roles: ["admin"], passwordHash: "ada-hash" }
         });
 
-        await saveImportedEntities(dataClient, "users", [
+        await saveImportedRows(dataClient, "users", [
             row("u-1", { roles: ["admin", "editor"] }),
             row("u-2", { email: "bob@example.com" }),
             row(undefined, { email: "cy@example.com" })
@@ -89,7 +89,7 @@ describe("an import into the auth collection", () => {
     test("a file of new users is one bulk create", async () => {
         const { dataClient, calls } = makeClient({});
 
-        await saveImportedEntities(dataClient, "users", [
+        await saveImportedRows(dataClient, "users", [
             row(undefined, { email: "a@example.com" }),
             row(undefined, { email: "b@example.com" })
         ], { collection: users });
@@ -101,7 +101,7 @@ describe("an import into the auth collection", () => {
         const { dataClient, calls } = makeClient({ "u-1": { id: "u-1", email: "ada@example.com" } });
         const objectAuthUsers: CollectionConfig = { ...users, auth: { enabled: true } };
 
-        await saveImportedEntities(dataClient, "users", [row("u-1", { email: "ada@example.org" })], { collection: objectAuthUsers });
+        await saveImportedRows(dataClient, "users", [row("u-1", { email: "ada@example.org" })], { collection: objectAuthUsers });
 
         expect(calls).toEqual([{ op: "updateMany", rows: 1 }]);
     });
@@ -124,7 +124,7 @@ describe("an import into the auth collection", () => {
             }
         });
 
-        await saveImportedEntities(importClient(accessor), "users", [
+        await saveImportedRows(importClient(accessor), "users", [
             row(undefined, { email: "a@example.com", password: "legacy" }),
             row(undefined, { email: "b@example.com" })
         ], { collection: users });
@@ -145,7 +145,7 @@ describe("an import into the auth collection", () => {
             update: notUsed
         });
 
-        await saveImportedEntities(importClient(accessor), "users", [
+        await saveImportedRows(importClient(accessor), "users", [
             row(undefined, { email: "a@example.com", password: "legacy" })
         ], { collection: users });
 
@@ -162,7 +162,7 @@ describe("an import into the auth collection", () => {
         });
         const accounts: CollectionConfig = { ...users, slug: "accounts", auth: undefined };
 
-        await saveImportedEntities(importClient(accessor), "accounts", [row(undefined, { email: "a@example.com", password: "x" })], { collection: accounts });
+        await saveImportedRows(importClient(accessor), "accounts", [row(undefined, { email: "a@example.com", password: "x" })], { collection: accounts });
 
         expect(sent).toEqual([{ email: "a@example.com", password: "x" }]);
     });

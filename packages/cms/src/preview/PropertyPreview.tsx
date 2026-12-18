@@ -4,7 +4,7 @@ import { deepEqual as equal } from "fast-equals"
 
 import { resourceKeyOf } from "@corabase/types";
 import type { PropertyPreviewProps } from "../types/components/PropertyPreviewProps";
-import { resolveProperty, EntityReference, EntityRelation, normalizeToEntityRelation } from "@corabase/cms-types";
+import { resolveProperty, RowReference, RowRelation, normalizeToRowRelation } from "@corabase/cms-types";
 import { getRelationTargetPath } from "../util/relations";
 import { useAuthController, useCustomizationController } from "@corabase/app";
 import { EmptyValue } from "./components/EmptyValue";
@@ -26,7 +26,7 @@ import { BooleanPreview } from "./components/BooleanPreview";
 import { NumberPropertyPreview } from "./property_previews/NumberPropertyPreview";
 import { ErrorView } from "@corabase/app";
 import { RelationPreview } from "./components/RelationPreview";
-import { InlineEntityListPreview } from "./components/InlineEntityListPreview";
+import { InlineRowListPreview } from "./components/InlineEntityListPreview";
 import { useIsNestedEntityPreview } from "../components/EntityPreviewNesting";
 import { markdownToPlainText } from "./compact_text";
 import { getDatePropertyMode, getDatePropertyTimezone } from "./util";
@@ -221,14 +221,14 @@ export const PropertyPreview = React.memo(function PropertyPreview<P extends Pro
         }
     } else if (property.type === "reference") {
         if (typeof property.path === "string") {
-            if (typeof value === "object" && value !== null && "isEntityReference" in value && (value as EntityReference).isEntityReference()) {
+            if (typeof value === "object" && value !== null && "isEntityReference" in value && (value as RowReference).isEntityReference()) {
                 content = <ReferencePreview
                     disabled={!property.path}
                     previewProperties={property.admin?.previewProperties}
                     includeId={property.admin?.includeId}
-                    includeEntityLink={property.admin?.includeEntityLink}
+                    includeRowLink={property.admin?.includeRowLink}
                     size={props.size}
-                    reference={value as EntityReference}
+                    reference={value as RowReference}
                     textOnly={props.textOnly}
                 />;
             } else {
@@ -241,21 +241,21 @@ export const PropertyPreview = React.memo(function PropertyPreview<P extends Pro
     } else if (property.type === "relation") {
         // A relation column arrives either hydrated or as the bare foreign key,
         // depending on the fetch path. The declared target resolves the latter;
-        // see `normalizeToEntityRelation`.
+        // see `normalizeToRowRelation`.
         const relationTargetPath = getRelationTargetPath(property);
         if (!value) {
             content = <EmptyValue/>;
         } else if (Array.isArray(value)) {
-            // Many-cardinality relation: value is an array of EntityRelation (or plain objects)
+            // Many-cardinality relation: value is an array of RowRelation (or plain objects)
             const relations = (value as unknown[])
-                .map(item => normalizeToEntityRelation(item, "relation", relationTargetPath))
-                .filter(Boolean) as EntityRelation[];
-            const renderRelation = (entityRelation: EntityRelation, index: number) => <RelationPreview
+                .map(item => normalizeToRowRelation(item, "relation", relationTargetPath))
+                .filter(Boolean) as RowRelation[];
+            const renderRelation = (entityRelation: RowRelation, index: number) => <RelationPreview
                 key={`preview_rel_${propertyKey}_${index}`}
                 disabled={!property.relation}
                 previewProperties={property.admin?.previewProperties}
                 includeId={property.admin?.includeId}
-                includeEntityLink={property.admin?.includeEntityLink}
+                includeRowLink={property.admin?.includeRowLink}
                 size={"small"}
                 relation={entityRelation}
                 textOnly={props.textOnly}
@@ -263,7 +263,7 @@ export const PropertyPreview = React.memo(function PropertyPreview<P extends Pro
 
             content = nested || props.textOnly || size === "small"
                 // See ArrayOfReferencesPreview: nested lists stay on one line.
-                ? <InlineEntityListPreview items={relations}
+                ? <InlineRowListPreview items={relations}
                     renderItem={renderRelation}/>
                 : (
                     <div className="flex flex-col w-full gap-0.5">
@@ -277,13 +277,13 @@ export const PropertyPreview = React.memo(function PropertyPreview<P extends Pro
                 );
         } else {
             // Single-cardinality relation
-            const relationValue = normalizeToEntityRelation(value, "relation", relationTargetPath);
+            const relationValue = normalizeToRowRelation(value, "relation", relationTargetPath);
             if (relationValue) {
                 content = <RelationPreview
                     disabled={!property.relation}
                     previewProperties={property.admin?.previewProperties}
                     includeId={property.admin?.includeId}
-                    includeEntityLink={property.admin?.includeEntityLink}
+                    includeRowLink={property.admin?.includeRowLink}
                     size={props.size}
                     relation={relationValue}
                     textOnly={props.textOnly}

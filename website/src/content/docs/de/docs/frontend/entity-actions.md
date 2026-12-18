@@ -1,5 +1,5 @@
 ---
-sourceHash: 668a2ca0790f6f89
+sourceHash: 82586dda32cd98ea
 title: Entitätsaktionen
 sidebar_label: Entitätsaktionen
 description: Fügen Sie Entitäten benutzerdefinierte Aktionsschaltflächen zum Archivieren, Veröffentlichen, Exportieren, Klonen und mehr hinzu.
@@ -7,14 +7,14 @@ description: Fügen Sie Entitäten benutzerdefinierte Aktionsschaltflächen zum 
 
 ## Übersicht
 
-Entitätsaktionen sind Schaltflächen auf einem Datensatz: Veröffentlichen, Archivieren, Klonen oder das Auslösen eines externen Workflows. Sie werden pro Tabelle in `customizeTable` deklariert, und `updateRecord` deckt den Schreibvorgang ab, den die meisten von ihnen ausführen.
+Entitätsaktionen sind Schaltflächen auf einem Datensatz: Veröffentlichen, Archivieren, Klonen oder das Auslösen eines externen Workflows. Sie werden pro Tabelle in `customizeTable` deklariert, und `updateRow` deckt den Schreibvorgang ab, den die meisten von ihnen ausführen.
 
 ## Definieren von Entitätsaktionen
 
 ```tsx
 // frontend/src/cms/products.tsx
 import React from "react";
-import { customizeTable, updateRecord, resolveSelection } from "@corabase/cms";
+import { customizeTable, updateRow, resolveSelection } from "@corabase/cms";
 import type { CollectionActionsProps } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
 
@@ -27,14 +27,14 @@ function PublishSelected({ selectionController, collection, context }: Collectio
             data: context.data,
             collection
         });
-        for (const id of ids) await updateRecord(context, "products", id, { status: "active" });
+        for (const id of ids) await updateRow(context, "products", id, { status: "active" });
         context.snackbarController?.open({ type: "success", message: `${ids.length} published` });
     };
     return <button onClick={publish}>Publish selected</button>;
 }
 
 export const productsCms = customizeTable<typeof products>("products", {
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
@@ -43,7 +43,7 @@ export const productsCms = customizeTable<typeof products>("products", {
             isEnabled: ({ row }) => row?.status !== "active",
             disabledReason: () => "Already active",
             onClick: ({ id, context }) =>
-                updateRecord<typeof products>(context, "products", id,
+                updateRow<typeof products>(context, "products", id,
                     { status: "active", publishedAt: new Date().toISOString() }, "Product published"),
         },
         {
@@ -62,16 +62,16 @@ export const productsCms = customizeTable<typeof products>("products", {
 });
 ```
 
-Mit der Tabelle als Typargument ist `row` in `onClick`, `isEnabled` und `disabledReason` der Zeilentyp der Tabelle, sodass `row?.status` gegen die Werte der Spalte geprüft wird. Ein Eintrag kann auch ein String sein: der `key` einer Aktion, die einmalig auf `<CorabaseCMS entityActions>` (oder `<Corabase entityActions>`) registriert wurde, für Aktionen, die sich mehrere Tabellen teilen.
+Mit der Tabelle als Typargument ist `row` in `onClick`, `isEnabled` und `disabledReason` der Zeilentyp der Tabelle, sodass `row?.status` gegen die Werte der Spalte geprüft wird. Ein Eintrag kann auch ein String sein: der `key` einer Aktion, die einmalig auf `<CorabaseCMS rowActions>` (oder `<Corabase rowActions>`) registriert wurde, für Aktionen, die sich mehrere Tabellen teilen.
 
-## `updateRecord`
+## `updateRow`
 
-`updateRecord(context, slug, id, patch, message?)` schreibt `patch` auf einen Datensatz und zeigt anschließend `message` als Erfolgsbenachrichtigung an, falls angegeben.
+`updateRow(context, slug, id, patch, message?)` schreibt `patch` auf einen Datensatz und zeigt anschließend `message` als Erfolgsbenachrichtigung an, falls angegeben.
 
 - Es schreibt über `context.data`, dieselbe Anfrage, die das Formular ausführt, sodass die Hooks und Row-Level-Security-Regeln des Servers greifen und jede Ansicht der Tabelle aktualisiert wird.
 - Es übernimmt das, was das `onClick` einer Aktion erhält, unverändert. Ein fehlender `context` oder eine fehlende `id` (eine Aktion auf einem noch nicht erstellten Datensatz) schreibt nichts.
 - Ein abgelehnter Schreibvorgang löst einen Fehler aus (wirft eine Exception), und die Aktion meldet den Fehler an den Benutzer.
-- `updateRecord<typeof products>(…)` prüft `patch` gegen das, was eine Aktualisierung der Tabelle akzeptiert. Ein Datum wird als ISO-String übergeben, so wie der Server es entgegennimmt.
+- `updateRow<typeof products>(…)` prüft `patch` gegen das, was eine Aktualisierung der Tabelle akzeptiert. Ein Datum wird als ISO-String übergeben, so wie der Server es entgegennimmt.
 
 ## Was einer Aktion übergeben wird
 

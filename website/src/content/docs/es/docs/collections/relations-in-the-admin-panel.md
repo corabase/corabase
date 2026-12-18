@@ -1,5 +1,5 @@
 ---
-sourceHash: 4c723af5203de1ed
+sourceHash: 76727aa0a4fabb55
 title: Relaciones en el panel de administración
 sidebar_label: Relaciones en el panel de administración
 description: "Cómo representa el CMS las relaciones de una tabla: un selector para belongsTo, una pestaña bajo el registro para cada relación to-many, filas propias frente a compartidas, las mismas reglas a través de REST y las opciones de customizeTable para campos de relación."
@@ -101,7 +101,7 @@ que ya existe.
 
 - **Relaciones to-one**: un `belongsTo` o un `hasOne` es un campo del registro, no
   una lista. La escritura a través de una ruta to-one se rechaza.
-- **Una tabla con `hideFromEntityViews`** en su `customizeTable` no se ofrece
+- **Una tabla con `hideFromRowViews`** en su `customizeTable` no se ofrece
   como pestaña en los registros de las tablas que se relacionan con ella.
 
 ## Personalización de campos de relación
@@ -116,7 +116,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
         author: {
             previewFields: ["displayName", "email"],
             widget: "dialog",
-            includeEntityLink: true,
+            includeRowLink: true,
         },
         featuredTags: {
             name: "Featured",
@@ -133,7 +133,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
 | `widget` | `"select"` selecciona desde un menú desplegable, `"dialog"` desde una tabla con búsqueda. |
 | `fixedFilter` | Ofrece solo las filas que pasen este filtro. |
 | `includeId` | Muestra el id de la fila relacionada en las vistas previas. |
-| `includeEntityLink` | Muestra un enlace que abre la fila relacionada. |
+| `includeRowLink` | Muestra un enlace que abre la fila relacionada. |
 | `renderInForm` | También representa una relación to-many como un selector en el formulario, junto a su pestaña. |
 | `overrides` | Cómo se presenta el destino en la pestaña de esta relación: cualquier opción de tabla excepto `fields`. |
 

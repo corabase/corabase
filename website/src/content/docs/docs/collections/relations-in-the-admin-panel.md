@@ -100,7 +100,7 @@ that already exists.
 
 - **To-one relations**: a `belongsTo` or a `hasOne` is a field of the record, not
   a list. Writing through a to-one path is rejected.
-- **A table with `hideFromEntityViews`** in its `customizeTable` is not offered
+- **A table with `hideFromRowViews`** in its `customizeTable` is not offered
   as a tab on the records of tables that relate to it.
 
 ## Customizing relation fields
@@ -115,7 +115,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
         author: {
             previewFields: ["displayName", "email"],
             widget: "dialog",
-            includeEntityLink: true,
+            includeRowLink: true,
         },
         featuredTags: {
             name: "Featured",
@@ -132,7 +132,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
 | `widget` | `"select"` picks from a dropdown, `"dialog"` from a searchable table. |
 | `fixedFilter` | Offer only rows that pass this filter. |
 | `includeId` | Show the related row's id in previews. |
-| `includeEntityLink` | Show a link that opens the related row. |
+| `includeRowLink` | Show a link that opens the related row. |
 | `renderInForm` | Also draw a to-many relation as a picker in the form, beside its tab. |
 | `overrides` | How the target is presented in this relation's tab: any table option except `fields`. |
 

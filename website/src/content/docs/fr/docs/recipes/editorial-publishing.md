@@ -1,5 +1,5 @@
 ---
-sourceHash: 5f5b745b2f622490
+sourceHash: 9acafa0b28b6dc92
 title: "Recette : Publication éditoriale"
 sidebar_label: Publication éditoriale
 description: "Gérez un blog ou une salle de rédaction sur Corabase : rédacteurs et éditeurs, révision, publication planifiée, brouillons d'articles en ligne, lots de publication, prévisualisations, traductions, médiathèque, blocs de contenu, flux, notes éditoriales et import WordPress."
@@ -144,7 +144,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
             },
         },
     },
-    entityActions: [
+    rowActions: [
         {
             key: "submit",
             name: "Submit for review",
@@ -172,7 +172,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
             },
         },
     ],
-    entityViews: [
+    rowViews: [
         { key: "preview", name: "Preview", Builder: PostPreview },
         { key: "notes", name: "Notes", Builder: EditorialNotes },
     ],
@@ -253,7 +253,7 @@ export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
     // Read-only in the form. Not `.readOnly()` on the column: that refuses
     // every API write, the insert of "Draft changes" below included.
     fields: { postId: { readOnly: true } },
-    entityActions: [
+    rowActions: [
         {
             key: "apply",
             name: "Publish changes",
@@ -272,12 +272,12 @@ export const postDraftsCms = customizeTable<typeof postDrafts>("post_drafts", {
 });
 ```
 
-Ajoutez ensuite à `posts` une action qui initialise un brouillon à partir d'un article publié, et insérez `draftChanges` dans les `entityActions` de `postsCms` :
+Ajoutez ensuite à `posts` une action qui initialise un brouillon à partir d'un article publié, et insérez `draftChanges` dans les `rowActions` de `postsCms` :
 
 ```typescript
-import type { TableEntityAction } from "@corabase/cms";
+import type { TableRowAction } from "@corabase/cms";
 
-export const draftChanges: TableEntityAction = {
+export const draftChanges: TableRowAction = {
     key: "draft-changes",
     name: "Draft changes",
     icon: "FilePen",
@@ -369,7 +369,7 @@ Un onglet de vue d'entité reçoit les valeurs du formulaire, modifications non 
 
 ```tsx
 // frontend/src/editorial/PostPreview.tsx
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 
 type Block = { type: string; value?: Record<string, unknown> };
@@ -380,7 +380,7 @@ function blocksOf(value: unknown): Block[] {
         typeof block === "object" && block !== null && "type" in block && typeof block.type === "string");
 }
 
-export default function PostPreview({ modifiedValues }: EntityCustomViewParams) {
+export default function PostPreview({ modifiedValues }: RowCustomViewParams) {
     const title = typeof modifiedValues?.title === "string" ? modifiedValues.title : "Untitled";
     return (
         <Container maxWidth={"3xl"} className={"py-8 flex flex-col gap-4"}>
@@ -425,13 +425,13 @@ Masquez cette table du panneau latéral de navigation avec `hideFromNavigation: 
 ```tsx
 // frontend/src/editorial/EditorialNotes.tsx
 import { useState } from "react";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 import { useRowWrites, useRows } from "@corabase/app";
 import { Button, Container, TextField, Typography } from "@corabase/ui";
 
 type Note = { id: number; postId: string; body: string; createdBy: string; createdAt: string };
 
-export default function EditorialNotes({ id }: EntityCustomViewParams) {
+export default function EditorialNotes({ id }: RowCustomViewParams) {
     const postId = id ?? "";
     const [text, setText] = useState("");
     const { rows } = useRows<Note>("post_notes", { where: { postId: ["==", postId] }, orderBy: ["createdAt", "asc"] });

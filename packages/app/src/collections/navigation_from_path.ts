@@ -1,15 +1,15 @@
 
-type EntityCustomView<M extends Record<string, unknown> = Record<string, unknown>> = { key: string; [key: string]: unknown };
+type RowCustomView<M extends Record<string, unknown> = Record<string, unknown>> = { key: string; [key: string]: unknown };
 import { getCollectionPathsCombinations, removeInitialAndTrailingSlashes } from "./navigation_utils";
 import { getSubcollections } from "@corabase/cms-types";
 import type { AdminCollection } from "@corabase/cms-types";
 
 export type NavigationViewInternal<M extends Record<string, unknown> = Record<string, unknown>> =
-    | NavigationViewEntityInternal<M>
+    | NavigationViewRowInternal<M>
     | NavigationViewCollectionInternal<M>
-    | NavigationViewEntityCustomInternal<M>;
+    | NavigationViewRowCustomInternal<M>;
 
-export interface NavigationViewEntityInternal<M extends Record<string, unknown>> {
+export interface NavigationViewRowInternal<M extends Record<string, unknown>> {
     type: "entity";
     entityId: string | number;
     slug: string;
@@ -25,19 +25,19 @@ export interface NavigationViewCollectionInternal<M extends Record<string, unkno
     collection: AdminCollection<M>;
 }
 
-export interface NavigationViewEntityCustomInternal<M extends Record<string, unknown>> {
+export interface NavigationViewRowCustomInternal<M extends Record<string, unknown>> {
     type: "custom_view";
     slug: string;
     path: string;
     entityId: string | number;
-    view: EntityCustomView<M>;
+    view: RowCustomView<M>;
 }
 
 export function getNavigationEntriesFromPath(props: {
     path: string,
     collections: AdminCollection[] | undefined,
     currentFullPath?: string,
-    contextEntityViews?: EntityCustomView[]
+    contextEntityViews?: RowCustomView[]
 }): NavigationViewInternal[] {
 
     const {
@@ -83,10 +83,10 @@ export function getNavigationEntriesFromPath(props: {
                     if (!collection) {
                         throw Error("collection not found resolving path: " + collection);
                     }
-                    const entityViews = collection.entityViews;
-                    const customView = entityViews && entityViews
-                        .map((entry) => resolveEntityView(entry, props.contextEntityViews))
-                        .filter((v): v is EntityCustomView => v != null)
+                    const rowViews = collection.rowViews;
+                    const customView = rowViews && rowViews
+                        .map((entry) => resolveRowView(entry, props.contextEntityViews))
+                        .filter((v): v is RowCustomView => v != null)
                         .find((entry) => entry.key === newPath);
                     const subcollections = getSubcollections(collection);
                     if (customView) {
@@ -114,7 +114,7 @@ export function getNavigationEntriesFromPath(props: {
     return result;
 }
 
-function resolveEntityView(entityView: string | EntityCustomView, contextEntityViews?: EntityCustomView[]): EntityCustomView | undefined {
+function resolveRowView(entityView: string | RowCustomView, contextEntityViews?: RowCustomView[]): RowCustomView | undefined {
     if (typeof entityView === "string") {
         return contextEntityViews?.find((entry) => entry.key === entityView);
     } else {

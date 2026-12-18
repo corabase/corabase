@@ -1,31 +1,31 @@
 import { HistoryIcon } from "@corabase/ui";
 import React from "react";
-import type { CollectionCustomView, CustomizationController, EntityAction, EntityCustomView } from "@corabase/cms-types";
+import type { CollectionCustomView, CustomizationController, RowAction, RowCustomView } from "@corabase/cms-types";
 import { VIEW_MODES } from "./view_mode";
 import { HISTORY_TAB_VALUE, LEGACY_HISTORY_TAB_VALUE } from "./view_constants";
 
 /**
  * Built-in entity views that are resolved by token name.
  * These are always available without needing to be registered
- * in the customization controller's entityViews array.
+ * in the customization controller's rowViews array.
  */
-const HISTORY_VIEW: EntityCustomView = {
+const HISTORY_VIEW: RowCustomView = {
     key: HISTORY_TAB_VALUE,
     name: "History",
     tabComponent: React.createElement(HistoryIcon, { size: 20 }),
     position: "end"
 };
 
-const BUILTIN_ENTITY_VIEWS: Record<string, EntityCustomView> = {
+const BUILTIN_ENTITY_VIEWS: Record<string, RowCustomView> = {
     [HISTORY_TAB_VALUE]: HISTORY_VIEW,
     // The token's name before the rename to Corabase.
     [LEGACY_HISTORY_TAB_VALUE]: HISTORY_VIEW
 };
 
-export function resolveEntityView(
-    entityView: string | EntityCustomView<any>,
-    contextEntityViews?: EntityCustomView<any>[]
-): EntityCustomView<any> | undefined {
+export function resolveRowView(
+    entityView: string | RowCustomView<any>,
+    contextEntityViews?: RowCustomView<any>[]
+): RowCustomView<any> | undefined {
     if (typeof entityView === "string") {
         // Check built-in views first, then user-registered views
         return BUILTIN_ENTITY_VIEWS[entityView]
@@ -63,10 +63,10 @@ export function resolveCollectionViews(
     return resolved;
 }
 
-export function resolveEntityAction<M extends Record<string, unknown>>(
-    entityAction: string | EntityAction<M>,
-    contextEntityActions?: EntityAction<M>[]
-): EntityAction<M> | undefined {
+export function resolveRowAction<M extends Record<string, unknown>>(
+    entityAction: string | RowAction<M>,
+    contextEntityActions?: RowAction<M>[]
+): RowAction<M> | undefined {
     if (typeof entityAction === "string") {
         return contextEntityActions?.find((entry) => entry.key === entityAction);
     } else {
@@ -75,16 +75,16 @@ export function resolveEntityAction<M extends Record<string, unknown>>(
 }
 
 export function resolvedSelectedEntityView<M extends Record<string, unknown>>(
-    customViews: (string | EntityCustomView<M>)[] | undefined,
+    customViews: (string | RowCustomView<M>)[] | undefined,
     customizationController: CustomizationController,
     selectedTab?: string,
     _canEdit?: boolean
 ) {
     const resolvedEntityViews = customViews
         ? customViews
-              .map((e) => resolveEntityView(e, (customizationController as { entityViews?: EntityCustomView[] }).entityViews))
+              .map((e) => resolveRowView(e, (customizationController as { rowViews?: RowCustomView[] }).rowViews))
               .filter(Boolean)
-              .filter((e) => (e as EntityCustomView).key !== HISTORY_TAB_VALUE) as EntityCustomView[]
+              .filter((e) => (e as RowCustomView).key !== HISTORY_TAB_VALUE) as RowCustomView[]
         : [];
 
     const selectedEntityView = resolvedEntityViews.find((e) => e.key === selectedTab);

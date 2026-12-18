@@ -5,7 +5,7 @@ import React, { Suspense } from "react";
 import { act, render } from "@testing-library/react";
 import { createBrowserRouter, useLocation, useSearchParams } from "react-router";
 import { RouterProvider } from "react-router/dom";
-import type { AdminCollection, EntityTableController } from "@corabase/cms-types";
+import type { AdminCollection, AdminTableController } from "@corabase/cms-types";
 import type { FilterValues } from "@corabase/types";
 
 /**
@@ -66,7 +66,7 @@ const collection: AdminCollection = {
 
 const SHIPPED: FilterValues<string> = { status: ["==", "shipped"] };
 
-let controller: EntityTableController;
+let controller: AdminTableController;
 let committedSearch = "";
 let setSearchParams: ReturnType<typeof useSearchParams>[1];
 

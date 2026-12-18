@@ -1,7 +1,7 @@
 import React from "react";
 import type { CorabaseThemeConfig } from "@corabase/ui";
 import { User, DataDriver, DataSourceDefinition, StorageSource, StorageSourceDefinition, DatabaseAdmin, CorabaseClient } from "@corabase/types";
-import { Locale, AuthController, AnalyticsEvent, UserConfigurationPersistence, UrlController, NavigationStateController, CorabaseContext, EntityLinkBuilder, CorabasePlugin, AnySlotContribution, PropertyConfig, EntityCustomView, CollectionCustomView, EntityAction, CorabaseTranslations, ComponentOverrideMap, CollectionRegistryController } from "@corabase/cms-types";
+import { Locale, AuthController, AnalyticsEvent, UserConfigurationPersistence, UrlController, NavigationStateController, CorabaseContext, RowLinkBuilder, CorabasePlugin, AnySlotContribution, PropertyConfig, RowCustomView, CollectionCustomView, RowAction, CorabaseTranslations, ComponentOverrideMap, CollectionRegistryController } from "@corabase/cms-types";
 
 /**
  * A data source registered on `<Corabase>`. Extends the shared
@@ -254,7 +254,7 @@ export type CorabaseProps<USER extends User, DB = unknown> = {
      * Optional link builder you can add to generate a button in your entity forms.
      * The function must return a URL that gets opened when the button is clicked
      */
-    entityLinkBuilder?: EntityLinkBuilder;
+    entityLinkBuilder?: RowLinkBuilder;
 
 
     /**
@@ -275,7 +275,7 @@ export type CorabaseProps<USER extends User, DB = unknown> = {
     /**
      * Entity Views
      */
-    entityViews?: EntityCustomView[];
+    rowViews?: RowCustomView[];
 
     /**
      * Custom collection view modes, available to every collection by `key`.
@@ -286,7 +286,7 @@ export type CorabaseProps<USER extends User, DB = unknown> = {
     /**
      * Entity Actions
      */
-    entityActions?: EntityAction[];
+    rowActions?: RowAction[];
 
     /**
      * Controller to simulate different roles when dev mode is active.

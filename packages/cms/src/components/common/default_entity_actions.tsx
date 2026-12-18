@@ -24,7 +24,7 @@ import {
     lazyChunk
 } from "@corabase/ui";
 import type { User } from "@corabase/types";
-import type { EntityAction, UserCreationResult } from "@corabase/cms-types";
+import type { RowAction, UserCreationResult } from "@corabase/cms-types";
 import {
     apiBaseOf,
     populateFetchCache,
@@ -42,10 +42,10 @@ import { navigateToEntity } from "../../util/navigation_utils";
 import { callerHoldsScope } from "../../util/caller_scopes";
 import { resolveDefaultSelectedView } from "@corabase/app";
 import { CreationResultDialog } from "../admin/CreationResultDialog";
-import { entityOfRow, useAdminUserRequest } from "@corabase/app";
+import { adminRowOfRow, useAdminUserRequest } from "@corabase/app";
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 
-export const editEntityAction: EntityAction = {
+export const editRowAction: RowAction = {
     icon: <PencilIcon size={iconSize.smallest}/>,
     key: "edit",
     name: "Edit",
@@ -61,16 +61,16 @@ export const editEntityAction: EntityAction = {
         sidePanelController,
         highlightRow,
         unhighlightRow,
-        openEntityMode
+        openRowMode
     }): Promise<void> {
 
         const newFullIdPath = path ?? collection?.slug;
         if (!row || id === undefined || !newFullIdPath) {
-            throw new Error("INTERNAL: editEntityAction: row, id or path is undefined");
+            throw new Error("INTERNAL: editRowAction: row, id or path is undefined");
         }
 
         if (!sidePanelController) {
-            throw new Error("INTERNAL: editEntityAction: sidePanelController is undefined");
+            throw new Error("INTERNAL: editRowAction: sidePanelController is undefined");
         }
 
         highlightRow?.(id);
@@ -84,7 +84,7 @@ export const editEntityAction: EntityAction = {
             addRecentId(collection.slug, id);
         }
 
-        const defaultSelectedView = collection?.defaultEntityAction === "view"
+        const defaultSelectedView = collection?.defaultRowAction === "view"
             ? "edit"
             : resolveDefaultSelectedView(
                 collection ? collection.defaultSelectedView : undefined,
@@ -94,13 +94,13 @@ export const editEntityAction: EntityAction = {
                 }
             );
         if (!context?.urlController) {
-            throw new Error("INTERNAL: editEntityAction: urlController is undefined");
+            throw new Error("INTERNAL: editRowAction: urlController is undefined");
         }
         // The record opens with the row it was opened from on screen, as a
         // click on the row does.
-        populateFetchCache(newFullIdPath, [entityOfRow(row, id, newFullIdPath, collection)]);
+        populateFetchCache(newFullIdPath, [adminRowOfRow(row, id, newFullIdPath, collection)]);
         navigateToEntity({
-            openEntityMode,
+            openRowMode,
             collection,
             id,
             path: newFullIdPath,
@@ -114,7 +114,7 @@ export const editEntityAction: EntityAction = {
     }
 }
 
-export const copyEntityAction: EntityAction = {
+export const copyRowAction: RowAction = {
     icon: <CopyIcon size={iconSize.smallest}/>,
     name: "Copy",
     nameKey: "copy",
@@ -130,14 +130,14 @@ export const copyEntityAction: EntityAction = {
         highlightRow,
         unhighlightRow,
         onCollectionChange,
-        openEntityMode
+        openRowMode
     }): Promise<void> {
         const usedPath = path ?? collection?.slug;
         if (!row || id === undefined || !usedPath) {
-            throw new Error("INTERNAL: copyEntityAction: row, id or path is undefined");
+            throw new Error("INTERNAL: copyRowAction: row, id or path is undefined");
         }
         if (!sidePanelController) {
-            throw new Error("INTERNAL: copyEntityAction: sidePanelController is undefined");
+            throw new Error("INTERNAL: copyRowAction: sidePanelController is undefined");
         }
         highlightRow?.(id);
         context?.analyticsController?.onAnalyticsEvent?.("copy_entity_click", {
@@ -146,12 +146,12 @@ export const copyEntityAction: EntityAction = {
         });
 
         if (!context?.urlController) {
-            throw new Error("INTERNAL: copyEntityAction: urlController is undefined");
+            throw new Error("INTERNAL: copyRowAction: urlController is undefined");
         }
         // The copy's form starts from this row's values.
-        populateFetchCache(usedPath, [entityOfRow(row, id, usedPath, collection)]);
+        populateFetchCache(usedPath, [adminRowOfRow(row, id, usedPath, collection)]);
         navigateToEntity({
-            openEntityMode,
+            openRowMode,
             collection,
             id,
             path: usedPath,
@@ -189,7 +189,7 @@ function buildRemoveEntityAction({
     nameKey: string;
     icon: React.ReactElement;
     variant: "delete" | "unlink";
-}): EntityAction {
+}): RowAction {
     return {
         icon,
         name,
@@ -205,20 +205,20 @@ function buildRemoveEntityAction({
             selectionController,
             onCollectionChange,
             navigateBack,
-            openEntityMode
+            openRowMode
         }): Promise<void> {
             if (!row || id === undefined) {
-                throw new Error(`INTERNAL: ${key}EntityAction: row or id is undefined`);
+                throw new Error(`INTERNAL: ${key}RowAction: row or id is undefined`);
             }
             if (!context?.dialogsController) {
-                throw new Error(`INTERNAL: ${key}EntityAction: context.dialogsController is undefined`);
+                throw new Error(`INTERNAL: ${key}RowAction: context.dialogsController is undefined`);
             }
             const { closeDialog } = context.dialogsController.open({
                 key: `${key}_entity_dialog_` + id,
                 Component: ({ open }) => {
                     if (!collection || !path)
-                        throw new Error(`${key}EntityAction: Collection is undefined`);
-                    const entity = entityOfRow(row, id, path, collection);
+                        throw new Error(`${key}RowAction: Collection is undefined`);
+                    const entity = adminRowOfRow(row, id, path, collection);
                     return <Suspense fallback={null}><DeleteEntityDialog
                         target={entity}
                         path={path}
@@ -233,7 +233,7 @@ function buildRemoveEntityAction({
                             onCollectionChange?.();
                             // In full-screen mode, navigateBack would go to the deleted entity's
                             // detail URL, which no longer exists. Navigate to the parent collection instead.
-                            if (openEntityMode === "full_screen" && context?.urlController) {
+                            if (openRowMode === "full_screen" && context?.urlController) {
                                 const collectionUrl = context.urlController.buildUrlCollectionPath(path);
                                 context.urlController.navigate(collectionUrl, { replace: true });
                             } else {
@@ -248,7 +248,7 @@ function buildRemoveEntityAction({
     };
 }
 
-export const deleteEntityAction: EntityAction = buildRemoveEntityAction({
+export const deleteRowAction: RowAction = buildRemoveEntityAction({
     key: "delete",
     name: "Delete",
     nameKey: "delete",
@@ -260,7 +260,7 @@ export const deleteEntityAction: EntityAction = buildRemoveEntityAction({
  * The destructive action on a tab whose rows are shared through a junction.
  * Removes the row from *this* parent; the row itself is untouched.
  */
-export const unlinkEntityAction: EntityAction = buildRemoveEntityAction({
+export const unlinkRowAction: RowAction = buildRemoveEntityAction({
     key: "unlink",
     name: "Remove",
     nameKey: "remove",
@@ -415,7 +415,7 @@ export function ResetPasswordActionDialog({
     );
 }
 
-export const resetPasswordAction: EntityAction = {
+export const resetPasswordAction: RowAction = {
     icon: <KeyRoundIcon size={iconSize.smallest}/>,
     name: "Reset Password",
     nameKey: "reset_password",
@@ -614,7 +614,7 @@ export function AccountAccessDialog({
  * `users:write`, as `DELETE /admin/users/:uid/mfa` is; the route also refuses
  * an account that outranks the caller, and the dialog says so.
  */
-export const resetMfaAction: EntityAction = {
+export const resetMfaAction: RowAction = {
     icon: <ShieldIcon size={iconSize.smallest}/>,
     name: "Reset two-step verification",
     nameKey: "reset_mfa_title",
@@ -636,7 +636,7 @@ export const resetMfaAction: EntityAction = {
  * `PUT /admin/users/:uid { disabled }` is, and never on the caller's own
  * account, which the route refuses.
  */
-export const accountAccessAction: EntityAction = {
+export const accountAccessAction: RowAction = {
     icon: <LockIcon size={iconSize.smallest}/>,
     name: "Disable or enable account",
     nameKey: "account_access_action",

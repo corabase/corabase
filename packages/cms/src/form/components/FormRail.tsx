@@ -1,4 +1,4 @@
-import type { Entity } from "@corabase/cms-types";
+import type { AdminRow } from "@corabase/cms-types";
 import type { ResolvedFormField } from "@corabase/app";
 import React from "react";
 import { CheckIcon, cls, CopyIcon, defaultBorderMixin, IconButton, iconSize, Tooltip, Typography } from "@corabase/ui";
@@ -7,7 +7,7 @@ import { FormDensityContext, useFormFieldsContext } from "../FormFieldsContext";
 export interface FormRailProps {
     fields: ResolvedFormField[];
     showRecordMeta: boolean;
-    entity?: Entity<Record<string, unknown>>;
+    entity?: AdminRow<Record<string, unknown>>;
     /**
      * Renders one field. Defaults to the enclosing record form's own, which
      * applies every rule the form has for a field.
@@ -57,7 +57,7 @@ export function FormRail({
             // Container, not viewport, for the reason the whole rail is
             // measured rather than breakpointed: a side panel inside a large
             // window is not a wide form. Both surfaces that render a rail —
-            // `EntityForm` and `EntityViewBinding` — name their form element
+            // `AdminRowForm` and `RowViewBinding` — name their form element
             // `@container/form`, so a panel that never gets that wide keeps 304.
             // No left rule: the rail is sheet beside the form's card, and that
             // step is the separation. Regions meet with a step, not a line.
@@ -77,7 +77,7 @@ export function FormRail({
 
             {showRecordMeta && entity && (
                 <div className={cls(fields.length > 0 && "pt-4 border-t", fields.length > 0 && defaultBorderMixin)}>
-                    <RecordMeta entity={entity}/>
+                    <RowMeta entity={entity}/>
                 </div>
             )}
         </aside>
@@ -94,7 +94,7 @@ export function FormRail({
  * layouts a record simply had no id on screen: the only copy of it was the
  * truncated `e166a394…b422` chip in the identity bar.
  */
-export function RecordMeta({ entity }: { entity: Entity<Record<string, unknown>> }) {
+export function RowMeta({ entity }: { entity: AdminRow<Record<string, unknown>> }) {
 
     const createdAt = pickDate(entity.values, ["created_at", "createdAt", "created_on"]);
     const updatedAt = pickDate(entity.values, ["updated_at", "updatedAt", "modified_at"]);

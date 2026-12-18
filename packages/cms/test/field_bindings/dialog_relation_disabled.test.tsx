@@ -36,7 +36,7 @@ jest.mock("../../src/hooks/navigation/contexts/CollectionRegistryContext", () =>
 }));
 
 import { CorabaseI18nProvider } from "@corabase/app";
-import type { AdminCollection, ArrayProperty, CollectionConfig, Property, ReferenceProperty, RelationProperty, EntityReference } from "@corabase/cms-types";
+import type { AdminCollection, ArrayProperty, CollectionConfig, Property, ReferenceProperty, RelationProperty, RowReference } from "@corabase/cms-types";
 import type { FieldProps } from "../../src/types/fields";
 import { fakeFieldProps, fakeFormContext } from "../helpers/fakes";
 import { RelationFieldBinding } from "../../src/form/field_bindings/RelationFieldBinding";
@@ -121,7 +121,7 @@ describe("dialog-picked relation and reference fields", () => {
     });
 
     it("an array of references' Edit button is disabled when the field is", () => {
-        renderField(<ArrayOfReferencesFieldBinding {...fieldProps<ArrayProperty, EntityReference[]>(references, { value: [], disabled: true })}/>);
+        renderField(<ArrayOfReferencesFieldBinding {...fieldProps<ArrayProperty, RowReference[]>(references, { value: [], disabled: true })}/>);
         const edit = screen.getByRole("button", { name: /edit authors/i });
         expect(edit.hasAttribute("disabled")).toBe(true);
         fireEvent.click(edit);

@@ -336,7 +336,7 @@ implementation beside the OAuth store.
 
 - **The view** (`ui://rebase/app.html`) is served by the connector, from the
   same `@corabase/mcp-apps` build the server already inlines: the admin
-  panel's own components (`<Corabase>`, `CollectionPanel`, `RecordForm`)
+  panel's own components (`<Corabase>`, `CollectionPanel`, `RowForm`)
   over a data driver that calls tools. `resources/list` and `resources/read`
   answer from the control plane. The tenant is never asked for
   HTML. The address the tools advertise and `resources/list` names carries

@@ -1,5 +1,5 @@
 import { getNavigationEntriesFromPath } from "../../src/collections/navigation_from_path";
-import { EntityCustomView, CollectionConfig, FirebaseCollectionConfig } from "@corabase/cms-types";
+import { RowCustomView, CollectionConfig, FirebaseCollectionConfig } from "@corabase/cms-types";
 
 function makeCollection(overrides: Record<string, any> = {}): CollectionConfig {
     const base = {
@@ -57,14 +57,14 @@ describe("getNavigationEntriesFromPath", () => {
     });
 
     it("resolves custom entity view", () => {
-        const customView: EntityCustomView<any> = {
+        const customView: RowCustomView<any> = {
             key: "analytics",
             name: "Analytics",
             Builder: () => null
         };
         const collections = [
             makeCollection({
-                entityViews: [customView]
+                rowViews: [customView]
             })
         ];
         const result = getNavigationEntriesFromPath({
@@ -76,14 +76,14 @@ describe("getNavigationEntriesFromPath", () => {
     });
 
     it("resolves string entity view reference", () => {
-        const contextView: EntityCustomView<any> = {
+        const contextView: RowCustomView<any> = {
             key: "preview",
             name: "Preview",
             Builder: () => null
         };
         const collections = [
             makeCollection({
-                entityViews: ["preview"]
+                rowViews: ["preview"]
             })
         ];
         const result = getNavigationEntriesFromPath({

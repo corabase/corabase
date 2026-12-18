@@ -11,7 +11,7 @@ import {
     type User
 } from "@corabase/types";
 import { evaluatePolicy, securityRuleToConditions } from "@corabase/common";
-import { checkOperation, compileRulePolicies, type CollectionConfig, type AuthState, type Entity } from "@corabase/cms-types";
+import { checkOperation, compileRulePolicies, type CollectionConfig, type AuthState, type AdminRow } from "@corabase/cms-types";
 
 const SIGNED_IN = "(SELECT cora.uid()) IS NOT NULL AND (SELECT cora.uid()) NOT IN ('anonymous', 'anon')";
 
@@ -41,7 +41,7 @@ const user = (uid: string, roles: string[] = []): AuthState<User> => ({
     user: { uid, email: `${uid}@example.com`, displayName: uid, photoURL: null, providerId: "password", isAnonymous: false, roles }
 });
 const anonymous: AuthState<User> = { user: null };
-const row = (values: Record<string, unknown>): Entity => ({ id: "p1", path: "posts", values });
+const row = (values: Record<string, unknown>): AdminRow => ({ id: "p1", path: "posts", values });
 /** A value from outside the type system — what a JS config or a stored rule can hold. */
 const loose = (json: string): PolicyCondition => JSON.parse(json);
 const withRules = (securityRules: SecurityRule[]): CollectionConfig => ({ ...posts, securityRules });

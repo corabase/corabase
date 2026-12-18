@@ -1,5 +1,5 @@
 ---
-sourceHash: 937fba04634ac70f
+sourceHash: ed054333451c54dd
 title: Slots
 sidebar_label: Slots
 description: Référence pour tous les slots de points d'extension d'interface utilisateur disponibles dans Corabase — des emplacements nommés où vous pouvez injecter des composants personnalisés.
@@ -94,9 +94,9 @@ Lorsqu'un slot de collection reçoit le `tableController` ou le `selectionContro
 | `form.actions.top` | `PluginFormActionProps` | Actions au-dessus de la barre d'actions du formulaire |
 | `form.before` | `PluginFormActionProps` | Contenu avant le titre du formulaire / la liste des champs |
 | `form.after` | `PluginFormActionProps` | Contenu après la liste des champs du formulaire |
-| `entity.row.actions` | `EntityRowActionsProps` | Actions par ligne dans les tableaux de collection, à côté des outils de ligne intégrés. Reçoit la ligne telle que le serveur la transmet (`row`), son `id`, `path`, `collection`, le `selectionController` du tableau et `context` |
-| `entity.field.before` | `EntityFieldSlotProps` | Interface utilisateur injectée avant un champ de formulaire individuel. Reçoit `propertyKey` et `property` du champ, ainsi que `path` et `id` de l'enregistrement (absent tant qu'il est nouveau) |
-| `entity.field.after` | `EntityFieldSlotProps` | Interface utilisateur injectée après un champ de formulaire individuel |
+| `row.actions` | `RowActionsSlotProps` | Actions par ligne dans les tableaux de collection, à côté des outils de ligne intégrés. Reçoit la ligne telle que le serveur la transmet (`row`), son `id`, `path`, `collection`, le `selectionController` du tableau et `context` |
+| `field.before` | `RowFieldSlotProps` | Interface utilisateur injectée avant un champ de formulaire individuel. Reçoit `propertyKey` et `property` du champ, ainsi que `path` et `id` de l'enregistrement (absent tant qu'il est nouveau) |
+| `field.after` | `RowFieldSlotProps` | Interface utilisateur injectée après un champ de formulaire individuel |
 
 #### Global / Shell
 

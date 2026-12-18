@@ -1,5 +1,5 @@
 ---
-sourceHash: 08fc1eb2bab0e194
+sourceHash: 25fa67888500de3b
 title: Colunas Adicionais
 sidebar_label: Colunas Adicionais
 description: Adicione colunas computadas/virtuais a tabelas de coleção que derivam valores de dados da entidade.
@@ -9,7 +9,7 @@ description: Adicione colunas computadas/virtuais a tabelas de coleção que der
 
 Colunas adicionais permitem exibir dados computados ou derivados na tabela da coleção sem armazená-los no banco de dados.
 
-Uma coluna computada pertence à tabela. O registro já exibe os valores a partir dos quais ela é calculada, portanto, ela não está no registro a menos que o formulário a solicite: nomeie sua `key` em `form.sections` ou `form.sidebar` (consulte [Form layout](/docs/frontend/form-layout/)), ou nos `fields` fornecidos a um `RecordForm` ou `RecordDetail`.
+Uma coluna computada pertence à tabela. O registro já exibe os valores a partir dos quais ela é calculada, portanto, ela não está no registro a menos que o formulário a solicite: nomeie sua `key` em `form.sections` ou `form.sidebar` (consulte [Form layout](/docs/frontend/form-layout/)), ou nos `fields` fornecidos a um `RowForm` ou `RowDetail`.
 
 ## Definindo Colunas Adicionais
 

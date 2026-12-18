@@ -1,5 +1,5 @@
 import { CollectionRegistry } from "@corabase/cms-types";
-import { getEntityChildViews, getSubcollections } from "@corabase/cms-types";
+import { getRowChildViews, getSubcollections } from "@corabase/cms-types";
 import type { CollectionConfig } from "@corabase/cms-types";
 
 /**
@@ -41,7 +41,7 @@ describe("entity child views", () => {
 
     it("keys the child by the relation, not by the target's slug", () => {
         const registry = new CollectionRegistry([posts, tags]);
-        const views = getEntityChildViews(registry.get("posts")!);
+        const views = getRowChildViews(registry.get("posts")!);
 
         expect(views).toHaveLength(1);
         expect(views[0].key).toBe("featured_tags");
@@ -94,7 +94,7 @@ describe("entity child views", () => {
         };
 
         const registry = new CollectionRegistry([dualPosts, tags]);
-        const views = getEntityChildViews(registry.get("dual_posts")!);
+        const views = getRowChildViews(registry.get("dual_posts")!);
 
         // Both used to collapse to slug "tags" — same tab id, same URL, and the
         // second relation was unreachable.
@@ -143,7 +143,7 @@ describe("entity child views", () => {
         };
 
         const registry = new CollectionRegistry([linkedPosts, tags]);
-        const views = getEntityChildViews(registry.get("linked_posts")!);
+        const views = getRowChildViews(registry.get("linked_posts")!);
 
         expect(views[0].source).toEqual({
             kind: "relation",
@@ -171,7 +171,7 @@ describe("entity child views", () => {
         };
 
         const registry = new CollectionRegistry([linkedPosts, tags]);
-        const view = getEntityChildViews(registry.get("linked_posts_2")!)[0];
+        const view = getRowChildViews(registry.get("linked_posts_2")!)[0];
 
         expect(view.key).toBe("featured_tags");
         expect(view.source).toMatchObject({ mode: "linked",
@@ -205,7 +205,7 @@ targetSlug: "tags" });
 
         const registry = new CollectionRegistry([withMap, tags]);
 
-        expect(getEntityChildViews(registry.get("with_map")!)).toEqual([]);
+        expect(getRowChildViews(registry.get("with_map")!)).toEqual([]);
     });
 
     it("still gives a tab to a relation declared at the top level and reused in a map", () => {
@@ -239,7 +239,7 @@ targetSlug: "tags" });
 
         const registry = new CollectionRegistry([both, tags]);
 
-        expect(getEntityChildViews(registry.get("both")!).map(v => v.key)).toEqual(["related_tags"]);
+        expect(getRowChildViews(registry.get("both")!).map(v => v.key)).toEqual(["related_tags"]);
     });
 
     it("leaves a Firestore subcollection as containment, under its own slug", () => {
@@ -253,7 +253,7 @@ targetSlug: "tags" });
             subcollections: () => [locales]
         };
 
-        const views = getEntityChildViews(sites);
+        const views = getRowChildViews(sites);
 
         expect(views).toHaveLength(1);
         expect(views[0].key).toBe("locales");
@@ -286,7 +286,7 @@ targetSlug: "tags" });
         };
 
         const registry = new CollectionRegistry([blogPosts, singularTags]);
-        const view = getEntityChildViews(registry.get("blog_posts")!)[0];
+        const view = getRowChildViews(registry.get("blog_posts")!)[0];
 
         expect(view.collection.name).toBe("Tags");
         expect(view.collection.singularName).toBe("Tag");

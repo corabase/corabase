@@ -1,6 +1,6 @@
 import { DataDriver, FilterValues, LogicalCondition, OrderByTuple, WhereFilterOp } from "@corabase/types";
 import { normalizeDriverOrderBy, toFilterTuples } from "@corabase/common";
-import { FilterCombination, type CmsDeleteProps, type CmsFetchCollectionProps, type CmsFetchOneProps, type CmsListenCollectionProps, type CmsListenOneProps, type CmsSaveProps, CollectionConfig, EntityReference, GeoPoint } from "@corabase/cms-types";
+import { FilterCombination, type CmsDeleteProps, type CmsFetchCollectionProps, type CmsFetchOneProps, type CmsListenCollectionProps, type CmsListenOneProps, type CmsSaveProps, CollectionConfig, RowReference, GeoPoint } from "@corabase/cms-types";
 import { User } from "firebase/auth";
 import {
     and as andClause,
@@ -884,7 +884,7 @@ export interface FirestoreModelOptions {
 
 /**
  * The engine name a reference's `driver` may carry instead of a data-source
- * key — `new EntityReference({ …, driver: "firestore" })` — and which always
+ * key — `new RowReference({ …, driver: "firestore" })` — and which always
  * means a Firestore document.
  */
 const FIRESTORE_ENGINE = "firestore";
@@ -894,7 +894,7 @@ const FIRESTORE_ENGINE = "firestore";
  * describes? Only when both are known and differ: a reference that names no
  * `driver` is one of the driver's own documents, as it always was.
  */
-function isForeignReference(reference: EntityReference, options: FirestoreModelOptions | undefined): boolean {
+function isForeignReference(reference: RowReference, options: FirestoreModelOptions | undefined): boolean {
     const own = options?.dataSourceKey;
     const target = reference.driver;
     return own !== undefined && target !== undefined && target !== own && target !== FIRESTORE_ENGINE;
@@ -919,7 +919,7 @@ const createRowFromDocument = (
  * This makes it easier to interact with the rest of the libraries and
  * bindings.
  *
- * Firestore references are replaced with {@link EntityReference}s carrying
+ * Firestore references are replaced with {@link RowReference}s carrying
  * the stored path, the Firestore database, and — when `options` names the
  * driver's data source — that key as their `driver`.
  *
@@ -961,12 +961,12 @@ value: (data as { toArray: () => number[] }).toArray() };
         const internalId: unknown = Reflect.get(data.firestore, "_databaseId");
         const databaseId = typeof internalId === "object" && internalId !== null && "database" in internalId
             && typeof internalId.database === "string" ? internalId.database : undefined;
-        return new EntityReference({ id: data.id,
+        return new RowReference({ id: data.id,
             path: getCMSPathFromFirestorePath(data.path),
             databaseId,
             ...(options?.dataSourceKey !== undefined ? { driver: options.dataSourceKey } : {}) });
     }
-    if (data instanceof EntityReference) {
+    if (data instanceof RowReference) {
         // Already converted: a save hands its own written values back through here.
         return data;
     }
@@ -1030,10 +1030,10 @@ export function corabaseToFirestoreModel(
         return null;
     } else if (Array.isArray(data)) {
         return (data as unknown[]).filter(v => v !== undefined).map(v => corabaseToFirestoreModel(v, firestore, { ...options, inArray: true }));
-    } else if (data instanceof EntityReference || (typeof data === "object" && "isEntityReference" in data && typeof data.isEntityReference === "function" && data.isEntityReference() === true && "path" in data && "id" in data)) {
-        const entityRef = data instanceof EntityReference
+    } else if (data instanceof RowReference || (typeof data === "object" && "isEntityReference" in data && typeof data.isEntityReference === "function" && data.isEntityReference() === true && "path" in data && "id" in data)) {
+        const entityRef = data instanceof RowReference
             ? data
-            : new EntityReference({
+            : new RowReference({
                 id: String(Reflect.get(data, "id")),
                 path: String(Reflect.get(data, "path")),
                 driver: stringOrUndefined(Reflect.get(data, "driver")),

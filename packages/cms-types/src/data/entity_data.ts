@@ -1,6 +1,6 @@
 import { FindParams, LogicalCondition, SDKTableClient, type AggregateParams, type RefreshOptions, type ComputedSortField, type ByIdReadOptions, type SearchMatch, WhereFilterOp, WhereValueFor, isUnsupported, DataDriver } from "@corabase/types";
 import { TableAccessor, FindResponse, CorabaseData } from "../types/table_accessor";
-import { Entity, EntityValues } from "../types/entities";
+import { AdminRow, RowValues } from "../types/entities";
 import { toSnakeCase } from "@corabase/utils";
 import { buildCompositeId, createDriverTableRows, etagOf, type DriverRowPage, type DriverTableRows, type PrimaryKeyInfo } from "@corabase/common";
 import { QueryBuilder } from "./query_builder";
@@ -8,9 +8,9 @@ import { QueryBuilder } from "./query_builder";
 /**
  * What the admin's accessor (`CorabaseData`) is told about a table it builds
  * `Entity` view models for — see {@link buildCorabaseData} (over a driver) and
- * {@link wrapAsEntityData} (over an SDK client).
+ * {@link wrapAsAdminRowData} (over an SDK client).
  */
-export interface EntityDataOptions {
+export interface AdminRowDataOptions {
     /**
      * The key columns a row of `slug` is addressed by. `undefined` or empty:
      * not known (yet) — asked again for the next row, so a resolver registered
@@ -21,7 +21,7 @@ export interface EntityDataOptions {
     /**
      * The converter that turns a row `slug`'s driver serves into the values an
      * `Entity` of it carries — the admin registers the view model of its
-     * collections here (`@corabase/cms-types`'s `collectionEntityDataOptions`).
+     * collections here (`@corabase/cms-types`'s `collectionAdminRowDataOptions`).
      * Asked once per accessor; the converter itself is called per row. Absent,
      * or answering `undefined`, an entity carries the row as served.
      */
@@ -35,8 +35,8 @@ export interface EntityDataOptions {
 
     /**
      * The converter values pass through, after {@link storedValuesOf}, on
-     * their way to an SDK client of wire rows ({@link wrapAsEntityData}
-     * only): the admin turns its view model (`EntityRelation`, `Vector`,
+     * their way to an SDK client of wire rows ({@link wrapAsAdminRowData}
+     * only): the admin turns its view model (`RowRelation`, `Vector`,
      * `GeoPoint`, `Date`) into the values the REST API documents here. A
      * driver data source ({@link buildCorabaseData}) is handed the view model
      * as it is — Firestore stores those classes natively. Absent: sent as
@@ -47,7 +47,7 @@ export interface EntityDataOptions {
     /**
      * The converter each value of a filter (`where`, `logical`) passes
      * through on its way to an SDK client of wire rows
-     * ({@link wrapAsEntityData} only) — the admin sends a relation it filters
+     * ({@link wrapAsAdminRowData} only) — the admin sends a relation it filters
      * by as the related row's key. Called on every value, container or leaf,
      * outermost first: a value it hands back changed is not walked into.
      * Absent: filters are sent as handed.
@@ -86,7 +86,7 @@ export interface EntityDataOptions {
     resolveAccessor?: (property: string) => string;
 }
 
-function createPrimaryKeyResolver(options?: EntityDataOptions) {
+function createPrimaryKeyResolver(options?: AdminRowDataOptions) {
     const cache = new Map<string, PrimaryKeyInfo[]>();
 
     return function primaryKeysFor(slug: string): PrimaryKeyInfo[] {
@@ -123,7 +123,7 @@ function rowToEntity<M extends Record<string, unknown>>(
      * derives itself from this layer and must keep the wire's own types.
      */
     toViewModel?: (values: Record<string, unknown>) => Record<string, unknown>
-): Entity<M> {
+): AdminRow<M> {
     // Query-computed metadata rides in on the row because that is how the wire
     // carries it, but it is not a column: it belongs beside `values`, not in
     // them. Left inside, `_matches` would show up in the record inspector as a
@@ -138,7 +138,7 @@ function rowToEntity<M extends Record<string, unknown>>(
             ? buildCompositeId(row, primaryKeys)
             : row.id as string | number,
         path: slug,
-        values: (toViewModel ? toViewModel(values) : values) as EntityValues<M>,
+        values: (toViewModel ? toViewModel(values) : values) as RowValues<M>,
         ...(_matches ? { searchMatches: _matches } : {}),
         ...(etag ? { etag } : {})
     };
@@ -150,7 +150,7 @@ function rowsToEntities<M extends Record<string, unknown>>(
     slug: string,
     primaryKeys: PrimaryKeyInfo[],
     toViewModel?: (values: Record<string, unknown>) => Record<string, unknown>
-): Entity<M>[] {
+): AdminRow<M>[] {
     return rows.map(row => rowToEntity<M>(row, slug, primaryKeys, toViewModel));
 }
 
@@ -172,12 +172,12 @@ function entityAccessorOverRows<M extends Record<string, unknown> = Record<strin
         data: rowsToEntities<M>(res.data, slug, getPks(), toViewModel),
         meta: res.meta
     });
-    const entity = (row: M): Entity<M> => rowToEntity<M>(row, slug, getPks(), toViewModel);
+    const entity = (row: M): AdminRow<M> => rowToEntity<M>(row, slug, getPks(), toViewModel);
 
     const accessor: TableAccessor<M> = {
         find: async (params?: FindParams<M>) => page(await rows.find(params)),
 
-        async findById(id: string | number, options?: ByIdReadOptions): Promise<Entity<M> | undefined> {
+        async findById(id: string | number, options?: ByIdReadOptions): Promise<AdminRow<M> | undefined> {
             const row = await rows.findById(id, options);
             return row ? entity(row) : undefined;
         },
@@ -186,13 +186,13 @@ function entityAccessorOverRows<M extends Record<string, unknown> = Record<strin
 
         refresh: rows.refresh,
 
-        create: async (data: Partial<EntityValues<M>>, id?: string | number) => entity(await rows.create(toStored(data), id)),
+        create: async (data: Partial<RowValues<M>>, id?: string | number) => entity(await rows.create(toStored(data), id)),
 
         createMany: rows.createMany
             ? async (data, options) => (await rows.createMany!(data.map(row => toStored(row)), options)).map(entity)
             : undefined,
 
-        update: async (id: string | number, data: Partial<EntityValues<M>>) => entity(await rows.update(id, toStored(data))),
+        update: async (id: string | number, data: Partial<RowValues<M>>) => entity(await rows.update(id, toStored(data))),
 
         delete: (id: string | number) => rows.delete(id),
 
@@ -275,13 +275,13 @@ function entityAccessorOverRows<M extends Record<string, unknown> = Record<strin
  * await data.products.create({ name: "Camera", price: 299 });
  * const { data: items } = await data.products.find({ where: { status: ["==", "published"] } });
  */
-/** The view-model converter of `slug`'s rows, when the caller registered one (see `EntityDataOptions.viewModelOf`). */
-function createViewModelConverter(options?: EntityDataOptions) {
+/** The view-model converter of `slug`'s rows, when the caller registered one (see `AdminRowDataOptions.viewModelOf`). */
+function createViewModelConverter(options?: AdminRowDataOptions) {
     return (slug: string) => options?.viewModelOf?.(slug);
 }
 
 /** The converter values pass through on their way to `slug`'s store — identity unless the caller registered one. */
-function createStoredValuesConverter(options?: EntityDataOptions) {
+function createStoredValuesConverter(options?: AdminRowDataOptions) {
     return (slug: string) => options?.storedValuesOf?.(slug) ?? (<V extends Record<string, unknown>>(values: V): V => values);
 }
 
@@ -290,7 +290,7 @@ function createStoredValuesConverter(options?: EntityDataOptions) {
  * rows: `storedValuesOf`, then `wireValuesOf` — each identity unless the
  * caller registered one.
  */
-function createSentValuesConverter(options?: EntityDataOptions) {
+function createSentValuesConverter(options?: AdminRowDataOptions) {
     const storedValuesFor = createStoredValuesConverter(options);
     return (slug: string) => {
         const stored = storedValuesFor(slug);
@@ -321,8 +321,8 @@ function convertFilterValue(value: unknown, convert: (value: unknown) => unknown
     return value;
 }
 
-/** The filter converter of `slug` (see `EntityDataOptions.wireFilterValueOf`), applied to read params. */
-function createSentFilterConverter(options?: EntityDataOptions) {
+/** The filter converter of `slug` (see `AdminRowDataOptions.wireFilterValueOf`), applied to read params. */
+function createSentFilterConverter(options?: AdminRowDataOptions) {
     return (slug: string) => <P extends FilteredParams>(params: P): P => {
         const convert = options?.wireFilterValueOf?.(slug);
         if (!convert || (params.where === undefined && params.logical === undefined)) return params;
@@ -334,7 +334,7 @@ function createSentFilterConverter(options?: EntityDataOptions) {
     };
 }
 
-export function buildCorabaseData(driver: DataDriver, options?: EntityDataOptions): CorabaseData {
+export function buildCorabaseData(driver: DataDriver, options?: AdminRowDataOptions): CorabaseData {
     const cache = new Map<string, TableAccessor>();
     const primaryKeysFor = createPrimaryKeyResolver(options);
     const viewModelFor = createViewModelConverter(options);
@@ -400,11 +400,11 @@ function toEntityAccessor<M extends Record<string, unknown>>(
             const res = await sdk.find(sent(params));
             return { data: rowsToEntities<M>(res.data, slug, getPks(), toViewModel), meta: res.meta };
         },
-        async findById(id: string | number, options?: ByIdReadOptions): Promise<Entity<M> | undefined> {
+        async findById(id: string | number, options?: ByIdReadOptions): Promise<AdminRow<M> | undefined> {
             const row = await sdk.findById(id, options);
             return row ? rowToEntity<M>(row, slug, getPks(), toViewModel) : undefined;
         },
-        async create(data: Partial<EntityValues<M>>, id?: string | number): Promise<Entity<M>> {
+        async create(data: Partial<RowValues<M>>, id?: string | number): Promise<AdminRow<M>> {
             return rowToEntity<M>(await sdk.create(toStored(data) as Partial<M>, id), slug, getPks(), toViewModel);
         },
         // Declared on `TableAccessor` and, until now, never implemented on
@@ -413,14 +413,14 @@ function toEntityAccessor<M extends Record<string, unknown>>(
         // the same `/bulk` route the SDK client uses.
         createMany: sdk.createMany
             ? async (
-                data: Partial<EntityValues<M>>[],
+                data: Partial<RowValues<M>>[],
                 options?: { upsert?: boolean; onConflict?: readonly string[] }
-            ): Promise<Entity<M>[]> => {
+            ): Promise<AdminRow<M>[]> => {
                 const rows = await sdk.createMany!(data.map(row => toStored(row)) as Partial<M>[], options);
                 return rowsToEntities<M>(rows, slug, getPks(), toViewModel);
             }
             : undefined,
-        async update(id: string | number, data: Partial<EntityValues<M>>, options?: { ifMatch?: string }): Promise<Entity<M>> {
+        async update(id: string | number, data: Partial<RowValues<M>>, options?: { ifMatch?: string }): Promise<AdminRow<M>> {
             const stored = toStored(data);
             const row = options?.ifMatch
                 ? await sdk.update(id, stored as Partial<M>, { ifMatch: options.ifMatch })
@@ -455,7 +455,7 @@ function toEntityAccessor<M extends Record<string, unknown>>(
                 // row object, so only a row the socket kept is reused, and
                 // dropped whenever the keys or the collection the values are
                 // converted with change (a key learned late, a schema edit).
-                let built = new WeakMap<object, Entity<M>>();
+                let built = new WeakMap<object, AdminRow<M>>();
                 let builtWith: [PrimaryKeyInfo[], unknown] | undefined;
                 return sdk.listen(sent(params), (res) => {
                     const pks = getPks();
@@ -479,7 +479,7 @@ function toEntityAccessor<M extends Record<string, unknown>>(
             },
         listenById: isUnsupported(sdk.listenById)
             ? undefined
-            : (id: string | number, onUpdate: (s: Entity<M> | undefined) => void, onError?: (e: Error) => void, options?: ByIdReadOptions) =>
+            : (id: string | number, onUpdate: (s: AdminRow<M> | undefined) => void, onError?: (e: Error) => void, options?: ByIdReadOptions) =>
                 sdk.listenById(id, (row) => onUpdate(row ? rowToEntity<M>(row, slug, getPks(), toViewModel) : undefined), onError, options),
         listenCount: isUnsupported(sdk.listenCount)
             ? undefined
@@ -536,7 +536,7 @@ function toEntityAccessor<M extends Record<string, unknown>>(
  * one method off it, and that method is identical on every instantiation.
  * It is asked for untyped, as it is read: every `CorabaseSdkData` has one.
  */
-export function wrapAsEntityData(sdkData: { table(slug: string): SDKTableClient }, options?: EntityDataOptions): CorabaseData {
+export function wrapAsAdminRowData(sdkData: { table(slug: string): SDKTableClient }, options?: AdminRowDataOptions): CorabaseData {
     const cache = new Map<string, TableAccessor>();
     const primaryKeysFor = createPrimaryKeyResolver(options);
     const viewModelFor = createViewModelConverter(options);

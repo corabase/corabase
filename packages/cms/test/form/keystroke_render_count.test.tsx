@@ -6,7 +6,7 @@
  *
  * Every field used to re-render on every keystroke anywhere in the record
  * form: `PropertyFieldBinding`'s memo comparator returned `false` on every
- * path, and the form controller changed identity on every `EntityForm` render
+ * path, and the form controller changed identity on every `AdminRowForm` render
  * because its callbacks closed over inline `validation`/`onSubmit`/`onReset`.
  * In a 40-field form with a 500-item array that was 540 binding renders per
  * character — ~290 ms in React's dev build, visible typing lag in production.
@@ -38,7 +38,7 @@ jest.mock("@corabase/app", () => {
             return actualFlattenKeys(o);
         },
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1", roles: ["admin"] } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -86,7 +86,7 @@ jest.mock("../../src/form/resolve_form_properties", () => {
 });
 
 import { AuthControllerContext, CustomizationControllerContext, CorabaseI18nProvider } from "@corabase/app";
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { rowOf, saving } from "../helpers/form_rows";
 import { fakeAuthController, fakeCustomization, fakeUser } from "../helpers/fakes";
 
@@ -98,7 +98,7 @@ function renderForm(properties: PostgresProperties, values: Row) {
         <AuthControllerContext.Provider value={fakeAuthController({ user: fakeUser("u1") })}>
             <CustomizationControllerContext.Provider
                 value={fakeCustomization()}>
-                <EntityForm<Row>
+                <AdminRowForm<Row>
                     path="posts"
                     id="1"
                     collection={collection}
@@ -319,7 +319,7 @@ describe("the form controller", () => {
             <AuthControllerContext.Provider value={fakeAuthController({ user: fakeUser("u1") })}>
                 <CustomizationControllerContext.Provider
                     value={fakeCustomization()}>
-                    <EntityForm<Row>
+                    <AdminRowForm<Row>
                         key="form"
                         path="posts"
                         id="1"
@@ -353,7 +353,7 @@ describe("the form controller", () => {
             <AuthControllerContext.Provider value={fakeAuthController({ user: fakeUser("u1") })}>
                 <CustomizationControllerContext.Provider
                     value={fakeCustomization()}>
-                    <EntityForm<Row>
+                    <AdminRowForm<Row>
                         path="posts"
                         id="1"
                         collection={collection}

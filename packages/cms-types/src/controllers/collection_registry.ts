@@ -1,5 +1,5 @@
 import type { CollectionConfig } from "../types/collections";
-import type { EntityReference } from "../types/entity_values";
+import type { RowReference } from "../types/entity_values";
 
 /**
  * Controller that provides access to the registered entity collections.
@@ -63,7 +63,7 @@ export type CollectionRegistryController<
      * Retrieve all the related parent references for a given path
      * @param path
      */
-    getParentReferencesFromPath: (path: string) => EntityReference[];
+    getParentReferencesFromPath: (path: string) => RowReference[];
 
     /**
      * Retrieve all the related parent collection ids for a given path

@@ -1,6 +1,6 @@
 
 import React, { useMemo } from "react";
-import { CollectionSize, AdminCollection, Entity } from "@corabase/cms-types";
+import { CollectionSize, AdminCollection, AdminRow } from "@corabase/cms-types";
 import {
     Card,
     Checkbox,
@@ -15,15 +15,15 @@ import {
 } from "@corabase/app";
 import { useAnalyticsController, useTranslation } from "@corabase/app";
 import { IconForView } from "@corabase/app";
-import { useCollectionSlotKeys, useEntitySlots, useImagePlace } from "./usePreviewSlots";
+import { useCollectionSlotKeys, useRowSlots, useImagePlace } from "./usePreviewSlots";
 import { Highlighted } from "./SearchHighlight";
 import { useSearchExplanation, MatchExplanation, fieldLabel } from "./SearchExplanation";
 import { SlotValue, TagChips } from "./SlotValue";
 
-export type EntityCardBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
+export type RowCardBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     /** The active search, so a card can mark the hit and say where it was. */
     searchString?: string;
-    entity: Entity<M>;
+    entity: AdminRow<M>;
     collection: AdminCollection<M>;
     /**
      * The card was clicked.
@@ -35,28 +35,28 @@ export type EntityCardBindingProps<M extends Record<string, unknown> = Record<st
      * a cast of `onClick` to `any` and then invoked with the *entity*, so its modifier
      * branch read `entity.metaKey` — always undefined — and never ran.
      */
-    onClick?: (entity: Entity<M>, event?: React.MouseEvent) => void;
+    onClick?: (entity: AdminRow<M>, event?: React.MouseEvent) => void;
     selected?: boolean;
     highlighted?: boolean;
-    onSelectionChange?: (entity: Entity<M>, selected: boolean) => void;
+    onSelectionChange?: (entity: AdminRow<M>, selected: boolean) => void;
     selectionEnabled?: boolean;
     /**
      * Size of the card - affects checkbox styling
      */
     size?: CollectionSize;
     /**
-     * Draws the record's actions — the collection's `entityActions` with
+     * Draws the record's actions — the collection's `rowActions` with
      * Copy and Delete, placed as a table row places them. The card puts them
      * beside its title; a copy of this card calls it where it wants them.
      */
-    renderActions?: (entity: Entity<M>) => React.ReactNode;
+    renderActions?: (entity: AdminRow<M>) => React.ReactNode;
 };
 
 /**
  * Card component for displaying a entity in a grid view.
  * Shows thumbnail, title, and preview properties via the shared slot system.
  */
-export function EntityCardBinding<M extends Record<string, unknown> = Record<string, unknown>>({
+export function RowCardBinding<M extends Record<string, unknown> = Record<string, unknown>>({
     entity,
     collection,
     onClick,
@@ -67,7 +67,7 @@ export function EntityCardBinding<M extends Record<string, unknown> = Record<str
     size = "m",
     searchString,
     renderActions
-}: EntityCardBindingProps<M>) {
+}: RowCardBindingProps<M>) {
     const { t } = useTranslation();
     const authController = useAuthController();
     const analyticsController = useAnalyticsController();
@@ -79,8 +79,8 @@ export function EntityCardBinding<M extends Record<string, unknown> = Record<str
         customizationController.propertyConfigs
     );
 
-    const slots = useEntitySlots(
-        entity as Entity<Record<string, unknown>>,
+    const slots = useRowSlots(
+        entity as AdminRow<Record<string, unknown>>,
         collection as AdminCollection<Record<string, unknown>>,
         slotKeys
     );

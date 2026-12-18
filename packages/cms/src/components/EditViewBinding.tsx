@@ -1,14 +1,14 @@
-import { hasEntityId } from "../util/identity";
-import type { EntityCustomViewParams, FormViewConfig, AdminCollection } from "@corabase/cms-types";
+import { hasRowId } from "../util/identity";
+import type { RowCustomViewParams, FormViewConfig, AdminCollection } from "@corabase/cms-types";
 import type { FormContext } from "../types/fields";
 import type { PluginFormActionProps } from "@corabase/cms-types";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EntityStatus } from "@corabase/types";
-import { Entity } from "@corabase/cms-types";
-import { PluginProviderStack, useComponentOverride, CollectionScopeProvider, getAdminEntityChildViews } from "@corabase/app";
+import { AdminRow } from "@corabase/cms-types";
+import { PluginProviderStack, useComponentOverride, CollectionScopeProvider, getAdminRowChildViews } from "@corabase/app";
 
 import { CollectionViewBinding } from "./CollectionViewBinding/CollectionViewBinding";
-import { EntityViewBinding } from "./EntityViewBinding";
+import { RowViewBinding } from "./EntityViewBinding";
 import { CircularProgressCenter, iconSize } from "@corabase/ui";
 import {
     Alert,
@@ -40,11 +40,11 @@ import {
     useSlot,
     getIcon
 } from "@corabase/app";
-import { getEntityFromMemoryCache, removeEntityFromMemoryCache, saveEntityToMemoryCache } from "@corabase/app";
-import { EntityFormBinding } from "../form";
+import { getRowFromMemoryCache, removeRowFromMemoryCache, saveRowToMemoryCache } from "@corabase/app";
+import { RowFormBinding } from "../form";
 import { EntityFormSkeleton } from "../form/components/EntityFormSkeleton";
 import { getEditHandoffValues } from "../form/form_utils";
-import type { EntityFormBindingProps } from "../form";
+import type { RowFormBindingProps } from "../form";
 import type { OnSavedParams } from "../types/components/EntityFormProps";
 import { EditFormActions } from "./EditFormActions";
 import { EntityIdentityBar, EntitySaveActions } from "./EntityIdentityBar";
@@ -56,12 +56,12 @@ import { useSideDialogContext } from "./SideDialogs";
 import { useAdminContext } from "../hooks/useAdminContext";
 import { EntityInspector, InspectorTab } from "./EntityInspector";
 import { useEntityDisplayTitle } from "../hooks/useEntityDisplayTitle";
-import { createFormexStub, getEntityFromCache } from "@corabase/app";
+import { createFormexStub, getRowFromCache } from "@corabase/app";
 import { usePermissions, useTranslation } from "@corabase/app";
 import { useUrlController } from "../hooks/navigation/contexts/UrlContext";
 import { withListState } from "../util/view_mode";
 import { navigateToEntity } from "../util/navigation_utils";
-import { entityOfRow, rowOfEntity } from "@corabase/app";
+import { adminRowOfRow, rowOfAdminRow } from "@corabase/app";
 import { Link, useNavigate } from "react-router";
 
 import {
@@ -141,7 +141,7 @@ export interface EditViewBindingProps<M extends Record<string, unknown> = Record
      * reversible; it takes the place of the back arrow when present.
      */
     onShowList?: () => void;
-    formProps?: Partial<EntityFormBindingProps<M>>,
+    formProps?: Partial<RowFormBindingProps<M>>,
     /**
      * Pre-populate the form with these values when creating a new entity.
      * Only applied when the form is in "new" mode (no entityId).
@@ -181,7 +181,7 @@ export function EditViewBinding<M extends Record<string, unknown>>({
     // the channel after it has been picked up is one that reopens the record
     // dirty on a later, unrelated visit, carrying values the user walked away
     // from. Held in a ref rather than re-read each render, because the read has
-    // to survive the clear — {@link EntityFormBinding} measures the
+    // to survive the clear — {@link RowFormBinding} measures the
     // local-changes banner against what the form opens showing, and a prop that
     // reverted to `undefined` once the cache was cleared would raise the banner
     // over the very edit that was just carried in.
@@ -197,11 +197,11 @@ export function EditViewBinding<M extends Record<string, unknown>>({
     if (handoff.current?.key !== handoffKey) {
         handoff.current = {
             key: handoffKey,
-            values: getEntityFromMemoryCache(handoffKey)
+            values: getRowFromMemoryCache(handoffKey)
         };
     }
     useEffect(() => {
-        removeEntityFromMemoryCache(handoffKey);
+        removeRowFromMemoryCache(handoffKey);
     }, [handoffKey]);
 
     const initialDirtyValues = carriesAsNew
@@ -212,7 +212,7 @@ export function EditViewBinding<M extends Record<string, unknown>>({
     const { t } = useTranslation();
     const urlController = useUrlController();
 
-    const initialStatus = props.copy ? "copy" : (hasEntityId(entityId) ? "existing" : "new");
+    const initialStatus = props.copy ? "copy" : (hasRowId(entityId) ? "existing" : "new");
     const [status, setStatus] = useState<EntityStatus>(initialStatus);
 
     // The record as it was last delivered while this view had it open. A live
@@ -220,7 +220,7 @@ export function EditViewBinding<M extends Record<string, unknown>>({
     // that was never there, and must not be shown as one: the not-found screen
     // below used to replace the form mid-edit, taking what had been typed off
     // the screen and blaming row-level security for it.
-    const [lastSeenEntity, setLastSeenEntity] = useState<Entity<M> | undefined>(undefined);
+    const [lastSeenEntity, setLastSeenEntity] = useState<AdminRow<M> | undefined>(undefined);
     useEffect(() => {
         if (entity) setLastSeenEntity(entity);
     }, [entity]);
@@ -249,7 +249,7 @@ export function EditViewBinding<M extends Record<string, unknown>>({
      *
      * The branch below answers "the record this URL names is not there", and
      * with no id nothing is named. Without this it fired on every successful
-     * *create*: `EntityFormBinding` sets `status` to `"existing"` the moment a
+     * *create*: `RowFormBinding` sets `status` to `"existing"` the moment a
      * save lands, and the `entityId` prop arrives one render later from the
      * URL, so for one frame the component reported a record with no id as
      * missing — `Entity with id undefined not found in collection posts`,
@@ -260,7 +260,7 @@ export function EditViewBinding<M extends Record<string, unknown>>({
      * because the same thing is true of a copy in flight, and because "we have
      * nothing to look up" is the actual reason.
      */
-    const nothingToLookUp = !hasEntityId(entityId);
+    const nothingToLookUp = !hasRowId(entityId);
 
     if (!dataLoading && !initialDirtyValues && !entity && !nothingToLookUp && !deletedElsewhere
         && (status === "existing" || status === "copy")) {
@@ -328,7 +328,7 @@ export function EditViewBindingInner<M extends Record<string, unknown>>({
     canEdit,
     deletedElsewhere
 }: EditViewBindingProps<M> & {
-    entity?: Entity<M>,
+    entity?: AdminRow<M>,
     initialDirtyValues?: Partial<M>, // dirty cached entity in memory
     dataLoading: boolean,
     status: EntityStatus,
@@ -343,7 +343,7 @@ export function EditViewBindingInner<M extends Record<string, unknown>>({
 }) {
 
     const ResolvedFormActions = useComponentOverride("EditView.FormActions", EditFormActions);
-    const ResolvedEntityForm = useComponentOverride("Entity.Form", EntityFormBinding) as typeof EntityFormBinding;
+    const ResolvedEntityForm = useComponentOverride("Entity.Form", RowFormBinding) as typeof RowFormBinding;
     const ResolvedCollectionView = useComponentOverride("Collection.View", CollectionViewBinding);
 
     const context = useCorabaseContext();
@@ -352,14 +352,14 @@ export function EditViewBindingInner<M extends Record<string, unknown>>({
     const navigate = useNavigate();
     const { t } = useTranslation();
 
-    const [usedEntity, setUsedEntity] = useState<Entity<M> | undefined>(entity);
+    const [usedEntity, setUsedEntity] = useState<AdminRow<M> | undefined>(entity);
 
     useEffect(() => {
         if (entity)
             setUsedEntity(entity);
     }, [entity]);
     // The record as the entity views, the form's context and the actions are handed it.
-    const usedRow = usedEntity ? rowOfEntity(usedEntity, collection) : undefined;
+    const usedRow = usedEntity ? rowOfAdminRow(usedEntity, collection) : undefined;
 
     const [formContext, setFormContext] = useState<FormContext<M> | undefined>(undefined);
 
@@ -379,7 +379,7 @@ parentEntityIds,
         collection: collection!,
         context,
         formContext: formContext as FormContext<Record<string, unknown>> | undefined,
-        openEntityMode: layout,
+        openRowMode: layout,
         disabled: false
     }), [entityId, parentCollectionSlugs, parentEntityIds, path, status, collection, context, formContext, layout]);
     const pluginActionsTop = useSlot("form.actions.top", formActionTopProps);
@@ -413,12 +413,12 @@ parentEntityIds,
         }
     }, [selectedTabProp, defaultSelectedView]);
 
-    // See DetailViewBinding: tabs are governed by `hideFromEntityViews`, the
+    // See DetailViewBinding: tabs are governed by `hideFromRowViews`, the
     // drawer by `hideFromNavigation`. They are separate roles.
-    const childViews = getAdminEntityChildViews(collection).filter(v => !v.collection.hideFromEntityViews);
+    const childViews = getAdminRowChildViews(collection).filter(v => !v.collection.hideFromRowViews);
     const subcollections = childViews.map(v => v.collection);
     const subcollectionsCount = subcollections?.length ?? 0;
-    const customViews = collection.entityViews ?? [];
+    const customViews = collection.rowViews ?? [];
     const customViewsCount = customViews?.length ?? 0;
     const includeJsonView = collection.includeJsonView === undefined ? true : collection.includeJsonView;
     const includeHistoryView = Boolean(collection.history);
@@ -479,13 +479,13 @@ parentEntityIds,
      * default rendering, and `additionalFields` vanished from the default one.
      */
     const readOnlyFormContext = useMemo<FormContext<M> | undefined>(() => {
-        if (!hasEntityId(entityId)) return undefined;
+        if (!hasRowId(entityId)) return undefined;
         const formexStub = createFormexStub<M>(usedEntity?.values ?? {} as M);
         return {
             id: entityId,
             disabled: true,
             readOnly: true,
-            openEntityMode: layout,
+            openRowMode: layout,
             status: status,
             values: usedEntity?.values ?? ({} as M),
             setFieldValue: (key: string, value: unknown) => {
@@ -521,7 +521,7 @@ parentEntityIds,
                 return null;
             }
 
-            if (!hasEntityId(entityId)) {
+            if (!hasRowId(entityId)) {
                 return null;
             }
 
@@ -605,7 +605,7 @@ parentEntityIds,
             : undefined;
         if (!carried) return;
         const key = (status === "new" || status === "copy") ? path + "#new" : path + "/" + entityId;
-        saveEntityToMemoryCache(key, carried);
+        saveRowToMemoryCache(key, carried);
     }, [formex, status, path, entityId, usedEntity]);
 
     /**
@@ -618,7 +618,7 @@ parentEntityIds,
         const values = formex?.values ?? usedEntity?.values;
         if (values) onValuesModified?.(false, values);
         navigateToEntity({
-            openEntityMode: layout,
+            openRowMode: layout,
             collection,
             path,
             defaultValues: values,
@@ -669,7 +669,7 @@ parentEntityIds,
             collection: collection as AdminCollection,
             context,
             sidePanelController: adminContext.sidePanelController,
-            openEntityMode: layout,
+            openRowMode: layout,
             navigateBack: leaveRecord,
             formContext: formContext as FormContext<Record<string, unknown>> | undefined
         }
@@ -715,7 +715,7 @@ parentEntityIds,
                             parentEntityIds={[...parentEntityIds, String(usedEntity?.id)]}
                             updateUrl={false}
                             {...subcollection}
-                            openEntityMode={layout} />
+                            openRowMode={layout} />
                         : <div className="flex items-center justify-center w-full h-full p-3">
                             <Typography variant={"label"}>
                                 {t("save_entity_before_subcollections")}
@@ -741,7 +741,7 @@ parentEntityIds,
     }, [status, onTabChange, path, entityId, collection]);
 
     const formViewConfig = (collection as AdminCollection<M> & { formView?: FormViewConfig<M> }).formView;
-    const FormViewBuilder: React.ComponentType<EntityCustomViewParams<M>> | undefined = formViewConfig?.Builder;
+    const FormViewBuilder: React.ComponentType<RowCustomViewParams<M>> | undefined = formViewConfig?.Builder;
     const formViewIncludeActions = formViewConfig?.includeActions !== false;
 
     /**
@@ -760,7 +760,7 @@ parentEntityIds,
      * same record, and takes the place while its tab is open.
      */
     const FormBuilder = selectedSecondaryForm
-        ? selectedSecondaryForm.Builder as React.ComponentType<EntityCustomViewParams<M>> | undefined
+        ? selectedSecondaryForm.Builder as React.ComponentType<RowCustomViewParams<M>> | undefined
         : FormViewBuilder;
 
     /**
@@ -785,7 +785,7 @@ parentEntityIds,
                 "@container/form flex-1 flex flex-row w-full overflow-y-auto justify-center",
                 (canEdit || !mainViewVisible || selectedSecondaryForm) ? "hidden" : ""
             )}>
-                {/* Same widths as the default form (see EntityForm). */}
+                {/* Same widths as the default form (see AdminRowForm). */}
                 <div className={"w-full max-w-3xl @7xl/form:max-w-4xl 2xl:max-w-4xl flex flex-col pt-6 pb-16 px-5 sm:px-8"}>
                     <ErrorBoundary>
                         <Suspense fallback={<CircularProgressCenter />}>
@@ -801,13 +801,13 @@ parentEntityIds,
                     </ErrorBoundary>
                 </div>
             </div>
-            : <EntityViewBinding
+            : <RowViewBinding
                 className={cls((canEdit || !mainViewVisible || selectedSecondaryForm) ? "hidden" : "")}
                 entity={entity}
                 path={path}
                 collection={collection}
                 asPage
-                openEntityMode={layout}
+                openRowMode={layout}
                 formContext={readOnlyFormContext}/>
     ) : null;
 
@@ -817,9 +817,9 @@ parentEntityIds,
             path={path}
             id={entityId ?? usedEntity?.id}
             onValuesModified={onValuesModified}
-            row={entity ? rowOfEntity(entity, collection) : undefined}
+            row={entity ? rowOfAdminRow(entity, collection) : undefined}
             initialDirtyValues={initialDirtyValues}
-            openEntityMode={layout}
+            openRowMode={layout}
             // Save and Discard live in the identity bar now, where they stay
             // visible while the form scrolls. The form's own footer would be a
             // second copy of them.
@@ -831,7 +831,7 @@ parentEntityIds,
             navigateBack={navigateBack}
             {...formProps}
             onRowChange={(changed) => {
-                setUsedEntity(entityOfRow(changed.row, changed.id, path, collection) as Entity<M>);
+                setUsedEntity(adminRowOfRow(changed.row, changed.id, path, collection) as AdminRow<M>);
                 formProps?.onRowChange?.(changed);
             }}
             onStatusChange={(status) => {
@@ -980,13 +980,13 @@ parentEntityIds,
 
     const fullScreenButton = !barActions && // Not in split: the list panel beside it carries the close control,
     // and an expand button there competes with it.
-    (layout === "side_panel" || layout === "dialog") && hasEntityId(entityId) ? (
+    (layout === "side_panel" || layout === "dialog") && hasRowId(entityId) ? (
         <Tooltip title={"Open full screen"}>
             <IconButton aria-label={"Open full screen"}
                 size="small"
                 onClick={() => {
                     carryEdit();
-                    const editSuffix = collection.defaultEntityAction === "view" ? "/edit" : "";
+                    const editSuffix = collection.defaultRowAction === "view" ? "/edit" : "";
                     const entityUrl = urlController.buildUrlCollectionPath(`${path}/${entityId}${editSuffix}`);
                     navigate(`${entityUrl}#full`);
                 }}
@@ -1028,7 +1028,7 @@ parentEntityIds,
             onViewHistory={includeHistoryView ? () => setInspectorTab("history") : undefined}
             externalLink={usedEntity
                 ? customizationController?.entityLinkBuilder?.({
-                    row: rowOfEntity(usedEntity, collection),
+                    row: rowOfAdminRow(usedEntity, collection),
                     id: String(usedEntity.id),
                     path: usedEntity.path
                 })
@@ -1118,7 +1118,7 @@ parentEntityIds,
 
             <div className={"flex-1 min-w-0 flex flex-col"}>
                 {globalLoading
-                    ? <EntityFormSkeleton collection={collection} status={status} openEntityMode={layout}/>
+                    ? <EntityFormSkeleton collection={collection} status={status} openRowMode={layout}/>
                     : <>
                         {entityReadOnlyView}
                         {entityView}
@@ -1134,7 +1134,7 @@ parentEntityIds,
                 onTabChange={setInspectorTab}
                 onClose={() => setInspectorTab(null)}
                 collection={collection as AdminCollection}
-                entity={usedEntity as Entity<Record<string, unknown>> | undefined}
+                entity={usedEntity as AdminRow<Record<string, unknown>> | undefined}
                 formContext={formContext as FormContext<Record<string, unknown>> | undefined}
                 values={formContext?.values ?? usedEntity?.values}
                 refreshToken={savedCount}

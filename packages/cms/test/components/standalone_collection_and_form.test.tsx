@@ -20,7 +20,7 @@ import type { DataDriver } from "@corabase/types";
 import type { AdminCollection, PluginFormActionProps } from "@corabase/cms-types";
 import { Corabase, RlsSimulationContext } from "@corabase/app";
 import type { RlsSimulationController } from "@corabase/app";
-import { CollectionPanel, CollectionsProvider, RecordForm, FormField } from "@corabase/cms";
+import { CollectionPanel, CollectionsProvider, RowForm, FormField } from "@corabase/cms";
 import { clearFetchCache } from "../../../app/src/hooks/data/useFetch";
 import { fakeStorageSource } from "../helpers/fakes";
 import { NO_TABLES } from "../helpers/tables";
@@ -205,7 +205,7 @@ describe("a collection's table in a page of the host app", () => {
 describe("one record's form in a page of the host app", () => {
     it("loads the record, and saves an edit through the data layer", async () => {
         const onSaved = jest.fn();
-        render(<Page><RecordForm collection={posts} id={"p1"} onSaved={onSaved}/></Page>);
+        render(<Page><RowForm collection={posts} id={"p1"} onSaved={onSaved}/></Page>);
 
         const title = await screen.findByDisplayValue("Hello world");
         await act(async () => {
@@ -226,7 +226,7 @@ describe("one record's form in a page of the host app", () => {
         const onSaved = jest.fn();
         render(<Page>
             <CollectionsProvider externalCollections={[posts]} tables={NO_TABLES}>
-                <RecordForm collection={"posts"} id={"p1"} onSaved={onSaved}/>
+                <RowForm collection={"posts"} id={"p1"} onSaved={onSaved}/>
             </CollectionsProvider>
         </Page>);
 
@@ -248,7 +248,7 @@ describe("one record's form in a page of the host app", () => {
         const statuses: string[] = [];
         render(<Page>
             <CollectionsProvider externalCollections={[posts]} tables={NO_TABLES}>
-                <RecordForm collection={"posts"} id={"p1"}
+                <RowForm collection={"posts"} id={"p1"}
                     formProps={{ onFormContextReady: (context) => { statuses.push(String(context.status)); } }}/>
             </CollectionsProvider>
         </Page>);
@@ -259,13 +259,13 @@ describe("one record's form in a page of the host app", () => {
     });
 
     it("compact, draws medium controls and no record metadata", async () => {
-        const { unmount } = render(<Page><RecordForm collection={posts} id={"p1"}/></Page>);
+        const { unmount } = render(<Page><RowForm collection={posts} id={"p1"}/></Page>);
         const large = await screen.findByDisplayValue("Hello world");
         expect(large.className).toContain("min-h-[48px]");
         expect(screen.queryAllByText("Record").length).toBeGreaterThan(0);
         unmount();
 
-        render(<Page><RecordForm collection={posts} id={"p1"} compact/></Page>);
+        render(<Page><RowForm collection={posts} id={"p1"} compact/></Page>);
         const medium = await screen.findByDisplayValue("Hello world");
         expect(medium.className).toContain("min-h-[40px]");
         expect(medium.className).not.toContain("min-h-[48px]");
@@ -274,7 +274,7 @@ describe("one record's form in a page of the host app", () => {
 
 
     it("says so when no scope registers the path it names", async () => {
-        render(<Page><RecordForm collection={"nowhere"} id={"p1"}/></Page>);
+        render(<Page><RowForm collection={"nowhere"} id={"p1"}/></Page>);
         await waitFor(() => expect(screen.getByText("Entity not found")).toBeTruthy());
     });
 
@@ -282,7 +282,7 @@ describe("one record's form in a page of the host app", () => {
         // A record kept at a known key — a site's settings, a user's profile
         // keyed by their uid — said "not found" until something seeded it.
         const onSaved = jest.fn();
-        render(<Page><RecordForm collection={posts} id={"site"} onSaved={onSaved}
+        render(<Page><RowForm collection={posts} id={"site"} onSaved={onSaved}
             defaultValues={{ title: "Untitled site" }}/></Page>);
 
         const title = await screen.findByDisplayValue("Untitled site");
@@ -308,10 +308,10 @@ describe("one record's form in a page of the host app", () => {
     it("saves the record it shows after its id changes", async () => {
         // A host route /posts/:id moving from p1 to p2 re-renders the panel
         // with another id and no remount. The form showed p2 and saved into p1.
-        const { rerender } = render(<Page><RecordForm collection={posts} id={"p1"}/></Page>);
+        const { rerender } = render(<Page><RowForm collection={posts} id={"p1"}/></Page>);
         await screen.findByDisplayValue("Hello world");
 
-        rerender(<Page><RecordForm collection={posts} id={"p2"}/></Page>);
+        rerender(<Page><RowForm collection={posts} id={"p2"}/></Page>);
         const title = await screen.findByDisplayValue("Second post");
         await act(async () => {
             fireEvent.change(title, { target: { value: "Second post, edited" } });
@@ -332,7 +332,7 @@ describe("one record's form in a page of the host app", () => {
         render(
             <Page>
                 <CollectionsProvider externalCollections={[postsWithComments]} tables={NO_TABLES}>
-                    <RecordForm collection={comments} path={"posts/p1/comments"} id={"c1"}/>
+                    <RowForm collection={comments} path={"posts/p1/comments"} id={"c1"}/>
                 </CollectionsProvider>
             </Page>
         );
@@ -351,7 +351,7 @@ describe("one record's form in a page of the host app", () => {
                     }
                 }]}
                 dataSources={[{ key: "(default)", engine: "postgres", driver }]}>
-                <BrowserRouter><RecordForm collection={posts} id={"p1"}/></BrowserRouter>
+                <BrowserRouter><RowForm collection={posts} id={"p1"}/></BrowserRouter>
             </Corabase>
         );
         expect(await screen.findByDisplayValue("Hello world")).toBeTruthy();
@@ -372,8 +372,8 @@ describe("one record's form in a page of the host app", () => {
         render(
             <Page>
                 <RlsSimulationContext.Provider value={simulating}>
-                    <RecordForm collection={posts} id={"p1"}/>
-                    <RecordForm collection={posts} id={"site"} defaultValues={{ title: "Untitled site" }}/>
+                    <RowForm collection={posts} id={"p1"}/>
+                    <RowForm collection={posts} id={"site"} defaultValues={{ title: "Untitled site" }}/>
                 </RlsSimulationContext.Provider>
             </Page>
         );
@@ -386,7 +386,7 @@ describe("one record's form in a page of the host app", () => {
 
     it("creates a record when given no id", async () => {
         const onSaved = jest.fn();
-        render(<Page><RecordForm collection={posts} onSaved={onSaved}/></Page>);
+        render(<Page><RowForm collection={posts} onSaved={onSaved}/></Page>);
 
         const title = await screen.findByRole("textbox", { name: "Title" });
         await act(async () => {
@@ -414,7 +414,7 @@ describe("one record's form in a page of the host app", () => {
                 : params)
         };
         render(<Page dataDriver={numbering}>
-            <RecordForm collection={{ ...posts, formAutoSave: true } as AdminCollection} onSaved={onSaved}/>
+            <RowForm collection={{ ...posts, formAutoSave: true } as AdminCollection} onSaved={onSaved}/>
         </Page>);
 
         const title = await screen.findByRole("textbox", { name: "Title" });
@@ -450,7 +450,7 @@ describe("one record's form in a page of the host app", () => {
             }
         };
         render(<Page dataDriver={slowFirstCreate}>
-            <RecordForm collection={{ ...posts, formAutoSave: true } as AdminCollection} onSaved={onSaved}/>
+            <RowForm collection={{ ...posts, formAutoSave: true } as AdminCollection} onSaved={onSaved}/>
         </Page>);
 
         const title = await screen.findByRole("textbox", { name: "Title" });
@@ -476,7 +476,7 @@ describe("one record's form in a page of the host app", () => {
 
     it("with autosave, writes a Save at once and reports it", async () => {
         const onSaved = jest.fn();
-        render(<Page><RecordForm collection={{ ...posts, formAutoSave: true } as AdminCollection} id={"p1"} onSaved={onSaved}/></Page>);
+        render(<Page><RowForm collection={{ ...posts, formAutoSave: true } as AdminCollection} id={"p1"} onSaved={onSaved}/></Page>);
 
         const title = await screen.findByDisplayValue("Hello world");
         await act(async () => {
@@ -502,7 +502,7 @@ describe("one record's form in a page of the host app", () => {
             }
         };
         const onSaved = jest.fn();
-        render(<Page dataDriver={live}><RecordForm collection={posts} id={"p1"} onSaved={onSaved}/></Page>);
+        render(<Page dataDriver={live}><RowForm collection={posts} id={"p1"} onSaved={onSaved}/></Page>);
 
         const title = await screen.findByDisplayValue("Hello world");
         await act(async () => {
@@ -538,7 +538,7 @@ describe("one record's form, composed", () => {
         render(
             <Page>
                 <CollectionsProvider externalCollections={[posts]} tables={NO_TABLES}>
-                    <RecordForm collection={posts} id={"p1"} onSaved={onSaved}
+                    <RowForm collection={posts} id={"p1"} onSaved={onSaved}
                         collectionOverrides={{
                             properties: { ...posts.properties, title: { type: "string", name: "Headline" } }
                         }}/>
@@ -558,9 +558,9 @@ describe("one record's form, composed", () => {
     it("lays out the fields its children place, and saves only those", async () => {
         const onSaved = jest.fn();
         render(<Page>
-            <RecordForm collection={authors} id={"ada"} onSaved={onSaved}>
+            <RowForm collection={authors} id={"ada"} onSaved={onSaved}>
                 <div data-testid={"my-layout"}><FormField name={"name"}/></div>
-            </RecordForm>
+            </RowForm>
         </Page>);
 
         const name = await screen.findByDisplayValue("Ada Lovelace");
@@ -577,7 +577,7 @@ describe("one record's form, composed", () => {
     });
 
     it("shows only its fields, in their order", async () => {
-        render(<Page><RecordForm collection={authors} id={"ada"} fields={["name"]}/></Page>);
+        render(<Page><RowForm collection={authors} id={"ada"} fields={["name"]}/></Page>);
         await screen.findByDisplayValue("Ada Lovelace");
         const keys = Array.from(document.querySelectorAll("[data-form-field]")).map(el => el.getAttribute("data-form-field"));
         expect(keys).toEqual(["name"]);
@@ -585,8 +585,8 @@ describe("one record's form, composed", () => {
 
     it("puts two forms on one page without sharing an id", async () => {
         render(<Page>
-            <RecordForm collection={posts} id={"p1"}/>
-            <RecordForm collection={posts} id={"p2"}/>
+            <RowForm collection={posts} id={"p1"}/>
+            <RowForm collection={posts} id={"p2"}/>
         </Page>);
         await screen.findByDisplayValue("Hello world");
         await screen.findByDisplayValue("Second post");

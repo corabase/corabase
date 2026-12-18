@@ -1,5 +1,5 @@
 ---
-sourceHash: 028b83f9cf6b5b54
+sourceHash: 557d7fa36f1fc0f0
 title: Override dei componenti (Swizzling)
 sidebar_label: Override dei componenti
 description: Esegui l'override dei componenti UI predefiniti con implementazioni personalizzate a livello di applicazione o di collection.
@@ -167,8 +167,8 @@ mappa degli override non specifica un tipo di props per chiave — `ComponentOve
 `P` a `Record<string, unknown>` — quindi tipizza tu stesso il parametro, oppure passa un argomento
 di tipo, quando desideri verificare i tipi delle props. Alcuni dei componenti predefiniti esportano un
 tipo per le props che puoi importare e riutilizzare: `CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps`
-e `FilterFieldBindingProps` (`@corabase/cms-types`); `EntityFormProps`,
-`EntityFormBindingProps`, `EntityFormActionsProps`, `CollectionTableBindingProps`,
+e `FilterFieldBindingProps` (`@corabase/cms-types`); `AdminRowFormProps`,
+`RowFormBindingProps`, `RowFormActionsProps`, `CollectionTableBindingProps`,
 `DetailViewBindingProps`, `DrawerNavigationItemProps` e
 `DrawerNavigationGroupProps` (`@corabase/cms`); `LoginViewProps`
 (`@corabase/app`). Gli altri non dispongono di un tipo esportato per le props: scrivi la struttura (shape) che

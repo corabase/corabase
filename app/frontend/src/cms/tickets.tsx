@@ -1,11 +1,11 @@
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 import type { tickets } from "../../../backend/schema/tickets";
 import { joinParts, fullName, included } from "./lib/display";
 
 export const ticketsCms = customizeTable<typeof tickets>("tickets", {
     icon: "Ticket",
     group: "Support",
-    entityActions: [
+    rowActions: [
         {
             key: "assign_to_me",
             name: "Assign to me",
@@ -18,7 +18,7 @@ export const ticketsCms = customizeTable<typeof tickets>("tickets", {
                 ? "Already assigned to you"
                 : "This ticket is closed",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, {
+                updateRow(context, collection?.slug ?? path, id, {
                     assigned_to: context?.authController.user?.uid,
                     status: row.status === "open" ? "in_progress" : row.status
                 }, "Assigned to you")
@@ -31,7 +31,7 @@ export const ticketsCms = customizeTable<typeof tickets>("tickets", {
             isEnabled: ({ row }) => !["resolved", "closed"].includes(String(row?.status)),
             disabledReason: ({ row }) => `Already ${String(row?.status)}`,
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, { status: "resolved" }, "Ticket resolved")
+                updateRow(context, collection?.slug ?? path, id, { status: "resolved" }, "Ticket resolved")
         },
         {
             key: "escalate",
@@ -46,7 +46,7 @@ export const ticketsCms = customizeTable<typeof tickets>("tickets", {
                 if (!row) return;
                 const order = ["low", "medium", "high", "urgent"];
                 const next = order[Math.min(order.indexOf(String(row.priority)) + 1, order.length - 1)];
-                return updateRecord(context, collection?.slug ?? path, id, { priority: next }, `Priority raised to ${next}`);
+                return updateRow(context, collection?.slug ?? path, id, { priority: next }, `Priority raised to ${next}`);
             }
         },
         {
@@ -56,7 +56,7 @@ export const ticketsCms = customizeTable<typeof tickets>("tickets", {
             isEnabled: ({ row }) => ["resolved", "closed"].includes(String(row?.status)),
             disabledReason: () => "This ticket is still open",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, { status: "open" }, "Ticket reopened")
+                updateRow(context, collection?.slug ?? path, id, { status: "open" }, "Ticket reopened")
         }
     ],
     defaultViewMode: "kanban",

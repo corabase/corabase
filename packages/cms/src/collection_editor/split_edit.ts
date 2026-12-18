@@ -156,7 +156,7 @@ export function tablePresentationOf(collection: AdminCollection): UiTablePrefere
     if (typeof c.icon === "string") out.icon = c.icon;
     setIf(out, "group", c.group);
     setIf(out, "hideFromNavigation", c.hideFromNavigation);
-    setIf(out, "hideFromEntityViews", c.hideFromEntityViews);
+    setIf(out, "hideFromRowViews", c.hideFromRowViews);
     setIf(out, "defaultViewMode", c.defaultViewMode);
     setIf(out, "enabledViews", c.enabledViews ? [...c.enabledViews] : undefined);
     if (isOneOf(VIEW_SIZES, c.defaultSize)) out.defaultSize = c.defaultSize;
@@ -179,8 +179,8 @@ export function tablePresentationOf(collection: AdminCollection): UiTablePrefere
     setIf(out, "inlineEditing", c.inlineEditing);
     setIf(out, "selectionEnabled", c.selectionEnabled);
     if (typeof c.exportable === "boolean") out.exportable = c.exportable;
-    if (isOneOf(ENTITY_MODES, c.openEntityMode)) out.openEntityMode = c.openEntityMode;
-    setIf(out, "defaultEntityAction", c.defaultEntityAction);
+    if (isOneOf(ENTITY_MODES, c.openRowMode)) out.openRowMode = c.openRowMode;
+    setIf(out, "defaultRowAction", c.defaultRowAction);
     setIf(out, "sideDialogWidth", c.sideDialogWidth);
     if (typeof c.defaultSelectedView === "string") out.defaultSelectedView = c.defaultSelectedView;
     setIf(out, "formAutoSave", c.formAutoSave);
@@ -188,9 +188,9 @@ export function tablePresentationOf(collection: AdminCollection): UiTablePrefere
     setIf(out, "includeJsonView", c.includeJsonView);
     setIf(out, "localChangesBackup", c.localChangesBackup);
     setIf(out, "hideIdFromForm", c.hideIdFromForm);
-    setIf(out, "entityActions", stringsOnly(c.entityActions));
+    setIf(out, "rowActions", stringsOnly(c.rowActions));
     setIf(out, "disableDefaultActions", c.disableDefaultActions ? [...c.disableDefaultActions] : undefined);
-    setIf(out, "entityViews", stringsOnly(c.entityViews));
+    setIf(out, "rowViews", stringsOnly(c.rowViews));
     setIf(out, "customViews", stringsOnly(c.customViews));
     return out;
 }
@@ -234,7 +234,7 @@ export function fieldPresentationOf(property: Property): UiFieldPreferences {
         if ("previewProperties" in admin) setIf(out, "previewFields", admin.previewProperties ? [...admin.previewProperties] : undefined);
         if ("widget" in admin) setIf(out, "widget", admin.widget);
         if ("includeId" in admin) setIf(out, "includeId", admin.includeId);
-        if ("includeEntityLink" in admin) setIf(out, "includeEntityLink", admin.includeEntityLink);
+        if ("includeRowLink" in admin) setIf(out, "includeRowLink", admin.includeRowLink);
     }
     if (property.conditions && isRecord(property.conditions)) {
         const conditions: NonNullable<UiFieldPreferences["conditions"]> = {};

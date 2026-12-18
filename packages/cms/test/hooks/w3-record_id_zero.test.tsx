@@ -40,7 +40,7 @@ jest.mock("@corabase/app", () => {
 import { useBuildSidePanel } from "../../src/hooks/useBuildSidePanel";
 import { useBuildUrlController } from "../../src/hooks/navigation/useBuildUrlController";
 import { navigateToEntity } from "../../src/util/navigation_utils";
-import { hasEntityId } from "@corabase/cms";
+import { hasRowId } from "@corabase/cms";
 import { fakeAuthController, fakeCollectionRegistry, fakeNavigationState, fakeUrlController } from "../helpers/fakes";
 
 const statuses: (string | undefined)[] = [];
@@ -91,19 +91,19 @@ function renderSidePanel() {
     });
 }
 
-describe("hasEntityId", () => {
+describe("hasRowId", () => {
     it("is true for 0 and any other number, and for a non-empty string", () => {
-        expect(hasEntityId(0)).toBe(true);
-        expect(hasEntityId(42)).toBe(true);
-        expect(hasEntityId("0")).toBe(true);
-        expect(hasEntityId("abc")).toBe(true);
+        expect(hasRowId(0)).toBe(true);
+        expect(hasRowId(42)).toBe(true);
+        expect(hasRowId("0")).toBe(true);
+        expect(hasRowId("abc")).toBe(true);
     });
 
     it("is false for no id", () => {
-        expect(hasEntityId(undefined)).toBe(false);
-        expect(hasEntityId(null)).toBe(false);
-        expect(hasEntityId("")).toBe(false);
-        expect(hasEntityId(Number.NaN)).toBe(false);
+        expect(hasRowId(undefined)).toBe(false);
+        expect(hasRowId(null)).toBe(false);
+        expect(hasRowId("")).toBe(false);
+        expect(hasRowId(Number.NaN)).toBe(false);
     });
 });
 
@@ -140,7 +140,7 @@ describe("a record with id 0", () => {
         const navigation = fakeUrlController({ navigate });
 
         navigateToEntity({
-            openEntityMode: "full_screen",
+            openRowMode: "full_screen",
             path: "products",
             id: 0,
             selectedTab: "details",

@@ -1,7 +1,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { User } from "@corabase/types";
-import { CorabaseContext, AdminCollection, Entity } from "@corabase/cms-types";
+import { CorabaseContext, AdminCollection, AdminRow } from "@corabase/cms-types";
 import { useData } from "./useData";
 import { useDataChangeVersion } from "./dataChanges";
 import { useCorabaseContext } from "../useCorabaseContext";
@@ -32,7 +32,7 @@ export interface FetchProps<M extends Record<string, any>, USER extends User = U
  * @internal
  */
 export interface FetchResult<M extends Record<string, any>> {
-    entity?: Entity<M>,
+    entity?: AdminRow<M>,
     dataLoading: boolean,
     dataLoadingError?: Error
 }
@@ -56,18 +56,18 @@ const FETCH_CACHE_LIMIT = 2_000;
  * insertion order: reading or writing an entry moves it to the end, and the
  * first entry is the one to evict.
  */
-const CACHE = new Map<string, Entity<any>>();
+const CACHE = new Map<string, AdminRow<any>>();
 
-function readCache<M extends Record<string, any>>(key: string): Entity<M> | undefined {
+function readCache<M extends Record<string, any>>(key: string): AdminRow<M> | undefined {
     const entity = CACHE.get(key);
     if (entity !== undefined) {
         CACHE.delete(key);
         CACHE.set(key, entity);
     }
-    return entity as Entity<M> | undefined;
+    return entity as AdminRow<M> | undefined;
 }
 
-function writeCache(key: string, entity: Entity<any> | undefined): void {
+function writeCache(key: string, entity: AdminRow<any> | undefined): void {
     CACHE.delete(key);
     if (entity === undefined) return;
     CACHE.set(key, entity);
@@ -84,7 +84,7 @@ function writeCache(key: string, entity: Entity<any> | undefined): void {
  * @param path - The collection path (e.g. "products")
  * @param entities - Array of entities to cache
  */
-export function populateFetchCache<M extends Record<string, any>>(path: string, entities: Entity<M>[]): void {
+export function populateFetchCache<M extends Record<string, any>>(path: string, entities: AdminRow<M>[]): void {
     for (const entity of entities) {
         writeCache(`${path}/${entity.id}`, entity);
     }
@@ -115,10 +115,10 @@ export function clearFetchCache(): void {
  * survives a deletion.
  */
 function keepUndeliveredRelations<M extends Record<string, any>>(
-    shown: Entity<M> | undefined,
-    delivered: Entity<M>,
+    shown: AdminRow<M> | undefined,
+    delivered: AdminRow<M>,
     collection: AdminCollection<M, any>
-): Entity<M> {
+): AdminRow<M> {
     if (!shown || String(shown.id) !== String(delivered.id)) return delivered;
     const properties = collection.properties;
     if (!properties) return delivered;
@@ -178,9 +178,9 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
     // the background fetch/listener brings in fresh data.
     const cacheKey = entityId ? `${path}/${entityId}` : undefined;
     // Read once per mount, not per render: a read also marks the entry used.
-    const [cachedEntity] = useState<Entity<M> | undefined>(() => cacheKey ? readCache<M>(cacheKey) : undefined);
+    const [cachedEntity] = useState<AdminRow<M> | undefined>(() => cacheKey ? readCache<M>(cacheKey) : undefined);
 
-    const [entity, setEntity] = useState<Entity<M> | undefined>(cachedEntity);
+    const [entity, setEntity] = useState<AdminRow<M> | undefined>(cachedEntity);
     const [dataLoading, setDataLoading] = useState<boolean>(!cachedEntity);
     const [dataLoadingError, setDataLoadingError] = useState<Error | undefined>();
 
@@ -210,9 +210,9 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
         // Whether a record is on screen — the cached one counts.
         let showingEntity = Boolean(cached);
         // The record on screen, so a frame can be read against it.
-        let shown: Entity<M> | undefined = cached;
+        let shown: AdminRow<M> | undefined = cached;
 
-        const onEntityUpdate = async (delivered?: Entity<M> | null) => {
+        const onEntityUpdate = async (delivered?: AdminRow<M> | null) => {
             const updatedEntity = delivered && collection ? keepUndeliveredRelations(shown, delivered, collection) : delivered;
             shown = updatedEntity ?? undefined;
             showingEntity = Boolean(updatedEntity);
@@ -251,7 +251,7 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
             const readOptions = relations ? relationsToRead(collection) : undefined;
 
             if (accessor.listenById) {
-                return accessor.listenById(entityId, (entity) => onEntityUpdate(entity as Entity<M> | undefined), onError, readOptions);
+                return accessor.listenById(entityId, (entity) => onEntityUpdate(entity as AdminRow<M> | undefined), onError, readOptions);
             } else {
                 // The one-shot fallback, taken whenever the client has no
                 // socket. `listenById` above cancels on cleanup; a promise
@@ -264,7 +264,7 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
                 accessor.findById(entityId, readOptions)
                     .then((entity) => {
                         if (cancelled) return;
-                        onEntityUpdate(entity as Entity<M> | undefined);
+                        onEntityUpdate(entity as AdminRow<M> | undefined);
                     })
                     .catch((e) => {
                         if (cancelled) return;

@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d26bb4ea7bd15a5
+sourceHash: a761fbfcbcf89937
 title: Le point de terminaison MCP distant
 sidebar_label: Point de terminaison MCP distant
 description: Servez MCP depuis un backend déployé sur /mcp, afin que les utilisateurs de votre application puissent connecter Claude ou Cursor en leur propre nom — OAuth avec écran de consentement, dix-sept outils sous trois portées, chaque appel sous leur propre sécurité au niveau des lignes.
@@ -73,7 +73,7 @@ Le panneau d'administration propose les mêmes étapes. Son volet latéral compo
   - `show_record` ouvre le formulaire d'une ligne (`id`), ou un formulaire pour une nouvelle ligne prérempli à partir des `values` fournies par le modèle, pour que l'utilisateur puisse vérifier et enregistrer lui-même.
   - `show_app` exécute une application que le modèle écrit pour la tâche en cours : un composant React (`code`) et les tables (`tables`) qu'il lit. Il importe les packages propres à Corabase, afin que le même code fonctionne dans votre projet :
     - `@corabase/app` : `useRows`, `useRow`, `useRowCount`, `useAggregate` et `useRowWrites` sur les lignes du projet ;
-    - `@corabase/cms` : le `CollectionPanel` du panneau d'administration (avec `CollectionToolbar` et ses éléments, ainsi que `onRowClick`, qui transmet à l'application la ligne cliquée telle que `useRows` la lit), `RecordForm` et `FormField`, `RecordDetail`, `FieldValue` et `useSidePanel`, chacun référençant sa table par son chemin, avec vos champs, vues et actions personnalisés ;
+    - `@corabase/cms` : le `CollectionPanel` du panneau d'administration (avec `CollectionToolbar` et ses éléments, ainsi que `onRowClick`, qui transmet à l'application la ligne cliquée telle que `useRows` la lit), `RowForm` et `FormField`, `RowDetail`, `FieldValue` et `useSidePanel`, chacun référençant sa table par son chemin, avec vos champs, vues et actions personnalisés ;
     - `@corabase/ui`, l'intégralité du kit d'interface utilisateur, y compris `SplitView`, les tuiles KPI et les graphiques.
 
     Le serveur le compile d'abord ; ainsi, une erreur de syntaxe, un module non servi par la vue ou un nom non fourni par `@corabase/cms` ou `@corabase/app` constitue l'erreur de l'appel, avec son numéro de ligne. Une erreur lors de son exécution s'affiche à sa place et est signalée au modèle avec le message suivant de l'utilisateur. Une application ne peut utiliser que les tables qu'elle énumère. Ses styles reposent sur les utilitaires standard de Tailwind, compilés avec la vue avant l'arrivée de toute application : une valeur arbitraire telle que `h-[560px]` n'a aucun effet ici, une taille exacte doit donc être passée sous forme d'attribut `style`.

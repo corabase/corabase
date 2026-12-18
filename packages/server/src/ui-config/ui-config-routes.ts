@@ -30,7 +30,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Hono, type Context } from "hono";
 import type { UiPreferences, UiTablePreferences } from "@corabase/types";
-import { isUiTablePreferences, mergeUiTablePreferences, uiTablePreferencesProblems } from "@corabase/types";
+import { isUiTablePreferences, mergeUiTablePreferences, readUiTablePreferences, uiTablePreferencesProblems, upgradeUiTablePreferences } from "@corabase/types";
 
 import { ApiError, errorHandler } from "../api/errors";
 import type { HonoEnv } from "../api/types";
@@ -79,7 +79,8 @@ async function bodyOf(c: Context<HonoEnv>): Promise<{ preferences: UiTablePrefer
     if (!isRecord(body) || !("preferences" in body)) {
         throw ApiError.badRequest("Expected `{ preferences: { … } }`: the table's preferences to store.", "INVALID_INPUT");
     }
-    const preferences = body.preferences;
+    // A panel built before 1.0 still writes `openEntityMode` and friends: stored under the new keys.
+    const preferences = upgradeUiTablePreferences(body.preferences);
     if (!isUiTablePreferences(preferences)) {
         const problems = uiTablePreferencesProblems(preferences);
         throw ApiError.badRequest(
@@ -137,7 +138,8 @@ export async function readUiConfigFile(file: string): Promise<UiPreferences> {
     const tables = new Map<string, UiTablePreferences>();
     const listed = isRecord(parsed) && isRecord(parsed.tables) ? parsed.tables : {};
     for (const [slug, preferences] of Object.entries(listed)) {
-        if (isUiTablePreferences(preferences)) tables.set(slug, preferences);
+        const read = readUiTablePreferences(preferences);
+        if (read) tables.set(slug, read);
     }
     return { tables: Object.fromEntries(tables) };
 }

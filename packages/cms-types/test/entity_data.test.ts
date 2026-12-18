@@ -1,7 +1,7 @@
-import { buildCorabaseData, wrapAsEntityData } from "../src/data/entity_data";
+import { buildCorabaseData, wrapAsAdminRowData } from "../src/data/entity_data";
 import { buildSdkData, createAccessorSlugResolver } from "@corabase/common";
 import { DataDriver, FindParams, CorabaseClientError, CorabaseSdkData } from "@corabase/types";
-import { TableAccessor, Entity, CorabaseData } from "@corabase/cms-types";
+import { TableAccessor, AdminRow, CorabaseData } from "@corabase/cms-types";
 import { sdkClient } from "./helpers/inert-driver";
 
 /**
@@ -508,13 +508,13 @@ path: "products" })
 });
 
 /**
- * The admin's `useData()` is `wrapAsEntityData(client.data)`, so this is the
+ * The admin's `useData()` is `wrapAsAdminRowData(client.data)`, so this is the
  * accessor the CMS actually holds. `createMany` is declared on
  * `TableAccessor` and was implemented on the driver-backed accessor only —
  * which is why the admin's own import wrote one HTTP request per row, could not
  * be atomic, and never asked for the upsert its preview screen promised.
  */
-describe("wrapAsEntityData", () => {
+describe("wrapAsAdminRowData", () => {
 
     function sdkDataWithBulk() {
         const calls: Array<{ rows: Record<string, unknown>[]; options?: { upsert?: boolean } }> = [];
@@ -531,7 +531,7 @@ describe("wrapAsEntityData", () => {
 
     it("exposes createMany and forwards the rows and the upsert flag", async () => {
         const { calls, sdkData } = sdkDataWithBulk();
-        const accessor = wrapAsEntityData(sdkData).table("products");
+        const accessor = wrapAsAdminRowData(sdkData).table("products");
 
         expect(accessor.createMany).toBeDefined();
         const written = await accessor.createMany!(
@@ -599,7 +599,7 @@ describe("the admin's accessor over a driver and over the SDK", () => {
             delete: jest.fn().mockImplementation(async (props: unknown) => { calls.push({ method: "delete", props }); }),
             checkUniqueField: jest.fn()
         };
-        const trash = wrapAsEntityData(buildSdkData(driver)).table("posts").trash;
+        const trash = wrapAsAdminRowData(buildSdkData(driver)).table("posts").trash;
 
         expect((await trash?.find())?.data[0]).toMatchObject({ id: "p1", path: "posts" });
         await trash?.purge("p1");

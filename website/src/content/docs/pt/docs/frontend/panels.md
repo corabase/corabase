@@ -1,8 +1,8 @@
 ---
-sourceHash: f2a69ff306d8083a
+sourceHash: 72540a50b7e6811f
 title: Painéis em uma página própria
 sidebar_label: Painéis em suas próprias páginas
-description: "Exiba uma tabela, o formulário de um registro, um registro ou um valor em uma página própria: CollectionPanel, RecordForm, RecordDetail, FieldValue e CollectionsProvider, sem nenhuma estrutura de admin em torno deles."
+description: "Exiba uma tabela, o formulário de um registro, um registro ou um valor em uma página própria: CollectionPanel, RowForm, RowDetail, FieldValue e CollectionsProvider, sem nenhuma estrutura de admin em torno deles."
 ---
 
 Você não precisa de todo o admin para exibir uma tabela. O `<CollectionPanel>` recebe
@@ -55,7 +55,7 @@ import { Button } from "@corabase/ui";
     where={{ status: ["==", "pending"] }}
     orderBy="placed_at:desc"
     toolbar="compact"
-    rowActions={(order, id) => (
+    renderRowActions={(order, id) => (
         <Button size="small" onClick={() => update("orders", id, { status: "shipped" })}>Ship</Button>
     )}
     onRowClick={(order, id) => setSelected(id)}
@@ -91,7 +91,7 @@ coleção aninhada pelo seu caminho completo.
   `useSidePanel().open` aceitam. `row.id` é a coluna `id` do registro, onde a
   tabela tiver uma, com o tipo dessa coluna: `5` para uma chave inteira, cujo id é
   `"5"`.
-- `rowActions` — seu próprio JSX em cada linha, card e card de kanban, recebendo a
+- `renderRowActions` — seu próprio JSX em cada linha, card e card de kanban, recebendo a
   linha e seu id: um "Aprovar", um "Enviar". Na tabela, é a última coluna,
   sempre visível; em uma linha de lista, um card e um card de kanban, ele fica ao lado das
   próprias ações da coleção. Um clique nele não abre o registro, e ele é
@@ -114,7 +114,7 @@ coleção aninhada pelo seu caminho completo.
 - `updateUrl` — desativado por padrão: o painel não lê nem grava os parâmetros
   `__view`, de filtro e de ordenação da página.
 
-As `entityActions` da coleção são renderizadas em cada linha, card e card de kanban, como
+As `rowActions` da coleção são renderizadas em cada linha, card e card de kanban, como
 botões quando declaradas com `collapsed: false` e no menu da linha caso contrário — um
 "Aprovar" em cada card é uma ação.
 
@@ -131,7 +131,7 @@ determinado local, passe `fields`.
 
 ## O formulário de um único registro
 
-O `<RecordForm>` faz o mesmo para o formulário de um registro (chamava-se `EntityFormPanel`
+O `<RowForm>` faz o mesmo para o formulário de um registro (chamava-se `RowFormPanel`
 antes da versão 0.29). Ele carrega o registro
 por `id`, salva-o por meio da camada de dados do `<Corabase>` como o próprio
 formulário do admin faz e chama `onSaved` após cada salvamento com o registro salvo da forma como o
@@ -140,14 +140,14 @@ registro. O `onClose` é chamado quando o formulário solicita o fechamento, por
 seu registro ser excluído:
 
 ```tsx
-<RecordForm
+<RowForm
     collection="posts"
     id={postId}
     onSaved={({ id }) => console.log("saved", id)}
     onClose={() => navigate("/posts")}/>
 ```
 
-Assim como o `CollectionPanel`, o formulário e o `RecordDetail` recebem uma tabela pelo seu slug
+Assim como o `CollectionPanel`, o formulário e o `RowDetail` recebem uma tabela pelo seu slug
 (`path="posts"` também funciona). Cada tabela que o servidor disponibiliza é conhecida por eles,
 sob o `<CorabaseCMS>`, sob um `CollectionsProvider`, ou sem escopo superior, caso
 em que o painel traz o seu próprio. Uma coleção externa é passada
@@ -166,21 +166,21 @@ substituem os campos gerados pelo seu próprio JSX, no qual
 formulário gerado fornece:
 
 ```tsx
-import { RecordForm, FormField } from "@corabase/cms";
+import { RowForm, FormField } from "@corabase/cms";
 
-<RecordForm collection="orders" id={orderId}>
+<RowForm collection="orders" id={orderId}>
     <div className="grid grid-cols-2 gap-4">
         <FormField name="customer"/>
         <FormField name="status"/>
     </div>
     <FormField name="notes"/>
-</RecordForm>
+</RowForm>
 ```
 
 `compact` é o formulário denso para um card lateral ou um painel de 350–700px: sem rail
 ao lado dos campos (o que ela contém é recolhido na coluna), sem metadados de registro,
 controles de altura média e espaçamento (padding) mais compacto:
-`<RecordForm collection="orders" id={orderId} fields={["status", "notes"]} compact/>`.
+`<RowForm collection="orders" id={orderId} fields={["status", "notes"]} compact/>`.
 
 De qualquer forma, o formulário valida apenas os campos que exibe; o servidor ainda
 verifica o registro completo. Um formulário que cria um registro e deixa de fora um
@@ -193,7 +193,7 @@ Cada formulário delimita o escopo de seus IDs de DOM, para que dois formulário
 a partir de um teste, selecione `[data-form-field="title"]` dentro de
 `[data-form-path="posts"]` do formulário.
 
-O `<RecordDetail>` é o equivalente somente leitura do `RecordForm`. Ele carrega o
+O `<RowDetail>` é o equivalente somente leitura do `RowForm`. Ele carrega o
 registro por `id` e o renderiza como a página de registro do admin faz: as mesmas
 seções e rótulos, com cada valor em sua pré-visualização, de modo que um enum é exibido como seu
 chip, uma data no seu fuso horário e uma relação como o título do seu destino. Ele aceita
@@ -202,9 +202,9 @@ que o formulário omite: aquele que uma regra de `conditions.hidden` oculta para
 aquele que o usuário autenticado não tem permissão para ler.
 
 ```tsx
-import { RecordDetail } from "@corabase/cms";
+import { RowDetail } from "@corabase/cms";
 
-<RecordDetail
+<RowDetail
     collection="orders"
     id={orderId}
     fields={["customer", "status", "total"]}/>

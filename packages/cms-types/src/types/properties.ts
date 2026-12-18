@@ -1,11 +1,11 @@
 import type { ResourceRef, User } from "@corabase/types";
 
-import type { EntityReference, EntityRelation, GeoPoint, Vector } from "./entity_values";
+import type { RowReference, RowRelation, GeoPoint, Vector } from "./entity_values";
 import type { Relation, ResolvedRelation } from "./relation_kinds";
 import type { ColorKey, ColorScheme } from "./chips";
 import type { AuthState } from "./auth_state";
 import type { AfterReadProps, BeforeSaveProps } from "./entity_callbacks";
-import type { EntityValues } from "./entities";
+import type { RowValues } from "./entities";
 
 /**
  * A SQL expression, written in template form: ``"sql`gen_random_uuid()`"``.
@@ -249,10 +249,10 @@ export type InferPropertyType<P extends Property> =
             P extends BooleanProperty ? boolean :
                 P extends DateProperty ? Date :
                     P extends GeopointProperty ? GeoPoint :
-                        P extends ReferenceProperty ? EntityReference :
-                            P extends RelationProperty ? EntityRelation | EntityRelation[] :
+                        P extends ReferenceProperty ? RowReference :
+                            P extends RelationProperty ? RowRelation | RowRelation[] :
                                 P extends ArrayProperty ? (P["of"] extends Property ? InferPropertyType<P["of"]>[] : unknown[]) :
-                                    P extends MapProperty ? (P["properties"] extends Properties ? InferEntityType<P["properties"]> : Record<string, unknown>) :
+                                    P extends MapProperty ? (P["properties"] extends Properties ? InferPropertiesRow<P["properties"]> : Record<string, unknown>) :
                                         P extends VectorProperty ? Vector :
                                             P extends BinaryProperty ? string :
                                                 never;
@@ -292,10 +292,10 @@ type OptionalPropertyKeys<P extends Properties> = {
  *   name: { type: 'string', validation: { required: true } },
  *   price: { type: 'number' }
  * } as const satisfies Properties;
- * type Product = InferEntityType<typeof productSchema>;
+ * type Product = InferPropertiesRow<typeof productSchema>;
  * // Result: { name: string; price?: number; }
  */
-export type InferEntityType<P extends Properties> = {
+export type InferPropertiesRow<P extends Properties> = {
     -readonly [K in RequiredPropertyKeys<P>]: InferPropertyType<P[K]>;
 } & {
     -readonly [K in OptionalPropertyKeys<P>]?: InferPropertyType<P[K]>;
@@ -889,9 +889,9 @@ export interface GeopointProperty extends BaseProperty {
 export interface ReferenceProperty extends BaseProperty {
     type: "reference";
     /**
-     * Default value for new entities. Must be a EntityReference.
+     * Default value for new entities. Must be a RowReference.
      */
-    defaultValue?: EntityReference;
+    defaultValue?: RowReference;
     /**
      * Marks this field as a Primary Key / Unique Identifier.
      * Framework behavior: Auto-maps to `collection.primaryKeys` internally if not explicitly set.
@@ -914,7 +914,7 @@ export interface ReferenceProperty extends BaseProperty {
 /**
  * A schema-level relationship between collections **within a single
  * datasource** — backed by a foreign key, junction table, or explicit join
- * path. The resolved value (an `EntityRelation`) can carry a prefetched entity
+ * path. The resolved value (a `RowRelation`) can carry a prefetched entity
  * payload to eliminate N+1 queries, and supports `onUpdate`/`onDelete` cascade.
  *
  * This is the native primitive of **relational databases** (Postgres). It is
@@ -930,9 +930,9 @@ export interface ReferenceProperty extends BaseProperty {
 export interface RelationProperty extends BaseProperty {
     type: "relation";
     /**
-     * Default value for new entities. Must be a EntityRelation or array of EntityRelation.
+     * Default value for new entities. Must be a RowRelation or array of RowRelation.
      */
-    defaultValue?: EntityRelation | EntityRelation[];
+    defaultValue?: RowRelation | RowRelation[];
     /**
      * Marks this field as a Primary Key / Unique Identifier.
      * Framework behavior: Auto-maps to `collection.primaryKeys` internally if not explicitly set.
@@ -1467,7 +1467,7 @@ export interface UploadedFileContext {
     /**
      * Values of the current entity
      */
-    values: EntityValues<any>;
+    values: RowValues<any>;
 
     /**
      * Storage meta specified by the developer

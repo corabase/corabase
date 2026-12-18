@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { renderHook } from "@testing-library/react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 
 /**
  * `useSelectionDialog({ path })` without a `collection` shows the collection
@@ -34,7 +34,7 @@ jest.mock("../../src/hooks/navigation/contexts/CollectionRegistryContext", () =>
 
 import { useSelectionDialog } from "../../src/hooks/useSelectionDialog";
 
-type PickerProps = { onSelectionDone?: (entities: Entity[]) => void };
+type PickerProps = { onSelectionDone?: (entities: AdminRow[]) => void };
 
 describe("useSelectionDialog without a collection", () => {
     it("hands the rows picked, and their ids, as the collection registered at the path reads them", () => {

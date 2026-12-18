@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { act, renderHook } from "@testing-library/react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 
 /**
  * A view that reads one record and is handed another in place — an embedded
@@ -13,10 +13,10 @@ import type { AdminCollection, Entity } from "@corabase/cms-types";
  * record was cached, since nothing put the cached copy on screen.
  */
 
-const listeners = new Map<string, (entity: Entity | undefined) => void>();
+const listeners = new Map<string, (entity: AdminRow | undefined) => void>();
 const mockClient = {
     table: () => ({
-        listenById: (id: string, onUpdate: (entity: Entity | undefined) => void) => {
+        listenById: (id: string, onUpdate: (entity: AdminRow | undefined) => void) => {
             listeners.set(id, onUpdate);
             return () => listeners.delete(id);
         }
@@ -29,7 +29,7 @@ import { clearFetchCache, populateFetchCache, useFetch } from "../../src/hooks/d
 
 const collection: AdminCollection = { slug: "posts", name: "Posts", properties: { title: { type: "string", name: "Title" } } };
 
-function record(id: string, title: string): Entity {
+function record(id: string, title: string): AdminRow {
     return { id, path: "posts", values: { title } };
 }
 

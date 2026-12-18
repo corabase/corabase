@@ -3,13 +3,13 @@ import { CheckIcon, ChevronsUpDownIcon, cls, FilterChip, Menu, MenuItem, Tooltip
 import type { FilterValues, OrderByTuple } from "@corabase/types";
 import { normalizeOrderBy } from "@corabase/common";
 import { useTranslation } from "@corabase/app";
-import type { EntityTableController, PropertyPath, FilterPreset } from "@corabase/cms-types";
+import type { AdminTableController, PropertyPath, FilterPreset } from "@corabase/cms-types";
 
 export interface FilterPresetsButtonProps<M extends Record<string, unknown>> {
     // Matches `admin.filterPresets`, which is keyed by property path — the
     // component is fed straight from the collection.
     filterPresets: FilterPreset<PropertyPath<M>>[];
-    tableController: EntityTableController<M>;
+    tableController: AdminTableController<M>;
     /**
      * No longer read: how many chips show is decided by the room the toolbar
      * has. Kept so existing callers still type-check.

@@ -26,7 +26,7 @@ export type FieldValueProps = {
     /**
      * The value, as the server sends it: `order.status`, an ISO date string,
      * a belongsTo's foreign key (`order.customerId`). A value in the admin's view model
-     * — a `Date`, an `EntityRelation` — is drawn the same.
+     * — a `Date`, a `RowRelation` — is drawn the same.
      */
     value: unknown;
     /** Defaults to `"medium"`. */
@@ -77,7 +77,7 @@ export function FieldValue({ collection: path, field: fieldProp, value: rawValue
     const property = collection?.properties?.[field] as Property | undefined;
     // The value in the admin's view model, what `PropertyPreview` reads: a
     // foreign key as the relation, a date as a `Date`, a reference as an
-    // `EntityReference`. Read as a one-column row, under the name it was
+    // `RowReference`. Read as a one-column row, under the name it was
     // handed by, which is where the conversion looks for it.
     const value = useMemo(
         () => collection && property

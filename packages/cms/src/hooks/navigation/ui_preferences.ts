@@ -10,13 +10,13 @@
  * - it is data from a file or the server, so each value is narrowed (a chip
  *   colour that is not a colour key, a condition that is not JSON logic, is
  *   dropped) rather than trusted;
- * - registered keys (`entityActions`, `entityViews`, `customViews`) are added
+ * - registered keys (`rowActions`, `rowViews`, `customViews`) are added
  *   beside what the code declares, not instead of it: code can hold objects a
  *   preference cannot, and a preference must not delete them.
  */
 import type { AnyFieldCustomization, EnumLabel, TableCustomizationOptions, UserConfigurationPersistence, EnumValueConditions, PropertyConditions, ColorKey } from "@corabase/cms-types";
 import type { UiFieldPreferences, UiPreferences, UiTablePreferences } from "@corabase/types";
-import { isUiTablePreferences, mergeUiTablePreferences } from "@corabase/types";
+import { mergeUiTablePreferences, readUiTablePreferences } from "@corabase/types";
 import { stripCollectionPath } from "@corabase/cms-types";
 
 import { customizeTable } from "../../tables/customize_table";
@@ -124,7 +124,7 @@ export function customizationOptionsOf(preferences: UiTablePreferences): TableCu
 }
 
 /** The registered keys a preference adds beside what the code declares. */
-const REGISTERED_LISTS = ["entityActions", "entityViews", "customViews"] as const;
+const REGISTERED_LISTS = ["rowActions", "rowViews", "customViews"] as const;
 
 function keepCodeEntries(before: TableCollection, after: TableCollection, preferences: UiTablePreferences): TableCollection {
     const out: TableCollection = { ...after };
@@ -158,7 +158,8 @@ export function applyUiPreferences(collection: TableCollection, preferences: UiT
 export function uiConfigPreferences(config: { tables?: { [slug: string]: object } } | undefined): UiPreferences {
     const tables: UiPreferences["tables"] = {};
     for (const [slug, preferences] of Object.entries(config?.tables ?? {})) {
-        if (isUiTablePreferences(preferences)) tables[slug] = preferences;
+        const read = readUiTablePreferences(preferences);
+        if (read) tables[slug] = read;
         else if (process.env.NODE_ENV !== "production") {
             console.warn(`[corabase] uiConfig.tables["${slug}"] holds keys that are not table preferences. Skipped.`);
         }

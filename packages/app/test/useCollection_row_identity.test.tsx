@@ -1,7 +1,7 @@
 import React from "react";
 import { render, act } from "@testing-library/react";
 import { useCollection } from "../src/hooks/data/useCollection";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 
 /**
  * A push that changed one row hands the rows it did not change through as the
@@ -20,11 +20,11 @@ jest.mock("../src/components/SchemaDriftBanner", () => ({
     isSchemaDriftError: () => false
 }));
 
-type Update = (res: { data: Entity[]; meta: { hasMore: boolean; total?: number } }) => void;
+type Update = (res: { data: AdminRow[]; meta: { hasMore: boolean; total?: number } }) => void;
 
 const collection: AdminCollection = { slug: "products", name: "Products", properties: {} };
 
-const entity = (id: string, name: string): Entity => ({ id, path: "products", values: { name } });
+const entity = (id: string, name: string): AdminRow => ({ id, path: "products", values: { name } });
 
 describe("useCollection keeps the rows a push did not change", () => {
     afterEach(() => {
@@ -41,7 +41,7 @@ describe("useCollection keeps the rows a push did not change", () => {
                 }
             })
         };
-        const seen: Entity[][] = [];
+        const seen: AdminRow[][] = [];
         function Probe() {
             const { data } = useCollection({ path: "products", collection });
             seen.push(data);

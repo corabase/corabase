@@ -1,5 +1,5 @@
 /**
- * `updateRecord`: the write an entity action most often makes.
+ * `updateRow`: the write an entity action most often makes.
  */
 import type { CustomizableTable, CorabaseContext, TableUpdate } from "@corabase/cms-types";
 
@@ -16,11 +16,11 @@ import type { CustomizableTable, CorabaseContext, TableUpdate } from "@corabase/
  *
  * ```ts
  * onClick: ({ id, context }) =>
- *     updateRecord(context, "posts", id, { status: "published" }, "Published")
+ *     updateRow(context, "posts", id, { status: "published" }, "Published")
  * ```
  *
  * With the table as a type argument the patch is checked against what an
- * update of it accepts: `updateRecord<typeof posts>(context, "posts", id, { … })`.
+ * update of it accepts: `updateRow<typeof posts>(context, "posts", id, { … })`.
  *
  * @param context the action's `context`
  * @param slug the table's slug
@@ -30,7 +30,7 @@ import type { CustomizableTable, CorabaseContext, TableUpdate } from "@corabase/
  *
  * @group Tables
  */
-export async function updateRecord<T extends CustomizableTable | undefined = undefined>(
+export async function updateRow<T extends CustomizableTable | undefined = undefined>(
     context: CorabaseContext | undefined,
     slug: string | undefined,
     id: string | number | undefined,

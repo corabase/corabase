@@ -1,5 +1,5 @@
 ---
-sourceHash: 668a2ca0790f6f89
+sourceHash: 82586dda32cd98ea
 title: Ações de Entidade
 sidebar_label: Ações de Entidade
 description: Adicione botões de ação personalizados a entidades para arquivamento, publicação, exportação, clonagem e muito mais.
@@ -9,14 +9,14 @@ description: Adicione botões de ação personalizados a entidades para arquivam
 
 Ações de entidade são botões em um registro: publicar, arquivar, clonar ou disparar um
 fluxo de trabalho externo. Elas são declaradas por tabela em `customizeTable`, e
-o `updateRecord` cobre a escrita que a maioria delas realiza.
+o `updateRow` cobre a escrita que a maioria delas realiza.
 
 ## Definindo Ações de Entidade
 
 ```tsx
 // frontend/src/cms/products.tsx
 import React from "react";
-import { customizeTable, updateRecord, resolveSelection } from "@corabase/cms";
+import { customizeTable, updateRow, resolveSelection } from "@corabase/cms";
 import type { CollectionActionsProps } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
 
@@ -29,14 +29,14 @@ function PublishSelected({ selectionController, collection, context }: Collectio
             data: context.data,
             collection
         });
-        for (const id of ids) await updateRecord(context, "products", id, { status: "active" });
+        for (const id of ids) await updateRow(context, "products", id, { status: "active" });
         context.snackbarController?.open({ type: "success", message: `${ids.length} published` });
     };
     return <button onClick={publish}>Publish selected</button>;
 }
 
 export const productsCms = customizeTable<typeof products>("products", {
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
@@ -45,7 +45,7 @@ export const productsCms = customizeTable<typeof products>("products", {
             isEnabled: ({ row }) => row?.status !== "active",
             disabledReason: () => "Already active",
             onClick: ({ id, context }) =>
-                updateRecord<typeof products>(context, "products", id,
+                updateRow<typeof products>(context, "products", id,
                     { status: "active", publishedAt: new Date().toISOString() }, "Product published"),
         },
         {
@@ -67,12 +67,12 @@ export const productsCms = customizeTable<typeof products>("products", {
 Com a tabela como argumento de tipo, `row` em `onClick`, `isEnabled` e
 `disabledReason` é o tipo de linha da tabela, de modo que `row?.status` é verificado contra
 os valores da coluna. Uma entrada também pode ser uma string: a `key` de uma ação
-registrada uma vez em `<CorabaseCMS entityActions>` (ou `<Corabase entityActions>`),
+registrada uma vez em `<CorabaseCMS rowActions>` (ou `<Corabase rowActions>`),
 para ações compartilhadas por várias tabelas.
 
-## `updateRecord`
+## `updateRow`
 
-`updateRecord(context, slug, id, patch, message?)` grava o `patch` em um
+`updateRow(context, slug, id, patch, message?)` grava o `patch` em um
 registro e, em seguida, exibe a `message` como uma notificação de sucesso, quando fornecida.
 
 - Ele grava através de `context.data`, a mesma requisição que o formulário faz, de modo que
@@ -81,7 +81,7 @@ registro e, em seguida, exibe a `message` como uma notificação de sucesso, qua
 - Ele recebe o que o `onClick` de uma ação recebe como está. Um `context` ou
   `id` ausente (uma ação em um registro ainda não criado) não grava nada.
 - Uma gravação recusada lança um erro, e a ação relata o erro ao usuário.
-- `updateRecord<typeof products>(…)` valida o `patch` contra o que uma atualização
+- `updateRow<typeof products>(…)` valida o `patch` contra o que uma atualização
   da tabela aceita. Uma data entra como sua string ISO, conforme o servidor espera.
 
 ## O que é passado para uma ação

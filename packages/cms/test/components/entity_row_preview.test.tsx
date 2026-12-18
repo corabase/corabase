@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 
 /**
  * A reference or relation in a table cell tall enough for more than a line
@@ -22,7 +22,7 @@ jest.mock("../../src/hooks/useSidePanel", () => ({
     useSidePanel: () => ({ open: sidePanelOpen, close: jest.fn(), replace: jest.fn() })
 }));
 jest.mock("../../src/hooks/useEntityDisplay", () => ({
-    useEntityTitle: ({ entity }: { entity: Entity<{ name: string }> }) => ({ value: entity.values.name, loading: false })
+    useRowTitle: ({ entity }: { entity: AdminRow<{ name: string }> }) => ({ value: entity.values.name, loading: false })
 }));
 jest.mock("../../src/hooks/navigation/contexts/CollectionRegistryContext", () => ({
     useCollectionRegistryController: () => ({ getCollection: () => undefined })
@@ -55,7 +55,7 @@ const customers: AdminCollection = {
     }
 };
 
-const karen: Entity<Record<string, unknown>> = {
+const karen: AdminRow<Record<string, unknown>> = {
     id: "c-17",
     path: "customers",
     values: { name: "Karen Johnson", company: "", email: "karen@example.com", city: "Lisbon" }

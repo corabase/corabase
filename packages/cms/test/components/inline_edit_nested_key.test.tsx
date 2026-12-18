@@ -20,7 +20,7 @@
 import React from "react";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { AdminCollection, CorabaseContext, SelectedCellProps, StringProperty, Entity } from "@corabase/cms-types";
+import type { AdminCollection, CorabaseContext, SelectedCellProps, StringProperty, AdminRow } from "@corabase/cms-types";
 import type { DataCollectionTableController, OnCellValueChangeParams } from "@corabase/app";
 
 // jsdom has no ResizeObserver; the popup observes its own size to stay on screen.
@@ -38,7 +38,7 @@ const saves: SaveCall[] = [];
 
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
-        saveEntityWithCallbacks: async (props: SaveCall & { afterSave?: () => void }) => {
+        saveRowWithCallbacks: async (props: SaveCall & { afterSave?: () => void }) => {
             saves.push({ values: props.values, previousValues: props.previousValues });
             props.afterSave?.();
         },
@@ -81,7 +81,7 @@ const collection: AdminCollection<Customer> = {
     }
 };
 
-const entity: Entity<Customer> = {
+const entity: AdminRow<Customer> = {
     id: "1",
     path: "customers",
     values: { address: { street: "Old St", city: "Berlin" }, tags: ["a", "b"] }
@@ -107,7 +107,7 @@ describe("inline editing a key inside a map", () => {
                 onValueUpdated: () => undefined,
                 setError: () => undefined,
                 data: entity
-            } satisfies OnCellValueChangeParams<unknown, Entity<Customer>>);
+            } satisfies OnCellValueChangeParams<unknown, AdminRow<Customer>>);
         });
     };
 
@@ -166,7 +166,7 @@ describe("inline editing a key inside a map", () => {
         };
         const streetProperty: StringProperty = { type: "string", name: "Street" };
 
-        function StreetCell({ row }: { row: Entity<Customer> }) {
+        function StreetCell({ row }: { row: AdminRow<Customer> }) {
             const { onValueChange } = useCollectionInlineEditor<Customer>({
                 path: "customers",
                 collection,

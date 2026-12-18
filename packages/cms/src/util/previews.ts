@@ -1,5 +1,5 @@
 import type { AdminCollection, Property } from "@corabase/cms-types";
-import { getTitlePropertyKey, getTitlePropertyKeyForValues } from "@corabase/app";
+import { getTitlePropertyKeyForValues } from "@corabase/app";
 import { isPropertyBuilder } from "@corabase/cms-types";
 
 /**
@@ -10,27 +10,24 @@ import { isPropertyBuilder } from "@corabase/cms-types";
  * they had drifted, and only one of the two copies had learned to keep
  * relations out of the list.
  */
-export { getEntityPreviewKeys } from "@corabase/app";
+export { getRowPreviewKeys } from "@corabase/app";
 
 /**
  * The property that fills the title slot for a collection.
  *
  * Ranking lives in `@corabase/common` so every surface (list rows, cards,
- * board cards, detail header, relation chips) agrees on what an entity is
+ * board cards, detail header, relation chips) agrees on what a row is
  * called. Identifiers are excluded from the property *schema* — primary keys,
- * foreign keys, UUID columns — not from the key name.
+ * foreign keys, UUID columns — not from the key name. One implementation, in
+ * `@corabase/app`.
  */
-export function getEntityTitlePropertyKey<M extends Record<string, unknown>>(
-    collection: AdminCollection<M>
-): string | undefined {
-    return getTitlePropertyKey(collection);
-}
+export { getRowTitlePropertyKey } from "@corabase/app";
 
 /**
- * Same as {@link getEntityTitlePropertyKey}, but skips candidates that carry
+ * Same as {@link getRowTitlePropertyKey}, but skips candidates that carry
  * no readable value for this particular entity (empty, or an opaque id).
  */
-export function getEntityTitlePropertyKeyForEntity<M extends Record<string, unknown>>(
+export function getRowTitlePropertyKeyForRow<M extends Record<string, unknown>>(
     collection: AdminCollection<M>,
     values: Record<string, unknown> | undefined,
     entityId?: string | number

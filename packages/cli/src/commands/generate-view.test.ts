@@ -204,24 +204,24 @@ describe("a screen", () => {
 });
 
 describe("a record tab (--collection)", () => {
-    it("adds an entityViews entry to the table's customizeTable, importing the component", () => {
+    it("adds an rowViews entry to the table's customizeTable, importing the component", () => {
         const plan = planGenerateView({ projectRoot: project, slug: "audit-trail", collection: "posts" });
         write(plan);
 
         const posts = read("frontend/src/cms/posts.tsx");
-        expect(posts).toMatch(/customizeTable<typeof posts>\("posts", \{\n {4}entityViews: \[\n {8}\{\n {12}key: "audit-trail",\n {12}name: "Audit trail",\n {12}Builder: AuditTrailView\n {8}\}\n {4}\],\n {4}icon:/);
+        expect(posts).toMatch(/customizeTable<typeof posts>\("posts", \{\n {4}rowViews: \[\n {8}\{\n {12}key: "audit-trail",\n {12}name: "Audit trail",\n {12}Builder: AuditTrailView\n {8}\}\n {4}\],\n {4}icon:/);
         expect(posts).toContain('import { AuditTrailView } from "../views/AuditTrailView";');
         expect(syntaxErrors("posts.tsx", posts)).toEqual([]);
 
         const view = read("frontend/src/views/AuditTrailView.tsx");
-        expect(view).toContain("EntityCustomViewParams");
+        expect(view).toContain("RowCustomViewParams");
         expect(view).toContain("export function AuditTrailView");
         // A screen's list is not touched by a record tab, and neither is the schema.
         expect(fs.existsSync(path.join(project, "frontend/src/views/index.ts"))).toBe(false);
         expect(plan.files.map(f => path.relative(project, f.path)).some(file => file.startsWith("backend/"))).toBe(false);
     });
 
-    it("appends to an entityViews list that exists, and does not add a key twice", () => {
+    it("appends to an rowViews list that exists, and does not add a key twice", () => {
         write(planGenerateView({ projectRoot: project, slug: "audit-trail", collection: "posts" }));
         write(planGenerateView({ projectRoot: project, slug: "preview", collection: "posts" }));
         const posts = read("frontend/src/cms/posts.tsx");
@@ -272,27 +272,27 @@ ${body}
 
     it("adds the list as the first option when there is none", () => {
         const updated = register(customization(""));
-        expect(updated).toContain("customizeTable(\"orders\", {\n    entityViews: [\n        {\n            key: \"audit\",");
+        expect(updated).toContain("customizeTable(\"orders\", {\n    rowViews: [\n        {\n            key: \"audit\",");
         expect(syntaxErrors("orders.tsx", String(updated))).toEqual([]);
     });
 
     it("fills an empty options object, and is not fooled by braces in strings or regexes", () => {
         const source = `export const a = customizeTable("orders", {});\nconst s = "{ not code }";\n`;
         const updated = registerEntityView(source, source.indexOf("{}"), view);
-        expect(updated).toMatch(/customizeTable\("orders", \{\n {4}entityViews: \[[\s\S]*?\]\n\}\);/);
+        expect(updated).toMatch(/customizeTable\("orders", \{\n {4}rowViews: \[[\s\S]*?\]\n\}\);/);
         expect(syntaxErrors("orders.tsx", String(updated))).toEqual([]);
     });
 
     it("recognises a view registered by key, in either form", () => {
-        expect(register(customization("    entityViews: [\"audit\"],"))).toBe("already");
-        expect(register(customization("    entityViews: [{ key: \"audit\", name: \"A\" }],"))).toBe("already");
+        expect(register(customization("    rowViews: [\"audit\"],"))).toBe("already");
+        expect(register(customization("    rowViews: [{ key: \"audit\", name: \"A\" }],"))).toBe("already");
     });
 
-    it("does not reach into a nested entityViews", () => {
-        const source = customization("    nested: { entityViews: [] },");
+    it("does not reach into a nested rowViews", () => {
+        const source = customization("    nested: { rowViews: [] },");
         const updated = String(register(source));
-        expect(updated).toContain("customizeTable(\"orders\", {\n    entityViews: [");
-        expect(updated).toContain("nested: { entityViews: [] }");
+        expect(updated).toContain("customizeTable(\"orders\", {\n    rowViews: [");
+        expect(updated).toContain("nested: { rowViews: [] }");
     });
 });
 

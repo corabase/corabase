@@ -1,4 +1,4 @@
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
 import { joinParts, money } from "./lib/display";
 import { LOCALE_LABELS } from "./lib/locales";
@@ -6,7 +6,7 @@ import { LOCALE_LABELS } from "./lib/locales";
 export const productsCms = customizeTable<typeof products>("products", {
     icon: "Package",
     group: "E-Commerce",
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
@@ -15,7 +15,7 @@ export const productsCms = customizeTable<typeof products>("products", {
             isEnabled: ({ row }) => row?.status !== "active",
             disabledReason: () => "Already live in the store",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, { status: "active" }, "Product published")
+                updateRow(context, collection?.slug ?? path, id, { status: "active" }, "Product published")
         },
         {
             key: "restock",
@@ -25,7 +25,7 @@ export const productsCms = customizeTable<typeof products>("products", {
             isEnabled: ({ row }) => row?.status !== "archived",
             disabledReason: () => "Archived products can't be restocked",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id,
+                updateRow(context, collection?.slug ?? path, id,
                     { stock_quantity: Number(row.stock_quantity ?? 0) + 50 },
                     "Added 50 units to stock")
         },
@@ -38,7 +38,7 @@ export const productsCms = customizeTable<typeof products>("products", {
                 ? "Already featured"
                 : "Only live products can be featured",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, { is_featured: true }, "Featured on the homepage")
+                updateRow(context, collection?.slug ?? path, id, { is_featured: true }, "Featured on the homepage")
         },
         {
             key: "archive",
@@ -47,7 +47,7 @@ export const productsCms = customizeTable<typeof products>("products", {
             isEnabled: ({ row }) => row?.status !== "archived",
             disabledReason: () => "Already archived",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, { status: "archived", is_featured: false }, "Product archived")
+                updateRow(context, collection?.slug ?? path, id, { status: "archived", is_featured: false }, "Product archived")
         }
     ],
     defaultViewMode: "cards",

@@ -7,14 +7,14 @@
  * A create sets the form's status to "existing", and the `entity` prop names
  * the new record only once the caller hands it back. A caller that does not —
  * the binding or the headless form used on its own — left an existing form
- * with no record behind it: `EntityFormBinding` threw "Form has not been
- * initialised" on the next render, and `EntityForm` re-seeded itself with the
+ * with no record behind it: `RowFormBinding` threw "Form has not been
+ * initialised" on the next render, and `AdminRowForm` re-seeded itself with the
  * collection's defaults and refused the next Save for want of an id.
  */
 import React from "react";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, render } from "@testing-library/react";
-import type { AdminCollection, EntityCustomViewParams, FormContext, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -25,13 +25,13 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 
 type Post = Record<string, unknown>;
 
-const create = jest.fn(async (values: Post) => ({ id: "9", path: "posts", values } as Entity<Post>));
-const update = jest.fn(async (id: string | number, values: Post) => ({ id, path: "posts", values } as Entity<Post>));
+const create = jest.fn(async (values: Post) => ({ id: "9", path: "posts", values } as AdminRow<Post>));
+const update = jest.fn(async (id: string | number, values: Post) => ({ id, path: "posts", values } as AdminRow<Post>));
 
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined }),
         useData: () => ({ table: () => ({ create, update, find: async () => ({ data: [] }) }) }),
@@ -55,8 +55,8 @@ jest.mock("../../src/hooks/navigation/contexts/CollectionRegistryContext", () =>
     })
 }));
 
-import { EntityFormBinding } from "../../src/form/EntityFormBinding";
-import { EntityForm } from "../../src/form/EntityForm";
+import { RowFormBinding } from "../../src/form/EntityFormBinding";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { rowOf, saving } from "../helpers/form_rows";
 
 const collection: AdminCollection = {
@@ -69,7 +69,7 @@ const collection: AdminCollection = {
 };
 
 let context: FormContext<Post>;
-function Capture({ formContext }: EntityCustomViewParams<Post>) {
+function Capture({ formContext }: RowCustomViewParams<Post>) {
     context = formContext;
     return null;
 }
@@ -99,8 +99,8 @@ beforeEach(() => {
 });
 
 describe("after a create", () => {
-    it("EntityFormBinding edits the record it created", async () => {
-        render(<EntityFormBinding<Post>
+    it("RowFormBinding edits the record it created", async () => {
+        render(<RowFormBinding<Post>
             path="posts"
             collection={collection}
             initialStatus="new"
@@ -114,9 +114,9 @@ describe("after a create", () => {
         expect(update.mock.calls[0][1]).toEqual({ title: "Hello again" });
     });
 
-    it("the headless EntityForm edits the record it created", async () => {
+    it("the headless AdminRowForm edits the record it created", async () => {
         const submitted: Post[] = [];
-        render(<EntityForm<Post>
+        render(<AdminRowForm<Post>
             path="posts"
             collection={collection}
             initialStatus="new"

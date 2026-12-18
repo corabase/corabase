@@ -1,6 +1,6 @@
 import { MAX_LIST_LIMIT } from "@corabase/types";
 import type { FindParams } from "@corabase/types";
-import type { TableAccessor, Entity } from "@corabase/cms-types";
+import type { TableAccessor, AdminRow } from "@corabase/cms-types";
 
 import { isConnectionLostError } from "../../util/realtime";
 
@@ -23,7 +23,7 @@ export interface CollectionWindowState<M extends Record<string, unknown> = Recor
      * view that is still showing its previous rows keeps them instead of
      * flashing a partial list.
      */
-    rows: Entity<M>[] | undefined;
+    rows: AdminRow<M>[] | undefined;
     /**
      * The same rows by position, with `undefined` where a row exists but has
      * not been read — the rows above a scroll position the window was
@@ -32,7 +32,7 @@ export interface CollectionWindowState<M extends Record<string, unknown> = Recor
      * case for a window no view reports a range to: `rows` is then complete
      * from the first row.
      */
-    sparse?: (Entity<M> | undefined)[];
+    sparse?: (AdminRow<M> | undefined)[];
     /** Rows not yet on screen are being read: the first page, or the next one. */
     loading: boolean;
     error: Error | undefined;
@@ -53,7 +53,7 @@ export interface CollectionWindowOptions<M extends Record<string, unknown>> {
      * Applied to every page as it arrives, before it is merged — the panel's
      * own `afterRead`, for instance.
      */
-    process?: (rows: Entity<M>[]) => Promise<Entity<M>[]> | Entity<M>[];
+    process?: (rows: AdminRow<M>[]) => Promise<AdminRow<M>[]> | AdminRow<M>[];
     /**
      * When the subscription fails, read the first page once instead of
      * reporting the failure (which is only reported if that read fails too).
@@ -79,7 +79,7 @@ export interface CollectionWindowOptions<M extends Record<string, unknown>> {
      * between the first page and `offset` are not read until a view scrolls
      * to them. `target` should cover them.
      */
-    seed?: { offset: number; rows: Entity<M>[] };
+    seed?: { offset: number; rows: AdminRow<M>[] };
     onChange: (state: CollectionWindowState<M>) => void;
 }
 
@@ -88,7 +88,7 @@ export interface CollectionWindowOptions<M extends Record<string, unknown>> {
  * read at. The version moves on with every push that says the collection
  * changed, so a row read before the last push is stale.
  */
-type Slot<M extends Record<string, unknown>> = { row: Entity<M>; version: number };
+type Slot<M extends Record<string, unknown>> = { row: AdminRow<M>; version: number };
 
 /**
  * The quiet time between two re-reads of the rows held past the first page.
@@ -164,7 +164,7 @@ export class CollectionWindow<M extends Record<string, unknown>> {
     private readonly holdUntil: number;
 
     private target: number;
-    private head: Entity<M>[] | undefined;
+    private head: AdminRow<M>[] | undefined;
     /** The first page came back full, so there may be more past it. */
     private headFull = false;
     /**
@@ -290,13 +290,13 @@ export class CollectionWindow<M extends Record<string, unknown>> {
      * row from the first — the offset of the first of them, and how many
      * rows the window holds in all. See {@link CollectionWindowOptions.seed}.
      */
-    snapshot(): { offset: number; rows: Entity<M>[]; held: number } {
+    snapshot(): { offset: number; rows: AdminRow<M>[]; held: number } {
         const held = this.head === undefined ? 0 : this.head.length + this.slots.length;
         if (!this.range) return { offset: 0, rows: this.rows().rows, held };
         const margin = this.pageSize;
         const from = Math.max(0, this.range.start - margin);
         const to = this.range.end + margin;
-        const rows: Entity<M>[] = [];
+        const rows: AdminRow<M>[] = [];
         let offset: number | undefined;
         if (from < this.pageSize && this.head) {
             for (let i = from; i < Math.min(to, this.head.length); i++) rows.push(this.head[i]);
@@ -325,7 +325,7 @@ export class CollectionWindow<M extends Record<string, unknown>> {
     }
 
     private readHeadOnce(reportFailure: boolean, liveError?: Error): void {
-        let request: Promise<{ data: Entity<M>[] }>;
+        let request: Promise<{ data: AdminRow<M>[] }>;
         try {
             request = Promise.resolve(this.accessor.find(this.oneShot(this.pageSize)));
         } catch (error) {
@@ -360,10 +360,10 @@ export class CollectionWindow<M extends Record<string, unknown>> {
         this.emit();
     }
 
-    private async receiveHead(rows: Entity<M>[] | undefined): Promise<void> {
+    private async receiveHead(rows: AdminRow<M>[] | undefined): Promise<void> {
         const sequence = ++this.headSequence;
         const raw = rows ?? [];
-        let processed: Entity<M>[];
+        let processed: AdminRow<M>[];
         try {
             processed = await this.process(raw);
         } catch (error) {
@@ -529,7 +529,7 @@ export class CollectionWindow<M extends Record<string, unknown>> {
         const span = to - from;
         if (span <= 0) return;
         const version = this.version;
-        const fresh: Entity<M>[] = [];
+        const fresh: AdminRow<M>[] = [];
         let ended = false;
         let offset = this.pageSize + from;
         try {
@@ -581,7 +581,7 @@ export class CollectionWindow<M extends Record<string, unknown>> {
         return { ...this.query, limit, ...(offset !== undefined && { offset }), count: "none" };
     }
 
-    private async process(rows: Entity<M>[]): Promise<Entity<M>[]> {
+    private async process(rows: AdminRow<M>[]): Promise<AdminRow<M>[]> {
         return this.options.process ? await this.options.process(rows) : rows;
     }
 
@@ -607,8 +607,8 @@ export class CollectionWindow<M extends Record<string, unknown>> {
                 this.settled = true;
             }
         }
-        let rows: Entity<M>[] | undefined;
-        let sparse: (Entity<M> | undefined)[] | undefined;
+        let rows: AdminRow<M>[] | undefined;
+        let sparse: (AdminRow<M> | undefined)[] | undefined;
         if (this.settled) {
             const built = this.rows();
             rows = built.rows;
@@ -629,14 +629,14 @@ export class CollectionWindow<M extends Record<string, unknown>> {
      * first page counting as read now — with gaps kept as positions in
      * `sparse`, and the offset each position stands for.
      */
-    private rows(): { rows: Entity<M>[]; sparse?: (Entity<M> | undefined)[]; offsets: number[] } {
+    private rows(): { rows: AdminRow<M>[]; sparse?: (AdminRow<M> | undefined)[]; offsets: number[] } {
         const head = this.head ?? [];
         if (this.slots.length === 0) {
             return { rows: head, offsets: head.map((_, i) => i) };
         }
         // Which copy of each id to keep: the newest version, then the first.
         const keep = new Map<string, { version: number; offset: number }>();
-        const consider = (row: Entity<M>, version: number, offset: number) => {
+        const consider = (row: AdminRow<M>, version: number, offset: number) => {
             const key = String(row.id);
             const held = keep.get(key);
             if (!held || version > held.version) keep.set(key, { version, offset });
@@ -645,11 +645,11 @@ export class CollectionWindow<M extends Record<string, unknown>> {
         this.slots.forEach((slot, i) => {
             if (slot) consider(slot.row, slot.version, this.pageSize + i);
         });
-        const rows: Entity<M>[] = [];
-        const positions: (Entity<M> | undefined)[] = [];
+        const rows: AdminRow<M>[] = [];
+        const positions: (AdminRow<M> | undefined)[] = [];
         const offsets: number[] = [];
         let gaps = false;
-        const place = (row: Entity<M> | undefined, offset: number) => {
+        const place = (row: AdminRow<M> | undefined, offset: number) => {
             if (row && keep.get(String(row.id))?.offset !== offset) return;
             if (row) rows.push(row);
             else gaps = true;

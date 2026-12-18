@@ -1,13 +1,13 @@
-import { normalizeToEntityRelation } from "../src/util/normalize_entity_relation";
-import { EntityRelation } from "../src/types/entity_values";
+import { normalizeToRowRelation } from "../src/util/normalize_entity_relation";
+import { RowRelation } from "../src/types/entity_values";
 
 // ─────────────────────────────────────────────────────────────
-// normalizeToEntityRelation
+// normalizeToRowRelation
 // ─────────────────────────────────────────────────────────────
-describe("normalizeToEntityRelation", () => {
-    it("returns the same instance if already a EntityRelation", () => {
-        const rel = new EntityRelation("123", "users");
-        const result = normalizeToEntityRelation(rel);
+describe("normalizeToRowRelation", () => {
+    it("returns the same instance if already a RowRelation", () => {
+        const rel = new RowRelation("123", "users");
+        const result = normalizeToRowRelation(rel);
         expect(result).toBe(rel);
     });
 
@@ -15,8 +15,8 @@ describe("normalizeToEntityRelation", () => {
         const obj = { __type: "relation",
 id: "abc",
 path: "posts" };
-        const result = normalizeToEntityRelation(obj);
-        expect(result).toBeInstanceOf(EntityRelation);
+        const result = normalizeToRowRelation(obj);
+        expect(result).toBeInstanceOf(RowRelation);
         expect(result!.id).toBe("abc");
         expect(result!.path).toBe("posts");
     });
@@ -27,8 +27,8 @@ path: "posts" };
             path: "products",
             isEntityRelation: () => true
         };
-        const result = normalizeToEntityRelation(obj);
-        expect(result).toBeInstanceOf(EntityRelation);
+        const result = normalizeToRowRelation(obj);
+        expect(result).toBeInstanceOf(RowRelation);
         expect(result!.id).toBe(42);
         expect(result!.path).toBe("products");
     });
@@ -36,25 +36,25 @@ path: "posts" };
     it("returns null for a plain object without relation markers", () => {
         const obj = { id: "x",
 path: "users" };
-        expect(normalizeToEntityRelation(obj)).toBeNull();
+        expect(normalizeToRowRelation(obj)).toBeNull();
     });
 
     it("returns null for null", () => {
-        expect(normalizeToEntityRelation(null)).toBeNull();
+        expect(normalizeToRowRelation(null)).toBeNull();
     });
 
     it("returns null for undefined", () => {
-        expect(normalizeToEntityRelation(undefined)).toBeNull();
+        expect(normalizeToRowRelation(undefined)).toBeNull();
     });
 
     it("returns null for primitives", () => {
-        expect(normalizeToEntityRelation("string")).toBeNull();
-        expect(normalizeToEntityRelation(42)).toBeNull();
-        expect(normalizeToEntityRelation(true)).toBeNull();
+        expect(normalizeToRowRelation("string")).toBeNull();
+        expect(normalizeToRowRelation(42)).toBeNull();
+        expect(normalizeToRowRelation(true)).toBeNull();
     });
 
     it("returns null for arrays", () => {
-        expect(normalizeToEntityRelation([1, 2, 3])).toBeNull();
+        expect(normalizeToRowRelation([1, 2, 3])).toBeNull();
     });
 
     it("returns null when isEntityRelation() returns false", () => {
@@ -63,7 +63,7 @@ path: "users" };
             path: "posts",
             isEntityRelation: () => false
         };
-        expect(normalizeToEntityRelation(obj)).toBeNull();
+        expect(normalizeToRowRelation(obj)).toBeNull();
     });
 
     // A relation column is a foreign key, and the REST layer returns it as the
@@ -72,33 +72,33 @@ path: "users" };
     // fetched. See `getRelationTargetPath`.
     describe("with a declared target path", () => {
         it("coerces a bare string id", () => {
-            const result = normalizeToEntityRelation("91093fb9", "relation", "companies");
-            expect(result).toBeInstanceOf(EntityRelation);
+            const result = normalizeToRowRelation("91093fb9", "relation", "companies");
+            expect(result).toBeInstanceOf(RowRelation);
             expect(result!.id).toBe("91093fb9");
             expect(result!.path).toBe("companies");
             expect(result!.data).toBeUndefined();
         });
 
         it("coerces a bare number id", () => {
-            const result = normalizeToEntityRelation(42, "relation", "companies");
+            const result = normalizeToRowRelation(42, "relation", "companies");
             expect(result!.id).toBe(42);
             expect(result!.path).toBe("companies");
         });
 
         it("still returns null for an empty string, which is an unset key", () => {
-            expect(normalizeToEntityRelation("", "relation", "companies")).toBeNull();
+            expect(normalizeToRowRelation("", "relation", "companies")).toBeNull();
         });
 
         it("prefers an already-hydrated object over the declared target", () => {
             const obj = { __type: "relation",
 id: "abc",
 path: "posts" };
-            const result = normalizeToEntityRelation(obj, "relation", "companies");
+            const result = normalizeToRowRelation(obj, "relation", "companies");
             expect(result!.path).toBe("posts");
         });
 
         it("leaves a scalar unresolved when no target is declared", () => {
-            expect(normalizeToEntityRelation("91093fb9", "relation")).toBeNull();
+            expect(normalizeToRowRelation("91093fb9", "relation")).toBeNull();
         });
     });
 
@@ -110,8 +110,8 @@ values: { name: "Alice" } };
 id: "ent-1",
 path: "users",
 data };
-        const result = normalizeToEntityRelation(obj);
-        expect(result).toBeInstanceOf(EntityRelation);
+        const result = normalizeToRowRelation(obj);
+        expect(result).toBeInstanceOf(RowRelation);
         expect(result!.data).toBe(data);
     });
 });

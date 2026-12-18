@@ -2,7 +2,7 @@
  * @jest-environment ./test/helpers/los-angeles-tz-environment.cjs
  */
 import { describe, expect, it } from "@jest/globals";
-import type { AdminCollection, DateProperty, Entity } from "@corabase/cms-types";
+import type { AdminCollection, DateProperty, AdminRow } from "@corabase/cms-types";
 
 import { resolveEntitySlots, type CollectionSlotKeys } from "../../src/components/CollectionViewBinding/usePreviewSlots";
 import { formatCollectionDate } from "../../src/util/format_collection_date";
@@ -47,7 +47,7 @@ describe("collection date slot and list date column", () => {
     });
 
     it("shows a date-only 15th as the 15th in the date slot", () => {
-        const entity = { id: 1, path: "orders", values: { due: new Date("2024-03-15T00:00:00Z") } } as Entity<Record<string, unknown>>;
+        const entity = { id: 1, path: "orders", values: { due: new Date("2024-03-15T00:00:00Z") } } as AdminRow<Record<string, unknown>>;
         const slots = resolveEntitySlots(entity, collectionWith("due", dateOnly), slotKeys("due"));
         expect(slots.date?.formatted).toMatch(/Mar 15, 2024/);
     });
@@ -60,7 +60,7 @@ describe("collection date slot and list date column", () => {
 
     it("shows a date in its declared timezone", () => {
         // 20:00 UTC on the 15th is the 16th in Tokyo.
-        const entity = { id: 1, path: "orders", values: { starts: "2024-03-15T20:00:00Z" } } as Entity<Record<string, unknown>>;
+        const entity = { id: 1, path: "orders", values: { starts: "2024-03-15T20:00:00Z" } } as AdminRow<Record<string, unknown>>;
         const slots = resolveEntitySlots(entity, collectionWith("starts", inTokyo), slotKeys("starts"));
         expect(slots.date?.formatted).toMatch(/Mar 16, 2024/);
     });

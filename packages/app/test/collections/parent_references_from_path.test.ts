@@ -1,5 +1,5 @@
 import { getParentReferencesFromPath } from "../../src/collections/parent_references_from_path";
-import { CollectionConfig, EntityReference } from "@corabase/cms-types";
+import { CollectionConfig, RowReference } from "@corabase/cms-types";
 
 function makeCollection(overrides: Partial<CollectionConfig> = {}): CollectionConfig {
     return {
@@ -28,7 +28,7 @@ describe("getParentReferencesFromPath", () => {
             collections
         });
         expect(result).toHaveLength(1);
-        expect(result[0]).toBeInstanceOf(EntityReference);
+        expect(result[0]).toBeInstanceOf(RowReference);
         expect(result[0].id).toBe("123");
         expect(result[0].path).toBe("products");
     });

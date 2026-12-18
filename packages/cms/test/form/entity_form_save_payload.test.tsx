@@ -5,8 +5,8 @@ import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { CorabaseApiError } from "@corabase/types";
-import { type PostgresProperties, type Entity } from "@corabase/cms-types";
-import type { AdminCollection, EntityCustomViewParams, FormContext } from "@corabase/cms-types";
+import { type PostgresProperties, type AdminRow } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -18,7 +18,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -31,7 +31,7 @@ jest.mock("@corabase/app", () => {
 });
 
 import { AuthControllerContext, CustomizationControllerContext, CorabaseI18nProvider } from "@corabase/app";
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { rowOf, saving } from "../helpers/form_rows";
 import { fakeAuthController, fakeCustomization, fakeUser } from "../helpers/fakes";
 
@@ -60,12 +60,12 @@ const collection: AdminCollection = { slug: "posts", name: "Posts", properties }
 
 let context: FormContext<Post>;
 
-function CaptureContext({ formContext }: EntityCustomViewParams<Post>) {
+function CaptureContext({ formContext }: RowCustomViewParams<Post>) {
     context = formContext;
     return null;
 }
 
-function entityOf(values: Post): Entity<Post> {
+function entityOf(values: Post): AdminRow<Post> {
     return { id: "1", path: "posts", values };
 }
 
@@ -74,8 +74,8 @@ function entityOf(values: Post): Entity<Post> {
  * only captures the form's context; without it the real fields render, which
  * needs the two controllers they read.
  */
-function formFor(values: Post, onSubmit: (values: Post) => Promise<Entity<Post>>, withBuilder = true, locale = "en") {
-    const form = <EntityForm<Post>
+function formFor(values: Post, onSubmit: (values: Post) => Promise<AdminRow<Post>>, withBuilder = true, locale = "en") {
+    const form = <AdminRowForm<Post>
         path="posts"
         id="1"
         collection={collection}
@@ -105,7 +105,7 @@ function recordingSubmit(stored: () => Post) {
     return { payloads, onSubmit };
 }
 
-describe("EntityForm: what a save of a stored record sends", () => {
+describe("AdminRowForm: what a save of a stored record sends", () => {
 
     it("sends an edited date", async () => {
         const stored: Post = { title: "Hello", publishedAt: new Date("2026-01-01T10:00:00Z") };
@@ -142,7 +142,7 @@ describe("EntityForm: what a save of a stored record sends", () => {
 
 });
 
-describe("EntityForm: a record changed elsewhere while the form is open", () => {
+describe("AdminRowForm: a record changed elsewhere while the form is open", () => {
 
     it("a field left alone follows the change, and the save does not write it back", async () => {
         const v1: Post = { title: "T", price: 10 };
@@ -257,7 +257,7 @@ describe("EntityForm: a record changed elsewhere while the form is open", () => 
     it("an autosave sends only what was edited here", async () => {
         const v1: Post = { title: "T", price: 10 };
         const { payloads, onSubmit } = recordingSubmit(() => v1);
-        render(<EntityForm<Post>
+        render(<AdminRowForm<Post>
             path="posts"
             id="1"
             collection={{ slug: "posts", name: "Posts", properties, formAutoSave: true }}
@@ -280,12 +280,12 @@ describe("EntityForm: a record changed elsewhere while the form is open", () => 
 
 });
 
-describe("EntityForm: a string transform reaches the save", () => {
+describe("AdminRowForm: a string transform reaches the save", () => {
 
     it("sends the trimmed, lowercased value validation passed", async () => {
         const stored: Post = { slug: "old" };
         const { payloads, onSubmit } = recordingSubmit(() => stored);
-        render(<EntityForm<Post>
+        render(<AdminRowForm<Post>
             path="posts"
             id="1"
             collection={{
@@ -317,7 +317,7 @@ describe("EntityForm: a string transform reaches the save", () => {
 
 });
 
-describe("EntityForm: a save the server refuses field by field", () => {
+describe("AdminRowForm: a save the server refuses field by field", () => {
     it("marks each field the server names, under the property it belongs to", async () => {
         const stored: Post = { title: "Hello", price: 1, address: { street: "Main 1", city: "Rome" } };
         const refusal = new CorabaseApiError("Invalid values", {

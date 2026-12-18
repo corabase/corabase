@@ -2,7 +2,7 @@ import type { Properties } from "@corabase/cms-types";
 
 import React, { useCallback } from "react";
 import { useAuthController, useTranslation, useSlot } from "@corabase/app";
-import { CollectionActionsProps, EntityTableController, EntitySelectionController, SelectionQuery, AdminCollection, ViewMode } from "@corabase/cms-types";
+import { CollectionActionsProps, AdminTableController, AdminSelectionController, SelectionQuery, AdminCollection, ViewMode } from "@corabase/cms-types";
 import { ErrorBoundary, iconSize } from "@corabase/ui";
 import { IconButton, Skeleton, Tooltip, XIcon } from "@corabase/ui";
 import { ClearFilterSortButton } from "../ClearFilterSortButton";
@@ -24,8 +24,8 @@ export type CollectionViewStartActionsProps<M extends Record<string, unknown>> =
     path: string;
     relativePath: string;
     parentCollectionSlugs: string[], parentEntityIds: string[];
-    selectionController: EntitySelectionController<M>;
-    tableController: EntityTableController<M>;
+    selectionController: AdminSelectionController<M>;
+    tableController: AdminTableController<M>;
     collectionEntitiesCount?: number;
     /**
      * Number of records the current filters and search resolve to, rendered at

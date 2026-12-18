@@ -8,7 +8,7 @@
  * row did nothing.
  */
 import React from "react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
@@ -19,7 +19,7 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 
 jest.mock("@corabase/app", () => {
     const actual = jest.requireActual("@corabase/app") as Record<string, unknown>;
-    const customization = { plugins: [], propertyConfigs: {}, locale: undefined, entityActions: [], resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, locale: undefined, rowActions: [], resolvedSlots: [] };
     const translation = { t: (key: string) => key };
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
@@ -41,9 +41,9 @@ import { CollectionListViewBinding } from "../../src/components/CollectionViewBi
 import { useEntitySelectionController } from "../../src/components/CollectionViewBinding/useSelectionController";
 
 const collection: AdminCollection = { slug: "products", name: "Products", properties: { name: { type: "string", name: "Name" } } };
-const rows: Entity[] = [0, 1, 2].map((i) => ({ id: `id_${i}`, path: "products", values: { name: `Product ${i}` } }));
+const rows: AdminRow[] = [0, 1, 2].map((i) => ({ id: `id_${i}`, path: "products", values: { name: `Product ${i}` } }));
 
-function List({ onEntityClick }: { onEntityClick: (entity: Entity) => void }) {
+function List({ onEntityClick }: { onEntityClick: (entity: AdminRow) => void }) {
     const selectionController = useEntitySelectionController();
     const tableController = React.useMemo(() => ({
         data: rows, dataLoading: false, noMoreToLoad: true, itemCount: rows.length,
@@ -59,7 +59,7 @@ function List({ onEntityClick }: { onEntityClick: (entity: Entity) => void }) {
 }
 
 async function renderList() {
-    const onEntityClick = jest.fn<(entity: Entity) => void>();
+    const onEntityClick = jest.fn<(entity: AdminRow) => void>();
     await act(async () => {
         render(<List onEntityClick={onEntityClick}/>);
     });

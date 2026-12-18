@@ -7,7 +7,7 @@ import { cls } from "@corabase/ui";
  */
 const MAX_INLINE_ITEMS = 3;
 
-export type InlineEntityListPreviewProps<T> = {
+export type InlineRowListPreviewProps<T> = {
     items: T[];
     renderItem: (item: T, index: number) => React.ReactNode;
     max?: number;
@@ -21,12 +21,12 @@ export type InlineEntityListPreviewProps<T> = {
  *
  * @group Preview components
  */
-export function InlineEntityListPreview<T>({
+export function InlineRowListPreview<T>({
     items,
     renderItem,
     max = MAX_INLINE_ITEMS,
     className
-}: InlineEntityListPreviewProps<T>) {
+}: InlineRowListPreviewProps<T>) {
 
     if (!items || items.length === 0) return null;
 

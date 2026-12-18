@@ -18,7 +18,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
         orderField: "__order"
     },
     fieldOrder: ["title", "slug", "status", "body", "cover", "author", "tags"],
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",

@@ -1,5 +1,5 @@
 ---
-sourceHash: 248bdaa35d935005
+sourceHash: 164de2d09f52585e
 title: customizeTable
 sidebar_label: customizeTable
 description: "customizeTable définit en quoi la collection d'une table diffère de ce que le CMS dérive : libellés, icône, vues, kanban, emplacements d'affichage, disposition du formulaire, actions et options par champ avec des composants React importés par valeur. Chaque option, avec son type et son effet."
@@ -13,7 +13,7 @@ de votre code React, de sorte qu'un champ personnalisé est un composant que vou
 
 ```tsx
 // frontend/src/cms/posts.tsx
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 import type { posts } from "../../../backend/schema/posts";
 import { CustomMarkdownEditor } from "../../../../../components/CustomMarkdownEditor";
 
@@ -48,7 +48,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
         orgId:   { hidden: true },
     },
 
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
@@ -56,7 +56,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
             collapsed: false,
             isEnabled: ({ row }) => row?.status !== "published",
             onClick: ({ id, context }) =>
-                updateRecord(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published"),
+                updateRow(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published"),
         },
     ],
 });
@@ -106,7 +106,7 @@ qui nomme un champ et chaque valeur d'enum sont vérifiés par rapport à la tab
 | `kanban.orderField` | une colonne de texte |
 | `enumLabels`, `enumOrder` | les valeurs que la colonne peut contenir ; une colonne sans ensemble fermé n'accepte ni l'un ni l'autre |
 | options de champ | celles du type de la colonne : `multiline` sur une colonne de texte, `format` sur un nombre |
-| `entityActions[].onClick` et équivalents | `row` correspond au `InferRow` de la table |
+| `rowActions[].onClick` et équivalents | `row` correspond au `InferRow` de la table |
 
 `defineTable("blog_posts", { slug: "posts", … })` est personnalisé sous la forme
 `customizeTable<typeof posts>("posts", …)` : toujours un seul argument de type. Sans
@@ -164,7 +164,7 @@ Chaque clé est facultative. Une clé omise conserve ce que le panneau a dériv�
 | `icon` | `string \| ReactNode` | Un nom d'icône Lucide (`"FileText"`) ou un élément. |
 | `group` | `string` | Le groupe de navigation. |
 | `hideFromNavigation` | `boolean` | Absent du tiroir. Toujours accessible par URL et comme cible de référence. |
-| `hideFromEntityViews` | `boolean` | N'est pas proposé comme onglet sur les enregistrements des tables qui lui sont liées. |
+| `hideFromRowViews` | `boolean` | N'est pas proposé comme onglet sur les enregistrements des tables qui lui sont liées. |
 
 ### Vues
 
@@ -225,8 +225,8 @@ Voir [Filtres et tri](/docs/frontend/view-modes/#filters-presets-and-sort).
 | `selectionEnabled` | `boolean` | Les lignes peuvent être sélectionnées. |
 | `selectionController` | `SelectionController` | Une sélection gérée en dehors de la vue (`useSelectionController`). |
 | `exportable` | `boolean \| ExportConfig` | Indique si la barre d'outils propose l'exportation, et des colonnes supplémentaires pour celle-ci. Voir [Import et export](/docs/frontend/data-import-export/). |
-| `openEntityMode` | `"side_panel" \| "full_screen" \| "split" \| "dialog"` | La façon dont un enregistrement s'ouvre. |
-| `defaultEntityAction` | `"view" \| "edit"` | Détermine si cliquer sur un enregistrement l'ouvre en lecture ou en édition. |
+| `openRowMode` | `"side_panel" \| "full_screen" \| "split" \| "dialog"` | La façon dont un enregistrement s'ouvre. |
+| `defaultRowAction` | `"view" \| "edit"` | Détermine si cliquer sur un enregistrement l'ouvre en lecture ou en édition. |
 | `sideDialogWidth` | `number \| string` | La largeur du panneau latéral dans lequel s'ouvre un enregistrement. |
 | `defaultSelectedView` | `string \| DefaultSelectedViewBuilder` | L'onglet sur lequel un enregistrement s'ouvre par défaut. |
 
@@ -265,10 +265,10 @@ Chaque section prend :
 
 | Option | Type | Effet |
 |---|---|---|
-| `entityActions` | `(string \| TableEntityAction)[]` | Actions sur un enregistrement. Un objet, ou la clé d'une action enregistrée sur `<CorabaseCMS entityActions>`. Voir [Actions d'entité](/docs/frontend/entity-actions/). |
+| `rowActions` | `(string \| TableRowAction)[]` | Actions sur un enregistrement. Un objet, ou la clé d'une action enregistrée sur `<CorabaseCMS rowActions>`. Voir [Actions d'entité](/docs/frontend/entity-actions/). |
 | `disableDefaultActions` | `("edit" \| "copy" \| "delete")[]` | Actions intégrées que cette table ne propose pas. |
-| `resetPasswordAction` | `false \| TableEntityAction` | Table d'authentification uniquement (`defineAuthTable`) : `false` supprime l'action de réinitialisation de mot de passe intégrée, une action la remplace (proposée quel que soit le support de l'adaptateur d'authentification : son backend vous appartient). Ignoré, avec un avertissement, sur toute autre table. |
-| `entityViews` | `(string \| TableEntityView)[]` | Onglets supplémentaires sur un enregistrement. Voir [Vues d'entité](/docs/frontend/entity-views/). |
+| `resetPasswordAction` | `false \| TableRowAction` | Table d'authentification uniquement (`defineAuthTable`) : `false` supprime l'action de réinitialisation de mot de passe intégrée, une action la remplace (proposée quel que soit le support de l'adaptateur d'authentification : son backend vous appartient). Ignoré, avec un avertissement, sur toute autre table. |
+| `rowViews` | `(string \| TableRowView)[]` | Onglets supplémentaires sur un enregistrement. Voir [Vues d'entité](/docs/frontend/entity-views/). |
 | `Actions` | `Component[]` | Composants affichés dans la barre d'outils de la collection. |
 | `components` | `TableComponentOverrides` | Surcharges de composants à l'échelle de la collection, chacune sous la forme `{ Component, wrap? }`. Voir [Surcharges de composants](/docs/frontend/component-overrides/#collection-level-component-overrides). |
 | `browserCallbacks` | `CollectionCallbacks` | Callbacks qui s'exécutent dans le panneau après les hooks du serveur. Présentation uniquement : ils sont envoyés à chaque visiteur et ne sécurisent rien. Voir [Hooks React](/docs/hooks/). |
@@ -423,11 +423,11 @@ déroulant de la cellule. Pour un meilleur affichage sur une ligne, désignez le
 | Option | Type | Effet |
 |---|---|---|
 | `previewFields` | `string[]` | Les champs de la cible affichés dans le badge pour une ligne associée. Au maximum trois peuvent y figurer. |
-| `defaultValue` | `EntityRelation \| EntityRelation[]` | La ou les lignes associées avec lesquelles commence le formulaire d'un nouvel enregistrement : `new EntityRelation(id, "<target slug>")` (`EntityRelation` issu de `@corabase/cms-types`), ou une liste pour une relation to-many. Écrit uniquement lorsque le formulaire est enregistré. La valeur par défaut propre à une colonne se configure via `.default()` sur la colonne. |
+| `defaultValue` | `RowRelation \| RowRelation[]` | La ou les lignes associées avec lesquelles commence le formulaire d'un nouvel enregistrement : `new RowRelation(id, "<target slug>")` (`RowRelation` issu de `@corabase/cms-types`), ou une liste pour une relation to-many. Écrit uniquement lorsque le formulaire est enregistré. La valeur par défaut propre à une colonne se configure via `.default()` sur la colonne. |
 | `widget` | `"select" \| "dialog"` | La manière dont une ligne liée est sélectionnée. |
 | `fixedFilter` | `FilterValues` | Ne proposer que les lignes qui passent ce filtre. |
 | `includeId` | `boolean` | Afficher l'identifiant de la ligne liée dans les prévisualisations. |
-| `includeEntityLink` | `boolean` | Afficher un lien qui ouvre la ligne liée. |
+| `includeRowLink` | `boolean` | Afficher un lien qui ouvre la ligne liée. |
 | `renderInForm` | `boolean` | Afficher également une relation to-many sous forme de sélecteur dans le formulaire, à côté de son onglet. |
 | `overrides` | options de table sans `fields` | Comment la cible est présentée dans l'onglet de cette relation. |
 
@@ -482,5 +482,5 @@ configuration Vite dépourvue de `corabaseBackendGuard()`. Voir [`cora verify`](
 - [Comment les tables deviennent des collections](/docs/collections/) : ce que le panneau dérive avant toute intervention
 - [Champs](/docs/collections/properties/) : widget et options de chaque type de colonne
 - [Modes de vue](/docs/frontend/view-modes/) : table, cartes, kanban, emplacements d'affichage, filtres
-- [Actions d'entité](/docs/frontend/entity-actions/) : `entityActions` et `updateRecord`
+- [Actions d'entité](/docs/frontend/entity-actions/) : `rowActions` et `updateRow`
 - [Firestore aux côtés de Postgres](/docs/frontend/firebase/) : `externalCollections` et références inter-moteurs

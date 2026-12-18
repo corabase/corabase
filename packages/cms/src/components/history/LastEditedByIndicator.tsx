@@ -1,6 +1,6 @@
 
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { hasEntityId } from "../../util/identity";
+import { hasRowId } from "../../util/identity";
 import { useApiBase, useApiConfig, useAuthController, useRlsSimulation } from "@corabase/app";
 import { simulationHeaders } from "@corabase/types";
 import { formatRelativeTime, type RelativeTimeLabels } from "@corabase/utils";
@@ -40,7 +40,7 @@ export function LastEditedByIndicator({
     const [latestEntry, setLatestEntry] = useState<HistoryEntryData | undefined>();
 
     const fetchLatest = useCallback(async () => {
-        if (!apiConfig?.apiUrl || !hasEntityId(entityId) || !collection.slug) return;
+        if (!apiConfig?.apiUrl || !hasRowId(entityId) || !collection.slug) return;
 
         try {
             const token = await apiConfig.getAuthToken?.();

@@ -1,4 +1,4 @@
-import type { Entity, CorabaseData } from "@corabase/cms-types";
+import type { AdminRow, CorabaseData } from "@corabase/cms-types";
 import React from "react";
 import { fakeTableAccessor, corabaseDataOver } from "./helpers/fakes";
 import { act, renderHook } from "@testing-library/react";
@@ -251,7 +251,7 @@ describe("withDataChanges", () => {
         const accessor = fakeTableAccessor("posts", {
             update: (id) => {
                 const index = sent++;
-                return new Promise<Entity>((resolve) => setTimeout(() => resolve({ id, path: "posts", values: {} }), ms(index)));
+                return new Promise<AdminRow>((resolve) => setTimeout(() => resolve({ id, path: "posts", values: {} }), ms(index)));
             }
         });
         return corabaseDataOver(() => accessor);

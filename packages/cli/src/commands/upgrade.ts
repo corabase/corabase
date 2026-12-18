@@ -27,6 +27,7 @@ import {
     pinsNotInstalled,
     planUpgrade,
     rewriteLegacyImports,
+    rewriteRowNames,
     rewriteLegacyRuntimeImage,
     prereleaseChannel,
     resolveTarget,
@@ -99,6 +100,14 @@ ${chalk.bold("What it changes")}
   in source that name them. Nothing is overwritten: where both names exist the
   old one is left and listed, and .rebase/ is left alone while \`cora dev\` or
   its database runs from it.
+  The admin names 1.0 renamed from Entity and Record to Row follow in the
+  project's source: imports from @corabase/cms, @corabase/cms-types and
+  @corabase/app and their uses (RecordForm is RowForm, EntityCustomViewParams is
+  RowCustomViewParams), the customizeTable options and <CorabaseCMS> props
+  (entityActions is rowActions, openEntityMode is openRowMode), CollectionPanel's
+  rowActions render prop (renderRowActions), the slot names (row.actions,
+  field.before, field.after), the same names in the agent instruction files, and
+  the keys of frontend/src/cms/ui-config.json.
 
 ${chalk.bold("Agent skills")}
   Once installed, the skills this project has from \`cora skills install\`
@@ -141,6 +150,8 @@ export interface UpgradeResult {
     skills: SkillsRefresh | null;
     /** The legacy-named project files (`.rebase/`, `rebase.resources.json`, ...) renamed, or left and why. */
     projectFiles: ProjectFileRename[];
+    /** The files whose admin names renamed for 1.0 (`RecordForm`, `entityActions`, …) now say Row. */
+    rowNames: string[];
     /** The files whose `rebasepro/server` image reference now names `corabase/server`. */
     runtimeImage: string[];
     /**
@@ -352,6 +363,13 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
     if (!json && rewrittenImports.length > 0) {
         console.log(chalk.gray(`  ${dryRun ? "Would rewrite" : "Rewrote"} @rebasepro imports, legacy file names and agent instructions to their Corabase names in ${rewrittenImports.length} file${rewrittenImports.length === 1 ? "" : "s"}.`));
     }
+    // 1.0 renamed the admin's Entity and Record names to Row (`RecordForm` is
+    // `RowForm`, `entityActions` is `rowActions`): the project's own code
+    // follows, or it stops typechecking on the release it now pins.
+    const rowNames = await rewriteRowNames(projectRoot, dryRun);
+    if (!json && rowNames.length > 0) {
+        console.log(chalk.gray(`  ${dryRun ? "Would rename" : "Renamed"} the admin's Entity and Record names to their 1.0 Row names in ${rowNames.length} file${rowNames.length === 1 ? "" : "s"}.`));
+    }
     // The runtime image is published as corabase/server: the project's compose
     // file, Dockerfile and the like follow, or they pull a repository that is gone.
     const runtimeImage = rewriteLegacyRuntimeImage(projectRoot, dryRun);
@@ -427,6 +445,7 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         wouldRefuse: dryRun ? downgradeRefusal : null,
         skills,
         projectFiles,
+        rowNames,
         runtimeImage,
         legacyCommands,
         runtimeVersionPins

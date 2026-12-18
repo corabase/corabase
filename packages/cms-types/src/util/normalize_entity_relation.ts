@@ -1,8 +1,8 @@
-import { EntityRelation } from "../types/entity_values";
+import { RowRelation } from "../types/entity_values";
 
 /**
- * Normalize a value into a proper EntityRelation instance.
- * Handles EntityRelation class instances, and plain objects
+ * Normalize a value into a proper RowRelation instance.
+ * Handles RowRelation class instances, and plain objects
  * with `__type === "relation"` or an `isEntityRelation()` method.
  *
  * When `propertyType` is `"relation"`, also accepts plain objects that
@@ -18,13 +18,13 @@ import { EntityRelation } from "../types/entity_values";
  *
  * Returns null if the value cannot be coerced.
  */
-export function normalizeToEntityRelation(value: unknown, propertyType?: string, targetPath?: string): EntityRelation | null {
-    if (value instanceof EntityRelation) return value;
+export function normalizeToRowRelation(value: unknown, propertyType?: string, targetPath?: string): RowRelation | null {
+    if (value instanceof RowRelation) return value;
 
     if (targetPath && (typeof value === "string" || typeof value === "number")) {
         // An empty string is an unset foreign key, not row "".
         if (value === "") return null;
-        return new EntityRelation(value, targetPath);
+        return new RowRelation(value, targetPath);
     }
 
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -39,7 +39,7 @@ export function normalizeToEntityRelation(value: unknown, propertyType?: string,
 
     if (!isRelationLike) return null;
 
-    return new EntityRelation(
+    return new RowRelation(
         obj.id as string | number,
         obj.path as string,
         obj.data as Record<string, unknown> | undefined

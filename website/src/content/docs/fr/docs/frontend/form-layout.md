@@ -1,5 +1,5 @@
 ---
-sourceHash: 8e05cd0ccd123155
+sourceHash: a0edeb657a09b235
 title: Disposition du formulaire
 sidebar_label: Disposition du formulaire
 description: "Organisez le formulaire d'un enregistrement : largeurs de champs sur une grille à quatre colonnes, sections titrées et repliables, rail de métadonnées et composant remplaçant le formulaire généré."
@@ -80,15 +80,15 @@ Chaque entrée est vérifiée par rapport à la table. Une entrée que le serveu
 
 ## Remplacer le formulaire
 
-`formView` remplace le formulaire généré par votre propre composant, importé par valeur. Il reçoit les mêmes `EntityCustomViewParams` qu'une [vue d'entité](/docs/frontend/entity-views/). `includeActions: true` conserve Enregistrer et Abandonner dans la barre de l'enregistrement tant qu'il est à l'écran.
+`formView` remplace le formulaire généré par votre propre composant, importé par valeur. Il reçoit les mêmes `RowCustomViewParams` qu'une [vue d'entité](/docs/frontend/entity-views/). `includeActions: true` conserve Enregistrer et Abandonner dans la barre de l'enregistrement tant qu'il est à l'écran.
 
 ```tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 
-function OrderForm({ row, modifiedValues }: EntityCustomViewParams) {
+function OrderForm({ row, modifiedValues }: RowCustomViewParams) {
     return <h2>{String(modifiedValues?.reference ?? row?.reference ?? "New order")}</h2>;
 }
 
@@ -97,7 +97,7 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
 });
 ```
 
-Pour une modification plus ponctuelle, surchargez plutôt une partie du formulaire (`Entity.Form`, voir [Surcharges de composants](/docs/frontend/component-overrides/)), ou disposez vous-même certains champs avec `<RecordForm>` et `<FormField>` dans votre propre page (voir [Panneaux](/docs/frontend/panels/)).
+Pour une modification plus ponctuelle, surchargez plutôt une partie du formulaire (`Entity.Form`, voir [Surcharges de composants](/docs/frontend/component-overrides/)), ou disposez vous-même certains champs avec `<RowForm>` et `<FormField>` dans votre propre page (voir [Panneaux](/docs/frontend/panels/)).
 
 ## Autres options de formulaire
 

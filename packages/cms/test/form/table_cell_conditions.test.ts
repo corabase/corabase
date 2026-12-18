@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import type { AuthController, Properties, Property, Entity } from "@corabase/cms-types";
+import type { AuthController, Properties, Property, AdminRow } from "@corabase/cms-types";
 import { isDisabled } from "@corabase/app";
 import { cellValidationProperties, resolveCellProperty } from "../../src/form/resolve_cell_property";
 import { getEntitySchema, mapPropertyToZod } from "../../src/form/validation";
@@ -34,7 +34,7 @@ const discount: Property = {
     })
 };
 
-const row = (values: Record<string, unknown>): Entity<Record<string, unknown>> => ({ id: "p-1", path: "products", values });
+const row = (values: Record<string, unknown>): AdminRow<Record<string, unknown>> => ({ id: "p-1", path: "products", values });
 
 async function cellErrors(property: Property | null, value: unknown): Promise<boolean> {
     if (!property) return false;

@@ -23,8 +23,10 @@ function unwrapWireValue(value: unknown): unknown {
         }
         case "reference":
         case "EntityReference":
+        case "RowReference":
         case "relation":
         case "EntityRelation":
+        case "RowRelation":
             return field("id");
         case "GeoPoint":
             return `${String(field("latitude"))}, ${String(field("longitude"))}`;

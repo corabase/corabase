@@ -2,8 +2,8 @@
  * @jest-environment jsdom
  */
 import {
-    getEntityPreviewKeys,
-    getEntityTitlePropertyKey
+    getRowPreviewKeys,
+    getRowTitlePropertyKey
 } from "../../src/util/previews";
 import { resolveCollectionSlotKeys } from "../../src/components/CollectionViewBinding/usePreviewSlots";
 import type { AdminCollection, AuthController, PropertyConfig, CollectionConfig, Property, RelationProperty } from "@corabase/cms-types";
@@ -157,17 +157,17 @@ const collectionWithTrailingRelation: AdminCollection = {
 };
 
 // ---------------------------------------------------------------------------
-// getEntityPreviewKeys — with explicit propertiesOrder
+// getRowPreviewKeys — with explicit propertiesOrder
 // ---------------------------------------------------------------------------
-describe("getEntityPreviewKeys with propertiesOrder (databases collection)", () => {
+describe("getRowPreviewKeys with propertiesOrder (databases collection)", () => {
 
     it("includes relation properties when propertiesOrder is set", () => {
-        const result = getEntityPreviewKeys(mockAuthController, databasesCollection, fields, undefined, 10);
+        const result = getRowPreviewKeys(mockAuthController, databasesCollection, fields, undefined, 10);
         expect(result).toContain("project");
     });
 
     it("respects the propertiesOrder ordering", () => {
-        const result = getEntityPreviewKeys(mockAuthController, databasesCollection, fields, undefined, 10);
+        const result = getRowPreviewKeys(mockAuthController, databasesCollection, fields, undefined, 10);
         const projectIdx = result.indexOf("project");
         const typeIdx = result.indexOf("type");
         const connIdx = result.indexOf("connectionString");
@@ -177,12 +177,12 @@ describe("getEntityPreviewKeys with propertiesOrder (databases collection)", () 
     });
 
     it("excludes id property", () => {
-        const result = getEntityPreviewKeys(mockAuthController, databasesCollection, fields, undefined, 10);
+        const result = getRowPreviewKeys(mockAuthController, databasesCollection, fields, undefined, 10);
         expect(result).not.toContain("id");
     });
 
     it("still excludes relations when propertiesOrder is NOT set", () => {
-        const result = getEntityPreviewKeys(mockAuthController, databasesCollectionNoOrder, fields, undefined, 10);
+        const result = getRowPreviewKeys(mockAuthController, databasesCollectionNoOrder, fields, undefined, 10);
         expect(result).not.toContain("project");
     });
 });
@@ -245,7 +245,7 @@ describe("resolveCollectionSlotKeys with propertiesOrder (databases collection)"
 // become the title slot — it belongs to the dedicated image slot, and using
 // it for both would render the same image twice per row.
 // ---------------------------------------------------------------------------
-describe("getEntityTitlePropertyKey does not pick a storage/image property as title", () => {
+describe("getRowTitlePropertyKey does not pick a storage/image property as title", () => {
 
     const exercisesCollection: AdminCollection = {
         name: "Exercises",
@@ -277,7 +277,7 @@ describe("getEntityTitlePropertyKey does not pick a storage/image property as ti
     };
 
     it("skips the storage image and picks the next string property as title", () => {
-        const titleKey = getEntityTitlePropertyKey(exercisesCollection);
+        const titleKey = getRowTitlePropertyKey(exercisesCollection);
         expect(titleKey).toBe("exercise_type");
         expect(titleKey).not.toBe("image");
     });

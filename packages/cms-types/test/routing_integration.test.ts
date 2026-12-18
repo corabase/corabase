@@ -1,5 +1,5 @@
 import { DataDriver } from "@corabase/types";
-import { CollectionRegistry, collectionEntityDataOptions, CollectionConfig, EntityReference, buildCorabaseData, buildRoutedCorabaseData } from "@corabase/cms-types";
+import { CollectionRegistry, collectionAdminRowDataOptions, CollectionConfig, RowReference, buildCorabaseData, buildRoutedCorabaseData } from "@corabase/cms-types";
 import { resolveDataSource, createDataSourceRegistry } from "@corabase/common";
 
 /**
@@ -149,7 +149,7 @@ describe("references across data sources (hybrid Postgres + Firestore)", () => {
 
     function buildHybrid(rows: { postgres?: Record<string, unknown>[], firestore?: Record<string, unknown>[] } = {}) {
         const registry = new CollectionRegistry([customers, firestoreCustomers, firestoreEvents], dsRegistry);
-        const options = collectionEntityDataOptions(
+        const options = collectionAdminRowDataOptions(
             (slug: string) => registry.get(slug),
             { resolveDataPath: (path: string) => registry.resolveDataPath(path) }
         );
@@ -167,7 +167,7 @@ describe("references across data sources (hybrid Postgres + Firestore)", () => {
         return { routed, pg, fs, registry };
     }
 
-    const postgresCustomer = new EntityReference({ id: "42", path: "customers", driver: "(default)" });
+    const postgresCustomer = new RowReference({ id: "42", path: "customers", driver: "(default)" });
 
     it("stores a Firestore document's reference to a Postgres row as the row's id", async () => {
         const { routed, fs } = buildHybrid();
@@ -180,7 +180,7 @@ describe("references across data sources (hybrid Postgres + Firestore)", () => {
 
     it("keeps a reference within Firestore for the driver to store as a document reference", async () => {
         const { routed, fs } = buildHybrid();
-        const sameSource = new EntityReference({ id: "c1", path: "customers" });
+        const sameSource = new RowReference({ id: "c1", path: "customers" });
         await routed.table("fs_events").update("e1", { mirror: sameSource });
         expect((fs.save as jest.Mock).mock.calls[0][0].values.mirror).toBe(sameSource);
     });
@@ -191,7 +191,7 @@ describe("references across data sources (hybrid Postgres + Firestore)", () => {
         const reference = data[0].values.customerId;
         expect(reference).toEqual(postgresCustomer);
         // What the preview does with it: the collection it is looked up in.
-        if (!(reference instanceof EntityReference)) throw new Error("expected a reference");
+        if (!(reference instanceof RowReference)) throw new Error("expected a reference");
         expect(registry.resolveCollectionPath(reference.path, reference.driver)).toBe("customers");
         // Read as a stored Firestore path, the same string is the Firestore collection.
         expect(registry.resolveCollectionPath(reference.path, "firestore")).toBe("fs_customers");
@@ -200,14 +200,14 @@ describe("references across data sources (hybrid Postgres + Firestore)", () => {
     it("re-routes a pointer an older save wrote into Firestore as a document reference", async () => {
         // What every save wrote before: `doc("customers", "42")`, read back
         // as a reference into Firestore.
-        const dangling = new EntityReference({ id: "42", path: "customers", driver: "firestore" });
+        const dangling = new RowReference({ id: "42", path: "customers", driver: "firestore" });
         const { routed } = buildHybrid({ firestore: [{ id: "e1", customerId: dangling }] });
         const { data } = await routed.table("fs_events").find();
         expect(data[0].values.customerId).toEqual(postgresCustomer);
     });
 
     it("leaves references within Firestore as they were read", async () => {
-        const mirror = new EntityReference({ id: "c1", path: "customers", driver: "firestore" });
+        const mirror = new RowReference({ id: "c1", path: "customers", driver: "firestore" });
         const { routed } = buildHybrid({ firestore: [{ id: "e1", mirror }] });
         const { data } = await routed.table("fs_events").find();
         expect(data[0].values.mirror).toBe(mirror);
@@ -218,8 +218,8 @@ describe("references across data sources (hybrid Postgres + Firestore)", () => {
         const { data } = await routed.table("customers").find();
         const references = data[0].values.eventIds;
         expect(references).toEqual([
-            new EntityReference({ id: "e1", path: "events", driver: "firestore" }),
-            new EntityReference({ id: "e2", path: "events", driver: "firestore" })
+            new RowReference({ id: "e1", path: "events", driver: "firestore" }),
+            new RowReference({ id: "e2", path: "events", driver: "firestore" })
         ]);
         expect(registry.resolveCollectionPath("events", "firestore")).toBe("fs_events");
 

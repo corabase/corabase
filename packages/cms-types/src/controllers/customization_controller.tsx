@@ -1,8 +1,8 @@
 
-import type { EntityLinkBuilder } from "../types/entity_link_builder";
+import type { RowLinkBuilder } from "../types/entity_link_builder";
 import type { Locale } from "../types/locales";
-import type { EntityAction } from "../types/entity_actions";
-import type { EntityCustomView } from "../types/entity_views";
+import type { RowAction } from "../types/entity_actions";
+import type { RowCustomView } from "../types/entity_views";
 import type { CollectionCustomView } from "../types/collection_views";
 import type { CorabasePlugin } from "../types/plugins";
 import type { PropertyConfig } from "../types/property_config";
@@ -14,7 +14,7 @@ export type CustomizationController = {
     /**
      * Builder for generating utility links for entities
      */
-    entityLinkBuilder?: EntityLinkBuilder;
+    entityLinkBuilder?: RowLinkBuilder;
 
     /**
      * Use plugins to modify the behaviour of the admin.
@@ -29,11 +29,11 @@ export type CustomizationController = {
     /**
      * List of additional custom views for entities.
      * You can use the key to reference the custom view in
-     * the `entityViews` prop of a collection.
+     * the `rowViews` prop of a collection.
      *
      * You can also define a entity view from the UI.
      */
-    entityViews?: EntityCustomView[];
+    rowViews?: RowCustomView[];
 
     /**
      * List of additional ways to render a collection's rows. You can use the
@@ -46,10 +46,10 @@ export type CustomizationController = {
     /**
      * List of actions that can be performed on entities.
      * These actions are displayed in the entity view and in the collection view.
-     * You can later reuse these actions in the `entityActions` prop of a collection,
+     * You can later reuse these actions in the `rowActions` prop of a collection,
      * by specifying the `key` of the action.
      */
-    entityActions?: EntityAction[];
+    rowActions?: RowAction[];
 
     /**
      * Format of the dates in the admin.

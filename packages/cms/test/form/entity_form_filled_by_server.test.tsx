@@ -15,7 +15,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render } from "@testing-library/react";
-import type { AdminCollection, EntityCustomViewParams, FormContext, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -27,7 +27,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -39,7 +39,7 @@ jest.mock("@corabase/app", () => {
     });
 });
 
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { col, defineTable } from "@corabase/types";
 import { compileTables } from "@corabase/common";
 import { collectionFromTable } from "../../src/tables/project_table";
@@ -76,13 +76,13 @@ type Row = Record<string, unknown>;
 
 /** Takes a hand-written collection or one compiled from a table, as the panel hands either to the form. */
 async function submit(collection: AdminCollection | TableCollection, values: Row, status: "new" | "existing") {
-    const onSubmit = jest.fn(async (v: Row) => ({ id: "1", path: "posts", values: v }) as Entity<Row>);
+    const onSubmit = jest.fn(async (v: Row) => ({ id: "1", path: "posts", values: v }) as AdminRow<Row>);
     let ctx: FormContext<Row> | undefined;
-    const Capture = ({ formContext }: EntityCustomViewParams<Row>) => {
+    const Capture = ({ formContext }: RowCustomViewParams<Row>) => {
         ctx = formContext;
         return null;
     };
-    render(<EntityForm<Row>
+    render(<AdminRowForm<Row>
         path="posts"
         id={status === "existing" ? "1" : undefined}
         row={rowOf(status === "existing" ? { id: "1", path: "posts", values } : undefined)}

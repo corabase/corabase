@@ -2,7 +2,7 @@ import type { OrderByTuple } from "@corabase/types";
 import type { Properties } from "@corabase/cms-types";
 
 import React, { useCallback, useMemo, useState } from "react";
-import { EntityTableController } from "@corabase/cms-types";
+import { AdminTableController } from "@corabase/cms-types";
 import {
     ArrowDownIcon,
     ArrowUpDownIcon,
@@ -23,7 +23,7 @@ import { getSortablePropertyOptions } from "../CollectionTableBinding/column_uti
 import { getIconForProperty } from "../../util/property_utils";
 
 export type SortButtonProps<M extends Record<string, unknown>> = {
-    tableController: EntityTableController<M>;
+    tableController: AdminTableController<M>;
     /**
      * Resolved properties of the collection. The sortable ones among them are
      * the options offered.

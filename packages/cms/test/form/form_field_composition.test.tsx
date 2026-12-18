@@ -13,7 +13,7 @@
 import React from "react";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { AdminCollection, EntityCustomViewParams, FieldProps, PostgresProperties, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FieldProps, PostgresProperties, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -25,7 +25,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1", roles: ["admin"] } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -54,7 +54,7 @@ jest.mock("../../src/form/field_bindings/TextFieldBinding", () => {
 });
 
 import { AuthControllerContext, CustomizationControllerContext, CorabaseI18nProvider } from "@corabase/app";
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { FormField } from "../../src/form/FormField";
 import { useFormexGetter } from "@corabase/forms";
 import { rowOf, saving } from "../helpers/form_rows";
@@ -86,11 +86,11 @@ function renderForm({ values, status = "existing", fields, layout, Builder }: {
     status?: "existing" | "new",
     fields?: string[],
     layout?: React.ReactNode,
-    Builder?: React.ComponentType<EntityCustomViewParams<Row>>
+    Builder?: React.ComponentType<RowCustomViewParams<Row>>
 }) {
-    const onSubmit = jest.fn(async (v: Row) => ({ id: "1", path: "products", values: { ...values, ...v } }) as Entity<Row>);
+    const onSubmit = jest.fn(async (v: Row) => ({ id: "1", path: "products", values: { ...values, ...v } }) as AdminRow<Row>);
     const view = render(<Providers>
-        <EntityForm<Row>
+        <AdminRowForm<Row>
             path="products"
             id={status === "existing" ? "1" : undefined}
             collection={collection}
@@ -146,7 +146,7 @@ describe("fields", () => {
             form: { sections: [{ key: "main", title: "Main", properties: ["name", "sku", "status"] }] }
         };
         render(<Providers>
-            <EntityForm<Row> path="products" id="1" collection={sectioned}
+            <AdminRowForm<Row> path="products" id="1" collection={sectioned}
                 row={rowOf({ id: "1", path: "products", values: {} })} initialStatus="existing"
                 computedInitialValues={{}} fields={["status", "name", "notes"]}/>
         </Providers>);
@@ -313,7 +313,7 @@ describe("two forms on one page", () => {
         const values = { name: "Moka", sku: "M1", status: "live" };
         render(<Providers>
             {[1, 2].map(n =>
-                <EntityForm<Row> key={n} path="products" id={String(n)} collection={collection}
+                <AdminRowForm<Row> key={n} path="products" id={String(n)} collection={collection}
                     row={rowOf({ id: String(n), path: "products", values })} initialStatus="existing"
                     computedInitialValues={values}/>)}
         </Providers>);

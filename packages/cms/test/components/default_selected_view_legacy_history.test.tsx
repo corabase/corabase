@@ -13,7 +13,7 @@ import type { AdminCollection, AdminCollectionOptions, CustomizationController }
  * That was the history tab's value until the rename to Corabase; it is
  * `__corabase_history` since. A customization that wrote the literal (not the
  * `HISTORY_TAB_VALUE` constant) kept it, and its records opened on the form:
- * the old value was mapped for an address and for `entityViews`, and went
+ * the old value was mapped for an address and for `rowViews`, and went
  * through unmapped here, where it matched nothing.
  *
  * History is a pane of the record's inspector, so "opens on history" is the
@@ -38,8 +38,8 @@ const ENTITY = {
 const customization: CustomizationController = {
     plugins: [],
     propertyConfigs: {},
-    entityActions: [],
-    entityViews: [],
+    rowActions: [],
+    rowViews: [],
     resolvedSlots: []
 };
 

@@ -33,7 +33,7 @@ const mockAdminMode: { mode: "content" | "studio" } = { mode: "content" };
 // providers do: the home page derives state from these in effects.
 jest.mock("@corabase/app", () => {
     const translation = { t: (key: string) => key };
-    const customization = { plugins: [], propertyConfigs: {}, entityActions: [], components: {}, resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, rowActions: [], components: {}, resolvedSlots: [] };
     const adminMode = mockAdminMode;
     const registry = {};
     const scroll = { containerRef: { current: null }, direction: "up" };

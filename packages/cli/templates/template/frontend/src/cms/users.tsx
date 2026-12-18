@@ -4,7 +4,7 @@ import type { users } from "../../../backend/schema/users";
 export const usersCms = customizeTable<typeof users>("users", {
     icon: "Users",
     group: "Settings",
-    openEntityMode: "dialog",
+    openRowMode: "dialog",
     disableDefaultActions: ["copy"],
     sort: ["createdAt", "desc"],
     fieldOrder: ["id", "email", "displayName", "roles", "createdAt"],

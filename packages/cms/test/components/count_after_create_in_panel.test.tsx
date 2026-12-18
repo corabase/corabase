@@ -57,7 +57,7 @@ jest.mock("@corabase/app", () => {
         useAuthController: () => ({ user: { uid: "u1" } }),
         useUserConfigurationPersistence: () => undefined,
         useAnalyticsController: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], components: {}, resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], components: {}, resolvedSlots: [] }),
         usePermissions: () => ({ canCreate: () => true, canEdit: () => true, canDelete: () => true }),
         useScrollRestoration: () => undefined,
         useDataTableController: () => tableController,
@@ -85,7 +85,7 @@ jest.mock("../../src/hooks/navigation/contexts/UrlContext", () => ({
 }));
 
 import { CollectionViewBinding } from "../../src/components/CollectionViewBinding/CollectionViewBinding";
-import { copyEntityAction } from "../../src/components/common/default_entity_actions";
+import { copyRowAction } from "../../src/components/common/default_entity_actions";
 import { fakeCorabaseContext, fakeSidePanelController, fakeUrlController } from "../helpers/fakes";
 
 describe("the collection count, after a record is created in the side panel", () => {
@@ -98,7 +98,7 @@ describe("the collection count, after a record is created in the side panel", ()
                     <CollectionViewBinding slug={"products"}
                         name={"Products"}
                         path={"products"}
-                        openEntityMode={"side_panel"}
+                        openRowMode={"side_panel"}
                         properties={{ name: { type: "string", name: "Name" } }}/>
                 </MemoryRouter>
             );
@@ -120,7 +120,7 @@ describe("the collection count, after a record is created in the side panel", ()
         // row's delete sends; the copy is a new row too.
         const onCollectionChange = jest.fn();
         const { panels, open } = fakeSidePanelController();
-        await copyEntityAction.onClick({
+        await copyRowAction.onClick({
             view: "collection",
             row: { id: "1", name: "Chair" },
             id: "1",
@@ -128,7 +128,7 @@ describe("the collection count, after a record is created in the side panel", ()
             context: fakeCorabaseContext({ urlController: fakeUrlController() }),
             sidePanelController: panels,
             onCollectionChange,
-            openEntityMode: "side_panel"
+            openRowMode: "side_panel"
         });
         expect(open).toHaveBeenCalledTimes(1);
         expect(open.mock.calls[0][0].copy).toBe(true);

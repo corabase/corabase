@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d26bb4ea7bd15a5
+sourceHash: a761fbfcbcf89937
 title: O Endpoint MCP Remoto
 sidebar_label: Endpoint MCP remoto
 description: Disponibilize o MCP a partir de um backend implantado em /mcp, para que as pessoas que usam seu aplicativo possam conectar o Claude ou o Cursor como elas mesmas — OAuth com uma tela de consentimento, dezessete ferramentas em três escopos, cada chamada sob sua própria segurança em nível de linha (RLS).
@@ -72,7 +72,7 @@ O painel de administração oferece os mesmos passos. Sua gaveta lateral tem um 
   - `show_record` abre o formulário de uma linha (`id`), ou um formulário para uma nova linha que começa com os `values` preenchidos pelo modelo, para que a própria pessoa revise e salve.
   - `show_app` executa um aplicativo que o modelo cria para a tarefa em questão: um componente React (`code`) e as `tables` que ele lê. Ele importa os próprios pacotes do Corabase, portanto o mesmo código funciona no seu projeto:
     - `@corabase/app`: `useRows`, `useRow`, `useRowCount`, `useAggregate` e `useRowWrites` sobre as linhas do projeto;
-    - `@corabase/cms`: o `CollectionPanel` do painel de administração (com o `CollectionToolbar` e seus componentes, e `onRowClick`, que passa ao aplicativo a linha clicada conforme `useRows` a lê), `RecordForm` e `FormField`, `RecordDetail`, `FieldValue` e `useSidePanel`, cada um identificando sua tabela pelo caminho, com seus campos personalizados, visualizações e ações;
+    - `@corabase/cms`: o `CollectionPanel` do painel de administração (com o `CollectionToolbar` e seus componentes, e `onRowClick`, que passa ao aplicativo a linha clicada conforme `useRows` a lê), `RowForm` e `FormField`, `RowDetail`, `FieldValue` e `useSidePanel`, cada um identificando sua tabela pelo caminho, com seus campos personalizados, visualizações e ações;
     - `@corabase/ui`, todo o kit de interface, incluindo `SplitView` e os blocos de KPI e gráficos.
 
     O servidor compila o código primeiro, de modo que um erro de sintaxe, um módulo que a visualização não disponibilize ou um identificador que ela não exporte de `@corabase/cms` ou `@corabase/app` se torna o erro da chamada, indicando a linha. Um erro durante a execução é exibido no próprio local e informado ao modelo com a próxima mensagem da pessoa. Um aplicativo pode usar apenas as tabelas que listar. Seus estilos utilizam os utilitários padrão do Tailwind, compilados com a visualização antes da chegada de qualquer aplicativo: um valor arbitrário como `h-[560px]` não tem efeito aqui, portanto um tamanho exato deve ser definido via `style`.

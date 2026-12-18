@@ -1,6 +1,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CollectionSize, EntityTableController, EntitySelectionController, AdminCollection, Entity } from "@corabase/cms-types";
+import { CollectionSize, AdminTableController, AdminSelectionController, AdminCollection, AdminRow } from "@corabase/cms-types";
 import { EditViewBinding } from "../EditViewBinding";
 import { DetailViewBinding } from "../DetailViewBinding";
 import {
@@ -19,12 +19,12 @@ import { adoptLegacyStoredValue } from "@corabase/utils";
 
 export type SplitListViewProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
-    tableController: EntityTableController<M>;
-    onEntityClick?: (entity: Entity<M>) => void;
+    tableController: AdminTableController<M>;
+    onEntityClick?: (entity: AdminRow<M>) => void;
     onNewClick?: () => void;
-    selectionController?: EntitySelectionController<M>;
+    selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
-    highlightedEntities?: Entity<M>[];
+    highlightedEntities?: AdminRow<M>[];
     emptyComponent?: React.ReactNode;
     onScroll?: (props: {
         scrollDirection: "forward" | "backward";
@@ -284,7 +284,7 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
 
     // ── Keyboard navigation ──
     const entityIds = useMemo(
-        () => tableController.data.map((e: Entity<M>) => e.id),
+        () => tableController.data.map((e: AdminRow<M>) => e.id),
         [tableController.data]
     );
 
@@ -407,7 +407,7 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
             style={{ transitionDuration: `${TRANSITION_DURATION}ms` }}
         >
             <ErrorBoundary>
-                {collection.defaultEntityAction === "view" && !isEditMode
+                {collection.defaultRowAction === "view" && !isEditMode
                     ? <DetailViewBinding
                         key={String(renderedEntityId)}
                         path={path}

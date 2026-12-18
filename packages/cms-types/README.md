@@ -20,7 +20,7 @@ every table the server serves with no configuration, and a project's
 `frontend/src/cms/*.tsx` files state how one table differs from that default,
 with `customizeTable` from [`@corabase/cms`](https://www.npmjs.com/package/@corabase/cms),
 typed by the interfaces here (`TableCustomizationOptions`, `FieldOptions`,
-`TableEntityAction`, `TableEntityView`, …).
+`TableRowAction`, `TableRowView`, …).
 
 ## Installation
 
@@ -37,10 +37,10 @@ of it resolves too: Node has supported `require(esm)` since 22.12.
 ```tsx
 // frontend/src/cms/posts.tsx
 import { customizeTable } from "@corabase/cms";
-import type { TableEntityAction } from "@corabase/cms-types";
+import type { TableRowAction } from "@corabase/cms-types";
 import type { posts } from "../../../backend/schema/posts";
 
-const archive: TableEntityAction = {
+const archive: TableRowAction = {
     key: "archive",
     name: "Archive",
     onClick: async ({ id, context }) => {
@@ -51,7 +51,7 @@ const archive: TableEntityAction = {
 export const postsCms = customizeTable<typeof posts>("posts", {
     icon: "Article",
     fields: { body: { multiline: true } },
-    entityActions: [archive]
+    rowActions: [archive]
 });
 ```
 

@@ -36,7 +36,7 @@ The `README.md` beside them is the full reference of building blocks, hooks and 
 ## Example: a singleton
 
 A singleton is not a special kind of table. It is an ordinary table whose page
-always opens the same row. `RecordForm` given an id edits that record, and
+always opens the same row. `RowForm` given an id edits that record, and
 creates it under that id the first time, so nothing needs seeding.
 
 ```ts
@@ -56,7 +56,7 @@ export const siteSettings = defineTable("site_settings", {
 ```tsx
 // frontend/src/cms/site_settings.tsx
 import React from "react";
-import { customizeTable, RecordForm } from "@corabase/cms";
+import { customizeTable, RowForm } from "@corabase/cms";
 import type { AppView } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 import type { siteSettings } from "../../../backend/schema/site_settings";
@@ -76,7 +76,7 @@ export const siteSettingsView: AppView = {
     view: (
         <Container maxWidth={"3xl"} className={"py-8"}>
             <Typography variant={"h4"} gutterBottom>Site settings</Typography>
-            <RecordForm collection={"site_settings"} id={"site"}/>
+            <RowForm collection={"site_settings"} id={"site"}/>
         </Container>
     )
 };
@@ -98,8 +98,8 @@ validates only what it shows — see
 | A page | `<CorabaseCMS views={[{ slug, name, icon, view }]}>` |
 | A view mode for a table | `customViews` in its `customizeTable`, or `<CorabaseCMS collectionViews>` and the key — see [Custom view modes](/docs/frontend/extending#custom-view-modes) |
 | A button in a collection's toolbar | `Actions: [Component]` in `customizeTable` |
-| A button on a record | `entityActions` in `customizeTable` — see [Entity Actions](/docs/frontend/entity-actions) |
-| A tab on a record | `entityViews` in `customizeTable` — see [Entity Views](/docs/frontend/entity-views) |
+| A button on a record | `rowActions` in `customizeTable` — see [Entity Actions](/docs/frontend/entity-actions) |
+| A tab on a record | `rowViews` in `customizeTable` — see [Entity Views](/docs/frontend/entity-views) |
 | How one field is edited or shown | `Field` / `Preview` on the field in `customizeTable` — see [Custom Fields](/docs/frontend/custom-fields) |
 | Something beside a built-in part | `<Corabase slots>` — see [Slots](/docs/frontend/slots) |
 | A replacement for a built-in part | `<Corabase components>` — see [Component Overrides](/docs/frontend/component-overrides) |
@@ -111,7 +111,7 @@ validates only what it shows — see
 | A page (`views`) | Nothing: read what you need with the hooks. It renders inside the admin's router, so `useUrlController().navigate(…)` (or `react-router`) works. |
 | A view mode `Builder` | `CollectionCustomViewParams`: `collection`, `path`, `tableController` (its `rows` are the rows the toolbar's search and filters select, as the server sends them; `loading`, `error`, …), `onRowClick(row)` to open a row the way the collection opens rows, `selectionController`, `highlightedIds` (ids as strings), `emptyComponent`. |
 | `Actions` | `CollectionActionsProps`: `path`, `collection`, `selectionController` (`hasSelection`, `selection`, `isSelected(id)`, `clearSelection()`), `tableController` (`rows`, and their `ids`), `openNewDocument(defaults?)`, `context`. Turn `selection` into rows and their ids with `const { rows, ids } = await resolveSelection({ selection, data: context.data, collection })` — it may stand for "every row matching the filter", not only the ticked ones. |
-| `entityViews` `Builder` | `EntityCustomViewParams`: `collection`, the saved record (`row`) and its id (`id`), both absent while it is being created, its unsaved values (`modifiedValues`) and the form (`formContext`). |
+| `rowViews` `Builder` | `RowCustomViewParams`: `collection`, the saved record (`row`) and its id (`id`), both absent while it is being created, its unsaved values (`modifiedValues`) and the form (`formContext`). |
 | `"Auth.LoginView"` | `{ authController }`. Sign in with `authController.emailPasswordLogin?.(email, password)` (optional: present when email sign-in is enabled); a failure throws and is also on `authController.authProviderError`. Once `authController.user` is set the admin replaces your screen by itself. |
 | Any other override | The props of the part it replaces; with `wrap: true`, those plus `OriginalComponent`. |
 

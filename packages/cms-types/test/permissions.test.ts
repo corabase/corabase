@@ -1,12 +1,12 @@
 import {
     canReadCollection,
-    canEditEntity,
-    canCreateEntity,
-    canDeleteEntity,
+    canEditRow,
+    canCreateRow,
+    canDeleteRow,
     checkOperation,
     CollectionConfig,
     AuthState,
-    Entity
+    AdminRow
 } from "@corabase/cms-types";
 import { SecurityRule, User } from "@corabase/types";
 
@@ -45,7 +45,7 @@ function makeCollection(securityRules?: SecurityRule[]): CollectionConfig {
     };
 }
 
-function makeEntity(values: Record<string, unknown> = {}): Entity<any> {
+function makeEntity(values: Record<string, unknown> = {}): AdminRow<any> {
     return { id: "ent-1",
 path: "products",
 values };
@@ -63,16 +63,16 @@ describe("Permissions — Security Rule Evaluation", () => {
             const col = makeCollection(undefined);
             const auth = makeAuthController();
             expect(canReadCollection(col, auth)).toBe(true);
-            expect(canCreateEntity(col, auth, "products", null)).toBe(true);
-            expect(canEditEntity(col, auth, "products", makeEntity())).toBe(true);
-            expect(canDeleteEntity(col, auth, "products", makeEntity())).toBe(true);
+            expect(canCreateRow(col, auth, "products", null)).toBe(true);
+            expect(canEditRow(col, auth, "products", makeEntity())).toBe(true);
+            expect(canDeleteRow(col, auth, "products", makeEntity())).toBe(true);
         });
 
         it("allows all operations when securityRules is empty array", () => {
             const col = makeCollection([]);
             const auth = makeAuthController();
             expect(canReadCollection(col, auth)).toBe(true);
-            expect(canCreateEntity(col, auth, "products", null)).toBe(true);
+            expect(canCreateRow(col, auth, "products", null)).toBe(true);
         });
     });
 
@@ -91,7 +91,7 @@ operation: "select" } as SecurityRule
                 { access: "public",
 operation: "all" } as SecurityRule
             ]);
-            expect(canCreateEntity(col, noUser(), "products", null)).toBe(true);
+            expect(canCreateRow(col, noUser(), "products", null)).toBe(true);
         });
     });
 
@@ -105,9 +105,9 @@ mode: "permissive" } as SecurityRule
             ]);
             const admin = makeAuthController({ roles: ["admin"] });
             expect(canReadCollection(col, admin)).toBe(true);
-            expect(canCreateEntity(col, admin, "products", null)).toBe(true);
-            expect(canEditEntity(col, admin, "products", makeEntity())).toBe(true);
-            expect(canDeleteEntity(col, admin, "products", makeEntity())).toBe(true);
+            expect(canCreateRow(col, admin, "products", null)).toBe(true);
+            expect(canEditRow(col, admin, "products", makeEntity())).toBe(true);
+            expect(canDeleteRow(col, admin, "products", makeEntity())).toBe(true);
         });
 
         it("denies access when user lacks matching role", () => {
@@ -118,7 +118,7 @@ mode: "permissive" } as SecurityRule
             ]);
             const viewer = makeAuthController({ roles: ["viewer"] });
             expect(canReadCollection(col, viewer)).toBe(false);
-            expect(canCreateEntity(col, viewer, "products", null)).toBe(false);
+            expect(canCreateRow(col, viewer, "products", null)).toBe(false);
         });
 
         it("handles multiple roles — grants if user matches any", () => {
@@ -139,8 +139,8 @@ mode: "permissive" } as SecurityRule
             ]);
             const editor = makeAuthController({ roles: ["editor"] });
             expect(canReadCollection(col, editor)).toBe(true);
-            expect(canEditEntity(col, editor, "products", makeEntity())).toBe(true);
-            expect(canDeleteEntity(col, editor, "products", makeEntity())).toBe(false);
+            expect(canEditRow(col, editor, "products", makeEntity())).toBe(true);
+            expect(canDeleteRow(col, editor, "products", makeEntity())).toBe(false);
         });
     });
 
@@ -154,7 +154,7 @@ mode: "permissive" } as SecurityRule
             ]);
             const auth = makeAuthController({ uid: "user-42" });
             const entity = makeEntity({ created_by: "user-42" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(true);
+            expect(canEditRow(col, auth, "products", entity)).toBe(true);
         });
 
         it("denies when entity owner does not match user", () => {
@@ -165,7 +165,7 @@ mode: "permissive" } as SecurityRule
             ]);
             const auth = makeAuthController({ uid: "user-42" });
             const entity = makeEntity({ created_by: "other-user" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(false);
+            expect(canEditRow(col, auth, "products", entity)).toBe(false);
         });
 
         it("optimistically allows when entity is null (new entity)", () => {
@@ -195,7 +195,7 @@ mode: "restrictive" } as SecurityRule
             const admin = makeAuthController({ uid: "admin-1",
 roles: ["admin"] });
             const entity = makeEntity({ created_by: "someone-else" });
-            expect(canEditEntity(col, admin, "products", entity)).toBe(false);
+            expect(canEditRow(col, admin, "products", entity)).toBe(false);
         });
 
         it("allows when both permissive AND restrictive pass", () => {
@@ -210,7 +210,7 @@ mode: "restrictive" } as SecurityRule
             const admin = makeAuthController({ uid: "admin-1",
 roles: ["admin"] });
             const entity = makeEntity({ created_by: "admin-1" });
-            expect(canEditEntity(col, admin, "products", entity)).toBe(true);
+            expect(canEditRow(col, admin, "products", entity)).toBe(true);
         });
     });
 
@@ -226,7 +226,7 @@ roles: ["admin"] });
             ]);
             const auth = makeAuthController({ uid: "user-99" });
             const entity = makeEntity({ user_id: "user-99" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(true);
+            expect(canEditRow(col, auth, "products", entity)).toBe(true);
         });
 
         it("denies when auth.uid() does not match", () => {
@@ -239,7 +239,7 @@ roles: ["admin"] });
             ]);
             const auth = makeAuthController({ uid: "user-99" });
             const entity = makeEntity({ user_id: "someone-else" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(false);
+            expect(canEditRow(col, auth, "products", entity)).toBe(false);
         });
 
         it("evaluates current_setting('app.user_id') pattern", () => {
@@ -252,7 +252,7 @@ roles: ["admin"] });
             ]);
             const auth = makeAuthController({ uid: "usr-123" });
             const entity = makeEntity({ owner_id: "usr-123" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(true);
+            expect(canEditRow(col, auth, "products", entity)).toBe(true);
         });
 
         it("evaluates role intersection (&&)", () => {
@@ -265,10 +265,10 @@ roles: ["admin"] });
             ]);
             const entity = makeEntity({ some: "data" });
             const editor = makeAuthController({ roles: ["editor"] });
-            expect(canEditEntity(col, editor, "products", entity)).toBe(true);
+            expect(canEditRow(col, editor, "products", entity)).toBe(true);
 
             const viewer = makeAuthController({ roles: ["viewer"] });
-            expect(canEditEntity(col, viewer, "products", entity)).toBe(false);
+            expect(canEditRow(col, viewer, "products", entity)).toBe(false);
         });
 
         it("evaluates role containment (@>)", () => {
@@ -281,10 +281,10 @@ roles: ["admin"] });
             ]);
             const entity = makeEntity({ some: "data" });
             const admin = makeAuthController({ roles: ["admin", "editor"] });
-            expect(canEditEntity(col, admin, "products", entity)).toBe(true);
+            expect(canEditRow(col, admin, "products", entity)).toBe(true);
 
             const editor = makeAuthController({ roles: ["editor"] });
-            expect(canEditEntity(col, editor, "products", entity)).toBe(false);
+            expect(canEditRow(col, editor, "products", entity)).toBe(false);
         });
 
         it("evaluates AND in SQL using", () => {
@@ -298,11 +298,11 @@ roles: ["admin"] });
             const auth = makeAuthController({ uid: "u1" });
             const draftEntity = makeEntity({ user_id: "u1",
 status: "draft" });
-            expect(canEditEntity(col, auth, "products", draftEntity)).toBe(true);
+            expect(canEditRow(col, auth, "products", draftEntity)).toBe(true);
 
             const publishedEntity = makeEntity({ user_id: "u1",
 status: "published" });
-            expect(canEditEntity(col, auth, "products", publishedEntity)).toBe(false);
+            expect(canEditRow(col, auth, "products", publishedEntity)).toBe(false);
         });
 
         it("evaluates OR in SQL using", () => {
@@ -317,15 +317,15 @@ status: "published" });
             // Published — anyone can edit
             const pub = makeEntity({ status: "published",
 user_id: "other" });
-            expect(canEditEntity(col, auth, "products", pub)).toBe(true);
+            expect(canEditRow(col, auth, "products", pub)).toBe(true);
             // Draft owned by user
             const own = makeEntity({ status: "draft",
 user_id: "u1" });
-            expect(canEditEntity(col, auth, "products", own)).toBe(true);
+            expect(canEditRow(col, auth, "products", own)).toBe(true);
             // Draft not owned
             const other = makeEntity({ status: "draft",
 user_id: "x" });
-            expect(canEditEntity(col, auth, "products", other)).toBe(false);
+            expect(canEditRow(col, auth, "products", other)).toBe(false);
         });
 
         it("evaluates withCheck for insert operations", () => {
@@ -338,10 +338,10 @@ user_id: "x" });
             ]);
             const auth = makeAuthController({ uid: "u1" });
             const entity = makeEntity({ user_id: "u1" });
-            expect(canCreateEntity(col, auth, "products", entity)).toBe(true);
+            expect(canCreateRow(col, auth, "products", entity)).toBe(true);
 
             const badEntity = makeEntity({ user_id: "other" });
-            expect(canCreateEntity(col, auth, "products", badEntity)).toBe(false);
+            expect(canCreateRow(col, auth, "products", badEntity)).toBe(false);
         });
     });
 
@@ -357,7 +357,7 @@ mode: "permissive" } as SecurityRule
             // select should pass
             expect(canReadCollection(col, auth)).toBe(true);
             // insert should fail (no applicable rule)
-            expect(canCreateEntity(col, auth, "products", null)).toBe(false);
+            expect(canCreateRow(col, auth, "products", null)).toBe(false);
         });
 
         it("handles user with no roles (falls back to 'public')", () => {
@@ -383,8 +383,8 @@ mode: "permissive" } as SecurityRule
             // undecidable and the optimistic unknown->allow path answers instead
             // of the parser. Go through an entity-aware check so the predicate is
             // the thing under test, and pin both outcomes.
-            expect(canEditEntity(col, auth, "products", makeEntity({ status: "published" }))).toBe(true);
-            expect(canEditEntity(col, auth, "products", makeEntity({ status: "draft" }))).toBe(false);
+            expect(canEditRow(col, auth, "products", makeEntity({ status: "published" }))).toBe(true);
+            expect(canEditRow(col, auth, "products", makeEntity({ status: "draft" }))).toBe(false);
         });
 
         it("optimistically allows IN / EXISTS queries (fallback)", () => {
@@ -417,7 +417,7 @@ mode: "permissive" } as SecurityRule
             // `onUnknown: "deny"` is what proves the `true` was decided by the
             // operator rather than handed over by the fallback.
             const entity = makeEntity({ status: "active" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(true);
+            expect(canEditRow(col, auth, "products", entity)).toBe(true);
             expect(checkOperation(col, auth, entity, "update", { onUnknown: "deny" })).toBe(true);
         });
 
@@ -431,7 +431,7 @@ mode: "permissive" } as SecurityRule
             ]);
             const auth = makeAuthController();
             const entity = makeEntity({ status: "deleted" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(false);
+            expect(canEditRow(col, auth, "products", entity)).toBe(false);
         });
     });
 
@@ -450,7 +450,7 @@ mode: "permissive" } as SecurityRule
             // USING passes (user_id matches), withCheck fails (status isn't 'draft')
             const entity = makeEntity({ user_id: "u1",
 status: "published" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(false);
+            expect(canEditRow(col, auth, "products", entity)).toBe(false);
         });
 
         it("allows when both USING and withCheck pass", () => {
@@ -465,7 +465,7 @@ status: "published" });
             const auth = makeAuthController({ uid: "u1" });
             const entity = makeEntity({ user_id: "u1",
 status: "draft" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(true);
+            expect(canEditRow(col, auth, "products", entity)).toBe(true);
         });
     });
 
@@ -481,7 +481,7 @@ status: "draft" });
             ]);
             const auth = makeAuthController({ uid: "user-42" });
             const entity = makeEntity({ owner_id: "user-42" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(true);
+            expect(canEditRow(col, auth, "products", entity)).toBe(true);
         });
 
         it("denies when reversed auth.uid() doesn't match", () => {
@@ -494,7 +494,7 @@ status: "draft" });
             ]);
             const auth = makeAuthController({ uid: "user-42" });
             const entity = makeEntity({ owner_id: "other-user" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(false);
+            expect(canEditRow(col, auth, "products", entity)).toBe(false);
         });
     });
 
@@ -511,7 +511,7 @@ status: "draft" });
             const auth = makeAuthController();
             const entity = makeEntity({ status: "draft" });
             // Restrictive passes, but there's no permissive to grant access
-            expect(canEditEntity(col, auth, "products", entity)).toBe(false);
+            expect(canEditRow(col, auth, "products", entity)).toBe(false);
         });
     });
 
@@ -534,7 +534,7 @@ status: "draft" });
             // First rule fails (wrong user_id), but second passes (status is published)
             const entity = makeEntity({ user_id: "other",
 status: "published" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(true);
+            expect(canEditRow(col, auth, "products", entity)).toBe(true);
         });
 
         it("denies if all permissive rules fail", () => {
@@ -553,7 +553,7 @@ status: "published" });
             const auth = makeAuthController({ uid: "u1" });
             const entity = makeEntity({ user_id: "other",
 status: "draft" });
-            expect(canEditEntity(col, auth, "products", entity)).toBe(false);
+            expect(canEditRow(col, auth, "products", entity)).toBe(false);
         });
     });
 
@@ -602,14 +602,14 @@ ownerField: "owner_id" } as SecurityRule
         it("evaluates the rules of a `engine: \"firestore\"` collection", () => {
             const col = firestoreCollection(ownerRule);
             const auth = makeAuthController({ uid: "u1" });
-            expect(canEditEntity(col, auth, "products", makeEntity({ owner_id: "someone-else" }))).toBe(false);
-            expect(canDeleteEntity(col, auth, "products", makeEntity({ owner_id: "someone-else" }))).toBe(false);
+            expect(canEditRow(col, auth, "products", makeEntity({ owner_id: "someone-else" }))).toBe(false);
+            expect(canDeleteRow(col, auth, "products", makeEntity({ owner_id: "someone-else" }))).toBe(false);
         });
 
         it("still grants the owner — the rule has to discriminate", () => {
             const col = firestoreCollection(ownerRule);
             const auth = makeAuthController({ uid: "u1" });
-            expect(canEditEntity(col, auth, "products", makeEntity({ owner_id: "u1" }))).toBe(true);
+            expect(canEditRow(col, auth, "products", makeEntity({ owner_id: "u1" }))).toBe(true);
         });
 
         /**
@@ -629,8 +629,8 @@ ownerField: "owner_id" } as SecurityRule
             // as it does in the 0.12-era config still on disk.
             const byDriver = { ...makeCollection(ownerRule),
 driver: "firestore" };
-            expect(canEditEntity(byEngine, auth, "products", entity))
-                .toBe(canEditEntity(byDriver, auth, "products", entity));
+            expect(canEditRow(byEngine, auth, "products", entity))
+                .toBe(canEditRow(byDriver, auth, "products", entity));
         });
     });
 
@@ -679,9 +679,9 @@ describe("a collection serving a SQL view", () => {
     it("is read-only for everyone", () => {
         const admin = makeAuthController({ roles: ["admin"] });
         for (const collection of [view(false), view(true)]) {
-            expect(canCreateEntity(collection, admin, "stats", null)).toBe(false);
-            expect(canEditEntity(collection, admin, "stats", null)).toBe(false);
-            expect(canDeleteEntity(collection, admin, "stats", null)).toBe(false);
+            expect(canCreateRow(collection, admin, "stats", null)).toBe(false);
+            expect(canEditRow(collection, admin, "stats", null)).toBe(false);
+            expect(canDeleteRow(collection, admin, "stats", null)).toBe(false);
         }
     });
 

@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { BrowserRouter } from "react-router";
 import type { DataDriver, UiTablePreferences } from "@corabase/types";
-import type { AdminCollection, AnySlotContribution, EntityAction, UserConfigurationPersistence } from "@corabase/cms-types";
+import type { AdminCollection, AnySlotContribution, RowAction, UserConfigurationPersistence } from "@corabase/cms-types";
 import { Corabase } from "@corabase/app";
 import {
     CollectionAddButton,
@@ -420,15 +420,15 @@ describe("a panel's onRowClick", () => {
     });
 });
 
-describe("a collection's entityActions", () => {
+describe("a collection's rowActions", () => {
     function withApprove(onClick: (row: Record<string, unknown> | undefined) => void): AdminCollection {
-        const approve: EntityAction = {
+        const approve: RowAction = {
             key: "approve",
             name: "Approve",
             collapsed: false,
             onClick: ({ row }) => onClick(row)
         };
-        return { ...tasks, entityActions: [approve] } as AdminCollection;
+        return { ...tasks, rowActions: [approve] } as AdminCollection;
     }
 
     it("are on every card, and run without opening the record", async () => {
@@ -454,7 +454,7 @@ describe("a collection's entityActions", () => {
     });
 });
 
-describe("a panel's rowActions", () => {
+describe("a panel's renderRowActions", () => {
     function shipButton(shipped: string[]) {
         return function ShipButton(row: Record<string, unknown>, id: string) {
             return <button onClick={() => shipped.push(`${id}:${String(row.title)}`)}>Ship</button>;
@@ -463,7 +463,7 @@ describe("a panel's rowActions", () => {
 
     it("are the table's last column, on every row, and a click on one does not open the record", async () => {
         const shipped: string[] = [];
-        render(<Page><CollectionPanel collection={tasks} viewMode={"table"} fields={["title", "status"]} rowActions={shipButton(shipped)}/></Page>);
+        render(<Page><CollectionPanel collection={tasks} viewMode={"table"} fields={["title", "status"]} renderRowActions={shipButton(shipped)}/></Page>);
         expect(await screen.findByText("Write the plan")).toBeTruthy();
         const buttons = await screen.findAllByRole("button", { name: "Ship" });
         expect(buttons).toHaveLength(2);
@@ -474,7 +474,7 @@ describe("a panel's rowActions", () => {
 
     it("are on every list row", async () => {
         const shipped: string[] = [];
-        render(<Page><CollectionPanel collection={tasks} viewMode={"list"} rowActions={shipButton(shipped)}/></Page>);
+        render(<Page><CollectionPanel collection={tasks} viewMode={"list"} renderRowActions={shipButton(shipped)}/></Page>);
         expect(await screen.findByText("Write the plan")).toBeTruthy();
         const buttons = await screen.findAllByRole("button", { name: "Ship" });
         expect(buttons).toHaveLength(2);
@@ -486,7 +486,7 @@ describe("a panel's rowActions", () => {
     it("are on every card and kanban card", async () => {
         for (const viewMode of ["cards", "kanban"] as const) {
             const shipped: string[] = [];
-            const { unmount } = render(<Page><CollectionPanel collection={tasks} viewMode={viewMode} rowActions={shipButton(shipped)}/></Page>);
+            const { unmount } = render(<Page><CollectionPanel collection={tasks} viewMode={viewMode} renderRowActions={shipButton(shipped)}/></Page>);
             expect(await screen.findByText("Write the plan")).toBeTruthy();
             const buttons = await screen.findAllByRole("button", { name: "Ship" });
             expect(buttons).toHaveLength(2);
@@ -501,7 +501,7 @@ describe("a panel's rowActions", () => {
             const [label, setLabel] = React.useState("Ship");
             return <>
                 <button onClick={() => setLabel("Shipping…")}>Busy</button>
-                <CollectionPanel collection={tasks} viewMode={"list"} rowActions={() => <span>{label}</span>}/>
+                <CollectionPanel collection={tasks} viewMode={"list"} renderRowActions={() => <span>{label}</span>}/>
             </>;
         }
         render(<Page><Desk/></Page>);
@@ -688,14 +688,14 @@ describe("the plugin slots of a collection view", () => {
     }
 
     it("are all drawn: the toolbar's, the table's and a row's", async () => {
-        const slots = ["collection.toolbar", "collection.actions", "collection.actions.start", "collection.add-column", "entity.row.actions"]
+        const slots = ["collection.toolbar", "collection.actions", "collection.actions.start", "collection.add-column", "row.actions"]
             .map(marker);
         render(<Page slots={slots}><CollectionPanel collection={tasks} viewMode={"table"}/></Page>);
         expect(await screen.findByText("Write the plan")).toBeTruthy();
         for (const name of ["collection.toolbar", "collection.actions", "collection.actions.start", "collection.add-column"]) {
             expect(screen.getAllByTestId(`slot:${name}`).length).toBeGreaterThan(0);
         }
-        expect(screen.getAllByTestId("slot:entity.row.actions")).toHaveLength(2);
+        expect(screen.getAllByTestId("slot:row.actions")).toHaveLength(2);
     });
 
     it("draw the list's widgets", async () => {

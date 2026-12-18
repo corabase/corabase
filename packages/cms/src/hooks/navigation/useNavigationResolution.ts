@@ -1,4 +1,4 @@
-import type { AppView, AppViewsBuilder, EntityAction, CollectionConfigsBuilder, CorabaseContext, CorabasePlugin, UserCreationResult, AdminCollection, AuthCollectionConfig, CollectionCallbacks } from "@corabase/cms-types";
+import type { AppView, AppViewsBuilder, RowAction, CollectionConfigsBuilder, CorabaseContext, CorabasePlugin, UserCreationResult, AdminCollection, AuthCollectionConfig, CollectionCallbacks } from "@corabase/cms-types";
 import { type User, type CorabaseSdkData } from "@corabase/types";
 import { type AuthController, resolveAdminCollection, canReadCollection } from "@corabase/cms-types";
 import { accountAccessAction, resetMfaAction, resetPasswordAction } from "../../components/common/default_entity_actions";
@@ -72,16 +72,16 @@ function injectAuthCollectionConfig(
 
         // ─── Entity Action injection (resetPassword) ─────────────────────
         const resetPref = authConfig?.actions?.resetPassword;
-        let actionToInject: EntityAction | undefined;
+        let actionToInject: RowAction | undefined;
 
         if (resetPref === false) {
             actionToInject = undefined;
         } else if (typeof resetPref === "object") {
             // An explicitly supplied action is the collection author's own; they
             // own its backend, so the adapter capability doesn't apply.
-            // `auth.actions.resetPassword`'s object form is an EntityAction; core
+            // `auth.actions.resetPassword`'s object form is a RowAction; core
             // types it as `object` because a server never renders one.
-            actionToInject = resetPref as EntityAction;
+            actionToInject = resetPref as RowAction;
         } else if (!adminPasswordResetSupported) {
             actionToInject = undefined;
         } else {
@@ -90,7 +90,7 @@ function injectAuthCollectionConfig(
 
         if (actionToInject) {
             const injectedAction = actionToInject;
-            const existing = result.entityActions ?? [];
+            const existing = result.rowActions ?? [];
             // An entry is either the action or the key of an app-level one, and a
             // collection that names `"reset_password"` already has this action — so
             // the string form has to count here too, or the reset action is injected
@@ -103,7 +103,7 @@ function injectAuthCollectionConfig(
             if (!alreadyHas) {
                 result = {
                     ...result,
-                    entityActions: [...existing, injectedAction]
+                    rowActions: [...existing, injectedAction]
                 };
             }
         }
@@ -115,11 +115,11 @@ function injectAuthCollectionConfig(
         // same capability says whether they exist. Each action is offered only
         // to a caller holding `users:write`, which is what the routes demand.
         if (adminPasswordResetSupported) {
-            const present = result.entityActions ?? [];
+            const present = result.rowActions ?? [];
             const missing = [resetMfaAction, accountAccessAction].filter((action) => !present.some((a) =>
                 typeof a === "string" ? a === action.key : a.key != null && a.key === action.key));
             if (missing.length > 0) {
-                result = { ...result, entityActions: [...present, ...missing] };
+                result = { ...result, rowActions: [...present, ...missing] };
             }
         }
 

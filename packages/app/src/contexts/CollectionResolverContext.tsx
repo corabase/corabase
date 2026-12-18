@@ -9,7 +9,7 @@ export type CollectionResolver = (slug: string) => CollectionConfig | undefined;
 /**
  * Translate the path a collection is addressed by into the path its driver
  * stores it under — `fs_diagnosis` into `diagnosis`, for a Firestore collection
- * that declares `path: "diagnosis"`. See `EntityDataOptions.resolveDataPath`.
+ * that declares `path: "diagnosis"`. See `AdminRowDataOptions.resolveDataPath`.
  */
 export type DataPathResolver = (path: string) => string | undefined;
 

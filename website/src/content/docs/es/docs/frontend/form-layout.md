@@ -1,5 +1,5 @@
 ---
-sourceHash: 8e05cd0ccd123155
+sourceHash: a0edeb657a09b235
 title: Diseño del formulario
 sidebar_label: Diseño del formulario
 description: "Organice el formulario de un registro: anchos de campo en una cuadrícula de cuatro columnas, secciones con título y plegables, la barra lateral de metadatos y un componente que reemplaza el formulario generado."
@@ -80,15 +80,15 @@ Cada entrada se verifica con respecto a la tabla. Cualquier entrada que el servi
 
 ## Reemplazar el formulario
 
-`formView` sustituye el formulario generado por un componente propio, importado por valor. Recibe los mismos `EntityCustomViewParams` que una [vista de entidad](/docs/frontend/entity-views/). `includeActions: true` mantiene Guardar y Descartar en la barra del registro mientras está en pantalla.
+`formView` sustituye el formulario generado por un componente propio, importado por valor. Recibe los mismos `RowCustomViewParams` que una [vista de entidad](/docs/frontend/entity-views/). `includeActions: true` mantiene Guardar y Descartar en la barra del registro mientras está en pantalla.
 
 ```tsx
 import React from "react";
 import { customizeTable } from "@corabase/cms";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 import type { orders } from "../../../backend/schema/orders";
 
-function OrderForm({ row, modifiedValues }: EntityCustomViewParams) {
+function OrderForm({ row, modifiedValues }: RowCustomViewParams) {
     return <h2>{String(modifiedValues?.reference ?? row?.reference ?? "New order")}</h2>;
 }
 
@@ -97,7 +97,7 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
 });
 ```
 
-Para un cambio menor, puede sobrescribir una parte del formulario en su lugar (`Entity.Form`, consulte [Sobrescrituras de componentes](/docs/frontend/component-overrides/)), o diseñar algunos campos usted mismo con `<RecordForm>` y `<FormField>` en una página propia (consulte [Paneles](/docs/frontend/panels/)).
+Para un cambio menor, puede sobrescribir una parte del formulario en su lugar (`Entity.Form`, consulte [Sobrescrituras de componentes](/docs/frontend/component-overrides/)), o diseñar algunos campos usted mismo con `<RowForm>` y `<FormField>` en una página propia (consulte [Paneles](/docs/frontend/panels/)).
 
 ## Otras opciones del formulario
 

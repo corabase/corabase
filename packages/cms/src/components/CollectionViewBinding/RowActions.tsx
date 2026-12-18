@@ -1,9 +1,9 @@
 import React, { useCallback, useContext } from "react";
-import type { AdditionalFieldDelegate, AdditionalFieldDelegateProps, AdminCollection, Entity } from "@corabase/cms-types";
-import { ROW_ACTIONS_COLUMN, rowOfEntity } from "@corabase/app";
+import type { AdditionalFieldDelegate, AdditionalFieldDelegateProps, AdminCollection, AdminRow } from "@corabase/cms-types";
+import { ROW_ACTIONS_COLUMN, rowOfAdminRow } from "@corabase/app";
 
 /**
- * What `CollectionPanel`'s `rowActions` draws on a row: its own JSX, handed
+ * What `CollectionPanel`'s `renderRowActions` draws on a row: its own JSX, handed
  * the row as the server sends it and the record's id.
  */
 export type RowActionsRenderer = (row: Record<string, unknown>, id: string) => React.ReactNode;
@@ -12,7 +12,7 @@ export type RowActionsRenderer = (row: Record<string, unknown>, id: string) => R
  * The renderer of the panel drawn here, and the path its rows live at.
  *
  * Through context rather than props: the cards, the board and the table's
- * cells are memoised, and a caller's `rowActions` closes over its own state
+ * cells are memoised, and a caller's `renderRowActions` closes over its own state
  * (a `saving` flag, the row being shipped), so a new one has to reach them
  * without redrawing every row. The path keeps it to the panel's own rows: a
  * record opened in the split beside the list draws its relation tables inside
@@ -20,19 +20,19 @@ export type RowActionsRenderer = (row: Record<string, unknown>, id: string) => R
  */
 export const RowActionsContext = React.createContext<{ path: string; render: RowActionsRenderer } | null>(null);
 
-/** A row's `rowActions`, or nothing where the panel has none or the row is not its own. */
-export function useRowActionsNode(entity: Entity<Record<string, unknown>>, collection: AdminCollection | undefined, path: string | undefined): React.ReactNode {
+/** A row's `renderRowActions`, or nothing where the panel has none or the row is not its own. */
+export function useRowActionsNode(entity: AdminRow<Record<string, unknown>>, collection: AdminCollection | undefined, path: string | undefined): React.ReactNode {
     const scope = useContext(RowActionsContext);
     if (!scope || scope.path !== (path ?? entity.path)) return null;
-    return scope.render(rowOfEntity(entity, collection), String(entity.id));
+    return scope.render(rowOfAdminRow(entity, collection), String(entity.id));
 }
 
 /**
- * A row's `rowActions` where a list row or a card puts them. A click on them
+ * A row's `renderRowActions` where a list row or a card puts them. A click on them
  * is theirs: it does not reach the row, which would open the record.
  */
 export function RowActionsSlot({ entity, collection, path, className }: {
-    entity: Entity<Record<string, unknown>>;
+    entity: AdminRow<Record<string, unknown>>;
     collection: AdminCollection | undefined;
     path: string | undefined;
     className?: string;
@@ -51,9 +51,9 @@ function RowActionsCell({ row, id }: AdditionalFieldDelegateProps) {
 }
 
 /**
- * The table's column for `rowActions`: the last one, always visible. One
+ * The table's column for `renderRowActions`: the last one, always visible. One
  * object for the life of the module, so the collection it is added to only
- * changes when `rowActions` comes or goes, not each time it is a new function.
+ * changes when `renderRowActions` comes or goes, not each time it is a new function.
  */
 export const ROW_ACTIONS_FIELD: AdditionalFieldDelegate = {
     key: ROW_ACTIONS_COLUMN,

@@ -12,7 +12,7 @@
  * thing: the same store answers an imperative caller (an export, a breadcrumb
  * built outside the tree), and it is testable without a renderer.
  */
-import type { EntityDisplayRole } from "@corabase/cms-types";
+import type { RowDisplayRole } from "@corabase/cms-types";
 
 type CacheEntry = ({
     /** Set once resolved. `null` means "resolved to nothing", not "unknown". */
@@ -33,14 +33,14 @@ type CacheEntry = ({
     source?: string;
 };
 
-export type EntityDisplayKey = string;
+export type RowDisplayKey = string;
 
 /** The identity of one role of one record, as a cache key. */
-export function entityDisplayKey(
+export function rowDisplayKey(
     path: string,
     entityId: string | number | undefined,
-    role: EntityDisplayRole
-): EntityDisplayKey {
+    role: RowDisplayRole
+): RowDisplayKey {
     return `${role} ${path} ${entityId ?? ""}`;
 }
 
@@ -58,16 +58,16 @@ export function entityDisplayKey(
  * made the modules that read this store unimportable from any test that stubs
  * `@corabase/app`.
  */
-let sharedCache: EntityDisplayCache | undefined;
+let sharedCache: RowDisplayCache | undefined;
 
-export function getSharedEntityDisplayCache(): EntityDisplayCache {
-    if (!sharedCache) sharedCache = new EntityDisplayCache();
+export function getSharedRowDisplayCache(): RowDisplayCache {
+    if (!sharedCache) sharedCache = new RowDisplayCache();
     return sharedCache;
 }
 
-export class EntityDisplayCache {
+export class RowDisplayCache {
 
-    private readonly entries = new Map<EntityDisplayKey, CacheEntry>();
+    private readonly entries = new Map<RowDisplayKey, CacheEntry>();
     private readonly listeners = new Set<() => void>();
 
     /**
@@ -76,7 +76,7 @@ export class EntityDisplayCache {
      * caller that reads "not yet" as "nothing" flickers its fallback in on every
      * mount.
      */
-    peek(key: EntityDisplayKey): unknown | undefined {
+    peek(key: RowDisplayKey): unknown | undefined {
         const entry = this.entries.get(key);
         if (!entry) return undefined;
         if ("promise" in entry) return entry.previous ? entry.previous.value : undefined;
@@ -88,7 +88,7 @@ export class EntityDisplayCache {
      * to show meanwhile. Re-resolving after the row changed is not loading: the
      * previous answer stays up until the new one lands.
      */
-    isLoading(key: EntityDisplayKey): boolean {
+    isLoading(key: RowDisplayKey): boolean {
         const entry = this.entries.get(key);
         return Boolean(entry && "promise" in entry && !entry.previous);
     }
@@ -107,14 +107,14 @@ export class EntityDisplayCache {
      * catch could never run — the two halves each did the reasonable thing and
      * between them the log was unreachable. A resolver that blew up produced a
      * blank chip and total silence, which is the failure mode
-     * `EntityDisplayResolver`'s own contract ("treated as `undefined` and logged
+     * `RowDisplayResolver`'s own contract ("treated as `undefined` and logged
      * once") exists to rule out.
      *
      * Reporting belongs here for the reason the caller could not do it: this is
      * the one place that runs exactly once per key, so "once" is a property of
      * the code rather than a hope about how many components mount.
      */
-    resolve(key: EntityDisplayKey, resolver: () => unknown, source?: unknown): Promise<unknown> {
+    resolve(key: RowDisplayKey, resolver: () => unknown, source?: unknown): Promise<unknown> {
         // `source` is the row the resolver reads. An answer computed from a
         // different row is out of date — the record was saved, an action wrote
         // to it, a realtime update arrived — so it is resolved again. Without
@@ -200,7 +200,7 @@ export class EntityDisplayCache {
         };
     }
 
-    private set(key: EntityDisplayKey, value: unknown, source?: string): void {
+    private set(key: RowDisplayKey, value: unknown, source?: string): void {
         this.entries.set(key, { value, source });
         this.emit();
     }
@@ -216,7 +216,7 @@ export class EntityDisplayCache {
      * rendering: the contract is that a title which cannot be fetched must not
      * take down the row that shows it.
      */
-    private fail(key: EntityDisplayKey, error: unknown, source?: string): void {
+    private fail(key: RowDisplayKey, error: unknown, source?: string): void {
         console.warn(`[corabase] Could not resolve display value for ${key}:`, error);
         this.set(key, null, source);
     }

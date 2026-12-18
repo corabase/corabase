@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import type { EntitySelection, EntitySelectionController, SelectionController, SelectionQuery, CollectionConfig, Entity } from "@corabase/cms-types";
+import type { AdminRowSelection, AdminSelectionController, SelectionController, SelectionQuery, CollectionConfig, AdminRow } from "@corabase/cms-types";
 import { selectionControllerOf } from "@corabase/app";
 
 /**
@@ -7,7 +7,7 @@ import { selectionControllerOf } from "@corabase/app";
  * Ids compare as the strings they address a record by — an integer key's `5`
  * and `"5"` are one record, whichever of the two a caller handed back.
  */
-function sameEntity(a: Entity<any>, b: Entity<any>): boolean {
+function sameEntity(a: AdminRow<any>, b: AdminRow<any>): boolean {
     return String(a.id) === String(b.id) && a.path === b.path;
 }
 
@@ -18,7 +18,7 @@ function sameEntity(a: Entity<any>, b: Entity<any>): boolean {
  */
 type RowIndex = Map<string, Set<string>>;
 
-function indexRows(entities: Entity<any>[]): RowIndex {
+function indexRows(entities: AdminRow<any>[]): RowIndex {
     const index: RowIndex = new Map();
     for (const entity of entities) {
         let ids = index.get(entity.path);
@@ -31,25 +31,25 @@ function indexRows(entities: Entity<any>[]): RowIndex {
     return index;
 }
 
-function indexHas(index: RowIndex, entity: Entity<any>): boolean {
+function indexHas(index: RowIndex, entity: AdminRow<any>): boolean {
     return index.get(entity.path)?.has(String(entity.id)) ?? false;
 }
 
-const EMPTY_SELECTION: EntitySelection<any> = {
+const EMPTY_SELECTION: AdminRowSelection<any> = {
     type: "entities",
     entities: []
 };
 
 export function useEntitySelectionController<M extends Record<string, unknown> = Record<string, unknown>>(
-    onSelectionChange?: (entity: Entity<M>, selected: boolean) => void
-): EntitySelectionController<M> {
+    onSelectionChange?: (entity: AdminRow<M>, selected: boolean) => void
+): AdminSelectionController<M> {
 
-    const [selection, setSelection] = useState<EntitySelection<M>>(EMPTY_SELECTION as EntitySelection<M>);
+    const [selection, setSelection] = useState<AdminRowSelection<M>>(EMPTY_SELECTION as AdminRowSelection<M>);
 
     const onSelectionChangeRef = useRef(onSelectionChange);
     onSelectionChangeRef.current = onSelectionChange;
 
-    const toggleEntitySelection = useCallback((entity: Entity<M>, newSelectedState?: boolean) => {
+    const toggleEntitySelection = useCallback((entity: AdminRow<M>, newSelectedState?: boolean) => {
         setSelection(prev => {
 
             // In query mode a row is selected unless it was taken back out, so
@@ -90,7 +90,7 @@ export function useEntitySelectionController<M extends Record<string, unknown> =
         () => indexRows(selection.type === "query" ? selection.excluded : selection.entities),
         [selection]);
 
-    const isEntitySelected = useCallback((entity: Entity<M>) => {
+    const isEntitySelected = useCallback((entity: AdminRow<M>) => {
         // Every row a view can show you in query mode came out of that query,
         // so membership is the exclusion list and nothing else. The binding
         // clears the selection if the filter moves underneath it, which is what
@@ -100,7 +100,7 @@ export function useEntitySelectionController<M extends Record<string, unknown> =
         return indexHas(selectionIndex, entity);
     }, [selection, selectionIndex]);
 
-    const setSelectedEntities = useCallback((entities: Entity<M>[]) => {
+    const setSelectedEntities = useCallback((entities: AdminRow<M>[]) => {
         setSelection({
             type: "entities",
             entities
@@ -117,7 +117,7 @@ export function useEntitySelectionController<M extends Record<string, unknown> =
     }, []);
 
     const clearSelection = useCallback(() => {
-        setSelection(EMPTY_SELECTION as EntitySelection<M>);
+        setSelection(EMPTY_SELECTION as AdminRowSelection<M>);
     }, []);
 
     const selectedCount = useMemo(() => {

@@ -1,5 +1,5 @@
 import { getRelationTargetPath } from "@corabase/cms";
-import { normalizeToEntityRelation } from "@corabase/cms-types";
+import { normalizeToRowRelation } from "@corabase/cms-types";
 import type { PostgresCollectionConfig, RelationProperty } from "@corabase/cms-types";
 
 const companies: PostgresCollectionConfig = {
@@ -64,7 +64,7 @@ type: "relation" } as RelationProperty;
         };
         const wireValue = "91093fb9-0046-4839-a84e-8f0f4dd0d0a1";
 
-        const relation = normalizeToEntityRelation(wireValue, "relation", getRelationTargetPath(property));
+        const relation = normalizeToRowRelation(wireValue, "relation", getRelationTargetPath(property));
 
         expect(relation).not.toBeNull();
         expect(relation!.path).toBe("companies");

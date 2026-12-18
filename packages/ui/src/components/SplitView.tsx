@@ -32,7 +32,7 @@ export interface SplitViewProps {
     /**
      * What is selected in the master — a row, an id. Given, the detail shows
      * only while it is set, so `detail` can be written without a guard:
-     * `selected={order} detail={<RecordForm collection="orders" id={order?.id}/>}`.
+     * `selected={order} detail={<RowForm collection="orders" id={order?.id}/>}`.
      */
     selected?: unknown;
     /**

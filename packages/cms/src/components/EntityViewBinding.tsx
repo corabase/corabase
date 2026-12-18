@@ -3,7 +3,7 @@ import type { AdditionalFieldDelegateProps, AdminCollection, Property } from "@c
 import type { ResolvedFormField, ResolvedFormSection } from "@corabase/app";
 import type { FormContext } from "../types/fields";
 import React, { useCallback, useMemo, useRef, useState } from "react";
-import { Entity } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 import {
     AlignLeftIcon,
     cls,
@@ -17,10 +17,10 @@ import { getValueInPath } from "@corabase/utils";
 
 import { FieldBlock, LABEL_ICON_SIZE, spanClass } from "../form/components/FieldBlock";
 import { AdditionalFieldValue } from "./AdditionalFieldValue";
-import { rowOfEntity } from "@corabase/app";
+import { rowOfAdminRow } from "@corabase/app";
 import { EntityDisplayHeader, HEADER_DISPLAY_ROLES } from "./EntityDisplayHeader";
 import { FormSections } from "../form/components/FormSections";
-import { FormRail, RecordMeta } from "../form/components/FormRail";
+import { FormRail, RowMeta } from "../form/components/FormRail";
 import { collectionShowing } from "../form/collection_showing";
 import { isFieldShown } from "../form/FormFieldsContext";
 import { useEntityDisplayValues } from "../hooks/useEntityDisplay";
@@ -71,8 +71,8 @@ export function readOnlyFieldKeys(
 /**
  * @group Components
  */
-export interface EntityViewBindingProps<M extends Record<string, unknown>> {
-    entity: Entity<M>;
+export interface RowViewBindingProps<M extends Record<string, unknown>> {
+    entity: AdminRow<M>;
     collection: AdminCollection<M>;
     path: string;
     className?: string;
@@ -83,7 +83,7 @@ export interface EntityViewBindingProps<M extends Record<string, unknown>> {
      */
     asPage?: boolean;
     /** Padding preset, matching the form's. Only read when `asPage`. */
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
     /**
      * Needed only to render `additionalFields`, which are arbitrary components
      * that take a form context. Without one those entries are left out rather
@@ -94,7 +94,7 @@ export interface EntityViewBindingProps<M extends Record<string, unknown>> {
      * The fields to show, in this order; any other property is left out, and
      * so is the header that lifts the record's picture, subtitle, status and
      * tags out of the grid. Sections and the rail keep their grouping, each
-     * holding only these fields — as `RecordForm`'s `fields` does.
+     * holding only these fields — as `RowForm`'s `fields` does.
      */
     fields?: string[];
 }
@@ -102,7 +102,7 @@ export interface EntityViewBindingProps<M extends Record<string, unknown>> {
 /**
  * The read-only rendering of a record's values.
  *
- * This is the same layout as {@link EntityForm}: the sections, the grid spans,
+ * This is the same layout as {@link AdminRowForm}: the sections, the grid spans,
  * the labels and the rail all come from the one resolver, so the record does
  * not rearrange itself when you press Edit. Only the controls differ — each
  * field renders its {@link PropertyPreview} instead of an input.
@@ -124,17 +124,17 @@ export interface EntityViewBindingProps<M extends Record<string, unknown>> {
  * one; a value is bare text, so the rows and sections are opened up rather than
  * inheriting spacing sized for inputs.
  */
-export function EntityViewBinding<M extends Record<string, unknown>>(
+export function RowViewBinding<M extends Record<string, unknown>>(
     {
         entity,
         collection,
         path,
         className,
         asPage = false,
-        openEntityMode = "full_screen",
+        openRowMode = "full_screen",
         formContext,
         fields
-    }: EntityViewBindingProps<M>) {
+    }: RowViewBindingProps<M>) {
 
     const authController = useAuthController();
     const customizationController = useCustomizationController();
@@ -221,7 +221,7 @@ export function EntityViewBinding<M extends Record<string, unknown>>(
         });
     }, []);
 
-    // See the same line in `EntityForm`: the context an `additionalFields`
+    // See the same line in `AdminRowForm`: the context an `additionalFields`
     // Builder is documented to receive, in place of a `FormContext` asserted
     // into its shape.
     const corabaseContext = useCorabaseContext();
@@ -233,7 +233,7 @@ export function EntityViewBinding<M extends Record<string, unknown>>(
             if (!additionalField || !formContext) return null;
 
             const AdditionalFieldBuilder = additionalField.Builder;
-            const row = rowOfEntity(entity, collection);
+            const row = rowOfAdminRow(entity, collection);
             const id = String(entity.id);
             const child = AdditionalFieldBuilder
                 ? <AdditionalFieldBuilder row={row} id={id} context={corabaseContext}/>
@@ -387,7 +387,7 @@ export function EntityViewBinding<M extends Record<string, unknown>>(
             often opened it for. */}
         {!showRail && layout.showRecordMeta && (
             <div className={cls("mt-10 pt-6 border-t max-w-sm", defaultBorderMixin)}>
-                <RecordMeta entity={entity as Entity<Record<string, unknown>>}/>
+                <RowMeta entity={entity as AdminRow<Record<string, unknown>>}/>
             </div>
         )}
     </>;
@@ -410,10 +410,10 @@ export function EntityViewBinding<M extends Record<string, unknown>>(
                 the bottom of the viewport instead of after the last field. */}
             <div className={"flex-1 min-w-0 overflow-y-auto flex justify-center items-start"}>
                 <div className={cls(
-                    // Same widths as the editable form (see EntityForm) — toggling
+                    // Same widths as the editable form (see AdminRowForm) — toggling
                     // between read-only and edit must not move the column.
                     "@container/col w-full max-w-3xl @7xl/form:max-w-4xl 2xl:max-w-4xl flex flex-col",
-                    openEntityMode === "dialog"
+                    openRowMode === "dialog"
                         ? "pt-5 pb-8 px-6 sm:px-8"
                         : "pt-6 pb-12 px-5 sm:px-8"
                 )}>
@@ -424,7 +424,7 @@ export function EntityViewBinding<M extends Record<string, unknown>>(
             {showRail && <FormRail
                 fields={layout.sidebar}
                 showRecordMeta={layout.showRecordMeta}
-                entity={entity as Entity<Record<string, unknown>>}
+                entity={entity as AdminRow<Record<string, unknown>>}
                 renderField={renderField}/>}
         </div>
     );

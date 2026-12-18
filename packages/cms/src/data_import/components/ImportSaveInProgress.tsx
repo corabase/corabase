@@ -3,7 +3,7 @@ import { Button, CenteredView, CircularProgress, Typography } from "@corabase/ui
 import { useEffect, useRef, useState } from "react";
 import { ImportConfig } from "../types";
 import type { AdminCollection } from "@corabase/cms-types";
-import { IMPORT_BATCH_SIZE, ImportSaveError, saveImportedEntities } from "../utils/save_entities";
+import { IMPORT_BATCH_SIZE, ImportSaveError, saveImportedRows } from "../utils/save_entities";
 
 export function ImportSaveInProgress<C extends AdminCollection<any>>
     ({
@@ -39,7 +39,7 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
         savingRef.current = true;
         setErrorSaving(undefined);
 
-        saveImportedEntities(
+        saveImportedRows(
             dataClient,
             path,
             importConfig.entities,

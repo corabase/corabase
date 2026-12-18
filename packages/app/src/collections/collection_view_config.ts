@@ -10,7 +10,7 @@
  * imported.
  */
 import type { ChildViewSource, CollectionConfig } from "@corabase/cms-types";
-import { type AdminCollection, type DefaultSelectedViewBuilder, type DefaultSelectedViewParams, resolveAdminCollection, getEntityChildViews } from "@corabase/cms-types";
+import { type AdminCollection, type DefaultSelectedViewBuilder, type DefaultSelectedViewParams, resolveAdminCollection, getRowChildViews } from "@corabase/cms-types";
 
 export function resolveDefaultSelectedView(
     defaultSelectedView: string | DefaultSelectedViewBuilder | undefined,
@@ -52,7 +52,7 @@ export function getLocalChangesBackup(collection: AdminCollection) {
 export function getAdminSubcollections(
     collection: AdminCollection | CollectionConfig
 ): AdminCollection[] {
-    return getAdminEntityChildViews(collection).map(view => view.collection);
+    return getAdminRowChildViews(collection).map(view => view.collection);
 }
 
 /**
@@ -64,10 +64,10 @@ export function getAdminSubcollections(
  * caller that renders a tab should prefer this over
  * {@link getAdminSubcollections}, which flattens that distinction away.
  */
-export function getAdminEntityChildViews(
+export function getAdminRowChildViews(
     collection: AdminCollection | CollectionConfig
 ): { key: string; collection: AdminCollection; source: ChildViewSource }[] {
-    return (getEntityChildViews(collection as CollectionConfig) ?? []).map(view => ({
+    return (getRowChildViews(collection as CollectionConfig) ?? []).map(view => ({
         key: view.key,
         collection: resolveAdminCollection(view.collection),
         source: view.source

@@ -1,8 +1,8 @@
-import type { ArrayProperty, ReferenceProperty, EntityReference } from "@corabase/cms-types";
+import type { ArrayProperty, ReferenceProperty, RowReference } from "@corabase/cms-types";
 import type { PropertyPreviewProps, PreviewSize } from "../../types/components/PropertyPreviewProps";
 import { ReferencePreview } from "../components/ReferencePreview";
 import { useIsNestedEntityPreview } from "../../components/EntityPreviewNesting";
-import { InlineEntityListPreview } from "../components/InlineEntityListPreview";
+import { InlineRowListPreview } from "../components/InlineEntityListPreview";
 
 /**
  * @group Preview components
@@ -32,8 +32,8 @@ export function ArrayOfReferencesPreview({
     // preview — a table's text row — where a stacked list showed its first
     // item and the top half of the second.
     if (nested || textOnly || size === "small") {
-        return <InlineEntityListPreview
-            items={(value ?? []) as EntityReference[]}
+        return <InlineRowListPreview
+            items={(value ?? []) as RowReference[]}
             renderItem={(reference, index) => <ReferencePreview
                 key={`preview_array_ref_${propertyKey}_${index}`}
                 disabled={!ofProperty.path}
@@ -42,14 +42,14 @@ export function ArrayOfReferencesPreview({
                 reference={reference}
                 textOnly={textOnly}
                 includeId={ofProperty.admin?.includeId}
-                includeEntityLink={ofProperty.admin?.includeEntityLink}
+                includeRowLink={ofProperty.admin?.includeRowLink}
             />}/>;
     }
 
     return (
         <div className="flex flex-col w-full">
             {value ?
-                (value as EntityReference[]).map((reference, index: number) => {
+                (value as RowReference[]).map((reference, index: number) => {
                     const ofProperty = property.of as ReferenceProperty;
                     return <div className="mt-1 mb-1 w-full"
                         key={`preview_array_ref_${propertyKey}_${index}`}>
@@ -59,7 +59,7 @@ export function ArrayOfReferencesPreview({
                             size={childSize}
                             reference={reference}
                             includeId={ofProperty.admin?.includeId}
-                            includeEntityLink={ofProperty.admin?.includeEntityLink}
+                            includeRowLink={ofProperty.admin?.includeRowLink}
                         />
                     </div>;
                 }

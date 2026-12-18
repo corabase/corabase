@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d26bb4ea7bd15a5
+sourceHash: a761fbfcbcf89937
 title: El endpoint remoto de MCP
 sidebar_label: Endpoint remoto de MCP
 description: Sirve MCP desde un backend desplegado en /mcp, para que las personas que usan tu app puedan conectar Claude o Cursor como ellas mismas — OAuth con pantalla de consentimiento, diecisiete herramientas bajo tres alcances, cada llamada bajo su propia seguridad a nivel de fila.
@@ -142,8 +142,8 @@ junto con instrucciones para activarlo.
       y `useRowWrites` sobre las filas del proyecto;
     - `@corabase/cms`: el `CollectionPanel` del panel de administración (con
       `CollectionToolbar` y sus componentes, y `onRowClick`, que pasa a la
-      app la fila cliqueada según la lee `useRows`), `RecordForm` y `FormField`,
-      `RecordDetail`, `FieldValue` y `useSidePanel`, cada uno especificando su
+      app la fila cliqueada según la lee `useRows`), `RowForm` y `FormField`,
+      `RowDetail`, `FieldValue` y `useSidePanel`, cada uno especificando su
       tabla por ruta, con tus campos, vistas y acciones personalizados;
     - `@corabase/ui`, todo el kit de interfaz de usuario, incluidos `SplitView` y los paneles de KPIs y
       gráficos.

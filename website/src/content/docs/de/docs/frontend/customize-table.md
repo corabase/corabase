@@ -1,5 +1,5 @@
 ---
-sourceHash: 248bdaa35d935005
+sourceHash: 164de2d09f52585e
 title: customizeTable
 sidebar_label: customizeTable
 description: "customizeTable gibt an, wie sich die Collection einer Tabelle von dem unterscheidet, was das CMS ableitet: Labels, Icon, Ansichten, Kanban, Display-Slots, Formular-Layout, Aktionen und feldbezogene Optionen mit React-Komponenten, die als Wert importiert werden. Jede Option mit Typ und Auswirkung."
@@ -14,7 +14,7 @@ jede andere importiert wird.
 
 ```tsx
 // frontend/src/cms/posts.tsx
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 import type { posts } from "../../../backend/schema/posts";
 import { CustomMarkdownEditor } from "../../../../../components/CustomMarkdownEditor";
 
@@ -49,7 +49,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
         orgId:   { hidden: true },
     },
 
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
@@ -57,7 +57,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
             collapsed: false,
             isEnabled: ({ row }) => row?.status !== "published",
             onClick: ({ id, context }) =>
-                updateRecord(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published"),
+                updateRow(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published"),
         },
     ],
 });
@@ -108,7 +108,7 @@ Schlüssel eines Feldes und jeder Enum-Wert anhand der Tabelle überprüft:
 | `kanban.orderField` | eine Textspalte |
 | `enumLabels`, `enumOrder` | Werte, die die Spalte annehmen kann; eine Spalte ohne geschlossene Wertemenge akzeptiert keines von beiden |
 | Feldoptionen | jene des Spaltentyps: `multiline` bei einer Textspalte, `format` bei einer Zahl |
-| `entityActions[].onClick` und ähnliche | `row` entspricht dem `InferRow` der Tabelle |
+| `rowActions[].onClick` und ähnliche | `row` entspricht dem `InferRow` der Tabelle |
 
 `defineTable("blog_posts", { slug: "posts", … })` wird als
 `customizeTable<typeof posts>("posts", …)` angepasst: weiterhin ein einziges Typargument.
@@ -170,7 +170,7 @@ abgeleiteten Werte bei.
 | `icon` | `string \| ReactNode` | Ein Lucide-Icon-Name (`"FileText"`) oder ein Element. |
 | `group` | `string` | Die Navigationsgruppe. |
 | `hideFromNavigation` | `boolean` | Nicht im Drawer enthalten. Weiterhin per URL und als Referenzziel erreichbar. |
-| `hideFromEntityViews` | `boolean` | Wird nicht als Tab bei Datensätzen von Tabellen angeboten, die sich darauf beziehen. |
+| `hideFromRowViews` | `boolean` | Wird nicht als Tab bei Datensätzen von Tabellen angeboten, die sich darauf beziehen. |
 
 ### Ansichten
 
@@ -231,8 +231,8 @@ Siehe [Filter und Sortierung](/docs/frontend/view-modes/#filters-presets-and-sor
 | `selectionEnabled` | `boolean` | Zeilen können ausgewählt werden. |
 | `selectionController` | `SelectionController` | Eine Auswahl, die außerhalb der Ansicht verwaltet wird (`useSelectionController`). |
 | `exportable` | `boolean \| ExportConfig` | Ob die Toolbar einen Export und zusätzliche Spalten dafür anbietet. Siehe [Import und Export](/docs/frontend/data-import-export/). |
-| `openEntityMode` | `"side_panel" \| "full_screen" \| "split" \| "dialog"` | Art und Weise, wie ein Datensatz geöffnet wird. |
-| `defaultEntityAction` | `"view" \| "edit"` | Ob das Anklicken eines Datensatzes diesen zur Ansicht oder Bearbeitung öffnet. |
+| `openRowMode` | `"side_panel" \| "full_screen" \| "split" \| "dialog"` | Art und Weise, wie ein Datensatz geöffnet wird. |
+| `defaultRowAction` | `"view" \| "edit"` | Ob das Anklicken eines Datensatzes diesen zur Ansicht oder Bearbeitung öffnet. |
 | `sideDialogWidth` | `number \| string` | Die Breite des Seitenpanels, in dem sich ein Datensatz öffnet. |
 | `defaultSelectedView` | `string \| DefaultSelectedViewBuilder` | Der Tab, auf dem sich ein Datensatz standardmäßig öffnet. |
 
@@ -271,10 +271,10 @@ Jeder Abschnitt akzeptiert:
 
 | Option | Typ | Auswirkung |
 |---|---|---|
-| `entityActions` | `(string \| TableEntityAction)[]` | Aktionen auf einem Datensatz. Ein Objekt oder der Schlüssel einer unter `<CorabaseCMS entityActions>` registrierten Aktion. Siehe [Entity Actions](/docs/frontend/entity-actions/). |
+| `rowActions` | `(string \| TableRowAction)[]` | Aktionen auf einem Datensatz. Ein Objekt oder der Schlüssel einer unter `<CorabaseCMS rowActions>` registrierten Aktion. Siehe [Entity Actions](/docs/frontend/entity-actions/). |
 | `disableDefaultActions` | `("edit" \| "copy" \| "delete")[]` | Integrierte Aktionen, die diese Tabelle nicht anbieten soll. |
-| `resetPasswordAction` | `false \| TableEntityAction` | Nur für die Auth-Tabelle (`defineAuthTable`): `false` entfernt die integrierte Aktion zum Zurücksetzen des Passworts; eine Aktion ersetzt sie (unabhängig davon, was der Auth-Adapter unterstützt: das Backend liegt bei Ihnen). Wird bei jeder anderen Tabelle mit einer Warnung ignoriert. |
-| `entityViews` | `(string \| TableEntityView)[]` | Zusätzliche Tabs auf einem Datensatz. Siehe [Entity Views](/docs/frontend/entity-views/). |
+| `resetPasswordAction` | `false \| TableRowAction` | Nur für die Auth-Tabelle (`defineAuthTable`): `false` entfernt die integrierte Aktion zum Zurücksetzen des Passworts; eine Aktion ersetzt sie (unabhängig davon, was der Auth-Adapter unterstützt: das Backend liegt bei Ihnen). Wird bei jeder anderen Tabelle mit einer Warnung ignoriert. |
+| `rowViews` | `(string \| TableRowView)[]` | Zusätzliche Tabs auf einem Datensatz. Siehe [Entity Views](/docs/frontend/entity-views/). |
 | `Actions` | `Component[]` | Komponenten, die in der Toolbar der Collection gerendert werden. |
 | `components` | `TableComponentOverrides` | Komponenten-Overrides auf Collection-Ebene, jeweils `{ Component, wrap? }`. Siehe [Komponenten-Overrides](/docs/frontend/component-overrides/#collection-level-component-overrides). |
 | `browserCallbacks` | `CollectionCallbacks` | Callbacks, die im Panel nach den Server-Hooks ausgeführt werden. Reine Darstellungsebene: Werden an jeden Besucher ausgeliefert und bieten keine Sicherheit. Siehe [React-Hooks](/docs/hooks/). |
@@ -431,11 +431,11 @@ Schlüssel in `previewFields` oder weisen Sie dem Feld eine `Preview`-Komponente
 | Option | Typ | Auswirkung |
 |---|---|---|
 | `previewFields` | `string[]` | Felder des Ziels, die im Chip für eine verknüpfte Zeile angezeigt werden. Maximal drei finden Platz. |
-| `defaultValue` | `EntityRelation \| EntityRelation[]` | Verknüpfte Zeile(n), mit denen das Formular eines neuen Datensatzes initial befüllt wird: `new EntityRelation(id, "<target slug>")` (`EntityRelation` aus `@corabase/cms-types`) oder eine Liste für To-Many-Relationen. Wird erst beim Speichern des Formulars geschrieben. Der spalteneigene Standardwert lautet `.default()` auf der Spalte. |
+| `defaultValue` | `RowRelation \| RowRelation[]` | Verknüpfte Zeile(n), mit denen das Formular eines neuen Datensatzes initial befüllt wird: `new RowRelation(id, "<target slug>")` (`RowRelation` aus `@corabase/cms-types`) oder eine Liste für To-Many-Relationen. Wird erst beim Speichern des Formulars geschrieben. Der spalteneigene Standardwert lautet `.default()` auf der Spalte. |
 | `widget` | `"select" \| "dialog"` | Art und Weise, wie eine verknüpfte Zeile ausgewählt wird. |
 | `fixedFilter` | `FilterValues` | Bietet nur Zeilen an, die diesen Filter erfüllen. |
 | `includeId` | `boolean` | Zeigt die ID der verknüpften Zeile in Vorschauen an. |
-| `includeEntityLink` | `boolean` | Zeigt einen Link zum Öffnen der verknüpften Zeile an. |
+| `includeRowLink` | `boolean` | Zeigt einen Link zum Öffnen der verknüpften Zeile an. |
 | `renderInForm` | `boolean` | Zeigt eine To-Many-Relation zusätzlich als Auswahlfeld im Formular neben ihrem Tab an. |
 | `overrides` | Tabellenoptionen ohne `fields` | Darstellung des Ziels im Tab dieser Relation. |
 
@@ -493,5 +493,5 @@ Vite-Konfigurationen ohne `corabaseBackendGuard()`. Siehe [`cora verify`](/docs/
 - [Wie Tabellen zu Collections werden](/docs/collections/): Was das Panel vor allen Anpassungen ableitet
 - [Felder](/docs/collections/properties/): Widgets und Optionen für jeden Spaltentyp
 - [Ansichtsmodi](/docs/frontend/view-modes/): Tabelle, Karten, Kanban, Display-Slots, Filter
-- [Entity Actions](/docs/frontend/entity-actions/): `entityActions` und `updateRecord`
+- [Entity Actions](/docs/frontend/entity-actions/): `rowActions` und `updateRow`
 - [Firestore neben Postgres](/docs/frontend/firebase/): `externalCollections` und datenbankübergreifende Referenzen

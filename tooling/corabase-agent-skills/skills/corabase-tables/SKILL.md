@@ -846,7 +846,7 @@ the server stamps or marks `.readOnly()` drawn read-only.
 
 ```tsx
 // frontend/src/cms/posts.tsx  (abridged from app/frontend/src/cms/posts.tsx)
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 import type { posts } from "../../../backend/schema/posts";
 
 export const postsCms = customizeTable<typeof posts>("posts", {
@@ -865,14 +865,14 @@ export const postsCms = customizeTable<typeof posts>("posts", {
     },
     kanban: { columnField: "status", orderField: "__order" },
     filterPresets: [{ label: "Published", filterValues: { status: ["==", "published"] }, sort: ["publish_date", "desc"] }],
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
             icon: "Send",
             isEnabled: ({ row }) => row?.status !== "published",
             onClick: ({ id, context }) =>
-                updateRecord(context, "posts", id, { status: "published", publish_date: new Date().toISOString() }, "Post published")
+                updateRow(context, "posts", id, { status: "published", publish_date: new Date().toISOString() }, "Post published")
         }
     ],
     fields: {
@@ -906,9 +906,9 @@ export const postsCms = customizeTable<typeof posts>("posts", {
   `group`, `hideFromNavigation`, `defaultViewMode`, `enabledViews`, `kanban`,
   `customViews`, `fieldOrder`, `listFields`, `previewFields`, `display`,
   `additionalFields`, `sort`, `fixedFilter`, `defaultFilter`, `filterPresets`,
-  `pagination`, `inlineEditing`, `exportable`, `openEntityMode`, `form`,
-  `formView`, `includeJsonView`, `entityActions`, `disableDefaultActions`,
-  `entityViews`, `Actions`, `components`, `browserCallbacks`.
+  `pagination`, `inlineEditing`, `exportable`, `openRowMode`, `form`,
+  `formView`, `includeJsonView`, `rowActions`, `disableDefaultActions`,
+  `rowViews`, `Actions`, `components`, `browserCallbacks`.
 - **Components are imported by value** (`Field: RatingField`), never as string
   paths or lazy thunks; `customizeTable` throws on those, on an unknown option
   (naming the nearest one, or the new name of an old `admin` option such as

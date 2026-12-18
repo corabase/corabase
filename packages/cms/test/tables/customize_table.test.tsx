@@ -2,7 +2,7 @@ import React, { forwardRef, memo } from "react";
 import { describe, expect, it } from "@jest/globals";
 import { col, defineTable, rel } from "@corabase/types";
 import type { FieldProps, TableCustomization } from "@corabase/cms-types";
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 
 /**
  * `customizeTable`'s runtime half: the brand, the freeze, and the refusals
@@ -86,18 +86,18 @@ describe("customizeTable", () => {
                 orgId: { hidden: true },
                 __order: { hidden: true, disabled: true }
             },
-            entityActions: [{
+            rowActions: [{
                 key: "publish",
                 name: "Publish",
                 icon: "Send",
                 collapsed: false,
                 isEnabled: ({ row }) => row?.status !== "published",
                 onClick: ({ id, context }) =>
-                    updateRecord(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published")
+                    updateRow(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published")
             }]
         });
         expect(postsCms.kanban).toEqual({ columnField: "status", orderField: "__order" });
-        expect(postsCms.entityActions).toHaveLength(1);
+        expect(postsCms.rowActions).toHaveLength(1);
     });
 
     it("accepts components in every form React makes them", () => {
@@ -177,8 +177,8 @@ describe("customizeTable", () => {
             const loader = { load: async () => ({ default: CustomMarkdownEditor }) };
             const options: Record<string, unknown> = { formView: { Builder: loader } };
             expect(() => untypedCustomizeTable("posts", options)).toThrow(/formView\.Builder is not a React component\. Components are imported by value now/);
-            const views: Record<string, unknown> = { entityViews: [{ key: "preview", name: "Preview", Builder: "./Preview" }] };
-            expect(() => untypedCustomizeTable("posts", views)).toThrow(/entityViews\[0\]\.Builder is the string/);
+            const views: Record<string, unknown> = { rowViews: [{ key: "preview", name: "Preview", Builder: "./Preview" }] };
+            expect(() => untypedCustomizeTable("posts", views)).toThrow(/rowViews\[0\]\.Builder is the string/);
             const overrides: Record<string, unknown> = { components: { "Entity.Form": { Component: "./Form" } } };
             expect(() => untypedCustomizeTable("posts", overrides)).toThrow(/components\["Entity\.Form"\]\.Component is the string/);
             const actions: Record<string, unknown> = { Actions: ["./Toolbar"] };
@@ -197,12 +197,12 @@ describe("customizeTable", () => {
         });
 
         it("an entity action without a name or an onClick", () => {
-            const noClick: Record<string, unknown> = { entityActions: [{ name: "Publish" }] };
-            expect(() => untypedCustomizeTable("posts", noClick)).toThrow(/entityActions\[0\] needs an `onClick` function/);
-            const noName: Record<string, unknown> = { entityActions: [{ onClick: () => undefined }] };
-            expect(() => untypedCustomizeTable("posts", noName)).toThrow(/entityActions\[0\] needs a `name`/);
+            const noClick: Record<string, unknown> = { rowActions: [{ name: "Publish" }] };
+            expect(() => untypedCustomizeTable("posts", noClick)).toThrow(/rowActions\[0\] needs an `onClick` function/);
+            const noName: Record<string, unknown> = { rowActions: [{ onClick: () => undefined }] };
+            expect(() => untypedCustomizeTable("posts", noName)).toThrow(/rowActions\[0\] needs a `name`/);
             // A string names an action registered app-wide.
-            expect(() => untypedCustomizeTable("posts", { entityActions: ["archive"] })).not.toThrow();
+            expect(() => untypedCustomizeTable("posts", { rowActions: ["archive"] })).not.toThrow();
         });
 
         it("fields inside a relation's tab overrides", () => {

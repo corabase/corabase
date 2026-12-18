@@ -2,7 +2,7 @@
  * Typed stand-ins for the collection accessor an import writes through.
  */
 import type { FindParams } from "@corabase/types";
-import type { Entity, FindResponse } from "@corabase/cms-types";
+import type { AdminRow, FindResponse } from "@corabase/cms-types";
 import type { ImportAccessor } from "../../src/data_import/utils/save_entities";
 
 /** A method the test does not expect the import to call. */
@@ -21,18 +21,18 @@ export function importAccessor(methods: Partial<ImportAccessor> = {}): ImportAcc
     };
 }
 
-/** The data client `saveImportedEntities` takes, handing out `accessor` for every slug. */
+/** The data client `saveImportedRows` takes, handing out `accessor` for every slug. */
 export function importClient(accessor: ImportAccessor): { table(slug: string): ImportAccessor } {
     return { table: () => accessor };
 }
 
 /** A stored row, as the accessor hands it back. */
-export function entityOf(id: string | number, path: string, values: Record<string, unknown> = {}): Entity {
+export function entityOf(id: string | number, path: string, values: Record<string, unknown> = {}): AdminRow {
     return { id, path, values };
 }
 
 /** A `find` response holding exactly `data`. */
-export function foundRows(data: Entity[]): FindResponse {
+export function foundRows(data: AdminRow[]): FindResponse {
     return { data, meta: { total: data.length, limit: data.length, offset: 0, hasMore: false } };
 }
 

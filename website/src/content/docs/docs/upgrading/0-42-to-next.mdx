@@ -201,3 +201,55 @@ import { _setCorabaseMock, _resetCorabaseMock } from "@corabase/server/testing";
 ```
 
 in place of `from "@corabase/server"`.
+
+## 170. The admin panel's Entity and Record names are Row names
+
+**Who this hits:** a frontend that imports one of the admin panel's `Entity*`
+or `Record*` names from `@corabase/cms`, `@corabase/cms-types` or
+`@corabase/app`, passes `entityActions`, `entityViews`, `openEntityMode`,
+`defaultEntityAction`, `hideFromEntityViews` or `includeEntityLink` to
+`customizeTable` or `<CorabaseCMS>`, gives `CollectionPanel` a `rowActions`
+render prop, or fills the `entity.row.actions`, `entity.field.before` or
+`entity.field.after` slot.
+
+**What changed:** a row of a table is called a row everywhere. The view model
+the panel draws is an `AdminRow` (`Entity` before), `RecordForm` and
+`RecordDetail` are `RowForm` and `RowDetail`, `EntityForm` is `AdminRowForm`,
+`EntityCustomViewParams` is `RowCustomViewParams`, `TableEntityAction` is
+`TableRowAction`, `InferEntityType` is `InferPropertiesRow`, and so on: the
+CHANGELOG lists every name. The options are `rowActions`, `rowViews`,
+`openRowMode`, `defaultRowAction`, `hideFromRowViews` and, on a field,
+`includeRowLink`. `CollectionPanel`'s render prop is `renderRowActions`, and
+the slots are `row.actions`, `field.before` and `field.after`. No old name is
+kept as an alias.
+
+What the panel stored needs nothing from you: preferences saved under the old
+keys, in the database, in `ui-config.json` or in the browser, are read under
+the new ones, and an MCP app saved with `RecordForm` or `RecordDetail` still
+opens.
+
+**The symptom you would see:** `Module '"@corabase/cms"' has no exported
+member 'RecordForm'` (TS2305) at build time, a `customizeTable` refused at boot
+with "`entityActions` is now `rowActions`", or a slot that no longer draws.
+
+**What to do:** run `cora upgrade`. It rewrites the imports and every use of
+them, the options in your `customizeTable` files and JSX, `CollectionPanel`'s
+`rowActions`, the slot names, the keys in `frontend/src/cms/ui-config.json`
+and the names in your agent instructions (`AGENTS.md`, `CLAUDE.md`). By hand,
+the change is a rename:
+
+```tsx
+import { RowForm, customizeTable } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms-types";
+
+export const ordersCms = customizeTable<typeof orders>("orders", {
+    openRowMode: "split",
+    rowActions: [shipAction],
+    rowViews: [{ key: "preview", name: "Preview", Builder: OrderPreview }]
+});
+
+<CollectionPanel collection="orders" renderRowActions={(row, id) => <ShipButton id={id}/>}/>
+```
+
+An MCP app saved with `rowActions` on a `CollectionPanel` loses those buttons
+until it is saved again with `renderRowActions`.

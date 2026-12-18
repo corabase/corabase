@@ -1,6 +1,6 @@
 ---
 name: corabase-custom-views
-description: Build a custom back-office screen inside the Corabase admin instead of a separate app — dashboards, review queues, dispatch boards, record summaries, custom field editors. Covers `cora generate view`, top-level screens (AppView), record tabs (`entityViews` in `customizeTable`), field widgets (`fields.<key>.Field` / `Preview`), and the design tokens that make a view look native. Use it whenever a screen is not a plain table, form or board. For KPIs and charts, read `corabase-dashboards`.
+description: Build a custom back-office screen inside the Corabase admin instead of a separate app — dashboards, review queues, dispatch boards, record summaries, custom field editors. Covers `cora generate view`, top-level screens (AppView), record tabs (`rowViews` in `customizeTable`), field widgets (`fields.<key>.Field` / `Preview`), and the design tokens that make a view look native. Use it whenever a screen is not a plain table, form or board. For KPIs and charts, read `corabase-dashboards`.
 ---
 
 # Custom views in the Corabase admin
@@ -18,7 +18,7 @@ A custom view is about a hundred lines. There are three places to put one:
 | You want | Put a component in | It receives | It renders |
 |---|---|---|---|
 | A screen in the sidebar | `<CorabaseCMS views={AppView[]}>` | nothing — read with hooks | full page at `/<slug>`, inside the shell |
-| A tab on every record of a table | `entityViews` in the table's `customizeTable` | `EntityCustomViewParams` | a tab in the record's tab strip, in the side panel and the full-page record |
+| A tab on every record of a table | `rowViews` in the table's `customizeTable` | `RowCustomViewParams` | a tab in the record's tab strip, in the side panel and the full-page record |
 | A different editor for one field | `fields.<key>.Field` (and `Preview`) in the table's `customizeTable` | `FieldProps` / `FieldPreviewProps` | in the form, and in table cells and cards |
 
 Other places (toolbar buttons, view modes, slots, replacing built-in parts) are
@@ -35,7 +35,7 @@ The first writes `frontend/src/views/OrdersBoardView.tsx`, lists it in
 `frontend/src/views/index.ts` (an `AppView[]`), and on its first run wires
 `App.tsx` to pass that list as `<CorabaseCMS views={views}>`. The second writes
 `frontend/src/views/AuditTrailView.tsx` and adds it, imported by value, to the
-`entityViews` of `customizeTable("orders", …)` under `frontend/src/cms/` —
+`rowViews` of `customizeTable("orders", …)` under `frontend/src/cms/` —
 creating `frontend/src/cms/orders.tsx` (and listing it in `cms/index.ts`) when
 the table has no customization yet. `--name`
 sets the label, `--icon` a Lucide icon for the sidebar, `--dry-run` lists the
@@ -138,7 +138,7 @@ import { views } from "./views";
 export const Admin = () => <CorabaseCMS tableCustomizations={[ordersCms]} uiConfig={uiConfig} views={views}/>;
 ```
 
-## A record tab (`entityViews`)
+## A record tab (`rowViews`)
 
 Record tabs belong to the table's CMS customization in `frontend/src/cms/`,
 which is frontend code: import the component **by value**. (`customizeTable`
@@ -152,7 +152,7 @@ import { AuditTrailView } from "../views/AuditTrailView";
 
 export const ordersCms = customizeTable<typeof orders>("orders", {
     singularName: "Order",
-    entityViews: [
+    rowViews: [
         {
             key: "audit-trail",
             name: "Audit trail",
@@ -168,7 +168,7 @@ it: a read-only cover of the record, with the form one tab to the right).
 The table itself (`backend/schema/orders.ts`) is untouched: it declares the
 columns, and the frontend imports it as a type only.
 
-The component receives `EntityCustomViewParams`:
+The component receives `RowCustomViewParams`:
 
 - `collection` — the collection the CMS derived for the table, with the customization applied (`name`, `singularName`, `slug`, …);
 - `row` — the saved record as the server sends the row (ISO dates, a belongsTo
@@ -184,10 +184,10 @@ The component receives `EntityCustomViewParams`:
 
 ```tsx
 // frontend/src/views/AuditTrailView.tsx
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 import { Button, Card, Chip, Typography } from "@corabase/ui";
 
-export function AuditTrailView({ collection, row, id, modifiedValues, formContext }: EntityCustomViewParams) {
+export function AuditTrailView({ collection, row, id, modifiedValues, formContext }: RowCustomViewParams) {
     if (!row) {
         return (
             <div className="p-6">
@@ -223,8 +223,8 @@ export default AuditTrailView;
 ```
 
 An entity view used by several tables can instead be registered once on
-`<CorabaseCMS entityViews={[{ key, name, Builder }]}>` and named by key from each
-table's customization: `entityViews: ["audit-trail"]`.
+`<CorabaseCMS rowViews={[{ key, name, Builder }]}>` and named by key from each
+table's customization: `rowViews: ["audit-trail"]`.
 
 ## A field widget (`Field`, `Preview`)
 

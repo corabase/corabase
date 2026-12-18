@@ -33,7 +33,7 @@ const stored: Partial<Product> = {
 
 /**
  * What the sending form has written to the local-changes backup by the time the
- * layout changes — {@link EntityFormBinding} stores the touched values on every
+ * layout changes — {@link RowFormBinding} stores the touched values on every
  * change, and that is the copy the receiving form finds.
  */
 function backupFor(values: Partial<Product>, touched: Record<string, boolean>) {

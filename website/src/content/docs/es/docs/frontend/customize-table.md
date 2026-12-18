@@ -1,5 +1,5 @@
 ---
-sourceHash: 248bdaa35d935005
+sourceHash: 164de2d09f52585e
 title: customizeTable
 sidebar_label: customizeTable
 description: "customizeTable establece cómo la colección de una tabla difiere de lo que el CMS deriva: etiquetas, icono, vistas, kanban, ranuras de visualización, diseño de formularios, acciones y opciones por campo con componentes de React importados por valor. Cada opción, con su tipo y efecto."
@@ -13,7 +13,7 @@ de tu código de React, por lo que un campo personalizado es un componente que i
 
 ```tsx
 // frontend/src/cms/posts.tsx
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 import type { posts } from "../../../backend/schema/posts";
 import { CustomMarkdownEditor } from "../../../../../components/CustomMarkdownEditor";
 
@@ -48,7 +48,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
         orgId:   { hidden: true },
     },
 
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
@@ -56,7 +56,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
             collapsed: false,
             isEnabled: ({ row }) => row?.status !== "published",
             onClick: ({ id, context }) =>
-                updateRecord(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published"),
+                updateRow(context, "posts", id, { status: "published", publishDate: new Date().toISOString() }, "Published"),
         },
     ],
 });
@@ -106,7 +106,7 @@ que nombra un campo y cada valor de enum se verifican contra la tabla:
 | `kanban.orderField` | una columna de texto |
 | `enumLabels`, `enumOrder` | valores que la columna puede contener; una columna sin un conjunto cerrado no acepta ninguno |
 | opciones de campo | las del tipo de la columna: `multiline` en una columna de texto, `format` en un número |
-| `entityActions[].onClick` y similares | `row` es el `InferRow` de la tabla |
+| `rowActions[].onClick` y similares | `row` es el `InferRow` de la tabla |
 
 `defineTable("blog_posts", { slug: "posts", … })` se personaliza como
 `customizeTable<typeof posts>("posts", …)`: sigue siendo un solo argumento de tipo. Sin el
@@ -164,7 +164,7 @@ Cada clave es opcional. Una clave que omitas conserva lo que derivó el panel.
 | `icon` | `string \| ReactNode` | Un nombre de icono de Lucide (`"FileText"`) o un elemento. |
 | `group` | `string` | El grupo de navegación. |
 | `hideFromNavigation` | `boolean` | No aparece en el drawer. Sigue siendo accesible mediante URL y como destino de referencia. |
-| `hideFromEntityViews` | `boolean` | No se ofrece como pestaña en los registros de las tablas que se relacionan con ella. |
+| `hideFromRowViews` | `boolean` | No se ofrece como pestaña en los registros de las tablas que se relacionan con ella. |
 
 ### Vistas
 
@@ -225,8 +225,8 @@ Consulta [Filtros y ordenación](/docs/frontend/view-modes/#filters-presets-and-
 | `selectionEnabled` | `boolean` | Se pueden seleccionar filas. |
 | `selectionController` | `SelectionController` | Una selección que mantienes fuera de la vista (`useSelectionController`). |
 | `exportable` | `boolean \| ExportConfig` | Si la barra de herramientas ofrece Exportar y columnas adicionales para ello. Consulta [Importación y exportación](/docs/frontend/data-import-export/). |
-| `openEntityMode` | `"side_panel" \| "full_screen" \| "split" \| "dialog"` | Cómo se abre un registro. |
-| `defaultEntityAction` | `"view" \| "edit"` | Si al hacer clic en un registro se abre para leer o para editar. |
+| `openRowMode` | `"side_panel" \| "full_screen" \| "split" \| "dialog"` | Cómo se abre un registro. |
+| `defaultRowAction` | `"view" \| "edit"` | Si al hacer clic en un registro se abre para leer o para editar. |
 | `sideDialogWidth` | `number \| string` | El ancho del panel lateral en el que se abre un registro. |
 | `defaultSelectedView` | `string \| DefaultSelectedViewBuilder` | La pestaña en la que se abre un registro. |
 
@@ -265,10 +265,10 @@ Cada sección acepta:
 
 | Opción | Tipo | Efecto |
 |---|---|---|
-| `entityActions` | `(string \| TableEntityAction)[]` | Acciones sobre un registro. Un objeto, o la clave de uno registrado en `<CorabaseCMS entityActions>`. Consulta [Acciones de entidad](/docs/frontend/entity-actions/). |
+| `rowActions` | `(string \| TableRowAction)[]` | Acciones sobre un registro. Un objeto, o la clave de uno registrado en `<CorabaseCMS rowActions>`. Consulta [Acciones de entidad](/docs/frontend/entity-actions/). |
 | `disableDefaultActions` | `("edit" \| "copy" \| "delete")[]` | Acciones integradas que esta tabla no ofrece. |
-| `resetPasswordAction` | `false \| TableEntityAction` | Solo para la tabla de autenticación (`defineAuthTable`): `false` elimina la acción integrada de restablecer contraseña, una acción la reemplaza (ofrecida independientemente de lo que admita el adaptador de autenticación: el backend es tuyo). Se ignora, con una advertencia, en cualquier otra tabla. |
-| `entityViews` | `(string \| TableEntityView)[]` | Pestañas adicionales en un registro. Consulta [Vistas de entidad](/docs/frontend/entity-views/). |
+| `resetPasswordAction` | `false \| TableRowAction` | Solo para la tabla de autenticación (`defineAuthTable`): `false` elimina la acción integrada de restablecer contraseña, una acción la reemplaza (ofrecida independientemente de lo que admita el adaptador de autenticación: el backend es tuyo). Se ignora, con una advertencia, en cualquier otra tabla. |
+| `rowViews` | `(string \| TableRowView)[]` | Pestañas adicionales en un registro. Consulta [Vistas de entidad](/docs/frontend/entity-views/). |
 | `Actions` | `Component[]` | Componentes renderizados en la barra de herramientas de la colección. |
 | `components` | `TableComponentOverrides` | Overrides de componentes con ámbito de colección, cada uno `{ Component, wrap? }`. Consulta [Overrides de componentes](/docs/frontend/component-overrides/#collection-level-component-overrides). |
 | `browserCallbacks` | `CollectionCallbacks` | Callbacks que se ejecutan en el panel después de los hooks del servidor. Solo para presentación: se envían a todos los visitantes y no aportan seguridad. Consulta [Hooks de React](/docs/hooks/). |
@@ -423,11 +423,11 @@ expandible de la celda. Para una línea más adecuada, nombra las claves importa
 | Opción | Tipo | Efecto |
 |---|---|---|
 | `previewFields` | `string[]` | Los campos del destino mostrados en el chip para una fila relacionada. Caben como máximo tres. |
-| `defaultValue` | `EntityRelation \| EntityRelation[]` | La(s) fila(s) relacionada(s) con la(s) que comienza el formulario de un nuevo registro: `new EntityRelation(id, "<target slug>")` (`EntityRelation` de `@corabase/cms-types`), o una lista para una relación de uno a muchos (to-many). Se escribe solo cuando se guarda el formulario. El valor predeterminado propio de una columna es `.default()` en la columna. |
+| `defaultValue` | `RowRelation \| RowRelation[]` | La(s) fila(s) relacionada(s) con la(s) que comienza el formulario de un nuevo registro: `new RowRelation(id, "<target slug>")` (`RowRelation` de `@corabase/cms-types`), o una lista para una relación de uno a muchos (to-many). Se escribe solo cuando se guarda el formulario. El valor predeterminado propio de una columna es `.default()` en la columna. |
 | `widget` | `"select" \| "dialog"` | Cómo se selecciona una fila relacionada. |
 | `fixedFilter` | `FilterValues` | Ofrece solo las filas que pasen este filtro. |
 | `includeId` | `boolean` | Muestra el id de la fila relacionada en las vistas previas. |
-| `includeEntityLink` | `boolean` | Muestra un enlace que abre la fila relacionada. |
+| `includeRowLink` | `boolean` | Muestra un enlace que abre la fila relacionada. |
 | `renderInForm` | `boolean` | Dibuja también una relación to-many como un selector en el formulario, junto a su pestaña. |
 | `overrides` | opciones de tabla sin `fields` | Cómo se presenta el destino en la pestaña de esta relación. |
 
@@ -483,5 +483,5 @@ configuración de Vite sin `corabaseBackendGuard()`. Consulta [`cora verify`](/d
 - [Cómo las tablas se convierten en colecciones](/docs/collections/): lo que el panel deriva antes de todo esto
 - [Campos](/docs/collections/properties/): el widget y las opciones de cada tipo de columna
 - [Modos de vista](/docs/frontend/view-modes/): tabla, tarjetas, kanban, ranuras de visualización, filtros
-- [Acciones de entidad](/docs/frontend/entity-actions/): `entityActions` y `updateRecord`
+- [Acciones de entidad](/docs/frontend/entity-actions/): `rowActions` y `updateRow`
 - [Firestore junto a Postgres](/docs/frontend/firebase/): `externalCollections` y referencias entre motores

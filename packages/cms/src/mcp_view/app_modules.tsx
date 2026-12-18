@@ -23,6 +23,7 @@ import * as UI from "@corabase/ui";
 import { useAggregate, useRow, useRowCount, useRows, useRowWrites, type UseRowWritesResult } from "@corabase/app";
 import type { SidePanelBindingProps, SidePanelController } from "@corabase/cms-types";
 import {
+    MCP_APP_EXPORT_ALIASES,
     type McpAppModule
 } from "@corabase/types";
 import {
@@ -30,8 +31,8 @@ import {
     getCollectionDataPath
 } from "@corabase/cms-types";
 import { CollectionPanel, type CollectionPanelProps } from "../components/CollectionPanel";
-import { RecordForm, type RecordFormProps } from "../components/RecordForm";
-import { RecordDetail, type RecordDetailProps } from "../components/RecordDetail";
+import { RowForm, type RowFormProps } from "../components/RowForm";
+import { RowDetail, type RowDetailProps } from "../components/RowDetail";
 import { FieldValue, type FieldValueProps } from "../components/FieldValue";
 import {
     CollectionFiltersButton,
@@ -76,17 +77,17 @@ function AppCollectionPanel(props: CollectionPanelProps) {
     return <CollectionPanel {...props}/>;
 }
 
-function AppRecordForm({ collectionOverrides, ...props }: RecordFormProps) {
+function AppRowForm({ collectionOverrides, ...props }: RowFormProps) {
     useCollectionCheck()(collectionPropOf(props.collection, props.path).path);
     // A form that saves itself writes the values it was seeded with on mount,
     // with nobody's click: off, whether the override or the collection asked
     // for it. The overrides merge over the collection the form opens.
-    return <RecordForm {...props} collectionOverrides={{ ...collectionOverrides, formAutoSave: false }}/>;
+    return <RowForm {...props} collectionOverrides={{ ...collectionOverrides, formAutoSave: false }}/>;
 }
 
-function AppRecordDetail(props: RecordDetailProps) {
+function AppRowDetail(props: RowDetailProps) {
     useCollectionCheck()(collectionPropOf(props.collection, props.path).path);
-    return <RecordDetail {...props}/>;
+    return <RowDetail {...props}/>;
 }
 
 function AppFieldValue(props: FieldValueProps) {
@@ -164,18 +165,29 @@ const APP_MODULE: Served<"@corabase/app"> = {
     useRowWrites: useAppRowWrites
 };
 
-const CMS_MODULE: Served<"@corabase/cms"> = {
+const CMS_SERVED: Served<"@corabase/cms"> = {
     CollectionPanel: AppCollectionPanel,
     CollectionToolbar,
     CollectionSearchBar,
     CollectionFiltersButton,
     CollectionViewModeToggle,
     CollectionAddButton,
-    RecordForm: AppRecordForm,
-    RecordDetail: AppRecordDetail,
+    RowForm: AppRowForm,
+    RowDetail: AppRowDetail,
     FormField,
     FieldValue: AppFieldValue,
     useSidePanel: useAppSidePanel
+};
+
+/**
+ * The cms module, and under the names an app saved before 1.0 imports
+ * (`MCP_APP_EXPORT_ALIASES`: `RecordForm`, `RecordDetail`) the parts they
+ * became. Saved apps are stored code, so these stay through 1.x.
+ */
+const CMS_MODULE: Served<"@corabase/cms"> & Record<keyof typeof MCP_APP_EXPORT_ALIASES["@corabase/cms"], unknown> = {
+    ...CMS_SERVED,
+    RecordForm: CMS_SERVED[MCP_APP_EXPORT_ALIASES["@corabase/cms"].RecordForm],
+    RecordDetail: CMS_SERVED[MCP_APP_EXPORT_ALIASES["@corabase/cms"].RecordDetail]
 };
 
 /** Every module an app may import, by name. */

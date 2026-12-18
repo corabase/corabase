@@ -20,7 +20,7 @@
  * the UI kit's own components on sample figures the header names as such.
  * Ship or a saved status moves the row, the KPIs and the status chart
  * together. The code is the order desk as it typechecks against the 0.29
- * sources, where the table and form are CollectionPanel and RecordForm over a
+ * sources, where the table and form are CollectionPanel and RowForm over a
  * real backend. Claude's spark sits under its reply, where Claude shows it.
  */
 import { Code } from "astro:components";
@@ -37,7 +37,7 @@ const translatePath = useTranslatedPath(lang);
 // Tailwind's standard utilities only, and this file is meant to paste there.
 const ORDER_DESK = `import { useState } from "react";
 import { useAggregate, useRowWrites } from "@corabase/app";
-import { CollectionPanel, RecordForm } from "@corabase/cms";
+import { CollectionPanel, RowForm } from "@corabase/cms";
 import {
   BarChart, Button, ChartCard, KpiGrid, KpiTile, SplitView, TimeSeriesChart,
 } from "@corabase/ui";
@@ -67,7 +67,7 @@ export function OrderDesk() {
       fields={["number", "customer", "total", "status"]}
       highlightedIds={openId ? [openId] : []}
       onRowClick={(row, id) => setOpenId(id)}
-      rowActions={(row, id) => (
+      renderRowActions={(row, id) => (
         <Button size="small" disabled={saving}
           onClick={() => update("orders", id, { status: "shipped" })}>
           Ship
@@ -102,7 +102,7 @@ export function OrderDesk() {
         <SplitView master={list} selected={openId}
           onClearSelection={() => setOpenId(undefined)}
           detail={
-            <RecordForm key={openId} collection="orders" id={openId}
+            <RowForm key={openId} collection="orders" id={openId}
               compact fields={["status", "tracking_number", "notes"]} />
           } />
       </div>

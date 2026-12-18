@@ -20,7 +20,7 @@ export const SHOW_APP_GUIDE_TOOL = "show_app_guide";
  */
 export const SHOW_APP_ESSENTIALS = `
 Call ${SHOW_APP_GUIDE_TOOL} before writing the code: it gives every hook, component and prop an app may use, with a worked example. Props guessed from other libraries draw nothing. In short:
-- One TSX module, default-exporting a React component with no props. Its only imports: "react"; "@corabase/app" (useRows, useRow, useRowCount, useAggregate, useRowWrites: the rows of the project's tables, as the user); "@corabase/cms" (CollectionPanel, RecordForm, FormField, RecordDetail, FieldValue, useSidePanel: the admin panel's own views and forms of a table); "@corabase/ui" (the UI kit: SplitView, KpiGrid, KpiTile, ChartCard, BarChart, TimeSeriesChart, Card, Button, Tabs, …).
+- One TSX module, default-exporting a React component with no props. Its only imports: "react"; "@corabase/app" (useRows, useRow, useRowCount, useAggregate, useRowWrites: the rows of the project's tables, as the user); "@corabase/cms" (CollectionPanel, RowForm, FormField, RowDetail, FieldValue, useSidePanel: the admin panel's own views and forms of a table); "@corabase/ui" (the UI kit: SplitView, KpiGrid, KpiTile, ChartCard, BarChart, TimeSeriesChart, Card, Button, Tabs, …).
 - A list and a form: <SplitView master={…} detail={…} selected={…} onClearSelection={…} /> inside a parent with a height (style={{ height: 560 }}), never grid columns side by side.
 - Figures and charts: KpiTile and BarChart, not drawn by hand.
 - Tailwind's standard utilities only: an arbitrary value (h-[560px]) does nothing.`;
@@ -34,7 +34,7 @@ const EXAMPLE_IMPORTS: ReadonlyArray<readonly [names: string, module: string]> =
     ["{ useState }", "react"],
     ["{ Button, KpiGrid, KpiTile, SplitView }", "@corabase/ui"],
     ["{ useRowCount, useRowWrites }", "@corabase/app"],
-    ["{ CollectionPanel, RecordForm, FormField }", "@corabase/cms"]
+    ["{ CollectionPanel, RowForm, FormField }", "@corabase/cms"]
 ];
 
 export const SHOW_APP_CODE_GUIDE = `
@@ -47,9 +47,9 @@ The app is one TSX module whose default export is a React component (hooks welco
   useAggregate(table, { select: [{ fn: "count" | "sum" | "avg" | "min" | "max", field? }], groupBy?, where?, orderBy?, limit? }) → { result, loading, error } — result is one row per group, each value under its alias (count, sum_total).
   useRowWrites() → { create(table, values, id?), update(table, id, values), remove(table, id), saving, error }
 - "@corabase/cms", the admin panel's own parts, with the project's custom fields, views and actions. The admin panel calls a table's view a collection: each part names its table as collection="orders".
-  <CollectionPanel collection where? orderBy? ("field:desc") fields? viewMode? ("table" | "list" | "cards" | "kanban") toolbar? ("full" | "compact" | "none") rowActions?(row, id) onRowClick?(row, id) highlightedIds? title? /> — the admin's collection view: search, filters, paging; it sizes to its rows and scrolls past its height. where={{ status: ["==", "pending"] }} fixes which rows it holds, as useRows' where, and follows state (a tab, a bar clicked). fields picks and orders the columns. toolbar="compact" is search, the view switch and New; "none" hides it; or compose one: <CollectionToolbar start? end? /> holding CollectionSearchBar, CollectionFiltersButton, CollectionViewModeToggle, CollectionAddButton. rowActions draws your JSX on every row, card and kanban card — the table's last column — handed the row and its id: rowActions={(row, id) => <Button size="small" onClick={() => update("orders", id, { status: "shipped" })}>Ship</Button>}; a click there does not open the row. onRowClick is handed the clicked row as useRows reads it and its id, a string; without it, a row opens its form. highlightedIds={[id]} draws those rows as selected.
-  <RecordForm collection id? fields? compact? defaultValues? onSaved?({ row, id }) /> — the record form, a new row's without id. fields shows only those, in that order; compact is the dense form for a side card. Children lay the fields out your way: <RecordForm collection="orders" id={id}><div className="grid grid-cols-2 gap-3"><FormField name="status" /><FormField name="notes" /></div></RecordForm>.
-  <RecordDetail collection id fields? /> — one row, read-only.
+  <CollectionPanel collection where? orderBy? ("field:desc") fields? viewMode? ("table" | "list" | "cards" | "kanban") toolbar? ("full" | "compact" | "none") renderRowActions?(row, id) onRowClick?(row, id) highlightedIds? title? /> — the admin's collection view: search, filters, paging; it sizes to its rows and scrolls past its height. where={{ status: ["==", "pending"] }} fixes which rows it holds, as useRows' where, and follows state (a tab, a bar clicked). fields picks and orders the columns. toolbar="compact" is search, the view switch and New; "none" hides it; or compose one: <CollectionToolbar start? end? /> holding CollectionSearchBar, CollectionFiltersButton, CollectionViewModeToggle, CollectionAddButton. renderRowActions draws your JSX on every row, card and kanban card — the table's last column — handed the row and its id: renderRowActions={(row, id) => <Button size="small" onClick={() => update("orders", id, { status: "shipped" })}>Ship</Button>}; a click there does not open the row. onRowClick is handed the clicked row as useRows reads it and its id, a string; without it, a row opens its form. highlightedIds={[id]} draws those rows as selected.
+  <RowForm collection id? fields? compact? defaultValues? onSaved?({ row, id }) /> — the record form, a new row's without id. fields shows only those, in that order; compact is the dense form for a side card. Children lay the fields out your way: <RowForm collection="orders" id={id}><div className="grid grid-cols-2 gap-3"><FormField name="status" /><FormField name="notes" /></div></RowForm>.
+  <RowDetail collection id fields? /> — one row, read-only.
   <FieldValue collection field value /> — one value, drawn as the admin draws it: an enum as its chip, a date, a foreign key as the related row's title (field="customer" value={order.customerId}).
   useSidePanel().open({ path, id? }) — open a row's form over the app; without id, a new row's.
 - "@corabase/ui", the UI kit: Card, Button, IconButton, Typography, Tabs, Tab, Chip, Alert, TextField, Select, SelectItem, Checkbox, Dialog, DialogTitle, DialogContent, DialogActions, Separator, CircularProgress, Tooltip, cls, Lucide icons with an Icon suffix (PlusIcon), and:
@@ -77,16 +77,16 @@ export default function OrderDesk() {
                     detailTitle={selected && String(selected.row.number)}
                     master={<CollectionPanel collection="orders" viewMode="list" toolbar="compact" title={false}
                         fields={["number", "status", "total"]} where={{ status: ["==", "pending"] }} orderBy="placed_at:desc"
-                        rowActions={(row, id) => <Button size="small" disabled={saving} onClick={() => update("orders", id, { status: "shipped" })}>Ship</Button>}
+                        renderRowActions={(row, id) => <Button size="small" disabled={saving} onClick={() => update("orders", id, { status: "shipped" })}>Ship</Button>}
                         onRowClick={(row, id) => setSelected({ row, id })} highlightedIds={selected ? [selected.id] : []} />}
                     detail={selected && (
-                        <RecordForm key={selected.id} collection="orders" id={selected.id} compact>
+                        <RowForm key={selected.id} collection="orders" id={selected.id} compact>
                             <div className="grid grid-cols-2 gap-3">
                                 <FormField name="status" />
                                 <FormField name="tracking_number" />
                             </div>
                             <FormField name="notes" />
-                        </RecordForm>
+                        </RowForm>
                     )} />
             </div>
         </div>

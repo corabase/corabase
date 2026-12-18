@@ -3,7 +3,7 @@ import type { ArrayProperty, NumberProperty, Property, ReferenceProperty, String
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deepEqual as equal, shallowEqual } from "fast-equals"
 
-import { EntityReference, EntityRelation, Entity } from "@corabase/cms-types";
+import { RowReference, RowRelation, AdminRow } from "@corabase/cms-types";
 
 import { getTableBindingForProperty } from "./table_bindings";
 
@@ -14,13 +14,13 @@ import { getPreviewSizeFrom } from "../../preview/util";
 import type { ZodTypeAny } from "zod";
 import { applyValueTransforms, CustomFieldValidator, mapPropertyToZod } from "../../form/validation";
 
-import { EntityTableCell } from "./internal/EntityTableCell";
+import { RowTableCell } from "./internal/EntityTableCell";
 import { EntityTableCellActions } from "./internal/EntityTableCellActions";
 
 import { useSelectableTableController } from "../SelectableTable/SelectableTableContext";
 import { getRowHeight, useTranslation } from "@corabase/app";
 import { isDisabled, isReadOnly } from "@corabase/app";
-import { EntityTableCellOpener } from "./internal/EntityTableCell";
+import { RowTableCellOpener } from "./internal/EntityTableCell";
 import { TableCellOpenerKind } from "./internal/TableCellOpener";
 
 export interface PropertyTableCellProps<T> {
@@ -33,7 +33,7 @@ export interface PropertyTableCellProps<T> {
     property: Property;
     height: number;
     width: number;
-    entity: Entity<any>;
+    entity: AdminRow<any>;
     path: string;
     disabled: boolean;
     enablePopupIcon?: boolean;
@@ -334,12 +334,12 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
                 setEditorOpen(open);
             }
         };
-        // Stable: `EntityTableCell` compares its props field by field and would
+        // Stable: `RowTableCell` compares its props field by field and would
         // otherwise hold on to the first one it was given.
         const onOpenerToggle = useCallback((open: boolean, cellRect: DOMRect | undefined) =>
             onOpenerToggleRef.current(open, cellRect), []);
 
-        const opener: EntityTableCellOpener | undefined = openerKind
+        const opener: RowTableCellOpener | undefined = openerKind
             ? {
                 kind: openerKind,
                 open: editorOpen,
@@ -363,7 +363,7 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
         const showError = !disabled && error;
 
         if (readonly || readOnlyProperty) {
-            return <EntityTableCell
+            return <RowTableCell
                 size={size}
                 width={width}
                 savedTimestamp={savedTimestamp}
@@ -388,7 +388,7 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
                     size={getPreviewSizeFrom(size)}
                     compact={compactDocument}
                 />
-            </EntityTableCell>;
+            </RowTableCell>;
         }
 
         if (!customField && (!customPreview || selected)) {
@@ -429,7 +429,7 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
         }
 
         return (
-            <EntityTableCell
+            <RowTableCell
                 key={`cell_${propertyKey}_${entity.path}_${entity.id}`}
                 size={size}
                 width={width}
@@ -464,7 +464,7 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
 
                 {innerComponent}
 
-            </EntityTableCell>
+            </RowTableCell>
         );
 
     },

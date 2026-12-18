@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render } from "@testing-library/react";
-import type { AdminCollection, EntityCustomViewParams, FormContext } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -16,7 +16,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -28,7 +28,7 @@ jest.mock("@corabase/app", () => {
     });
 });
 
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import type { OnSavedParams } from "../../src/types/components/EntityFormProps";
 
 /**
@@ -51,15 +51,15 @@ const orders: AdminCollection = {
 };
 
 let context: FormContext<Order> | undefined;
-function Capture({ formContext }: EntityCustomViewParams<Order>) {
+function Capture({ formContext }: RowCustomViewParams<Order>) {
     context = formContext;
     return null;
 }
 
-describe("EntityForm: a record as a row and an id", () => {
+describe("AdminRowForm: a record as a row and an id", () => {
     it("opens with the row's values, typed for the editor", () => {
         context = undefined;
-        render(<EntityForm<Order>
+        render(<AdminRowForm<Order>
             path="orders"
             id={5}
             collection={orders}
@@ -75,7 +75,7 @@ describe("EntityForm: a record as a row and an id", () => {
         context = undefined;
         const saved: OnSavedParams[] = [];
         const changed: { row: Record<string, unknown>; id: string }[] = [];
-        render(<EntityForm<Order>
+        render(<AdminRowForm<Order>
             path="orders"
             id={5}
             collection={orders}

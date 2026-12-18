@@ -1,4 +1,4 @@
-import { EntityReference } from "../types/entity_values";
+import { RowReference } from "../types/entity_values";
 import { resolveDataSource } from "@corabase/common";
 
 /**
@@ -7,7 +7,7 @@ import { resolveDataSource } from "@corabase/common";
  *
  * Such a reference is **stored as the target record's id** — a string, the
  * only value both sides can hold and query. It is a reference only in the
- * admin's view model, where it is an `EntityReference` carrying the target's
+ * admin's view model, where it is a `RowReference` carrying the target's
  * stored path and, as its `driver`, the key of the data source the target
  * lives in. That `driver` is what routes its preview, its picker and its
  * fetch to the right source: a path alone is ambiguous between sources (a
@@ -59,13 +59,13 @@ function referenceTargetOf(property: unknown): { path: string, many: boolean } |
 
 /**
  * A row's references to records of **other** data sources, as the
- * `EntityReference`s the admin previews, picks and fetches through.
+ * `RowReference`s the admin previews, picks and fetches through.
  *
  * For each `reference` property (or array of references) of `collection`
  * whose target collection is served by a different data source: a stored id
  * (`"42"`, `42`), a `{ id }` object, or a reference that names the wrong
  * source or none — a pointer an older save wrote into the wrong store — each
- * becomes an `EntityReference` to the target, with the target's stored path
+ * becomes a `RowReference` to the target, with the target's stored path
  * and its data source's key as `driver`. Every other value comes back as it
  * was, and a row with nothing to convert comes back as the same object.
  *
@@ -104,15 +104,15 @@ export function routeCrossSourceReferences(
 }
 
 function toRoutedReference(value: unknown, path: string, driver: string): unknown {
-    if (value instanceof EntityReference) {
+    if (value instanceof RowReference) {
         if (value.driver === driver && value.path === path) return value;
-        return new EntityReference({ id: value.id, path, driver });
+        return new RowReference({ id: value.id, path, driver });
     }
     if ((typeof value === "string" && value !== "") || typeof value === "number") {
-        return new EntityReference({ id: String(value), path, driver });
+        return new RowReference({ id: String(value), path, driver });
     }
     if (isRecord(value) && (typeof value.id === "string" || typeof value.id === "number") && value.id !== "") {
-        return new EntityReference({ id: String(value.id), path, driver });
+        return new RowReference({ id: String(value.id), path, driver });
     }
     return value;
 }
@@ -145,7 +145,7 @@ export function storeCrossSourceReferences<V extends Record<string, unknown>>(
 }
 
 function storeValue(value: unknown, ownKey: string, ownEngine: string | undefined): unknown {
-    if (value instanceof EntityReference) {
+    if (value instanceof RowReference) {
         const driver = value.driver;
         const foreign = driver !== undefined && driver !== ownKey && driver !== ownEngine;
         return foreign ? value.id : value;

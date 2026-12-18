@@ -1,4 +1,4 @@
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import type { FormContext } from "../types/fields";
 import React, { Suspense, useEffect } from "react";
 import {
@@ -38,7 +38,7 @@ export interface EntityInspectorProps {
     onTabChange: (tab: InspectorTab) => void;
     onClose: () => void;
     collection: AdminCollection;
-    entity?: Entity<Record<string, unknown>>;
+    entity?: AdminRow<Record<string, unknown>>;
     formContext?: FormContext<Record<string, unknown>>;
     values?: Record<string, unknown>;
     /** History is only offered when the collection records it. */

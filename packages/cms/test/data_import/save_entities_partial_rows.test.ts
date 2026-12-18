@@ -1,7 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import { CorabaseApiError } from "@corabase/types";
-import { type CollectionConfig, type Entity } from "@corabase/cms-types";
-import { saveImportedEntities } from "../../src/data_import/utils/save_entities";
+import { type CollectionConfig, type AdminRow } from "@corabase/cms-types";
+import { saveImportedRows } from "../../src/data_import/utils/save_entities";
 import { entityOf, foundRows, idsAskedFor, importAccessor, importClient } from "./import_accessor";
 
 /**
@@ -66,7 +66,7 @@ function makeClient(existing: Record<string, Record<string, unknown>>) {
     return { dataClient: importClient(accessor), stored, calls };
 }
 
-const row = (id: string, values: Record<string, unknown>): Partial<Entity> => ({ id, path: "products", values });
+const row = (id: string, values: Record<string, unknown>): Partial<AdminRow> => ({ id, path: "products", values });
 
 describe("an import that updates existing rows with some of their columns", () => {
     test("updates the rows whose id exists, keeping the columns it does not carry", async () => {
@@ -75,7 +75,7 @@ describe("an import that updates existing rows with some of their columns", () =
             "p-2": { id: "p-2", name: "Desk", price: 20 }
         });
 
-        await saveImportedEntities(dataClient, "products", [row("p-1", { price: 11 }), row("p-2", { price: 21 })], { collection: products });
+        await saveImportedRows(dataClient, "products", [row("p-1", { price: 11 }), row("p-2", { price: 21 })], { collection: products });
 
         expect(stored.get("p-1")).toEqual({ id: "p-1", name: "Lamp", price: 11 });
         expect(stored.get("p-2")).toEqual({ id: "p-2", name: "Desk", price: 21 });
@@ -84,7 +84,7 @@ describe("an import that updates existing rows with some of their columns", () =
     test("still creates the new rows of the same batch", async () => {
         const { dataClient, stored } = makeClient({ "p-1": { id: "p-1", name: "Lamp", price: 10 } });
 
-        await saveImportedEntities(dataClient, "products", [
+        await saveImportedRows(dataClient, "products", [
             row("p-1", { price: 11 }),
             row("p-9", { name: "Chair", price: 5 })
         ], { collection: products });
@@ -96,7 +96,7 @@ describe("an import that updates existing rows with some of their columns", () =
     test("a new row missing a required column is still refused, named by its row in the file", async () => {
         const { dataClient } = makeClient({ "p-1": { id: "p-1", name: "Lamp", price: 10 } });
 
-        await expect(saveImportedEntities(dataClient, "products", [
+        await expect(saveImportedRows(dataClient, "products", [
             row("p-1", { price: 11 }),
             row("p-9", { price: 5 })
         ], { collection: products })).rejects.toMatchObject({ message: "Row 2: 'name' is required.", failedRow: 1 });
@@ -105,7 +105,7 @@ describe("an import that updates existing rows with some of their columns", () =
     test("a full file costs one request per batch, as before", async () => {
         const { dataClient, calls } = makeClient({});
 
-        await saveImportedEntities(dataClient, "products", [row("p-1", { name: "Lamp" }), row("p-2", { name: "Desk" })], { collection: products });
+        await saveImportedRows(dataClient, "products", [row("p-1", { name: "Lamp" }), row("p-2", { name: "Desk" })], { collection: products });
 
         expect(calls).toEqual({ createMany: 1, updateMany: 0, find: 0 });
     });

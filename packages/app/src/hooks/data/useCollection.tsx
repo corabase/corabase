@@ -1,7 +1,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { FilterValues, User } from "@corabase/types";
-import { Entity } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 import { useData } from "./useData";
 import { isSchemaDriftError, useSchemaDriftContext } from "../../components/SchemaDriftBanner";
 import { toFindParams } from "./collectionQuery";
@@ -60,7 +60,7 @@ export interface CollectionProps<M extends Record<string, any>> {
  * @internal
  */
 export interface CollectionResult<M extends Record<string, any>> {
-    data: Entity<M>[];
+    data: AdminRow<M>[];
     dataLoading: boolean;
     noMoreToLoad: boolean;
     dataLoadingError?: Error;
@@ -106,7 +106,7 @@ export function useCollection<M extends Record<string, any>, USER extends User>(
     const whereParams = useStableFilterValues(
         filterValues && Object.keys(filterValues).length > 0 ? filterValues : undefined);
 
-    const [data, setData] = useState<Entity<M>[]>([]);
+    const [data, setData] = useState<AdminRow<M>[]>([]);
 
     const [dataLoading, setDataLoading] = useState<boolean>(false);
     const [dataLoadingError, setDataLoadingError] = useState<Error | undefined>();
@@ -120,7 +120,7 @@ export function useCollection<M extends Record<string, any>, USER extends User>(
         // Whether this subscription has put rows on screen.
         let showingData = false;
 
-        const onEntitiesUpdate = async (res: { data: Entity<M>[], meta: { hasMore: boolean; total?: number } }) => {
+        const onEntitiesUpdate = async (res: { data: AdminRow<M>[], meta: { hasMore: boolean; total?: number } }) => {
             showingData = true;
             const entities = res.data;
             setDataLoading(false);
@@ -159,7 +159,7 @@ export function useCollection<M extends Record<string, any>, USER extends User>(
             return accessor.listen(
                 toFindParams({ where: whereParams, limit: itemCount, offset, page,
                     orderBy: orderByParams, searchString, include: includeParams }),
-                (res) => onEntitiesUpdate({ data: res.data as Entity<M>[],
+                (res) => onEntitiesUpdate({ data: res.data as AdminRow<M>[],
 meta: res.meta }), onError);
         } else {
             // The one-shot fallback, taken whenever the client has no socket.
@@ -177,7 +177,7 @@ meta: res.meta }), onError);
                     orderBy: orderByParams, searchString, include: includeParams }))
                 .then((res) => {
                     if (cancelled) return;
-                    onEntitiesUpdate({ data: res.data as Entity<M>[],
+                    onEntitiesUpdate({ data: res.data as AdminRow<M>[],
 meta: res.meta });
                 })
                 .catch((e) => {

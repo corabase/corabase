@@ -1,8 +1,8 @@
 ---
-sourceHash: f2a69ff306d8083a
+sourceHash: 72540a50b7e6811f
 title: Des panneaux dans votre propre page
 sidebar_label: Panneaux dans vos propres pages
-description: "Affichez une table, le formulaire d'un enregistrement, un enregistrement ou une valeur dans votre propre page : CollectionPanel, RecordForm, RecordDetail, FieldValue et CollectionsProvider, sans shell d'administration autour d'eux."
+description: "Affichez une table, le formulaire d'un enregistrement, un enregistrement ou une valeur dans votre propre page : CollectionPanel, RowForm, RowDetail, FieldValue et CollectionsProvider, sans shell d'administration autour d'eux."
 ---
 
 Vous n'avez pas besoin de l'admin complet pour afficher une table. `<CollectionPanel>` prend
@@ -55,7 +55,7 @@ import { Button } from "@corabase/ui";
     where={{ status: ["==", "pending"] }}
     orderBy="placed_at:desc"
     toolbar="compact"
-    rowActions={(order, id) => (
+    renderRowActions={(order, id) => (
         <Button size="small" onClick={() => update("orders", id, { status: "shipped" })}>Ship</Button>
     )}
     onRowClick={(order, id) => setSelected(id)}
@@ -92,7 +92,7 @@ collection imbriquée par son chemin complet.
   `useSidePanel().open`. `row.id` est la colonne `id` de l'enregistrement, lorsque
   la table en possède une, avec le type de cette colonne : `5` pour une clé entière, dont l'identifiant est
   `"5"`.
-- `rowActions` — votre propre JSX sur chaque ligne, carte et carte kanban, recevant la
+- `renderRowActions` — votre propre JSX sur chaque ligne, carte et carte kanban, recevant la
   ligne et son id : un « Approuver », un « Expédier ». Dans la table, il s'agit de la dernière colonne,
   toujours visible ; sur une ligne de liste, une carte et une carte kanban, elle se place à côté des
   actions propres de la collection. Un clic dessus n'ouvre pas l'enregistrement, et elle
@@ -115,7 +115,7 @@ collection imbriquée par son chemin complet.
 - `updateUrl` — désactivé par défaut : le panneau ne lit ni n'écrit les paramètres
   `__view`, de filtre et de tri de la page.
 
-Les `entityActions` de la collection s'affichent sur chaque ligne, carte et carte kanban, sous
+Les `rowActions` de la collection s'affichent sur chaque ligne, carte et carte kanban, sous
 forme de boutons lorsqu'elles sont déclarées avec `collapsed: false`, et dans le menu de la ligne dans le cas contraire — un bouton
 « Approuver » sur chaque carte représente une action.
 
@@ -132,7 +132,7 @@ endroit précis, transmettez `fields`.
 
 ## Formulaire d'un seul enregistrement
 
-`<RecordForm>` fait de même pour le formulaire d'un enregistrement (il s'appelait `EntityFormPanel`
+`<RowForm>` fait de même pour le formulaire d'un enregistrement (il s'appelait `RowFormPanel`
 avant la 0.29). Il charge l'enregistrement
 par son `id`, l'enregistre via la couche de données de `<Corabase>` comme le fait le
 propre formulaire de l'admin, et appelle `onSaved` après chaque sauvegarde avec l'enregistrement sauvegardé tel que le
@@ -141,14 +141,14 @@ enregistrement. `onClose` est appelé lorsque le formulaire demande à être qui
 la suppression de son enregistrement :
 
 ```tsx
-<RecordForm
+<RowForm
     collection="posts"
     id={postId}
     onSaved={({ id }) => console.log("saved", id)}
     onClose={() => navigate("/posts")}/>
 ```
 
-Comme `CollectionPanel`, le formulaire et `RecordDetail` prennent une table par son slug
+Comme `CollectionPanel`, le formulaire et `RowDetail` prennent une table par son slug
 (`path="posts"` fonctionne également). Toutes les tables servies par le serveur leur sont connues,
 sous `<CorabaseCMS>`, sous un `CollectionsProvider`, ou sans scope parent, auquel
 cas le panneau fournit le sien. Une collection externe est transmise sous
@@ -167,21 +167,21 @@ remplacent les champs générés par votre propre JSX, dans lequel
 attribue le formulaire généré :
 
 ```tsx
-import { RecordForm, FormField } from "@corabase/cms";
+import { RowForm, FormField } from "@corabase/cms";
 
-<RecordForm collection="orders" id={orderId}>
+<RowForm collection="orders" id={orderId}>
     <div className="grid grid-cols-2 gap-4">
         <FormField name="customer"/>
         <FormField name="status"/>
     </div>
     <FormField name="notes"/>
-</RecordForm>
+</RowForm>
 ```
 
 `compact` est le formulaire condensé destiné à une carte latérale ou à un panneau de 350–700 px : pas de rail
 à côté des champs (son contenu se replie dans la colonne), pas de métadonnées d'enregistrement,
 des contrôles de hauteur moyenne et un espacement plus restreint :
-`<RecordForm collection="orders" id={orderId} fields={["status", "notes"]} compact/>`.
+`<RowForm collection="orders" id={orderId} fields={["status", "notes"]} compact/>`.
 
 Dans les deux cas, le formulaire ne valide que les champs qu'il affiche ; le serveur vérifie
 toujours l'ensemble de l'enregistrement. Un formulaire qui crée un enregistrement et omet un
@@ -194,7 +194,7 @@ Chaque formulaire isole ses identifiants DOM (scope), permettant ainsi à deux f
 depuis un test, sélectionnez `[data-form-field="title"]` à l'intérieur de
 `[data-form-path="posts"]` du formulaire.
 
-`<RecordDetail>` est l'équivalent en lecture seule de `RecordForm`. Il charge
+`<RowDetail>` est l'équivalent en lecture seule de `RowForm`. Il charge
 l'enregistrement par son `id` et l'affiche comme le fait la page d'enregistrement de l'admin : les
 mêmes sections et libellés, chaque valeur apparaissant selon son aperçu, de sorte qu'un enum s'affiche sous
 forme de chip, une date dans son fuseau horaire et une relation avec le titre de sa cible. Il accepte
@@ -203,9 +203,9 @@ le formulaire omet : ceux qu'une règle `conditions.hidden` masque pour cet enre
 ceux que l'utilisateur connecté n'est pas autorisé à lire.
 
 ```tsx
-import { RecordDetail } from "@corabase/cms";
+import { RowDetail } from "@corabase/cms";
 
-<RecordDetail
+<RowDetail
     collection="orders"
     id={orderId}
     fields={["customer", "status", "total"]}/>

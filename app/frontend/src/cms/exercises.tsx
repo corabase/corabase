@@ -1,4 +1,4 @@
-import { customizeTable, updateRecord } from "@corabase/cms";
+import { customizeTable, updateRow } from "@corabase/cms";
 import type { exercises } from "../../../backend/schema/exercises";
 import BodyPartsField from "../BodyPartsField";
 import BodyPartsPreview from "../BodyPartsPreview";
@@ -6,7 +6,7 @@ import BodyPartsPreview from "../BodyPartsPreview";
 export const exercisesCms = customizeTable<typeof exercises>("exercises", {
     icon: "Dumbbell",
     group: "Fitness",
-    entityActions: [
+    rowActions: [
         {
             key: "publish",
             name: "Publish",
@@ -15,7 +15,7 @@ export const exercisesCms = customizeTable<typeof exercises>("exercises", {
             isEnabled: ({ row }) => row?.status !== "published",
             disabledReason: () => "Already published",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, { status: "published" }, "Exercise published")
+                updateRow(context, collection?.slug ?? path, id, { status: "published" }, "Exercise published")
         },
         {
             key: "feature",
@@ -26,7 +26,7 @@ export const exercisesCms = customizeTable<typeof exercises>("exercises", {
                 ? "Already featured"
                 : "Only published exercises can be featured",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, { is_featured: true }, "Exercise featured")
+                updateRow(context, collection?.slug ?? path, id, { is_featured: true }, "Exercise featured")
         },
         {
             key: "archive",
@@ -35,7 +35,7 @@ export const exercisesCms = customizeTable<typeof exercises>("exercises", {
             isEnabled: ({ row }) => row?.status !== "archived",
             disabledReason: () => "Already archived",
             onClick: ({ row, id, path, context, collection }) => row &&
-                updateRecord(context, collection?.slug ?? path, id, { status: "archived", is_featured: false }, "Exercise archived")
+                updateRow(context, collection?.slug ?? path, id, { status: "archived", is_featured: false }, "Exercise archived")
         }
     ],
     defaultViewMode: "table",

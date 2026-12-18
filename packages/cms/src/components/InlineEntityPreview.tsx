@@ -1,16 +1,16 @@
 import * as React from "react";
 
-import { Entity } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 import { cls, LinkIcon, Skeleton, Tooltip } from "@corabase/ui";
 import { useAnalyticsController } from "@corabase/app";
 import type { AdminCollection } from "@corabase/cms-types";
 
-import { useEntityTitle } from "../hooks/useEntityDisplay";
+import { useRowTitle } from "../hooks/useEntityDisplay";
 import { useCollectionRegistryController } from "../hooks/navigation/contexts/CollectionRegistryContext";
 import { useSidePanel } from "../hooks/useSidePanel";
 
 export type InlineEntityPreviewProps = {
-    entity: Entity<any>;
+    entity: AdminRow<any>;
     collection?: AdminCollection;
     /** Overrides the resolved title. */
     label?: string;
@@ -18,7 +18,7 @@ export type InlineEntityPreviewProps = {
     /** When set, takes over the click. Otherwise the row opens the side panel. */
     onClick?: (e: React.SyntheticEvent) => void;
     /** Set to false to render text only, with no click target. */
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
     /** Icon size in px. Defaults to a hair under the surrounding text. */
     iconSize?: number;
     className?: string;
@@ -45,7 +45,7 @@ export function InlineEntityPreview({
     label,
     disabled,
     onClick,
-    includeEntityLink = true,
+    includeRowLink = true,
     iconSize = 12,
     className
 }: InlineEntityPreviewProps) {
@@ -59,14 +59,14 @@ export function InlineEntityPreview({
     // The id is the right fallback *here* specifically: this renders a pointer at
     // another record, and a pointer with no label is still followable if it says
     // which record it points at. A page heading makes the opposite choice.
-    const { value: title } = useEntityTitle({
+    const { value: title } = useRowTitle({
         collection: collection as AdminCollection,
         entity,
         enabled: Boolean(collection)
     });
     const resolvedLabel = label ?? title ?? String(entity.id);
 
-    const interactive = !disabled && (onClick !== undefined || (includeEntityLink && collection !== undefined));
+    const interactive = !disabled && (onClick !== undefined || (includeRowLink && collection !== undefined));
 
     const handleClick = (event: React.SyntheticEvent) => {
         if (!interactive) return;

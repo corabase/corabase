@@ -3,7 +3,7 @@
 import React, { Suspense } from "react";
 
 import { useTranslation, useSlot } from "@corabase/app";
-import { CollectionActionsProps, EntityTableController, EntitySelectionController, AdminCollection } from "@corabase/cms-types";
+import { CollectionActionsProps, AdminTableController, AdminSelectionController, AdminCollection } from "@corabase/cms-types";
 import { Button, IconButton, Tooltip, Popover, iconSize, lazyChunk } from "@corabase/ui";
 import { ErrorBoundary, Link2Icon, MoreVerticalIcon, Trash2Icon, Unlink2Icon } from "@corabase/ui";
 import { usePermissions } from "@corabase/app";
@@ -34,8 +34,8 @@ export type CollectionViewActionsProps<M extends Record<string, unknown>> = {
      * them unlinks them from this record and deletes nothing. The bin says so.
      */
     removeUnlinks?: boolean;
-    selectionController: EntitySelectionController<M>;
-    tableController: EntityTableController<M>;
+    selectionController: AdminSelectionController<M>;
+    tableController: AdminTableController<M>;
     collectionEntitiesCount?: number;
     compact?: boolean;
     children?: React.ReactNode;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import { CorabaseApiError } from "@corabase/types";
-import { type Entity } from "@corabase/cms-types";
-import { ImportSaveError, saveImportedEntities } from "../../src/data_import/utils/save_entities";
+import { type AdminRow } from "@corabase/cms-types";
+import { ImportSaveError, saveImportedRows } from "../../src/data_import/utils/save_entities";
 import { entityOf, importAccessor, importClient } from "./import_accessor";
 
 /** The body a common reverse proxy accepts by default (nginx: `1m`). */
@@ -17,7 +17,7 @@ async function importFailure(promise: Promise<void>): Promise<ImportSaveError> {
     throw new Error("Expected the import to fail, but it succeeded");
 }
 
-function rows(count: number, idPrefix = "row"): Partial<Entity<any>>[] {
+function rows(count: number, idPrefix = "row"): Partial<AdminRow<any>>[] {
     return Array.from({ length: count }, (_, i) => ({
         id: `${idPrefix}-${i}`,
         path: "orders",
@@ -98,12 +98,12 @@ function makeClient(options: {
         options };
 }
 
-describe("saveImportedEntities", () => {
+describe("saveImportedRows", () => {
 
     test("writes every row in batches", async () => {
         const { dataClient, stored, calls } = makeClient();
 
-        await saveImportedEntities(dataClient, "orders", rows(60), { batchSize: 25 });
+        await saveImportedRows(dataClient, "orders", rows(60), { batchSize: 25 });
 
         expect(stored.size).toEqual(60);
         expect(calls.createMany).toEqual(3);
@@ -116,7 +116,7 @@ describe("saveImportedEntities", () => {
         // preview said in writing that it would be overwritten.
         const { dataClient, stored } = makeClient({ existingIds: ["row-0", "row-3"] });
 
-        await saveImportedEntities(dataClient, "orders", rows(5), { batchSize: 25 });
+        await saveImportedRows(dataClient, "orders", rows(5), { batchSize: 25 });
 
         expect(stored.size).toEqual(5);
         expect(stored.get("row-3")).toEqual({ index: 3,
@@ -126,7 +126,7 @@ describe("saveImportedEntities", () => {
     test("reports the rows that were not written, and where to resume", async () => {
         const { dataClient } = makeClient({ failOnId: "row-30" });
 
-        const error = await importFailure(saveImportedEntities(dataClient, "orders", rows(60), { batchSize: 25 }));
+        const error = await importFailure(saveImportedRows(dataClient, "orders", rows(60), { batchSize: 25 }));
 
         expect(error.message).toMatch(/not-null constraint/);
         expect(error.committed).toEqual(25);
@@ -138,14 +138,14 @@ describe("saveImportedEntities", () => {
         const { dataClient, stored, calls, options } = makeClient({ failOnId: "row-30" });
         const data = rows(60);
 
-        const error = await importFailure(saveImportedEntities(dataClient, "orders", data, { batchSize: 25 }));
+        const error = await importFailure(saveImportedRows(dataClient, "orders", data, { batchSize: 25 }));
         expect(stored.size).toEqual(25);
 
         // The offending row is corrected and the import retried from where it
         // stopped — restarting at zero re-sent 25 rows that now exist.
         options.failOnId = undefined;
         const callsBefore = calls.createMany;
-        await saveImportedEntities(dataClient, "orders", data, {
+        await saveImportedRows(dataClient, "orders", data, {
             offset: error.committed,
             batchSize: 25
         });
@@ -158,7 +158,7 @@ describe("saveImportedEntities", () => {
         const { dataClient } = makeClient();
         const progress: number[] = [];
 
-        await saveImportedEntities(dataClient, "orders", rows(60), {
+        await saveImportedRows(dataClient, "orders", rows(60), {
             batchSize: 25,
             onBatchCommitted: (written) => progress.push(written)
         });
@@ -171,7 +171,7 @@ describe("saveImportedEntities", () => {
         test("a 10,000-row import makes at most 20 requests, none over the byte cap", async () => {
             const { dataClient, stored, calls } = makeClient();
 
-            await saveImportedEntities(dataClient, "orders", rows(10_000));
+            await saveImportedRows(dataClient, "orders", rows(10_000));
 
             expect(stored.size).toEqual(10_000);
             expect(calls.createMany).toBeLessThanOrEqual(20);
@@ -186,7 +186,7 @@ describe("saveImportedEntities", () => {
                 values: { ...row.values,
                     text: "é".repeat(5_000) } }));
 
-            await saveImportedEntities(dataClient, "orders", wide);
+            await saveImportedRows(dataClient, "orders", wide);
 
             expect(stored.size).toEqual(1_000);
             expect(Math.max(...calls.bodyBytes)).toBeLessThan(ONE_MIB);
@@ -197,7 +197,7 @@ describe("saveImportedEntities", () => {
             const { dataClient, stored, options } = makeClient({ failOnId: "row-4321" });
             const data = rows(10_000);
 
-            const error = await importFailure(saveImportedEntities(dataClient, "orders", data));
+            const error = await importFailure(saveImportedRows(dataClient, "orders", data));
 
             expect(error.committed).toEqual(4_000);
             expect(error.failedFrom).toEqual(4_000);
@@ -209,14 +209,14 @@ describe("saveImportedEntities", () => {
             expect(stored.size).toEqual(4_000);
 
             options.failOnId = undefined;
-            await saveImportedEntities(dataClient, "orders", data, { offset: error.committed });
+            await saveImportedRows(dataClient, "orders", data, { offset: error.committed });
             expect(stored.size).toEqual(10_000);
         });
 
         test("a server that refuses the batch size gets smaller batches, not a failed import", async () => {
             const { dataClient, stored, calls } = makeClient({ maxRowsPerRequest: 100 });
 
-            await saveImportedEntities(dataClient, "orders", rows(1_000));
+            await saveImportedRows(dataClient, "orders", rows(1_000));
 
             expect(stored.size).toEqual(1_000);
             // 500 and 250 refused once each, then 125-row batches... until
@@ -231,7 +231,7 @@ describe("saveImportedEntities", () => {
             const { dataClient, stored, calls } = makeClient({ bulk: false,
                 existingIds: ["row-1"] });
 
-            await saveImportedEntities(dataClient, "orders", rows(3), { batchSize: 25 });
+            await saveImportedRows(dataClient, "orders", rows(3), { batchSize: 25 });
 
             expect(stored.size).toEqual(3);
             expect(calls.create).toEqual(3);
@@ -242,7 +242,7 @@ describe("saveImportedEntities", () => {
             const { dataClient } = makeClient({ bulk: false,
                 failOnId: "row-7" });
 
-            const error = await importFailure(saveImportedEntities(dataClient, "orders", rows(10), { batchSize: 25 }));
+            const error = await importFailure(saveImportedRows(dataClient, "orders", rows(10), { batchSize: 25 }));
 
             // Sequential writes, so the seven rows before it really are written
             // and the eighth really is the one that was not.
@@ -253,7 +253,7 @@ describe("saveImportedEntities", () => {
         test("a server that rejects bulk writes falls back without failing the import", async () => {
             const { dataClient, stored, calls } = makeClient({ bulkUnsupported: true });
 
-            await saveImportedEntities(dataClient, "orders", rows(30), { batchSize: 25 });
+            await saveImportedRows(dataClient, "orders", rows(30), { batchSize: 25 });
 
             expect(stored.size).toEqual(30);
             // Tried once, then never again.

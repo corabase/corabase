@@ -1,5 +1,5 @@
 import { DEFAULT_STORAGE_SOURCE_KEY, StorageSource, StorageSourceRegistry } from "@corabase/types";
-import { EntityValues } from "../types/entities";
+import { RowValues } from "../types/entities";
 import { ArrayProperty, StorageConfig, StringProperty, UploadedFileContext } from "../types/properties";
 import { randomString } from "@corabase/utils";
 
@@ -77,7 +77,7 @@ export function unavailableStorageSource(key: string): StorageSource {
 interface ResolveFilenameStringParams<M extends Record<string, unknown>> {
     input: string | ((context: UploadedFileContext) => (Promise<string> | string));
     storage: StorageConfig;
-    values: EntityValues<M>;
+    values: RowValues<M>;
     entityId?: string | number;
     path?: string;
     property: StringProperty | ArrayProperty,
@@ -129,7 +129,7 @@ export async function resolveStorageFilenameString<M extends Record<string, unkn
 interface ResolveStoragePathStringParams<M extends Record<string, unknown>> {
     input: string | ((context: UploadedFileContext) => string);
     storage: StorageConfig;
-    values: EntityValues<M>;
+    values: RowValues<M>;
     entityId?: string | number;
     path?: string;
     property: StringProperty | ArrayProperty;

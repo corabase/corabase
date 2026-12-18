@@ -46,11 +46,11 @@ import type {
     SelectionController,
     ViewMode
 } from "./collections";
-import type { EntityCustomView, FormViewConfig } from "./types/entity_views";
+import type { RowCustomView, FormViewConfig } from "./types/entity_views";
 import type { CollectionCustomView } from "./types/collection_views";
-import type { EntityDisplay } from "./types/entity_display";
+import type { RowDisplay } from "./types/entity_display";
 import type { FormLayoutConfig } from "./types/form_layout";
-import type { EntityAction } from "./types/entity_actions";
+import type { RowAction } from "./types/entity_actions";
 import type { ExportConfig } from "./types/export_import";
 import type { CollectionComponentOverrideMap } from "./types/component_overrides";
 
@@ -75,14 +75,14 @@ export type PropertyPath<M> =
  * The `display` block for a collection, with its property paths checked
  * against `M`.
  *
- * `EntityDisplay` is generic over the path type so that
+ * `RowDisplay` is generic over the path type so that
  * `@corabase/cms-types`' two halves do not import each other in a cycle;
  * this alias is what an authoring site actually names.
  */
 export type CollectionDisplay<
     M extends Record<string, unknown> = Record<string, unknown>,
     USER extends User = User
-> = EntityDisplay<PropertyPath<M>, M, USER>;
+> = RowDisplay<PropertyPath<M>, M, USER>;
 
 /**
  * A key naming a *column* in the list view: a property path, a child-collection
@@ -155,9 +155,9 @@ export type AdminCollectionOptions<
 
     /**
      * Array of entity views that this collection has.
-     * Can be an array of `EntityCustomView` or a string representing the key of a global `EntityCustomView`.
+     * Can be an array of `RowCustomView` or a string representing the key of a global `RowCustomView`.
      */
-    entityViews?: (string | EntityCustomView<Record<string, unknown>>)[];
+    rowViews?: (string | RowCustomView<Record<string, unknown>>)[];
 
     /**
      * Default preview properties displayed when this collection is referenced to.
@@ -234,30 +234,30 @@ export type AdminCollectionOptions<
      *
      * Every role left out is derived from the property schema exactly as before,
      * so a collection that says nothing renders as it always did. See
-     * {@link EntityDisplay} for what each role means and
-     * {@link EntityDisplayResolver} for what a resolver is handed.
+     * {@link RowDisplay} for what each role means and
+     * {@link RowDisplayResolver} for what a resolver is handed.
      */
-    readonly display?: EntityDisplay<PropertyPath<M>, M, USER>;
+    readonly display?: RowDisplay<PropertyPath<M>, M, USER>;
 
     /**
      * When editing a entity, you can choose to open the entity in a side dialog
      * or in a full screen dialog. Defaults to `full_screen`.
      */
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
 
     /**
      * Controls what happens when a user clicks on a entity in the collection view.
      * - `"edit"` (default): Opens the entity in the edit form.
      * - `"view"`: Opens a read-only detail view with an "Edit" button.
      */
-    defaultEntityAction?: "view" | "edit";
+    defaultRowAction?: "view" | "edit";
 
     /**
      * Replace the default entity form with a custom component.
      * The Builder receives the same props as entity view tabs
      * (entity, formContext, collection, etc.) and has full control over the UI.
      *
-     * Works in both edit mode and read-only mode (when `defaultEntityAction`
+     * Works in both edit mode and read-only mode (when `defaultRowAction`
      * is `"view"`, or for a user who may not edit the record). In edit mode
      * `formContext` is the record form's live context; in read-only mode
      * `formContext.disabled` and `formContext.readOnly` are both `true`.
@@ -329,7 +329,7 @@ export type AdminCollectionOptions<
      * Force a filter in this view. Its fields cannot be changed or cleared;
      * filters the user applies on any other field combine with it (AND).
      * e.g. `fixedFilter: { age: [">", 18] }`
-     * e.g. `fixedFilter: { related_user: ["==", new EntityReference("sdc43dsw2", "users")] }`
+     * e.g. `fixedFilter: { related_user: ["==", new RowReference("sdc43dsw2", "users")] }`
      */
     readonly fixedFilter?: FilterValues<PropertyPath<M>>;
 
@@ -337,11 +337,11 @@ export type AdminCollectionOptions<
      * Initial filters applied to the collection this collection is related to.
      * Defaults to none. Filters applied with this prop can be changed.
      * e.g. `defaultFilter: { age: [">", 18] }`
-     * e.g. `defaultFilter: { related_user: ["==", new EntityReference("sdc43dsw2", "users")] }`
+     * e.g. `defaultFilter: { related_user: ["==", new RowReference("sdc43dsw2", "users")] }`
      */
     // Keyed by property *path*, not by `FilterValues<M>` — the latter types each
     // value against that property's own type, which is what the old note here
-    // warned breaks code-defined collections (an `EntityReference` filter on a
+    // warned breaks code-defined collections (a `RowReference` filter on a
     // relation, a `Date` on a string column). Narrowing the key is independent
     // of that, and a dotted path still reaches into a `map`/jsonb column.
     readonly defaultFilter?: FilterValues<PropertyPath<M>>;
@@ -409,7 +409,7 @@ export type AdminCollectionOptions<
      * collection **and** the target of a many-relation is hidden in both places,
      * which is rarely what you want for a join or audit table: it should not be
      * a destination in the drawer, but it is exactly what you want to see on its
-     * parent. Use {@link hideFromEntityViews} to separate the two.
+     * parent. Use {@link hideFromRowViews} to separate the two.
      */
     hideFromNavigation?: boolean;
 
@@ -429,7 +429,7 @@ export type AdminCollectionOptions<
      *
      * Defaults to `false`. Setting {@link hideFromNavigation} does not imply it.
      */
-    hideFromEntityViews?: boolean;
+    hideFromRowViews?: boolean;
 
     /**
      * If you want to open custom views or subcollections by default when opening the edit
@@ -586,7 +586,7 @@ export type AdminCollectionOptions<
      * Actions that can be performed on the entities in this collection.
      *
      * An entry may be the action itself, or the `key` of one registered app-level
-     * on `<CorabaseCMS entityActions={…}>` — `resolveEntityAction` looks a string
+     * on `<CorabaseCMS rowActions={…}>` — `resolveRowAction` looks a string
      * up against that list.
      *
      * The key form is what lets a collection declared in a React-free config
@@ -597,9 +597,9 @@ export type AdminCollectionOptions<
      *
      * `string` was accepted at runtime and by the collection editor — which stores
      * exactly these keys — long before the type said so, which meant the documented
-     * approach needed a cast. Mirrors `entityViews`, typed this way already.
+     * approach needed a cast. Mirrors `rowViews`, typed this way already.
      */
-    entityActions?: (string | EntityAction<M, USER>)[];
+    rowActions?: (string | RowAction<M, USER>)[];
 
     /**
      * Builder for the collection actions rendered in the toolbar

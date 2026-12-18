@@ -1,5 +1,5 @@
 import React from "react";
-import type { EntityValues } from "./entities";
+import type { RowValues } from "./entities";
 
 import type { FormexController } from "./formex";
 import type { AdminCollection } from "@corabase/cms-types";
@@ -8,7 +8,7 @@ import type { AdminCollection } from "@corabase/cms-types";
  * Context passed to custom fields and entity views.
  *
  * `values`, `setFieldValue` and `save` are the form's values — typed for an
- * editor: a date as a `Date`, a relation as an `EntityRelation`. `row` is the
+ * editor: a date as a `Date`, a relation as a `RowRelation`. `row` is the
  * saved record as the server sends it.
  * @group Form custom fields
  */
@@ -64,7 +64,7 @@ export interface FormContext<M extends Record<string, unknown> = Record<string, 
 
     savingError?: Error;
 
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
 
     /**
      * The underlying formex controller that powers the form. In a read-only
@@ -93,13 +93,13 @@ export interface FormContext<M extends Record<string, unknown> = Record<string, 
     readOnly?: boolean;
 }
 
-export type EntityCustomView<M extends Record<string, unknown> = Record<string, unknown>> = {
+export type RowCustomView<M extends Record<string, unknown> = Record<string, unknown>> = {
     key: string;
     name: string;
     icon?: string | React.ReactNode;
     tabComponent?: React.ReactNode;
     includeActions?: boolean | "bottom";
-    Builder?: React.ComponentType<EntityCustomViewParams<M>>;
+    Builder?: React.ComponentType<RowCustomViewParams<M>>;
     /**
      * Which side of the record's own tab this one sits on.
      *
@@ -137,7 +137,7 @@ export type FormViewConfig<M extends Record<string, unknown> = Record<string, un
     /**
      * Custom component that replaces the default form.
      */
-    Builder: React.ComponentType<EntityCustomViewParams<M>>;
+    Builder: React.ComponentType<RowCustomViewParams<M>>;
     /**
      * Whether the identity bar offers Save, Save and close and Discard while
      * this view is on screen. Set it to `false` when the Builder stores the
@@ -148,7 +148,7 @@ export type FormViewConfig<M extends Record<string, unknown> = Record<string, un
     includeActions?: boolean;
 };
 
-export interface EntityCustomViewParams<M extends Record<string, unknown> = Record<string, unknown>> {
+export interface RowCustomViewParams<M extends Record<string, unknown> = Record<string, unknown>> {
     collection: AdminCollection<M>;
     /**
      * The saved record, as the server sends the row — dates as ISO strings, a
@@ -166,7 +166,7 @@ export interface EntityCustomViewParams<M extends Record<string, unknown> = Reco
      * The form's current values, unsaved edits included — typed for an
      * editor, as {@link FormContext.values} is.
      */
-    modifiedValues?: EntityValues<M>;
+    modifiedValues?: RowValues<M>;
     formContext: FormContext<M>;
     parentCollectionSlugs?: string[];
     parentEntityIds?: string[];

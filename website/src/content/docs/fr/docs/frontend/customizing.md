@@ -1,5 +1,5 @@
 ---
-sourceHash: 5afd1484d5be874d
+sourceHash: 89b08c00b7741dfb
 title: Personnaliser l'administration
 sidebar_label: Personnaliser l'administration
 description: Comment personnaliser l'administration Corabase — blocs de construction, hooks et emplacements, avec des recettes testées pour les singletons, les paramètres par utilisateur, les actions groupées, les vues calendrier, les tableaux de bord et les écrans de connexion personnalisés.
@@ -30,7 +30,7 @@ Le fichier `README.md` situé à côté constitue la référence complète des b
 
 ## Exemple : un singleton
 
-Un singleton n'est pas un type de table spécial. C'est une table ordinaire dont la page ouvre toujours la même ligne. Lorsqu'on lui transmet un identifiant, `RecordForm` modifie cet enregistrement, et le crée avec cet identifiant la première fois, évitant ainsi tout besoin de pré-remplissage (seeding).
+Un singleton n'est pas un type de table spécial. C'est une table ordinaire dont la page ouvre toujours la même ligne. Lorsqu'on lui transmet un identifiant, `RowForm` modifie cet enregistrement, et le crée avec cet identifiant la première fois, évitant ainsi tout besoin de pré-remplissage (seeding).
 
 ```ts
 // backend/schema/site_settings.ts: `cora db push` creates the table.
@@ -49,7 +49,7 @@ export const siteSettings = defineTable("site_settings", {
 ```tsx
 // frontend/src/cms/site_settings.tsx
 import React from "react";
-import { customizeTable, RecordForm } from "@corabase/cms";
+import { customizeTable, RowForm } from "@corabase/cms";
 import type { AppView } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 import type { siteSettings } from "../../../backend/schema/site_settings";
@@ -69,7 +69,7 @@ export const siteSettingsView: AppView = {
     view: (
         <Container maxWidth={"3xl"} className={"py-8"}>
             <Typography variant={"h4"} gutterBottom>Site settings</Typography>
-            <RecordForm collection={"site_settings"} id={"site"}/>
+            <RowForm collection={"site_settings"} id={"site"}/>
         </Container>
     )
 };
@@ -86,8 +86,8 @@ Pour n'afficher que certains champs, passez `fields={["siteName"]}`. Pour les or
 | Une page | `<CorabaseCMS views={[{ slug, name, icon, view }]}>` |
 | Un mode de vue pour une table | `customViews` dans son `customizeTable`, ou `<CorabaseCMS collectionViews>` et la clé — voir [Modes de vue personnalisés](/docs/frontend/extending#custom-view-modes) |
 | Un bouton dans la barre d'outils d'une collection | `Actions: [Component]` dans `customizeTable` |
-| Un bouton sur un enregistrement | `entityActions` dans `customizeTable` — voir [Actions d'entité](/docs/frontend/entity-actions) |
-| Un onglet sur un enregistrement | `entityViews` dans `customizeTable` — voir [Vues d'entité](/docs/frontend/entity-views) |
+| Un bouton sur un enregistrement | `rowActions` dans `customizeTable` — voir [Actions d'entité](/docs/frontend/entity-actions) |
+| Un onglet sur un enregistrement | `rowViews` dans `customizeTable` — voir [Vues d'entité](/docs/frontend/entity-views) |
 | La façon dont un champ est modifié ou affiché | `Field` / `Preview` sur le champ dans `customizeTable` — voir [Champs personnalisés](/docs/frontend/custom-fields) |
 | Quelque chose à côté d'un élément intégré | `<Corabase slots>` — voir [Slots](/docs/frontend/slots) |
 | Un remplacement pour un élément intégré | `<Corabase components>` — voir [Surcharges de composants](/docs/frontend/component-overrides) |
@@ -99,7 +99,7 @@ Pour n'afficher que certains champs, passez `fields={["siteName"]}`. Pour les or
 | Une page (`views`) | Rien : lisez ce dont vous avez besoin avec les hooks. Il s'affiche dans le routeur de l'administration, donc `useUrlController().navigate(…)` (ou `react-router`) fonctionne. |
 | Un `Builder` de mode de vue | `CollectionCustomViewParams` : `collection`, `path`, `tableController` (ses `rows` sont les lignes sélectionnées par la recherche et les filtres de la barre d'outils, telles que le serveur les envoie ; `loading`, `error`, …), `onRowClick(row)` pour ouvrir une ligne de la même manière que la collection ouvre les lignes, `selectionController`, `highlightedIds` (identifiants sous forme de chaînes), `emptyComponent`. |
 | `Actions` | `CollectionActionsProps` : `path`, `collection`, `selectionController` (`hasSelection`, `selection`, `isSelected(id)`, `clearSelection()`), `tableController` (`rows`, et leurs `ids`), `openNewDocument(defaults?)`, `context`. Convertissez `selection` en lignes et en leurs identifiants avec `const { rows, ids } = await resolveSelection({ selection, data: context.data, collection })` — cela peut représenter "toutes les lignes correspondant au filtre", et pas seulement celles qui sont cochées. |
-| `Builder` de `entityViews` | `EntityCustomViewParams` : `collection`, l'enregistrement sauvegardé (`row`) et son identifiant (`id`), tous deux absents pendant sa création, ses valeurs non sauvegardées (`modifiedValues`) et le formulaire (`formContext`). |
+| `Builder` de `rowViews` | `RowCustomViewParams` : `collection`, l'enregistrement sauvegardé (`row`) et son identifiant (`id`), tous deux absents pendant sa création, ses valeurs non sauvegardées (`modifiedValues`) et le formulaire (`formContext`). |
 | `"Auth.LoginView"` | `{ authController }`. Connectez-vous avec `authController.emailPasswordLogin?.(email, password)` (facultatif : présent lorsque la connexion par e-mail est activée) ; un échec lève une exception et est également accessible via `authController.authProviderError`. Une fois `authController.user` défini, l'administration remplace votre écran d'elle-même. |
 | Toute autre surcharge | Les props de l'élément qu'elle remplace ; avec `wrap: true`, celles-ci ainsi que `OriginalComponent`. |
 

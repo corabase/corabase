@@ -2,26 +2,26 @@ import {
     getRelationFrom,
     traverseValueProperty,
     Property,
-    EntityRelation,
-    type Entity
+    RowRelation,
+    type AdminRow
 } from "@corabase/cms-types";
 
 // ─────────────────────────────────────────────────────────────
 // getRelationFrom
 // ─────────────────────────────────────────────────────────────
 describe("getRelationFrom", () => {
-    it("creates a EntityRelation from a entity", () => {
-        const entity: Entity = { id: "r1",
+    it("creates a RowRelation from a entity", () => {
+        const entity: AdminRow = { id: "r1",
 path: "posts",
 values: { title: "Test" } };
         const rel = getRelationFrom(entity);
-        expect(rel).toBeInstanceOf(EntityRelation);
+        expect(rel).toBeInstanceOf(RowRelation);
         expect(rel.id).toBe("r1");
         expect(rel.path).toBe("posts");
     });
 
     it("includes the entity as data", () => {
-        const entity: Entity = { id: "r2",
+        const entity: AdminRow = { id: "r2",
 path: "users",
 values: { name: "Bob" } };
         const rel = getRelationFrom(entity);
@@ -32,7 +32,7 @@ values: { name: "Bob" } };
     });
 
     it("handles numeric IDs", () => {
-        const entity: Entity = { id: 42,
+        const entity: AdminRow = { id: 42,
 path: "products",
 values: {} };
         const rel = getRelationFrom(entity);

@@ -6,7 +6,7 @@ import {
     DEFAULT_VIEW_MODE,
     getViewModeFromSearch,
     isViewMode,
-    resolveOpenEntityMode,
+    resolveOpenRowMode,
     resolveViewMode,
     VIEW_MODE_PARAM,
     withListState
@@ -117,27 +117,27 @@ describe("resolveViewMode", () => {
 });
 
 // ---------------------------------------------------------------------------
-// resolveOpenEntityMode
+// resolveOpenRowMode
 // ---------------------------------------------------------------------------
-describe("resolveOpenEntityMode", () => {
-    it("honours an explicit collection.openEntityMode over the view mode", () => {
-        expect(resolveOpenEntityMode({
-            collection: { openEntityMode: "dialog" },
+describe("resolveOpenRowMode", () => {
+    it("honours an explicit collection.openRowMode over the view mode", () => {
+        expect(resolveOpenRowMode({
+            collection: { openRowMode: "dialog" },
             viewMode: "table"
         })).toBe("dialog");
     });
     it("derives side_panel for kanban", () => {
-        expect(resolveOpenEntityMode({ viewMode: "kanban" })).toBe("side_panel");
+        expect(resolveOpenRowMode({ viewMode: "kanban" })).toBe("side_panel");
     });
     it("derives full_screen for table and cards", () => {
-        expect(resolveOpenEntityMode({ viewMode: "table" })).toBe("full_screen");
-        expect(resolveOpenEntityMode({ viewMode: "cards" })).toBe("full_screen");
+        expect(resolveOpenRowMode({ viewMode: "table" })).toBe("full_screen");
+        expect(resolveOpenRowMode({ viewMode: "cards" })).toBe("full_screen");
     });
     it("derives split for list", () => {
-        expect(resolveOpenEntityMode({ viewMode: "list" })).toBe("split");
+        expect(resolveOpenRowMode({ viewMode: "list" })).toBe("split");
     });
     it("defaults to split when no view mode is known", () => {
-        expect(resolveOpenEntityMode({})).toBe(DEFAULT_OPEN_ENTITY_MODE);
+        expect(resolveOpenRowMode({})).toBe(DEFAULT_OPEN_ENTITY_MODE);
     });
 });
 
@@ -194,17 +194,17 @@ describe("custom view modes", () => {
 
     it("opens records over a custom view rather than beside them", () => {
         // A map or a calendar owns its canvas; "split" would halve it.
-        expect(resolveOpenEntityMode({ viewMode: "map", customView: {} }))
+        expect(resolveOpenRowMode({ viewMode: "map", customView: {} }))
             .toBe("side_panel");
-        expect(resolveOpenEntityMode({
+        expect(resolveOpenRowMode({
             viewMode: "map",
-            customView: { openEntityMode: "full_screen" }
+            customView: { openRowMode: "full_screen" }
         })).toBe("full_screen");
         // An explicit collection setting still wins over the view's preference.
-        expect(resolveOpenEntityMode({
-            collection: { openEntityMode: "dialog" },
+        expect(resolveOpenRowMode({
+            collection: { openRowMode: "dialog" },
             viewMode: "map",
-            customView: { openEntityMode: "full_screen" }
+            customView: { openRowMode: "full_screen" }
         })).toBe("dialog");
     });
 });

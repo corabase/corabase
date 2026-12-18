@@ -11,7 +11,7 @@
  * and one page. JSON still builds in memory: it is one `JSON.stringify`.
  */
 import React from "react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
@@ -19,7 +19,7 @@ type Row = Record<string, unknown>;
 
 // What happened, in order: a page read, a row's additional column computed.
 const mockEvents: string[] = [];
-const PAGES: Entity<Row>[][] = [0, 1, 2].map(page => [0, 1].map(i => ({
+const PAGES: AdminRow<Row>[][] = [0, 1, 2].map(page => [0, 1].map(i => ({
     id: `p${page}r${i}`,
     path: "items",
     values: { id: `p${page}r${i}`, name: `Row ${page}.${i}`, tags: page === 2 && i === 1 ? ["a", "b", "c"] : ["x"] }
@@ -41,7 +41,7 @@ jest.mock("@corabase/app", () => {
         useData: () => ({ table: () => mockAccessor }),
         useCorabaseContext: () => ({}),
         useAuthController: () => ({ user: { uid: "u1", roles: ["admin"] } }),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] })
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] })
     };
     return new Proxy({}, {
         get: (_t, key: string | symbol) =>
@@ -57,7 +57,7 @@ jest.mock("../../src/hooks/useAdminContext", () => ({
 
 import { CorabaseI18nProvider } from "@corabase/app";
 import { ExportCollectionAction } from "../../src/data_export/export/ExportCollectionAction";
-import { downloadEntitiesExport } from "../../src/data_export/export/export";
+import { downloadRowsExport } from "../../src/data_export/export/export";
 import { fakeCorabaseContext, fakeSelectionController, fakeTableController } from "../helpers/fakes";
 
 const collection: AdminCollection = {
@@ -145,7 +145,7 @@ describe("the collection export", () => {
             return "blob:expected";
         });
         const rows = PAGES.flat();
-        downloadEntitiesExport({
+        downloadRowsExport({
             data: rows,
             additionalData: rows.map(row => ({ shout: String(row.values.name).toUpperCase() })),
             properties: collection.properties,

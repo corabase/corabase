@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { FilterValues } from "@corabase/types";
-import { Relation, EntityRelation } from "@corabase/cms-types";
+import { Relation, RowRelation } from "@corabase/cms-types";
 import { RelationSelector } from "../../RelationSelector";
 
 interface RelationSelectorFieldProps {
@@ -8,10 +8,10 @@ interface RelationSelectorFieldProps {
     name: string;
     /** Whether the field is disabled */
     disabled?: boolean;
-    /** Current value - can be single EntityRelation or array for multiple selection */
-    internalValue: EntityRelation | EntityRelation[] | undefined | null;
+    /** Current value - can be single RowRelation or array for multiple selection */
+    internalValue: RowRelation | RowRelation[] | undefined | null;
     /** Callback when value changes */
-    updateValue: (newValue: EntityRelation | EntityRelation[] | null) => void;
+    updateValue: (newValue: RowRelation | RowRelation[] | null) => void;
     /** The relation configuration */
     relation: Relation;
     /** Force filter to be applied to the relation search */

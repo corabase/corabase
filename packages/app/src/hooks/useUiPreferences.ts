@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { UiPreferencesController, UiPreferencesTarget, UserConfigurationPersistence } from "@corabase/cms-types";
 import type { UiPreferences, UiTablePreferences } from "@corabase/types";
-import { isUiTablePreferences, mergeUiTablePreferences } from "@corabase/types";
+import { mergeUiTablePreferences, readUiTablePreferences } from "@corabase/types";
 import { stripCollectionPath } from "@corabase/cms-types";
 import { DEFAULT_API_PATH } from "./ApiConfigContext";
 
@@ -44,7 +44,8 @@ function preferencesOf(value: unknown): UiPreferences {
     const tables: UiPreferences["tables"] = {};
     const listed = isRecord(value) && isRecord(value.tables) ? value.tables : {};
     for (const [slug, preferences] of Object.entries(listed)) {
-        if (isUiTablePreferences(preferences)) tables[slug] = preferences;
+        const read = readUiTablePreferences(preferences);
+        if (read) tables[slug] = read;
     }
     return { tables };
 }

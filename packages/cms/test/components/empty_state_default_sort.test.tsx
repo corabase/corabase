@@ -40,7 +40,7 @@ jest.mock("@corabase/app", () => {
     const data = { table: () => ({ count: async () => 0, find: async () => ({ data: [] }) }) };
     const auth = { user: { uid: "u1" } };
     const analytics = {};
-    const customization = { plugins: [], propertyConfigs: {}, entityActions: [], components: {}, resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, rowActions: [], components: {}, resolvedSlots: [] };
     const noSlots: unknown[] = [];
     const overrides: Record<string, unknown> = {
         useTranslation: () => translation,

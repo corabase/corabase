@@ -1,5 +1,5 @@
 
-import { hasEntityId } from "../util/identity";
+import { hasRowId } from "../util/identity";
 import type { CustomizationController, SidePanelBindingProps, SideDialogPanelProps, SideDialogsController, SidePanelController, UrlController, NavigationStateController, AdminCollection, Property } from "@corabase/cms-types";
 import { useCallback, useEffect, useRef, useMemo } from "react";
 import { AuthController, CollectionRegistryController } from "@corabase/cms-types";
@@ -57,7 +57,7 @@ const SIDE_URL_HASH = "side";
  * sized for the content the panel actually has to hold — the form column plus
  * its metadata rail — capped so it never eats the whole window.
  */
-export function getEntityViewWidth(props: SidePanelBindingProps<any>, small: boolean, customizationController: CustomizationController): string {
+export function getRowViewWidth(props: SidePanelBindingProps<any>, small: boolean, customizationController: CustomizationController): string {
     if (small) return CONTAINER_FULL_WIDTH;
 
     if (props.width) {
@@ -141,7 +141,7 @@ export const useBuildSidePanel = (collectionRegistryController: CollectionRegist
         const updatedSidePanels = sideDialogsController.sidePanels.map(sidePanelProps => {
             if (sidePanelProps.additional) {
                 const entityProps = sidePanelProps.additional as SidePanelBindingProps;
-                const newWidth = getEntityViewWidth(entityProps, smallLayout, customizationController);
+                const newWidth = getRowViewWidth(entityProps, smallLayout, customizationController);
                 if (sidePanelProps.width !== newWidth) {
                     return { ...sidePanelProps,
 width: newWidth };
@@ -165,14 +165,14 @@ width: newWidth };
         const propsIn = propsGiven;
         const props = routesMounted ? propsIn : { ...propsIn, updateUrl: false, allowFullScreen: false };
 
-        if (props.copy && !hasEntityId(props.id)) {
+        if (props.copy && !hasRowId(props.id)) {
             throw Error("To open a copy, pass the id of the record to copy");
         }
 
         const defaultSelectedView = resolveDefaultSelectedView(
             props.collection ? props.collection.defaultSelectedView : undefined,
             {
-                status: props.copy ? "copy" : (hasEntityId(props.id) ? "existing" : "new"),
+                status: props.copy ? "copy" : (hasRowId(props.id) ? "existing" : "new"),
                 id: props.id
             }
         );
@@ -195,7 +195,7 @@ width: newWidth };
         const propsIn = propsGiven;
         const props = routesMounted ? propsIn : { ...propsIn, updateUrl: false, allowFullScreen: false };
 
-        if (props.copy && !hasEntityId(props.id)) {
+        if (props.copy && !hasRowId(props.id)) {
             throw Error("To open a copy, pass the id of the record to copy");
         }
 
@@ -265,7 +265,7 @@ export function buildSidePanelsFromUrl(path: string, collections: AdminCollectio
         const defaultView = tabOfSelectedView(resolveDefaultSelectedView(
             sidePanel.collection.defaultSelectedView,
             {
-                status: sidePanel.copy ? "copy" : (hasEntityId(sidePanel.id) ? "existing" : "new"),
+                status: sidePanel.copy ? "copy" : (hasRowId(sidePanel.id) ? "existing" : "new"),
                 id: sidePanel.id
             }
         ));
@@ -312,7 +312,7 @@ const propsToSidePanel = (props: SidePanelBindingProps,
     // `buildUrlCollectionPath` encodes every segment of the data path it is
     // given, the record id among them, so the query and the hash go after it.
     const urlPath = shouldUpdateUrl
-        ? (hasEntityId(props.id)
+        ? (hasRowId(props.id)
             ? `${buildUrlCollectionPath(`${collectionPath}/${props.id}${selectedTab ? "/" + selectedTab : ""}`)}${locationSearch}#${SIDE_URL_HASH}`
             : `${buildUrlCollectionPath(collectionPath)}${locationSearch}#${NEW_URL_HASH}`)
         : undefined;
@@ -327,7 +327,7 @@ const propsToSidePanel = (props: SidePanelBindingProps,
         formProps: props.formProps
     };
 
-    const entityViewWidth = getEntityViewWidth(props, smallLayout, customizationController);
+    const entityViewWidth = getRowViewWidth(props, smallLayout, customizationController);
     return {
         key: `${props.path}/${props.id}`,
         component: <ResolvedSidePanelBinding {...resolvedPanelProps}/>,

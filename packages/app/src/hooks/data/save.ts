@@ -2,26 +2,26 @@
 import { EntityStatus } from "@corabase/types";
 import { writeWithSaveCallbacks } from "./writeCallbacks";
 import { copyRow, fromWireRow, toWireRow } from "../../util/wire_row";
-import { CorabaseContext, AdminCollection, Entity, EntityValues, CorabaseData } from "@corabase/cms-types";
+import { CorabaseContext, AdminCollection, AdminRow, RowValues, CorabaseData } from "@corabase/cms-types";
 
 /**
  * @internal
  */
-export type SaveEntityWithCallbacksProps<M extends Record<string, unknown>> = {
+export type SaveRowWithCallbacksProps<M extends Record<string, unknown>> = {
     path: string;
-    values: Partial<EntityValues<M>>;
+    values: Partial<RowValues<M>>;
     entityId?: string | number;
-    previousValues?: Partial<EntityValues<M>>;
+    previousValues?: Partial<RowValues<M>>;
     collection?: AdminCollection<M>;
     status: EntityStatus;
     /**
      * The version the edit was made against — the edited entity's
-     * {@link Entity.etag}. An update is then refused with `412
+     * {@link AdminRow.etag}. An update is then refused with `412
      * PRECONDITION_FAILED` if the record has changed since, rather than
      * writing over the change. Ignored for a create.
      */
     ifMatch?: string;
-    afterSave?: (updatedEntity: Entity<M>) => void,
+    afterSave?: (updatedEntity: AdminRow<M>) => void,
     afterSaveError?: (e: Error) => void
 }
 
@@ -36,7 +36,7 @@ export type SaveEntityWithCallbacksProps<M extends Record<string, unknown>> = {
  * Which matters most for a collection on a `direct`/`custom` transport, where
  * the panel talks to the store itself and no server sees the write at all —
  * before this ran them, such a collection had no write callbacks anywhere. This
- * function has been named `saveEntityWithCallbacks` since it was written and
+ * function has been named `saveRowWithCallbacks` since it was written and
  * did not run any.
  *
  * A `beforeSave` that throws blocks the write, exactly as the server's does:
@@ -65,7 +65,7 @@ export type SaveEntityWithCallbacksProps<M extends Record<string, unknown>> = {
  * @param afterSaveError
  * @internal
  */
-export async function saveEntityWithCallbacks<M extends Record<string, unknown>>({
+export async function saveRowWithCallbacks<M extends Record<string, unknown>>({
     collection,
     path,
     entityId,
@@ -77,12 +77,12 @@ export async function saveEntityWithCallbacks<M extends Record<string, unknown>>
     context,
     afterSave,
     afterSaveError
-}: Omit<SaveEntityWithCallbacksProps<M>, "collection"> & {
+}: Omit<SaveRowWithCallbacksProps<M>, "collection"> & {
     collection: AdminCollection<M>,
     data: CorabaseData,
     context: CorabaseContext,
 }
-): Promise<Entity<M>> {
+): Promise<AdminRow<M>> {
 
     if (status !== "new" && status !== "copy" && !entityId) {
         throw new Error("Entity id must be specified when updating an existing entity");
@@ -93,12 +93,12 @@ export async function saveEntityWithCallbacks<M extends Record<string, unknown>>
     // `beforeSave` hands back is converted onto them, key by key. It is
     // handed a copy, so an edit it makes in place is a change to `row`.
     const row: Record<string, unknown> = toWireRow(values, collection);
-    return writeWithSaveCallbacks<M, Entity<M>>({
+    return writeWithSaveCallbacks<M, AdminRow<M>>({
         collection,
         path,
         entityId,
-        values: copyRow(row) as Partial<EntityValues<M>>,
-        previousValues: previousValues ? toWireRow(previousValues, collection) as Partial<EntityValues<M>> : undefined,
+        values: copyRow(row) as Partial<RowValues<M>>,
+        previousValues: previousValues ? toWireRow(previousValues, collection) as Partial<RowValues<M>> : undefined,
         status,
         context,
         write: (rowToSave) => {
@@ -107,14 +107,14 @@ export async function saveEntityWithCallbacks<M extends Record<string, unknown>>
                 ? accessor.create(valuesToSave, entityId)
                 : ifMatch
                     ? accessor.update(entityId!, valuesToSave, { ifMatch })
-                    : accessor.update(entityId!, valuesToSave)) as Promise<Entity<M>>;
+                    : accessor.update(entityId!, valuesToSave)) as Promise<AdminRow<M>>;
         },
         // `entity.values`, not the values sent: "after save" means the row as
         // saved, and the two differ whenever the write path adds something. The
         // auth create response carries `temporaryPassword` / `invitationSent`
         // beside the columns, and the panel's own injected afterSave — the one
         // that shows the credentials dialog — can only read them here.
-        saved: (entity) => ({ id: String(entity.id), values: toWireRow(entity.values, collection) as EntityValues<M> }),
+        saved: (entity) => ({ id: String(entity.id), values: toWireRow(entity.values, collection) as RowValues<M> }),
         afterSave,
         afterSaveError
     });

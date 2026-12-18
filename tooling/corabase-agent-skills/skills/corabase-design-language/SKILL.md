@@ -814,7 +814,7 @@ Before submitting UI code, verify you have NONE of these:
 | 21| `bg-primary/8` icon background pills                  | Icons are plain color, no background container         |
 | 22| Decorative arrow icons on cards                       | Cards are the affordance — no `ArrowRightIcon` needed  |
 
-> **IMPORTANT FOR AGENTS:** The internal `EntityCardBinding` component (used for card-view in collection grids) uses `hover:-translate-y-0.5` and `hover:shadow-lg`. This is an **intentional exception** in Corabase's own codebase for rich media cards with thumbnails. **Do NOT copy this pattern** into custom views, home pages, or dashboard cards — it is reserved for that internal component.
+> **IMPORTANT FOR AGENTS:** The internal `RowCardBinding` component (used for card-view in collection grids) uses `hover:-translate-y-0.5` and `hover:shadow-lg`. This is an **intentional exception** in Corabase's own codebase for rich media cards with thumbnails. **Do NOT copy this pattern** into custom views, home pages, or dashboard cards — it is reserved for that internal component.
 
 ---
 

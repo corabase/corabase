@@ -9,7 +9,7 @@ import { useCorabaseContext } from "../src/hooks/useCorabaseContext";
 import { useRows, type UseRowsResult } from "../src/hooks/data/useRows";
 import { useRowCount, type UseRowCountResult } from "../src/hooks/data/useRowCount";
 import { useRowWrites, type UseRowWritesResult } from "../src/hooks/data/useRowWrites";
-import { saveEntityWithCallbacks } from "../src/hooks/data/save";
+import { saveRowWithCallbacks } from "../src/hooks/data/save";
 import { MAX_WRITE_DEPTH } from "../src/hooks/data/rowWrites";
 import { CorabaseApiError } from "@corabase/types";
 import { clearFetchCache, useFetch, type FetchResult } from "../src/hooks/data/useFetch";
@@ -180,7 +180,7 @@ describe("one change signal per <Corabase>", () => {
         const collection: AdminCollection = { slug: "tasks", name: "Tasks", properties: { title: { type: "string", name: "Title" } } };
 
         await act(async () => {
-            await saveEntityWithCallbacks({
+            await saveRowWithCallbacks({
                 path: "tasks",
                 entityId: 1,
                 values: { title: "Renamed" },

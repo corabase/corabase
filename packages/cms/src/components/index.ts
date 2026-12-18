@@ -1,5 +1,5 @@
-export type { EntityViewBindingProps } from "./EntityViewBinding";
-export { EntityViewBinding } from "./EntityViewBinding";
+export type { RowViewBindingProps } from "./EntityViewBinding";
+export { RowViewBinding } from "./EntityViewBinding";
 
 export type { EntityDisplayHeaderProps } from "./EntityDisplayHeader";
 export { EntityDisplayHeader, HEADER_DISPLAY_ROLES } from "./EntityDisplayHeader";
@@ -63,6 +63,6 @@ export * from "./CorabaseRouteDefs";
 
 export * from "./CollectionPanel";
 export * from "./CollectionsProvider";
-export * from "./RecordForm";
-export * from "./RecordDetail";
+export * from "./RowForm";
+export * from "./RowDetail";
 export * from "./FieldValue";

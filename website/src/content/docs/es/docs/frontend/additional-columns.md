@@ -1,5 +1,5 @@
 ---
-sourceHash: 08fc1eb2bab0e194
+sourceHash: 25fa67888500de3b
 title: Columnas adicionales
 sidebar_label: Columnas adicionales
 description: Añade columnas calculadas/virtuales a las tablas de colección que derivan valores a partir de los datos de la entidad.
@@ -9,7 +9,7 @@ description: Añade columnas calculadas/virtuales a las tablas de colección que
 
 Las columnas adicionales permiten mostrar datos calculados o derivados en la tabla de la colección sin almacenarlos en la base de datos.
 
-Una columna calculada pertenece a la tabla. El registro ya muestra los valores a partir de los cuales se calcula, por lo que no está en el registro a menos que el formulario lo solicite: especifique su `key` en `form.sections` o `form.sidebar` (consulte [Form layout](/docs/frontend/form-layout/)), o en los `fields` proporcionados a un `RecordForm` o `RecordDetail`.
+Una columna calculada pertenece a la tabla. El registro ya muestra los valores a partir de los cuales se calcula, por lo que no está en el registro a menos que el formulario lo solicite: especifique su `key` en `form.sections` o `form.sidebar` (consulte [Form layout](/docs/frontend/form-layout/)), o en los `fields` proporcionados a un `RowForm` o `RowDetail`.
 
 ## Definición de columnas adicionales
 

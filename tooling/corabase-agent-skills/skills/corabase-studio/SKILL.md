@@ -300,9 +300,9 @@ interface CorabaseCMSConfig {
     uiConfig?: { tables?: { [slug: string]: object } };
     views?: AppView[] | AppViewsBuilder;
     homePage?: ReactNode;
-    entityViews?: EntityCustomView[];
+    rowViews?: RowCustomView[];
     collectionViews?: CollectionCustomView[];  // view modes, opted into by customizeTable's customViews
-    entityActions?: EntityAction[];
+    rowActions?: RowAction[];
     navigationGroupMappings?: NavigationGroupMapping[];
     collectionEditor?: boolean | CollectionEditorOptions;
     basePath?: string;                        // URL prefix when not mounted via a router basename
@@ -539,10 +539,10 @@ type CollectionPanelProps = {
     where?: FilterValues<string>;           // Which rows it holds, as useRows' where
     orderBy?: string | [string, "asc" | "desc"]; // "field:desc" or ["field", "desc"]
     toolbar?: "full" | "compact" | "none" | React.ReactElement;
-    rowActions?: (row: Record<string, unknown>, id: string) => React.ReactNode; // Your JSX on every row
+    renderRowActions?: (row: Record<string, unknown>, id: string) => React.ReactNode; // Your JSX on every row
     limit?: number;                         // Max entities to display
     updateUrl?: boolean;                    // Sync filter/sort with URL (default: false)
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
     className?: string;                     // Container CSS class
     collectionOverrides?: Partial<AdminCollection>; // Additional overrides
 };
@@ -574,7 +574,7 @@ function MyDashboard() {
             <CollectionPanel
                 collection="orders"
                 title={false}
-                openEntityMode="dialog"
+                openRowMode="dialog"
             />
         </div>
     );

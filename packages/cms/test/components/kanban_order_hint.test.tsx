@@ -13,7 +13,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { AdminCollection, Entity, EntityTableController } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow, AdminTableController } from "@corabase/cms-types";
 import type { BoardItem } from "@corabase/ui";
 
 type Task = { name: string; status: string; order?: string };
@@ -29,7 +29,7 @@ jest.mock("@corabase/app", () => {
         useCustomizationController: () => ({ plugins: [], propertyConfigs: {} }),
         useSnackbarController: () => ({ open: () => undefined, close: () => undefined }),
         useSlot: () => [],
-        saveEntityWithCallbacks: save
+        saveRowWithCallbacks: save
     };
     return new Proxy({}, {
         get: (_t, key: string | symbol) =>
@@ -40,8 +40,8 @@ jest.mock("@corabase/app", () => {
 });
 jest.mock("../../src/hooks/useSidePanel", () => ({ useSidePanel: () => ({ open: () => undefined }) }));
 
-const first: Entity<Task> = { id: "1", path: "tasks", values: { name: "Write", status: "todo" } };
-const second: Entity<Task> = { id: "2", path: "tasks", values: { name: "Review", status: "todo" } };
+const first: AdminRow<Task> = { id: "1", path: "tasks", values: { name: "Write", status: "todo" } };
+const second: AdminRow<Task> = { id: "2", path: "tasks", values: { name: "Review", status: "todo" } };
 
 jest.mock("../../src/components/CollectionViewBinding/useBoardDataController", () => ({
     useBoardDataController: () => ({
@@ -61,7 +61,7 @@ jest.mock("../../src/components/CollectionViewBinding/useBoardDataController", (
 /** The board itself is the kit's; this drives the drops it reports. */
 jest.mock("@corabase/ui", () => {
     const actual = jest.requireActual("@corabase/ui") as Record<string, unknown>;
-    type Reorder = (items: BoardItem<Entity<Task>>[], move: { itemId: string; sourceColumn: string; targetColumn: string }) => void;
+    type Reorder = (items: BoardItem<AdminRow<Task>>[], move: { itemId: string; sourceColumn: string; targetColumn: string }) => void;
     return {
         ...actual,
         KanbanView: ({ onItemsReorder }: { onItemsReorder: Reorder }) => (
@@ -97,7 +97,7 @@ function collection(orderProperty?: string): AdminCollection<Task> {
 }
 
 function renderBoard(orderProperty?: string) {
-    const tableController = {} as EntityTableController<Task>;
+    const tableController = {} as AdminTableController<Task>;
     return render(<CollectionBoardViewBinding<Task>
         collection={collection(orderProperty)}
         tableController={tableController}

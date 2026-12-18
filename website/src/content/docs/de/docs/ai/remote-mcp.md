@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d26bb4ea7bd15a5
+sourceHash: a761fbfcbcf89937
 title: Der Remote-MCP-Endpunkt
 sidebar_label: Remote-MCP-Endpunkt
 description: Stellen Sie MCP von einem bereitgestellten Backend unter /mcp bereit, sodass Nutzer Ihrer App Claude oder Cursor in ihrem eigenen Namen verbinden können – OAuth mit Zustimmungsbildschirm, siebzehn Tools unter drei Scopes, jeder Aufruf unter deren eigener Row-Level Security.
@@ -136,8 +136,8 @@ mit Hinweisen, wie man es einschaltet.
       und `useRowWrites` über die Zeilen des Projekts;
     - `@corabase/cms`: das `CollectionPanel` des Admin-Panels (mit
       `CollectionToolbar` und dessen Bestandteilen sowie `onRowClick`, das der
-      App die angeklickte Zeile so übergibt, wie `useRows` sie liest), `RecordForm` und `FormField`,
-      `RecordDetail`, `FieldValue` und `useSidePanel`, wobei jede Komponente ihre
+      App die angeklickte Zeile so übergibt, wie `useRows` sie liest), `RowForm` und `FormField`,
+      `RowDetail`, `FieldValue` und `useSidePanel`, wobei jede Komponente ihre
       Tabelle per Pfad angibt, mit Ihren benutzerdefinierten Feldern, Ansichten und Aktionen;
     - `@corabase/ui`, das gesamte UI-Kit, einschließlich `SplitView` sowie KPI-Kacheln und
       Diagrammen.

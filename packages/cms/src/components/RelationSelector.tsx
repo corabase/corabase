@@ -26,15 +26,15 @@ import * as React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Command as CommandPrimitive } from "cmdk";
 import { FilterValues } from "@corabase/types";
-import { Relation, getCollectionDataPath, EntityRelation, normalizeToEntityRelation, Entity } from "@corabase/cms-types";
+import { Relation, getCollectionDataPath, RowRelation, normalizeToRowRelation, AdminRow } from "@corabase/cms-types";
 import { EntityPreviewBindingData } from "./EntityPreviewBinding";
 import { PropertyPreview } from "../preview";
 import { PickerTrigger } from "./PickerTrigger";
-import { getEntityImagePreviewPropertyKey, getTitlePropertyKey, useData, usePermissions, useRelationSelector, useTranslation } from "@corabase/app";
+import { getRowImagePreviewPropertyKey, getTitlePropertyKey, useData, usePermissions, useRelationSelector, useTranslation } from "@corabase/app";
 import { getValueInPath } from "@corabase/utils";
 import { useSidePanel } from "../hooks/useSidePanel";
 import { findEntitiesByIds } from "../util/find_entities_by_ids";
-import { entityOfRow } from "@corabase/app";
+import { adminRowOfRow } from "@corabase/app";
 
 /** Whether an authored relation yields many rows. Derived from its kind. */
 function relationCardinality(relation: { kind?: string; cardinality?: string } | undefined): "one" | "many" | undefined {
@@ -50,18 +50,18 @@ export interface RelationItem {
     id: string | number;
     label: string;
     description?: string;
-    data?: Entity;
-    relation: EntityRelation;
+    data?: AdminRow;
+    relation: RowRelation;
 }
 
 export interface RelationSelectorProps {
     className?: string;
     name?: string;
     id?: string;
-    value?: EntityRelation | EntityRelation[] | null;
-    /** Callback returning selected EntityRelation(s) */
+    value?: RowRelation | RowRelation[] | null;
+    /** Callback returning selected RowRelation(s) */
 
-    onValueChange?: (updatedValue: EntityRelation | EntityRelation[] | undefined) => void;
+    onValueChange?: (updatedValue: RowRelation | RowRelation[] | undefined) => void;
     placeholder?: React.ReactNode;
     /**
      * `large` is the form's size and is on the shared 28/32/40/48 control
@@ -295,18 +295,18 @@ export const RelationSelector = React.forwardRef<
         selectedItemsRef.current = selectedItems;
 
         // Normalize incoming values — plain { __type: "relation" } objects
-        // from the server are converted to proper EntityRelation instances.
+        // from the server are converted to proper RowRelation instances.
         const rawArray = !value ? [] : Array.isArray(value) ? value : [value];
         const relationsArray = rawArray.map(rel => {
             if (typeof rel === "string" || typeof rel === "number") return rel;
-            return normalizeToEntityRelation(rel) ?? rel;
+            return normalizeToRowRelation(rel) ?? rel;
         });
 
         // Build a fingerprint of the incoming value's IDs
         const incomingIds = relationsArray
             .map(rel => {
                 const isPrimitive = typeof rel === "string" || typeof rel === "number";
-                return String(isPrimitive ? rel : (rel as EntityRelation).id);
+                return String(isPrimitive ? rel : (rel as RowRelation).id);
             })
             .sort()
             .join(",");
@@ -314,7 +314,7 @@ export const RelationSelector = React.forwardRef<
         // CheckIcon if every relation already has embedded data
         const allHaveData = relationsArray.length > 0 && relationsArray.every(rel => {
             if (typeof rel === "string" || typeof rel === "number") return false;
-            return !!(rel as EntityRelation)?.data;
+            return !!(rel as RowRelation)?.data;
         });
 
         const relationsArrayRef = useRef(relationsArray);
@@ -355,14 +355,14 @@ export const RelationSelector = React.forwardRef<
 
             for (const rel of currentRelationsArray) {
                 const isPrimitive = typeof rel === "string" || typeof rel === "number";
-                const relId = String(isPrimitive ? rel : (rel as EntityRelation).id);
-                const hasEmbeddedData = !isPrimitive && !!(rel as EntityRelation).data;
+                const relId = String(isPrimitive ? rel : (rel as RowRelation).id);
+                const hasEmbeddedData = !isPrimitive && !!(rel as RowRelation).data;
 
                 if (hasEmbeddedData) {
-                    const r = rel as EntityRelation;
+                    const r = rel as RowRelation;
                     // admin wire format embeds relation data as { id, path, values };
-                    // `EntityRelation.data` is typed as the open record the wire sends.
-                    newResolvedItems.push(toRelationItem(r.data as unknown as Entity, r));
+                    // `RowRelation.data` is typed as the open record the wire sends.
+                    newResolvedItems.push(toRelationItem(r.data as unknown as AdminRow, r));
                 } else if (currentSelectedMap.has(relId)) {
                     // We already have it in currentSelected
                     const existingItem = currentSelectedMap.get(relId)!;
@@ -395,15 +395,15 @@ export const RelationSelector = React.forwardRef<
             const unresolved = new Map<string, (string | number)[]>();
             for (const rel of currentRelationsArray) {
                 const isPrimitive = typeof rel === "string" || typeof rel === "number";
-                const relId = isPrimitive ? rel : (rel as EntityRelation).id;
-                if (!isPrimitive && (rel as EntityRelation).data) continue;
+                const relId = isPrimitive ? rel : (rel as RowRelation).id;
+                if (!isPrimitive && (rel as RowRelation).data) continue;
                 if (currentSelectedMap.has(String(relId))) continue;
-                const path = isPrimitive ? slug : (rel as EntityRelation).path;
+                const path = isPrimitive ? slug : (rel as RowRelation).path;
                 unresolved.set(path, [...(unresolved.get(path) ?? []), relId]);
             }
 
             Promise.all(
-                [...unresolved].map(async ([path, ids]): Promise<[string, Map<string, Entity>]> => {
+                [...unresolved].map(async ([path, ids]): Promise<[string, Map<string, AdminRow>]> => {
                     try {
                         return [path, await findEntitiesByIds(client.table(path), target, ids)];
                     } catch (e) {
@@ -415,14 +415,14 @@ export const RelationSelector = React.forwardRef<
                 const readByPath = new Map(read);
                 return currentRelationsArray.map((rel) => {
                     const isPrimitive = typeof rel === "string" || typeof rel === "number";
-                    const relId = isPrimitive ? rel : (rel as EntityRelation).id;
-                    const path = isPrimitive ? slug : (rel as EntityRelation).path;
-                    const relation = isPrimitive ? new EntityRelation(relId, path) : rel as EntityRelation;
+                    const relId = isPrimitive ? rel : (rel as RowRelation).id;
+                    const path = isPrimitive ? slug : (rel as RowRelation).path;
+                    const relation = isPrimitive ? new RowRelation(relId, path) : rel as RowRelation;
 
-                    if (!isPrimitive && (rel as EntityRelation).data) {
+                    if (!isPrimitive && (rel as RowRelation).data) {
                         // admin wire format embeds relation data as { id, path, values };
-                        // `EntityRelation.data` is typed as the open record the wire sends.
-                        return toRelationItem((rel as EntityRelation).data as unknown as Entity, relation);
+                        // `RowRelation.data` is typed as the open record the wire sends.
+                        return toRelationItem((rel as RowRelation).data as unknown as AdminRow, relation);
                     }
                     if (currentSelectedMap.has(String(relId))) {
                         return currentSelectedMap.get(String(relId))!;
@@ -646,8 +646,8 @@ relation } as RelationItem;
                 closeOnSave: true,
                 defaultValues,
                 onSaved: ({ row, id }) => {
-                    const entity = entityOfRow(row, id, dataPath, collection);
-                    const item = entityToRelationItemRef.current(entity, new EntityRelation(entity.id, dataPath));
+                    const entity = adminRowOfRow(row, id, dataPath, collection);
+                    const item = entityToRelationItemRef.current(entity, new RowRelation(entity.id, dataPath));
                     const current = selectedItemsRef.current;
                     const newSelected = multiple
                         ? [...current.filter(i => String(i.id) !== String(item.id)), item]
@@ -762,7 +762,7 @@ relation } as RelationItem;
                                             {selectedItems.map((item) => {
                                                 if (!useChips || !multiple) {
                                                     if (inspector) {
-                                                        const imgKey = item.data ? getEntityImagePreviewPropertyKey(collection) : undefined;
+                                                        const imgKey = item.data ? getRowImagePreviewPropertyKey(collection) : undefined;
                                                         const imgProp = imgKey ? collection.properties[imgKey] : undefined;
                                                         const ofProp = imgProp && "of" in imgProp ? imgProp.of : undefined;
                                                         const usedImgProp = ofProp ? (Array.isArray(ofProp) ? ofProp[0] : ofProp) : imgProp;
@@ -796,7 +796,7 @@ relation } as RelationItem;
                                                                 <EntityPreviewBindingData
                                                                     size={"medium"}
                                                                     entity={item.data}
-                                                                    includeEntityLink={false}
+                                                                    includeRowLink={false}
                                                                     includeId={false}
                                                                     onSidePanelClick={closePopover}
                                                                 />
@@ -833,7 +833,7 @@ relation } as RelationItem;
                                                     >
                                                         {item.data ? (
                                                             <EntityPreviewBindingData size={"smallest"} entity={item.data}
-                                                                includeEntityLink={false}
+                                                                includeRowLink={false}
                                                                 includeId={false}/>
                                                         ) : (
                                                             <span className="text-sm truncate">{item.label}</span>
@@ -1044,7 +1044,7 @@ relation } as RelationItem;
                                                                 size={"small"}
                                                                 entity={item.data}
                                                                 includeId={false}
-                                                                includeEntityLink={false}
+                                                                includeRowLink={false}
                                                             />
                                                         </div>
                                                     ) : (

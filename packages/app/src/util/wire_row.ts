@@ -1,5 +1,5 @@
 import type { CollectionConfig, Properties, Property, ResolvedRelation } from "@corabase/cms-types";
-import { rowToViewModel, fieldKeyForColumn, resolveCollectionRelations, EntityRelation } from "@corabase/cms-types";
+import { rowToViewModel, fieldKeyForColumn, resolveCollectionRelations, RowRelation } from "@corabase/cms-types";
 
 /**
  * A record's values from the admin's view model (`entity.values`), as the
@@ -71,7 +71,7 @@ function includedTarget(
     relation: ResolvedRelation,
     options: { included?: boolean } | undefined
 ): Record<string, unknown> | undefined {
-    if (!(value instanceof EntityRelation) || !isPlainObject(value.data)) return undefined;
+    if (!(value instanceof RowRelation) || !isPlainObject(value.data)) return undefined;
     const data = value.data;
     // Held as a record (`{ id, path, values }`) when the admin read it, as the
     // row itself when a socket delivered it.
@@ -116,7 +116,7 @@ function toWireValues(values: Record<string, unknown>, properties: Properties | 
 
 function toWireValue(value: unknown, property: Property | undefined): unknown {
     if (value instanceof Date) return toWireDate(value, property);
-    if (value instanceof EntityRelation) return value.id;
+    if (value instanceof RowRelation) return value.id;
     if (Array.isArray(value)) {
         const of = property?.type === "array" && !Array.isArray(property.of) ? property.of : undefined;
         return value.map((item) => toWireValue(item, of));
@@ -136,7 +136,7 @@ function toWireDate(date: Date, property: Property | undefined): string | null {
 }
 
 function relationId(value: unknown): unknown {
-    if (value instanceof EntityRelation) return value.id;
+    if (value instanceof RowRelation) return value.id;
     if (isPlainObject(value) && (typeof value.id === "string" || typeof value.id === "number")) return value.id;
     return value ?? null;
 }

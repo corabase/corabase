@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { type CollectionConfig, type Relation, EntityRelation } from "@corabase/cms-types";
+import { type CollectionConfig, type Relation, RowRelation } from "@corabase/cms-types";
 import type { VirtualTableWhereFilterOp } from "@corabase/ui";
 
 /**
@@ -50,9 +50,9 @@ jest.mock("../../src/components/RelationSelector", () => ({
         const emit = props.onValueChange as (v: unknown) => void;
         return (
             <div data-testid="relation-selector" data-multiple={String(props.multiple)}>
-                <button data-testid="pick-one" onClick={() => emit(new EntityRelation("7", "tags"))}/>
+                <button data-testid="pick-one" onClick={() => emit(new RowRelation("7", "tags"))}/>
                 <button data-testid="pick-two" onClick={() =>
-                    emit([new EntityRelation("7", "tags"), new EntityRelation("8", "tags")])}/>
+                    emit([new RowRelation("7", "tags"), new RowRelation("8", "tags")])}/>
             </div>
         );
     }
@@ -126,7 +126,7 @@ describe("relation filter multiplicity follows the operator", () => {
         const [emitted] = setValue.mock.calls.at(-1) as [[string, unknown]];
         expect(emitted[0]).toBe("==");
         expect(Array.isArray(emitted[1])).toBe(false);
-        expect((emitted[1] as EntityRelation).id).toBe("7");
+        expect((emitted[1] as RowRelation).id).toBe("7");
     });
 
     it("emits a list under `in`", () => {
@@ -134,7 +134,7 @@ describe("relation filter multiplicity follows the operator", () => {
         fireEvent.click(screen.getByTestId("pick-two"));
         const [emitted] = setValue.mock.calls.at(-1) as [[string, unknown[]]];
         expect(emitted[0]).toBe("in");
-        expect(emitted[1].map((r) => (r as EntityRelation).id)).toEqual(["7", "8"]);
+        expect(emitted[1].map((r) => (r as RowRelation).id)).toEqual(["7", "8"]);
     });
 
     describe("switching the operator, the way a user does", () => {
@@ -162,7 +162,7 @@ describe("relation filter multiplicity follows the operator", () => {
             // held value on the arity change, and the selector is told so —
             // otherwise a two-chip selection would sit under an operator that
             // takes one, and `==` would be handed an array.
-            renderField(manyToMany, ["in", [new EntityRelation("7", "tags"), new EntityRelation("8", "tags")]]);
+            renderField(manyToMany, ["in", [new RowRelation("7", "tags"), new RowRelation("8", "tags")]]);
             expect(isMultiple()).toBe("true");
             expect(lastProps.value).toBeDefined();
             chooseOperator("==");
@@ -173,12 +173,12 @@ describe("relation filter multiplicity follows the operator", () => {
         it("keeps the single selection when widening one to a list", () => {
             // The other direction is safe to carry over: one value is a valid
             // one-element list, so the user does not lose their choice.
-            const setValue = renderField(manyToMany, ["==", new EntityRelation("7", "tags")]);
+            const setValue = renderField(manyToMany, ["==", new RowRelation("7", "tags")]);
             chooseOperator("In");
             expect(isMultiple()).toBe("true");
             const [emitted] = setValue.mock.calls.at(-1) as [[string, unknown[]]];
             expect(emitted[0]).toBe("in");
-            expect((emitted[1] as EntityRelation[]).map(r => r.id)).toEqual(["7"]);
+            expect((emitted[1] as RowRelation[]).map(r => r.id)).toEqual(["7"]);
         });
     });
 

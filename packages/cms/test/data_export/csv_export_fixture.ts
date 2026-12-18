@@ -1,4 +1,4 @@
-import { Properties, EntityReference, EntityRelation, Entity } from "@corabase/cms-types";
+import { Properties, RowReference, RowRelation, AdminRow } from "@corabase/cms-types";
 
 /**
  * A collection export that exercises every way a CSV cell is built: nested
@@ -9,7 +9,7 @@ import { Properties, EntityReference, EntityRelation, Entity } from "@corabase/c
  * formula triggers.
  *
  * `__fixtures__/export_golden_*.csv` are what the export wrote for these rows
- * before it streamed (b46e18c85, the in-memory `downloadEntitiesExport`). A
+ * before it streamed (b46e18c85, the in-memory `downloadRowsExport`). A
  * streamed export has to write the same bytes.
  */
 export const fixtureProperties: Properties = {
@@ -43,14 +43,14 @@ export const fixturePropertiesOrder = [
 
 export const fixtureAdditionalHeaders = ["computed", "name"];
 
-const rel = (id: string) => new EntityRelation(id, "authors");
+const rel = (id: string) => new RowRelation(id, "authors");
 
-export function fixtureEntities(): Entity<Record<string, unknown>>[] {
+export function fixtureEntities(): AdminRow<Record<string, unknown>>[] {
     const rows: Record<string, unknown>[] = [
         {
             name: "Plain", price: 10, active: true, published: "2024-01-02T03:04:05.000Z",
             address: { street: "1 Main St", city: "Rome", geo: { lat: 41.9, lng: 12.5 } },
-            tags: [], links: [], authors: [rel("a1")], owner: new EntityReference({ id: "u1", path: "users" }),
+            tags: [], links: [], authors: [rel("a1")], owner: new RowReference({ id: "u1", path: "users" }),
             pair: ["x", 1], location: { latitude: 1, longitude: 2 }, notes: "first", meta: { k: "v" },
             extra: "not a property"
         },
@@ -70,7 +70,7 @@ export function fixtureEntities(): Entity<Record<string, unknown>>[] {
             name: "\tTabbed", price: 3.5, active: true, published: new Date("2023-05-06T07:08:09.000Z"),
             address: { city: "Paris" }, tags: ["a", "b"],
             links: [{ label: "B", url: "u" }, { label: "C" }], authors: [rel("a3"), rel("a4")],
-            owner: new EntityReference({ id: "u2", path: "users" }), notes: "-12", meta: [1, 2]
+            owner: new RowReference({ id: "u2", path: "users" }), notes: "-12", meta: [1, 2]
         },
         {
             id: "override-id", name: "Has id in values", tags: ["only"], notes: "CRLF\r\ninside", meta: {}
@@ -128,7 +128,7 @@ export const dottedKeyProperties: Properties = {
     tags: { type: "array", of: { type: "string" } }
 };
 
-export function dottedKeyEntities(): Entity<Record<string, unknown>>[] {
+export function dottedKeyEntities(): AdminRow<Record<string, unknown>>[] {
     return [
         { "a.b": ["x"], a: { b: ["p", "q"] }, tags: ["t"] },
         { "a.b": ["y", "z"], a: { b: ["r"] }, tags: [] },

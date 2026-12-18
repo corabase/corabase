@@ -8,7 +8,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render } from "@testing-library/react";
-import type { FormContext, Entity } from "@corabase/cms-types";
+import type { FormContext, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -20,7 +20,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1", roles: ["editor"] } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -39,7 +39,7 @@ import {
     CorabaseI18nProvider,
     StorageSourceContext
 } from "@corabase/app";
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { rowOf, saving } from "../helpers/form_rows";
 import { fakeAuthController, fakeCustomization, fakeCorabaseData, fakeStorageSource, fakeUser } from "../helpers/fakes";
 import { collectionFromTable } from "../../src/tables";
@@ -49,14 +49,14 @@ type Row = Record<string, unknown>;
 
 function mount() {
     const collection = collectionFromTable(posts, { tables: [posts, users, tags] });
-    const onSubmit = jest.fn(async (v: Row) => ({ id: "1", path: "posts", values: v }) as Entity<Row>);
+    const onSubmit = jest.fn(async (v: Row) => ({ id: "1", path: "posts", values: v }) as AdminRow<Row>);
     let ctx: FormContext<Row> | undefined;
     const view = render(<CorabaseI18nProvider locale="en">
         <AuthControllerContext.Provider value={fakeAuthController({ user: fakeUser("u1") })}>
             <CustomizationControllerContext.Provider value={fakeCustomization()}>
                 <CorabaseDataContext.Provider value={fakeCorabaseData()}>
                     <StorageSourceContext.Provider value={fakeStorageSource()}>
-                        <EntityForm<Row>
+                        <AdminRowForm<Row>
                             path="posts"
                             row={rowOf(undefined)}
                             collection={collection}

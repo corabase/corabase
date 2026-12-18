@@ -128,7 +128,7 @@ export function useCreateFormex<T = any>({
 
     // Every callback the caller hands in is read through a ref, so the
     // controller's own functions never change identity. A caller passing
-    // inline functions — `EntityForm` does — used to give the controller a new
+    // inline functions — `AdminRowForm` does — used to give the controller a new
     // identity on *every* render, and every field reading it re-rendered with
     // it. The controller now changes with its state, and only with its state.
     const onValuesChangeRef = useRef(onValuesChangeDeferred);

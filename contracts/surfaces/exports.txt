@@ -7,7 +7,7 @@
 
 ## @corabase/app
 class CollectionWindow { dispose, setTarget, setVisibleRange, snapshot, start }
-class EntityDisplayCache { clear, invalidate, isLoading, peek, resolve, subscribe }
+class RowDisplayCache { clear, invalidate, isLoading, peek, resolve, subscribe }
 const AdminModeControllerContext { $$typeof, Consumer, Provider, displayName }
 const AdminModeControllerProvider { $$typeof }
 const AnalyticsContext { $$typeof, Consumer, Provider, displayName }
@@ -55,6 +55,8 @@ const useStorageSource
 const useStorageSources
 const useUserConfigurationPersistence
 function addInitialSlash
+function adminRowOfRow
+function adminSelectionControllerOf
 function AIIcon
 function apiBaseOf
 function ApiConfigProvider
@@ -79,28 +81,20 @@ function CorabaseRouter
 function CorabaseRoutes
 function createAuthConfigCache
 function createFormexStub
-function deleteEntityWithCallbacks
+function deleteRowWithCallbacks
 function emailChangeErrorMessage
-function entityDisplayKey
-function entityOfRow
-function entitySelectionControllerOf
 function ErrorTooltip
 function ErrorView
 function fetchAuthConfig
 function flattenKeys
 function fromWireRow
-function getAdminEntityChildViews
+function getAdminRowChildViews
 function getCollectionBySlugWithin
 function getCollectionPathsCombinations
 function getColorScheme
 function getColumnKeysForProperty
 function getDisplayPropertyKey
 function getDisplayResolver
-function getEntityFromCache
-function getEntityFromMemoryCache
-function getEntityImagePreviewPropertyKey
-function getEntityPreviewKeys
-function getEntityTitlePropertyKey
 function getFormFieldKeys
 function getIcon
 function getLastSegment
@@ -110,8 +104,13 @@ function getParentReferencesFromPath
 function getPropertyInPath
 function getRedundantChildViewColumnIds
 function getRelationIncludeParams
+function getRowFromCache
+function getRowFromMemoryCache
 function getRowHeight
-function getSharedEntityDisplayCache
+function getRowImagePreviewPropertyKey
+function getRowPreviewKeys
+function getRowTitlePropertyKey
+function getSharedRowDisplayCache
 function getTitlePropertyCandidates
 function getTitlePropertyKey
 function getTitlePropertyKeyForValues
@@ -135,10 +134,10 @@ function populateFetchCache
 function preloadAppleSdk
 function readEmailLinkAction
 function readMfaRequired
-function removeEntityFromCache
-function removeEntityFromMemoryCache
 function removeInitialAndTrailingSlashes
 function removeInitialSlash
+function removeRowFromCache
+function removeRowFromMemoryCache
 function removeTrailingSlash
 function resolveCollectionPathIds
 function resolveDefaultSelectedView
@@ -146,10 +145,11 @@ function resolveFilterOperators
 function resolveFormLayout
 function RlsSimulationBanner
 function RlsSimulatorBar
-function rowOfEntity
-function saveEntityToCache
-function saveEntityToMemoryCache
-function saveEntityWithCallbacks
+function rowDisplayKey
+function rowOfAdminRow
+function saveRowToCache
+function saveRowToMemoryCache
+function saveRowWithCallbacks
 function SchemaDriftBanner
 function selectionControllerOf
 function setCorabaseEmbedHost
@@ -238,8 +238,8 @@ interface LoginViewProps { additionalComponent, allowSkipLogin, appleClientId, a
 interface McpConnectButtonProps { align, className, compact, portalContainer, side }
 interface ModeController { mode, setMode }
 interface NavigationViewCollectionInternal { collection, id, path, slug, type }
-interface NavigationViewEntityCustomInternal { entityId, path, slug, type, view }
-interface NavigationViewEntityInternal { entityId, parentCollection, path, slug, type }
+interface NavigationViewRowCustomInternal { entityId, path, slug, type, view }
+interface NavigationViewRowInternal { entityId, parentCollection, path, slug, type }
 interface OnCellValueChangeParams { data, onValueUpdated, propertyKey, setError, value }
 interface PendingMfaSignIn { factors, mfaToken }
 interface PluginGenericProps { context }
@@ -286,14 +286,14 @@ type DataCollectionTableController { onValueChange, select, selectedCell, select
 type DataPathResolver
 type DataTableControllerProps { collection, enabled, entitiesDisplayedFirst, fixedFilter, lastDeleteTimestamp, path, scrollRestoration, updateUrl }
 type EmailLinkAction
-type EntityDisplayKey
 type IconViewProps { group, icon, name, singularName, slug }
 type NavigationViewInternal
 type OnCellValueChange
 type OnColumnResizeParams { key, width }
 type PropertyColumnConfig { disabled, key }
 type RlsSimulationLabel
-type SaveEntityWithCallbacksProps { afterSave, afterSaveError, collection, entityId, ifMatch, path, previousValues, status, values }
+type RowDisplayKey
+type SaveRowWithCallbacksProps { afterSave, afterSaveError, collection, entityId, ifMatch, path, previousValues, status, values }
 type ScrollRestorationController { getCollectionScroll, updateCollectionScroll }
 type StorageFieldSize
 type TableDescriptorsStatus
@@ -321,21 +321,21 @@ const CollectionRegistryContext { $$typeof, Consumer, Provider, displayName }
 const CollectionRowActions
 const CollectionTableBinding
 const CollectionViewBinding { displayName, propTypes }
-const copyEntityAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
-const deleteEntityAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
+const copyRowAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
+const deleteRowAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
 const DrawerExpansionContext { $$typeof, Consumer, Provider, displayName }
-const editEntityAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
-const EntityTableCell { displayName, propTypes }
+const editRowAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
 const NAVIGATION_DEFAULT_GROUP_NAME
 const NavigationCard { $$typeof, displayName, type }
 const NavigationStateContext { $$typeof, Consumer, Provider, displayName }
 const PropertyPreview { $$typeof, displayName, type }
 const PropertyTableCell { displayName, propTypes }
 const resetPasswordAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
+const RowTableCell { displayName, propTypes }
 const savedAppsView { description, group, hideFromNavigation, icon, name, nestedRoutes, pinToBottom, roles, slug, view }
 const Scaffold { $$typeof, displayName }
 const SelectableTable
-const unlinkEntityAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
+const unlinkRowAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
 const UrlContext { $$typeof, Consumer, Provider, displayName }
 const useBreadcrumbsController
 const useSideDialogContext
@@ -344,6 +344,7 @@ const useSidePanel
 function addInitialSlash
 function AdditionalFieldValue
 function AdminModeSyncer
+function AdminRowForm
 function AppBar
 function ArrayContainer
 function BooleanFilterField
@@ -374,12 +375,6 @@ function DrawerNavigationGroup
 function DrawerNavigationItem
 function EditorAIControllerProvider
 function EditViewBinding
-function entityActionName
-function EntityCardBinding
-function EntityForm
-function EntityFormBinding
-function EntityPreviewBinding
-function EntityViewBinding
 function ExportCollectionAction
 function FavouritesView
 function fieldLabel
@@ -389,36 +384,34 @@ function getCollectionBySlugWithin
 function getDatePropertyMode
 function getDatePropertyTimezone
 function getDefaultFieldConfig
-function getEntityPreviewKeys
-function getEntityTitlePropertyKey
 function getFieldConfig
 function getFieldId
 function getIconForProperty
 function getIconForWidget
-function getInitialEntityValues
+function getInitialRowValues
 function getLastSegment
 function getParentLinkValues
 function getPropertiesWithPropertiesOrder
 function getPropertyInPath
 function getRelationTargetPath
 function getResolvedPropertyInPath
+function getRowPreviewKeys
+function getRowTitlePropertyKey
 function getTouchedPropertyValues
 function getUnappliedLocalChanges
-function hasEntityId
+function hasRowId
 function Highlighted
 function ImportCollectionAction
 function isEmptyPreviewValue
 function isReferenceProperty
 function isRelationProperty
 function MatchExplanation
-function mergeEntityActions
+function mergeRowActions
 function NavigationCardBinding
 function NavigationGroup
-function NestedEntityPreviewBoundary
+function NestedRowPreviewBoundary
 function overlayEdit
 function propertiesToColumns
-function RecordDetail
-function RecordForm
 function ReferenceFilterField
 function ReferenceWidget
 function RelationFilterField
@@ -427,11 +420,18 @@ function removeInitialSlash
 function removeTrailingSlash
 function renderSkeletonText
 function resolveCollectionSlotKeys
-function resolveEntityAction
-function resolveEntityActionState
-function resolveEntityView
 function resolveEnumValues
+function resolveRowAction
+function resolveRowActionState
+function resolveRowView
 function resolveSelection
+function rowActionName
+function RowCardBinding
+function RowDetail
+function RowForm
+function RowFormBinding
+function RowPreviewBinding
+function RowViewBinding
 function SelectionTableBinding
 function SideDialogs
 function SidePanelProvider
@@ -440,7 +440,7 @@ function SlotValue
 function SmallNavigationCard
 function StringNumberFilterField
 function TagChips
-function updateRecord
+function updateRow
 function useAdminContext
 function useApp
 function useBuildCollectionRegistryController
@@ -452,12 +452,12 @@ function useCollectionRegistryController
 function useCollectionSlotKeys
 function useDateFnsLocale
 function useDrawerExpandedWhile
-function useEntitySlots
-function useEntityTitle
 function useHistory
 function useImagePlace
 function useNavigationStateController
 function useResolvedNavigationFrom
+function useRowSlots
+function useRowTitle
 function useSearchExplanation { offSlot, terms }
 function useSelectionController
 function useSelectionDialog { close, open }
@@ -483,18 +483,9 @@ interface DatePreviewSlot { formatted, property, propertyKey, role, value }
 interface DetailViewBindingProps { barActions, barActionsStart, collection, entityId, layout, onCloseRequest, onEditClick, onShowList, onTabChange, parentCollectionSlugs, parentEntityIds, path, selectedTab }
 interface DrawerNavigationGroupProps { collapsed, drawerOpen, entries, group, headerActions, hideHeader, icon, onItemClick, onToggleCollapsed }
 interface EditViewBindingProps { barActions, barActionsStart, collection, copy, databaseId, defaultValues, entityId, formProps, layout, navigateBack, onCloseRequest, onSaved, onShowList, onTabChange, onValuesModified, parentCollectionSlugs, parentEntityIds, path, selectedTab }
-interface EntityAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
-interface EntityActionState { disabledReason, enabled }
-interface EntityCustomViewParams { collection, formContext, id, modifiedValues, parentCollectionSlugs, parentEntityIds, row }
-interface EntityFieldSlotProps { collection, context, id, path, property, propertyKey }
-interface EntityFormActionsProps { collection, disabled, entity, formContext, formex, navigateBack, openEntityMode, path, pluginActions, savingError, showDefaultActions, status }
-interface EntityPreviewSlots { date, entityId, image, relations, status, subtitle, tags, title }
-interface EntityTableCellOpener { focusOnSelect, kind, label, onToggle, open }
-interface EntityTableCellProps { actions, align, allowScroll, cellRef, children, disabled, disabledTooltip, error, frozen, fullHeight, hideOverflow, isDraggable, isDragging, onSelect, opener, removePadding, savedTimestamp, selected, showExpandIcon, size, sortableAttributes, sortableNodeRef, sortableStyle, value, width }
-interface EntityViewBindingProps { asPage, className, collection, entity, fields, formContext, openEntityMode, path }
 interface FieldPreviewProps { compact, customProps, fill, height, interactive, property, propertyKey, size, textOnly, value, width }
 interface FieldProps { autoFocus, context, customProps, disabled, error, hideLabel, includeDescription, isSubmitting, minimalistView, onPropertyChange, partOfArray, partOfBlock, property, propertyKey, setFieldValue, setValue, showError, size, touched, underlyingValueHasChanged, value }
-interface FormContext { collection, disabled, formex, id, isSaving, openEntityMode, path, readOnly, row, save, savingError, setFieldValue, status, submit, values }
+interface FormContext { collection, disabled, formex, id, isSaving, openRowMode, path, readOnly, row, save, savingError, setFieldValue, status, submit, values }
 interface FormFieldProps { name }
 interface HomeCardWidgetSlotProps { collection, context, slug }
 interface NavigationFrom { data, dataLoading, dataLoadingError }
@@ -509,32 +500,42 @@ interface RelationChipItem { displayName, id }
 interface RelationChipSlot { colorScheme, items, label, property, propertyKey, totalCount }
 interface ResolvedDisplayValue { loading, source, value }
 interface ResolvedNavigationCollection { collection, path, type }
-interface ResolvedNavigationEntity { entity, entityId, parentCollection, path, type }
+interface ResolvedNavigationRow { entity, entityId, parentCollection, path, type }
 interface ResolvedSelection { ids, rows }
 interface ResolveSelectionParams { collection, data, maxRows, onProgress, pageSize, selection, signal }
+interface RowAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
+interface RowActionState { disabledReason, enabled }
+interface RowCustomViewParams { collection, formContext, id, modifiedValues, parentCollectionSlugs, parentEntityIds, row }
+interface RowFieldSlotProps { collection, context, id, path, property, propertyKey }
+interface RowFormActionsProps { collection, disabled, entity, formContext, formex, navigateBack, openRowMode, path, pluginActions, savingError, showDefaultActions, status }
+interface RowPreviewSlots { date, entityId, image, relations, status, subtitle, tags, title }
+interface RowTableCellOpener { focusOnSelect, kind, label, onToggle, open }
+interface RowTableCellProps { actions, align, allowScroll, cellRef, children, disabled, disabledTooltip, error, frozen, fullHeight, hideOverflow, isDraggable, isDragging, onSelect, opener, removePadding, savedTimestamp, selected, showExpandIcon, size, sortableAttributes, sortableNodeRef, sortableStyle, value, width }
+interface RowViewBindingProps { asPage, className, collection, entity, fields, formContext, openRowMode, path }
 interface SelectionProps { collection, description, fixedFilter, maxSelection, multiselect, onMultipleRowsSelected, onSelectionDone, onSingleRowSelected, path, selectedIds }
 interface SideDialogPanelProps { additional, component, key, onClose, parentUrlPath, urlPath, width }
 interface SideDialogsController { close, open, replace, setSidePanels, sidePanels }
 interface SkeletonPropertyComponentProps { property, size }
 interface SlotValueProps { fill, size, slot, textOnly }
 interface StringProperty { access, admin, autoValue, callbacks, columnName, columnType, conditions, databaseDefault, defaultValue, description, dynamicProps, email, enum, excludeFromApi, isId, metadata, name, propertyConfig, storage, type, url, userSelect, validation }
-interface TableCustomizationOptions { Actions, additionalFields, alwaysApplyDefaultValues, browserCallbacks, components, customViews, defaultEntityAction, defaultFilter, defaultSelectedView, defaultSize, defaultViewMode, description, disableDefaultActions, display, enabledViews, entityActions, entityViews, exportable, fieldOrder, fields, filterPresets, fixedFilter, form, formAutoSave, formView, group, hideFromEntityViews, hideFromNavigation, hideIdFromCollection, hideIdFromForm, icon, includeJsonView, inlineEditing, kanban, listFields, localChangesBackup, metadata, name, openEntityMode, pagination, previewFields, resetPasswordAction, selectionController, selectionEnabled, sideDialogWidth, singularName, sort }
-interface TableEntityAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
-interface UseEntityDisplayParams { collection, enabled, entity, values }
-interface UseEntityHistoryResult { entries, error, hasMore, isLoading, loadMore, revert, total }
+interface TableCustomizationOptions { Actions, additionalFields, alwaysApplyDefaultValues, browserCallbacks, components, customViews, defaultFilter, defaultRowAction, defaultSelectedView, defaultSize, defaultViewMode, description, disableDefaultActions, display, enabledViews, exportable, fieldOrder, fields, filterPresets, fixedFilter, form, formAutoSave, formView, group, hideFromNavigation, hideFromRowViews, hideIdFromCollection, hideIdFromForm, icon, includeJsonView, inlineEditing, kanban, listFields, localChangesBackup, metadata, name, openRowMode, pagination, previewFields, resetPasswordAction, rowActions, rowViews, selectionController, selectionEnabled, sideDialogWidth, singularName, sort }
+interface TableRowAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
+interface UseRowDisplayParams { collection, enabled, entity, values }
+interface UseRowHistoryResult { entries, error, hasMore, isLoading, loadMore, revert, total }
 type AdditionalFieldKey
 type AdminCollection
 type AdminContext
+type AdminRowFormProps { Builder, EntityFormActionsComponent, afterFields, beforeFields, children, className, collection, compact, computedInitialValues, databaseId, disabled, fields, formex, fullIdPath, hasLocalChanges, id, initialDirtyValues, initialStatus, layout, localChangesCacheKey, localChangesData, lockedPropertyKeys, manualApplyLocalChanges, navigateBack, onClearLocalChanges, onFormContextReady, onIdChange, onReset, onRowChange, onSaved, onStatusChange, onSubmit, onValuesChangeDeferred, onValuesModified, openRowMode, parentCollectionSlugs, parentEntityIds, path, pluginActions, row, showDefaultActions, uniqueFieldValidator }
 type AnalyticsEvent
 type AnyFieldCustomization
 type AnySlotContribution
 type ArrayEntryParams { index, internalId, isDragging, storeProps, storedProps }
 type BuildNavigationStateProps { adminMode, adminViews, authController, collectionRegistryController, collections, collectionsPending, data, disabled, effectiveRoleController, navigationGroupMappings, plugins, urlController, views, viewsOrder }
 type CollectionAddButtonProps { collection, compact, onClick, path }
-type CollectionCustomView { Builder, icon, key, name, openEntityMode, sizeable }
-type CollectionPanelOptions { className, collectionOverrides, fields, highlightedIds, limit, onRowClick, openEntityMode, orderBy, rowActions, title, toolbar, updateUrl, viewMode, where }
+type CollectionCustomView { Builder, icon, key, name, openRowMode, sizeable }
+type CollectionPanelOptions { className, collectionOverrides, fields, highlightedIds, limit, onRowClick, openRowMode, orderBy, renderRowActions, title, toolbar, updateUrl, viewMode, where }
 type CollectionPanelProps
-type CollectionTableBindingProps { AddColumnComponent, AdditionalHeaderWidget, actions, actionsStart, additionalFields, additionalIDHeaderWidget, className, defaultSize, displayedColumnIds, emptyComponent, enablePopupIcon, endAdornment, filterable, fixedFilter, getIdColumnWidth, getPropertyFor, hideToolbar, highlightedEntities, hoverRow, initialScroll, inlineEditing, onColumnResize, onColumnsOrderChange, onEntityClick, onScroll, onSizeChanged, onValueChange, openEntityMode, properties, selectionController, sortable, style, tableController, tableRowActionsBuilder, title, uniqueFieldValidator, viewModeToggle }
+type CollectionTableBindingProps { AddColumnComponent, AdditionalHeaderWidget, actions, actionsStart, additionalFields, additionalIDHeaderWidget, className, defaultSize, displayedColumnIds, emptyComponent, enablePopupIcon, endAdornment, filterable, fixedFilter, getIdColumnWidth, getPropertyFor, hideToolbar, highlightedEntities, hoverRow, initialScroll, inlineEditing, onColumnResize, onColumnsOrderChange, onEntityClick, onScroll, onSizeChanged, onValueChange, openRowMode, properties, selectionController, sortable, style, tableController, tableRowActionsBuilder, title, uniqueFieldValidator, viewModeToggle }
 type CollectionToolbarProps { end, start }
 type CollectionViewBindingProps
 type CorabaseContext
@@ -543,9 +544,6 @@ type DatePreviewMode
 type DrawerExpansion { isExpanded, subscribe }
 type DrawerNavigationItemProps { drawerOpen, icon, indented, name, onClick, onPrefetch, url }
 type EditorAIController { autocomplete }
-type EntityFormBindingProps
-type EntityFormProps { Builder, EntityFormActionsComponent, afterFields, beforeFields, children, className, collection, compact, computedInitialValues, databaseId, disabled, fields, formex, fullIdPath, hasLocalChanges, id, initialDirtyValues, initialStatus, layout, localChangesCacheKey, localChangesData, lockedPropertyKeys, manualApplyLocalChanges, navigateBack, onClearLocalChanges, onFormContextReady, onIdChange, onReset, onRowChange, onSaved, onStatusChange, onSubmit, onValuesChangeDeferred, onValuesModified, openEntityMode, parentCollectionSlugs, parentEntityIds, path, pluginActions, row, showDefaultActions, uniqueFieldValidator }
-type EntityPreviewLayout
 type EnumValueConfig { color, disabled, id, label }
 type FieldCustomization
 type FieldValueProps { collection, field, size, value }
@@ -556,14 +554,16 @@ type OnSavedParams { collection, id, path, row, selectedTab, status }
 type OverridableComponentName
 type PreviewSize
 type Property
-type RecordDetailOptions { className, collectionOverrides, fields, id }
-type RecordDetailProps
-type RecordFormOptions { children, className, collectionOverrides, compact, defaultValues, fields, formProps, id, onClose, onSaved }
-type RecordFormProps
-type RecordPanelCollection { collection, path }
 type ResolvedNavigationEntry
 type RichTextEditorProps { aiController, content, customComponents, disabled, handleImageUpload, highlight, onHtmlContentChange, onJsonContentChange, onMarkdownContentChange, resolveImageSrc, textSize, version }
 type RichTextEditorTextSize
+type RowDetailOptions { className, collectionOverrides, fields, id }
+type RowDetailProps
+type RowFormBindingProps
+type RowFormOptions { children, className, collectionOverrides, compact, defaultValues, fields, formProps, id, onClose, onSaved }
+type RowFormProps
+type RowPanelCollection { collection, path }
+type RowPreviewLayout
 type SelectableTableProps { AddColumnComponent, cellRenderer, columns, emptyComponent, endAdornment, extraData, filterable, fixedFilter, highlightedRow, hoverRow, initialScroll, inlineEditing, onColumnResize, onColumnsOrderChange, onEntityClick, onScroll, onValueChange, size, sortable, tableController, tableRowActionsBuilder }
 type SideDialogController { blocked, close, pendingClose, setBlocked, setBlockedNavigationMessage, setPendingClose, width }
 type SmallNavigationCardProps { icon, name, url }

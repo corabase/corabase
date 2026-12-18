@@ -1,5 +1,5 @@
 ---
-sourceHash: a53b6609d6c01c53
+sourceHash: e670ec9bba453964
 title: Sincronização Offline e Local-First
 sidebar_label: Offline
 description: Ative o motor de sincronização local-first do SDK tipado do Corabase — um banco de dados local de linhas, gravações offline instantâneas com reversão e consultas reativas em tempo real.
@@ -78,7 +78,7 @@ Cada gravação enfileirada é uma requisição por padrão; portanto, 500 linha
 
 ### Gravações enfileiradas por uma versão anterior
 
-A fila armazena uma gravação como os valores que ela envia — chaves para relações, listas de números para vetores, `{ latitude, longitude }` para pontos, texto ISO para datas — e linhas em cache como as linhas do servidor. Uma gravação enfileirada offline pela versão anterior do SDK, que as armazenava como classes (`EntityRelation`, `GeoPoint`, `Vector`), é convertida para esses valores quando é lida de volta e reproduzida normalmente: nada enfileirado antes da atualização é perdido. Um SDK mais antigo que encontrar uma gravação enfileirada por esta versão a manterá na fila.
+A fila armazena uma gravação como os valores que ela envia — chaves para relações, listas de números para vetores, `{ latitude, longitude }` para pontos, texto ISO para datas — e linhas em cache como as linhas do servidor. Uma gravação enfileirada offline pela versão anterior do SDK, que as armazenava como classes (`RowRelation`, `GeoPoint`, `Vector`), é convertida para esses valores quando é lida de volta e reproduzida normalmente: nada enfileirado antes da atualização é perdido. Um SDK mais antigo que encontrar uma gravação enfileirada por esta versão a manterá na fila.
 
 ## Consultas em tempo real (Live queries)
 

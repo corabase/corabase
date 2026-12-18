@@ -9,11 +9,11 @@ import {
     type FieldCustomization,
     type TableCustomization,
     type TableCustomizationOptions,
-    type TableEntityActionProps,
+    type TableRowActionProps,
     type TableFormValues,
     type TableRow
 } from "../src/table_customization";
-import type { EntityRelation } from "@corabase/cms-types";
+import type { RowRelation } from "@corabase/cms-types";
 import type { FieldProps } from "../src/types/plugins";
 
 /**
@@ -103,7 +103,7 @@ const specBlock: TableCustomizationOptions<Posts> = {
         orgId: { hidden: true },
         __order: { hidden: true, disabled: true }
     },
-    entityActions: [{
+    rowActions: [{
         key: "publish",
         name: "Publish",
         icon: "Send",
@@ -265,7 +265,7 @@ const thunkField: TableCustomizationOptions<Posts> = {
 // ── An entity action's `row` is the table's row ─────────────────────────────
 
 const typedRow: TableCustomizationOptions<Posts> = {
-    entityActions: [{
+    rowActions: [{
         name: "Archive",
         // `status` is the column's union, not `unknown`.
         isEnabled: ({ row }) => row?.status === "published" || row?.status === "draft",
@@ -277,7 +277,7 @@ const typedRow: TableCustomizationOptions<Posts> = {
 };
 
 const misspeltRowKey: TableCustomizationOptions<Posts> = {
-    entityActions: [{
+    rowActions: [{
         name: "Archive",
         // @ts-expect-error a status the column cannot hold
         isEnabled: ({ row }) => row?.status === "deleted",
@@ -286,7 +286,7 @@ const misspeltRowKey: TableCustomizationOptions<Posts> = {
 };
 
 const unknownRowKey: TableCustomizationOptions<Posts> = {
-    entityActions: [{
+    rowActions: [{
         name: "Archive",
         // @ts-expect-error `published` is not a column of posts
         isEnabled: ({ row }) => row?.published === true,
@@ -295,7 +295,7 @@ const unknownRowKey: TableCustomizationOptions<Posts> = {
 };
 
 /** `row` is `InferRow<typeof posts>`, its relations optional beside it. */
-type ActionRow = NonNullable<TableEntityActionProps<TableRow<Posts>>["row"]>;
+type ActionRow = NonNullable<TableRowActionProps<TableRow<Posts>>["row"]>;
 const rowIsInferRow: ActionRow = { id: "1", title: "t", status: "draft", createdAt: "2026-01-01", slug: null, heroImage: null, excerpt: null, content: null, seo: null, priority: null, labels: null, views: null, featured: null, publishDate: null, orgId: null, firestoreDocId: null, __order: null };
 const inferRowIsRow: TableRow<Posts> = rowIsInferRow;
 
@@ -340,7 +340,7 @@ const relationInDisplay: TableCustomizationOptions<Orders> = {
 };
 
 const relationInAction: TableCustomizationOptions<Orders> = {
-    entityActions: [{
+    rowActions: [{
         name: "Remind",
         isEnabled: ({ row }) => row?.customer !== undefined && row.invoice !== null,
         onClick: ({ row }) => {
@@ -375,14 +375,14 @@ const unknownRelation: TableCustomizationOptions<Orders> = {
     }
 };
 
-/** `dynamicProps` reads the form's view model: a date is a `Date`, a relation an `EntityRelation`. */
+/** `dynamicProps` reads the form's view model: a date is a `Date`, a relation a `RowRelation`. */
 const formValues: TableCustomizationOptions<Orders> = {
     fields: {
         total: {
             dynamicProps: ({ values }) => {
                 const placed: Date | string | null | undefined = values.placedAt;
-                const customer: EntityRelation | null | undefined = values.customer;
-                const lines: EntityRelation[] | undefined = values.lines;
+                const customer: RowRelation | null | undefined = values.customer;
+                const lines: RowRelation[] | undefined = values.lines;
                 void placed;
                 void lines;
                 return customer ? { readOnly: true } : undefined;
@@ -391,7 +391,7 @@ const formValues: TableCustomizationOptions<Orders> = {
     }
 };
 type OrderForm = TableFormValues<Orders>;
-// @ts-expect-error in the form a relation is an `EntityRelation`, not the loaded row
+// @ts-expect-error in the form a relation is a `RowRelation`, not the loaded row
 const formRelationNotRow: OrderForm["customer"] = { name: "Ada" };
 
 // ── Without a type parameter, anything goes, loosely typed ──────────────────
@@ -399,7 +399,7 @@ const formRelationNotRow: OrderForm["customer"] = { name: "Ada" };
 const loose: TableCustomizationOptions = {
     kanban: { columnField: "anything" },
     fields: { whatever: { enumLabels: { a: "A", 1: "One" }, multiline: true, format: { style: "percent" } } },
-    entityActions: [{ name: "Go", isEnabled: ({ row }) => row?.anything !== undefined, onClick: () => undefined }]
+    rowActions: [{ name: "Go", isEnabled: ({ row }) => row?.anything !== undefined, onClick: () => undefined }]
 };
 
 /** A typed customization is usable wherever an untyped one is expected: `<CorabaseCMS tableCustomizations>`. */

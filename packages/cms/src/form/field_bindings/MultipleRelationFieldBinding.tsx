@@ -7,7 +7,7 @@ import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { ArrayContainer, ArrayEntryParams } from "../../components/ArrayContainer";
 import { getIconForProperty } from "../../util/property_utils";
-import { getRelationFrom, resolveRelationProperty, getCollectionDataPath, Entity } from "@corabase/cms-types";
+import { getRelationFrom, resolveRelationProperty, getCollectionDataPath, AdminRow } from "@corabase/cms-types";
 
 import { ErrorView, useTranslation } from "@corabase/app";
 import { Button, cls, ExpandablePanel, fieldBackgroundMixin, PencilIcon, Typography } from "@corabase/ui";
@@ -67,7 +67,7 @@ export function MultipleRelationFieldBinding({
     const selectedEntityIds = value && Array.isArray(value) ? value.map((ref) => ref.id) : [];
     const collection = relation.target();
 
-    const onMultipleEntitiesSelected = useCallback((entities: Entity<Record<string, unknown>>[]) => {
+    const onMultipleEntitiesSelected = useCallback((entities: AdminRow<Record<string, unknown>>[]) => {
         setValue(entities.map(e => getRelationFrom(e)));
     }, [setValue]);
 
@@ -105,7 +105,7 @@ export function MultipleRelationFieldBinding({
                 hover={!disabled}
                 relation={entryValue}
                 includeId={property.admin?.includeId}
-                includeEntityLink={property.admin?.includeEntityLink}
+                includeRowLink={property.admin?.includeRowLink}
             />
         );
     }, [relation, property.admin?.previewProperties, value, disabled, isSubmitting]);

@@ -106,14 +106,14 @@ describe("getFormFieldKeys", () => {
 
     it("keeps a many-relation whose tab is hidden, which is then its only surface", () => {
         // A post's tags: a manyToMany to a collection marked
-        // `hideFromEntityViews`, so the record draws no tab for them, and
+        // `hideFromRowViews`, so the record draws no tab for them, and
         // dropping the picker too left them editable nowhere.
         const tags: CollectionConfig = {
             slug: "tags",
             name: "Tags",
             table: "tags",
             properties: { id: { type: "string" }, name: { type: "string" } },
-            admin: { hideFromEntityViews: true }
+            admin: { hideFromRowViews: true }
         };
         const posts: AdminCollection = {
             slug: "posts",

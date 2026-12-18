@@ -15,7 +15,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render, screen } from "@testing-library/react";
-import type { AdminCollection, EntityCustomViewParams, FormContext, Property, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext, Property, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -27,7 +27,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => auth,
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -40,7 +40,7 @@ jest.mock("@corabase/app", () => {
 });
 
 import { AuthControllerContext, CustomizationControllerContext, isHidden, isReadOnly, CorabaseI18nProvider } from "@corabase/app";
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { resolveFormProperty } from "../../src/form/resolve_form_properties";
 import { rowOf, saving } from "../helpers/form_rows";
 import { fakeAuthController, fakeCustomization, fakeUser } from "../helpers/fakes";
@@ -112,13 +112,13 @@ function renderForm(values: Row, formStatus: "new" | "copy" | "existing", withFi
     const payloads: Row[] = [];
     const onSubmit = jest.fn(async (v: Row) => {
         payloads.push(v);
-        return { id: "1", path: "posts", values: { ...values, ...v } } as Entity<Row>;
+        return { id: "1", path: "posts", values: { ...values, ...v } } as AdminRow<Row>;
     });
-    const Capture = ({ formContext }: EntityCustomViewParams<Row>) => {
+    const Capture = ({ formContext }: RowCustomViewParams<Row>) => {
         ctx = formContext;
         return null;
     };
-    const form = <EntityForm<Row>
+    const form = <AdminRowForm<Row>
         path="posts"
         id={formStatus === "new" ? undefined : "1"}
         row={rowOf(formStatus === "new" ? undefined : { id: "1", path: "posts", values })}

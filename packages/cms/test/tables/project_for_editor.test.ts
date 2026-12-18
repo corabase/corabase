@@ -13,7 +13,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { col, defineAuthTable, defineTable, rel, type AnyTableDef, type TableDescriptor } from "@corabase/types";
 import { compileTables } from "@corabase/common";
-import { checkOperation, type Entity } from "@corabase/cms-types";
+import { checkOperation, type AdminRow } from "@corabase/cms-types";
 import { schemaViewFor, serializeTables } from "../../../server/src/api/schema-tables";
 import { collectionsFromTables } from "../../src/tables";
 import { signedIn } from "./fixtures";
@@ -81,7 +81,7 @@ describe("the panel for an editor", () => {
 
     it("gates by the rules the editor was served: read and edit, not create or delete", () => {
         const articlesCollection = bySlug("articles");
-        const row: Entity = { id: "a1", path: "articles", values: { title: "x" } };
+        const row: AdminRow = { id: "a1", path: "articles", values: { title: "x" } };
         expect(checkOperation(articlesCollection, editor, row, "select")).toBe(true);
         expect(checkOperation(articlesCollection, editor, row, "update")).toBe(true);
         expect(checkOperation(articlesCollection, editor, null, "insert")).toBe(false);

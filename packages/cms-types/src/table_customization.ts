@@ -58,7 +58,7 @@ import type {
     WhereFilterOp
 } from "@corabase/types";
 import type {
-    EntityRelation
+    RowRelation
 } from "./types/entity_values";
 import type {
     ColorKey,
@@ -88,8 +88,8 @@ import type {
 import type { CorabaseContext } from "./corabase_context";
 import type { CollectionCustomView, CollectionCustomViewParams } from "./types/collection_views";
 import type { CollectionComponentName, FilterFieldBindingProps } from "./types/component_overrides";
-import type { EntityAction, EntityActionClickProps } from "./types/entity_actions";
-import type { EntityCustomView, EntityCustomViewParams } from "./types/entity_views";
+import type { RowAction, RowActionClickProps } from "./types/entity_actions";
+import type { RowCustomView, RowCustomViewParams } from "./types/entity_views";
 import type { ExportConfig } from "./types/export_import";
 import type { PropertySpan } from "./types/form_layout";
 import type { FieldProps } from "./types/plugins";
@@ -207,13 +207,13 @@ export type TableRow<T> = T extends CustomizableTable
     ? Simplify<InferRow<T> & { [K in TableRelationKey<T>]?: IncludedRelationValue<RelationsOf<T>[K]> }>
     : Record<string, unknown>;
 
-/** A relation's value in the form: the view model's `EntityRelation`. */
+/** A relation's value in the form: the view model's `RowRelation`. */
 type FormRelationValue<Rel> =
-    Rel extends { readonly kind: "belongsTo" | "hasOne" } ? EntityRelation | null :
-    Rel extends { readonly kind: "hasMany" | "manyToMany" } ? EntityRelation[] :
-    Rel extends { readonly kind: "via"; readonly cardinality: "one" } ? EntityRelation | null :
-    Rel extends { readonly kind: "via"; readonly cardinality: "many" } ? EntityRelation[] :
-    EntityRelation | EntityRelation[] | null;
+    Rel extends { readonly kind: "belongsTo" | "hasOne" } ? RowRelation | null :
+    Rel extends { readonly kind: "hasMany" | "manyToMany" } ? RowRelation[] :
+    Rel extends { readonly kind: "via"; readonly cardinality: "one" } ? RowRelation | null :
+    Rel extends { readonly kind: "via"; readonly cardinality: "many" } ? RowRelation[] :
+    RowRelation | RowRelation[] | null;
 
 /** A column's value in the form: a temporal column holds a `Date` there (a string until it is parsed). */
 type FormColumnValue<Col, V> = KindOf<Col> extends TemporalColumnKind ? Exclude<V, string> | Date | string : V;
@@ -221,7 +221,7 @@ type FormColumnValue<Col, V> = KindOf<Col> extends TemporalColumnKind ? Exclude<
 /**
  * The values of a record of `T` as its form holds them — what `dynamicProps`
  * reads. Not the wire row: the form works on the panel's view model, where a
- * date column holds a `Date` and a relation an `EntityRelation`. A plain
+ * date column holds a `Date` and a relation a `RowRelation`. A plain
  * record for the untyped form.
  *
  * @group Table customization
@@ -375,7 +375,7 @@ export interface FieldDisabled {
 /**
  * What a field's `dynamicProps` is handed: the record as it is being edited,
  * in the form's view model ({@link TableFormValues}) — a date column holds a
- * `Date`, a relation an `EntityRelation` — not the wire row.
+ * `Date`, a relation a `RowRelation` — not the wire row.
  *
  * @group Table customization
  */
@@ -675,10 +675,10 @@ export interface RelationFieldOptions<
     /**
      * The related row(s) a new record's form starts with — a pre-fill of the
      * picker, written only when the form is saved:
-     * `new EntityRelation(id, "<target slug>")`, or a list of them for a
+     * `new RowRelation(id, "<target slug>")`, or a list of them for a
      * many-relation. A column's own default is `.default()` on the column.
      */
-    defaultValue?: EntityRelation | EntityRelation[];
+    defaultValue?: RowRelation | RowRelation[];
     /** How a related row is picked. */
     widget?: "select" | "dialog";
     /** Offer only rows that pass this filter. */
@@ -686,7 +686,7 @@ export interface RelationFieldOptions<
     /** Show the related row's id in previews. */
     includeId?: boolean;
     /** Show a link that opens the related row. */
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
     /** Also render a many-relation as a picker in the form, beside its tab. */
     renderInForm?: boolean;
     /** How the target is presented when this relation is drawn as a tab of the record. */
@@ -859,7 +859,7 @@ export interface TableFormLayout<Id extends string = string> {
  */
 export interface TableFormView {
     /** The component itself. */
-    Builder: ComponentSlot<EntityCustomViewParams>;
+    Builder: ComponentSlot<RowCustomViewParams>;
     /** Whether the record's bar offers Save and Discard while it is on screen. */
     includeActions?: boolean;
 }
@@ -869,9 +869,9 @@ export interface TableFormView {
  *
  * @group Table customization
  */
-export type TableEntityView = Omit<EntityCustomView, "Builder"> & {
+export type TableRowView = Omit<RowCustomView, "Builder"> & {
     /** The component the tab renders. */
-    Builder?: ComponentSlot<EntityCustomViewParams>;
+    Builder?: ComponentSlot<RowCustomViewParams>;
 };
 
 /**
@@ -925,8 +925,8 @@ export interface TableAdditionalField<Path extends string = string, USER extends
  *
  * @group Table customization
  */
-export type TableEntityActionProps<Row = Record<string, unknown>, USER extends User = User> =
-    Omit<EntityActionClickProps<Record<string, unknown>, USER>, "row"> & {
+export type TableRowActionProps<Row = Record<string, unknown>, USER extends User = User> =
+    Omit<RowActionClickProps<Record<string, unknown>, USER>, "row"> & {
         /** The record the action runs on, as the server sends it. Absent on a new record's form. */
         row?: Row;
     };
@@ -937,14 +937,14 @@ export type TableEntityActionProps<Row = Record<string, unknown>, USER extends U
  *
  * @group Table customization
  */
-export interface TableEntityAction<Row = Record<string, unknown>, USER extends User = User>
-    extends Omit<EntityAction<Record<string, unknown>, USER>, "onClick" | "isEnabled" | "disabledReason"> {
+export interface TableRowAction<Row = Record<string, unknown>, USER extends User = User>
+    extends Omit<RowAction<Record<string, unknown>, USER>, "onClick" | "isEnabled" | "disabledReason"> {
     /** Runs the action. */
-    onClick(props: TableEntityActionProps<Row, USER>): Promise<void> | void;
+    onClick(props: TableRowActionProps<Row, USER>): Promise<void> | void;
     /** Whether the action applies to this record. */
-    isEnabled?(props: TableEntityActionProps<Row, USER>): boolean;
+    isEnabled?(props: TableRowActionProps<Row, USER>): boolean;
     /** Why it does not, asked only when `isEnabled` returns false. */
-    disabledReason?(props: TableEntityActionProps<Row, USER>): string | undefined;
+    disabledReason?(props: TableRowActionProps<Row, USER>): string | undefined;
 }
 
 // ── The customization ────────────────────────────────────────────────────────
@@ -975,7 +975,7 @@ export interface TableCustomizationOptions<T extends CustomizableTable | undefin
     /** Not listed in the drawer. Still reachable by URL and as a reference target. */
     hideFromNavigation?: boolean;
     /** Not offered as a tab on the records of tables that relate to it. */
-    hideFromEntityViews?: boolean;
+    hideFromRowViews?: boolean;
 
     // Views
 
@@ -1037,9 +1037,9 @@ export interface TableCustomizationOptions<T extends CustomizableTable | undefin
     /** Whether the toolbar offers Export, and extra columns for it. */
     exportable?: boolean | ExportConfig<USER>;
     /** How a record opens. */
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
     /** Whether clicking a record opens it to read or to edit. */
-    defaultEntityAction?: "view" | "edit";
+    defaultRowAction?: "view" | "edit";
     /** The width of the side panel a record opens in. */
     sideDialogWidth?: number | string;
     /** The tab a record opens on. */
@@ -1064,8 +1064,8 @@ export interface TableCustomizationOptions<T extends CustomizableTable | undefin
 
     // Actions, views, overrides
 
-    /** Actions on a record, by value or by the key of one registered on `<CorabaseCMS entityActions>`. */
-    entityActions?: (string | TableEntityAction<TableRow<T>, USER>)[];
+    /** Actions on a record, by value or by the key of one registered on `<CorabaseCMS rowActions>`. */
+    rowActions?: (string | TableRowAction<TableRow<T>, USER>)[];
     /** Built-in actions this table does not offer. */
     disableDefaultActions?: ("edit" | "copy" | "delete")[];
     /**
@@ -1075,9 +1075,9 @@ export interface TableCustomizationOptions<T extends CustomizableTable | undefin
      * replaces it (it is offered whatever the adapter supports: its backend
      * is yours). Ignored, with a warning, on any other table.
      */
-    resetPasswordAction?: false | TableEntityAction<TableRow<T>, USER>;
-    /** Extra tabs on a record, by value or by the key of one registered on `<CorabaseCMS entityViews>`. */
-    entityViews?: (string | TableEntityView)[];
+    resetPasswordAction?: false | TableRowAction<TableRow<T>, USER>;
+    /** Extra tabs on a record, by value or by the key of one registered on `<CorabaseCMS rowViews>`. */
+    rowViews?: (string | TableRowView)[];
     /** Components rendered in the collection's toolbar. */
     Actions?: ComponentSlot<CollectionActionsProps>[];
     /** Collection-scoped component overrides. */
@@ -1149,7 +1149,7 @@ export const TABLE_CUSTOMIZATION_KEYS = [
     "browserCallbacks",
     "components",
     "customViews",
-    "defaultEntityAction",
+    "defaultRowAction",
     "defaultFilter",
     "defaultSelectedView",
     "defaultSize",
@@ -1158,8 +1158,8 @@ export const TABLE_CUSTOMIZATION_KEYS = [
     "disableDefaultActions",
     "display",
     "enabledViews",
-    "entityActions",
-    "entityViews",
+    "rowActions",
+    "rowViews",
     "exportable",
     "fieldOrder",
     "fields",
@@ -1169,7 +1169,7 @@ export const TABLE_CUSTOMIZATION_KEYS = [
     "formAutoSave",
     "formView",
     "group",
-    "hideFromEntityViews",
+    "hideFromRowViews",
     "hideFromNavigation",
     "hideIdFromCollection",
     "hideIdFromForm",
@@ -1181,7 +1181,7 @@ export const TABLE_CUSTOMIZATION_KEYS = [
     "localChangesBackup",
     "metadata",
     "name",
-    "openEntityMode",
+    "openRowMode",
     "pagination",
     "previewFields",
     "resetPasswordAction",
@@ -1224,7 +1224,7 @@ export const FIELD_CUSTOMIZATION_KEYS = [
     "format",
     "hidden",
     "hiddenInForm",
-    "includeEntityLink",
+    "includeRowLink",
     "includeId",
     "keyValue",
     "markdown",

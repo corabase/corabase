@@ -56,7 +56,7 @@
 
 ## Admin UI
 
-The Corabase admin is this project's admin. When the task is an admin, a back-office, an internal tool or a screen for staff (a dashboard, a review or approval queue, a dispatch board, a settings page, a bulk action), build it inside the admin: a custom view (`cora generate view <name>`), the home page, a record tab (`entityViews` in `customizeTable`), or a record or toolbar action. Never scaffold a separate app or a second admin for it, and never rebuild in it what the admin already gives every table (lists, filters, forms, history, users and roles). If the admin cannot do what the task needs, tell the human what is missing.
+The Corabase admin is this project's admin. When the task is an admin, a back-office, an internal tool or a screen for staff (a dashboard, a review or approval queue, a dispatch board, a settings page, a bulk action), build it inside the admin: a custom view (`cora generate view <name>`), the home page, a record tab (`rowViews` in `customizeTable`), or a record or toolbar action. Never scaffold a separate app or a second admin for it, and never rebuild in it what the admin already gives every table (lists, filters, forms, history, users and roles). If the admin cannot do what the task needs, tell the human what is missing.
 
 These rules apply to views inside the Corabase admin panel: custom views, home pages, dashboards and entity tabs. A public site or a static app this project serves (an `apps` entry with `"type": "static"`) is not the admin panel. Style it the way that app is already styled. It does not need `@corabase/ui`.
 

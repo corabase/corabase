@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render } from "@testing-library/react";
 
@@ -29,7 +29,7 @@ jest.mock("@corabase/app", () => {
     const ReactActual = jest.requireActual("react") as typeof React;
     const auth = { user: null };
     const analytics = {};
-    const customization = { plugins: [], propertyConfigs: {}, locale: undefined, entityActions: [], resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, locale: undefined, rowActions: [], resolvedSlots: [] };
     const data = { table: () => ({}) };
     const translation = { t: (key: string) => key };
     const wrapped = new Map<unknown, unknown>();
@@ -45,7 +45,7 @@ jest.mock("@corabase/app", () => {
             if (!wrapped.has(Default)) {
                 wrapped.set(Default, function CountedCard(props: Record<string, unknown>) {
                     mockCounts.cardRenders++;
-                    mockCounts.renderedIds.push(String((props.entity as Entity).id));
+                    mockCounts.renderedIds.push(String((props.entity as AdminRow).id));
                     return ReactActual.createElement(Default, props);
                 });
             }
@@ -72,13 +72,13 @@ const collection: AdminCollection = {
     }
 };
 
-const row = (i: number): Entity => ({
+const row = (i: number): AdminRow => ({
     id: `id_${i}`,
     path: "products",
     values: { name: `Product ${i}`, description: `A product called ${i}`, status: i % 2 ? "a" : "b", price: i }
 });
 
-function Grid({ data, loading, onEntityClick }: { data: Entity[]; loading: boolean; onEntityClick?: (e: Entity) => void }) {
+function Grid({ data, loading, onEntityClick }: { data: AdminRow[]; loading: boolean; onEntityClick?: (e: AdminRow) => void }) {
     const selectionController = useEntitySelectionController();
     const tableController = React.useMemo(() => ({
         data,

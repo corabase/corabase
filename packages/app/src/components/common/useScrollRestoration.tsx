@@ -1,5 +1,5 @@
 import { FilterValues } from "@corabase/types";
-import { Entity } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 
 /**
  * How many (collection, filters) pairs keep a scroll position. Past it, the
@@ -20,7 +20,7 @@ const SCROLL_CACHE_LIMIT = 20;
  */
 export type CollectionScrollEntry = {
     scrollOffset: number;
-    data: Entity<any>[];
+    data: AdminRow<any>[];
     dataOffset?: number;
 };
 

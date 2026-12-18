@@ -34,9 +34,9 @@ for the backend.
 | Add a computed column to a table | `additionalFields` in `customizeTable` | table | [Additional Columns](/docs/frontend/additional-columns) |
 | Replace one field's control | `Field` in `customizeTable` | field | [Custom Fields](/docs/frontend/custom-fields) |
 | Register a reusable field type | `propertyConfigs` | app | [Custom Fields](/docs/frontend/custom-fields#a-reusable-field-type) |
-| Add an entity tab | `entityViews` in `customizeTable` | entity | [Entity Views](/docs/frontend/entity-views) |
+| Add an entity tab | `rowViews` in `customizeTable` | entity | [Entity Views](/docs/frontend/entity-views) |
 | Render one table's rows a different way | `customViews` in `customizeTable` | table | [below](#custom-view-modes) |
-| Add a row/context action or entity button | `entityActions` in `customizeTable` | entity | [Entity Actions](/docs/frontend/entity-actions) |
+| Add a row/context action or entity button | `rowActions` in `customizeTable` | entity | [Entity Actions](/docs/frontend/entity-actions) |
 | Put a figure on a collection's home-page card | `home.card.widget` slot | app/plugin | [Slots](/docs/frontend/slots) |
 | Inject UI at a specific chrome location | `slots` | app/plugin | [Slots](/docs/frontend/slots) |
 | Ship several extensions as one installable unit | `plugins` | app | [Plugins](/docs/plugins) |
@@ -107,7 +107,7 @@ Two modes: **Eject** (full replacement) or **Wrap** (augment the original).
 
 **Scope:** entity (adds tabs).
 
-Custom views that appear as tabs in the entity detail page. Defined per table in `customizeTable`, or registered once on `<Corabase entityViews>` (or `<CorabaseCMS entityViews>`) and named by `key` in a table's `entityViews`.
+Custom views that appear as tabs in the entity detail page. Defined per table in `customizeTable`, or registered once on `<Corabase rowViews>` (or `<CorabaseCMS rowViews>`) and named by `key` in a table's `rowViews`.
 
 → [Entity Views](/docs/frontend/entity-views)
 
@@ -115,7 +115,7 @@ Custom views that appear as tabs in the entity detail page. Defined per table in
 
 **Scope:** entity.
 
-Custom action buttons on individual entities (publish, archive, clone, etc.). Defined per table in `customizeTable`, or registered once on `<Corabase entityActions>` (or `<CorabaseCMS entityActions>`) and named by `key` in a table's `entityActions`.
+Custom action buttons on individual entities (publish, archive, clone, etc.). Defined per table in `customizeTable`, or registered once on `<Corabase rowActions>` (or `<CorabaseCMS rowActions>`) and named by `key` in a table's `rowActions`.
 
 → [Entity Actions](/docs/frontend/entity-actions)
 
@@ -267,5 +267,5 @@ panel shows, this is the wrong page. The server has its own ladder:
 
 - **A table's `components` applies over global `components`** inside its collection. A collection replacement replaces both; a collection `wrap: true` override wraps the global override when there is one. See [Component Overrides](/docs/frontend/component-overrides#when-both-scopes-override-a-component).
 - **Collection `Actions` and `collection.actions` slot are additive** — `Actions` render first, then slot contributions.
-- **App-level `entityActions` and `entityViews` are a registry, not defaults:** a table shows one only when its own `entityActions` / `entityViews` in `customizeTable` names its `key`.
+- **App-level `rowActions` and `rowViews` are a registry, not defaults:** a table shows one only when its own `rowActions` / `rowViews` in `customizeTable` names its `key`.
 - **Plugins apply in the order of the `plugins` array**, not by `key`. Slot contributions render by their `order` (lower first, 50 by default), and ties keep that order. Field wrappers from several plugins compose in that order, the first plugin's innermost. See [Plugins](/docs/plugins#field-wrappers-from-several-plugins).

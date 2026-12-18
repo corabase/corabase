@@ -1,12 +1,12 @@
 import { getCollectionPathsCombinations, removeInitialAndTrailingSlashes } from "./navigation_utils";
-import { getSubcollections, EntityReference } from "@corabase/cms-types";
+import { getSubcollections, RowReference } from "@corabase/cms-types";
 import type { AdminCollection } from "@corabase/cms-types";
 
 export function getParentReferencesFromPath(props: {
     path: string,
     collections: AdminCollection[] | undefined,
     currentFullPath?: string,
-}): EntityReference[] {
+}): RowReference[] {
 
     const {
         path,
@@ -17,7 +17,7 @@ export function getParentReferencesFromPath(props: {
     const subpaths = removeInitialAndTrailingSlashes(path).split("/");
     const subpathCombinations = getCollectionPathsCombinations(subpaths);
 
-    const result: EntityReference[] = [];
+    const result: RowReference[] = [];
     for (let i = 0; i < subpathCombinations.length; i++) {
         const subpathCombination = subpathCombinations[i];
 
@@ -34,7 +34,7 @@ export function getParentReferencesFromPath(props: {
             if (nextSegments.length > 0) {
                 const entityId = nextSegments[0];
                 const path = collectionPath + "/" + entityId;
-                result.push(new EntityReference({ id: entityId,
+                result.push(new RowReference({ id: entityId,
 path: collectionPath }));
                 if (nextSegments.length > 1) {
                     const newPath = nextSegments.slice(1).join("/");

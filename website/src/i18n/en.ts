@@ -80,7 +80,7 @@ export const en = {
   "whatsnew.parts.tag": "In your pages",
   "whatsnew.parts.title": "The parts the admin is built from",
   "whatsnew.parts.desc":
-    "<code>CollectionPanel</code> takes <code>where</code>, <code>fields</code> and your own buttons on every row. <code>RecordForm</code> takes your own layout of <code>FormField</code>s. <code>RecordDetail</code> and <code>FieldValue</code> draw a record, or one value, the way the admin does. <code>SplitView</code>, KPI tiles and charts are in the UI kit.",
+    "<code>CollectionPanel</code> takes <code>where</code>, <code>fields</code> and your own buttons on every row. <code>RowForm</code> takes your own layout of <code>FormField</code>s. <code>RowDetail</code> and <code>FieldValue</code> draw a record, or one value, the way the admin does. <code>SplitView</code>, KPI tiles and charts are in the UI kit.",
   "whatsnew.rows.tag": "One row shape",
   "whatsnew.rows.title": "The server's row, everywhere",
   "whatsnew.rows.desc":

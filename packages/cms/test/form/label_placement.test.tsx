@@ -15,7 +15,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react";
-import type { PostgresProperties, Property, Entity } from "@corabase/cms-types";
+import type { PostgresProperties, Property, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -27,7 +27,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -40,7 +40,7 @@ jest.mock("@corabase/app", () => {
 });
 
 import { AuthControllerContext, CustomizationControllerContext, CorabaseI18nProvider } from "@corabase/app";
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { FieldBlock } from "../../src/form/components/FieldBlock";
 import { labelsInsideControl } from "../../src/form/label_placement";
 import { rowOf, saving } from "../helpers/form_rows";
@@ -144,11 +144,11 @@ describe("the record form", () => {
             <AuthControllerContext.Provider value={fakeAuthController({ user: fakeUser("u1") })}>
                 <CustomizationControllerContext.Provider
                     value={fakeCustomization()}>
-                    <EntityForm<Product>
+                    <AdminRowForm<Product>
                         path="products"
                         id="1"
                         collection={{ slug: "products", name: "Products", properties }}
-                        row={rowOf({ id: "1", path: "products", values } as Entity<Product>)}
+                        row={rowOf({ id: "1", path: "products", values } as AdminRow<Product>)}
                         initialStatus="existing"
                         onSubmit={saving(jest.fn(async (v: Product) => ({ id: "1", path: "products", values: v })))}
                         computedInitialValues={values}/>

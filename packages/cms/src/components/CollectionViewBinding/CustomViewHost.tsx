@@ -3,12 +3,12 @@ import type {
     AdminCollection,
     CollectionCustomViewParams,
     CollectionSize,
-    EntitySelectionController,
-    EntityTableController,
+    AdminSelectionController,
+    AdminTableController,
     ViewMode,
-    Entity
+    AdminRow
 } from "@corabase/cms-types";
-import { entityOfRow, idOfRow, selectionControllerOf, tableControllerOf } from "@corabase/app";
+import { adminRowOfRow, idOfRow, selectionControllerOf, tableControllerOf } from "@corabase/app";
 
 const NO_IDS: string[] = [];
 
@@ -16,17 +16,17 @@ const NO_IDS: string[] = [];
 export interface CustomViewHostProps<M extends Record<string, unknown>> {
     Builder: React.ComponentType<CollectionCustomViewParams<M>>;
     collection: AdminCollection<M>;
-    tableController: EntityTableController<M>;
+    tableController: AdminTableController<M>;
     path: string;
     parentCollectionSlugs?: string[];
     parentEntityIds?: string[];
-    onEntityClick?: (entity: Entity<M>) => void;
+    onEntityClick?: (entity: AdminRow<M>) => void;
     onNewClick?: () => void;
     canCreate?: boolean;
-    selectionController?: EntitySelectionController<M>;
+    selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
-    highlightedEntities?: Entity<M>[];
-    deletedEntities?: Entity<M>[];
+    highlightedEntities?: AdminRow<M>[];
+    deletedEntities?: AdminRow<M>[];
     emptyComponent?: React.ReactNode;
     size?: CollectionSize;
     viewMode?: ViewMode;
@@ -74,7 +74,7 @@ export function CustomViewHost<M extends Record<string, unknown>>({
         const { onEntityClick, collection, path } = latest.current;
         const id = idOfRow(row, collection);
         if (id === undefined) return;
-        onEntityClick?.(entityOfRow(row, id, path, collection) as Entity<M>);
+        onEntityClick?.(adminRowOfRow(row, id, path, collection) as AdminRow<M>);
     }, []);
 
     return (

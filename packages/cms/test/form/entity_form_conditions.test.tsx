@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render, screen } from "@testing-library/react";
-import type { AdminCollection, EntityCustomViewParams, FormContext, TableCustomizationOptions, PostgresProperties, PostgresProperty, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext, TableCustomizationOptions, PostgresProperties, PostgresProperty, AdminRow } from "@corabase/cms-types";
 import { col, defineTable } from "@corabase/types";
 import { compileTables } from "@corabase/common";
 
@@ -33,7 +33,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1", roles: ["admin"] } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -46,8 +46,8 @@ jest.mock("@corabase/app", () => {
 });
 
 import { AuthControllerContext, CustomizationControllerContext, CorabaseI18nProvider } from "@corabase/app";
-import { EntityForm } from "../../src/form/EntityForm";
-import { getInitialEntityValues } from "../../src/form/form_utils";
+import { AdminRowForm } from "../../src/form/EntityForm";
+import { getInitialRowValues } from "../../src/form/form_utils";
 import { rowOf, saving } from "../helpers/form_rows";
 import { fakeAuthController, fakeCustomization, fakeUser } from "../helpers/fakes";
 import { collectionsFromTables } from "../../src/tables/project_table";
@@ -57,7 +57,7 @@ import { registeredCollection } from "../../src/hooks/navigation/registered_coll
 
 type Row = Record<string, unknown>;
 
-function entityOf(values: Row): Entity<Row> {
+function entityOf(values: Row): AdminRow<Row> {
     return { id: "1", path: "products", values };
 }
 
@@ -65,11 +65,11 @@ async function submit(properties: PostgresProperties, values: Row, status: "new"
     const collection: AdminCollection = { slug: "products", name: "Products", properties };
     const onSubmit = jest.fn(async (v: Row) => entityOf(v));
     let ctx: FormContext<Row> | undefined;
-    const Capture = ({ formContext }: EntityCustomViewParams<Row>) => {
+    const Capture = ({ formContext }: RowCustomViewParams<Row>) => {
         ctx = formContext;
         return null;
     };
-    render(<EntityForm<Row>
+    render(<AdminRowForm<Row>
         path="products"
         id={status === "existing" ? "1" : undefined}
         row={rowOf(status === "existing" ? entityOf(values) : undefined)}
@@ -244,7 +244,7 @@ describe("conditions where the field is drawn", () => {
             <AuthControllerContext.Provider value={fakeAuthController({ user: fakeUser("u1") })}>
                 <CustomizationControllerContext.Provider
                     value={fakeCustomization()}>
-                    <EntityForm<Row>
+                    <AdminRowForm<Row>
                         path="products"
                         id="1"
                         row={rowOf(entityOf(values))}
@@ -292,7 +292,7 @@ describe("conditions.defaultValue", () => {
                 name: { type: "string" }
             }
         };
-        const values = getInitialEntityValues(fakeAuthController({ user: fakeUser("u1") }), collection, "products", "new", undefined);
+        const values = getInitialRowValues(fakeAuthController({ user: fakeUser("u1") }), collection, "products", "new", undefined);
         expect(values).toEqual({ currency: "EUR", name: null });
     });
 });

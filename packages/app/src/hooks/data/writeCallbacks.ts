@@ -1,9 +1,9 @@
 import type { EntityStatus } from "@corabase/types";
-import type { AdminCollection, CorabaseContext, EntityValues } from "@corabase/cms-types";
+import type { AdminCollection, CorabaseContext, RowValues } from "@corabase/cms-types";
 
 /**
  * One write, inside the collection's `browserCallbacks` — the semantics
- * `saveEntityWithCallbacks` documents, for any transport: the form's
+ * `saveRowWithCallbacks` documents, for any transport: the form's
  * save over `useData()`, and `useRowWrites` and `context.data` over the flat
  * layer, run the same callbacks, in the same order, with rows as the server
  * sends them.
@@ -29,12 +29,12 @@ export async function writeWithSaveCallbacks<M extends Record<string, unknown>, 
     collection: AdminCollection<M>;
     path: string;
     entityId?: string | number;
-    values: Partial<EntityValues<M>>;
-    previousValues?: Partial<EntityValues<M>>;
+    values: Partial<RowValues<M>>;
+    previousValues?: Partial<RowValues<M>>;
     status: EntityStatus;
     context: CorabaseContext;
-    write: (values: Partial<EntityValues<M>>) => Promise<R>;
-    saved: (result: R) => { id: string | number; values: EntityValues<M> };
+    write: (values: Partial<RowValues<M>>) => Promise<R>;
+    saved: (result: R) => { id: string | number; values: RowValues<M> };
     afterSave?: (result: R) => void;
     afterSaveError?: (e: Error) => void;
 }): Promise<R> {
@@ -123,7 +123,7 @@ export async function writeWithSaveCallbacks<M extends Record<string, unknown>, 
 
 /**
  * One delete, inside the collection's `browserCallbacks` — `beforeDelete`,
- * then `afterDelete` — as `deleteEntityWithCallbacks` runs them, for any
+ * then `afterDelete` — as `deleteRowWithCallbacks` runs them, for any
  * transport. Rejects without deleting when `beforeDelete` throws, and rejects
  * when the delete fails or, after it, when `afterDelete` throws.
  *

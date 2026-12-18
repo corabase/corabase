@@ -532,8 +532,8 @@ export function toSerializableCollectionConfig(collection: AdminCollection): Ser
     if (collection.strictWrites !== undefined) result.strictWrites = collection.strictWrites;
 
     // Enum-like fields
-    if (collection.openEntityMode) result.openEntityMode = collection.openEntityMode;
-    if (collection.defaultEntityAction) result.defaultEntityAction = collection.defaultEntityAction;
+    if (collection.openRowMode) result.openRowMode = collection.openRowMode;
+    if (collection.defaultRowAction) result.defaultRowAction = collection.defaultRowAction;
     if (collection.defaultViewMode) result.defaultViewMode = collection.defaultViewMode;
     if (collection.defaultSize) result.defaultSize = collection.defaultSize;
     if (collection.localChangesBackup !== undefined) result.localChangesBackup = collection.localChangesBackup;
@@ -701,7 +701,7 @@ export function fromSerializableProperties(
  * Convert a `SerializableCollectionConfig` back to an `AdminCollection`.
  *
  * The result will NOT contain any of the non-serializable fields
- * (callbacks, entityActions, etc.) — those must be re-attached by the
+ * (callbacks, rowActions, etc.) — those must be re-attached by the
  * consumer if needed.
  */
 export function fromSerializableCollectionConfig(

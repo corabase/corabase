@@ -1,5 +1,5 @@
 import { FindParams } from "@corabase/types";
-import { Entity } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 
 /**
  * One page as a walk reads it. A collection accessor's `FindResponse` is one;
@@ -7,7 +7,7 @@ import { Entity } from "@corabase/cms-types";
  * (`PaginationMeta.nextCursor`), and the admin's data client passes it through.
  */
 export interface EntityPage<M extends Record<string, unknown>> {
-    data: Entity<M>[];
+    data: AdminRow<M>[];
     meta?: {
         total?: number;
         hasMore?: boolean;
@@ -60,8 +60,8 @@ export interface WalkEntityPagesParams<M extends Record<string, unknown>> {
  */
 export async function walkEntityPages<M extends Record<string, unknown>>(
     params: WalkEntityPagesParams<M>
-): Promise<Entity<M>[]> {
-    const rows: Entity<M>[] = [];
+): Promise<AdminRow<M>[]> {
+    const rows: AdminRow<M>[] = [];
     await forEachEntityPage<M>({
         ...params,
         onPage: (page) => {
@@ -90,7 +90,7 @@ export async function forEachEntityPage<M extends Record<string, unknown>>({
     signal,
     onPage
 }: WalkEntityPagesParams<M> & {
-    onPage: (page: Entity<M>[]) => void | Promise<void>;
+    onPage: (page: AdminRow<M>[]) => void | Promise<void>;
 }): Promise<void> {
 
     let loaded = 0;

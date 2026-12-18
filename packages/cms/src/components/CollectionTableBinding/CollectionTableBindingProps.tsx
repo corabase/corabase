@@ -1,7 +1,7 @@
 import type { AdditionalFieldDelegate, Properties, Property } from "@corabase/cms-types";
 import React from "react";
 import { FilterValues, User } from "@corabase/types";
-import { CollectionSize, EntityTableController, EntitySelectionController, Entity } from "@corabase/cms-types";
+import { CollectionSize, AdminTableController, AdminSelectionController, AdminRow } from "@corabase/cms-types";
 import { OnCellValueChange, OnColumnResizeParams, UniqueFieldValidator } from "@corabase/app";
 import { VirtualTableColumn } from "@corabase/ui";
 
@@ -18,12 +18,12 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
         /**
          * Display these entities as selected
          */
-        selectionController: EntitySelectionController<M>;
+        selectionController: AdminSelectionController<M>;
 
         /**
          * List of entities that will be displayed as selected;
          */
-        highlightedEntities?: Entity<M>[];
+        highlightedEntities?: AdminRow<M>[];
 
         /**
          * Override the title in the toolbar
@@ -49,7 +49,7 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
          * @param size
          */
         tableRowActionsBuilder?: (params: {
-            entity: Entity<M>,
+            entity: AdminRow<M>,
             size: CollectionSize,
             width: number,
             frozen?: boolean
@@ -58,7 +58,7 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
         /**
          * Callback when anywhere on the table is clicked
          */
-        onEntityClick?(entity: Entity<M>): void;
+        onEntityClick?(entity: AdminRow<M>): void;
 
         /**
          * Callback when a column is resized
@@ -104,9 +104,9 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
         /**
          * Controller holding the logic for the table
          * {@link useDataTableController}
-         * {@link EntityTableController}
+         * {@link AdminTableController}
          */
-        tableController: EntityTableController<M>;
+        tableController: AdminTableController<M>;
 
         displayedColumnIds?: PropertyColumnConfig[];
 
@@ -150,7 +150,7 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
 
         enablePopupIcon: boolean;
 
-        openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+        openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
 
         /**
          * Callback when columns are reordered via drag-and-drop
@@ -166,7 +166,7 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
 
 export type GetPropertyForProps<M extends Record<string, unknown>> = {
     propertyKey: string,
-    entity: Entity<M>
+    entity: AdminRow<M>
 };
 
 export type PropertyColumnConfig = {

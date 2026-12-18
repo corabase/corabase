@@ -8,9 +8,9 @@
  * changed one row of fifty handed every consumer fifty new objects.
  */
 import type { FindResult } from "@corabase/types";
-import type { CollectionConfig, Entity } from "@corabase/cms-types";
-import { wrapAsEntityData } from "@corabase/cms-types";
-import { collectionEntityDataOptions } from "../src/data/collection_view_model";
+import type { CollectionConfig, AdminRow } from "@corabase/cms-types";
+import { wrapAsAdminRowData } from "@corabase/cms-types";
+import { collectionAdminRowDataOptions } from "../src/data/collection_view_model";
 import { sdkClient } from "./helpers/inert-driver";
 
 type Row = Record<string, unknown>;
@@ -39,8 +39,8 @@ describe("a live list through the admin boundary", () => {
 
     it("keeps the entity of a row the socket kept, and builds one for a row that changed", () => {
         const { sdk, push } = liveSdk();
-        const data = wrapAsEntityData(sdk, collectionEntityDataOptions(() => products));
-        const frames: Entity[][] = [];
+        const data = wrapAsAdminRowData(sdk, collectionAdminRowDataOptions(() => products));
+        const frames: AdminRow[][] = [];
         const stop = data.table("products").listen!({}, (result) => frames.push(result.data));
 
         const a = { id: "a", name: "A" };
@@ -58,8 +58,8 @@ describe("a live list through the admin boundary", () => {
     it("builds the entities again when the collection it converts with is replaced", () => {
         const { sdk, push } = liveSdk();
         let collection: CollectionConfig | undefined;
-        const data = wrapAsEntityData(sdk, collectionEntityDataOptions(() => collection));
-        const frames: Entity[][] = [];
+        const data = wrapAsAdminRowData(sdk, collectionAdminRowDataOptions(() => collection));
+        const frames: AdminRow[][] = [];
         data.table("products").listen!({}, (result) => frames.push(result.data));
 
         const a = { id: "a", name: "A" };

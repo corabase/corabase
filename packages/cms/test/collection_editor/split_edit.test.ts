@@ -295,7 +295,7 @@ describe("presentation", () => {
             after.kanban = { columnProperty: "status" };
             after.orderProperty = "__order";
             after.propertiesOrder = ["title", "status", "author"];
-            after.openEntityMode = "full_screen";
+            after.openRowMode = "full_screen";
             const title = after.properties.title;
             title.name = "Headline";
             title.admin = { ...title.admin, columnWidth: 320, hideFromCollection: false };
@@ -309,7 +309,7 @@ describe("presentation", () => {
             defaultViewMode: "kanban",
             kanban: { columnField: "status", orderField: "__order" },
             fieldOrder: ["title", "status", "author"],
-            openEntityMode: "full_screen",
+            openRowMode: "full_screen",
             fields: {
                 title: { name: "Headline", hidden: false, columnWidth: 320 },
                 metadata: { hidden: true }
@@ -320,9 +320,9 @@ describe("presentation", () => {
 
     it("code-valued options (an action object) are not data and never stored", () => {
         const result = edit(posts, after => {
-            after.entityActions = ["archive", { key: "publish", name: "Publish", onClick: async () => undefined }];
+            after.rowActions = ["archive", { key: "publish", name: "Publish", onClick: async () => undefined }];
         });
-        expect(result.presentation).toEqual({ entityActions: ["archive"] });
+        expect(result.presentation).toEqual({ rowActions: ["archive"] });
     });
 });
 

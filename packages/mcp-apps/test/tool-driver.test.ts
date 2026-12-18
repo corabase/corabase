@@ -25,7 +25,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { col, defineTable, rel, type FetchCollectionProps } from "@corabase/types";
-import { type CollectionConfig, EntityRelation } from "@corabase/cms-types";
+import { type CollectionConfig, RowRelation } from "@corabase/cms-types";
 import { buildSdkData, compileTables } from "@corabase/common";
 import type { ToolResult } from "@corabase/cms/mcp-view";
 import {
@@ -122,7 +122,7 @@ describe("reading", () => {
         const rows = await driver.fetchCollection({
             path: "orders",
             collection: orders,
-            filter: { customer: ["==", new EntityRelation("c1", "customers")], status: ["in", ["paid", "sent"]] },
+            filter: { customer: ["==", new RowRelation("c1", "customers")], status: ["in", ["paid", "sent"]] },
             orderBy: [["customer", "desc"]],
             searchString: "ada",
             limit: 5000,
@@ -385,7 +385,7 @@ describe("writing", () => {
         await driver.save({
             path: "orders",
             collection: orders,
-            values: { customer: new EntityRelation("c2", "customers"), placed: new Date("2026-11-07T10:00:00.000Z"), note: undefined },
+            values: { customer: new RowRelation("c2", "customers"), placed: new Date("2026-11-07T10:00:00.000Z"), note: undefined },
             status: "new"
         });
 
@@ -404,7 +404,7 @@ describe("writing", () => {
         await driver.save({
             path: "public.orders",
             id: "o1",
-            values: { due: new Date("2026-11-08T00:00:00.000Z"), customer: new EntityRelation("c2", "customers") },
+            values: { due: new Date("2026-11-08T00:00:00.000Z"), customer: new RowRelation("c2", "customers") },
             status: "existing"
         });
 

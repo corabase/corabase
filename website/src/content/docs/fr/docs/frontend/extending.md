@@ -1,5 +1,5 @@
 ---
-sourceHash: 670c80ae70efd379
+sourceHash: 3d5dfe883383d35c
 title: Étendre Corabase
 sidebar_label: Étendre Corabase
 description: Un guide de décision pour choisir le bon mécanisme d'extension — plugins, slots, surcharges de composants, vues d'entités, actions, et plus encore.
@@ -32,9 +32,9 @@ Tout ce qui est décrit ici concerne le **panneau d'administration**. Pour le se
 | Ajouter une colonne calculée à une table | `additionalFields` dans `customizeTable` | table | [Colonnes additionnelles](/docs/frontend/additional-columns) |
 | Remplacer le contrôle d'un champ | `Field` dans `customizeTable` | champ | [Champs personnalisés](/docs/frontend/custom-fields) |
 | Enregistrer un type de champ réutilisable | `propertyConfigs` | app | [Champs personnalisés](/docs/frontend/custom-fields#a-reusable-field-type) |
-| Ajouter un onglet d'entité | `entityViews` dans `customizeTable` | entité | [Vues d'entités](/docs/frontend/entity-views) |
+| Ajouter un onglet d'entité | `rowViews` dans `customizeTable` | entité | [Vues d'entités](/docs/frontend/entity-views) |
 | Afficher les lignes d'une table d'une manière différente | `customViews` dans `customizeTable` | table | [ci-dessous](#modes-de-vue-personnalisés-custom-view-modes) |
-| Ajouter une action de ligne/contexte ou un bouton d'entité | `entityActions` dans `customizeTable` | entité | [Actions d'entités](/docs/frontend/entity-actions) |
+| Ajouter une action de ligne/contexte ou un bouton d'entité | `rowActions` dans `customizeTable` | entité | [Actions d'entités](/docs/frontend/entity-actions) |
 | Afficher un indicateur sur la carte d'une collection de la page d'accueil | slot `home.card.widget` | app/plugin | [Slots](/docs/frontend/slots) |
 | Injecter de l'UI à un emplacement spécifique du chrome | `slots` | app/plugin | [Slots](/docs/frontend/slots) |
 | Distribuer plusieurs extensions sous la forme d'une unité installable | `plugins` | app | [Plugins](/docs/plugins) |
@@ -101,7 +101,7 @@ Deux modes : **Eject** (remplacement total) ou **Wrap** (enrichissement de l'ori
 
 **Portée :** entité (ajoute des onglets).
 
-Des vues personnalisées qui apparaissent sous forme d'onglets sur la page de détail de l'entité. Définies par table dans `customizeTable`, ou enregistrées une seule fois sur `<Corabase entityViews>` (ou `<CorabaseCMS entityViews>`) et référencées par leur `key` dans le `entityViews` d'une table.
+Des vues personnalisées qui apparaissent sous forme d'onglets sur la page de détail de l'entité. Définies par table dans `customizeTable`, ou enregistrées une seule fois sur `<Corabase rowViews>` (ou `<CorabaseCMS rowViews>`) et référencées par leur `key` dans le `rowViews` d'une table.
 
 → [Vues d'entités](/docs/frontend/entity-views)
 
@@ -109,7 +109,7 @@ Des vues personnalisées qui apparaissent sous forme d'onglets sur la page de d�
 
 **Portée :** entité.
 
-Boutons d'action personnalisés sur des entités individuelles (publier, archiver, cloner, etc.). Définis par table dans `customizeTable`, ou enregistrés une seule fois sur `<Corabase entityActions>` (ou `<CorabaseCMS entityActions>`) et référencés par leur `key` dans le `entityActions` d'une table.
+Boutons d'action personnalisés sur des entités individuelles (publier, archiver, cloner, etc.). Définis par table dans `customizeTable`, ou enregistrés une seule fois sur `<Corabase rowActions>` (ou `<CorabaseCMS rowActions>`) et référencés par leur `key` dans le `rowActions` d'une table.
 
 → [Actions d'entités](/docs/frontend/entity-actions)
 
@@ -241,5 +241,5 @@ Si ce que vous souhaitez modifier concerne le comportement du serveur plutôt qu
 
 - **Les `components` d'une table prévalent sur les `components` globaux** au sein de sa collection. Un remplacement de collection remplace les deux ; une surcharge de collection avec `wrap: true` enveloppe la surcharge globale lorsqu'elle existe. Voir [Surcharges de composants](/docs/frontend/component-overrides#when-both-scopes-override-a-component).
 - **Les `Actions` de collection et le slot `collection.actions` sont cumulatifs** — les `Actions` sont rendues en premier, suivies des contributions du slot.
-- **Les `entityActions` et `entityViews` au niveau applicatif constituent un registre, pas des valeurs par défaut :** une table n'en affiche un que si son propre `entityActions` / `entityViews` dans `customizeTable` mentionne sa `key`.
+- **Les `rowActions` et `rowViews` au niveau applicatif constituent un registre, pas des valeurs par défaut :** une table n'en affiche un que si son propre `rowActions` / `rowViews` dans `customizeTable` mentionne sa `key`.
 - **Les plugins s'appliquent dans l'ordre du tableau `plugins`**, et non par `key`. Les contributions de slots s'affichent selon leur `order` (le plus bas en premier, 50 par défaut), et les ex æquo conservent cet ordre. Les wrappers de champs issus de plusieurs plugins se composent dans cet ordre, le premier plugin étant le plus interne. Voir [Plugins](/docs/plugins#field-wrappers-from-several-plugins).

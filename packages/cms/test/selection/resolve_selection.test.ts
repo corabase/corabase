@@ -1,7 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import { FindParams, FindResult, resolveClientListLimit } from "@corabase/types";
-import { CollectionConfig, Entity, FindResponse } from "@corabase/cms-types";
-import type { EntitySelection, RowSelection, SelectionQuery } from "@corabase/cms-types";
+import { CollectionConfig, AdminRow, FindResponse } from "@corabase/cms-types";
+import type { AdminRowSelection, RowSelection, SelectionQuery } from "@corabase/cms-types";
 import {
     MAX_SELECTION_ROWS,
     resolveEntitySelection,
@@ -23,7 +23,7 @@ function page(data: Record<string, unknown>[]): FindResult {
 
 function makeAccessor(rowCount: number) {
     const calls: FindParams<any>[] = [];
-    const rows: Entity<any>[] = Array.from({ length: rowCount }, (_, i) => ({
+    const rows: AdminRow<any>[] = Array.from({ length: rowCount }, (_, i) => ({
         id: `row-${i}`,
         path: "orders",
         values: { index: i }
@@ -51,7 +51,7 @@ function makeAccessor(rowCount: number) {
     };
 }
 
-function entity(id: string, path = "orders"): Entity<any> {
+function entity(id: string, path = "orders"): AdminRow<any> {
     return { id, path, values: {} };
 }
 
@@ -59,7 +59,7 @@ describe("resolveEntitySelection", () => {
 
     test("an entities selection is already resolved and never reads", async () => {
         const { accessor, calls } = makeAccessor(1000);
-        const selection: EntitySelection<any> = {
+        const selection: AdminRowSelection<any> = {
             type: "entities",
             entities: [entity("row-1"), entity("row-2")]
         };
@@ -77,7 +77,7 @@ describe("resolveEntitySelection", () => {
      */
     test("a query selection reads every matching row, not the first page", async () => {
         const { accessor } = makeAccessor(1200);
-        const selection: EntitySelection<any> = {
+        const selection: AdminRowSelection<any> = {
             type: "query",
             query: { path: "orders" },
             excluded: [],
@@ -93,7 +93,7 @@ describe("resolveEntitySelection", () => {
 
     test("unticked rows are dropped from a query selection", async () => {
         const { accessor } = makeAccessor(10);
-        const selection: EntitySelection<any> = {
+        const selection: AdminRowSelection<any> = {
             type: "query",
             query: { path: "orders" },
             excluded: [entity("row-3"), entity("row-7")],
@@ -110,7 +110,7 @@ describe("resolveEntitySelection", () => {
     /** Same id at a different path is a different row — junction-backed tabs. */
     test("an exclusion is matched on path as well as id", async () => {
         const { accessor } = makeAccessor(3);
-        const selection: EntitySelection<any> = {
+        const selection: AdminRowSelection<any> = {
             type: "query",
             query: { path: "orders" },
             excluded: [entity("row-1", "other_orders")],
@@ -124,7 +124,7 @@ describe("resolveEntitySelection", () => {
 
     test("refuses before walking when the count is already over the ceiling", async () => {
         const { accessor, calls } = makeAccessor(10);
-        const selection: EntitySelection<any> = {
+        const selection: AdminRowSelection<any> = {
             type: "query",
             query: { path: "orders" },
             excluded: [],
@@ -142,7 +142,7 @@ describe("resolveEntitySelection", () => {
      */
     test("refuses mid-walk when the rows outrun a count that looked safe", async () => {
         const { accessor } = makeAccessor(50);
-        const selection: EntitySelection<any> = {
+        const selection: AdminRowSelection<any> = {
             type: "query",
             query: { path: "orders" },
             excluded: [],
@@ -155,7 +155,7 @@ describe("resolveEntitySelection", () => {
     test("aborting between pages returns what was read rather than spinning on", async () => {
         const { accessor, calls } = makeAccessor(2000);
         const signal = { aborted: false };
-        const selection: EntitySelection<any> = {
+        const selection: AdminRowSelection<any> = {
             type: "query",
             query: { path: "orders" },
             excluded: [],
@@ -417,11 +417,11 @@ describe("resolveSelection over context.data", () => {
 describe("the selection ceiling", () => {
     test("allows exactly the ceiling, counting the rows left once the ticked-off ones are out", async () => {
         const { accessor } = makeAccessor(10);
-        const exact: EntitySelection<any> = { type: "query", query: { path: "orders" }, excluded: [], count: 10 };
+        const exact: AdminRowSelection<any> = { type: "query", query: { path: "orders" }, excluded: [], count: 10 };
         await expect(resolveEntitySelection({ selection: exact, accessor, maxRows: 10 })).resolves.toHaveLength(10);
 
         const { accessor: eleven } = makeAccessor(11);
-        const unticked: EntitySelection<any> = { type: "query", query: { path: "orders" }, excluded: [entity("row-0")], count: 11 };
+        const unticked: AdminRowSelection<any> = { type: "query", query: { path: "orders" }, excluded: [entity("row-0")], count: 11 };
         await expect(resolveEntitySelection({ selection: unticked, accessor: eleven, maxRows: 10 })).resolves.toHaveLength(10);
     });
 

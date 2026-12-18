@@ -18,7 +18,7 @@ import React from "react";
 import { col, defineTable } from "@corabase/types";
 import type { AppView } from "@corabase/cms";
 import { useAuthController } from "@corabase/app";
-import { customizeTable, RecordForm } from "@corabase/cms";
+import { customizeTable, RowForm } from "@corabase/cms";
 import { Container, Typography } from "@corabase/ui";
 
 /** The table — backend/schema/user_preferences.ts. A row is its user's alone. */
@@ -57,7 +57,7 @@ export function MyPreferencesPage() {
     return (
         <Container maxWidth={"3xl"} className={"py-8"}>
             <Typography variant={"h4"} gutterBottom>My preferences</Typography>
-            <RecordForm
+            <RowForm
                 // A new user is a new record: remount rather than carry one
                 // user's form state into another's.
                 key={user.uid}

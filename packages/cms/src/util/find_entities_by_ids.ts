@@ -1,6 +1,6 @@
 import { MAX_LIST_LIMIT } from "@corabase/types";
 import type { WhereFor } from "@corabase/types";
-import type { CollectionConfig, TableAccessor, Entity } from "@corabase/cms-types";
+import type { CollectionConfig, TableAccessor, AdminRow } from "@corabase/cms-types";
 import { getPrimaryKeys } from "@corabase/cms-types";
 
 /**
@@ -28,9 +28,9 @@ export async function findEntitiesByIds<M extends Record<string, unknown>>(
     accessor: Pick<TableAccessor<M>, "find" | "findById">,
     collection: CollectionConfig<M>,
     ids: readonly (string | number)[]
-): Promise<Map<string, Entity<M>>> {
+): Promise<Map<string, AdminRow<M>>> {
     const wanted = [...new Set(ids.map(String))];
-    const found = new Map<string, Entity<M>>();
+    const found = new Map<string, AdminRow<M>>();
     if (wanted.length === 0) return found;
 
     const keys = getPrimaryKeys(collection);

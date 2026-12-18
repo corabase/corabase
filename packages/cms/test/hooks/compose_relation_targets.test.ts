@@ -4,7 +4,7 @@
  * On `main` a relation's `target: () => tagsCollection` handed every reader
  * the authored collection, presentation included. A table's relation must
  * hand them the composed one — projected, customized, with the workspace's
- * preferences — or a target's `hideFromEntityViews`, display and labels are
+ * preferences — or a target's `hideFromRowViews`, display and labels are
  * lost wherever the panel reaches it through a relation: the record's tabs,
  * the form's pickers, relation previews and table cells, the row codec.
  */
@@ -12,8 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 import type { AdminCollection, RelationProperty } from "@corabase/cms-types";
 import { col, defineTable, rel } from "@corabase/types";
 import { compileTables } from "@corabase/common";
-import { getEntityChildViews, resolveCollectionRelations } from "@corabase/cms-types";
-import { getAdminEntityChildViews, getFormFieldKeys, getRedundantChildViewColumnIds } from "@corabase/app";
+import { getRowChildViews, resolveCollectionRelations } from "@corabase/cms-types";
+import { getAdminRowChildViews, getFormFieldKeys, getRedundantChildViewColumnIds } from "@corabase/app";
 import { composeCollections } from "../../src/hooks/navigation/compose_collections";
 import { customizeTable } from "../../src/tables/customize_table";
 
@@ -34,7 +34,7 @@ const posts = defineTable("posts", {
 const tables = compileTables([authors, tags, posts]);
 
 const tagsCms = customizeTable<typeof tags>("tags", {
-    hideFromEntityViews: true,
+    hideFromRowViews: true,
     display: { title: "name" },
     fields: { name: { name: "Tag Name" } }
 });
@@ -91,11 +91,11 @@ describe("a relation's target is the composed collection", () => {
 
     it("for the record's tabs: a target hidden from entity views gets no tab", () => {
         const composed = compose();
-        expect(getEntityChildViews(composed.posts).map(view => view.key)).toEqual(["tags"]);
-        const views = getAdminEntityChildViews(composed.posts);
-        expect(views.map(view => [view.key, view.collection.hideFromEntityViews])).toEqual([["tags", true]]);
+        expect(getRowChildViews(composed.posts).map(view => view.key)).toEqual(["tags"]);
+        const views = getAdminRowChildViews(composed.posts);
+        expect(views.map(view => [view.key, view.collection.hideFromRowViews])).toEqual([["tags", true]]);
         // What DetailViewBinding and EditViewBinding draw.
-        expect(views.filter(view => !view.collection.hideFromEntityViews)).toEqual([]);
+        expect(views.filter(view => !view.collection.hideFromRowViews)).toEqual([]);
     });
 
     it("for the form: with no tab, the tags picker stays in the post's form", () => {

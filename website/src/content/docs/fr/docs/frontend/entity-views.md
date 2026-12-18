@@ -1,5 +1,5 @@
 ---
-sourceHash: 82ffe7ea1d331e43
+sourceHash: d606ffe65936077d
 title: Vues d'entités
 sidebar_label: Vues d'entités
 description: Ajoutez des onglets et des vues personnalisés aux pages de détail des entités pour des prévisualisations, des analyses, des données associées ou une interface utilisateur personnalisée.
@@ -23,15 +23,15 @@ import type { products } from "../../../backend/schema/products";
 import { ArticlePreview } from "../../../../../components/ArticlePreview";
 
 export const productsCms = customizeTable<typeof products>("products", {
-    entityViews: [
+    rowViews: [
         { key: "preview", name: "Preview", Builder: ArticlePreview, position: "start" },
-        "related",   // registered once on <CorabaseCMS entityViews>
+        "related",   // registered once on <CorabaseCMS rowViews>
     ],
 });
 ```
 
 Une entrée est une vue, ou la `key` d'une vue enregistrée une seule fois sur
-`<CorabaseCMS entityViews>` (ou `<Corabase entityViews>`), pour les onglets partagés par
+`<CorabaseCMS rowViews>` (ou `<Corabase rowViews>`), pour les onglets partagés par
 plusieurs tables. Une vue enregistrée s'affiche uniquement sur les tables qui spécifient sa clé.
 `position: "start"` place l'onglet avant celui du formulaire ; sinon, il est placé après.
 
@@ -42,9 +42,9 @@ plusieurs tables. Une vue enregistrée s'affiche uniquement sur les tables qui s
 ```tsx
 // frontend/src/components/ArticlePreview.tsx
 import React from "react";
-import type { EntityCustomViewParams } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms";
 
-export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) {
+export function ArticlePreview({ row, modifiedValues }: RowCustomViewParams) {
     // modifiedValues has the unsaved, live form values; row is the saved
     // record. Both are open records, so narrow before rendering.
     const title = String(modifiedValues?.title ?? row?.title ?? "");
@@ -59,13 +59,13 @@ export function ArticlePreview({ row, modifiedValues }: EntityCustomViewParams) 
 }
 ```
 
-### EntityCustomViewParams
+### RowCustomViewParams
 
 | Prop | Type | Description |
 |------|------|-------------|
 | `row` | `Record<string, unknown>` | L'enregistrement sauvegardé tel que le serveur renvoie la ligne : les dates sous forme de chaînes ISO, une relation belongsTo sous forme de sa colonne de clé étrangère, `id` uniquement lorsque la table possède cette colonne. Absent lors de la création d'un nouvel enregistrement |
 | `id` | `string` | L'identifiant de l'enregistrement sauvegardé, aux côtés de `row` : sa clé primaire sous forme de chaîne de caractères, les parties d'une clé composite étant jointes par `:::`. Ce que prennent `useSidePanel().open` et `useRowWrites().update`. Absent lors de la création d'un nouvel enregistrement |
-| `modifiedValues` | `EntityValues` | Les valeurs actuelles du formulaire, modifications non enregistrées incluses (en direct au fur et à mesure de la saisie), typées pour l'éditeur : une date est un objet `Date` |
+| `modifiedValues` | `RowValues` | Les valeurs actuelles du formulaire, modifications non enregistrées incluses (en direct au fur et à mesure de la saisie), typées pour l'éditeur : une date est un objet `Date` |
 | `formContext` | `FormContext` | Contexte complet du formulaire |
 | `collection` | `AdminCollection` | La collection telle qu'elle a été résolue par le CMS |
 

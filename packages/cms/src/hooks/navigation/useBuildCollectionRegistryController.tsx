@@ -1,7 +1,7 @@
 import type { DataSourceDefinition } from "@corabase/types";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { getParentReferencesFromPath as commonGetParentReferencesFromPath, removeInitialAndTrailingSlashes } from "@corabase/app";
-import { UserConfigurationPersistence, resolveAdminCollection, AdminCollection, CollectionRegistryController, CollectionRegistry, getSubcollections, EntityReference } from "@corabase/cms-types";
+import { UserConfigurationPersistence, resolveAdminCollection, AdminCollection, CollectionRegistryController, CollectionRegistry, getSubcollections, RowReference } from "@corabase/cms-types";
 import { mergeDeep } from "@corabase/utils";
 import { userPreferencesOverlay } from "./user_preferences_overlay";
 
@@ -112,7 +112,7 @@ export function useBuildCollectionRegistryController(props: {
         return collectionPath === cleanedPath ? path : collectionPath;
     }, []);
 
-    const getParentReferencesFromPath = useCallback((path: string): EntityReference[] => {
+    const getParentReferencesFromPath = useCallback((path: string): RowReference[] => {
         const registry = collectionRegistryRef.current;
         if (!registry) {
             return [];

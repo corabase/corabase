@@ -8,7 +8,7 @@ import {
 } from "@corabase/types";
 import {
     AuthController,
-    Entity
+    AdminRow
 } from "@corabase/cms-types";
 import { FirebaseAccessGate } from "./useFirebaseAccessGate";
 

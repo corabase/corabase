@@ -4,7 +4,7 @@
 import React from "react";
 import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { EntityAction, Entity } from "@corabase/cms-types";
+import type { RowAction, AdminRow } from "@corabase/cms-types";
 
 /**
  * The built-in record actions are named in the admin's language.
@@ -25,7 +25,7 @@ jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useSlot: () => [],
         getIcon: () => null,
-        getEntityFromCache: () => undefined,
+        getRowFromCache: () => undefined,
         getLocalChangesBackup: () => false
     };
     return new Proxy({}, {
@@ -38,8 +38,8 @@ jest.mock("@corabase/app", () => {
 
 import { CorabaseI18nProvider } from "@corabase/app";
 import { CollectionRowActions } from "../../src/components/CollectionTableBinding/CollectionRowActions";
-import { copyEntityAction, editEntityAction } from "../../src/components/common/default_entity_actions";
-import { mergeEntityActions } from "../../src/util/entity_actions";
+import { copyRowAction, editRowAction } from "../../src/components/common/default_entity_actions";
+import { mergeRowActions } from "../../src/util/entity_actions";
 
 beforeAll(() => {
     Object.assign(Element.prototype, {
@@ -50,11 +50,11 @@ beforeAll(() => {
     });
 });
 
-const post: Entity<Record<string, unknown>> = { id: "7", path: "posts", values: {} };
+const post: AdminRow<Record<string, unknown>> = { id: "7", path: "posts", values: {} };
 
-const publish: EntityAction = { key: "publish", name: "Publish", collapsed: true, onClick: () => undefined };
+const publish: RowAction = { key: "publish", name: "Publish", collapsed: true, onClick: () => undefined };
 
-function renderRow(actions: EntityAction[]) {
+function renderRow(actions: RowAction[]) {
     return render(
         <CorabaseI18nProvider locale="it">
             <CollectionRowActions
@@ -63,14 +63,14 @@ function renderRow(actions: EntityAction[]) {
                 width={140}
                 size="m"
                 actions={actions}
-                openEntityMode="side_panel"/>
+                openRowMode="side_panel"/>
         </CorabaseI18nProvider>
     );
 }
 
 describe("entity action names, in Italian", () => {
     it("names the built-in Edit button in Italian, and a custom action as written", async () => {
-        renderRow([editEntityAction, { ...copyEntityAction, collapsed: true }, publish]);
+        renderRow([editRowAction, { ...copyRowAction, collapsed: true }, publish]);
 
         expect(await screen.findByRole("button", { name: "Modifica" })).toBeTruthy();
         expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
@@ -93,7 +93,7 @@ describe("entity action names, in Italian", () => {
                     actions={[publish]}
                     selectionEnabled
                     isSelected={false}
-                    openEntityMode="side_panel"/>
+                    openRowMode="side_panel"/>
             </CorabaseI18nProvider>
         );
         expect(await screen.findByRole("button", { name: "Altre azioni" })).toBeTruthy();
@@ -101,8 +101,8 @@ describe("entity action names, in Italian", () => {
     });
 
     it("an override that renames a built-in shows its own name", async () => {
-        const [renamed] = mergeEntityActions([editEntityAction], [{ ...editEntityAction, nameKey: undefined, name: "Open" }]);
-        const [plain] = mergeEntityActions([editEntityAction], [{ key: "edit", name: "Open", onClick: () => undefined }]);
+        const [renamed] = mergeRowActions([editRowAction], [{ ...editRowAction, nameKey: undefined, name: "Open" }]);
+        const [plain] = mergeRowActions([editRowAction], [{ key: "edit", name: "Open", onClick: () => undefined }]);
         expect(renamed.nameKey).toBeUndefined();
         expect(plain.nameKey).toBeUndefined();
 

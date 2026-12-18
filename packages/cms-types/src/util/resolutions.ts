@@ -17,7 +17,7 @@ import {
 import {
     CollectionConfig,
     getDeclaredSubcollections,
-    type EntityChildView
+    type RowChildView
 } from "../types/collections";
 import {
     ResolvedRelation
@@ -25,7 +25,7 @@ import {
 import { isJunctionBackedRelation, resolveCollectionRelations } from "./collection_relations";
 import { resolveRelation } from "./resolve_relation";
 import { enumToObjectEntries } from "./enums";
-import { getSubcollections, getEntityChildViews, resolveRelationProperty } from "./child_views";
+import { getSubcollections, getRowChildViews, resolveRelationProperty } from "./child_views";
 import { isPropertyBuilder } from "./entities";
 import { DEFAULT_ONE_OF_TYPE } from "./one_of";
 import { isDefaultFieldConfigId } from "@corabase/utils";
@@ -344,7 +344,7 @@ export function resolveEnumValues(input: EnumValues | Array<string | number>): E
  * property declared it: child view key → property key.
  *
  * A many-relation can only be declared as a property — that is the documented
- * and only mechanism — and {@link getEntityChildViews} promotes it to a tab. So
+ * and only mechanism — and {@link getRowChildViews} promotes it to a tab. So
  * one declaration reaches the panel twice, and neither surface knew about the
  * other. The form rendered a relation picker beside the tab, and the collection
  * table rendered *two* columns under one heading: the relation's own column,
@@ -353,7 +353,7 @@ export function resolveEnumValues(input: EnumValues | Array<string | number>): E
  * The pairing is what lets each surface decide which half is redundant, and it
  * has to be a pairing rather than two sets because the two keys differ whenever
  * a relation is named. The match is on the resolved `relationName` — the
- * identity `getEntityChildViews` itself dedupes on — so a relation declared in
+ * identity `getRowChildViews` itself dedupes on — so a relation declared in
  * `relations` and pointed at by a differently-named property is recognised too.
  *
  * A relation with no property of its own is absent here, which is the point: it
@@ -370,7 +370,7 @@ export function getChildViewDeclaringProperties<M extends Record<string, unknown
         .filter(([, property]) => property?.type === "relation");
     if (relationProperties.length === 0) return pairs;
 
-    const relationViews = getEntityChildViews(collection)
+    const relationViews = getRowChildViews(collection)
         .filter(view => view.source.kind === "relation");
     if (relationViews.length === 0) return pairs;
 

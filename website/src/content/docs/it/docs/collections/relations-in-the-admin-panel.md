@@ -1,5 +1,5 @@
 ---
-sourceHash: 4c723af5203de1ed
+sourceHash: 76727aa0a4fabb55
 title: Relazioni nel pannello di amministrazione
 sidebar_label: Relazioni nel pannello di amministrazione
 description: "Come il CMS visualizza le relazioni di una tabella: un selettore per un belongsTo, una scheda sotto il record per ogni relazione to-many, righe di proprietà rispetto a righe condivise, le stesse regole via REST e le opzioni customizeTable per i campi di relazione."
@@ -101,7 +101,7 @@ già esistente.
 
 - **Relazioni to-one**: un `belongsTo` o un `hasOne` è un campo del record, non
   un elenco. La scrittura tramite un percorso to-one viene rifiutata.
-- **Una tabella con `hideFromEntityViews`** nel suo `customizeTable` non viene proposta
+- **Una tabella con `hideFromRowViews`** nel suo `customizeTable` non viene proposta
   come scheda sui record delle tabelle correlate ad essa.
 
 ## Personalizzazione dei campi di relazione
@@ -116,7 +116,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
         author: {
             previewFields: ["displayName", "email"],
             widget: "dialog",
-            includeEntityLink: true,
+            includeRowLink: true,
         },
         featuredTags: {
             name: "Featured",
@@ -133,7 +133,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
 | `widget` | `"select"` seleziona da un menu a discesa, `"dialog"` da una tabella ricercabile. |
 | `fixedFilter` | Propone solo le righe che superano questo filtro. |
 | `includeId` | Mostra l'id della riga correlata nelle anteprime. |
-| `includeEntityLink` | Mostra un link che apre la riga correlata. |
+| `includeRowLink` | Mostra un link che apre la riga correlata. |
 | `renderInForm` | Disegna anche una relazione to-many come selettore nel modulo, accanto alla sua scheda. |
 | `overrides` | Come la destinazione viene presentata nella scheda di questa relazione: qualsiasi opzione di tabella eccetto `fields`. |
 

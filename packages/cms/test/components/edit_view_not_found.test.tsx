@@ -12,7 +12,7 @@ import { MemoryRouter } from "react-router";
  * Two failures met in this one branch.
  *
  * It logged `Entity with id undefined not found in collection posts` on every
- * successful *create*: `EntityFormBinding` sets `status` to `"existing"` the
+ * successful *create*: `RowFormBinding` sets `status` to `"existing"` the
  * moment a save lands, and the `entityId` prop arrives one render later from
  * the URL, so for one frame the component looked up a record with no id, found
  * nothing, and reported it as missing — two console errors beside a "Saved

@@ -1,5 +1,5 @@
 ---
-sourceHash: 4c723af5203de1ed
+sourceHash: 76727aa0a4fabb55
 title: Relações no painel de administração
 sidebar_label: Relações no painel de administração
 description: "Como o CMS renderiza as relações de uma tabela: um seletor para belongsTo, uma aba sob o registro para cada relação to-many, linhas próprias versus compartilhadas, as mesmas regras via REST e as opções de customizeTable para campos de relação."
@@ -82,7 +82,7 @@ Para um muitos-para-muitos, `PATCH parent/id/child/childId` é uma *associação
 ## O que não se torna uma aba
 
 - **Relações to-one**: um `belongsTo` ou um `hasOne` é um campo do registro, não uma lista. A escrita por meio de um caminho to-one é rejeitada.
-- **Uma tabela com `hideFromEntityViews`** em seu `customizeTable` não é oferecida como uma aba nos registros das tabelas relacionadas a ela.
+- **Uma tabela com `hideFromRowViews`** em seu `customizeTable` não é oferecida como uma aba nos registros das tabelas relacionadas a ela.
 
 ## Personalizando campos de relação
 
@@ -96,7 +96,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
         author: {
             previewFields: ["displayName", "email"],
             widget: "dialog",
-            includeEntityLink: true,
+            includeRowLink: true,
         },
         featuredTags: {
             name: "Featured",
@@ -113,7 +113,7 @@ export const articlesCms = customizeTable<typeof articles>("articles", {
 | `widget` | `"select"` seleciona a partir de um dropdown, `"dialog"` a partir de uma tabela com busca. |
 | `fixedFilter` | Oferece apenas linhas que passem por este filtro. |
 | `includeId` | Mostra o id da linha relacionada nas pré-visualizações. |
-| `includeEntityLink` | Mostra um link que abre a linha relacionada. |
+| `includeRowLink` | Mostra um link que abre a linha relacionada. |
 | `renderInForm` | Também renderiza uma relação to-many como um seletor no formulário, ao lado de sua aba. |
 | `overrides` | Como o destino é apresentado na aba desta relação: qualquer opção de tabela, exceto `fields`. |
 

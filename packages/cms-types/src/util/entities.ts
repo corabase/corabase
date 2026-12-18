@@ -2,12 +2,12 @@ import {
     EntityStatus
 } from "@corabase/types";
 import {
-    Entity,
-    EntityValues
+    AdminRow,
+    RowValues
 } from "../types/entities";
 import {
-    EntityReference,
-    EntityRelation
+    RowReference,
+    RowRelation
 } from "../types/entity_values";
 import {
     DataType,
@@ -38,7 +38,7 @@ export function isPropertyBuilder(property?: Property) {
  * asks each property for its own default, so an excluded column with a declared
  * `defaultValue` is still filled in on an in-process write.
  */
-export function getDefaultValuesFor<M extends Record<string, unknown>>(properties: Properties): Partial<EntityValues<M>> {
+export function getDefaultValuesFor<M extends Record<string, unknown>>(properties: Properties): Partial<RowValues<M>> {
     if (!properties) return {};
     return Object.entries(properties)
         .map(([key, property]) => {
@@ -48,7 +48,7 @@ export function getDefaultValuesFor<M extends Record<string, unknown>>(propertie
             return value === undefined ? {} : { [key]: value };
         })
         .reduce((a, b) => ({ ...a,
-...b }), {}) as EntityValues<M>;
+...b }), {}) as RowValues<M>;
 }
 
 export function getDefaultValueFor(property?: Property): unknown {
@@ -105,11 +105,11 @@ export function updateDateAutoValues<M extends Record<string, unknown>>({
     timestampNowValue
 }:
     {
-        inputValues: Partial<EntityValues<M>>,
+        inputValues: Partial<RowValues<M>>,
         properties: Properties,
         status: EntityStatus,
         timestampNowValue: unknown
-    }): EntityValues<M> {
+    }): RowValues<M> {
     return traverseValuesProperties(
         inputValues,
         properties,
@@ -168,11 +168,11 @@ export function updateUserAutoValues<M extends Record<string, unknown>>({
     uid
 }:
     {
-        inputValues: Partial<EntityValues<M>>,
+        inputValues: Partial<RowValues<M>>,
         properties: Properties,
         status: EntityStatus,
         uid: string | undefined
-    }): EntityValues<M> {
+    }): RowValues<M> {
     const result = { ...(inputValues ?? {}) } as Record<string, unknown>;
     for (const [key, property] of Object.entries(properties ?? {})) {
         const prop = property as (Property & { autoValue?: string }) | undefined;
@@ -186,7 +186,7 @@ export function updateUserAutoValues<M extends Record<string, unknown>>({
         // `created_on`.
         result[key] = uid ?? null;
     }
-    return result as EntityValues<M>;
+    return result as RowValues<M>;
 }
 
 /**
@@ -216,9 +216,9 @@ export function updateUserAutoValues<M extends Record<string, unknown>>({
  * @group Driver
  */
 export function applyDefaultValuesOnCreate<M extends Record<string, unknown>>(
-    values: Partial<EntityValues<M>> | undefined,
+    values: Partial<RowValues<M>> | undefined,
     properties: Properties
-): Partial<EntityValues<M>> {
+): Partial<RowValues<M>> {
     if (!properties) return values ?? {};
     const result = { ...(values ?? {}) } as Record<string, unknown>;
 
@@ -253,7 +253,7 @@ export function applyDefaultValuesOnCreate<M extends Record<string, unknown>>(
         }
         if (defaultValue !== undefined) result[key] = defaultValue;
     }
-    return result as Partial<EntityValues<M>>;
+    return result as Partial<RowValues<M>>;
 }
 
 /** Does this property, or something nested under it, state a `defaultValue`? */
@@ -279,7 +279,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  */
 export function sanitizeData<M extends Record<string, unknown>>
     (
-        values: EntityValues<M>,
+        values: RowValues<M>,
         properties: Properties
     ) {
     const result = values as Record<string, unknown>;
@@ -299,10 +299,10 @@ export function sanitizeData<M extends Record<string, unknown>>
  * `path` for its store other than its slug, and a reference has to carry the
  * stored one, where `entity.path` is the path the admin addresses it by.
  */
-export function getReferenceFrom<M extends Record<string, unknown>>(entity: Entity<M>, path: string = entity.path): EntityReference {
+export function getReferenceFrom<M extends Record<string, unknown>>(entity: AdminRow<M>, path: string = entity.path): RowReference {
     if (typeof entity.id !== "string")
         throw new Error("Only string IDs are supported in references");
-    return new EntityReference({
+    return new RowReference({
         id: entity.id,
         path,
         driver: entity.driver,
@@ -310,17 +310,17 @@ export function getReferenceFrom<M extends Record<string, unknown>>(entity: Enti
     });
 }
 
-export function getRelationFrom<M extends Record<string, unknown>>(entity: Entity<M>): EntityRelation {
+export function getRelationFrom<M extends Record<string, unknown>>(entity: AdminRow<M>): RowRelation {
     // The entity is the relation's embedded data, carried as an open record.
     const data: Record<string, unknown> = { ...entity };
-    return new EntityRelation(entity.id, entity.path, data);
+    return new RowRelation(entity.id, entity.path, data);
 }
 
 export function traverseValuesProperties<M extends Record<string, unknown>>(
-    inputValues: Partial<EntityValues<M>>,
+    inputValues: Partial<RowValues<M>>,
     properties: Properties,
     operation: (value: unknown, property: Property) => unknown
-): EntityValues<M> | undefined {
+): RowValues<M> | undefined {
     // Handle null/undefined inputValues - use empty object as base for mergeDeep
     const safeInputValues = inputValues ?? {};
 
@@ -333,8 +333,8 @@ export function traverseValuesProperties<M extends Record<string, unknown>>(
             return ({ [key]: updatedValue });
         })
         .reduce((a, b) => ({ ...a,
-...b }), {}) as EntityValues<M>;
-    // Use mergeDeep to preserve class instances like EntityReference, GeoPoint
+...b }), {}) as RowValues<M>;
+    // Use mergeDeep to preserve class instances like RowReference, GeoPoint
     const result = mergeDeep(safeInputValues, updatedValues);
     if (!result || Object.keys(result).length === 0) return undefined;
     return result;
@@ -411,14 +411,14 @@ export function createRelationRef(id: string | number, path: string): RelationRe
  * These replace the 50+ manual `{ id, path, __type: "relation" }` constructions.
  */
 export interface RelationRefWithData extends RelationRef {
-    readonly data: Entity;
+    readonly data: AdminRow;
 }
 
 /**
  * Create a hydrated relation reference that includes the full entity data.
  * Used when entity data has been pre-fetched (e.g., via batch loading or JOINs).
  */
-export function createRelationRefWithData(id: string | number, path: string, data: Entity): RelationRefWithData {
+export function createRelationRefWithData(id: string | number, path: string, data: AdminRow): RelationRefWithData {
     return { id,
 path,
 __type: "relation",

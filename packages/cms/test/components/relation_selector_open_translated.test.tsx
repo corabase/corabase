@@ -4,7 +4,7 @@
 import React from "react";
 import { beforeAll, expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react";
-import { type Relation, EntityRelation } from "@corabase/cms-types";
+import { type Relation, RowRelation } from "@corabase/cms-types";
 
 /**
  * The relation field's "open this record" button is named in the admin's
@@ -82,7 +82,7 @@ const relation: Relation = {
 };
 
 it("names the button that opens the picked record in French", async () => {
-    const acme = new EntityRelation("Acme", "companies", { id: "Acme", path: "companies", values: { name: "Acme" } });
+    const acme = new RowRelation("Acme", "companies", { id: "Acme", path: "companies", values: { name: "Acme" } });
     render(
         <CorabaseI18nProvider locale="fr">
             <RelationSelector relation={relation} value={acme} onValueChange={jest.fn()}/>

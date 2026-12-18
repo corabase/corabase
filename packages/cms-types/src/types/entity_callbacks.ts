@@ -1,6 +1,6 @@
 import type { CollectionConfig } from "./collections";
 import type { QueryNarrowing, ReadOperation, ReadQuery } from "@corabase/types";
-import type { EntityValues } from "./entities";
+import type { RowValues } from "./entities";
 import type { User } from "@corabase/types";
 import type { CorabaseCallContext } from "@corabase/types";
 import type { GeneratedDatabase, EntityStatus } from "@corabase/types";
@@ -109,7 +109,7 @@ export type CollectionCallbacks<M extends Record<string, unknown> = Record<strin
      * @param props
      */
     beforeSave?(props: BeforeSaveProps<M, USER>)
-        : Promise<Partial<EntityValues<M>>> | Partial<EntityValues<M>>;
+        : Promise<Partial<RowValues<M>>> | Partial<RowValues<M>>;
 
     /**
      * Callback used when save is successful.
@@ -267,12 +267,12 @@ export interface AfterSaveProps<M extends Record<string, unknown> = Record<strin
     /**
      * Values being saved
      */
-    values: Partial<EntityValues<M>>;
+    values: Partial<RowValues<M>>;
 
     /**
      * Previous values
      */
-    previousValues?: Partial<EntityValues<M>>;
+    previousValues?: Partial<RowValues<M>>;
 
     /**
      * New or existing entity

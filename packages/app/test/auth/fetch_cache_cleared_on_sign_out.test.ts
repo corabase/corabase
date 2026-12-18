@@ -1,6 +1,6 @@
 import { renderHook, act } from "@testing-library/react";
 import type { AuthChangeEvent, CorabaseSession } from "@corabase/types";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import type { ClientAuth } from "../../src/auth/types";
 import { fakeAuthConfig, fakeClientAuth } from "../helpers/fakes";
 import { useCorabaseAuthController } from "../../src/auth/useCorabaseAuthController";
@@ -47,7 +47,7 @@ enabledProviders: [] }),
     });
 }
 
-const order: Entity = { id: "1",
+const order: AdminRow = { id: "1",
 path: "orders",
 values: { total: 99 } };
 

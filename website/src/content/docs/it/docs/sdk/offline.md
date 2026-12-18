@@ -1,5 +1,5 @@
 ---
-sourceHash: a53b6609d6c01c53
+sourceHash: e670ec9bba453964
 title: Sincronizzazione offline e local-first
 sidebar_label: Offline
 description: "Abilita il motore di sincronizzazione local-first dell'SDK tipizzato di Corabase: un database locale di righe, scritture offline istantanee con rollback e live query reattive."
@@ -78,7 +78,7 @@ Ogni scrittura in coda corrisponde a una richiesta per impostazione predefinita,
 
 ### Scritture accodate da una versione precedente
 
-La coda memorizza una scrittura sotto forma di valori inviati (chiavi per le relazioni, elenchi di numeri per i vettori, `{ latitude, longitude }` per i punti geografici, testo ISO per le date) e le righe memorizzate nella cache come righe del server. Una scrittura accodata offline dalla versione precedente dell'SDK, che le memorizzava come classi (`EntityRelation`, `GeoPoint`, `Vector`), viene convertita in tali valori quando viene riletta e rieseguita come di consueto: nulla di quanto accodato prima dell'aggiornamento va perso. Un SDK più vecchio che incontra una scrittura accodata da questa versione la lascia in coda.
+La coda memorizza una scrittura sotto forma di valori inviati (chiavi per le relazioni, elenchi di numeri per i vettori, `{ latitude, longitude }` per i punti geografici, testo ISO per le date) e le righe memorizzate nella cache come righe del server. Una scrittura accodata offline dalla versione precedente dell'SDK, che le memorizzava come classi (`RowRelation`, `GeoPoint`, `Vector`), viene convertita in tali valori quando viene riletta e rieseguita come di consueto: nulla di quanto accodato prima dell'aggiornamento va perso. Un SDK più vecchio che incontra una scrittura accodata da questa versione la lascia in coda.
 
 ## Live query
 

@@ -1,15 +1,15 @@
-import type { AdminCollection, EntityCustomViewParams } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams } from "@corabase/cms-types";
 import React, { Suspense, useMemo } from "react";
-import { Entity } from "@corabase/cms-types";
-import { hasEntityId } from "../util/identity";
+import { AdminRow } from "@corabase/cms-types";
+import { hasRowId } from "../util/identity";
 import { CircularProgressCenter, cls, ErrorBoundary } from "@corabase/ui";
 import { createFormexStub } from "@corabase/app";
 
 import type { FormContext } from "../types/fields";
-import { EntityViewBinding } from "./EntityViewBinding";
-import { rowOfEntity } from "@corabase/app";
+import { RowViewBinding } from "./EntityViewBinding";
+import { rowOfAdminRow } from "@corabase/app";
 
-type OpenEntityMode = "side_panel" | "full_screen" | "split" | "dialog";
+type OpenRowMode = "side_panel" | "full_screen" | "split" | "dialog";
 
 /**
  * The context a read-only record hands what it renders but does not own — an
@@ -22,22 +22,22 @@ export function useReadOnlyFormContext<M extends Record<string, unknown>>({
     entity,
     collection,
     path,
-    openEntityMode
+    openRowMode
 }: {
     entityId?: string | number;
-    entity?: Entity<M>;
+    entity?: AdminRow<M>;
     collection: AdminCollection<M> | undefined;
     path: string;
-    openEntityMode: OpenEntityMode;
+    openRowMode: OpenRowMode;
 }): FormContext<M> | undefined {
     return useMemo<FormContext<M> | undefined>(() => {
-        if (!hasEntityId(entityId) || !collection) return undefined;
+        if (!hasRowId(entityId) || !collection) return undefined;
         const values = entity?.values ?? ({} as M);
         return {
             id: entityId,
             disabled: true,
             readOnly: true,
-            openEntityMode,
+            openRowMode,
             status: "existing",
             values,
             setFieldValue: () => {
@@ -51,22 +51,22 @@ export function useReadOnlyFormContext<M extends Record<string, unknown>>({
             },
             collection,
             path,
-            row: entity ? rowOfEntity(entity, collection) : undefined,
+            row: entity ? rowOfAdminRow(entity, collection) : undefined,
             savingError: undefined,
             formex: createFormexStub<M>(values)
         };
-    }, [entityId, openEntityMode, entity, collection, path]);
+    }, [entityId, openRowMode, entity, collection, path]);
 }
 
 export interface EntityViewBodyProps<M extends Record<string, unknown>> {
-    entity: Entity<M>;
+    entity: AdminRow<M>;
     collection: AdminCollection<M>;
     path: string;
     /** See {@link useReadOnlyFormContext}. */
     formContext?: FormContext<M>;
-    /** See `EntityViewBinding`'s `fields`. Wins over the collection's `formView.Builder`, which cannot be told which fields to draw. */
+    /** See `RowViewBinding`'s `fields`. Wins over the collection's `formView.Builder`, which cannot be told which fields to draw. */
     fields?: string[];
-    openEntityMode?: OpenEntityMode;
+    openRowMode?: OpenRowMode;
     parentCollectionSlugs?: string[];
     parentEntityIds?: string[];
     className?: string;
@@ -76,7 +76,7 @@ export interface EntityViewBodyProps<M extends Record<string, unknown>> {
  * A record's values as a page: the collection's `formView.Builder` when it
  * has one, otherwise the generated read-only grid.
  *
- * `RecordDetail` and the CMS's own detail view both draw a record's body
+ * `RowDetail` and the CMS's own detail view both draw a record's body
  * here, so a record reads the same in a page of your app as in the admin.
  */
 export function EntityViewBody<M extends Record<string, unknown>>({
@@ -85,7 +85,7 @@ export function EntityViewBody<M extends Record<string, unknown>>({
     path,
     formContext,
     fields,
-    openEntityMode = "full_screen",
+    openRowMode = "full_screen",
     parentCollectionSlugs = [],
     parentEntityIds = [],
     className
@@ -98,9 +98,9 @@ export function EntityViewBody<M extends Record<string, unknown>>({
         // the grid lays itself out in.
         return <div className={cls("@container/form flex-1 min-w-0 overflow-y-auto flex justify-center items-start", className)}>
             <div className={cls(
-                // Same widths as the default form (see EntityForm).
+                // Same widths as the default form (see AdminRowForm).
                 "w-full max-w-3xl @7xl/form:max-w-4xl 2xl:max-w-4xl flex flex-col",
-                openEntityMode === "dialog"
+                openRowMode === "dialog"
                     ? "pt-5 pb-12 px-6 sm:px-8"
                     : "pt-6 pb-16 px-5 sm:px-8"
             )}>
@@ -110,7 +110,7 @@ export function EntityViewBody<M extends Record<string, unknown>>({
                             collection={collection}
                             parentCollectionSlugs={parentCollectionSlugs}
                             parentEntityIds={parentEntityIds}
-                            row={rowOfEntity(entity, collection)}
+                            row={rowOfAdminRow(entity, collection)}
                             id={String(entity.id)}
                             modifiedValues={entity.values}
                             formContext={formContext as FormContext<Record<string, unknown>>}
@@ -121,12 +121,12 @@ export function EntityViewBody<M extends Record<string, unknown>>({
         </div>;
     }
 
-    return <EntityViewBinding
+    return <RowViewBinding
         entity={entity}
         collection={collection}
         path={path}
         asPage
-        openEntityMode={openEntityMode}
+        openRowMode={openRowMode}
         formContext={formContext}
         fields={fields}
         className={className}

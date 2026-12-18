@@ -1,15 +1,15 @@
 /**
- * Integration tests for EntityReference preservation through the save flow.
+ * Integration tests for RowReference preservation through the save flow.
  *
- * These tests simulate real-world scenarios where EntityReference values
+ * These tests simulate real-world scenarios where RowReference values
  * flow through various utility functions during entity save operations.
  */
 import { describe, expect, it } from "@jest/globals";
-import { updateDateAutoValues, EntityReference, GeoPoint } from "@corabase/cms-types";
+import { updateDateAutoValues, RowReference, GeoPoint } from "@corabase/cms-types";
 import { mergeDeep } from "@corabase/utils";
 
-// Real EntityReference class for testing
-class TestEntityReference extends EntityReference {
+// Real RowReference class for testing
+class TestEntityReference extends RowReference {
     constructor(id: string, path: string) {
         super({ id,
 path });
@@ -23,11 +23,11 @@ class TestGeoPoint extends GeoPoint {
     }
 }
 
-describe("EntityReference Preservation - Integration Tests", () => {
+describe("RowReference Preservation - Integration Tests", () => {
 
-    describe("mergeDeep with EntityReference", () => {
+    describe("mergeDeep with RowReference", () => {
 
-        it("should preserve EntityReference when merging form values with cached local changes", () => {
+        it("should preserve RowReference when merging form values with cached local changes", () => {
             // This simulates EntityForm.tsx line 325:
             // mergeDeep(baseInitialValues, localChangesDataRaw as Partial<M>)
 
@@ -44,7 +44,7 @@ describe("EntityReference Preservation - Integration Tests", () => {
 
             const result = mergeDeep(baseValues, cachedChanges);
 
-            // EntityReference should be preserved from cache, not spread into plain object
+            // RowReference should be preserved from cache, not spread into plain object
             expect(result.author).toBe(cachedChanges.author);
             expect(result.author.isEntityReference()).toBe(true);
             expect(result.author.id).toBe("author456");
@@ -69,7 +69,7 @@ describe("EntityReference Preservation - Integration Tests", () => {
             expect(result.location.latitude).toBe(51.5074);
         });
 
-        it("should handle nested objects containing EntityReference", () => {
+        it("should handle nested objects containing RowReference", () => {
             const baseValues = {
                 metadata: {
                     createdBy: new TestEntityReference("user1", "users"),
@@ -117,9 +117,9 @@ describe("EntityReference Preservation - Integration Tests", () => {
         });
     });
 
-    describe("updateDateAutoValues with EntityReference", () => {
+    describe("updateDateAutoValues with RowReference", () => {
 
-        it("should preserve EntityReference when updating date auto values", () => {
+        it("should preserve RowReference when updating date auto values", () => {
             // This simulates useBuildDataDriver.ts line 227-234
 
             const inputValues = {
@@ -204,7 +204,7 @@ describe("EntityReference Preservation - Integration Tests", () => {
 
     describe("Full Save Flow Simulation", () => {
 
-        it("should preserve EntityReference through complete save flow", async () => {
+        it("should preserve RowReference through complete save flow", async () => {
             // Simulate the complete flow from form save to database
 
             // Step 1: Form values with references (no arrays for now to test core flow)
@@ -216,7 +216,7 @@ describe("EntityReference Preservation - Integration Tests", () => {
                 updated_at: null
             };
 
-            // Step 2: Merge with cached local changes (simulates EntityForm)
+            // Step 2: Merge with cached local changes (simulates AdminRowForm)
             const cachedChanges = {
                 title: "My Updated Article"
             };
@@ -263,7 +263,7 @@ describe("EntityReference Preservation - Integration Tests", () => {
             expect(finalValues.updated_at).toEqual(timestampNow);
         });
 
-        it("should preserve EntityReference arrays through save flow", async () => {
+        it("should preserve RowReference arrays through save flow", async () => {
             // Test reference arrays specifically
             const formValues = {
                 title: "My Article",

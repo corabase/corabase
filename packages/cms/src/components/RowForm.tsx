@@ -1,11 +1,11 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { deepEqual as equal } from "fast-equals";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import { Alert, Button, CenteredView, CircularProgressCenter } from "@corabase/ui";
-import { CollectionScopeProvider, entityOfRow, ErrorView, rowOfEntity, useFetch, usePermissions, useTranslation } from "@corabase/app";
+import { CollectionScopeProvider, adminRowOfRow, ErrorView, rowOfAdminRow, useFetch, usePermissions, useTranslation } from "@corabase/app";
 
-import { EntityFormBinding } from "../form/EntityFormBinding";
-import type { EntityFormBindingProps } from "../form/EntityFormBinding";
+import { RowFormBinding } from "../form/EntityFormBinding";
+import type { RowFormBindingProps } from "../form/EntityFormBinding";
 import type { OnSavedParams } from "../types/components/EntityFormProps";
 import { useCollectionRegistryController } from "../hooks/navigation/contexts/CollectionRegistryContext";
 import { useNavigationStateController } from "../hooks/navigation/contexts/NavigationStateContext";
@@ -20,12 +20,12 @@ import type { TableDescriptor } from "@corabase/types";
 const NO_TABLES: readonly TableDescriptor[] = [];
 
 /**
- * Props for {@link RecordForm}.
+ * Props for {@link RowForm}.
  *
  * @group Components
  */
-export type RecordFormProps<M extends Record<string, unknown> = Record<string, unknown>> =
-    RecordFormOptions<M> & RecordPanelCollection<M>;
+export type RowFormProps<M extends Record<string, unknown> = Record<string, unknown>> =
+    RowFormOptions<M> & RowPanelCollection<M>;
 
 /**
  * Which collection a record panel's record belongs to: named, the way
@@ -33,7 +33,7 @@ export type RecordFormProps<M extends Record<string, unknown> = Record<string, u
  *
  * @group Components
  */
-export type RecordPanelCollection<M extends Record<string, unknown> = Record<string, unknown>> = {
+export type RowPanelCollection<M extends Record<string, unknown> = Record<string, unknown>> = {
     /**
      * The collection the record belongs to: its name (`"orders"`), registered
      * with `<CorabaseCMS>` or a {@link CollectionsProvider} above, or the
@@ -51,11 +51,11 @@ export type RecordPanelCollection<M extends Record<string, unknown> = Record<str
 };
 
 /**
- * The options of an {@link RecordForm}, beside its collection.
+ * The options of a {@link RowForm}, beside its collection.
  *
  * @group Components
  */
-export type RecordFormOptions<M extends Record<string, unknown> = Record<string, unknown>> = {
+export type RowFormOptions<M extends Record<string, unknown> = Record<string, unknown>> = {
     /**
      * The record to edit. When no record has this id yet, the form creates
      * it under this id — so a record kept at a known key (a settings record,
@@ -101,13 +101,13 @@ export type RecordFormOptions<M extends Record<string, unknown> = Record<string,
      * {@link fields}. Wins over the collection's `formView.Builder`.
      *
      * ```tsx
-     * <RecordForm collection="orders" id={id}>
+     * <RowForm collection="orders" id={id}>
      *     <div className="grid grid-cols-2 gap-3">
      *         <FormField name="status"/>
      *         <FormField name="tracking_number"/>
      *     </div>
      *     <FormField name="notes"/>
-     * </RecordForm>
+     * </RowForm>
      * ```
      */
     children?: React.ReactNode;
@@ -119,8 +119,8 @@ export type RecordFormOptions<M extends Record<string, unknown> = Record<string,
      */
     collectionOverrides?: Partial<AdminCollection>;
 
-    /** Anything else {@link EntityFormBinding} takes. */
-    formProps?: Partial<Omit<EntityFormBindingProps<M>, "path" | "collection" | "id" | "row" | "initialStatus" | "fields" | "layout" | "compact">>;
+    /** Anything else {@link RowFormBinding} takes. */
+    formProps?: Partial<Omit<RowFormBindingProps<M>, "path" | "collection" | "id" | "row" | "initialStatus" | "fields" | "layout" | "compact">>;
 };
 
 /**
@@ -136,7 +136,7 @@ export type RecordFormOptions<M extends Record<string, unknown> = Record<string,
  * ```tsx
  * <Corabase client={client} authController={authController}>
  *     <BrowserRouter>
- *         <RecordForm collection={postsCollection} id="123"
+ *         <RowForm collection={postsCollection} id="123"
  *             onSaved={({ id }) => toast(`Saved ${id}`)}/>
  *     </BrowserRouter>
  * </Corabase>
@@ -144,12 +144,12 @@ export type RecordFormOptions<M extends Record<string, unknown> = Record<string,
  *
  * @group Components
  */
-export function RecordForm<M extends Record<string, unknown> = Record<string, unknown>>(rawProps: RecordFormProps<M>) {
+export function RowForm<M extends Record<string, unknown> = Record<string, unknown>>(rawProps: RowFormProps<M>) {
     const inScope = useContext(CollectionsScopeContext);
     const collectionRegistry = useCollectionRegistryController();
     const navigationState = useNavigationStateController();
     const { collection, path } = collectionPropOf<AdminCollection<M>>(rawProps.collection, rawProps.path);
-    const props: ScopedRecordPanelProps<RecordFormOptions<M>, M> = { ...rawProps, collection, path };
+    const props: ScopedRecordPanelProps<RowFormOptions<M>, M> = { ...rawProps, collection, path };
     const ownCollections = useMemo(() => collection ? [collection] : [], [collection]);
 
     // As `CollectionPanel`: a collection handed over as a value brings its own
@@ -188,7 +188,7 @@ function RecordFormInScope<M extends Record<string, unknown>>({
     compact,
     collectionOverrides,
     formProps
-}: ScopedRecordPanelProps<RecordFormOptions<M>, M>) {
+}: ScopedRecordPanelProps<RowFormOptions<M>, M>) {
     const { t } = useTranslation();
     const path = pathProp;
     const collectionRegistry = useCollectionRegistryController<Record<string, unknown>, AdminCollection<M>>();
@@ -223,19 +223,19 @@ function RecordFormInScope<M extends Record<string, unknown>>({
     // The record as the form last saved it. A record created here has no id
     // to read it back by from the outside, and the form, existing from then
     // on, needs it.
-    const [savedEntity, setSavedEntity] = useState<Entity<M> | undefined>(undefined);
+    const [savedEntity, setSavedEntity] = useState<AdminRow<M> | undefined>(undefined);
 
     // The record as it was last delivered. A live read that stops delivering
     // it — someone deleted it — is not a record that was never there: as in
     // the CMS's own edit view, the form keeps showing it, with what was typed,
     // and says so. Without this the form lost its record mid-edit and threw.
-    const [lastSeenEntity, setLastSeenEntity] = useState<Entity<M> | undefined>(undefined);
+    const [lastSeenEntity, setLastSeenEntity] = useState<AdminRow<M> | undefined>(undefined);
     useEffect(() => {
         if (entity) setLastSeenEntity(entity);
     }, [entity]);
     // "Save as new": the same values, in a form that creates a record. Counted,
     // so that each one is a fresh form.
-    const [asNew, setAsNew] = useState<{ values: Partial<M>, n: number, saved?: Entity<M> } | null>(null);
+    const [asNew, setAsNew] = useState<{ values: Partial<M>, n: number, saved?: AdminRow<M> } | null>(null);
     const typedValues = useRef<Partial<M> | undefined>(undefined);
     const deletedElsewhere = !asNew && entityId !== undefined && !dataLoading && !entity
         && lastSeenEntity !== undefined && String(lastSeenEntity.id) === String(entityId);
@@ -255,13 +255,13 @@ function RecordFormInScope<M extends Record<string, unknown>>({
     if (asNew) {
         return (
             <CollectionScopeProvider collection={collection}>
-                <EntityFormBinding<M>
+                <RowFormBinding<M>
                     {...formProps}
                     key={`as-new-${asNew.n}`}
                     className={className ?? formProps?.className}
                     path={path}
                     collection={collection}
-                    row={asNew.saved ? rowOfEntity(asNew.saved, collection) : undefined}
+                    row={asNew.saved ? rowOfAdminRow(asNew.saved, collection) : undefined}
                     initialStatus={"new"}
                     initialDirtyValues={asNew.values}
                     fields={fields}
@@ -270,7 +270,7 @@ function RecordFormInScope<M extends Record<string, unknown>>({
                     disabled={!canCreate(collection, path) || formProps?.disabled}
                     onRowChange={(changed) => {
                         // The record it created, which it edits from then on.
-                        const saved = entityOfRow(changed.row, changed.id, path, collection) as Entity<M>;
+                        const saved = adminRowOfRow(changed.row, changed.id, path, collection) as AdminRow<M>;
                         setAsNew(current => current && { ...current, saved });
                         formProps?.onRowChange?.(changed);
                     }}
@@ -299,13 +299,13 @@ function RecordFormInScope<M extends Record<string, unknown>>({
 
     return (
         <CollectionScopeProvider collection={collection}>
-            <EntityFormBinding<M>
+            <RowFormBinding<M>
                 {...formProps}
                 className={className ?? formProps?.className}
                 path={path}
                 collection={collection}
                 id={entityId}
-                row={shownEntity ? rowOfEntity(shownEntity, collection) : undefined}
+                row={shownEntity ? rowOfAdminRow(shownEntity, collection) : undefined}
                 initialStatus={creating ? "new" : "existing"}
                 initialDirtyValues={creating ? defaultValues : formProps?.initialDirtyValues}
                 fields={fields}
@@ -313,7 +313,7 @@ function RecordFormInScope<M extends Record<string, unknown>>({
                 compact={compact}
                 disabled={!editable || formProps?.disabled}
                 onRowChange={(changed) => {
-                    setSavedEntity(entityOfRow(changed.row, changed.id, path, collection) as Entity<M>);
+                    setSavedEntity(adminRowOfRow(changed.row, changed.id, path, collection) as AdminRow<M>);
                     formProps?.onRowChange?.(changed);
                 }}
                 onValuesModified={(modified, values) => {
@@ -332,7 +332,7 @@ function RecordFormInScope<M extends Record<string, unknown>>({
                         {t("entity_deleted_elsewhere")}
                     </Alert>}
                 {formProps?.children}
-            </EntityFormBinding>
+            </RowFormBinding>
         </CollectionScopeProvider>
     );
 }

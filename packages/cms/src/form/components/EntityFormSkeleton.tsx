@@ -10,7 +10,7 @@ import { labelsInsideControl } from "../label_placement";
 import { getFieldId } from "../../components/field_ids";
 import { useRailVisible } from "./useRailVisible";
 
-/** The columns `RecordMeta` reads its two timestamps from. */
+/** The columns `RowMeta` reads its two timestamps from. */
 const CREATED_KEYS = ["created_at", "createdAt", "created_on"];
 const UPDATED_KEYS = ["updated_at", "updatedAt", "modified_at"];
 
@@ -19,8 +19,8 @@ export interface EntityFormSkeletonProps {
     /** Which record is loading: decides, as it does for the form, what the rail holds. */
     status?: EntityStatus;
     /** The surface the record opens in; a dialog pads its column tighter. */
-    openEntityMode?: string;
-    /** The editable form, or the read-only record (`EntityViewBinding`). */
+    openRowMode?: string;
+    /** The editable form, or the read-only record (`RowViewBinding`). */
     mode?: "edit" | "read";
 }
 
@@ -48,7 +48,7 @@ export interface EntityFormSkeletonProps {
 export function EntityFormSkeleton({
     collection,
     status = "existing",
-    openEntityMode,
+    openRowMode,
     mode = "edit"
 }: EntityFormSkeletonProps) {
 
@@ -173,7 +173,7 @@ export function EntityFormSkeleton({
             <div className={"flex-1 min-w-0 overflow-y-auto flex justify-center items-start"}>
                 <div className={cls(
                     "@container/col w-full max-w-3xl @7xl/form:max-w-4xl 2xl:max-w-4xl flex flex-col",
-                    openEntityMode === "dialog"
+                    openRowMode === "dialog"
                         ? "pt-5 pb-8 px-6 sm:px-8"
                         : "pt-6 pb-12 px-5 sm:px-8"
                 )}>
@@ -218,7 +218,7 @@ export function EntityFormSkeleton({
                         </div>
                     )}
                     {layout.showRecordMeta && status === "existing" && (
-                        // RecordMeta's rows: the caption, the id with its copy
+                        // RowMeta's rows: the caption, the id with its copy
                         // button, the two timestamps.
                         <div className={cls(
                             "flex flex-col gap-2.5",

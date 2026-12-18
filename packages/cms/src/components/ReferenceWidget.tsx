@@ -3,27 +3,27 @@ import { useEntitySelectionDialog } from "../hooks/useSelectionDialog";
 import React, { useCallback, useMemo } from "react";
 
 import { FilterValues } from "@corabase/types";
-import { EntityReference, Entity } from "@corabase/cms-types";
+import { RowReference, AdminRow } from "@corabase/cms-types";
 import type { PreviewSize } from "../types/components/PropertyPreviewProps";
 import { ReferencePreview } from "../preview";
 import { Button, cls } from "@corabase/ui";
 import { useCollectionRegistryController } from "../hooks/navigation/contexts/CollectionRegistryContext";
 import { useReferencePaths } from "../hooks/useReferencePaths";
 import type { AdminCollection } from "@corabase/cms-types";
-import { rowOfEntity } from "@corabase/app";
+import { rowOfAdminRow } from "@corabase/app";
 
 export type ReferenceWidgetProps<M extends Record<string, unknown>> = {
     name?: string,
     multiselect?: boolean,
-    value: EntityReference | EntityReference[] | null,
+    value: RowReference | RowReference[] | null,
     /** The reference picked, and its row as the server sends it; `null` when cleared. */
     onReferenceSelected?: (params: {
-        reference: EntityReference | null,
+        reference: RowReference | null,
         row: Record<string, unknown> | null
     }) => void,
     /** The references picked, and their rows as the server sends them. */
     onMultipleReferenceSelected?: (params: {
-        references: EntityReference[] | null,
+        references: RowReference[] | null,
         rows: Record<string, unknown>[] | null
     }) => void,
     path: string,
@@ -36,7 +36,7 @@ export type ReferenceWidgetProps<M extends Record<string, unknown>> = {
     size: PreviewSize;
     className?: string;
     includeId?: boolean;
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
 };
 
 /**
@@ -55,7 +55,7 @@ export function ReferenceWidget<M extends Record<string, unknown>>({
     size,
     className,
     includeId,
-    includeEntityLink
+    includeRowLink
 }: ReferenceWidgetProps<M>) {
 
     const collectionRegistryController = useCollectionRegistryController();
@@ -66,26 +66,26 @@ export function ReferenceWidget<M extends Record<string, unknown>>({
         return collectionRegistryController.getCollection(collectionPath);
     }, [collectionPath, collectionRegistryController.getCollection]);
 
-    const onSingleEntitySelected = useCallback((entity: Entity<M> | null) => {
+    const onSingleEntitySelected = useCallback((entity: AdminRow<M> | null) => {
         if (disabled)
             return;
         if (onReferenceSelected) {
             const reference = entity ? referenceTo(entity) : null;
             onReferenceSelected?.({
                 reference,
-                row: entity ? rowOfEntity(entity, collection) : null
+                row: entity ? rowOfAdminRow(entity, collection) : null
             });
         }
     }, [disabled, onReferenceSelected, referenceTo, collection]);
 
-    const onMultipleEntitiesSelected = useCallback((entities: Entity<M>[]) => {
+    const onMultipleEntitiesSelected = useCallback((entities: AdminRow<M>[]) => {
         if (disabled)
             return;
         if (onMultipleReferenceSelected) {
             const references = entities ? entities.map(e => referenceTo(e)) : null;
             onMultipleReferenceSelected({
                 references,
-                rows: entities ? entities.map(e => rowOfEntity(e, collection)) : null
+                rows: entities ? entities.map(e => rowOfAdminRow(e, collection)) : null
             });
         }
     }, [disabled, onMultipleReferenceSelected, referenceTo, collection]);
@@ -128,7 +128,7 @@ export function ReferenceWidget<M extends Record<string, unknown>>({
                     previewProperties={previewProperties}
                     size={size}
                     includeId={includeId}
-                    includeEntityLink={includeEntityLink}/>
+                    includeRowLink={includeRowLink}/>
             })}
         </div>
     } else if (value?.isEntityReference && value?.isEntityReference()) {
@@ -139,7 +139,7 @@ export function ReferenceWidget<M extends Record<string, unknown>>({
             previewProperties={previewProperties}
             size={size}
             includeId={includeId}
-            includeEntityLink={includeEntityLink}/>
+            includeRowLink={includeRowLink}/>
 
     }
     return <div className={cls("text-sm font-medium",

@@ -99,9 +99,9 @@ and `isSelected(id)` asks about one row.
 | `form.actions.top` | `PluginFormActionProps` | Actions above the form action bar |
 | `form.before` | `PluginFormActionProps` | Content before the form title/field list |
 | `form.after` | `PluginFormActionProps` | Content after the form field list |
-| `entity.row.actions` | `EntityRowActionsProps` | Per-row actions in collection tables, beside the built-in row tools. Handed the row as the server sends it (`row`), its `id`, `path`, `collection`, the table's `selectionController` and `context` |
-| `entity.field.before` | `EntityFieldSlotProps` | UI injected before an individual form field. Handed the field's `propertyKey` and `property`, and the record's `path` and `id` (absent while it is new) |
-| `entity.field.after` | `EntityFieldSlotProps` | UI injected after an individual form field |
+| `row.actions` | `RowActionsSlotProps` | Per-row actions in collection tables, beside the built-in row tools. Handed the row as the server sends it (`row`), its `id`, `path`, `collection`, the table's `selectionController` and `context` |
+| `field.before` | `RowFieldSlotProps` | UI injected before an individual form field. Handed the field's `propertyKey` and `property`, and the record's `path` and `id` (absent while it is new) |
+| `field.after` | `RowFieldSlotProps` | UI injected after an individual form field |
 
 #### Global / Shell
 

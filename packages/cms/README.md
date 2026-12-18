@@ -24,7 +24,7 @@ of it resolves too: Node has supported `require(esm)` since 22.12.
 
 | Export | Description |
 |---|---|
-| `CorabaseCMS` | Declares the CMS into the registry: `tableCustomizations`, `externalCollections`, `tables` (embedding and tests), `views`, `homePage`, `entityViews`, `collectionViews`, `entityActions`, `collectionEditor`, `navigationGroupMappings`, `basePath`. Renders nothing; it sits inside `<Corabase>` |
+| `CorabaseCMS` | Declares the CMS into the registry: `tableCustomizations`, `externalCollections`, `tables` (embedding and tests), `views`, `homePage`, `rowViews`, `collectionViews`, `rowActions`, `collectionEditor`, `navigationGroupMappings`, `basePath`. Renders nothing; it sits inside `<Corabase>` |
 | `CorabaseShell` | Composes `CorabaseAuthGate`, `CorabaseNavigation`, `CorabaseRouteDefs` and `CorabaseLayout` with sensible defaults |
 | `CorabaseAuthGate` | Auth-gated wrapper — shows login or the CMS based on session state |
 | `CorabaseNavigation` | Renders the sidebar navigation from resolved collections/views |
@@ -37,23 +37,23 @@ of it resolves too: Node has supported `require(esm)` since 22.12.
 | `SideDialogs` | Stacked side-panel dialog system |
 | `AdminModeSyncer` | Syncs the admin mode (`"cms"` \| `"studio"`) with the current route |
 | `CollectionPanel` | Standalone collection browser panel — a served table by its slug (`collection="posts"`), or an external collection as a value, anywhere under `<Corabase>` and a router |
-| `RecordForm` | One record's form, loaded by `id` (or new without one) and saved through `<Corabase>`'s data layer, with `onSaved` and `onClose` |
+| `RowForm` | One record's form, loaded by `id` (or new without one) and saved through `<Corabase>`'s data layer, with `onSaved` and `onClose` |
 | `CollectionsProvider` | The minimal scope for those two in a page of your own app: a registry of the served tables (with your `tableCustomizations`) and your `externalCollections`, and the side panels records open in. No `CorabaseCMS`, `CorabaseNavigation` or `CorabaseShell` needed; any React Router router |
 
 ### Entity & Collection Views
 
 | Export | Description |
 |---|---|
-| `EntityViewBinding` | Full entity detail/edit view |
+| `RowViewBinding` | Full entity detail/edit view |
 | `CollectionViewBinding` | Primary collection list view (table + toolbar) |
 | `CollectionTableBinding` | Virtualized spreadsheet table for a collection |
 | `CollectionCardViewBinding` | Card/grid layout for a collection |
-| `EntityCardBinding` | Individual entity card |
+| `RowCardBinding` | Individual entity card |
 | `CollectionViewActions` | Toolbar actions (filters, search, create) |
 | `CollectionRowActions` | Per-row action buttons |
 | `SelectionTableBinding` | Table for multi-entity selection dialogs |
 | `SelectableTable` | Generic selectable table component |
-| `EntityPreviewBinding` | Compact entity preview widget |
+| `RowPreviewBinding` | Compact entity preview widget |
 | `VirtualTableInput` | Inline-edit input rendered inside the virtual table |
 | `ArrayContainer` | Renders array/repeated property fields |
 | `ReferenceWidget` | Reference (foreign key) picker widget |
@@ -62,9 +62,9 @@ of it resolves too: Node has supported `require(esm)` since 22.12.
 
 | Export | Description |
 |---|---|
-| `editEntityAction` | Built-in action to open an entity for editing |
-| `copyEntityAction` | Built-in action to duplicate an entity |
-| `deleteEntityAction` | Built-in action to delete an entity |
+| `editRowAction` | Built-in action to open an entity for editing |
+| `copyRowAction` | Built-in action to duplicate an entity |
+| `deleteRowAction` | Built-in action to delete an entity |
 | `resetPasswordAction` | Action to reset a user's password |
 
 ### Hooks
@@ -112,9 +112,9 @@ import { RichTextEditor } from "@corabase/cms/editor";
 | `getIconForWidget` / `getIconForProperty` | Get the display icon for a property or widget |
 | `getPropertyInPath` / `getResolvedPropertyInPath` | Navigate nested property paths |
 | `getPropertiesWithPropertiesOrder` | Apply display ordering to properties |
-| `getEntityPreviewKeys` / `getEntityTitlePropertyKey` | Determine preview/title fields |
+| `getRowPreviewKeys` / `getRowTitlePropertyKey` | Determine preview/title fields |
 | `isReferenceProperty` / `isRelationProperty` | Property type guards |
-| `mergeEntityActions` / `resolveEntityAction` / `resolveEntityView` | Action & view resolution |
+| `mergeRowActions` / `resolveRowAction` / `resolveRowView` | Action & view resolution |
 | Path helpers | `addInitialSlash`, `removeInitialSlash`, `removeTrailingSlash`, etc. |
 
 ## Quick Start

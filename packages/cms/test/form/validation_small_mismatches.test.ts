@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { mapPropertyToZod } from "../../src/form/validation";
-import { type Property, EntityRelation } from "@corabase/cms-types";
+import { type Property, RowRelation } from "@corabase/cms-types";
 
 /** Small form-validation mismatches (CMS-FORMS-27). */
 async function messages(property: Property, value: unknown): Promise<string[]> {
@@ -46,11 +46,11 @@ describe("uniqueInArray over relations", () => {
     };
 
     it("reports the same row linked twice", async () => {
-        const twice = [new EntityRelation("t-1", "tags"), new EntityRelation("t-1", "tags")];
+        const twice = [new RowRelation("t-1", "tags"), new RowRelation("t-1", "tags")];
         expect(await messages(property, twice)).toEqual(["Tags should have unique values within the array"]);
     });
 
     it("accepts two different rows", async () => {
-        expect(await messages(property, [new EntityRelation("t-1", "tags"), new EntityRelation("t-2", "tags")])).toEqual([]);
+        expect(await messages(property, [new RowRelation("t-1", "tags"), new RowRelation("t-2", "tags")])).toEqual([]);
     });
 });

@@ -1,5 +1,5 @@
 ---
-sourceHash: 08fc1eb2bab0e194
+sourceHash: 25fa67888500de3b
 title: Zusätzliche Spalten
 sidebar_label: Zusätzliche Spalten
 description: Fügen Sie Sammlungs-Tabellen berechnete/virtuelle Spalten hinzu, die Werte aus Entitätsdaten ableiten.
@@ -9,7 +9,7 @@ description: Fügen Sie Sammlungs-Tabellen berechnete/virtuelle Spalten hinzu, d
 
 Zusätzliche Spalten ermöglichen es Ihnen, berechnete oder abgeleitete Daten in der Sammlungs-Tabelle anzuzeigen, ohne sie in der Datenbank zu speichern.
 
-Eine berechnete Spalte gehört zur Tabelle. Der Datensatz zeigt bereits die Werte an, aus denen sie berechnet wird, daher befindet sie sich nicht auf dem Datensatz, es sei denn, das Formular fordert sie an: Benennen Sie ihren `key` in `form.sections` oder `form.sidebar` (siehe [Formular-Layout](/docs/frontend/form-layout/)) oder in den `fields`, die einem `RecordForm` oder `RecordDetail` übergeben werden.
+Eine berechnete Spalte gehört zur Tabelle. Der Datensatz zeigt bereits die Werte an, aus denen sie berechnet wird, daher befindet sie sich nicht auf dem Datensatz, es sei denn, das Formular fordert sie an: Benennen Sie ihren `key` in `form.sections` oder `form.sidebar` (siehe [Formular-Layout](/docs/frontend/form-layout/)) oder in den `fields`, die einem `RowForm` oder `RowDetail` übergeben werden.
 
 ## Definieren zusätzlicher Spalten
 

@@ -1,7 +1,7 @@
 import { clearFetchCache } from "../hooks/data/useFetch";
 import { clearCollectionScrollCache } from "../components/common/useScrollRestoration";
-import { clearEntityDrafts, clearEntityMemoryCache } from "../util/entity_cache";
-import { getSharedEntityDisplayCache } from "../collections/entity-display-cache";
+import { clearRowDrafts, clearRowMemoryCache } from "../util/entity_cache";
+import { getSharedRowDisplayCache } from "../collections/entity-display-cache";
 import { adoptLegacyStoredValue } from "@corabase/utils";
 
 /**
@@ -54,8 +54,8 @@ function writeOwner(userId: string): void {
 export function clearSessionCaches(): void {
     clearFetchCache();
     clearCollectionScrollCache();
-    clearEntityMemoryCache();
-    getSharedEntityDisplayCache().clear();
+    clearRowMemoryCache();
+    getSharedRowDisplayCache().clear();
 }
 
 /**
@@ -70,7 +70,7 @@ export function bindSessionCachesToUser(userId: string): void {
     const owner = readOwner();
     if (owner !== undefined && owner !== userId) {
         clearSessionCaches();
-        clearEntityDrafts();
+        clearRowDrafts();
     }
     if (owner !== userId) writeOwner(userId);
 }

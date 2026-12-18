@@ -1,11 +1,11 @@
-import { getChildViewDeclaringProperties, getChildViewRelationPropertyKeys, CollectionRegistry, getEntityChildViews } from "@corabase/cms-types";
+import { getChildViewDeclaringProperties, getChildViewRelationPropertyKeys, CollectionRegistry, getRowChildViews } from "@corabase/cms-types";
 import type { CollectionConfig, PostgresCollectionConfig, PostgresProperties } from "@corabase/cms-types";
 
 /**
  * A many-relation is declared once and surfaced once.
  *
  * `properties` is the only place a relation can be declared, and
- * `getEntityChildViews` promotes every many-relation to a tab — so the same
+ * `getRowChildViews` promotes every many-relation to a tab — so the same
  * declaration was also still a member of the form's property list, and every
  * `hasMany` in every project rendered a second time as a relation picker. This
  * is the set that tells a form which of its properties the entity view has
@@ -41,7 +41,7 @@ describe("getChildViewRelationPropertyKeys", () => {
         const resolved = registry.get("talents")!;
 
         // Same relation, both answers: one tab, and the property key it came from.
-        expect(getEntityChildViews(resolved).map(v => v.key)).toEqual(["talent-applications"]);
+        expect(getRowChildViews(resolved).map(v => v.key)).toEqual(["talent-applications"]);
         expect([...getChildViewRelationPropertyKeys(resolved)]).toEqual(["talent-applications"]);
     });
 
@@ -56,7 +56,7 @@ describe("getChildViewRelationPropertyKeys", () => {
         const registry = new CollectionRegistry([talents, applications]);
         const resolved = registry.get("talents")!;
 
-        expect(getEntityChildViews(resolved)).toEqual([]);
+        expect(getRowChildViews(resolved)).toEqual([]);
         expect(getChildViewRelationPropertyKeys(resolved).size).toBe(0);
     });
 
@@ -92,7 +92,7 @@ describe("getChildViewRelationPropertyKeys", () => {
         const registry = new CollectionRegistry([talents, applications]);
         const resolved = registry.get("talents")!;
 
-        expect(getEntityChildViews(resolved).map(v => v.key)).toEqual(["sent_applications"]);
+        expect(getRowChildViews(resolved).map(v => v.key)).toEqual(["sent_applications"]);
         expect([...getChildViewRelationPropertyKeys(resolved)]).toEqual(["applications_field"]);
         expect([...getChildViewDeclaringProperties(resolved)])
             .toEqual([["sent_applications", "applications_field"]]);
@@ -115,7 +115,7 @@ describe("getChildViewRelationPropertyKeys", () => {
         const resolved = registry.get("talents")!;
 
         // No tab, so the picker is the only surface the relation has.
-        expect(getEntityChildViews(resolved)).toEqual([]);
+        expect(getRowChildViews(resolved)).toEqual([]);
         expect(getChildViewRelationPropertyKeys(resolved).size).toBe(0);
     });
 

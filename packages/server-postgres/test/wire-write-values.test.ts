@@ -11,7 +11,7 @@
  * (`to_jsonb` of it), so a change to how a value is accepted cannot change
  * what is stored.
  *
- * The admin panel's view model (an `EntityRelation`, a `Vector`, a `GeoPoint`,
+ * The admin panel's view model (a `RowRelation`, a `Vector`, a `GeoPoint`,
  * a `Date`) is converted to these wire values in the browser before it is
  * sent (`cms-types` `collection_view_model.ts`, pinned by its own test), so
  * no shape of it is accepted here.
@@ -343,7 +343,7 @@ describe.each(BOOT_MODES)("booted from the table %s", (mode: BootMode) => {
 
     /**
      * What the admin panel sent before it converted its view model in the browser
-     * — the JSON of an `EntityRelation` (`{ __type: "relation", id, path, data }`)
+     * — the JSON of a `RowRelation` (`{ __type: "relation", id, path, data }`)
      * and of a `Vector` (`{ value }`) — is not the wire, and is refused rather
      * than stored. A membership element is read for its `id` and `_pivot` alone,
      * so a relation ref there is the documented `{ id }` object with extra keys.

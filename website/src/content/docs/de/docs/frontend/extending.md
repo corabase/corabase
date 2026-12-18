@@ -1,5 +1,5 @@
 ---
-sourceHash: 670c80ae70efd379
+sourceHash: 3d5dfe883383d35c
 title: Corabase erweitern
 sidebar_label: Corabase erweitern
 description: Ein Entscheidungsleitfaden zur Auswahl des richtigen Erweiterungsmechanismus – Plugins, Slots, Komponenten-Overrides, Entity Views, Aktionen und mehr.
@@ -32,9 +32,9 @@ Alles hier bezieht sich auf das **Admin-Panel**. Für den Server – das Einschr
 | Einer Tabelle eine berechnete Spalte hinzufügen | `additionalFields` in `customizeTable` | Tabelle | [Additional Columns](/docs/frontend/additional-columns) |
 | Das Steuerelement eines einzelnen Feldes ersetzen | `Field` in `customizeTable` | Feld | [Custom Fields](/docs/frontend/custom-fields) |
 | Einen wiederverwendbaren Feldtyp registrieren | `propertyConfigs` | App | [Custom Fields](/docs/frontend/custom-fields#a-reusable-field-type) |
-| Einen Entity-Tab hinzufügen | `entityViews` in `customizeTable` | Entity | [Entity Views](/docs/frontend/entity-views) |
+| Einen Entity-Tab hinzufügen | `rowViews` in `customizeTable` | Entity | [Entity Views](/docs/frontend/entity-views) |
 | Die Zeilen einer Tabelle auf andere Weise rendern | `customViews` in `customizeTable` | Tabelle | [unten](#benutzerdefinierte-ansichtsmodi-custom-view-modes) |
-| Eine Zeilen-/Kontextaktion oder einen Entity-Button hinzufügen | `entityActions` in `customizeTable` | Entity | [Entity Actions](/docs/frontend/entity-actions) |
+| Eine Zeilen-/Kontextaktion oder einen Entity-Button hinzufügen | `rowActions` in `customizeTable` | Entity | [Entity Actions](/docs/frontend/entity-actions) |
 | Eine Kennzahl auf der Startseitenkarte einer Collection platzieren | `home.card.widget`-Slot | App/Plugin | [Slots](/docs/frontend/slots) |
 | UI an einer bestimmten Stelle der UI-Shell (Chrome) einbinden | `slots` | App/Plugin | [Slots](/docs/frontend/slots) |
 | Mehrere Erweiterungen als eine installierbare Einheit bereitstellen | `plugins` | App | [Plugins](/docs/plugins) |
@@ -101,7 +101,7 @@ Zwei Modi: **Eject** (vollständiger Ersatz) oder **Wrap** (Erweiterung des Orig
 
 **Scope:** Entity (fügt Tabs hinzu).
 
-Benutzerdefinierte Ansichten, die als Tabs auf der Entity-Detailseite erscheinen. Sie werden pro Tabelle in `customizeTable` definiert oder einmalig auf `<Corabase entityViews>` (oder `<CorabaseCMS entityViews>`) registriert und über den `key` in den `entityViews` einer Tabelle referenziert.
+Benutzerdefinierte Ansichten, die als Tabs auf der Entity-Detailseite erscheinen. Sie werden pro Tabelle in `customizeTable` definiert oder einmalig auf `<Corabase rowViews>` (oder `<CorabaseCMS rowViews>`) registriert und über den `key` in den `rowViews` einer Tabelle referenziert.
 
 → [Entity Views](/docs/frontend/entity-views)
 
@@ -109,7 +109,7 @@ Benutzerdefinierte Ansichten, die als Tabs auf der Entity-Detailseite erscheinen
 
 **Scope:** Entity.
 
-Benutzerdefinierte Aktionsschaltflächen für einzelne Entities (veröffentlichen, archivieren, klonen usw.). Sie werden pro Tabelle in `customizeTable` definiert oder einmalig auf `<Corabase entityActions>` (oder `<CorabaseCMS entityActions>`) registriert und über den `key` in den `entityActions` einer Tabelle referenziert.
+Benutzerdefinierte Aktionsschaltflächen für einzelne Entities (veröffentlichen, archivieren, klonen usw.). Sie werden pro Tabelle in `customizeTable` definiert oder einmalig auf `<Corabase rowActions>` (oder `<CorabaseCMS rowActions>`) registriert und über den `key` in den `rowActions` einer Tabelle referenziert.
 
 → [Entity Actions](/docs/frontend/entity-actions)
 
@@ -241,5 +241,5 @@ Wenn das, was Sie ändern möchten, das Verhalten des Servers betrifft und nicht
 
 - **Die `components` einer Tabelle haben Vorrang vor globalen `components`** innerhalb ihrer Collection. Ein Collection-Ersatz ersetzt beides; ein Collection-Override mit `wrap: true` umschließt den globalen Override, sofern vorhanden. Siehe [Component Overrides](/docs/frontend/component-overrides#when-both-scopes-override-a-component).
 - **Collection `Actions` und der Slot `collection.actions` ergänzen sich additiv** – `Actions` werden zuerst gerendert, dann die Slot-Beiträge.
-- **`entityActions` und `entityViews` auf App-Ebene fungieren als Registry, nicht als Standardwerte:** Eine Tabelle zeigt ein Element nur dann an, wenn dessen `key` in den eigenen `entityActions` / `entityViews` in `customizeTable` angegeben ist.
+- **`rowActions` und `rowViews` auf App-Ebene fungieren als Registry, nicht als Standardwerte:** Eine Tabelle zeigt ein Element nur dann an, wenn dessen `key` in den eigenen `rowActions` / `rowViews` in `customizeTable` angegeben ist.
 - **Plugins werden in der Reihenfolge des `plugins`-Arrays angewendet**, nicht nach `key`. Slot-Beiträge werden nach ihrer `order` gerendert (niedrigere Werte zuerst, standardmäßig 50), und bei Gleichstand bleibt die Reihenfolge erhalten. Field-Wrapper aus mehreren Plugins werden in dieser Reihenfolge zusammengesetzt, wobei der des ersten Plugins am weitesten innen liegt. Siehe [Plugins](/docs/plugins#field-wrappers-from-several-plugins).

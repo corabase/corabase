@@ -1,5 +1,5 @@
 ---
-sourceHash: 539f65e7d736c38f
+sourceHash: 261297653b8816d0
 title: Visão Geral do Frontend
 sidebar_label: Frontend
 description: "Construa e personalize o painel — Corabase CMS e Corabase Studio — com React: controllers, scaffold, roteamento e visualizações."
@@ -96,9 +96,9 @@ navegador. O backend não importa nada do frontend.
 | `tables` | Para incorporação e testes: as tabelas a serem renderizadas em vez das que o servidor fornece (`compileTables([...])`). Quando fornecidas, nada é solicitado ao servidor |
 | `views` | Páginas de nível superior na navegação, ou um construtor delas — consulte [Custom Views](#custom-views) |
 | `homePage` | Substitui a página inicial de conteúdo |
-| `entityViews` | Abas de registro que qualquer tabela pode indicar por `key` em seu `entityViews` |
+| `rowViews` | Abas de registro que qualquer tabela pode indicar por `key` em seu `rowViews` |
 | `collectionViews` | Modos de visualização que qualquer tabela pode indicar por `key` em seu `customViews` |
-| `entityActions` | Ações de registro que qualquer tabela pode indicar por `key` em seu `entityActions` |
+| `rowActions` | Ações de registro que qualquer tabela pode indicar por `key` em seu `rowActions` |
 | `collectionEditor` | Opções para o schema controller através do qual o editor de RLS do Studio salva (`readOnly`, `getAuthToken`) |
 | `navigationGroupMappings` | Grupos nomeados e as coleções e visualizações em cada um, em ordem |
 | `basePath` | O prefixo de URL sob o qual o painel administrativo é montado, quando o roteador não possui um `basename` |
@@ -143,9 +143,9 @@ eram props que o componente nunca lia:
 | `plugins` | Instâncias de plugins — consulte [Plugins](/docs/plugins) |
 | `slots` | Contribuições de slots declaradas diretamente, sem um plugin |
 | `propertyConfigs` | Widgets de campo personalizados, indexados pelo nome que um campo define em `propertyConfig` |
-| `entityViews` | Abas personalizadas de visualização de entidade, disponíveis para qualquer tabela que declare sua `key` em `entityViews` |
+| `rowViews` | Abas personalizadas de visualização de entidade, disponíveis para qualquer tabela que declare sua `key` em `rowViews` |
 | `collectionViews` | Modos personalizados de visualização de coleção, disponíveis para qualquer coleção por `key` |
-| `entityActions` | Ações de entidade, disponíveis para qualquer tabela que declare sua `key` em `entityActions` |
+| `rowActions` | Ações de entidade, disponíveis para qualquer tabela que declare sua `key` em `rowActions` |
 | `effectiveRoleController` | Simula um papel diferente enquanto o modo dev estiver ativo |
 | `simulateAccess` | Exibe "Simular acesso", o controle do administrador que executa cada visualização de dados como um papel, usuário ou chave de serviço, em modo somente leitura, contra as políticas reais de row-level security. Desativado a menos que seja `true` |
 | `modeController` | Entrega ao Corabase o modo claro/escuro da aplicação hospedeira; o Corabase então nunca toca em `<html>`, `prefers-color-scheme` ou localStorage — consulte [Styling](#styling) |
@@ -183,7 +183,7 @@ rows[0].title;
 
 O próprio painel administrativo renderiza um view model `Entity` — o wrapper de
 `id` / `path` / `values` a partir do qual suas visualizações de coleção e formulários desenham, com datas como `Date`s e uma
-relação como um `EntityRelation` (as classes de valor `EntityRelation`, `EntityReference`,
+relação como um `RowRelation` (as classes de valor `RowRelation`, `RowReference`,
 `GeoPoint` e `Vector` vêm de `@corabase/cms-types`). Antes de cada gravação e
 de cada filtro, o painel administrativo o converte em valores de transmissão no navegador — relações como
 chaves, vetores como listas de números, pontos como `{ latitude, longitude }`, datas como texto ISO —
@@ -198,7 +198,7 @@ os edita.
 ## Uma coleção ou um registro em uma página própria
 
 Você não precisa de todo o painel administrativo para exibir uma tabela. `<CollectionPanel>`,
-`<RecordForm>`, `<RecordDetail>` e `<FieldValue>` funcionam em qualquer lugar sob
+`<RowForm>`, `<RowDetail>` e `<FieldValue>` funcionam em qualquer lugar sob
 `<Corabase>` e um roteador do React Router, sem a necessidade de `<CorabaseCMS>`,
 `<CorabaseNavigation>` ou `<CorabaseShell>`: uma coleção com as colunas e a
 barra de ferramentas que você escolher, o formulário de um registro com apenas alguns campos ou seu próprio

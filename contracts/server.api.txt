@@ -512,6 +512,7 @@ const LIST_OPS
 const MAX_INCLUDE_DEPTH
 const MAX_LIST_LIMIT
 const MAX_USERS_PER_IMPORT
+const MCP_APP_EXPORT_ALIASES { @corabase/cms }
 const MCP_APP_MODULES { @corabase/app, @corabase/cms, @corabase/ui, react, react/jsx-runtime }
 const MCP_APP_MODULE_ALIASES { @rebasepro/app, @rebasepro/cms, @rebasepro/ui }
 const NULL_OPS
@@ -542,6 +543,7 @@ const STATIC_REDIRECT_STATUSES
 const TABLE_BRAND
 const TABLE_HOOK_TIERS
 const UI_PREFERENCE_FIELD_KEYS
+const UI_PREFERENCE_RENAMED_KEYS { field, table }
 const UI_PREFERENCE_TABLE_KEYS
 const VIEW_BRAND
 const col { bigint, bigserial, bit, boolean, bytea, char, cidr, custom, date, decimal, doublePrecision, enum, geopoint, halfvec, inet, integer, interval, json, jsonb, line, macaddr, macaddr8, numeric, point, real, serial, smallint, smallserial, sparsevec, storage, text, time, timestamp, uuid, varchar, vector }
@@ -650,6 +652,7 @@ function parseStorageReference
 function parseTablePatches
 function pgEnum
 function queue
+function readUiTablePreferences
 function registerDataSourceCapabilities
 function registerResourceKind
 function reservedPrefixFor
@@ -698,6 +701,7 @@ function toFilterTuples
 function topic
 function uiTablePreferencesProblems
 function unsupportedMethod
+function upgradeUiTablePreferences
 function usesLegacyRlsFunctions
 function usesLegacySchemaRlsFunctions
 function validateScopes
@@ -1095,10 +1099,10 @@ interface TrashClient { count, find, purge, purgeMany, restore, restoreMany }
 interface TruePolicyExpression { kind }
 interface UiDisplayPreferences { date, image, status, subtitle, tags, title }
 interface UiEnumLabel { color, disabled, label }
-interface UiFieldPreferences { canAddElements, clearable, columnWidth, conditions, disabled, enumLabels, enumOrder, expanded, fieldOrder, fields, hidden, hiddenInForm, includeEntityLink, includeId, keyValue, markdown, minimalistView, mode, multiline, name, of, previewAsTag, previewFields, readOnly, referenceTo, sortable, span, spreadChildren, timezone, urlPreview, widget }
+interface UiFieldPreferences { canAddElements, clearable, columnWidth, conditions, disabled, enumLabels, enumOrder, expanded, fieldOrder, fields, hidden, hiddenInForm, includeId, includeRowLink, keyValue, markdown, minimalistView, mode, multiline, name, of, previewAsTag, previewFields, readOnly, referenceTo, sortable, span, spreadChildren, timezone, urlPreview, widget }
 interface UiPreferenceProblem { message, path }
 interface UiPreferences { tables }
-interface UiTablePreferences { alwaysApplyDefaultValues, customViews, defaultEntityAction, defaultFilter, defaultSelectedView, defaultSize, defaultViewMode, disableDefaultActions, display, enabledViews, entityActions, entityViews, exportable, fieldOrder, fields, formAutoSave, group, hideFromEntityViews, hideFromNavigation, hideIdFromCollection, hideIdFromForm, icon, includeJsonView, inlineEditing, kanban, listFields, localChangesBackup, name, openEntityMode, pagination, previewFields, selectionEnabled, sideDialogWidth, singularName, sort }
+interface UiTablePreferences { alwaysApplyDefaultValues, customViews, defaultFilter, defaultRowAction, defaultSelectedView, defaultSize, defaultViewMode, disableDefaultActions, display, enabledViews, exportable, fieldOrder, fields, formAutoSave, group, hideFromNavigation, hideFromRowViews, hideIdFromCollection, hideIdFromForm, icon, includeJsonView, inlineEditing, kanban, listFields, localChangesBackup, name, openRowMode, pagination, previewFields, rowActions, rowViews, selectionEnabled, sideDialogWidth, singularName, sort }
 interface UnmappedTable { descriptor, notes, policies, rlsEnabled, rlsRaised, schema, table, unimportable }
 interface UpdateApiKeyRequest { expires_at, name, rate_limit, roles, scopes }
 interface UpdateManyProps { path, updates }

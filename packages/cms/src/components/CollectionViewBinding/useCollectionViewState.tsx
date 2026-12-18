@@ -1,12 +1,12 @@
-import type { AdditionalFieldDelegate, EntityAction, AdminCollection, Property } from "@corabase/cms-types";
+import type { AdditionalFieldDelegate, RowAction, AdminCollection, Property } from "@corabase/cms-types";
 import {
     CollectionSize,
-    EntitySelection,
+    AdminRowSelection,
     TableController,
     SelectionQuery,
     ViewMode,
-    getEntityChildViews,
-    Entity
+    getRowChildViews,
+    AdminRow
 } from "@corabase/cms-types";
 import { serializeSelectionQuery } from "../../selection";
 import type { UiFieldPreferences, UiTablePreferences } from "@corabase/types";
@@ -18,8 +18,8 @@ import { deepEqual as equal, shallowEqual } from "fast-equals"
 import { CollectionRowActions, CollectionTableBinding } from "../CollectionTableBinding";
 import { useCollectionInlineEditor } from "./hooks/useCollectionInlineEditor";
 import { navigateToEntity } from "../../util/navigation_utils";
-import { mergeEntityActions } from "../../util/entity_actions";
-import { resolveCollectionViews, resolveEntityAction } from "../../util/resolutions";
+import { mergeRowActions } from "../../util/entity_actions";
+import { resolveCollectionViews, resolveRowAction } from "../../util/resolutions";
 import { getPropertyInPath } from "../../util/property_utils";
 import {
     OnColumnResizeParams,
@@ -37,7 +37,7 @@ import {
     useSlot,
     useTranslation,
     useUserConfigurationPersistence,
-    saveEntityWithCallbacks
+    saveRowWithCallbacks
 } from "@corabase/app";
 import { CollectionViewActions } from "./CollectionViewActions";
 import { KanbanPropertyOption } from "./ViewModeToggle";
@@ -49,12 +49,12 @@ import {
     VirtualTableColumn
 } from "@corabase/ui";
 import { getSubcollectionColumnId } from "../CollectionTableBinding/internal/common";
-import { copyEntityAction, deleteEntityAction, editEntityAction, unlinkEntityAction } from "../common/default_entity_actions";
+import { copyRowAction, deleteRowAction, editRowAction, unlinkRowAction } from "../common/default_entity_actions";
 import { GetPropertyForProps } from "../CollectionTableBinding/CollectionTableBindingProps";
 import { resolveCellProperty } from "../../form/resolve_cell_property";
 import { useEntitySelectionController } from "./useSelectionController";
 import { addRecentId } from "./utils";
-import { isViewMode, resolveOpenEntityMode, VIEW_MODE_PARAM, VIEW_MODES } from "../../util/view_mode";
+import { isViewMode, resolveOpenRowMode, VIEW_MODE_PARAM, VIEW_MODES } from "../../util/view_mode";
 import { mergeDeep } from "@corabase/utils";
 import { useAdminContext } from "../../hooks/useAdminContext";
 import { useCollectionRegistryController } from "../../hooks/navigation/contexts/CollectionRegistryContext";
@@ -67,7 +67,7 @@ import { EMPTY_ARRAY, HeaderActionsScope, PluginAddColumnComponents } from "./Pl
 import type { CollectionViewBindingProps } from "./CollectionViewBinding";
 import { columnsForFields, restrictCollectionToFields, savedColumnOrder } from "./fields";
 import type { EntityActionsScope } from "./CollectionEntityActions";
-import { entityOfRow, entitySelectionControllerOf, rowOfEntity, selectionControllerOf, tableControllerOf } from "@corabase/app";
+import { adminRowOfRow, adminSelectionControllerOf, rowOfAdminRow, selectionControllerOf, tableControllerOf } from "@corabase/app";
 
 /** The collections already warned about a foreign `admin.selectionController`: the warning is said once, not on every render. */
 const warnedForeignSelection = new Set<string>();
@@ -178,12 +178,12 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
     const canCreateEntities = canCreate(collection, path);
     // By id: the row actions that set it hand an id, and the views compare ids.
     const [highlightedId, setHighlightedId] = useState<string | number | undefined>(undefined);
-    const [deleteEntityClicked, setDeleteEntityClicked] = React.useState<Entity<M> | EntitySelection<M> | undefined>(undefined);
+    const [deleteEntityClicked, setDeleteEntityClicked] = React.useState<AdminRow<M> | AdminRowSelection<M> | undefined>(undefined);
 
     const [lastDeleteTimestamp, setLastDeleteTimestamp] = React.useState<number>(0);
 
     // Track recently deleted entities for optimistic Kanban count updates
-    const [deletedEntities, setDeletedEntities] = React.useState<Entity<M>[]>([]);
+    const [deletedEntities, setDeletedEntities] = React.useState<AdminRow<M>[]>([]);
 
     // number of entities in the collection (undefined = loading)
     const [docsCount, setDocsCount] = useState<number | null | undefined>(null);
@@ -283,7 +283,7 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
         [resolvedCustomViews, viewMode]
     );
 
-    const openEntityMode = resolveOpenEntityMode({
+    const openRowMode = resolveOpenRowMode({
         collection,
         viewMode,
         customView: activeCustomView
@@ -370,7 +370,7 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
     // A caller's own, from `useSelectionController`: the admin drives the
     // controller behind it.
     const callerSelectionController = collection.selectionController
-        ? entitySelectionControllerOf<M>(collection.selectionController)
+        ? adminSelectionControllerOf<M>(collection.selectionController)
         : undefined;
     if (collection.selectionController && !callerSelectionController && !warnedForeignSelection.has(collection.slug)) {
         warnedForeignSelection.add(collection.slug);
@@ -406,12 +406,12 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
         tableController.setPopupCell?.(undefined);
     }, [tableController.setPopupCell]);
 
-    const onEntityClick = useCallback((clickedEntity: Entity<M>) => {
+    const onEntityClick = useCallback((clickedEntity: AdminRow<M>) => {
         const collection = collectionRef.current;
         setHighlightedId(clickedEntity.id);
         // The caller's handler takes the row instead of the view opening it.
         if (onRowClickProp) {
-            onRowClickProp(rowOfEntity(clickedEntity, collection), String(clickedEntity.id));
+            onRowClickProp(rowOfAdminRow(clickedEntity, collection), String(clickedEntity.id));
             return;
         }
         analyticsController.onAnalyticsEvent?.("edit_entity_clicked", {
@@ -431,13 +431,13 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
             navigation: urlController,
             path: entityPath,
             sidePanelController,
-            openEntityMode,
+            openRowMode,
             collection,
             id: clickedEntity.id,
-            replace: openEntityMode === "split" && selectedEntityIdProp !== undefined
+            replace: openRowMode === "split" && selectedEntityIdProp !== undefined
         });
 
-    }, [sidePanelController, openEntityMode, selectedEntityIdProp, path, urlController, analyticsController, onRowClickProp]);
+    }, [sidePanelController, openRowMode, selectedEntityIdProp, path, urlController, analyticsController, onRowClickProp]);
 
     // A record created in the side panel or a dialog leaves this view
     // mounted, so it says so the way a delete does: the toolbar counts
@@ -461,7 +461,7 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
 
         try {
             await Promise.all(toLink.map(id =>
-                saveEntityWithCallbacks<M>({
+                saveRowWithCallbacks<M>({
                     path,
                     entityId: id,
                     values: {} as Partial<M>,
@@ -496,7 +496,7 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
             path: path
         });
         navigateToEntity({
-            openEntityMode,
+            openRowMode,
             collection,
             id: undefined,
             defaultValues,
@@ -506,7 +506,7 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
             onClose: unselectNavigatedEntity,
             onSaved: onCreatedInPanel
         });
-    }, [path, sidePanelController, openEntityMode, urlController, unselectNavigatedEntity, onCreatedInPanel]);
+    }, [path, sidePanelController, openRowMode, urlController, unselectNavigatedEntity, onCreatedInPanel]);
 
     // The toolbar's "new" and a board column's "add" open the same form,
     // one of them with values filled in.
@@ -522,7 +522,7 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
         setDeleteEntityClicked(selection);
     };
 
-    const internalOnEntityDelete = (_path: string, entity: Entity<M>) => {
+    const internalOnEntityDelete = (_path: string, entity: AdminRow<M>) => {
         analyticsController.onAnalyticsEvent?.("single_entity_deleted", {
             path: path
         });
@@ -534,7 +534,7 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
         setLastDeleteTimestamp(Date.now());
     };
 
-    const internalOnMultipleEntitiesDelete = (_path: string, entities: Entity<M>[]) => {
+    const internalOnMultipleEntitiesDelete = (_path: string, entities: AdminRow<M>[]) => {
         analyticsController.onAnalyticsEvent?.("multiple_entities_deleted", {
             path: path
         });
@@ -732,7 +732,7 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
         if (!property) return null;
         // A `conditions` rule or a `dynamicProps` result depends on the
         // row, and the inline editor is judged by it as the form is.
-        return resolveCellProperty(property, propertyKey, entity as Entity<Record<string, unknown>>, {
+        return resolveCellProperty(property, propertyKey, entity as AdminRow<Record<string, unknown>>, {
             path,
             authController,
             propertyConfigs: customizationController.propertyConfigs
@@ -800,7 +800,7 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
         // `useColumnIds` so no id is displayed without a delegate to build it,
         // and so the column picker does not offer the one back.
         const redundant = getRedundantChildViewColumnIds(collectionWithLocalOrder);
-        const subcollectionsList = getEntityChildViews(collection)
+        const subcollectionsList = getRowChildViews(collection)
             .map(v => v.collection as AdminCollection)
             .filter(child => !redundant.has(getSubcollectionColumnId(child)));
         const subcollectionColumns: AdditionalFieldDelegate<M, any>[] = subcollectionsList.map((subcollection: AdminCollection) => {
@@ -816,7 +816,7 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
                         onClick={(event: React.MouseEvent) => {
                             event.stopPropagation();
                             navigateToEntity({
-                                openEntityMode,
+                                openRowMode,
                                 collection,
                                 id,
                                 selectedTab: subcollection.slug,
@@ -835,66 +835,66 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
             ...(collection.additionalFields ?? EMPTY_ARRAY),
             ...subcollectionColumns
         ];
-    }, [collection, collectionWithLocalOrder, path, sidePanelController, openEntityMode, urlController]);
+    }, [collection, collectionWithLocalOrder, path, sidePanelController, openRowMode, urlController]);
 
     const updateLastDeleteTimestamp = useCallback(() => {
         setLastDeleteTimestamp(Date.now());
     }, []);
 
-    const isSplitLayout = openEntityMode === "split";
+    const isSplitLayout = openRowMode === "split";
     const isCompact = isSplitLayout && selectedEntityIdProp !== undefined;
     const activeSelectionEnabled = !isCompact && selectionEnabled;
 
     // Edit opens the record — or, where the caller handles clicks, hands it
     // the row the way a click does.
-    const editAction = useMemo<EntityAction>(() => onRowClickProp
+    const editAction = useMemo<RowAction>(() => onRowClickProp
         ? {
-            ...editEntityAction,
+            ...editRowAction,
             onClick: ({ row, id, path: rowPath }) => {
-                if (row && id !== undefined) onEntityClick(entityOfRow(row, id, rowPath ?? path, collection) as Entity<M>);
+                if (row && id !== undefined) onEntityClick(adminRowOfRow(row, id, rowPath ?? path, collection) as AdminRow<M>);
             }
         }
-        : editEntityAction, [onRowClickProp, onEntityClick, path, collection]);
+        : editRowAction, [onRowClickProp, onEntityClick, path, collection]);
 
     const getActionsForEntity = useCallback(({
         entity,
         customEntityActions
     }: {
-        entity?: Entity<M>,
-        customEntityActions?: EntityAction[]
-    }): EntityAction[] => {
+        entity?: AdminRow<M>,
+        customEntityActions?: RowAction[]
+    }): RowAction[] => {
         const deleteEnabled = entity ? canDelete(collection, path, entity.values) : true;
         const disableActions = collection.disableDefaultActions ?? [];
-        const actions: EntityAction[] = [];
+        const actions: RowAction[] = [];
         if (!disableActions.includes("edit")) {
             actions.push(editAction);
         }
         if (createEnabled && !disableActions.includes("copy"))
-            actions.push(copyEntityAction);
+            actions.push(copyRowAction);
         if (deleteEnabled && !disableActions.includes("delete")) {
             // On a junction-backed tab the server removes the link, not the
             // row. Same request either way — this is the button telling the
             // truth about what it will do.
-            actions.push(isLinkedChildView ? unlinkEntityAction : deleteEntityAction);
+            actions.push(isLinkedChildView ? unlinkRowAction : deleteRowAction);
         }
         if (customEntityActions)
-            return mergeEntityActions(actions, customEntityActions);
+            return mergeRowActions(actions, customEntityActions);
         return actions;
     }, [canDelete, collection, path, createEnabled, isLinkedChildView, editAction]);
 
     // Handed the table's layout: the table is drawn inside the view's own
     // box, and that box's width is what decides it.
     const getIdColumnWidth = useCallback((largeLayout: boolean) => {
-        const entityActions = getActionsForEntity({});
-        const collapsedActions = entityActions.filter(a => a.collapsed !== false);
-        const uncollapsedActions = entityActions.filter(a => a.collapsed === false);
+        const rowActions = getActionsForEntity({});
+        const collapsedActions = rowActions.filter(a => a.collapsed !== false);
+        const uncollapsedActions = rowActions.filter(a => a.collapsed === false);
         const actionsWidth = uncollapsedActions.length * (largeLayout ? 40 : 30);
         return (largeLayout ? (80 + actionsWidth) : (70 + actionsWidth)) + (collapsedActions.length > 0 ? (largeLayout ? 40 : 30) : 0);
     }, [getActionsForEntity]);
 
-    const customEntityActions = useMemo(() => (collection.entityActions ?? EMPTY_ARRAY)
-        .map(action => resolveEntityAction(action, customizationController.entityActions))
-        .filter(Boolean) as EntityAction<M>[], [collection.entityActions, customizationController.entityActions]);
+    const customEntityActions = useMemo(() => (collection.rowActions ?? EMPTY_ARRAY)
+        .map(action => resolveRowAction(action, customizationController.rowActions))
+        .filter(Boolean) as RowAction<M>[], [collection.rowActions, customizationController.rowActions]);
 
     const tableRowActionsBuilder = useCallback(({
         entity,
@@ -902,7 +902,7 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
         width,
         frozen
     }: {
-        entity: Entity<any>,
+        entity: AdminRow<any>,
         size: CollectionSize,
         width: number,
         frozen?: boolean
@@ -931,7 +931,7 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
                 hideId={collection?.hideIdFromCollection}
                 onCollectionChange={updateLastDeleteTimestamp}
                 selectionController={usedSelectionController}
-                openEntityMode={openEntityMode}
+                openRowMode={openRowMode}
             />
         );
 
@@ -939,22 +939,22 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
         // kept the first collection, actions, open mode and
         // `selectionEnabled` they were built with.
     }, [updateLastDeleteTimestamp, usedSelectionController, customEntityActions, getActionsForEntity,
-        activeSelectionEnabled, unselectNavigatedEntity, collection, path, openEntityMode]);
+        activeSelectionEnabled, unselectNavigatedEntity, collection, path, openRowMode]);
 
     // What the cards and the kanban cards draw a record's actions from.
     const getCardActions = useCallback(
-        (entity: Entity<M>) => getActionsForEntity({ entity, customEntityActions }),
+        (entity: AdminRow<M>) => getActionsForEntity({ entity, customEntityActions }),
         [getActionsForEntity, customEntityActions]);
     const entityActionsScope = useMemo<EntityActionsScope<M>>(() => ({
         getActions: getCardActions,
         collection,
         path,
-        openEntityMode,
+        openRowMode,
         selectionController: usedSelectionController,
         onCollectionChange: updateLastDeleteTimestamp,
         highlightRow: setHighlightedId,
         unhighlightRow: unselectNavigatedEntity
-    }), [getCardActions, collection, path, openEntityMode, usedSelectionController, updateLastDeleteTimestamp, unselectNavigatedEntity]);
+    }), [getCardActions, collection, path, openRowMode, usedSelectionController, updateLastDeleteTimestamp, unselectNavigatedEntity]);
 
     // Built once per change rather than once per render: each of these is a
     // prop of the table (and of the other views), and a new array or a new
@@ -975,7 +975,7 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
         path={path}
         idPath={path}
         collection={collection}
-        openEntityMode={openEntityMode}/>, [path, collection, openEntityMode]);
+        openRowMode={openRowMode}/>, [path, collection, openRowMode]);
 
 
     // What "select all matching" would stand for right now. `docsCount` is
@@ -1124,7 +1124,7 @@ parentEntityIds,
         resolvedCustomViews,
         viewMode,
         activeCustomView,
-        openEntityMode,
+        openRowMode,
         onViewModeChange,
         listSize,
         cardSize,

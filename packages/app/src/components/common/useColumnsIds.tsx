@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 ;
 import { getChildViewDeclaringProperties, getSubcollections, getDeclaredPrimaryKeys } from "@corabase/cms-types";
-import { getAdminEntityChildViews } from "../../collections/collection_view_config";
+import { getAdminRowChildViews } from "../../collections/collection_view_config";
 import type { AdminCollection, Property, MapProperty, Properties, RelationProperty } from "@corabase/cms-types";
 import { getPropertyInPath } from "../../collections/property-path";
 import { isDisabled } from "../../collections/property_presentation";
@@ -12,7 +12,7 @@ export type PropertyColumnConfig = {
 };
 
 /**
- * The key of the table column `CollectionPanel`'s `rowActions` adds, as an
+ * The key of the table column `CollectionPanel`'s `renderRowActions` adds, as an
  * additional field. Always the last column, whatever order is saved: an order
  * saved before the panel had row actions does not hide them.
  *
@@ -301,7 +301,7 @@ export function getColumnKeysForProperty(property: Property, key: string, disabl
  * An `additionalFields` entry is a computed column of the collection views,
  * and the record already shows the values it is computed from, so it is laid
  * out here only where it is asked for: named in the form's `sections` or
- * `sidebar`, or in `named` — the `fields` a `RecordForm` or `RecordDetail` is
+ * `sidebar`, or in `named` — the `fields` a `RowForm` or `RowDetail` is
  * given. A custom layout places one with `<FormField name>`.
  */
 export function getFormFieldKeys(collection: AdminCollection, named?: readonly string[]): string[] {
@@ -312,11 +312,11 @@ export function getFormFieldKeys(collection: AdminCollection, named?: readonly s
     // dropdown. `renderInForm` is how a project that wants the picker asks for
     // it back — opt in, because the tab is the default.
     //
-    // Only a tab that is drawn: a target marked `hideFromEntityViews` gets
+    // Only a tab that is drawn: a target marked `hideFromRowViews` gets
     // none, so its picker is the relation's one surface — without it a post's
     // tags could be edited nowhere.
-    const hiddenTabs = new Set(getAdminEntityChildViews(collection)
-        .filter(view => view.collection.hideFromEntityViews)
+    const hiddenTabs = new Set(getAdminRowChildViews(collection)
+        .filter(view => view.collection.hideFromRowViews)
         .map(view => view.key));
     const consumedByChildView = new Set([...getChildViewDeclaringProperties(collection)]
         .filter(([viewKey]) => !hiddenTabs.has(viewKey))

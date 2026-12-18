@@ -9,4 +9,4 @@ export { securityRulesFromRls } from "./rls";
 export { customizeTable } from "./customize_table";
 export { applyTableCustomization, applyTableCustomizations } from "./apply_customization";
 export type { TableCollection } from "./apply_customization";
-export { updateRecord } from "./update_record";
+export { updateRow } from "./update_record";

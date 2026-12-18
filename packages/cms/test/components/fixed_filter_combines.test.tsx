@@ -5,7 +5,7 @@ import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { FilterValues } from "@corabase/types";
-import type { EntityTableController, Properties } from "@corabase/cms-types";
+import type { AdminTableController, Properties } from "@corabase/cms-types";
 
 /**
  * A collection's `fixedFilter` scopes the view; the user's filters combine with

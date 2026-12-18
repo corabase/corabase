@@ -1,8 +1,8 @@
-export { EntityForm } from "./EntityForm";
-export type { EntityFormProps, OnSavedParams } from "../types/components/EntityFormProps";
+export { AdminRowForm } from "./EntityForm";
+export type { AdminRowFormProps, OnSavedParams } from "../types/components/EntityFormProps";
 
-export { EntityFormBinding } from "./EntityFormBinding";
-export type { EntityFormBindingProps } from "./EntityFormBinding";
+export { RowFormBinding } from "./EntityFormBinding";
+export type { RowFormBindingProps } from "./EntityFormBinding";
 
 export { SelectFieldBinding } from "./field_bindings/SelectFieldBinding";
 export { MultiSelectFieldBinding } from "./field_bindings/MultiSelectFieldBinding";
@@ -34,9 +34,9 @@ export {
     extractTouchedValues,
     removeEmptyContainers,
     getChanges,
-    getInitialEntityValues,
+    getInitialRowValues,
     zodToFormErrors,
-    // What `EntityFormBinding` opens with and keeps: the link a child created
+    // What `RowFormBinding` opens with and keeps: the link a child created
     // from its parent's tab takes, and the edit it carries or backs up, whole.
     // A copy of `Entity.Form` that rebuilt these would bring back the drafts
     // that resurrected deleted items.

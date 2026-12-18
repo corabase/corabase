@@ -4,7 +4,7 @@
 import React from "react";
 import { beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { AdminCollection, EntityAction, EntityActionClickProps, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowAction, RowActionClickProps, AdminRow } from "@corabase/cms-types";
 
 /**
  * An entity action's `isEnabled` holds on a collection's rows, not only in the
@@ -26,7 +26,7 @@ jest.mock("@corabase/app", () => {
         useTranslation: () => ({ t: (key: string) => key }),
         useSlot: () => [],
         getIcon: () => null,
-        getEntityFromCache: () => undefined,
+        getRowFromCache: () => undefined,
         getLocalChangesBackup: () => false
     };
     return new Proxy({}, {
@@ -60,16 +60,16 @@ const posts: AdminCollection = {
     }
 };
 
-const published: Entity<Post> = {
+const published: AdminRow<Post> = {
     id: "7",
     path: "posts",
     values: { status: "published", published_on: new Date("2026-11-08T00:00:00.000Z") }
 };
 
 const publishClicked = jest.fn();
-const isEnabled = jest.fn((props: EntityActionClickProps<Record<string, unknown>>) => props.row?.status === "draft");
+const isEnabled = jest.fn((props: RowActionClickProps<Record<string, unknown>>) => props.row?.status === "draft");
 
-function publishAction(collapsed: boolean): EntityAction {
+function publishAction(collapsed: boolean): RowAction {
     return {
         key: "publish",
         name: "Publish",
@@ -80,7 +80,7 @@ function publishAction(collapsed: boolean): EntityAction {
     };
 }
 
-function renderRow(action: EntityAction) {
+function renderRow(action: RowAction) {
     return render(
         <CollectionRowActions
             entity={published}
@@ -89,7 +89,7 @@ function renderRow(action: EntityAction) {
             width={140}
             size="m"
             actions={[action]}
-            openEntityMode="side_panel"/>
+            openRowMode="side_panel"/>
     );
 }
 
@@ -144,8 +144,8 @@ describe("CollectionRowActions — isEnabled", () => {
  */
 describe("CollectionRowActions — path", () => {
     it("hands an action the record's own path where the table has none", () => {
-        const clicked = jest.fn<(props: EntityActionClickProps<Record<string, unknown>>) => void>();
-        const address: Entity<Record<string, unknown>> = { id: "a1", path: "users/u1/addresses", values: { status: "draft" } };
+        const clicked = jest.fn<(props: RowActionClickProps<Record<string, unknown>>) => void>();
+        const address: AdminRow<Record<string, unknown>> = { id: "a1", path: "users/u1/addresses", values: { status: "draft" } };
         render(
             <CollectionRowActions
                 entity={address}
@@ -153,7 +153,7 @@ describe("CollectionRowActions — path", () => {
                 width={140}
                 size="m"
                 actions={[{ key: "open", name: "Open", collapsed: false, onClick: (props) => clicked(props) }]}
-                openEntityMode="side_panel"/>
+                openRowMode="side_panel"/>
         );
         fireEvent.click(screen.getAllByRole("button").find(b => !b.hasAttribute("aria-haspopup"))!);
         expect(clicked.mock.calls[0][0]).toMatchObject({ path: "users/u1/addresses", id: "a1" });

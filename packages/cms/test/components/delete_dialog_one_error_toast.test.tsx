@@ -11,7 +11,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { AdminCollection, EntitySelection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRowSelection, AdminRow } from "@corabase/cms-types";
 
 const toasts: { type: string; title?: string; message?: string }[] = [];
 
@@ -19,9 +19,9 @@ jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useData: () => ({ table: () => ({}) }),
         useSnackbarController: () => ({ open: (t: { type: string; title?: string; message?: string }) => toasts.push(t), close: () => undefined }),
-        deleteEntityWithCallbacks: async ({ entity, onDeleteFailure }: {
-            entity: Entity<Record<string, unknown>>;
-            onDeleteFailure: (entity: Entity<Record<string, unknown>>, e: Error) => void;
+        deleteRowWithCallbacks: async ({ entity, onDeleteFailure }: {
+            entity: AdminRow<Record<string, unknown>>;
+            onDeleteFailure: (entity: AdminRow<Record<string, unknown>>, e: Error) => void;
         }) => {
             if (Number(entity.id) % 4 === 0) return true;
             onDeleteFailure(entity, new Error(`Cannot delete: product ${entity.id} is referenced by "orders".`));
@@ -36,13 +36,13 @@ jest.mock("@corabase/app", () => {
     });
 });
 jest.mock("../../src/hooks", () => ({ useAdminContext: () => ({}) }));
-jest.mock("../../src/components/EntityViewBinding", () => ({ EntityViewBinding: () => null }));
+jest.mock("../../src/components/EntityViewBinding", () => ({ RowViewBinding: () => null }));
 
 import { CorabaseI18nProvider } from "@corabase/app";
 import { DeleteEntityDialog } from "../../src/components/DeleteEntityDialog";
 
 const collection: AdminCollection<Record<string, unknown>> = { slug: "products", name: "Products", properties: {} };
-const rows = Array.from({ length: 40 }, (_, i): Entity<Record<string, unknown>> => ({ id: String(i + 1), path: "products", values: {} }));
+const rows = Array.from({ length: 40 }, (_, i): AdminRow<Record<string, unknown>> => ({ id: String(i + 1), path: "products", values: {} }));
 
 describe("DeleteEntityDialog — a bulk delete with failures", () => {
     it("opens one snackbar, naming how many rows failed and the first reason", async () => {
@@ -50,7 +50,7 @@ describe("DeleteEntityDialog — a bulk delete with failures", () => {
         render(
             <CorabaseI18nProvider locale="en">
                 <DeleteEntityDialog
-                    target={{ type: "entities", entities: rows } as EntitySelection<Record<string, unknown>>}
+                    target={{ type: "entities", entities: rows } as AdminRowSelection<Record<string, unknown>>}
                     path="products"
                     collection={collection}
                     open={true}

@@ -1,5 +1,5 @@
 import { FindParams, MAX_LIST_LIMIT } from "@corabase/types";
-import { Entity } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 import { EntityPageAccessor, forEachEntityPage, walkEntityPages } from "../../util/entity_pages";
 
 /**
@@ -43,13 +43,13 @@ export interface FetchAllForExportParams<M extends Record<string, unknown>> {
  *
  * @throws When more than `maxRows` rows match.
  */
-export async function fetchAllEntitiesForExport<M extends Record<string, unknown>>({
+export async function fetchAllRowsForExport<M extends Record<string, unknown>>({
     accessor,
     params,
     pageSize = EXPORT_PAGE_SIZE,
     maxRows = MAX_EXPORT_ROWS,
     onProgress
-}: FetchAllForExportParams<M>): Promise<Entity<M>[]> {
+}: FetchAllForExportParams<M>): Promise<AdminRow<M>[]> {
     return walkEntityPages<M>({
         accessor,
         params,
@@ -61,7 +61,7 @@ export async function fetchAllEntitiesForExport<M extends Record<string, unknown
 }
 
 /**
- * {@link fetchAllEntitiesForExport}, handing each page to `onPage` as it is
+ * {@link fetchAllRowsForExport}, handing each page to `onPage` as it is
  * read instead of collecting every row: for an export that writes its file as
  * it goes (CSV), so that what it holds is the file and one page, not every
  * entity in it.
@@ -76,7 +76,7 @@ export async function forEachEntityPageForExport<M extends Record<string, unknow
     onProgress,
     onPage
 }: FetchAllForExportParams<M> & {
-    onPage: (page: Entity<M>[]) => void | Promise<void>;
+    onPage: (page: AdminRow<M>[]) => void | Promise<void>;
 }): Promise<void> {
     return forEachEntityPage<M>({
         accessor,

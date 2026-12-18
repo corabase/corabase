@@ -9,7 +9,7 @@ import {
 } from "@corabase/app";
 import { useAdminContext } from "../../hooks";
 import { User } from "@corabase/types";
-import { ExportConfig, CorabaseContext, AdminCollection, SelectionQuery, getDefaultValuesFor, Entity } from "@corabase/cms-types";
+import { ExportConfig, CorabaseContext, AdminCollection, SelectionQuery, getDefaultValuesFor, AdminRow } from "@corabase/cms-types";
 import {
     Alert,
     BooleanSwitchWithLabel,
@@ -27,8 +27,8 @@ import {
     RadioGroupItem,
     Tooltip
 } from "@corabase/ui";
-import { createCsvExportWriter, downloadBlob, downloadEntitiesExport } from "./export";
-import { fetchAllEntitiesForExport, forEachEntityPageForExport, MAX_EXPORT_ROWS } from "./fetch_export_data";
+import { createCsvExportWriter, downloadBlob, downloadRowsExport } from "./export";
+import { fetchAllRowsForExport, forEachEntityPageForExport, MAX_EXPORT_ROWS } from "./fetch_export_data";
 import { resolveAdditionalExportValues } from "./additional_fields";
 import { resolveEntitySelection, selectionQueryToFindParams } from "../../selection/resolve_selection";
 import type { BuiltInCollectionActionProps } from "../../components/CollectionViewBinding/builtin_action_props";
@@ -101,7 +101,7 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
         setOpen(false);
     }, [setOpen]);
 
-    const fetchAdditionalFields = useCallback((entities: Entity<M>[]) => resolveAdditionalExportValues({
+    const fetchAdditionalFields = useCallback((entities: AdminRow<M>[]) => resolveAdditionalExportValues({
         entities,
         collection,
         exportFields: exportConfig?.additionalFields,
@@ -127,7 +127,7 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
                 ...collection.additionalFields?.map(field => field.key) ?? []
             ];
             const defaultValues = includeUndefinedValues ? getDefaultValuesFor(collection.properties) : undefined;
-            const withDefaults = (data: Entity<M>[]) => defaultValues
+            const withDefaults = (data: AdminRow<M>[]) => defaultValues
                 ? data.map(entity => ({
                     ...entity,
                     values: { ...defaultValues,
@@ -164,7 +164,7 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
                     flattenArrays,
                     dateExportType
                 });
-                const writePage = async (page: Entity<M>[]) => {
+                const writePage = async (page: AdminRow<M>[]) => {
                     writer.addPage(withDefaults(page), await fetchAdditionalFields(page));
                 };
                 if (exportSelection) {
@@ -176,8 +176,8 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
             } else {
                 const data = exportSelection
                     ? await resolveSelected(exportSelection)
-                    : await fetchAllEntitiesForExport<M>({ accessor, params: findParams, onProgress });
-                downloadEntitiesExport({
+                    : await fetchAllRowsForExport<M>({ accessor, params: findParams, onProgress });
+                downloadRowsExport({
                     data: withDefaults(data),
                     additionalData: await fetchAdditionalFields(data),
                     properties: collection.properties,

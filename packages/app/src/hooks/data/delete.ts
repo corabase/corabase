@@ -1,6 +1,6 @@
 
 import { User } from "@corabase/types";
-import { CorabaseContext, AdminCollection, Entity, CorabaseData } from "@corabase/cms-types";
+import { CorabaseContext, AdminCollection, AdminRow, CorabaseData } from "@corabase/cms-types";
 import { deleteWithCallbacks } from "./writeCallbacks";
 import { toWireRow } from "../../util/wire_row";
 
@@ -8,10 +8,10 @@ import { toWireRow } from "../../util/wire_row";
  * @internal
  */
 export type DeleteEntityWithCallbacksProps<M extends Record<string, any>, USER extends User = User> = {
-    entity: Entity<M>;
+    entity: AdminRow<M>;
     collection?: AdminCollection<M>;
-    onDeleteSuccess?: (entity: Entity<M>) => void;
-    onDeleteFailure?: (entity: Entity<M>, e: Error) => void;
+    onDeleteSuccess?: (entity: AdminRow<M>) => void;
+    onDeleteFailure?: (entity: AdminRow<M>, e: Error) => void;
 }
 
 /**
@@ -25,7 +25,7 @@ export type DeleteEntityWithCallbacksProps<M extends Record<string, any>, USER e
  * Which matters most for a collection on a `direct`/`custom` transport, where
  * the panel talks to the store itself and no server sees the delete at all —
  * before this ran them, such a collection had no delete callbacks anywhere.
- * This function has been named `deleteEntityWithCallbacks` since it was written
+ * This function has been named `deleteRowWithCallbacks` since it was written
  * and did not run any; it even took a `callbacks` prop and ignored it.
  *
  * A `beforeDelete` that throws blocks the delete, exactly as the server's does:
@@ -40,7 +40,7 @@ export type DeleteEntityWithCallbacksProps<M extends Record<string, any>, USER e
  * @param context
  * @internal
  */
-export async function deleteEntityWithCallbacks<M extends Record<string, any>, USER extends User>({
+export async function deleteRowWithCallbacks<M extends Record<string, any>, USER extends User>({
     data,
     entity,
     collection,

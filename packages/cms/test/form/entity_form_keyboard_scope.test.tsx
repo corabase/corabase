@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render } from "@testing-library/react";
-import type { AdminCollection, EntityCustomViewParams, FormContext, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -16,7 +16,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -28,7 +28,7 @@ jest.mock("@corabase/app", () => {
     });
 });
 
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { rowOf, saving } from "../helpers/form_rows";
 
 /**
@@ -46,13 +46,13 @@ const collection: AdminCollection = { slug: "posts", name: "Posts", properties: 
 
 const contexts: Record<string, FormContext<Post>> = {};
 
-function formFor(id: string, onSubmit: (values: Post) => Promise<Entity<Post>>) {
-    function Capture({ formContext }: EntityCustomViewParams<Post>) {
+function formFor(id: string, onSubmit: (values: Post) => Promise<AdminRow<Post>>) {
+    function Capture({ formContext }: RowCustomViewParams<Post>) {
         contexts[id] = formContext;
         return <input data-testid={`field-${id}`}/>;
     }
     const entity = { id, path: "posts", values: { title: "Stored" } };
-    return <EntityForm<Post>
+    return <AdminRowForm<Post>
         key={id}
         path="posts"
         id={id}

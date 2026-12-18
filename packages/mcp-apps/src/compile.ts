@@ -32,13 +32,21 @@ export type AppModules = Readonly<Record<string, "*" | readonly string[]>>;
  */
 export type AppModuleAliases = Readonly<Record<string, string>>;
 
+/**
+ * Export names a stored app imports that a module no longer lists, by module,
+ * each with the name it is now: `MCP_APP_EXPORT_ALIASES` in `@corabase/types`
+ * (`RecordForm` → `RowForm`), which the server passes in. An aliased name is
+ * served when the name it became is; a refusal names the list only.
+ */
+export type AppExportAliases = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
 /** What compiling an app answers: the code to run, or why there is none. */
 export type AppCompileResult = { ok: true; code: string } | { ok: false; error: string };
 
 /** The longest app the view takes. A screen of this size is a page to build, not a view to open. */
 export const MAX_APP_SOURCE = 60_000;
 
-export function compileApp(source: string, modules: AppModules, aliases: AppModuleAliases = {}): AppCompileResult {
+export function compileApp(source: string, modules: AppModules, aliases: AppModuleAliases = {}, exportAliases: AppExportAliases = {}): AppCompileResult {
     const moduleOf = (name: string): string => Object.hasOwn(aliases, name) ? aliases[name] : name;
     if (source.length > MAX_APP_SOURCE) {
         return { ok: false, error: `The app is ${source.length} characters; the view takes at most ${MAX_APP_SOURCE}.` };
@@ -66,7 +74,7 @@ export function compileApp(source: string, modules: AppModules, aliases: AppModu
                 + `It provides ${Object.keys(modules).filter(name => name !== "react/jsx-runtime").map(name => `"${name}"`).join(", ")}.`
         };
     }
-    const unserved = unservedImport(source, modules, moduleOf);
+    const unserved = unservedImport(source, modules, moduleOf, exportAliases);
     if (unserved) return { ok: false, error: unserved };
     if (!/\bexports\.default\s*=/.test(code)) {
         return { ok: false, error: "The app has no default export. Export the component the view draws: `export default function App() { … }`." };
@@ -81,12 +89,14 @@ export function compileApp(source: string, modules: AppModules, aliases: AppModu
  * A module imported by an alias is named as the source wrote it, and what it
  * serves under the name of the list.
  */
-function unservedImport(source: string, modules: AppModules, moduleOf: (name: string) => string): string | undefined {
+function unservedImport(source: string, modules: AppModules, moduleOf: (name: string) => string, exportAliases: AppExportAliases): string | undefined {
     for (const match of source.matchAll(/(^|[;\n])\s*import\s+(?!type\s)([\w$\s{},*]+?)\s+from\s*(['"])([^'"]+)\3/g)) {
         const module = moduleOf(match[4]);
         const served = modules[module];
         if (served === undefined || served === "*") continue;
-        const missing = importedNames(match[2]).find(name => !served.includes(name));
+        const renamed = Object.hasOwn(exportAliases, module) ? exportAliases[module] : {};
+        const missing = importedNames(match[2])
+            .find(name => !served.includes(Object.hasOwn(renamed, name) ? renamed[name] : name));
         if (missing === undefined) continue;
         const line = source.slice(0, (match.index ?? 0) + match[0].indexOf("import")).split("\n").length;
         return `The app imports ${missing === "default" ? "a default export" : `"${missing}"`} from "${match[4]}" (line ${line}), `

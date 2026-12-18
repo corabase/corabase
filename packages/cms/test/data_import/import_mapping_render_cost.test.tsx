@@ -34,7 +34,7 @@ jest.mock("../../src/components/field_configs", () => {
 });
 
 jest.mock("@corabase/app", () => {
-    const customization = { plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] };
     const snackbar = { open: () => undefined, close: () => undefined };
     const translation = { t: (key: string) => key };
     const overrides: Record<string, unknown> = {

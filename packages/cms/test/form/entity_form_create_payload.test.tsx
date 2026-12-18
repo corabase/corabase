@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render, waitFor } from "@testing-library/react";
-import type { AdminCollection, EntityCustomViewParams, FormContext, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext, AdminRow } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -16,7 +16,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -28,7 +28,7 @@ jest.mock("@corabase/app", () => {
     });
 });
 
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { rowOf, saving } from "../helpers/form_rows";
 
 /**
@@ -56,21 +56,21 @@ const collection: AdminCollection = {
 };
 
 let context: FormContext<Post>;
-function Capture({ formContext }: EntityCustomViewParams<Post>) {
+function Capture({ formContext }: RowCustomViewParams<Post>) {
     context = formContext;
     return null;
 }
 
 async function createWith(edit: (formContext: FormContext<Post>) => void): Promise<Post> {
     const payloads: Post[] = [];
-    render(<EntityForm<Post>
+    render(<AdminRowForm<Post>
         path="posts"
         collection={collection}
         initialStatus="new"
         Builder={Capture}
         onSubmit={saving(async (values: Post) => {
             payloads.push(values);
-            return { id: "1", path: "posts", values } as Entity<Post>;
+            return { id: "1", path: "posts", values } as AdminRow<Post>;
         })}/>);
     await act(async () => {
         edit(context);
@@ -82,7 +82,7 @@ async function createWith(edit: (formContext: FormContext<Post>) => void): Promi
     return payloads[0];
 }
 
-describe("EntityForm: what a create sends", () => {
+describe("AdminRowForm: what a create sends", () => {
     it("leaves out the empty values nobody set, so column defaults apply", async () => {
         const payload = await createWith(c => c.setFieldValue("title", "Hello"));
         expect(payload).toEqual({ title: "Hello", status: "draft", featured: false, tags: [] });

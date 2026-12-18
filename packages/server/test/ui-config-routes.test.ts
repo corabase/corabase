@@ -138,6 +138,15 @@ describe("the database target (deployed)", () => {
         expect((await res.json()).error.details.problems.map((p: { path: string }) => p.path)).toEqual(["defaultSize", "fields.title.columnWidth"]);
     });
 
+    it("stores what a panel built before 1.0 writes under the keys renamed for 1.0", async () => {
+        const { call, store } = harness({ user: ADMIN });
+        const res = await call("PUT", "/workspace/posts", { preferences: { openEntityMode: "dialog", entityActions: ["archive"], fields: { author: { includeEntityLink: true } } } });
+        expect(res.status).toBe(200);
+        expect(await store!.list({ scope: "workspace" })).toEqual({
+            tables: { posts: { openRowMode: "dialog", rowActions: ["archive"], fields: { author: { includeRowLink: true } } } }
+        });
+    });
+
     it("refuses a slug that is not one", async () => {
         const { call } = harness({ user: ADMIN });
         expect((await call("PUT", "/workspace/..%2Fetc", { preferences: {} })).status).toBe(400);
@@ -182,6 +191,14 @@ describe("the file target (development)", () => {
 
         const listed = await (await call("GET", "")).json();
         expect(listed).toMatchObject({ workspaceTarget: "file", file: UI_CONFIG_FILE, workspace: { tables: { authors: { icon: "Person" } } } });
+    });
+
+    it("reads a ui-config.json written before 1.0 under the renamed keys", async () => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify({ tables: { posts: { hideFromEntityViews: true, defaultEntityAction: "view" } } }));
+        const { call } = harness({ user: ADMIN, workspaceFile: file });
+        const listed = await (await call("GET", "")).json();
+        expect(listed).toMatchObject({ workspace: { tables: { posts: { hideFromRowViews: true, defaultRowAction: "view" } } } });
     });
 
     it("keeps a user's own preferences in the database", async () => {

@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { SelectedCellProps, StringProperty, Entity } from "@corabase/cms-types";
+import type { SelectedCellProps, StringProperty, AdminRow } from "@corabase/cms-types";
 import type { DataCollectionTableController, OnCellValueChangeParams } from "@corabase/app";
 
 /**
@@ -63,7 +63,7 @@ function selectionStore() {
 }
 
 function renderCell(stored: string,
-    onValueChange: (params: OnCellValueChangeParams<unknown, Entity<Record<string, unknown>>>) => void = () => undefined) {
+    onValueChange: (params: OnCellValueChangeParams<unknown, AdminRow<Record<string, unknown>>>) => void = () => undefined) {
     const store = selectionStore();
     const controller: DataCollectionTableController<Record<string, unknown>> = {
         selectionStore: store,

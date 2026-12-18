@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import type { CollectionConfig } from "@corabase/cms-types";
-import { EntityRelation } from "@corabase/cms-types";
+import { RowRelation } from "@corabase/cms-types";
 import { copyRow, fromWireRow, toWireRow } from "../src/util/wire_row";
 
 const people = {
@@ -58,7 +58,7 @@ describe("toWireRow", () => {
         const row = toWireRow({
             id: "t1",
             assigneeId: "p1",
-            assignee: new EntityRelation("p2", "people")
+            assignee: new RowRelation("p2", "people")
         }, tasks);
         expect(row).toEqual({ id: "t1", assigneeId: "p2" });
     });
@@ -66,14 +66,14 @@ describe("toWireRow", () => {
     it("nests a loaded belongsTo target under the relation's name, as REST's include does, beside its foreign key", () => {
         const row = toWireRow({
             id: "t1",
-            assignee: new EntityRelation("p2", "people", { id: "p2", path: "people", values: { id: "p2", name: "Ada" } })
+            assignee: new RowRelation("p2", "people", { id: "p2", path: "people", values: { id: "p2", name: "Ada" } })
         }, tasks);
         expect(row).toEqual({ id: "t1", assigneeId: "p2", assignee: { id: "p2", name: "Ada" } });
     });
 
     it("converts a loaded target by its own collection, and a target the socket delivered flat", () => {
         const flat = toWireRow({
-            assignee: new EntityRelation("p2", "people", { name: "Ada", joinedAt: new Date("2026-01-02T00:00:00.000Z") })
+            assignee: new RowRelation("p2", "people", { name: "Ada", joinedAt: new Date("2026-01-02T00:00:00.000Z") })
         }, tasks);
         expect(flat).toEqual({ assigneeId: "p2", assignee: { name: "Ada", joinedAt: "2026-01-02T00:00:00.000Z" } });
     });
@@ -97,15 +97,15 @@ describe("toWireRow", () => {
         } as CollectionConfig;
         const row = toWireRow({
             id: "t1",
-            assignee: new EntityRelation("ada", "people", { id: "ada", path: "people", values: { code: "ada", name: "Ada" } })
+            assignee: new RowRelation("ada", "people", { id: "ada", path: "people", values: { code: "ada", name: "Ada" } })
         }, tasksByCode);
         expect(row).toEqual({ id: "t1", assigneeCode: "ada", assignee: { code: "ada", name: "Ada" } });
     });
 
     it("converts a loaded target's own loaded relations the same way, with no `id` added at any depth", () => {
-        const assignee = new EntityRelation("p2", "people", { id: "p2", path: "people", values: { name: "Ada" } });
+        const assignee = new RowRelation("p2", "people", { id: "p2", path: "people", values: { name: "Ada" } });
         const row = toWireRow({
-            tasks: [new EntityRelation("t1", "tasks", { id: "t1", path: "tasks", values: { title: "Plan", assignee } })]
+            tasks: [new RowRelation("t1", "tasks", { id: "t1", path: "tasks", values: { title: "Plan", assignee } })]
         }, peopleWithTasks);
         expect(row).toEqual({ tasks: [{ title: "Plan", assigneeId: "p2", assignee: { name: "Ada" } }] });
     });
@@ -114,19 +114,19 @@ describe("toWireRow", () => {
         const row = toWireRow({
             id: "p1",
             tasks: [
-                new EntityRelation("t1", "tasks", { id: "t1", path: "tasks", values: { id: "t1", title: "Plan", due: new Date("2026-11-08") } }),
-                new EntityRelation("t3", "tasks", { id: "t3", path: "tasks", values: { id: "t3", title: "Ship" } })
+                new RowRelation("t1", "tasks", { id: "t1", path: "tasks", values: { id: "t1", title: "Plan", due: new Date("2026-11-08") } }),
+                new RowRelation("t3", "tasks", { id: "t3", path: "tasks", values: { id: "t3", title: "Ship" } })
             ]
         }, peopleWithTasks);
         expect(row).toEqual({ id: "p1", tasks: [{ id: "t1", title: "Plan", due: "2026-11-08" }, { id: "t3", title: "Ship" }] });
-        expect(toWireRow({ tasks: [new EntityRelation("t2", "tasks")] }, peopleWithTasks)).toEqual({ tasks: ["t2"] });
+        expect(toWireRow({ tasks: [new RowRelation("t2", "tasks")] }, peopleWithTasks)).toEqual({ tasks: ["t2"] });
     });
 
     it("lists a to-many relation all as rows or all as ids: ids where any target was not loaded", () => {
         const row = toWireRow({
             tasks: [
-                new EntityRelation("t1", "tasks", { id: "t1", path: "tasks", values: { title: "Plan" } }),
-                new EntityRelation("t2", "tasks")
+                new RowRelation("t1", "tasks", { id: "t1", path: "tasks", values: { title: "Plan" } }),
+                new RowRelation("t2", "tasks")
             ]
         }, peopleWithTasks);
         expect(row).toEqual({ tasks: ["t1", "t2"] });
@@ -134,7 +134,7 @@ describe("toWireRow", () => {
 
     it("leaves the loaded targets out of a row that is written", () => {
         const row = toWireRow({
-            assignee: new EntityRelation("p2", "people", { id: "p2", path: "people", values: { name: "Ada" } })
+            assignee: new RowRelation("p2", "people", { id: "p2", path: "people", values: { name: "Ada" } })
         }, tasks, { included: false });
         expect(row).toEqual({ assigneeId: "p2" });
     });
@@ -162,7 +162,7 @@ describe("toWireRow", () => {
 });
 
 describe("fromWireRow", () => {
-    const assignee = new EntityRelation("p2", "people", { id: "p2", path: "people", values: { name: "Ada" } });
+    const assignee = new RowRelation("p2", "people", { id: "p2", path: "people", values: { name: "Ada" } });
     const updatedAt = new Date("2026-11-08T09:30:00.000Z");
     const values = { id: "t1", title: "Plan", assignee, updatedAt };
 
@@ -184,8 +184,8 @@ describe("fromWireRow", () => {
     it("turns a changed foreign key back into the relation", () => {
         const sent = toWireRow(values, tasks);
         const out = fromWireRow(values, sent, { ...sent, assigneeId: "p9" }, tasks, "tasks");
-        expect(out.assignee).toBeInstanceOf(EntityRelation);
-        expect((out.assignee as EntityRelation).id).toBe("p9");
+        expect(out.assignee).toBeInstanceOf(RowRelation);
+        expect((out.assignee as RowRelation).id).toBe("p9");
     });
 
     it("drops what the row dropped", () => {
@@ -198,7 +198,7 @@ describe("fromWireRow", () => {
 describe("toWireRow, where the relation and its foreign key disagree", () => {
     it("lets the relation decide its foreign key, whichever key the values list first", () => {
         // A form that changed the relation leaves the foreign key it was read with behind.
-        const row = toWireRow({ assignee: new EntityRelation("p2", "people"), assigneeId: "p1" }, tasks);
+        const row = toWireRow({ assignee: new RowRelation("p2", "people"), assigneeId: "p1" }, tasks);
         expect(row.assigneeId).toBe("p2");
     });
 
@@ -210,7 +210,7 @@ describe("toWireRow, where the relation and its foreign key disagree", () => {
 
     it("keeps a loaded target's own id, with its column's type", () => {
         const row = toWireRow({
-            assignee: new EntityRelation("5", "people", { id: 5, path: "people", values: { id: 5, name: "Ada" } })
+            assignee: new RowRelation("5", "people", { id: 5, path: "people", values: { id: 5, name: "Ada" } })
         }, tasks);
         expect(row.assignee).toEqual({ id: 5, name: "Ada" });
     });
@@ -245,7 +245,7 @@ describe("fromWireRow, for a row edited in place", () => {
         title: "Plan",
         tags: ["a"],
         meta: { note: "ok" },
-        assignee: new EntityRelation("p2", "people", { id: "p2", path: "people", values: { name: "Ada" } })
+        assignee: new RowRelation("p2", "people", { id: "p2", path: "people", values: { name: "Ada" } })
     };
 
     it("hands the values back as they were for an untouched copy, nested maps and arrays included", () => {

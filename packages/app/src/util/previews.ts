@@ -47,7 +47,7 @@ function isHiddenProperty(property: Property | undefined): boolean {
  * not a statement that the first three columns summarise a record, and reading
  * it as one is how a card ends up rendering somebody's entire biography.
  */
-export function getEntityPreviewKeys(
+export function getRowPreviewKeys(
     authController: AuthController,
     targetCollection: AdminCollection<any>,
     fields: Record<string, PropertyConfig>,
@@ -163,10 +163,10 @@ export function getRelationIncludeParams(collection: AdminCollection<any>): stri
 
 /**
  * The property that fills the title slot for a collection. Ranking lives in
- * `@corabase/common`, shared with the admin package so both agree on what an
- * entity is called.
+ * `@corabase/common`, shared with the admin package so both agree on what a
+ * row is called. `@corabase/cms` re-exports this one implementation.
  */
-export function getEntityTitlePropertyKey<M extends Record<string, any>>(collection: AdminCollection<M>, propertyConfigs: Record<string, PropertyConfig>): string | undefined {
+export function getRowTitlePropertyKey<M extends Record<string, unknown>>(collection: AdminCollection<M>): string | undefined {
     return getTitlePropertyKey(collection as AdminCollection<Record<string, unknown>>);
 }
 

@@ -5,9 +5,9 @@ import { SlotValue, isFetchableImageUrl } from "../../src/components/CollectionV
 import {
     resolveCollectionSlotKeys,
     resolveEntitySlots,
-    type EntityPreviewSlots
+    type RowPreviewSlots
 } from "../../src/components/CollectionViewBinding/usePreviewSlots";
-import type { AdminCollection, EntityDisplay, Entity } from "@corabase/cms-types";
+import type { AdminCollection, RowDisplay, AdminRow } from "@corabase/cms-types";
 import { fakeAuthController } from "../helpers/fakes";
 
 /**
@@ -22,7 +22,7 @@ import { fakeAuthController } from "../helpers/fakes";
  *     property-less slot renders as text and that is right for a title.
  *   * `date` is documented for a card ("the same with the image on top") and a
  *     board card ("drops the image"), and rendered on neither.
- *   * `tags` had no slot at all. `EntityPreviewSlots` never carried the role, so
+ *   * `tags` had no slot at all. `RowPreviewSlots` never carried the role, so
  *     no view could render it however it was declared.
  *
  * These assert the resolution layer, which is where all three failed. What a
@@ -39,7 +39,7 @@ const IMAGE_PATH = "covers/cover.png";
  * onto the collection, so `display` sits at the top level here and not under
  * `admin`. `getDeclaredSource` reads `collection.display`.
  */
-function collectionWith(display: EntityDisplay): AdminCollection {
+function collectionWith(display: RowDisplay): AdminCollection {
     return {
         name: "Posts",
         singularName: "Post",
@@ -55,7 +55,7 @@ function collectionWith(display: EntityDisplay): AdminCollection {
     };
 }
 
-const entity = (values: Record<string, unknown>): Entity<Record<string, unknown>> => ({
+const entity = (values: Record<string, unknown>): AdminRow<Record<string, unknown>> => ({
     id: 1,
     path: "posts",
     values
@@ -66,9 +66,9 @@ const authController = fakeAuthController();
 const propertyConfigs = {};
 
 const slotsFor = (
-    display: EntityDisplay,
+    display: RowDisplay,
     values: Record<string, unknown>
-): EntityPreviewSlots => {
+): RowPreviewSlots => {
     const collection = collectionWith(display);
     return resolveEntitySlots(
         entity(values),

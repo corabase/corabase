@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { ArrayProperty, DateProperty, NumberProperty, Property, ReferenceProperty, RelationProperty, StringProperty, EntityReference, EntityRelation, Entity } from "@corabase/cms-types";
+import { ArrayProperty, DateProperty, NumberProperty, Property, ReferenceProperty, RelationProperty, StringProperty, RowReference, RowRelation, AdminRow } from "@corabase/cms-types";
 import { TableSize, useCustomizationController } from "@corabase/app";
 import {
     VirtualTableInput,
@@ -29,7 +29,7 @@ export interface TableFieldBindingProps<T = unknown> {
     selected: boolean;
     size: TableSize;
     align: "left" | "center" | "right";
-    entity: Entity<Record<string, unknown>>;
+    entity: AdminRow<Record<string, unknown>>;
     path: string;
     openPopup?: (cellRect: DOMRect | undefined) => void;
     /**
@@ -247,7 +247,7 @@ export function getTableBindingForProperty(
                         selected={selected}
                         open={open}
                         onOpenChange={onOpenChange}
-                        internalValue={internalValue as EntityReference}
+                        internalValue={internalValue as RowReference}
                         updateValue={updateValue}
                         disabled={disabled}
                         size={size}
@@ -255,7 +255,7 @@ export function getTableBindingForProperty(
                         multiselect={false}
                         previewProperties={(property as ReferenceProperty).admin?.previewProperties}
                         includeId={(property as ReferenceProperty).admin?.includeId}
-                        includeEntityLink={(property as ReferenceProperty).admin?.includeEntityLink}
+                        includeRowLink={(property as ReferenceProperty).admin?.includeRowLink}
                         fixedFilter={(property as ReferenceProperty).admin?.fixedFilter}
                     />
                     );
@@ -328,7 +328,7 @@ export function getTableBindingForProperty(
                                 open={open}
                                 onOpenChange={onOpenChange}
                                 disabled={disabled}
-                                internalValue={internalValue as EntityReference[]}
+                                internalValue={internalValue as RowReference[]}
                                 updateValue={updateValue}
                                 size={size}
                                 multiselect={true}
@@ -336,7 +336,7 @@ export function getTableBindingForProperty(
                                 previewProperties={refOfProp.admin?.previewProperties}
                                 fixedFilter={refOfProp.admin?.fixedFilter}
                                 includeId={refOfProp.admin?.includeId}
-                                includeEntityLink={refOfProp.admin?.includeEntityLink}
+                                includeRowLink={refOfProp.admin?.includeRowLink}
                             />
                         ),
                         opener: "dialog",
@@ -401,7 +401,7 @@ function RelationDialogBindingComponent({ propertyKey, internalValue, updateValu
             selected={selected}
             open={open}
             onOpenChange={onOpenChange}
-            internalValue={internalValue as EntityRelation}
+            internalValue={internalValue as RowRelation}
             updateValue={updateValue}
             disabled={disabled}
             size={size}
@@ -409,7 +409,7 @@ function RelationDialogBindingComponent({ propertyKey, internalValue, updateValu
             relation={relProp.relation!}
             previewProperties={relProp.admin?.previewProperties}
             includeId={relProp.admin?.includeId}
-            includeEntityLink={relProp.admin?.includeEntityLink}
+            includeRowLink={relProp.admin?.includeRowLink}
             fixedFilter={relProp.admin?.fixedFilter}
         />
     );
@@ -421,7 +421,7 @@ function RelationSelectorBindingComponent({ propertyKey, internalValue, updateVa
     return (
         <TableRelationSelectorField
             name={propertyKey}
-            internalValue={internalValue as EntityRelation}
+            internalValue={internalValue as RowRelation}
             updateValue={updateValue}
             disabled={disabled}
             relation={relProp.relation!}

@@ -1,12 +1,12 @@
 
 import type { FormContext } from "../types/fields";
-import type { EntityAction, AdminCollection } from "@corabase/cms-types";
+import type { RowAction, AdminCollection } from "@corabase/cms-types";
 import React from "react";
-import { Entity } from "@corabase/cms-types";
-import type { EntityFormActionsProps } from "../types/components/EntityFormActionsProps";
+import { AdminRow } from "@corabase/cms-types";
+import type { RowFormActionsProps } from "../types/components/EntityFormActionsProps";
 import { getIcon, useTranslation } from "@corabase/app";
-import { entityActionName } from "../util/entity_actions";
-import { rowOfEntity } from "@corabase/app";
+import { rowActionName } from "../util/entity_actions";
+import { rowOfAdminRow } from "@corabase/app";
 import {
     AlertCircleIcon,
     Button,
@@ -37,11 +37,11 @@ export function EntityFormActions({
     disabled,
     status,
     pluginActions,
-    openEntityMode,
+    openRowMode,
     navigateBack,
     formContext,
     showDefaultActions = true
-}: EntityFormActionsProps) {
+}: RowFormActionsProps) {
     const { t } = useTranslation();
 
     return buildBottomActions({
@@ -52,7 +52,7 @@ export function EntityFormActions({
         disabled,
         status,
         pluginActions,
-        openEntityMode,
+        openRowMode,
         navigateBack,
         formContext,
         formex,
@@ -64,13 +64,13 @@ export function EntityFormActions({
 type ActionsViewProps<M extends Record<string, unknown>> = {
     path: string,
     savingError: Error | undefined,
-    entity: Entity<M> | undefined,
-    formActions?: EntityAction[],
+    entity: AdminRow<M> | undefined,
+    formActions?: RowAction[],
     collection: AdminCollection,
     disabled: boolean,
     status: "new" | "existing" | "copy",
     pluginActions?: React.ReactNode[],
-    openEntityMode?: "side_panel" | "full_screen" | "split" | "dialog";
+    openRowMode?: "side_panel" | "full_screen" | "split" | "dialog";
     navigateBack: () => void;
     formContext: FormContext,
     formex: FormexController<Record<string, unknown>>;
@@ -89,7 +89,7 @@ function buildBottomActions<M extends Record<string, unknown>>({
     disabled,
     status,
     pluginActions,
-    openEntityMode,
+    openRowMode,
     navigateBack,
     formContext,
     formex,
@@ -99,14 +99,14 @@ function buildBottomActions<M extends Record<string, unknown>>({
 }: ActionsViewProps<M>) {
 
     const hasErrors = Object.keys(formex.errors).length > 0 && formex.submitCount > 0;
-    const entityActions = entity ? (formActions ?? []) : [];
+    const rowActions = entity ? (formActions ?? []) : [];
     const hasPluginActions = Boolean(pluginActions && (pluginActions as React.ReactNode[]).length > 0);
 
     // Nothing to show means no footer at all, rather than an empty bar pinned
     // over the last field. This is also what made `showDefaultActions` start
     // meaning something: it was accepted as a prop and then never read, so
     // passing `false` silently kept the buttons.
-    if (!showDefaultActions && !savingError && !entityActions.length && !hasPluginActions) {
+    if (!showDefaultActions && !savingError && !rowActions.length && !hasPluginActions) {
         return null;
     }
 
@@ -116,23 +116,23 @@ function buildBottomActions<M extends Record<string, unknown>>({
                 <Typography color={"error"}>{savingError.message}</Typography>
             </div>
         }
-        {entityActions.length > 0 && <div className="grow flex overflow-auto no-scrollbar">
-            {entityActions.map(action => (
-                <IconButton aria-label={entityActionName(action, t)}
+        {rowActions.length > 0 && <div className="grow flex overflow-auto no-scrollbar">
+            {rowActions.map(action => (
+                <IconButton aria-label={rowActionName(action, t)}
                     key={action.name}
                     onClick={(event: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
                         event.stopPropagation();
                         if (entity)
                             action.onClick({
                                 view: "form",
-                                row: rowOfEntity(entity, collection),
+                                row: rowOfAdminRow(entity, collection),
                                 id: String(entity.id),
                                 // The slug, not the stored path: see EditFormActions.
                                 path: path ?? collection.slug,
                                 collection: collection,
                                 context: undefined,
                                 sidePanelController: undefined,
-                                openEntityMode: openEntityMode,
+                                openRowMode: openRowMode,
                                 navigateBack,
                                 formContext
                             });

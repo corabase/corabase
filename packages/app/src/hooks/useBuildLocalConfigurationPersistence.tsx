@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import type { UserConfigurationPersistence } from "@corabase/cms-types";
 import type { UiTablePreferences } from "@corabase/types";
-import { isUiTablePreferences, mergeUiTablePreferences } from "@corabase/types";
+import { mergeUiTablePreferences, readUiTablePreferences } from "@corabase/types";
 import { stripCollectionPath } from "@corabase/cms-types";
 import { isArrayValue, readStoredJson, writeStoredJson } from "@corabase/utils";
 
@@ -34,7 +34,9 @@ export function useBuildLocalConfigurationPersistence(): UserConfigurationPersis
         const key = storageKeyOf(slug);
         const cached = cache.current[key];
         if (cached) return cached;
-        return readStoredJson<UiTablePreferences>(key, { fallback: {}, accept: isUiTablePreferences });
+        // Read as unknown and upgraded: a preference saved before 1.0 spells
+        // `openEntityMode` and friends, which `readUiTablePreferences` maps.
+        return readUiTablePreferences(readStoredJson<unknown>(key, { fallback: {} })) ?? {};
     }, []);
 
     const saveTablePreferences = useCallback((slug: string, delta: UiTablePreferences) => {

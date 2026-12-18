@@ -11,7 +11,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render } from "@testing-library/react";
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 
 if (typeof globalThis.ResizeObserver === "undefined") {
     class NoopResizeObserver {
@@ -54,7 +54,7 @@ const collection: AdminCollection<Row> = {
     properties: { properties: Object.assign({}, freeKeys, { name: "Properties" }) }
 };
 
-const entity: Entity<Row> = {
+const entity: AdminRow<Row> = {
     id: "1",
     path: "telemetry-events",
     values: { properties: { git: true, preset: "blog", duration: "5-30s", headless: false } }

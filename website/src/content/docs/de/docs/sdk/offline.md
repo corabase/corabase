@@ -1,5 +1,5 @@
 ---
-sourceHash: a53b6609d6c01c53
+sourceHash: e670ec9bba453964
 title: Offline- & Local-First-Synchronisation
 sidebar_label: Offline
 description: Aktivieren Sie die Local-First-Sync-Engine des typisierten Corabase SDKs – eine lokale Zeilen-Datenbank, sofortige Offline-Schreibvorgänge mit Rollback und reaktive Live-Queries.
@@ -78,7 +78,7 @@ Jeder eingereihte Schreibvorgang entspricht standardmäßig einer Anfrage, sodas
 
 ### Von einer früheren Version eingereihte Schreibvorgänge
 
-Die Warteschlange speichert einen Schreibvorgang in Form der Werte, die er sendet – Schlüssel für Relationen, Zahlenlisten für Vektoren, `{ latitude, longitude }` für Punkte, ISO-Text für Daten – und zwischengespeicherte Zeilen als die Zeilen des Servers. Ein Schreibvorgang, der von der vorherigen Version des SDKs offline eingereiht wurde und diese als Klassen (`EntityRelation`, `GeoPoint`, `Vector`) gespeichert hat, wird beim Zurücklesen in diese Werte umgewandelt und wie gewohnt erneut abgespielt: Nichts, was vor dem Upgrade eingereiht wurde, geht verloren. Ein älteres SDK, das auf einen von dieser Version eingereihten Schreibvorgang trifft, belässt ihn in der Warteschlange.
+Die Warteschlange speichert einen Schreibvorgang in Form der Werte, die er sendet – Schlüssel für Relationen, Zahlenlisten für Vektoren, `{ latitude, longitude }` für Punkte, ISO-Text für Daten – und zwischengespeicherte Zeilen als die Zeilen des Servers. Ein Schreibvorgang, der von der vorherigen Version des SDKs offline eingereiht wurde und diese als Klassen (`RowRelation`, `GeoPoint`, `Vector`) gespeichert hat, wird beim Zurücklesen in diese Werte umgewandelt und wie gewohnt erneut abgespielt: Nichts, was vor dem Upgrade eingereiht wurde, geht verloren. Ein älteres SDK, das auf einen von dieser Version eingereihten Schreibvorgang trifft, belässt ihn in der Warteschlange.
 
 ## Live-Abfragen
 

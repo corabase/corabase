@@ -1,5 +1,5 @@
 ---
-sourceHash: 539f65e7d736c38f
+sourceHash: 261297653b8816d0
 title: Frontend-Übersicht
 sidebar_label: Frontend
 description: "Erstellen und passen Sie das Panel an — Corabase CMS und Corabase Studio — mit React: Controller, Scaffold, Routing und Ansichten."
@@ -96,9 +96,9 @@ Browser erreichen. Das Backend importiert nichts aus dem Frontend.
 | `tables` | Für Einbettungen und Tests: die Tabellen, die gerendert werden sollen, anstelle der vom Server bereitgestellten (`compileTables([...])`). Wenn angegeben, werden vom Server keine angefordert |
 | `views` | Top-Level-Seiten in der Navigation oder ein Builder dafür — siehe [Custom Views](#custom-views) |
 | `homePage` | Ersetzt die Content-Startseite |
-| `entityViews` | Datensatz-Tabs, die jede Tabelle über `key` in ihren `entityViews` angeben kann |
+| `rowViews` | Datensatz-Tabs, die jede Tabelle über `key` in ihren `rowViews` angeben kann |
 | `collectionViews` | Ansichtsmodi, die jede Tabelle über `key` in ihren `customViews` angeben kann |
-| `entityActions` | Datensatz-Aktionen, die jede Tabelle über `key` in ihren `entityActions` angeben kann |
+| `rowActions` | Datensatz-Aktionen, die jede Tabelle über `key` in ihren `rowActions` angeben kann |
 | `collectionEditor` | Optionen für den Schema-Controller, über den der RLS-Editor von Studio speichert (`readOnly`, `getAuthToken`) |
 | `navigationGroupMappings` | Benannte Gruppen und die darin enthaltenen Collections und Ansichten in entsprechender Reihenfolge |
 | `basePath` | Das URL-Präfix, unter dem das Admin-Panel gemountet wird, wenn der Router keinen `basename` hat |
@@ -143,9 +143,9 @@ waren Props, die die Komponente nie gelesen hat:
 | `plugins` | Plugin-Instanzen — siehe [Plugins](/docs/plugins) |
 | `slots` | Direkt deklarierte Slot-Beiträge ohne Plugin |
 | `propertyConfigs` | Benutzerdefinierte Feld-Widgets, zugeordnet nach dem Namen, den ein Feld in `propertyConfig` angibt |
-| `entityViews` | Benutzerdefinierte Entity-Ansichts-Tabs, verfügbar für jede Tabelle, die deren `key` in ihren `entityViews` angibt |
+| `rowViews` | Benutzerdefinierte Entity-Ansichts-Tabs, verfügbar für jede Tabelle, die deren `key` in ihren `rowViews` angibt |
 | `collectionViews` | Benutzerdefinierte Collection-Ansichtsmodi, verfügbar für jede Collection über `key` |
-| `entityActions` | Entity-Aktionen, verfügbar für jede Tabelle, die deren `key` in ihren `entityActions` angibt |
+| `rowActions` | Entity-Aktionen, verfügbar für jede Tabelle, die deren `key` in ihren `rowActions` angibt |
 | `effectiveRoleController` | Simuliert eine andere Rolle, während der Entwicklungsmodus aktiv ist |
 | `simulateAccess` | Zeigt „Zugriff simulieren“, das Administrator-Steuerelement, das jede Datenansicht als Rolle, Benutzer oder Dienstschlüssel schreibgeschützt gegen die echten Row-Level-Security-Richtlinien ausführt. Deaktiviert, sofern nicht `true` |
 | `modeController` | Übergibt Corabase den Hell-/Dunkelmodus der Host-App; Corabase fasst dann `<html>`, `prefers-color-scheme` oder localStorage niemals an — siehe [Styling](#styling) |
@@ -183,7 +183,7 @@ rows[0].title;
 
 Das Admin-Panel selbst rendert ein `Entity`-View-Model — der `id`- / `path`- / `values`-Wrapper,
 aus dem seine Collection-Ansichten und Formulare schöpfen, mit Datumsangaben als `Date`-Objekten und einer
-Relation als `EntityRelation` (die Werteklassen `EntityRelation`, `EntityReference`,
+Relation als `RowRelation` (die Werteklassen `RowRelation`, `RowReference`,
 `GeoPoint` und `Vector` stammen aus `@corabase/cms-types`). Vor jedem Schreibvorgang und
 jedem Filter konvertiert das Admin-Panel dies im Browser in Übertragungswerte (Wire-Werte) — Relationen als
 Schlüssel, Vektoren als Zahlenlisten, Punkte als `{ latitude, longitude }`, Datumsangaben als ISO-Text —,
@@ -198,7 +198,7 @@ sie bearbeitet.
 ## Eine Collection oder ein Datensatz auf einer eigenen Seite
 
 Sie benötigen nicht das gesamte Admin-Panel, um eine einzelne Tabelle anzuzeigen. `<CollectionPanel>`,
-`<RecordForm>`, `<RecordDetail>` und `<FieldValue>` funktionieren überall unter
+`<RowForm>`, `<RowDetail>` und `<FieldValue>` funktionieren überall unter
 `<Corabase>` und einem React-Router-Router, ohne `<CorabaseCMS>`,
 `<CorabaseNavigation>` oder `<CorabaseShell>`: eine Collection mit den von Ihnen gewählten Spalten und
 Symbolleisten, das Formular eines Datensatzes mit nur ausgewählten Feldern oder Ihrem eigenen

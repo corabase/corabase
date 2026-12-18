@@ -20,7 +20,7 @@ import { BrowserRouter } from "react-router";
 import type { DataDriver } from "@corabase/types";
 import type { AdminCollection } from "@corabase/cms-types";
 import { Corabase } from "@corabase/app";
-import { CollectionPanel, RecordDetail, RecordForm } from "@corabase/cms";
+import { CollectionPanel, RowDetail, RowForm } from "@corabase/cms";
 import { clearFetchCache } from "../../../app/src/hooks/data/useFetch";
 import { fakeStorageSource } from "../helpers/fakes";
 
@@ -165,14 +165,14 @@ describe("a hidden field", () => {
     } as AdminCollection;
 
     it("is not on the record's read view", async () => {
-        render(<Page><RecordDetail collection={withHidden} id={"c1"}/></Page>);
+        render(<Page><RowDetail collection={withHidden} id={"c1"}/></Page>);
         expect(await screen.findByText("ada@example.com")).toBeTruthy();
         expect(shownFields()).not.toContain("consent");
         expect(screen.queryByText("Signed")).toBeNull();
     });
 
     it("is not on the record's form", async () => {
-        render(<Page><RecordForm collection={withHidden} id={"c1"}/></Page>);
+        render(<Page><RowForm collection={withHidden} id={"c1"}/></Page>);
         expect(await screen.findByDisplayValue("ada@example.com")).toBeTruthy();
         expect(shownFields()).not.toContain("consent");
         expect(screen.queryByDisplayValue("Signed")).toBeNull();
@@ -193,14 +193,14 @@ describe("a computed column", () => {
     });
 
     it("is not on the record's form", async () => {
-        render(<Page><RecordForm collection={withSummary()} id={"c1"}/></Page>);
+        render(<Page><RowForm collection={withSummary()} id={"c1"}/></Page>);
         expect(await screen.findByDisplayValue("ada@example.com")).toBeTruthy();
         expect(screen.queryByText("Computed summary")).toBeNull();
     });
 
     it("is on the record's form where a section names it", async () => {
         const collection = withSummary({ sections: [{ key: "main", properties: ["name", "summary"] }] });
-        render(<Page><RecordForm collection={collection} id={"c1"}/></Page>);
+        render(<Page><RowForm collection={collection} id={"c1"}/></Page>);
         expect(await screen.findByDisplayValue("ada@example.com")).toBeTruthy();
         expect(await screen.findByText("Computed summary")).toBeTruthy();
     });

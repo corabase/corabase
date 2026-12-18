@@ -22,7 +22,7 @@ import {
 } from "firebase/database";
 import { useCallback } from "react";
 import { DataDriver, DeleteProps, FetchCollectionProps, FetchOneProps, FilterValues, ListenCollectionProps, ListenOneProps, SaveProps, WhereFilterOp } from "@corabase/types";
-import { EntityReference } from "@corabase/cms-types";
+import { RowReference } from "@corabase/cms-types";
 
 /** The values the Realtime Database can order or bound a query by. */
 type RTDBFilterValue = string | number | boolean | null;
@@ -411,7 +411,7 @@ function delegateToCMSModel(data: unknown): unknown {
 
     if (typeof data === "object") {
         if (isStoredReference(data)) {
-            return new EntityReference({
+            return new RowReference({
                 id: data.id,
                 path: data.path,
                 ...(typeof data.driver === "string" ? { driver: data.driver } : {}),
@@ -441,8 +441,8 @@ function isStoredReference(data: object): data is { __type: "reference"; id: str
         && "path" in data && typeof data.path === "string";
 }
 
-/** An `EntityReference`, recognised by its method so a second copy of the class still counts. */
-function isEntityReferenceLike(data: unknown): data is EntityReference {
+/** A `RowReference`, recognised by its method so a second copy of the class still counts. */
+function isEntityReferenceLike(data: unknown): data is RowReference {
     return typeof data === "object" && data !== null && "isEntityReference" in data
         && typeof data.isEntityReference === "function" && data.isEntityReference() === true;
 }

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { FindParams } from "@corabase/types";
-import type { AdminCollection, TableAccessor, Entity, FindResponse, CorabaseData } from "@corabase/cms-types";
+import type { AdminCollection, TableAccessor, AdminRow, FindResponse, CorabaseData } from "@corabase/cms-types";
 import { resolvePrimaryKeys } from "@corabase/cms-types";
 import { useData } from "./useData";
 import { isConnectionLostError } from "../../util/realtime";
@@ -13,7 +13,7 @@ const MAX_BATCH = 1_000;
 
 /** What one record looks like to the previews that show it. */
 interface Snapshot {
-    entity?: Entity<any>;
+    entity?: AdminRow<any>;
     dataLoading: boolean;
     dataLoadingError?: Error;
 }
@@ -175,7 +175,7 @@ class RecordBatcher {
     }
 
     private readOne(id: string, batch: Batch, onError: (error: Error) => void): () => void {
-        const deliver = (entity: Entity<any> | undefined | null) =>
+        const deliver = (entity: AdminRow<any> | undefined | null) =>
             this.set(id, batch, { entity: entity ?? undefined, dataLoading: false });
         if (this.accessor.listenById) return this.accessor.listenById(id, deliver, onError);
         let stopped = false;

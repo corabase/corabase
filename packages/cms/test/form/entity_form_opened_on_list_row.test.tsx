@@ -4,8 +4,8 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { type PostgresProperties, type CollectionConfig, EntityRelation, type Entity } from "@corabase/cms-types";
-import type { AdminCollection, EntityCustomViewParams, FormContext } from "@corabase/cms-types";
+import { type PostgresProperties, type CollectionConfig, RowRelation, type AdminRow } from "@corabase/cms-types";
+import type { AdminCollection, RowCustomViewParams, FormContext } from "@corabase/cms-types";
 
 class ResizeObserverStub {
     observe() {}
@@ -17,7 +17,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
-        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, entityActions: [], entityViews: [], resolvedSlots: [] }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useSnackbarController: () => ({ open: () => undefined })
     };
@@ -30,7 +30,7 @@ jest.mock("@corabase/app", () => {
 });
 
 import { AuthControllerContext, CustomizationControllerContext, CorabaseI18nProvider } from "@corabase/app";
-import { EntityForm } from "../../src/form/EntityForm";
+import { AdminRowForm } from "../../src/form/EntityForm";
 import { rowOf, saving } from "../helpers/form_rows";
 import { fakeAuthController, fakeCustomization, fakeUser } from "../helpers/fakes";
 
@@ -63,12 +63,12 @@ const collection: AdminCollection = { slug: "posts", name: "Posts", properties }
 
 let context: FormContext<Post>;
 
-function CaptureContext({ formContext }: EntityCustomViewParams<Post>) {
+function CaptureContext({ formContext }: RowCustomViewParams<Post>) {
     context = formContext;
     return null;
 }
 
-function entityOf(values: Post): Entity<Post> {
+function entityOf(values: Post): AdminRow<Post> {
     return { id: "1", path: "posts", values };
 }
 
@@ -77,8 +77,8 @@ function entityOf(values: Post): Entity<Post> {
  * only captures the form's context; without it the real fields render, which
  * needs the two controllers they read.
  */
-function formFor(values: Post, onSubmit: (values: Post) => Promise<Entity<Post>>, withBuilder = true, locale = "en") {
-    const form = <EntityForm<Post>
+function formFor(values: Post, onSubmit: (values: Post) => Promise<AdminRow<Post>>, withBuilder = true, locale = "en") {
+    const form = <AdminRowForm<Post>
         path="posts"
         id="1"
         collection={collection}
@@ -109,15 +109,15 @@ function recordingSubmit(stored: () => Post) {
 }
 
 
-const tag = (id: number) => new EntityRelation(id, "tags");
+const tag = (id: number) => new RowRelation(id, "tags");
 
 /** The row the list hands over on click. */
-const LIST_ROW: Post = { title: "T", headId: 2, head: new EntityRelation(2, "people"), tags: [tag(1), tag(2)] };
+const LIST_ROW: Post = { title: "T", headId: 2, head: new RowRelation(2, "people"), tags: [tag(1), tag(2)] };
 
 /** The listener's frame, as `useFetch` hands it to the form: `tags` kept from the row. */
-const RECORD: Post = { title: "T", headId: 2, head: new EntityRelation(2, "people"), tags: [tag(1), tag(2)] };
+const RECORD: Post = { title: "T", headId: 2, head: new RowRelation(2, "people"), tags: [tag(1), tag(2)] };
 
-describe("EntityForm: a record opened on its list row", () => {
+describe("AdminRowForm: a record opened on its list row", () => {
 
     it("saved before the record arrives, sends only the edit", async () => {
         const { payloads, onSubmit } = recordingSubmit(() => LIST_ROW);
@@ -156,7 +156,7 @@ describe("EntityForm: a record opened on its list row", () => {
         }
         expect(context.values.tags).toEqual([tag(1), tag(2)]);
         await act(async () => {
-            context.setFieldValue("tags", [...(context.values.tags as EntityRelation[]), tag(3)]);
+            context.setFieldValue("tags", [...(context.values.tags as RowRelation[]), tag(3)]);
         });
         if (!arrived) {
             await act(async () => {

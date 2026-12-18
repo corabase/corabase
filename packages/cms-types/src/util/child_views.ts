@@ -4,7 +4,7 @@ import {
 import {
     CollectionConfig,
     getDeclaredSubcollections,
-    type EntityChildView
+    type RowChildView
 } from "../types/collections";
 import {
     Property,
@@ -63,10 +63,10 @@ export function resolveRelationProperty(
  *   2. `subcollections` on an engine that has real containment (Firestore).
  *   3. many-relations on an engine that has relations (SQL).
  */
-export function getEntityChildViews<M extends Record<string, unknown> = Record<string, unknown>>(
+export function getRowChildViews<M extends Record<string, unknown> = Record<string, unknown>>(
     collection: CollectionConfig<M>
-): EntityChildView[] {
-    const asSubcollections = (collections: CollectionConfig<Record<string, unknown>>[]): EntityChildView[] =>
+): RowChildView[] {
+    const asSubcollections = (collections: CollectionConfig<Record<string, unknown>>[]): RowChildView[] =>
         collections.filter(Boolean).map(child => ({
             key: child.slug,
             collection: child,
@@ -87,7 +87,7 @@ export function getEntityChildViews<M extends Record<string, unknown> = Record<s
     if (!capabilities.supportsRelations) return [];
 
     const resolvedRelations = resolveCollectionRelations(collection);
-    const views: EntityChildView[] = [];
+    const views: RowChildView[] = [];
     const seen = new Set<string>();
 
     // Keyed by the map key, not by `relationName`: the map key is what
@@ -141,11 +141,11 @@ export function getEntityChildViews<M extends Record<string, unknown> = Record<s
 /**
  * The child views of `collection` as bare collections.
  *
- * The flattened view of {@link getEntityChildViews}, for navigation code that
+ * The flattened view of {@link getRowChildViews}, for navigation code that
  * only needs to match a path segment against a slug. Anything that cares *what
  * kind* of list it is showing — chiefly the admin, which must not offer a
  * global delete on a shared row — should read the views instead.
  */
 export function getSubcollections<M extends Record<string, unknown> = Record<string, unknown>>(collection: CollectionConfig<M>): CollectionConfig<Record<string, unknown>>[] {
-    return getEntityChildViews(collection).map(view => view.collection);
+    return getRowChildViews(collection).map(view => view.collection);
 }

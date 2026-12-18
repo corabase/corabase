@@ -18,7 +18,7 @@ function rootKey(key: string): string {
  */
 export function columnsForFields(columns: PropertyColumnConfig[], fields: string[]): PropertyColumnConfig[] {
     const named = new Set(fields);
-    // `rowActions`' column is the panel's, not a field: it stays, last.
+    // `renderRowActions`' column is the panel's, not a field: it stays, last.
     return columns.filter(column => column.key === ROW_ACTIONS_COLUMN || named.has(column.key) || named.has(rootKey(column.key)));
 }
 

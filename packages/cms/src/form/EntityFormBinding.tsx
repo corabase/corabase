@@ -1,16 +1,16 @@
 
 import type { PluginFormActionProps, AdminCollection } from "@corabase/cms-types";
-import { hasEntityId } from "../util/identity";
+import { hasRowId } from "../util/identity";
 import React, { useCallback, useMemo, useState } from "react";
 import { EntityStatus } from "@corabase/types";
-import { AnalyticsEvent, Entity, EntityValues } from "@corabase/cms-types";
-import type { EntityFormProps, OnSavedParams } from "../types/components/EntityFormProps";
-import type { EntityFormActionsProps } from "../types/components/EntityFormActionsProps";
+import { AnalyticsEvent, AdminRow, RowValues } from "@corabase/cms-types";
+import type { AdminRowFormProps, OnSavedParams } from "../types/components/EntityFormProps";
+import type { RowFormActionsProps } from "../types/components/EntityFormActionsProps";
 
 import { getLocalChangesBackup } from "@corabase/app";
 
 import {
-    saveEntityWithCallbacks,
+    saveRowWithCallbacks,
     useAuthController,
     useCustomizationController,
     useData,
@@ -22,19 +22,19 @@ import { FormexController } from "@corabase/forms";
 import { useAnalyticsController } from "@corabase/app";
 
 import {
-    getEntityFromCache,
-    removeEntityFromCache,
-    removeEntityFromMemoryCache,
-    saveEntityToCache
+    getRowFromCache,
+    removeRowFromCache,
+    removeRowFromMemoryCache,
+    saveRowToCache
 } from "@corabase/app";
 
 import { useCollectionRegistryController } from "../hooks/navigation/contexts/CollectionRegistryContext";
 import { useSidePanel } from "../hooks/useSidePanel";
 import { useAdminContext } from "../hooks/useAdminContext";
-import { EntityForm } from "./EntityForm";
-import { entityOfRow, idOfRow, rowOfEntity } from "@corabase/app";
+import { AdminRowForm } from "./EntityForm";
+import { adminRowOfRow, idOfRow, rowOfAdminRow } from "@corabase/app";
 import {
-    getInitialEntityValues,
+    getInitialRowValues,
     getParentLinkValues,
     getTouchedPropertyValues,
     getUnappliedLocalChanges,
@@ -42,12 +42,12 @@ import {
 } from "./form_utils";
 
 /**
- * Props for the admin-connected EntityFormBinding wrapper.
- * Extends EntityFormProps — you can pass all the same props as EntityForm,
+ * Props for the admin-connected RowFormBinding wrapper.
+ * Extends AdminRowFormProps — you can pass all the same props as AdminRowForm,
  * but the binding provides admin context (save, caching, analytics, plugin slots)
  * automatically.
  */
-export type EntityFormBindingProps<M extends Record<string, unknown>> = Omit<EntityFormProps<M>,
+export type RowFormBindingProps<M extends Record<string, unknown>> = Omit<AdminRowFormProps<M>,
     | "onSubmit"
     | "onValuesChangeDeferred"
     | "onReset"
@@ -65,10 +65,10 @@ export type EntityFormBindingProps<M extends Record<string, unknown>> = Omit<Ent
 >;
 
 /**
- * admin-connected wrapper around EntityForm.
+ * admin-connected wrapper around AdminRowForm.
  *
- * Provides all backend concerns that the headless EntityForm delegates via callbacks:
- * - Save via the data layer (`saveEntityWithCallbacks`)
+ * Provides all backend concerns that the headless AdminRowForm delegates via callbacks:
+ * - Save via the data layer (`saveRowWithCallbacks`)
  * - Unique field validation via the data layer
  * - Entity caching (local changes backup/restore)
  * - Plugin slots (form.before, form.after, form.actions)
@@ -77,11 +77,11 @@ export type EntityFormBindingProps<M extends Record<string, unknown>> = Omit<Ent
  * - Navigation via side entity controller
  *
  * Use this component inside the admin (`<CorabaseShell>`).
- * For headless usage outside the admin, use `EntityForm` directly.
+ * For headless usage outside the admin, use `AdminRowForm` directly.
  *
  * @group Components
  */
-export function EntityFormBinding<M extends Record<string, unknown>>({
+export function RowFormBinding<M extends Record<string, unknown>>({
     path,
     id: entityIdProp,
     collection,
@@ -91,11 +91,11 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
     onValuesModified,
     onRowChange,
     onStatusChange,
-    openEntityMode = "full_screen",
+    openRowMode = "full_screen",
     navigateBack: navigateBackProp,
     initialDirtyValues,
     ...restProps
-}: EntityFormBindingProps<M>) {
+}: RowFormBindingProps<M>) {
 
     const { t } = useTranslation();
     const sidePanelController = useSidePanel();
@@ -111,12 +111,12 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
     // The record the row stands for: the admin's own, where the row came from
     // it — its version kept, so a save is refused over a newer one.
     const entity = useMemo(() => row
-        ? entityOfRow(row, entityIdProp ?? idOfRow(row, collection) ?? "", path, collection) as Entity<M>
+        ? adminRowOfRow(row, entityIdProp ?? idOfRow(row, collection) ?? "", path, collection) as AdminRow<M>
         : undefined, [row, entityIdProp, path, collection]);
     // The record a create made, until the `row` prop names it: from the
     // create on, the form edits that record, and a caller that does not hand
     // it back would otherwise leave an "existing" form with nothing behind it.
-    const [savedEntity, setSavedEntity] = useState<Entity<M> | undefined>(undefined);
+    const [savedEntity, setSavedEntity] = useState<AdminRow<M> | undefined>(undefined);
     const currentEntity = entity ?? (status === "existing" ? savedEntity : undefined);
     // A new record given an id is created under it — a settings record kept
     // at a known key, a profile keyed by its user. Where the collection
@@ -151,7 +151,7 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
     // --- Compute initial values with local changes ---
     const baseInitialValues = useMemo(
         () => ({
-            ...getInitialEntityValues(authController, collection, path, status, currentEntity, customizationController.propertyConfigs),
+            ...getInitialRowValues(authController, collection, path, status, currentEntity, customizationController.propertyConfigs),
             ...parentLinkValues
         }),
         [authController, collection, path, status, currentEntity, customizationController.propertyConfigs, parentLinkValues]
@@ -161,16 +161,16 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
     const autoApplyLocalChanges = localChangesBackup === "auto_apply";
     const manualApplyLocalChanges = localChangesBackup === "manual_apply";
 
-    const localChangesDataRaw = useMemo(() => hasEntityId(entityId)
-        ? getEntityFromCache(path + "/" + entityId)
-        : getEntityFromCache(path + "#new"), [entityId, path]);
+    const localChangesDataRaw = useMemo(() => hasRowId(entityId)
+        ? getRowFromCache(path + "/" + entityId)
+        : getRowFromCache(path + "#new"), [entityId, path]);
 
     const [localChangesCleared, setLocalChangesCleared] = useState<boolean>(false);
 
     // `initialDirtyValues` is deliberately *not* merged in here any more. This
     // value is the form's baseline, and an edit folded into the baseline is
     // indistinguishable from saved data — which is how an edit carried over
-    // from the side panel arrived reading "Saved". {@link EntityForm} applies
+    // from the side panel arrived reading "Saved". {@link AdminRowForm} applies
     // it as an overlay on the values instead, so the difference survives.
     //
     // The auto-applied local-changes backup is still folded in, unchanged, and
@@ -209,21 +209,21 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
             navigateBackProp();
             return;
         }
-        if (openEntityMode === "side_panel" || openEntityMode === "dialog") {
+        if (openRowMode === "side_panel" || openRowMode === "dialog") {
             sidePanelController.close();
         } else {
             window.history.back();
         }
-    }, [navigateBackProp, openEntityMode, sidePanelController]);
+    }, [navigateBackProp, openRowMode, sidePanelController]);
 
     // --- Cache operations ---
     const clearDirtyCache = useCallback(() => {
         if (status === "new" || status === "copy") {
-            removeEntityFromMemoryCache(path + "#new");
-            removeEntityFromCache(path + "#new");
+            removeRowFromMemoryCache(path + "#new");
+            removeRowFromCache(path + "#new");
         } else {
-            removeEntityFromMemoryCache(path + "/" + entityId);
-            removeEntityFromCache(path + "/" + entityId);
+            removeRowFromMemoryCache(path + "/" + entityId);
+            removeRowFromCache(path + "/" + entityId);
         }
     }, [status, path, entityId]);
 
@@ -236,9 +236,9 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
         if (controller.dirty) {
             const touchedValues = getTouchedPropertyValues(values, controller.touched);
             if (Object.keys(touchedValues).length > 0) {
-                saveEntityToCache(key, touchedValues);
+                saveRowToCache(key, touchedValues);
             } else {
-                removeEntityFromCache(key);
+                removeRowFromCache(key);
             }
         }
     }, [status, path, entityId]);
@@ -246,7 +246,7 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
     // --- Save via data layer ---
     const onSubmit = useCallback(async (values: M, formex: FormexController<M>): Promise<{ row: Record<string, unknown>; id: string | number } | void> => {
         try {
-            const savedEntity = await saveEntityWithCallbacks<M>({
+            const savedEntity = await saveRowWithCallbacks<M>({
                 path,
                 entityId,
                 values,
@@ -259,11 +259,11 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
                 ifMatch: status === "existing" ? currentEntity?.etag : undefined,
                 data: dataClient,
                 context,
-                afterSave: (updatedEntity: Entity<M>) => {
+                afterSave: (updatedEntity: AdminRow<M>) => {
                     setSavedEntity(updatedEntity);
                     clearDirtyCache();
                     onValuesModified?.(false, updatedEntity.values);
-                    onRowChange?.({ row: rowOfEntity(updatedEntity, collection), id: String(updatedEntity.id) });
+                    onRowChange?.({ row: rowOfAdminRow(updatedEntity, collection), id: String(updatedEntity.id) });
                     setStatus("existing");
                     setEntityId(updatedEntity.id);
                     onStatusChange?.("existing");
@@ -303,7 +303,7 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
                 : (status === "copy" ? "entity_copied" : (status === "existing" ? "entity_edited" : "unmapped_event"));
             analyticsController.onAnalyticsEvent?.(eventName, { path });
 
-            return { row: rowOfEntity(savedEntity, collection), id: savedEntity.id };
+            return { row: rowOfAdminRow(savedEntity, collection), id: savedEntity.id };
         } catch (e: unknown) {
             console.error(e);
             throw e;
@@ -321,7 +321,7 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
                 where: { [name]: ["==", value] },
                 limit: 2
             });
-            const otherEntities = hasEntityId(entityId) ? data.filter(e => String(e.id) !== String(entityId)) : data;
+            const otherEntities = hasRowId(entityId) ? data.filter(e => String(e.id) !== String(entityId)) : data;
             return otherEntities.length === 0;
         } catch (e: unknown) {
             console.error("Error checking unique field", e);
@@ -333,7 +333,7 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
     const parentCollectionSlugs = collectionRegistryController.getParentCollectionSlugs(path);
     const parentEntityIds = collectionRegistryController.getParentEntityIds(path);
 
-    // Build a minimal formContext for plugin slot props — the full one is built inside EntityForm
+    // Build a minimal formContext for plugin slot props — the full one is built inside AdminRowForm
     const formActionProps: PluginFormActionProps = useMemo(() => ({
         id: entityId,
         parentCollectionSlugs,
@@ -347,9 +347,9 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
         // `FormContext` onto `undefined` told every plugin slot the opposite of
         // the comment three lines up.
         formContext: undefined,
-        openEntityMode,
+        openRowMode,
         disabled: false
-    }), [entityId, parentCollectionSlugs, parentEntityIds, path, status, collection, context, openEntityMode]);
+    }), [entityId, parentCollectionSlugs, parentEntityIds, path, status, collection, context, openRowMode]);
 
     // `form.actions` is rendered by the entity view's identity bar, which has
     // the real formContext and does not cost a footer. Rendering it here too
@@ -358,12 +358,12 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
     const pluginFormAfter = useSlot("form.after", formActionProps);
 
     return (
-        <EntityForm<M>
+        <AdminRowForm<M>
             {...restProps}
             path={path}
             id={entityIdProp}
             collection={collection}
-            row={currentEntity ? rowOfEntity(currentEntity, collection) : undefined}
+            row={currentEntity ? rowOfAdminRow(currentEntity, collection) : undefined}
             initialStatus={initialStatus}
             initialDirtyValues={initialDirtyValues}
             // Reported by the form, once per Save and never for an autosave.
@@ -371,7 +371,7 @@ export function EntityFormBinding<M extends Record<string, unknown>>({
             onSaved={onSaved}
             onValuesModified={onValuesModified}
             onStatusChange={onStatusChange}
-            openEntityMode={openEntityMode}
+            openRowMode={openRowMode}
             navigateBack={navigateBack}
             // Headless callbacks
             onSubmit={onSubmit}

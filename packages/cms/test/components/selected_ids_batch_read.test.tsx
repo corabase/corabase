@@ -6,7 +6,7 @@ import type { AdminCollection } from "@corabase/cms-types";
 import { beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { type FindParams } from "@corabase/types";
-import { type Relation, EntityRelation, type Entity } from "@corabase/cms-types";
+import { type Relation, RowRelation, type AdminRow } from "@corabase/cms-types";
 
 /**
  * The rows a picker opens with — the ones already linked — are read in one
@@ -21,7 +21,7 @@ import { type Relation, EntityRelation, type Entity } from "@corabase/cms-types"
 
 type Tag = { name: string };
 
-const tag = (id: string): Entity<Tag> => ({ id, path: "tags", values: { name: `tag ${id}` } });
+const tag = (id: string): AdminRow<Tag> => ({ id, path: "tags", values: { name: `tag ${id}` } });
 
 /** A `tags` collection whose rows exist for every id but the ones in `missing`. */
 const missing = new Set<string>();
@@ -35,7 +35,7 @@ const find = jest.fn(async (params?: FindParams) => {
 const findById = jest.fn(async (id: string | number) => missing.has(String(id)) ? undefined : tag(String(id)));
 const accessor = { find, findById };
 /** What the dialog hands its table to show first: the rows it opened with. */
-const useDataTableController = jest.fn((_props: { entitiesDisplayedFirst?: Entity<Tag>[] }) => ({}));
+const useDataTableController = jest.fn((_props: { entitiesDisplayedFirst?: AdminRow<Tag>[] }) => ({}));
 
 jest.mock("../../src/hooks/useSidePanel", () => {
     const controller = { open: () => undefined, close: () => undefined, replace: () => undefined };
@@ -141,7 +141,7 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => String(i + 1));
 
 describe("the relation picker dialog, opened with rows already linked", () => {
     async function openWith(selectedEntityIds: string[], collection: AdminCollection<Tag> = tags) {
-        const onMultipleEntitiesSelected = jest.fn<(entities: Entity<Tag>[]) => void>();
+        const onMultipleEntitiesSelected = jest.fn<(entities: AdminRow<Tag>[]) => void>();
         await act(async () => {
             render(<EntitySelectionTable<Tag> collection={collection}
                 path="tags"
@@ -203,7 +203,7 @@ describe("the inline relation picker, given values without their rows", () => {
 
     it("reads them in one request, and shows them in the order of the value", async () => {
         missing.add("7");
-        const value = ["3", "7", "1", "2"].map(id => new EntityRelation(id, "tags"));
+        const value = ["3", "7", "1", "2"].map(id => new RowRelation(id, "tags"));
         render(<RelationSelector relation={relation} multiple={true} value={value} onValueChange={() => undefined}/>);
 
         // "7" has no row: it stays an id-only chip, as before, with no preview.

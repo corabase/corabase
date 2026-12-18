@@ -2,7 +2,7 @@ import { useEntitySelectionDialog } from "../../../hooks/useSelectionDialog";
 
 import React, { useId, useMemo, useState } from "react";
 import { VirtualTableWhereFilterOp } from "@corabase/ui";
-import { EntityReference, Entity } from "@corabase/cms-types";
+import { RowReference, AdminRow } from "@corabase/cms-types";
 import { ReferencePreview } from "../../../preview";
 import { Button, Checkbox, Label, Select, SelectItem } from "@corabase/ui";
 import { useTranslation } from "@corabase/app";
@@ -78,7 +78,7 @@ export function ReferenceFilterField({
 
     const [fieldOperation, fieldValue] = value || [possibleOperations[0], undefined];
     const [operation, setOperation] = useState<VirtualTableWhereFilterOp>(fieldOperation);
-    const [internalValue, setInternalValue] = useState<EntityReference | EntityReference[] | undefined | null>(fieldValue as EntityReference | EntityReference[] | undefined | null);
+    const [internalValue, setInternalValue] = useState<RowReference | RowReference[] | undefined | null>(fieldValue as RowReference | RowReference[] | undefined | null);
 
     const selectedEntityIds = internalValue
         ? (Array.isArray(internalValue) ? internalValue.map((ref) => {
@@ -89,7 +89,7 @@ export function ReferenceFilterField({
         }).filter(Boolean) as string[] : [internalValue.id])
         : [];
 
-    function updateFilter(op: VirtualTableWhereFilterOp, val?: EntityReference | EntityReference[] | null) {
+    function updateFilter(op: VirtualTableWhereFilterOp, val?: RowReference | RowReference[] | null) {
 
         const prevOpIsArray = multipleSelectOperations.includes(operation);
         const newOpIsArray = multipleSelectOperations.includes(op);
@@ -133,11 +133,11 @@ export function ReferenceFilterField({
     }, [collectionPath]);
 
     // The filter compares against what is stored, so it carries the stored path.
-    const onSingleEntitySelected = (entity: Entity<Record<string, unknown>>) => {
+    const onSingleEntitySelected = (entity: AdminRow<Record<string, unknown>>) => {
         updateFilter(operation, referenceTo(entity));
     };
 
-    const onMultipleEntitiesSelected = (entities: Entity<Record<string, unknown>>[]) => {
+    const onMultipleEntitiesSelected = (entities: AdminRow<Record<string, unknown>>[]) => {
         updateFilter(operation, entities.map(e => referenceTo(e)));
     };
 
@@ -167,7 +167,7 @@ export function ReferenceFilterField({
         referenceDialogController.open();
     };
 
-    const buildEntry = (reference: EntityReference) => {
+    const buildEntry = (reference: RowReference) => {
         return (
             <ReferencePreview
                 disabled={!path}
@@ -177,7 +177,7 @@ export function ReferenceFilterField({
                 reference={reference}
                 hover={true}
                 includeId={includeId}
-                includeEntityLink={false}
+                includeRowLink={false}
             />
         );
     };

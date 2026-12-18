@@ -31,7 +31,7 @@ export function useIsNestedEntityPreview(): boolean {
  * Marks its children as being rendered inside an entity preview, so any
  * reference or relation below collapses to a chip.
  */
-export function NestedEntityPreviewBoundary({ children }: { children: React.ReactNode }) {
+export function NestedRowPreviewBoundary({ children }: { children: React.ReactNode }) {
     const depth = useEntityPreviewDepth();
     return <EntityPreviewDepthContext.Provider value={depth + 1}>
         {children}
@@ -58,15 +58,15 @@ export function RootEntityPreviewBoundary({ children }: { children: React.ReactN
  * supporting line — with no box of its own, because the cell is the box and
  * a card is taller than a row.
  */
-export type EntityPreviewLayout = "card" | "row";
+export type RowPreviewLayout = "card" | "row";
 
-const EntityPreviewLayoutContext = React.createContext<EntityPreviewLayout>("card");
+const EntityPreviewLayoutContext = React.createContext<RowPreviewLayout>("card");
 
-export function useEntityPreviewLayout(): EntityPreviewLayout {
+export function useEntityPreviewLayout(): RowPreviewLayout {
     return React.useContext(EntityPreviewLayoutContext);
 }
 
-/** Lays out the previews below it as rows. See {@link EntityPreviewLayout}. */
+/** Lays out the previews below it as rows. See {@link RowPreviewLayout}. */
 export function RowEntityPreviewLayout({ children }: { children: React.ReactNode }) {
     return <EntityPreviewLayoutContext.Provider value={"row"}>
         {children}

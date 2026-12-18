@@ -636,7 +636,7 @@ export function getDeclaredSubcollections<M extends Record<string, unknown> = Re
 }
 
 /**
- * Where the rows in an {@link EntityChildView} come from.
+ * Where the rows in a {@link RowChildView} come from.
  *
  * The two are not the same thing, and conflating them is what made a Postgres
  * relation borrow Firestore's addressing:
@@ -678,7 +678,7 @@ export type ChildViewSource =
  *
  * @group Models
  */
-export interface EntityChildView<M extends Record<string, unknown> = Record<string, unknown>> {
+export interface RowChildView<M extends Record<string, unknown> = Record<string, unknown>> {
     /**
      * Stable identifier for this view: the tab id and the path segment.
      *
@@ -798,9 +798,9 @@ export interface AuthCollectionConfig {
      * Default: `{ resetPassword: true }` — the framework auto-injects
      * the built-in `resetPasswordAction` into the collection's entity actions.
      *
-     * Set to `false` to disable, or pass a custom `EntityAction` to replace the UI.
+     * Set to `false` to disable, or pass a custom `RowAction` to replace the UI.
      *
-     * The object form is an `EntityAction` from `@corabase/cms-types`, typed
+     * The object form is a `RowAction` from `@corabase/cms-types`, typed
      * here as `object` because it is a React component with admin controllers in
      * its props and nothing on the server reads it — only whether the built-in
      * action is injected, which is the boolean.

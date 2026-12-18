@@ -1,7 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import { FindParams, resolveClientListLimit } from "@corabase/types";
-import { Entity, FindResponse } from "@corabase/cms-types";
-import { fetchAllEntitiesForExport, MAX_EXPORT_ROWS } from "../../src/data_export/export/fetch_export_data";
+import { AdminRow, FindResponse } from "@corabase/cms-types";
+import { fetchAllRowsForExport, MAX_EXPORT_ROWS } from "../../src/data_export/export/fetch_export_data";
 
 /**
  * A collection accessor that answers the way the REST ingress does.
@@ -19,7 +19,7 @@ import { fetchAllEntitiesForExport, MAX_EXPORT_ROWS } from "../../src/data_expor
  */
 function makeAccessor(rowCount: number, options: { reportMeta?: boolean, maxLimit?: number } = {}) {
     const calls: FindParams<any>[] = [];
-    const rows: Entity<any>[] = Array.from({ length: rowCount }, (_, i) => ({
+    const rows: AdminRow<any>[] = Array.from({ length: rowCount }, (_, i) => ({
         id: `row-${i}`,
         path: "orders",
         values: { index: i }
@@ -51,12 +51,12 @@ function makeAccessor(rowCount: number, options: { reportMeta?: boolean, maxLimi
     };
 }
 
-describe("fetchAllEntitiesForExport", () => {
+describe("fetchAllRowsForExport", () => {
 
     test("reads every row of a collection larger than the default page", async () => {
         const { accessor } = makeAccessor(1234);
 
-        const result = await fetchAllEntitiesForExport({ accessor });
+        const result = await fetchAllRowsForExport({ accessor });
 
         expect(result).toHaveLength(1234);
         expect(result[0].id).toEqual("row-0");
@@ -66,7 +66,7 @@ describe("fetchAllEntitiesForExport", () => {
     test("never sends a request without an explicit limit", async () => {
         const { accessor, calls } = makeAccessor(120);
 
-        await fetchAllEntitiesForExport({ accessor });
+        await fetchAllRowsForExport({ accessor });
 
         expect(calls.length).toBeGreaterThan(0);
         // An absent limit is resolved server-side to 50 rows, so the walk would
@@ -79,7 +79,7 @@ describe("fetchAllEntitiesForExport", () => {
         // silence; advancing by the request would skip everything it clamped.
         const { accessor } = makeAccessor(750, { maxLimit: 100 });
 
-        const result = await fetchAllEntitiesForExport({ accessor });
+        const result = await fetchAllRowsForExport({ accessor });
 
         expect(result).toHaveLength(750);
         expect(new Set(result.map(r => r.id)).size).toEqual(750);
@@ -88,7 +88,7 @@ describe("fetchAllEntitiesForExport", () => {
     test("stops on an empty page when the response carries no metadata", async () => {
         const { accessor } = makeAccessor(120, { reportMeta: false });
 
-        const result = await fetchAllEntitiesForExport({ accessor });
+        const result = await fetchAllRowsForExport({ accessor });
 
         expect(result).toHaveLength(120);
     });
@@ -97,7 +97,7 @@ describe("fetchAllEntitiesForExport", () => {
         const { accessor } = makeAccessor(1100);
         const progress: Array<[number, number | undefined]> = [];
 
-        await fetchAllEntitiesForExport({
+        await fetchAllRowsForExport({
             accessor,
             onProgress: (loaded, total) => progress.push([loaded, total])
         });
@@ -109,7 +109,7 @@ describe("fetchAllEntitiesForExport", () => {
     test("refuses rather than returning a truncated export", async () => {
         const { accessor } = makeAccessor(2500);
 
-        await expect(fetchAllEntitiesForExport({
+        await expect(fetchAllRowsForExport({
             accessor,
             maxRows: 1000
         })).rejects.toThrow(/more than 1,000 rows/);
@@ -161,7 +161,7 @@ describe("fetchAllEntitiesForExport", () => {
         test("a 100,000-row export reads 100 pages, each after the first by cursor", async () => {
             const { accessor, calls } = makeSeekingAccessor(100_000);
 
-            const result = await fetchAllEntitiesForExport({ accessor });
+            const result = await fetchAllRowsForExport({ accessor });
 
             expect(result).toHaveLength(100_000);
             expect(new Set(result.map(r => r.id)).size).toEqual(100_000);
@@ -177,7 +177,7 @@ describe("fetchAllEntitiesForExport", () => {
         test("pages by offset where the server issues no cursor", async () => {
             const { accessor, calls } = makeSeekingAccessor(2_500, { cursor: "never" });
 
-            const result = await fetchAllEntitiesForExport({ accessor });
+            const result = await fetchAllRowsForExport({ accessor });
 
             expect(result).toHaveLength(2_500);
             expect(calls.map(c => c.offset)).toEqual([0, 1000, 2000]);
@@ -187,7 +187,7 @@ describe("fetchAllEntitiesForExport", () => {
         test("falls back to offset from where it got to when a cursor stops advancing", async () => {
             const { accessor, calls } = makeSeekingAccessor(3_500, { cursor: "stalls" });
 
-            const result = await fetchAllEntitiesForExport({ accessor });
+            const result = await fetchAllRowsForExport({ accessor });
 
             expect(result).toHaveLength(3_500);
             expect(new Set(result.map(r => r.id)).size).toEqual(3_500);

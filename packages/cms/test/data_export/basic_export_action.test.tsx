@@ -12,7 +12,7 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { Properties, Entity } from "@corabase/cms-types";
+import type { Properties, AdminRow } from "@corabase/cms-types";
 import { CorabaseI18nProvider } from "@corabase/app";
 import { BasicExportAction } from "../../src/data_export/export/BasicExportAction";
 
@@ -23,10 +23,10 @@ const properties: Properties = {
 
 const createdAt = new Date("2026-03-15T10:30:00.000Z");
 
-const rowsA: Entity<Record<string, unknown>>[] = [
+const rowsA: AdminRow<Record<string, unknown>>[] = [
     { id: "1", path: "people", values: { name: "Ada", createdAt } }
 ];
-const rowsB: Entity<Record<string, unknown>>[] = [
+const rowsB: AdminRow<Record<string, unknown>>[] = [
     { id: "2", path: "people", values: { name: "Bob", createdAt } }
 ];
 
@@ -45,13 +45,13 @@ function readBlob(blob: Blob): Promise<string> {
     });
 }
 
-function renderAction(data: Entity<Record<string, unknown>>[]) {
-    const view = (rows: Entity<Record<string, unknown>>[]) =>
+function renderAction(data: AdminRow<Record<string, unknown>>[]) {
+    const view = (rows: AdminRow<Record<string, unknown>>[]) =>
         <CorabaseI18nProvider locale="en">
             <BasicExportAction data={rows} properties={properties} propertiesOrder={["name", "createdAt"]}/>
         </CorabaseI18nProvider>;
     const result = render(view(data));
-    return { ...result, rerenderWith: (rows: Entity<Record<string, unknown>>[]) => result.rerender(view(rows)) };
+    return { ...result, rerenderWith: (rows: AdminRow<Record<string, unknown>>[]) => result.rerender(view(rows)) };
 }
 
 function openDialog() {

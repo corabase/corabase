@@ -37,6 +37,9 @@ test("a changelog fence documents the version of the heading above it; [Unreleas
 test("an upgrade page documents the version it upgrades to; other pages are not history", () => {
     assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/de/docs/upgrading/0-23-to-0-24.mdx", 1), "0.24");
     assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/docs/upgrading/0-30-to-0-31.mdx", 1), "0.31");
+    assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/de/docs/upgrading/0-30-to-0-31-by-hand.mdx", 1), "0.31");
+    assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/docs/upgrading/0-30-to-0-31-imports.mdx", 1), "0.31");
+    assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/docs/upgrading/0-42-to-next.mdx", 1), null);
     assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/docs/schema/index.md", 1), null);
 });
 

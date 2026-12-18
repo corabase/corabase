@@ -1,4 +1,4 @@
-import { buildCorabaseData, wrapAsEntityData } from "../src/data/entity_data";
+import { buildCorabaseData, wrapAsAdminRowData } from "../src/data/entity_data";
 import { buildSdkData } from "@corabase/common";
 import { DataDriver, CorabaseSdkData, SDKTableClient } from "@corabase/types";
 import { TableAccessor, CorabaseData } from "@corabase/cms-types";
@@ -98,14 +98,14 @@ describe("SDK data symmetry (flat backend context.data == flat frontend client)"
         expect(flat.id).toBe(snap.id);
     });
 
-    it("buildSdkData is flat; wrapAsEntityData over it is the admin's view model", async () => {
+    it("buildSdkData is flat; wrapAsAdminRowData over it is the admin's view model", async () => {
         const driver = createMockDriver();
 
         const flat = (await sdk(buildSdkData(driver), "products").find()).data[0];
         expect(flat.name).toBe("Widget");
         expect(flat).not.toHaveProperty("values");
 
-        const reSnap = (await entity(wrapAsEntityData(buildSdkData(driver)), "products").find()).data[0];
+        const reSnap = (await entity(wrapAsAdminRowData(buildSdkData(driver)), "products").find()).data[0];
         expect(reSnap.path).toBe("products");
         expect(reSnap.values.name).toBe("Widget");
         expect(reSnap.id).toBe("p1");

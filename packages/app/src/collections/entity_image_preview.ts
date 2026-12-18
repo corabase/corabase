@@ -10,7 +10,7 @@ import { getDisplayPropertyKey } from "./entity-display";
  * image, and so on. The ladder stays for collections that say nothing; a
  * collection that names its picture is not guessed at.
  */
-export function getEntityImagePreviewPropertyKey<M extends Record<string, unknown>>(collection: CollectionConfig<M>): string | undefined {
+export function getRowImagePreviewPropertyKey<M extends Record<string, unknown>>(collection: CollectionConfig<M>): string | undefined {
 
     const declared = getDisplayPropertyKey(collection as AdminCollection<M>, "image");
     if (declared) return declared;

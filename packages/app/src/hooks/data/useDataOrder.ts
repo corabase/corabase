@@ -1,9 +1,9 @@
 import { useMemo } from "react";
-import { Entity } from "@corabase/cms-types";
+import { AdminRow } from "@corabase/cms-types";
 
 export interface DataOrderProps<M extends Record<string, any>> {
-    data: Entity<M>[];
-    entitiesDisplayedFirst?: Entity<M>[];
+    data: AdminRow<M>[];
+    entitiesDisplayedFirst?: AdminRow<M>[];
 }
 
 /**
@@ -22,7 +22,7 @@ export function useDataOrder<M extends Record<string, any>>(
     {
         data,
         entitiesDisplayedFirst
-    }: DataOrderProps<M>): Entity<M>[] {
+    }: DataOrderProps<M>): AdminRow<M>[] {
 
     return useMemo(() => {
         if (!entitiesDisplayedFirst)

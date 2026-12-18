@@ -11,7 +11,7 @@ import {
 /**
  * The history tab was `__rebase_history` before the rename to Corabase. The
  * old value is data in three places a project wrote it: an address, an
- * `entityViews` entry, and a `defaultSelectedView`. Each reads as the current
+ * `rowViews` entry, and a `defaultSelectedView`. Each reads as the current
  * tab; these are the literals, so a rename that rewrites one fails here.
  */
 describe("the history tab's value across the rename", () => {

@@ -1,14 +1,14 @@
 import type {
-    EntitySelection,
-    EntitySelectionController,
-    EntityTableController,
+    AdminRowSelection,
+    AdminSelectionController,
+    AdminTableController,
     RowSelection,
     SelectionController,
     TableController,
     CollectionConfig,
-    Entity
+    AdminRow
 } from "@corabase/cms-types";
-import { entityOfRow, idOfRow, rowOfEntity } from "./entity_row";
+import { adminRowOfRow, idOfRow, rowOfAdminRow } from "./entity_row";
 
 /*
  * The admin keeps a collection view's table and selection in its `Entity`
@@ -29,30 +29,30 @@ function requireIdOfRow(row: Row, collection: CollectionConfig | undefined): str
     throw new Error("A row handed to a selection controller has no primary key. Pass the rows the view handed you.");
 }
 
-const rowsOfData = new WeakMap<readonly Entity[], { collection: CollectionConfig | undefined; rows: Row[] }>();
-const rowsOfSparseData = new WeakMap<readonly (Entity | undefined)[], { collection: CollectionConfig | undefined; rows: (Row | undefined)[] }>();
+const rowsOfData = new WeakMap<readonly AdminRow[], { collection: CollectionConfig | undefined; rows: Row[] }>();
+const rowsOfSparseData = new WeakMap<readonly (AdminRow | undefined)[], { collection: CollectionConfig | undefined; rows: (Row | undefined)[] }>();
 
-function rowsOf(data: readonly Entity[], collection: CollectionConfig | undefined): Row[] {
+function rowsOf(data: readonly AdminRow[], collection: CollectionConfig | undefined): Row[] {
     const cached = rowsOfData.get(data);
     if (cached && cached.collection === collection) return cached.rows;
-    const rows = data.map((entity) => rowOfEntity(entity, collection));
+    const rows = data.map((entity) => rowOfAdminRow(entity, collection));
     rowsOfData.set(data, { collection, rows });
     return rows;
 }
 
-function sparseRowsOf(data: readonly (Entity | undefined)[], collection: CollectionConfig | undefined): (Row | undefined)[] {
+function sparseRowsOf(data: readonly (AdminRow | undefined)[], collection: CollectionConfig | undefined): (Row | undefined)[] {
     const cached = rowsOfSparseData.get(data);
     if (cached && cached.collection === collection) return cached.rows;
-    const rows = data.map((entity) => entity ? rowOfEntity(entity, collection) : undefined);
+    const rows = data.map((entity) => entity ? rowOfAdminRow(entity, collection) : undefined);
     rowsOfSparseData.set(data, { collection, rows });
     return rows;
 }
 
-const idsOfData = new WeakMap<readonly Entity[], string[]>();
-const idsOfSparseData = new WeakMap<readonly (Entity | undefined)[], (string | undefined)[]>();
+const idsOfData = new WeakMap<readonly AdminRow[], string[]>();
+const idsOfSparseData = new WeakMap<readonly (AdminRow | undefined)[], (string | undefined)[]>();
 
 /** The ids of records, as an app's code is handed them: the same array while the records are. */
-function idsOf(entities: readonly Entity[]): string[] {
+function idsOf(entities: readonly AdminRow[]): string[] {
     const cached = idsOfData.get(entities);
     if (cached) return cached;
     const ids = entities.map((entity) => String(entity.id));
@@ -60,7 +60,7 @@ function idsOf(entities: readonly Entity[]): string[] {
     return ids;
 }
 
-function sparseIdsOf(entities: readonly (Entity | undefined)[]): (string | undefined)[] {
+function sparseIdsOf(entities: readonly (AdminRow | undefined)[]): (string | undefined)[] {
     const cached = idsOfSparseData.get(entities);
     if (cached) return cached;
     const ids = entities.map((entity) => entity ? String(entity.id) : undefined);
@@ -82,7 +82,7 @@ const tableViews = new WeakMap<object, { collection: CollectionConfig | undefine
  * @internal
  */
 export function tableControllerOf<M extends Record<string, unknown>>(
-    controller: EntityTableController<M>,
+    controller: AdminTableController<M>,
     collection: CollectionConfig | undefined
 ): TableController<M> {
     const cached = tableViews.get(controller);
@@ -127,7 +127,7 @@ const rowSelections = new WeakMap<object, { collection: CollectionConfig | undef
  * @internal
  */
 export function rowSelectionOf<M extends Record<string, unknown>>(
-    selection: EntitySelection<M>,
+    selection: AdminRowSelection<M>,
     collection: CollectionConfig | undefined
 ): RowSelection<M> {
     const cached = rowSelections.get(selection);
@@ -160,7 +160,7 @@ const controllersOfViews = new WeakMap<object, object>();
  * @internal
  */
 export function selectionControllerOf<M extends Record<string, unknown>>(
-    controller: EntitySelectionController<M>,
+    controller: AdminSelectionController<M>,
     collection: CollectionConfig | undefined,
     path: string
 ): SelectionController<M> {
@@ -169,7 +169,7 @@ export function selectionControllerOf<M extends Record<string, unknown>>(
     const selection = rowSelectionOf(controller.selection, collection);
     // Selected ids in rows mode, excluded ones in query mode.
     const listed = new Set<string>(selection.type === "rows" ? selection.ids : selection.excludedIds);
-    const entityOf = (row: Row) => entityOfRow(row, requireIdOfRow(row, collection), path, collection) as Entity<M>;
+    const entityOf = (row: Row) => adminRowOfRow(row, requireIdOfRow(row, collection), path, collection) as AdminRow<M>;
     const view: SelectionController<M> = {
         selection,
         selectedCount: controller.selectedCount,
@@ -192,8 +192,8 @@ export function selectionControllerOf<M extends Record<string, unknown>>(
  *
  * @internal
  */
-export function entitySelectionControllerOf<M extends Record<string, unknown>>(
+export function adminSelectionControllerOf<M extends Record<string, unknown>>(
     view: SelectionController<M>
-): EntitySelectionController<M> | undefined {
-    return controllersOfViews.get(view) as EntitySelectionController<M> | undefined;
+): AdminSelectionController<M> | undefined {
+    return controllersOfViews.get(view) as AdminSelectionController<M> | undefined;
 }

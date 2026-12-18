@@ -1,11 +1,11 @@
 
-import { hasEntityId } from "../util/identity";
+import { hasRowId } from "../util/identity";
 import * as React from "react";
 import { useEffect, useMemo } from "react";
 
 import type { PreviewSize } from "../types/components/PropertyPreviewProps";
-import { buildEnumLabel, getEntityImagePreviewPropertyKey } from "@corabase/app";
-import { enumToObjectEntries, Entity } from "@corabase/cms-types";
+import { buildEnumLabel, getRowImagePreviewPropertyKey } from "@corabase/app";
+import { enumToObjectEntries, AdminRow } from "@corabase/cms-types";
 import {
     ArrowRightToLineIcon,
     Chip,
@@ -27,28 +27,28 @@ import { useAnalyticsController } from "@corabase/app";
 import { IconForView } from "@corabase/app";
 import { getPropertyInPath } from "../util/property_utils";
 import { resolveCollectionSlotKeys } from "./CollectionViewBinding/usePreviewSlots";
-import { useEntityTitle } from "../hooks/useEntityDisplay";
+import { useRowTitle } from "../hooks/useEntityDisplay";
 import { getValueInPath } from "@corabase/utils";
 import { useCollectionRegistryController } from "../hooks/navigation/contexts/CollectionRegistryContext";
 import { useSidePanel } from "../hooks/useSidePanel";
-import { EntityPreviewLayout, NestedEntityPreviewBoundary } from "./EntityPreviewNesting";
+import { RowPreviewLayout, NestedRowPreviewBoundary } from "./EntityPreviewNesting";
 import { isEmptyPreviewValue } from "../preview/util";
 import type { AdminCollection, Property } from "@corabase/cms-types";
 
-export type EntityPreviewBindingProps = {
+export type RowPreviewBindingProps = {
     size?: PreviewSize,
     actions?: React.ReactNode,
     collection?: AdminCollection,
     hover?: boolean;
     previewKeys?: string[],
     disabled?: boolean,
-    entity: Entity<any>,
+    entity: AdminRow<any>,
     includeId?: boolean,
     includeTitle?: boolean,
-    includeEntityLink?: boolean,
+    includeRowLink?: boolean,
     includeImage?: boolean,
     onClick?: (e: React.SyntheticEvent) => void;
-    onSidePanelClick?: (entity: Entity) => void,
+    onSidePanelClick?: (entity: AdminRow) => void,
 };
 
 export type EntityPreviewBindingDataProps = {
@@ -56,23 +56,23 @@ export type EntityPreviewBindingDataProps = {
     actions?: React.ReactNode,
     collection?: AdminCollection,
     previewKeys?: string[],
-    entity: Entity<any>,
-    onSidePanelClick?: (entity: Entity) => void,
+    entity: AdminRow<any>,
+    onSidePanelClick?: (entity: AdminRow) => void,
     includeId?: boolean,
     includeTitle?: boolean,
-    includeEntityLink?: boolean,
+    includeRowLink?: boolean,
     includeImage?: boolean,
     /**
      * `row` draws the record as a line of a table row instead of a card: see
-     * {@link EntityPreviewLayout}. No id, no open button — the title opens the
+     * {@link RowPreviewLayout}. No id, no open button — the title opens the
      * record — and only as many supporting lines as the row has room for.
      */
-    layout?: EntityPreviewLayout,
+    layout?: RowPreviewLayout,
 };
 
 /**
  * This component contains the main logic and content for displaying a entity preview,
- * without any container wrapper. Used internally by EntityPreviewBinding.
+ * without any container wrapper. Used internally by RowPreviewBinding.
  */
 export function EntityPreviewBindingData({
     actions,
@@ -82,7 +82,7 @@ export function EntityPreviewBindingData({
     includeId = true,
     onSidePanelClick,
     includeTitle = true,
-    includeEntityLink = true,
+    includeRowLink = true,
     includeImage = true,
     layout = "card",
     entity
@@ -95,9 +95,9 @@ export function EntityPreviewBindingData({
 
     const collection = collectionProp ?? collectionRegistryController.getCollection(entity.path);
 
-    // Above the `!collection` return, because hooks are. `useEntityTitle`
+    // Above the `!collection` return, because hooks are. `useRowTitle`
     // tolerates a missing collection for exactly this reason.
-    const title = useEntityTitle({
+    const title = useRowTitle({
         collection,
         entity
     });
@@ -114,7 +114,7 @@ export function EntityPreviewBindingData({
     }
 
     const titleProperty = includeTitle ? title.source?.key : undefined;
-    const imagePropertyKey = includeImage ? getEntityImagePreviewPropertyKey(collection) : undefined;
+    const imagePropertyKey = includeImage ? getRowImagePreviewPropertyKey(collection) : undefined;
     const imageProperty = imagePropertyKey ? collection.properties[imagePropertyKey] : undefined;
     const ofProp = imageProperty && "of" in imageProperty ? imageProperty.of : undefined;
     const usedImageProperty = ofProp ? (Array.isArray(ofProp) ? ofProp[0] : ofProp) : imageProperty;
@@ -150,13 +150,13 @@ export function EntityPreviewBindingData({
             imagePropertyKey={imagePropertyKey}
             imageValue={usedImageValue}
             supportingKeys={restProperties}
-            onOpen={includeEntityLink ? openInSidePanel : undefined}/>;
+            onOpen={includeRowLink ? openInSidePanel : undefined}/>;
 
     return (
         // Everything below renders *inside* this preview: a reference or
         // relation among the preview properties collapses to one line instead
         // of nesting another bordered card with its own id and action button.
-        <NestedEntityPreviewBoundary>
+        <NestedRowPreviewBoundary>
             {/* `overflow-hidden`: the image slot is a fixed box, and a thumbnail
                 that fails to load renders a "file not found" message sized for a
                 full preview — which spilled across the title beside it. */}
@@ -241,7 +241,7 @@ export function EntityPreviewBindingData({
 
             </div>
 
-            {entity && includeEntityLink &&
+            {entity && includeRowLink &&
                 <div className="flex-shrink-0">
                     <Tooltip title={`See details for ${entity.id}`} className={"shrink-0"}>
                         <IconButton aria-label={`See details for ${entity.id}`}
@@ -258,7 +258,7 @@ export function EntityPreviewBindingData({
                 </div>}
 
             {actions && <div className="flex-shrink-0">{actions}</div>}
-        </NestedEntityPreviewBoundary>
+        </NestedRowPreviewBoundary>
     );
 }
 
@@ -280,7 +280,7 @@ function EntityRowPreviewContent({
     onOpen
 }: {
     size: "smallest" | "small" | "medium" | "large";
-    entity: Entity<Record<string, unknown>>;
+    entity: AdminRow<Record<string, unknown>>;
     collection: AdminCollection;
     title: string;
     imageProperty?: Property;
@@ -303,7 +303,7 @@ function EntityRowPreviewContent({
     const titleNode = <span className={"truncate"}>{title}</span>;
 
     return (
-        <NestedEntityPreviewBoundary>
+        <NestedRowPreviewBoundary>
             <div className={"flex items-center gap-2.5 min-w-0 w-full text-left"}>
                 {imagePropertyKey && <div className={cls("flex shrink-0 items-center justify-center overflow-hidden rounded-md",
                     size === "large" ? "w-10 h-10" : "w-8 h-8")}>
@@ -353,7 +353,7 @@ function EntityRowPreviewContent({
                         </div>)}
                 </div>
             </div>
-        </NestedEntityPreviewBoundary>
+        </NestedRowPreviewBoundary>
     );
 }
 
@@ -404,17 +404,17 @@ export function EntityPreviewBindingSkeleton({
     size = "medium",
     includeTitle = true,
     includeImage = true,
-    includeEntityLink = true
+    includeRowLink = true
 }: {
     collection: AdminCollection,
     previewKeys?: string[],
     size?: "smallest" | "small" | "medium" | "large",
     includeTitle?: boolean,
     includeImage?: boolean,
-    includeEntityLink?: boolean
+    includeRowLink?: boolean
 }) {
     const { listProperties, titleKey } = usePreviewCardKeys(collection, previewKeys);
-    const imagePropertyKey = includeImage ? getEntityImagePreviewPropertyKey(collection) : undefined;
+    const imagePropertyKey = includeImage ? getRowImagePreviewPropertyKey(collection) : undefined;
     const lines = listProperties.filter(key => key !== (includeTitle ? titleKey : undefined) && key !== imagePropertyKey);
 
     return (
@@ -452,7 +452,7 @@ export function EntityPreviewBindingSkeleton({
                 })}
             </div>
 
-            {includeEntityLink &&
+            {includeRowLink &&
                 <div className="flex-shrink-0" aria-hidden={true}>
                     <IconButton size={"small"}
                         aria-label="See details"
@@ -488,19 +488,19 @@ export function EntityPreviewBindingWithId({
     entityId,
     path,
     ...props
-}: Omit<EntityPreviewBindingProps, "entity"> & {
+}: Omit<RowPreviewBindingProps, "entity"> & {
     entityId: string | number;
     path: string;
     databaseId?: string;
 }) {
 
-    const [entity, setEntity] = React.useState<Entity | undefined>();
+    const [entity, setEntity] = React.useState<AdminRow | undefined>();
     const [dataLoading, setDataLoading] = React.useState(false);
     const dataClient = useData();
 
     useEffect(() => {
         let isMounted = true;
-        if (!hasEntityId(entityId) || !path) {
+        if (!hasRowId(entityId) || !path) {
             setEntity(undefined);
             return;
         }
@@ -561,7 +561,7 @@ export function EntityPreviewBindingWithId({
  * This view is used to display a preview of a entity.
  * It is used by default in reference fields and whenever a reference is displayed.
  */
-export function EntityPreviewBinding({
+export function RowPreviewBinding({
     actions,
     disabled,
     hover,
@@ -571,11 +571,11 @@ export function EntityPreviewBinding({
     size = "medium",
     includeId = true,
     includeTitle = true,
-    includeEntityLink = true,
+    includeRowLink = true,
     includeImage = true,
     onSidePanelClick,
     entity
-}: EntityPreviewBindingProps) {
+}: RowPreviewBindingProps) {
 
     return (
         <EntityPreviewContainer
@@ -589,7 +589,7 @@ export function EntityPreviewBinding({
                 size={size}
                 includeId={includeId}
                 includeTitle={includeTitle}
-                includeEntityLink={includeEntityLink}
+                includeRowLink={includeRowLink}
                 includeImage={includeImage}
                 onSidePanelClick={onSidePanelClick}
                 entity={entity}

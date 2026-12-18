@@ -6,7 +6,7 @@
  * saved layouts, `include` and the entity tabs address it by. The panel then
  * does what it does for an authored collection: a to-one relation is a
  * reference picker, a to-many one is a tab in the entity view
- * (`getEntityChildViews`), with the redundant picker beside it hidden.
+ * (`getRowChildViews`), with the redundant picker beside it hidden.
  */
 import type {
     ColumnDescriptor,

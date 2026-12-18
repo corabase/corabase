@@ -17,7 +17,7 @@
  *   to the list.
  * - **A record tab** (`--collection <slug>`, the slug of a table in
  *   `backend/schema`): the same file location, with a component that takes
- *   `EntityCustomViewParams`, added to the `entityViews` of that table's
+ *   `RowCustomViewParams`, added to the `rowViews` of that table's
  *   `customizeTable(…)` in `<frontend>/src/cms/` — imported directly, because
  *   that directory is the admin's own code and the backend never reads it. A
  *   table with no customization yet gets one, `<frontend>/src/cms/<slug>.tsx`,
@@ -560,7 +560,7 @@ export function planGenerateView(options: GenerateViewOptions): GenerateViewPlan
                 // Registered on an earlier run: --force replaced the file only.
             } else if (updated === undefined) {
                 manualSteps.push(
-                    `Add this to the entityViews of customizeTable("${table}", …) in ${where}: ` +
+                    `Add this to the rowViews of customizeTable("${table}", …) in ${where}: ` +
                     `{ key: ${JSON.stringify(slug)}, name: ${JSON.stringify(label)}, Builder: ${componentName} }, and ${importLine}`
                 );
             } else {
@@ -583,7 +583,7 @@ export function planGenerateView(options: GenerateViewOptions): GenerateViewPlan
                     `import { ${componentName} } from "${relativeImport(cmsDir, viewFile)}";`,
                     "",
                     `export const ${identifier} = customizeTable("${table}", {`,
-                    `${unit}entityViews: [`,
+                    `${unit}rowViews: [`,
                     reindent(entityViewEntry(view, unit), unit + unit),
                     `${unit}]`,
                     "});",
@@ -732,7 +732,7 @@ export function wireViewsIntoApp(source: string): string | "already" | undefined
 
 /**
  * The customization file with a `{ key, name, Builder }` entry in the
- * `entityViews` of the `customizeTable(…)` options object whose `{` is at
+ * `rowViews` of the `customizeTable(…)` options object whose `{` is at
  * `optionsOpen`; `"already"` when that key is there; `undefined` when the
  * shape cannot be read. The component's import is the caller's to add.
  *
@@ -749,19 +749,19 @@ export function registerEntityView(
     const unit = indentUnit(source);
     const entry = entityViewEntry(view, unit);
 
-    const entityViews = directProperty(masked, optionsOpen, "entityViews", "[");
-    if (entityViews) {
-        const listClose = matchClose(masked, entityViews.valueOpen);
+    const rowViews = directProperty(masked, optionsOpen, "rowViews", "[");
+    if (rowViews) {
+        const listClose = matchClose(masked, rowViews.valueOpen);
         if (listClose === -1) return undefined;
-        const listed = source.slice(entityViews.valueOpen, listClose);
+        const listed = source.slice(rowViews.valueOpen, listClose);
         if (new RegExp(`key\\s*:\\s*["']${view.key}["']|["']${view.key}["']`).test(listed)) return "already";
-        const indent = indentAt(source, entityViews.keyAt) + unit;
-        return appendToArray(source, masked, entityViews.valueOpen, reindent(entry, indent));
+        const indent = indentAt(source, rowViews.keyAt) + unit;
+        return appendToArray(source, masked, rowViews.valueOpen, reindent(entry, indent));
     }
 
-    // `entityViews` as the first property of the options.
+    // `rowViews` as the first property of the options.
     const indent = indentAt(source, optionsOpen) + unit;
-    const block = `${indent}entityViews: [\n${reindent(entry, indent + unit)}\n${indent}]`;
+    const block = `${indent}rowViews: [\n${reindent(entry, indent + unit)}\n${indent}]`;
     const empty = masked.slice(optionsOpen + 1, close).trim() === "";
     const insertAt = optionsOpen + 1;
     return empty
@@ -819,7 +819,7 @@ ${chalk.bold("What it writes")}
   <frontend>/src/views/index.ts        The screens list (AppView[]), wired into
                                        <CorabaseCMS views> in App.tsx on first run
   With --collection, the table's customizeTable(…) in <frontend>/src/cms gains
-  an entityViews entry with the component (a new <slug>.tsx when it has none).
+  an rowViews entry with the component (a new <slug>.tsx when it has none).
 
 ${chalk.bold("Options")}
   --collection <slug>          Register as a record tab of the table with this slug

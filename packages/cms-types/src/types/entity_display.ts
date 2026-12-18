@@ -44,7 +44,7 @@ import type { CorabaseContext } from "../corabase_context";
  * What a resolver is handed.
  *
  * The whole {@link CorabaseContext}, matching `AdditionalFieldDelegate.value` and
- * `EntityAction.onClick` — so a resolver can reach `context.data` and
+ * `RowAction.onClick` — so a resolver can reach `context.data` and
  * `context.client` and read anything the panel can read, including a document in
  * a subcollection that the record itself never loads.
  *
@@ -55,7 +55,7 @@ import type { CorabaseContext } from "../corabase_context";
  * — its own columns — beside `customerId`. `id` is the record's id beside the
  * row: its primary key as a string, a composite one's parts joined by `:::`.
  */
-export type EntityDisplayResolverParams<
+export type RowDisplayResolverParams<
     // Unused by `row`, which is the server's shape and not the view model's;
     // kept so the resolver types around it keep their parameters.
     M extends Record<string, unknown> = Record<string, unknown>,
@@ -83,7 +83,7 @@ export type EntityDisplayResolverParams<
  * A resolver that throws is treated as `undefined` and logged once. A title that
  * cannot be fetched must not take down the row that shows it.
  */
-export type EntityDisplayResolver<
+export type RowDisplayResolver<
     M extends Record<string, unknown> = Record<string, unknown>,
     T = unknown,
     USER extends User = User
@@ -99,12 +99,12 @@ export type EntityDisplayResolver<
      * parameter position, so written as `(params) => …` it makes the entire
      * admin block invariant in `M`, and a typed collection stops being usable as
      * a collection. Method syntax is bivariant under `strictFunctionTypes`; the
-     * sibling callbacks (`EntityAction.onClick`, `AdditionalFieldDelegate.value`)
+     * sibling callbacks (`RowAction.onClick`, `AdditionalFieldDelegate.value`)
      * are all written this way. `test/admin_collection.test.ts` ("a typed
      * collection's admin block is usable as a generic one") fails typecheck the
      * day one is written as an arrow property.
      */
-    resolve(params: EntityDisplayResolverParams<M, USER>): T | undefined | Promise<T | undefined>;
+    resolve(params: RowDisplayResolverParams<M, USER>): T | undefined | Promise<T | undefined>;
 }["resolve"];
 
 /**
@@ -120,12 +120,12 @@ export type EntityDisplayResolver<
  * `Path` is a type parameter rather than `PropertyPath<M>` directly, so this
  * module does not import from `admin_collection`, which imports it.
  */
-export type EntityDisplaySource<
+export type RowDisplaySource<
     Path extends string,
     M extends Record<string, unknown> = Record<string, unknown>,
     T = unknown,
     USER extends User = User
-> = Path | EntityDisplayResolver<M, T, USER>;
+> = Path | RowDisplayResolver<M, T, USER>;
 
 /**
  * The six roles, and what may fill each.
@@ -136,7 +136,7 @@ export type EntityDisplaySource<
  * property path is not constrained by them at all — the property's own type
  * decides how it renders.
  */
-export type EntityDisplay<
+export type RowDisplay<
     Path extends string = string,
     M extends Record<string, unknown> = Record<string, unknown>,
     USER extends User = User
@@ -145,42 +145,42 @@ export type EntityDisplay<
      * What the record is called: the heading, the breadcrumb, the row, and the
      * label of every relation chip and reference that points at it.
      */
-    title?: EntityDisplaySource<Path, M, string, USER>;
+    title?: RowDisplaySource<Path, M, string, USER>;
 
     /**
      * The line under the title — a short description, a location, a summary.
      */
-    subtitle?: EntityDisplaySource<Path, M, string, USER>;
+    subtitle?: RowDisplaySource<Path, M, string, USER>;
 
     /**
      * The record's picture. A storage path or a URL: the same two things a
      * `storage` property holds, so a resolver may return either.
      */
-    image?: EntityDisplaySource<Path, M, string, USER>;
+    image?: RowDisplaySource<Path, M, string, USER>;
 
     /**
      * The state chip — published, archived, paid. Rendered with the enum's own
      * colour when it comes from an enum property.
      */
-    status?: EntityDisplaySource<Path, M, string, USER>;
+    status?: RowDisplaySource<Path, M, string, USER>;
 
     /**
      * The timestamp a row is stamped with, usually when it last changed.
      */
-    date?: EntityDisplaySource<Path, M, Date | string | number, USER>;
+    date?: RowDisplaySource<Path, M, Date | string | number, USER>;
 
     /**
      * Free chips beside the status: labels, categories, topics. A single string
      * is accepted as shorthand for one tag.
      */
-    tags?: EntityDisplaySource<Path, M, string[] | string, USER>;
+    tags?: RowDisplaySource<Path, M, string[] | string, USER>;
 };
 
 /**
  * The roles as data, so every consumer iterates the same list instead of
  * repeating it — the mistake that let `titleProperty` grow seven readers.
  */
-export const ENTITY_DISPLAY_ROLES = [
+export const ROW_DISPLAY_ROLES = [
     "title",
     "subtitle",
     "image",
@@ -190,4 +190,4 @@ export const ENTITY_DISPLAY_ROLES = [
 ] as const;
 
 /** One of the six display roles. */
-export type EntityDisplayRole = typeof ENTITY_DISPLAY_ROLES[number];
+export type RowDisplayRole = typeof ROW_DISPLAY_ROLES[number];

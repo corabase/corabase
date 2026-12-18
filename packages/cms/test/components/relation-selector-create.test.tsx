@@ -4,7 +4,7 @@
 import React from "react";
 import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { type Relation, type CollectionConfig, type PostgresProperty, EntityRelation } from "@corabase/cms-types";
+import { type Relation, type CollectionConfig, type PostgresProperty, RowRelation } from "@corabase/cms-types";
 
 /**
  * Pointing a relation at a row that does not exist yet.
@@ -70,7 +70,7 @@ meta: { hasMore: false } })
     }),
     getTitlePropertyKey: () => "name",
     // The record a saved row stands for: the panel hands the picker the row.
-    entityOfRow: (row: Record<string, unknown>, id: string | number, path: string) => ({ id, path, values: row })
+    adminRowOfRow: (row: Record<string, unknown>, id: string | number, path: string) => ({ id, path, values: row })
 }));
 
 import { RelationSelector } from "../../src/components/RelationSelector";
@@ -223,7 +223,7 @@ enum: { a: "A" } })}/>);
         const onValueChange = jest.fn();
         // Carrying its data, so the selector resolves it on the spot rather
         // than going out to fetch it and rendering "Loading…" instead.
-        const existing = new EntityRelation(7, "companies", { id: 7,
+        const existing = new RowRelation(7, "companies", { id: 7,
 path: "companies",
 values: { name: "Acme" } });
         render(<RelationSelector relation={buildManyRelation()}

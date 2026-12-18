@@ -13,7 +13,7 @@ import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render } from "@testing-library/react";
 import type { DataCollectionTableController } from "@corabase/app";
-import type { Entity, MapProperty, Property, SelectedCellProps } from "@corabase/cms-types";
+import type { AdminRow, MapProperty, Property, SelectedCellProps } from "@corabase/cms-types";
 
 if (typeof globalThis.ResizeObserver === "undefined") {
     class NoopResizeObserver {
@@ -69,7 +69,7 @@ function renderCell(property: Property, value: unknown) {
         onValueChange: () => undefined,
         size: "m"
     };
-    const entity: Entity<Record<string, unknown>> = { id: "1", path: "trips", values: { trip: value } };
+    const entity: AdminRow<Record<string, unknown>> = { id: "1", path: "trips", values: { trip: value } };
     return render(
         <SelectableTableContext.Provider value={controller}>
             <PropertyTableCell propertyKey={"trip"}

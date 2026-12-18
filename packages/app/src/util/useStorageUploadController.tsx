@@ -5,7 +5,7 @@ import { deepEqual as equal } from "fast-equals";
 
 import { resourceKeyOf, StorageSource, StorageSourceRegistry, UploadFileProps } from "@corabase/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { resolveStorageFilenameString, resolveStoragePathString, resolveStorageSource, StorageConfig, EntityValues } from "@corabase/cms-types";
+import { resolveStorageFilenameString, resolveStoragePathString, resolveStorageSource, StorageConfig, RowValues } from "@corabase/cms-types";
 import { useAuthController } from "../hooks";
 import { useStorageSources } from "../contexts/StorageSourcesContext";
 import { randomString } from "@corabase/utils";
@@ -42,7 +42,7 @@ export function useStorageUploadController<M extends Record<string, unknown>>({
 }:
     {
         entityId?: string | number,
-        entityValues: EntityValues<M>,
+        entityValues: RowValues<M>,
         value: string | string[] | null;
         path?: string,
         propertyKey: string,

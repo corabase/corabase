@@ -166,7 +166,7 @@ export interface ComponentOverride<P = Record<string, unknown>> {
      * component it replaces.
      *
      * The component itself, imported by value — like every other component
-     * the panel draws in a slot (`fields.x.Field`, `entityViews[].Builder`).
+     * the panel draws in a slot (`fields.x.Field`, `rowViews[].Builder`).
      *
      * When `wrap` is true, an additional `OriginalComponent` prop is injected
      * containing the component this override applies to — the built-in one,

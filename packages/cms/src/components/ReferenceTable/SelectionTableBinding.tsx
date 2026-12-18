@@ -1,7 +1,7 @@
 
 import React, { MouseEventHandler, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FilterValues } from "@corabase/types";
-import { CollectionSize, AdminCollection, Entity } from "@corabase/cms-types";
+import { CollectionSize, AdminCollection, AdminRow } from "@corabase/cms-types";
 
 import {
     CollectionRowActions,
@@ -28,10 +28,10 @@ import { useAnalyticsController } from "@corabase/app";
 import { useUrlController } from "../../hooks/navigation/contexts/UrlContext";
 import { useSidePanel } from "../../hooks/useSidePanel";
 import { findEntitiesByIds } from "../../util/find_entities_by_ids";
-import { entityOfRow, rowOfEntity } from "@corabase/app";
+import { adminRowOfRow, rowOfAdminRow } from "@corabase/app";
 
 /** Stable identity, so the effect that propagates the picks does not re-fire. */
-const EMPTY_ENTITIES: Entity<any>[] = [];
+const EMPTY_ENTITIES: AdminRow<any>[] = [];
 
 /**
  * What {@link useSelectionDialog} and {@link SelectionTableBinding} take: a
@@ -120,12 +120,12 @@ export interface SelectionProps<M extends Record<string, unknown>> {
 export interface EntitySelectionProps<M extends Record<string, unknown>> extends Omit<SelectionProps<M>,
     "selectedIds" | "onSingleRowSelected" | "onMultipleRowsSelected" | "onSelectionDone"> {
     selectedEntityIds?: (string | number)[];
-    onSingleEntitySelected?(entity: Entity<any> | null): void;
-    onMultipleEntitiesSelected?(entities: Entity<any>[]): void;
-    onSelectionDone?(entities: Entity<M>[]): void;
+    onSingleEntitySelected?(entity: AdminRow<any> | null): void;
+    onMultipleEntitiesSelected?(entities: AdminRow<any>[]): void;
+    onSelectionDone?(entities: AdminRow<M>[]): void;
 }
 
-function idsOf(entities: Entity<any>[]): string[] {
+function idsOf(entities: AdminRow<any>[]): string[] {
     return entities.map((entity) => String(entity.id));
 }
 
@@ -157,11 +157,11 @@ export function entitySelectionPropsOf<M extends Record<string, unknown>>({
         ...props,
         selectedEntityIds: selectedIds,
         onSingleEntitySelected: onSingleRowSelected
-            && ((entity) => onSingleRowSelected(entity ? rowOfEntity(entity, collection) : null, entity ? String(entity.id) : null)),
+            && ((entity) => onSingleRowSelected(entity ? rowOfAdminRow(entity, collection) : null, entity ? String(entity.id) : null)),
         onMultipleEntitiesSelected: onMultipleRowsSelected
-            && ((entities) => onMultipleRowsSelected(entities.map((entity) => rowOfEntity(entity, collection)), idsOf(entities))),
+            && ((entities) => onMultipleRowsSelected(entities.map((entity) => rowOfAdminRow(entity, collection)), idsOf(entities))),
         onSelectionDone: onSelectionDone
-            && ((entities) => onSelectionDone(entities.map((entity) => rowOfEntity(entity, collection)), idsOf(entities)))
+            && ((entities) => onSelectionDone(entities.map((entity) => rowOfAdminRow(entity, collection)), idsOf(entities)))
     };
 }
 
@@ -204,10 +204,10 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
 
     const dataClient = useData();
 
-    const [entitiesDisplayedFirst, setEntitiesDisplayedFirst] = useState<Entity<any>[]>([]);
+    const [entitiesDisplayedFirst, setEntitiesDisplayedFirst] = useState<AdminRow<any>[]>([]);
 
     // Explicitly `<M>`: the hook defaults to `Record<string, unknown>`, and the
-    // controller is handed to a table typed `EntitySelectionController<M>`. `Entity<M>`
+    // controller is handed to a table typed `AdminSelectionController<M>`. `Entity<M>`
     // sits on both sides of that interface (`selectedEntities` out,
     // `toggleEntitySelection` in), so the default was never actually assignable
     // here — it only looked fine while the surrounding props gave TypeScript no
@@ -253,7 +253,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
                         // In the order given; an id with no row is dropped.
                         const result = selectedEntityIds
                             .map(id => found.get(id))
-                            .filter((e): e is Entity<any> => !!e);
+                            .filter((e): e is AdminRow<any> => !!e);
                         selectionController.setSelectedEntities(result);
                         setEntitiesDisplayedFirst(result);
                         // Mark initialized after the initial fetch completes
@@ -280,7 +280,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
         }
     };
 
-    const onEntityClick = useCallback((entity: Entity<any>) => {
+    const onEntityClick = useCallback((entity: AdminRow<any>) => {
         if (!multiselect && onSingleEntitySelected) {
             analyticsController.onAnalyticsEvent?.("reference_selected_single", {
                 path,
@@ -297,7 +297,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
             });
             if (selectedEntities.some((e) => String(e.id) === String(entity.id))) {
                 selectionController.setSelectedEntities(
-                    selectedEntities.filter((item: Entity<any>) => String(item.id) !== String(entity.id))
+                    selectedEntities.filter((item: AdminRow<any>) => String(item.id) !== String(entity.id))
                 );
             } else {
                 if (maxSelection && selectedEntities.length >= maxSelection) return;
@@ -325,7 +325,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
             // address worth restoring anyway.
             updateUrl: false,
             onSaved: ({ row, id }) => {
-                const entity = entityOfRow(row, id, path, collection);
+                const entity = adminRowOfRow(row, id, path, collection);
                 setEntitiesDisplayedFirst([entity, ...entitiesDisplayedFirst]);
                 onEntityClick(entity);
             },
@@ -339,7 +339,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
         width,
         frozen
     }: {
-        entity: Entity<any>,
+        entity: AdminRow<any>,
         size: CollectionSize,
         width: number,
         frozen?: boolean
@@ -355,7 +355,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
             hideId={collection?.hideIdFromCollection}
             path={path}
             selectionController={selectionController}
-            openEntityMode={"side_panel"}
+            openRowMode={"side_panel"}
         />;
 
     };
@@ -396,7 +396,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
                         tableController={tableController}
                         enablePopupIcon={false}
                         tableRowActionsBuilder={tableRowActionsBuilder}
-                        openEntityMode={"side_panel"}
+                        openRowMode={"side_panel"}
                         title={<Typography variant={"subtitle2"} className={"flex flex-row gap-2"}>
                             <IconForView
                                 size={"small"}

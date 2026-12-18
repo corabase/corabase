@@ -5,7 +5,7 @@ import {
 import {
     isFirebaseCollectionConfig,
     type FirebaseProperties,
-    EntityReference
+    RowReference
 } from "@corabase/cms-types";
 import { resolveDataSource } from "@corabase/common";
 import { defineFirestoreCollection, type FirestoreDocumentOf } from "../src/collections";
@@ -201,7 +201,7 @@ describe("defineFirestoreCollection", () => {
             tags: { type: "array"; of: { type: "string" } };
         }>;
         assertType<Equals<EventDocument["type"], string>>(true);
-        assertType<Equals<EventDocument["customerId"], EntityReference | undefined>>(true);
+        assertType<Equals<EventDocument["customerId"], RowReference | undefined>>(true);
         assertType<Equals<EventDocument["happenedAt"], Date>>(true);
         assertType<Equals<EventDocument["tags"], string[] | undefined>>(true);
         assertType<Equals<keyof EventDocument, "type" | "payload" | "customerId" | "happenedAt" | "tags">>(true);

@@ -2,11 +2,11 @@
 import * as React from "react";
 import { DefaultMissingReference } from "../../components/DefaultMissingReference";
 
-import { EntityRelation, Entity } from "@corabase/cms-types";
+import { RowRelation, AdminRow } from "@corabase/cms-types";
 import type { PreviewSize } from "../../types/components/PropertyPreviewProps";
 import { useCustomizationController, useFetch, ErrorView, useComponentOverride, CollectionScopeProvider } from "@corabase/app";
 import { Skeleton } from "@corabase/ui";
-import { EntityPreviewBinding, EntityPreviewBindingData, EntityPreviewBindingSkeleton, EntityPreviewContainer } from "../../components/EntityPreviewBinding";
+import { RowPreviewBinding, EntityPreviewBindingData, EntityPreviewBindingSkeleton, EntityPreviewContainer } from "../../components/EntityPreviewBinding";
 import {
     InlineEntityPreview,
     InlineEntityPreviewMissing,
@@ -18,26 +18,26 @@ import type { AdminCollection } from "@corabase/cms-types";
 
 export type RelationPreviewProps = {
     disabled?: boolean;
-    relation: EntityRelation,
+    relation: RowRelation,
     size?: PreviewSize;
     previewProperties?: string[];
     onClick?: (e: React.SyntheticEvent) => void;
     hover?: boolean;
-    includeEntityLink?: boolean;
+    includeRowLink?: boolean;
     includeId?: boolean;
     textOnly?: boolean;
 };
 
 /**
  * Extract a display name from a plain relation-shaped object that isn't
- * a proper EntityRelation instance. Tries common name fields in the
+ * a proper RowRelation instance. Tries common name fields in the
  * entity's values, then falls back to the id.
  */
 function extractDisplayFromPlainObject(obj: unknown): string {
     if (!obj || typeof obj !== "object") return "—";
     const record = obj as Record<string, unknown>;
 
-    // Try data.values.{name,title,...} (EntityRelation.data is a Entity with .values)
+    // Try data.values.{name,title,...} (RowRelation.data is a Entity with .values)
     const data = record.data;
     if (data && typeof data === "object") {
         const dataRecord = data as Record<string, unknown>;
@@ -94,7 +94,7 @@ function RelationPreviewInternalInner({
     size,
     hover,
     onClick,
-    includeEntityLink = true,
+    includeRowLink = true,
     includeId = true,
     textOnly,
     collection
@@ -125,7 +125,7 @@ function RelationPreviewInternalInner({
         previewProperties={previewProperties}
         size={size}
         disabled={disabled}
-        includeEntityLink={includeEntityLink}
+        includeRowLink={includeRowLink}
         includeId={includeId}
         onClick={onClick}
         textOnly={textOnly}
@@ -159,7 +159,7 @@ function RelationPreviewExisting<M extends Record<string, unknown> = Record<stri
     previewProperties,
     size,
     disabled,
-    includeEntityLink,
+    includeRowLink,
     includeId,
     onClick,
     hover,
@@ -169,8 +169,8 @@ function RelationPreviewExisting<M extends Record<string, unknown> = Record<stri
 }) {
 
     // admin wire format embeds relation data as { id, path, values }
-    const passedEntity = relation.data as Entity<M> | undefined;
-    const ResolvedEntityPreview = useComponentOverride("EntityPreview", EntityPreviewBinding);
+    const passedEntity = relation.data as AdminRow<M> | undefined;
+    const ResolvedEntityPreview = useComponentOverride("EntityPreview", RowPreviewBinding);
     const customizationController = useCustomizationController();
     const nested = useIsNestedEntityPreview();
     const layout = useEntityPreviewLayout();
@@ -230,7 +230,7 @@ function RelationPreviewExisting<M extends Record<string, unknown> = Record<stri
         // The card it will be, so it does not grow when the record arrives;
         // an overridden preview or a table row is the developer's own shape,
         // and the bar stands in for it as before.
-        const asCard = layout !== "row" && ResolvedEntityPreview === EntityPreviewBinding;
+        const asCard = layout !== "row" && ResolvedEntityPreview === RowPreviewBinding;
         return (
             <EntityPreviewContainer onClick={disabled ? undefined : onClick}
                 hover={disabled ? undefined : hover}
@@ -239,7 +239,7 @@ function RelationPreviewExisting<M extends Record<string, unknown> = Record<stri
                     ? <EntityPreviewBindingSkeleton collection={collection}
                         previewKeys={previewProperties}
                         size={size}
-                        includeEntityLink={includeEntityLink}/>
+                        includeRowLink={includeRowLink}/>
                     : <Skeleton/>}
             </EntityPreviewContainer>
         );
@@ -266,19 +266,19 @@ function RelationPreviewExisting<M extends Record<string, unknown> = Record<stri
             onClick={onClick}
             // In a title slot the row itself is the click target; only a
             // preview nested inside a card opens its own side panel.
-            includeEntityLink={!textOnly && includeEntityLink !== false}/>;
+            includeRowLink={!textOnly && includeRowLink !== false}/>;
     }
 
     // A table cell tall enough for more than a line: the record as a row of
     // it, not a card taller than the row. An overridden preview is the
     // developer's own and is drawn as given.
-    if (layout === "row" && ResolvedEntityPreview === EntityPreviewBinding) {
+    if (layout === "row" && ResolvedEntityPreview === RowPreviewBinding) {
         return <EntityPreviewBindingData layout={"row"}
             size={size}
             entity={usedEntity}
             collection={collection}
             previewKeys={previewProperties}
-            includeEntityLink={!disabled && includeEntityLink !== false}/>;
+            includeRowLink={!disabled && includeRowLink !== false}/>;
     }
 
     return <ResolvedEntityPreview size={size}
@@ -287,7 +287,7 @@ function RelationPreviewExisting<M extends Record<string, unknown> = Record<stri
         entity={usedEntity}
         collection={collection}
         onClick={onClick}
-        includeEntityLink={includeEntityLink}
+        includeRowLink={includeRowLink}
         includeId={false}
         hover={hover}/>;
 

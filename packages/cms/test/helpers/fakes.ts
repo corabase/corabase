@@ -8,7 +8,7 @@
  */
 import { jest } from "@jest/globals";
 import { createCallContext } from "@corabase/common";
-import { wrapAsEntityData } from "@corabase/cms-types";
+import { wrapAsAdminRowData } from "@corabase/cms-types";
 import type {
     CorabaseSdkData,
     StorageSource,
@@ -20,8 +20,8 @@ import type {
     AuthController,
     CustomizationController,
     DialogsController,
-    EntitySelectionController,
-    EntityTableController,
+    AdminSelectionController,
+    AdminTableController,
     SelectionController,
     SidePanelBindingProps,
     SidePanelController,
@@ -37,7 +37,7 @@ import type {
     Property,
     ResolvedBelongsTo,
     ResolvedManyToMany,
-    Entity,
+    AdminRow,
     CorabaseData
 } from "@corabase/cms-types";
 // The field bindings' own props (with `hideLabel` and the other form-only
@@ -127,8 +127,8 @@ export function fakeCustomization(rest: Partial<CustomizationController> = {}): 
     return {
         plugins: [],
         propertyConfigs: {},
-        entityActions: [],
-        entityViews: [],
+        rowActions: [],
+        rowViews: [],
         resolvedSlots: [],
         ...rest
     };
@@ -254,9 +254,9 @@ export function fakeFieldProps<P extends Property, C = unknown>(
 
 /** A selection controller over a fixed list of selected rows; its setters do nothing. */
 export function fakeSelectionController<M extends Record<string, unknown> = Record<string, unknown>>(
-    entities: Entity<M>[] = [],
-    rest: Partial<EntitySelectionController<M>> = {}
-): EntitySelectionController<M> {
+    entities: AdminRow<M>[] = [],
+    rest: Partial<AdminSelectionController<M>> = {}
+): AdminSelectionController<M> {
     return {
         selection: { type: "entities", entities },
         setSelection: () => undefined,
@@ -273,9 +273,9 @@ export function fakeSelectionController<M extends Record<string, unknown> = Reco
 
 /** A table controller that has loaded `data`, all of it. */
 export function fakeTableController<M extends Record<string, unknown> = Record<string, unknown>>(
-    data: Entity<M>[] = [],
-    rest: Partial<EntityTableController<M>> = {}
-): EntityTableController<M> {
+    data: AdminRow<M>[] = [],
+    rest: Partial<AdminTableController<M>> = {}
+): AdminTableController<M> {
     return { data, dataLoading: false, noMoreToLoad: true, ...rest };
 }
 
@@ -370,7 +370,7 @@ export function fakeSdkData(): CorabaseSdkData {
 
 /** The entity-shaped data client, over the same refusing data plane: for code that is handed one but must not use it. */
 export function fakeCorabaseData(): CorabaseData {
-    return wrapAsEntityData(fakeSdkData());
+    return wrapAsAdminRowData(fakeSdkData());
 }
 
 /** A dialogs controller whose `open` is a mock that returns a closable handle. */

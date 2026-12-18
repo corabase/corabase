@@ -1,11 +1,11 @@
-import type { AdminCollection, Entity } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import type { EntityStatus } from "@corabase/types";
-import { useEntityTitle } from "./useEntityDisplay";
+import { useRowTitle } from "./useEntityDisplay";
 
 export interface UseEntityDisplayTitleParams<M extends Record<string, unknown>> {
     collection: AdminCollection<M>;
-    /** The record. Needed for a computed title; see {@link useEntityTitle}. */
-    entity?: Entity<M>;
+    /** The record. Needed for a computed title; see {@link useRowTitle}. */
+    entity?: AdminRow<M>;
     /** Live form values, when they are ahead of the entity. */
     values?: Record<string, unknown>;
     status: EntityStatus;
@@ -14,7 +14,7 @@ export interface UseEntityDisplayTitleParams<M extends Record<string, unknown>> 
 /**
  * The heading for a record: the identity bar and the breadcrumb.
  *
- * Everything about *what a record is called* lives in {@link useEntityTitle}.
+ * Everything about *what a record is called* lives in {@link useRowTitle}.
  * What is left here is the heading's own two rules, which are presentation, not
  * identity:
  *
@@ -37,7 +37,7 @@ export function useEntityDisplayTitle<M extends Record<string, unknown>>({
     const isNew = status === "new";
     const singular = collection.singularName ?? collection.name;
 
-    const { value: title } = useEntityTitle<M>({
+    const { value: title } = useRowTitle<M>({
         collection,
         entity,
         values,

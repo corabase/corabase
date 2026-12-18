@@ -15,7 +15,7 @@ import { BrowserRouter } from "react-router";
 import type { DataDriver } from "@corabase/types";
 import type { AdminCollection } from "@corabase/cms-types";
 import { Corabase, useRows, useRowWrites, type UseRowWritesResult } from "@corabase/app";
-import { CollectionPanel, RecordForm } from "@corabase/cms";
+import { CollectionPanel, RowForm } from "@corabase/cms";
 import { fakeStorageSource } from "../helpers/fakes";
 
 if (typeof globalThis.ResizeObserver === "undefined") {
@@ -118,7 +118,7 @@ describe("one set of rows across the admin's blocks and the row hooks", () => {
     it("a record form's save refreshes the useRows beside it", async () => {
         render(<Page>
             <Titles/>
-            <RecordForm collection={tasks} id={"t1"}/>
+            <RowForm collection={tasks} id={"t1"}/>
         </Page>);
         expect(await screen.findByText("row: Write the plan")).toBeTruthy();
 

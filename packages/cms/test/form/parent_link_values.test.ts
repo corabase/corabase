@@ -7,7 +7,7 @@
  * just come from — although the server stamps that link on the create anyway.
  */
 import type { CollectionConfig, StringProperty } from "@corabase/cms-types";
-import { EntityRelation } from "@corabase/cms-types";
+import { RowRelation } from "@corabase/cms-types";
 import { getParentLinkValues } from "../../src/form/form_utils";
 
 const id: StringProperty = {
@@ -90,7 +90,7 @@ describe("the link a new record takes from its address", () => {
     it("points a child created under its parent back at that parent", () => {
         const values = getParentLinkValues(registry, "customers/c-1/transactions", transactions);
         expect(Object.keys(values)).toEqual(["customer"]);
-        expect(values.customer).toBeInstanceOf(EntityRelation);
+        expect(values.customer).toBeInstanceOf(RowRelation);
         expect(values.customer.id).toBe("c-1");
         expect(values.customer.path).toBe("customers");
     });
