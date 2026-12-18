@@ -45,6 +45,8 @@ import {
     type AdminScope,
     type AuthConfigDocument,
     type CorabaseServerClient,
+    type CorabaseSdkData,
+    type RegisteredDatabase,
     type StorageAuthorize,
     type StorageSource,
     type TableDescriptor,
@@ -707,6 +709,15 @@ function settleLegacyEnvironment(): void {
         "The CORABASE_ name is the one used; change or remove the REBASE_ one so the two cannot be read as the same setting."
     );
 }
+
+/**
+ * The database the in-process singleton is typed with: the one the project
+ * registered on `Register`, so `corabase.dataAsAdmin.authors` is typed from it
+ * as `CorabaseServerClient` promises. With none registered, `RegisteredDatabase`
+ * is `unknown`, which `CorabaseSdkData` reads as untyped but the client's data
+ * layer does not; the client's own untyped default stands in for it there.
+ */
+type SingletonDatabase = unknown extends RegisteredDatabase ? Record<string, unknown> : RegisteredDatabase;
 
 async function buildCorabaseBackend(options: CorabaseBackendOptions, announcements: BootAnnouncements): Promise<CorabaseBackend> {
     // A copy, down to the auth config, because the build fills in what the
@@ -3560,7 +3571,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // `fetch` serves, not the application's, so they answer the same wherever
     // (or whether) the application mounted anything.
     // `corabase.data` is replaced below with a native driver-backed data plane.
-    const serverClient = createCorabaseClient({
+    const serverClient = createCorabaseClient<SingletonDatabase>({
         baseUrl: "http://localhost",
         apiPath: IN_PROCESS_BASE_PATH,
         // `realtime: false`, not `websocketUrl: ""`.
@@ -3600,7 +3611,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // `corabase.dataAsAdmin.myNotes` is the collection whose generated accessor
     // is `myNotes`, whatever its slug's snake_case or its table is.
     const resolveAccessor = createAccessorSlugResolver(() => tableRegistry.list());
-    const defaultData = buildSdkData(scopedDefaultDriver, { resolveAccessor });
+    const defaultData = buildSdkData<SingletonDatabase>(scopedDefaultDriver, { resolveAccessor });
 
     // Hand the storage authorize hook its trusted reader: the unscoped driver,
     // on the owner connection, so row-level security does not apply — what
@@ -3616,13 +3627,13 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
 
     // Multi-database: scope and wrap each non-default delegate so
     // corabase.data on a collection routed to another database reaches its driver.
-    const dataSourcesByKey: Record<string, import("@corabase/types").CorabaseSdkData> = {};
+    const dataSourcesByKey: Record<string, CorabaseSdkData<SingletonDatabase>> = {};
     for (const driverKey of driverRegistry.list()) {
         if (driverKey === DEFAULT_DRIVER_ID) continue;
         const delegate = driverRegistry.get(driverKey);
         if (!delegate) continue;
         const scopedDelegate = await scopeDataDriver(delegate, serviceIdentity);
-        dataSourcesByKey[driverKey] = buildSdkData(scopedDelegate, { resolveAccessor });
+        dataSourcesByKey[driverKey] = buildSdkData<SingletonDatabase>(scopedDelegate, { resolveAccessor });
     }
 
     const serverData = buildRoutedSdkData({
