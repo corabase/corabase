@@ -472,3 +472,20 @@ export type { Cancelable } from "./util/debounce";
 //   ./util/hash                   – hashString
 //   ./util/key_to_icon_component  – keyToIconComponent
 // =============================================================================
+
+// The whole kit is what a saved MCP app imports: `@corabase/ui` is served to
+// stored app code as one namespace (`MCP_APP_MODULES`, `app_modules.tsx`), so a
+// name dropped here breaks a saved app that already uses it. These came back
+// for that reason after the 1.0 cut took them out.
+export { ArrowUpToLineIcon, FileSearchIcon, RefreshCcwIcon, UndoIcon } from "./icons";
+export { CONTROL_HEIGHT, controlHeightMixin, controlPaddingMixin } from "./styles";
+export type { ListViewColumnDef } from "./views/ListView";
+export { MultiSelectContext } from "./components/MultiSelect";
+export type { PortalContainerContextType } from "./hooks/PortalContainerContext";
+export type { SeriesColor } from "./util/series_colors";
+export { TICK_CLASSES } from "./components/metrics/chart_parts";
+export type { VirtualTableSort } from "./components/VirtualTable/VirtualTableProps";
+export { compactFormat, describeChange, formatNumber, niceTicks } from "./util/numbers";
+export { contrastRatio } from "./theme/deriveTheme";
+export { resolveLucideIcon } from "./icons/LucideIconByName";
+export { useAutoComplete } from "./components/Autocomplete";

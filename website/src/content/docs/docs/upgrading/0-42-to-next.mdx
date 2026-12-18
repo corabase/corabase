@@ -165,8 +165,8 @@ process that guards routes outside the Corabase routers needs a backend, or
 under "Exports nothing used are out of the public API". No Corabase package,
 template, guide or skill imports any of them, and no page documents one.
 
-**What changed:** in `@corabase/ui`, `@corabase/studio`, `@corabase/app`,
-`@corabase/cms` and `@corabase/server-postgres` the names are gone from the
+**What changed:** in `@corabase/studio`, `@corabase/app`, `@corabase/cms`
+and `@corabase/server-postgres` the names are gone from the
 package entry, which is now an explicit list. `@corabase/server-postgres` also
 stops exporting the Drizzle auth tables (`createAuthSchema`, `recoveryCodes`,
 `User`): the server creates and migrates them. In `@corabase/server`,
