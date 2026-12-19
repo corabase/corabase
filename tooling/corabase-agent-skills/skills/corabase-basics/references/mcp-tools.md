@@ -207,3 +207,39 @@ endpoint also serves interactive views in clients that render them:
 `meta.hasMore` is true. What MCP knows about a table is its descriptor, the
 same one `GET /api/schema/tables` serves: a table the backend does not serve is
 not reachable over MCP.
+
+### A backend's own tools
+
+**When the user wants their own tool on `/mcp`** (a report, a ranking, a call
+to another service), add it with `mcp.extraTools` in `createCorabaseBackend`:
+the data tools stay and theirs are listed after them. `mcp.tools` is the other
+option and **replaces** the data tools; reach for it only for an endpoint that
+serves something else entirely. Both can be given (`extraTools` comes after
+`tools`).
+
+A tool is a `McpToolDefinition`: `name`, `title`, `description`, `inputSchema`
+(an undeclared argument is refused before `run`), `requiredScope`,
+`annotations`, `run(args, ctx)`, and optionally `confirm(args, ctx)` (two calls:
+a plan and a token first, then the run) and `outputSchema`.
+
+- Read with `await mcpCallerDriver(ctx)` (exported from `@corabase/server`):
+  it runs every query as the caller under their RLS. `ctx.driver` is the
+  backend's own driver, which RLS does not limit; use it only on purpose,
+  after checking `ctx.caller.roles`.
+- Refuse with `throw new McpToolError("…")`: the message reaches the model.
+  Any other error is logged and answered as a generic internal error.
+- A tool is offered only to a grant holding its `requiredScope`, from the
+  endpoint's vocabulary (the `data:*` scopes, or `mcp.scopes`, which replaces
+  them). A scope nobody can be granted is reported in the boot log.
+- A tool named like a data tool, or two tools with one name, stops the boot
+  with an error naming it.
+
+Docs: `/docs/ai/remote-mcp/#your-own-tools`.
+
+### More than one public origin
+
+`CORABASE_PUBLIC_URL` is the endpoint's address. A deployment reachable under
+other names (an old domain after a move) lists them, comma-separated, in
+`CORABASE_PUBLIC_URL_ALIASES`: a request to one of them gets OAuth documents,
+an issuer and a challenge naming it, and a token minted under any configured
+origin is accepted, so a connector added under the old domain keeps working.
