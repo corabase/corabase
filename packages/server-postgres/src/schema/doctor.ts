@@ -653,6 +653,9 @@ export async function checkTablesVsDatabase(
     } = {}
 ): Promise<DoctorPhase> {
     const issues: DoctorIssue[] = [];
+    // One database is read, the default one: a table routed to another has
+    // no table here, and no push on this database creates one.
+    tables = defaultDatabaseTables(tables);
     const descriptors = tables.map(table => table.descriptor);
     const bySlug = new Map(descriptors.map(descriptor => [descriptor.slug, descriptor]));
 
@@ -1031,7 +1034,7 @@ export async function checkTablesVsDatabase(
             const differences = await readGeneratedSchemaDrift({
                 client: pool,
                 generated: options.generated,
-                tables: defaultDatabaseTables(tables).map(t => t.descriptor),
+                tables: descriptors,
                 defaultSchema: "public"
             });
             issues.push(...generatedSchemaDriftIssues(differences, issues, descriptors));

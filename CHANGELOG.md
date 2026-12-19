@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **`cora doctor` no longer reports the tables of another database as missing.** In a project with `database("analytics")`, every table routed there was a "Missing Table" error against the default database, with the fix "Run `cora db push`", which never creates it there: doctor could not pass. It now compares the default database with the default database's tables, as boot does.
 - **A filter set right after switching the view mode stays set.** react-router can commit the view mode's navigation seconds after the click on a busy page, and the table applied the filters that late location carried, which were from before the click. So a filter preset clicked in that window switched itself off, and the next click on it switched it back on. The same went for a sort, a search or a cleared filter. The table now ignores a location older than the address bar. Back, Forward and links still apply theirs.
 - **The server singleton's raw SQL is always a function.** `CorabaseServerClient` declares `sql` as always present, but on a data source that is not a SQL database it was left off the object, so `corabase.sql(...)` failed with "is not a function". It is now there on every backend and, where the source cannot run SQL, rejects with a message naming the source and pointing to `corabase.dataAsAdmin`, the way `email`, `push` and `bucket` already refuse.
 - **A date property's default value survives the collection editor.** Saved and read back, it came back as an ISO string where the property expects a `Date`; it is a `Date` again.
