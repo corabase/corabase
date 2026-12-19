@@ -275,6 +275,12 @@ export const UNIQUE_CONSTRAINTS_QUERY = `
     WHERE i.indisunique
       AND NOT i.indisprimary
       AND i.indpred IS NULL
+      -- An expression key has no attribute to join, so it would fall out of
+      -- the list and leave \`(tenant_id, lower(email))\` reading as unique on
+      -- \`tenant_id\` alone: such an index promises nothing about its plain
+      -- columns. An INCLUDE column is carried, not a key.
+      AND i.indexprs IS NULL
+      AND k.ord <= i.indnkeyatts
       AND n.nspname = $1
       AND NOT t.relispartition
     GROUP BY t.relname, ic.relname
