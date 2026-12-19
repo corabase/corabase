@@ -179,9 +179,9 @@ describe("a required property added to a populated table", () => {
 
         expect(hint).toContain("tags");
         expect(hint).toContain("colour");
-        expect(hint).toContain("defaultValue");
+        expect(hint).toContain(".default(\"…\")");
         expect(hint).toContain("UPDATE \\\"tags\\\" SET \\\"colour\\\"");
-        expect(hint).toContain("validation.required");
+        expect(hint).toContain(".notNull()");
     });
 
     it("counts the rows when it could reach the database", () => {
@@ -216,7 +216,7 @@ describe("a NOT NULL refusal: only remedies that work for this column", () => {
             stderr: NOT_NULL_EXISTING
         });
         expect(hint).toContain('Cannot make "people"."bio" required');
-        expect(hint).not.toContain("defaultValue");
+        expect(hint).not.toContain(".default(");
         expect(hint).toContain('UPDATE \\"people\\" SET \\"bio\\" = \'…\' WHERE \\"bio\\" IS NULL');
         expect(hint).toContain("Two ways forward");
         expect(hint).toContain("Nothing in this push was applied");
@@ -229,7 +229,7 @@ describe("a NOT NULL refusal: only remedies that work for this column", () => {
             args: ["apply", "--to", "file://.corabase/sql/schema.sql"],
             stderr: NOT_NULL_ADDED
         });
-        expect(hint).toMatch(/1\. Give the property a default, so the push can backfill:/);
+        expect(hint).toMatch(/1\. Give the column a default, so the push can backfill:/);
         expect(hint).toContain("Three ways forward");
     });
 

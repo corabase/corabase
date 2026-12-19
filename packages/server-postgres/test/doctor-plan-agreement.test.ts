@@ -170,7 +170,7 @@ describe("the doctor against the database the planner built", () => {
             );
         `);
         const key = (await issuesOf([orderLines])).find(i => i.category === "primary_key_mismatch");
-        expect(key?.fix).toContain('Mark only the properties for columns "order_id", "line_no" with `isId`');
+        expect(key?.fix).toContain('Mark only the columns "order_id", "line_no" with `.primaryKey()`');
 
         // Marked, the collection reads the table by the key it has.
         const marked: LegacyCollectionConfig = {

@@ -788,10 +788,10 @@ export function formatNotNullViolationBanner(
     const backfill =
         `Backfill by hand first, then push again, with the value between the single quotes:\n` +
         `         ${chalk.gray(backfillCommand(table, column, manager))}\n`;
-    const leaveOptional = `Leave it optional — take \`validation.required\` off the property.\n`;
+    const leaveOptional = `Leave it optional — take \`.notNull()\` off the column.\n`;
     const defaultLine = (caveat: string) =>
-        `Give the property a default, so the push can backfill${caveat}:\n` +
-        `         ${chalk.gray(`{ type: "string", defaultValue: "…", validation: { required: true } }`)}\n`;
+        `Give the column a default, so the push can backfill${caveat}:\n` +
+        `         ${chalk.gray(`col.text().notNull().default("…")`)}\n`;
     const remedies = isNew === false
         ? [backfill, leaveOptional]
         : isNew === true

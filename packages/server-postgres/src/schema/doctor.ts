@@ -497,8 +497,8 @@ export function primaryKeyIssues(tablePlan: TablePlan, dbPk: string[], displayNa
     // several columns is matched by marking each of them — and only them.
     const only = expected.some(column => !dbPk.includes(column)) ? "only " : "";
     const fix = dbPk.length === 1
-        ? `Mark ${only}the property for column "${dbPk[0]}" with \`isId\` — the table is keyed on it — or re-key the table on ${keyList}.`
-        : `Mark ${only}the properties for columns ${dbPk.map(c => `"${c}"`).join(", ")} with \`isId\` — together they are `
+        ? `Mark ${only}the column "${dbPk[0]}" with \`.primaryKey()\` — the table is keyed on it — or re-key the table on ${keyList}.`
+        : `Mark ${only}the columns ${dbPk.map(c => `"${c}"`).join(", ")} with \`.primaryKey()\` — together they are `
             + `the table's composite key — or re-key the table on ${keyList}.`;
     return [{
         severity: "error",
@@ -579,7 +579,7 @@ function generatedDriftFix(difference: SchemaDifference): string {
                 ? "`cora db push` applies it; a NOT NULL needs every row filled first (UPDATE the empty ones, or give "
                     + "the property a default). Boot adds one only with a new column on an empty table." + regenerate
                 : "`cora db push` drops the NOT NULL, which boot never does. If the column should stay required, "
-                    + "mark the property `validation: { required: true }`." + regenerate;
+                    + "mark the column `.notNull()`." + regenerate;
         case "extra-column":
             return "Boot never drops a column, so its data is still there. `cora db push` removes it (it asks first, "
                 + "since that deletes the data), or a migration does (`cora db generate`). If a property should still "
