@@ -4430,3 +4430,12 @@ else's package (class 74).
 breaks 136 tests whose fixtures do exactly that, so it is a decision); an intake
 floor on the bundle's driver version; what "platform admin" means in the
 console.
+
+### Audit — 2026-12-19, the schema pipeline
+
+The weekly audit of `schema-pipeline`: the definition of a table, its DDL, the
+database commands, introspection, and what the schema endpoint serves.
+
+| Finding | Class | Fix and guard |
+|---|---|---|
+| `GET /api/schema/tables` served table `checks`, a generated column's expression and a rollup's `where` to every caller, anonymous ones included: raw SQL, and the names of `.private()` columns. The serializer spreads the fields it does not name, so the three fields added on 2026-12-07 were served without anyone deciding it. | 17 (a list kept by hand at every hop), on the fail-open side | Withheld from every view but the privileged one. `TABLE_FIELD_AUDIENCE` and `COLUMN_FIELD_AUDIENCE` in `schema-tables.ts` have a key per descriptor field, so a new field does not compile until it has an audience, and the serializer test holds the output to them. |
