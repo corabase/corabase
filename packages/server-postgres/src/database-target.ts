@@ -63,8 +63,10 @@ export interface DatabaseTarget {
  */
 export class UnknownDatabaseTargetError extends Error {
     constructor(public readonly key: string, public readonly declared: readonly string[]) {
-        super(
-            `No database "${key}" is declared. Declared: ${declared.map(k => `"${k}"`).join(", ")}. ` +
+        super(key === ""
+            ? `--database was given no key. Declared: ${declared.map(k => `"${k}"`).join(", ")}. ` +
+                "Pass one of them, or leave --database out for the default database. Nothing was run."
+            : `No database "${key}" is declared. Declared: ${declared.map(k => `"${k}"`).join(", ")}. ` +
             `Declare it in backend/resources.ts — export const ${safeIdentifier(key)} = database("${key}") — ` +
             "or pass one of the declared keys. Nothing was run."
         );
@@ -151,8 +153,12 @@ export function resolveDatabaseTarget(input: {
     configDir: string;
     cwd?: string;
 }): DatabaseTarget {
-    const key = input.requested?.trim() || DEFAULT_RESOURCE_KEY;
     const declared = declaredDatabaseKeys();
+    // An empty key is not "the default": it is `--database "$DB_KEY"` with the
+    // variable unset, and acting on another database than the line meant is
+    // the one thing this must not do.
+    if (input.requested !== undefined && input.requested.trim() === "") throw new UnknownDatabaseTargetError("", declared);
+    const key = input.requested?.trim() || DEFAULT_RESOURCE_KEY;
     if (!declared.includes(key)) throw new UnknownDatabaseTargetError(key, declared);
 
     const isDefault = key === DEFAULT_RESOURCE_KEY;

@@ -73,6 +73,16 @@ describe("resolveDatabaseTarget", () => {
         database("analytics");
     });
 
+    it.each(["", "   "])("refuses an empty --database (%j) instead of acting on the default database", (requested) => {
+        // What `--database "$DB_KEY"` is when the variable is unset.
+        expect(() => resolveDatabaseTarget({
+            requested,
+            env: { DATABASE_URL: "postgres://main", DATABASE_URL__ANALYTICS: "postgres://analytics" },
+            configDir: "/project/backend",
+            cwd: "/project/backend"
+        })).toThrow(/--database was given no key.*"analytics".*Nothing was run\./s);
+    });
+
     it("is the default database at DATABASE_URL, in drizzle/migrations, when no --database is given", () => {
         const target = resolveDatabaseTarget({
             env: { DATABASE_URL: "postgres://main", DATABASE_URL__ANALYTICS: "postgres://analytics" },
