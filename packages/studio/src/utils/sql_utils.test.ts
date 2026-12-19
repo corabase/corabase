@@ -573,17 +573,19 @@ describe("groupSchemaRows", () => {
         // Best of five, after warming up both sizes, so a collection or a JIT
         // tier change lands in one run and not in the answer: warming only the
         // small set left the large one's first runs to tier up, and on a busy
-        // CI runner a linear grouping measured 37x and 43x. Linear is ~10x for
-        // 10x the tables; the old lookup was ~100x.
+        // CI runner a linear grouping measured 37x and 43x. So the sizes are
+        // 20x apart, where linear is ~20x and the old quadratic lookup ~400x,
+        // and the bound sits between with room for a noisy runner either way
+        // (a 10x step against a bound of 30 failed at 30.6 on 12-19).
         const best = (rows: Record<string, unknown>[]) => Math.min(...[0, 1, 2, 3, 4].map(() => {
             const start = performance.now();
             groupSchemaRows(rows);
             return performance.now() - start;
         }));
         const small = rowsFor(500);
-        const large = rowsFor(5_000);
+        const large = rowsFor(10_000);
         best(small);
         best(large);
-        expect(best(large) / Math.max(best(small), 0.5)).toBeLessThan(30);
+        expect(best(large) / Math.max(best(small), 0.5)).toBeLessThan(100);
     });
 });
