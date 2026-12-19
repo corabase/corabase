@@ -206,12 +206,26 @@ export function planTableCheckConstraints(table: TableDescriptor): CheckConstrai
     if (cached) return cached;
     const out: CheckConstraintPlan[] = [];
     if (table.kind !== "view") {
-        const plan = (head: string, expression: string, violation: CheckConstraintPlan["violation"]): void => {
+        const sources = new Map<string, string>();
+        const plan = (head: string, expression: string, violation: CheckConstraintPlan["violation"], source: string): void => {
+            // `<column>_<rule>` and a table check's name share one namespace:
+            // the column rule `quantity` + `positive` and the check
+            // `quantity_positive` are one constraint, and the second would
+            // replace the first.
+            const name = checkConstraintName(head);
+            const taken = sources.get(name);
+            if (taken !== undefined) {
+                throw new Error(
+                    `Table "${table.name}" derives the CHECK constraint "${name}" twice: from ${taken} and from ${source}. ` +
+                    "Only one of them would be enforced. Rename the table check, or the column."
+                );
+            }
+            sources.set(name, source);
             out.push({
                 schema: table.schema || "public",
                 table: table.table,
                 slug: table.slug,
-                name: checkConstraintName(head),
+                name,
                 expression,
                 comment: CHECK_COMMENT_PREFIX + expression,
                 violation
@@ -219,7 +233,8 @@ export function planTableCheckConstraints(table: TableDescriptor): CheckConstrai
         };
         for (const column of table.columns) {
             for (const rule of columnRules(column)) {
-                plan(`${table.table}_${column.column}_${rule.rule}`, rule.expression, { fields: [column.key], code: rule.rule, message: rule.message });
+                plan(`${table.table}_${column.column}_${rule.rule}`, rule.expression, { fields: [column.key], code: rule.rule, message: rule.message },
+                    `the \`${rule.rule}\` rule of column "${column.key}"`);
             }
         }
         for (const check of table.checks ?? []) {
@@ -228,7 +243,7 @@ export function planTableCheckConstraints(table: TableDescriptor): CheckConstrai
                 fields,
                 code: "check",
                 message: check.message ?? `The row breaks the rule "${check.name}" of table '${table.slug}'${fields.length > 0 ? ` (${fields.map(f => `'${f}'`).join(", ")})` : ""}.`
-            });
+            }, `the table check "${check.name}"`);
         }
     }
     planned.set(table, out);

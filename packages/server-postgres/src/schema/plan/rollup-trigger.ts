@@ -259,6 +259,16 @@ export function planRollups(
                 hash: createHash("sha256").update([rollupFunctionSql(plan), ...plan.triggers.map(t => createRollupTriggerSql(plan, t))].join("\n")).digest("hex").slice(0, 16)
             };
             plan.comment = `${ROLLUP_COMMENT_PREFIX}${JSON.stringify(comment)}`;
+            // The name joins table and column with `_`, so `order_item.count`
+            // and `order.item_count` are one function. `CREATE OR REPLACE`
+            // would keep the second, and the first one's child table would
+            // run it on every write.
+            const sameName = out.find(other => other.name === name);
+            if (sameName) {
+                fail(`its function would be "${name}", which is also the function of the rollup ` +
+                    `"${sameName.parent.table}.${sameName.parent.column}". Rename one of the two columns ` +
+                    "(`col.integer(\"<another name>\")` keeps the key).");
+            }
             out.push(plan);
         }
     }
