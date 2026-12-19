@@ -462,3 +462,27 @@ describe("the differences schema stale names", () => {
         expect(compareGeneratedDeclarations(generated, reformatted)).toEqual([]);
     });
 });
+
+describe("a `//` inside a string is not a comment", () => {
+    const file = (website: string, labels: string): string =>
+        `export const kind = pgEnum("kind", [${labels}]);\n\n` +
+        `export const links = pgTable("links", {\n    id: text("id").primaryKey(),\n    ${website}\n});\n`;
+    const before = file("website: text(\"website\").default(sql`'https://old.example.com/a'`),", "\"http://\"");
+
+    it("sees a default that changed after the `//` of a URL, and what follows it on the line", () => {
+        const after = file("website: text(\"website\").default(sql`'https://new.example.org/b'`).notNull(),", "\"http://\"");
+        expect(compareGeneratedDeclarations(after, before).map(difference => difference.name)).toEqual(["links"]);
+    });
+
+    it("sees an enum label added after one that holds `//`", () => {
+        const after = file("website: text(\"website\").default(sql`'https://old.example.com/a'`),", "\"http://\", \"https://\"");
+        expect(compareGeneratedDeclarations(after, before).map(difference => difference.name)).toEqual(["kind"]);
+    });
+
+    it("still drops a remark after a declaration that holds a URL", () => {
+        const remarked = before.replace("),\n});", "), // the renderer's note\n});");
+        expect(remarked).not.toEqual(before);
+        expect(compareGeneratedDeclarations(remarked, before)).toEqual([]);
+    });
+});
+
