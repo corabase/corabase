@@ -11,6 +11,10 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 
 ## [Unreleased]
 
+### Added
+
+- **The runtime can wait for its database at boot.** With `CORABASE_DATABASE_WAIT_SECONDS=<n>` (1 to 3600), the server asks each Postgres it connects to whether it accepts connections, every 250 ms, for up to `n` seconds in all, before it opens them, the way `pg_isready` does. A database that is still starting, recovering or not yet listening no longer crashes the boot. It logs once while it waits and once when the database answers. When the time runs out, boot goes on and fails as before. A connection string with several hosts or a socket directory is not waited for. Unset, nothing changes. Corabase Cloud sets it so a sleeping project's app can start together with its database.
+
 ### Fixed
 
 - **`cora doctor` and a refused `cora db push` name fixes that exist in a tables project.** A primary-key mismatch said to mark the property with `isId`, and a NOT NULL refusal said to write `validation: { required: true }` or `defaultValue`, which `defineTable` does not have. They now say `.primaryKey()`, `.notNull()` and `col.text().notNull().default("…")`.

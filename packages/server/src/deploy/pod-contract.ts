@@ -192,6 +192,28 @@ export const RUNTIME_MIN_TERMINATION_GRACE_SECONDS =
  */
 export const RUNTIME_STARTUP_BUDGET_SECONDS = 300;
 
+/**
+ * The variable that tells this runtime to wait for its database at boot, in
+ * seconds; unset or `0` is no wait, the behaviour of every runtime before it.
+ *
+ * Without it the first query of a boot that finds no database ends the
+ * process, which is right for a developer (the message says to start the
+ * database) and wrong for a platform that starts the app and the database at
+ * the same moment, as Corabase Cloud does when it wakes a sleeping project:
+ * Kubernetes restarts an exited container after 10 s, then 20, then 40.
+ * With it set, boot waits until each Postgres source accepts connections, or
+ * until this many seconds have passed, before it opens anything
+ * (`boot/database-wait.ts`). The bundle is fetched and read first, so that
+ * part of the boot runs while the database starts.
+ *
+ * It must stay below {@link RUNTIME_STARTUP_BUDGET_SECONDS}, or the startup
+ * probe restarts a boot that is only waiting.
+ */
+export const RUNTIME_DATABASE_WAIT_ENV = "CORABASE_DATABASE_WAIT_SECONDS";
+
+/** The most {@link RUNTIME_DATABASE_WAIT_ENV} may ask for. */
+export const RUNTIME_MAX_DATABASE_WAIT_SECONDS = 3600;
+
 /** Where a bundle is mounted, and what the runtime is told to read. */
 export const RUNTIME_BUNDLE_MOUNT = "/bundle";
 
