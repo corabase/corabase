@@ -16,10 +16,10 @@ const siteLang = (docsLocale in languages ? docsLocale : "en") as keyof typeof l
 const t = useTranslations(siteLang);
 const prefix = siteLang === "en" ? "" : `/${siteLang}`;
 const siteNav = [
-    { label: t("nav.product"), href: `${prefix}/product` },
-    { label: t("nav.developers"), href: `${prefix}/developers` },
-    { label: t("nav.pricing"), href: `${prefix}/pricing` },
-    { label: t("footer.blog"), href: "/blog" },
+    { label: t("nav.product"), href: `${prefix}/product/` },
+    { label: t("nav.developers"), href: `${prefix}/developers/` },
+    { label: t("nav.pricing"), href: `${prefix}/pricing/` },
+    { label: t("footer.blog"), href: "/blog/" },
 ];
 
 // Render Search if Pagefind is enabled or the default component has been overridden

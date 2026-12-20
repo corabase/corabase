@@ -13,7 +13,7 @@ const canonicalBase = "https://corabase.dev";
 function generateBreadcrumbs(slug: string, title: string) {
     const items = [
         { name: "Home", url: canonicalBase },
-        { name: "Docs", url: `${canonicalBase}/docs` }
+        { name: "Docs", url: `${canonicalBase}/docs/` }
     ];
     
     // Split slug into parts and build breadcrumb hierarchy
@@ -28,12 +28,12 @@ function generateBreadcrumbs(slug: string, title: string) {
             .split('-')
             .map(word => word.charAt(0).toUpperCase() + word.slice(1))
             .join(' ');
-        items.push({ name, url: `${canonicalBase}${currentPath}` });
+        items.push({ name, url: `${canonicalBase}${currentPath}/` });
     }
     
     // Add the current page with its actual title
     if (title) {
-        items.push({ name: title, url: `${canonicalBase}/docs/${slug}` });
+        items.push({ name: title, url: `${canonicalBase}/docs/${slug}/` });
     }
     
     return items;

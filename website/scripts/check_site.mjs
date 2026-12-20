@@ -129,6 +129,18 @@ for (const [route, file] of [...linkPages].sort()) {
         const href = m[1].replace(/\/$/, "") || "/";
         if (href.startsWith("/_astro") || href.startsWith("/pagefind")) continue;
         if (!routeExists(href)) fail(route, "broken-link", href);
+        // 1b. A link to a page names its canonical, slashed form. The bare form
+        //     is a 301 on the host, and on 2026-12-20 Search Console listed
+        //     both forms of the same pages with their ranking split between
+        //     them. `withTrailingSlash` (src/i18n/trailing-slash.ts) is the fix.
+        else if (href !== "/" && !m[1].endsWith("/") && linkPages.has(href)) fail(route, "unslashed-link", m[1]);
+    }
+    // The same rule for this site's absolute URLs: links, and the `url` /
+    // `item` / `@id` of the structured data (breadcrumbs, ItemList, FAQ),
+    // which Google reads as the page's address.
+    for (const m of html.matchAll(/(?:href="|"(?:url|item|@id)":")https:\/\/corabase\.dev(\/[^"#?]*)/g)) {
+        const path = m[1].replace(/\/$/, "") || "/";
+        if (path !== "/" && !m[1].endsWith("/") && linkPages.has(path)) fail(route, "unslashed-link", `https://corabase.dev${m[1]}`);
     }
 }
 

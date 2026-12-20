@@ -180,7 +180,7 @@ const stripTags = (html: string) => html.replace(/<[^>]+>/g, "");
 const faqSchema = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    "@id": "https://corabase.dev/pricing#faq",
+    "@id": "https://corabase.dev/pricing/#faq",
     mainEntity: faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: stripTags(f.a) } }))
 };
 

@@ -726,7 +726,7 @@ export const de = {
   "europe.31": "<b class=\"text-tone-max\">Backups musst du beweisen.</b> <code class=\"font-mono text-tone-300\">cora db backup</code> erstellt rollenvollständige Dumps und spielt sie zurück, aber ein Backup, das niemand zurückgespielt hat, ist eine Hypothese.",
   "europe.32": "<b class=\"text-tone-max\">Die Schlüssel sind deine, auch zum Verlieren.</b> Es gibt kein Support-Ticket, das ein gelöschtes <code class=\"font-mono text-tone-300\">JWT_SECRET</code> wiederholt.",
   "europe.33": "<b class=\"text-tone-max\">Die Verfügbarkeit gehört dir.</b> Ein VPS ist eine Maschine. Braucht das Geschäft zwei, erlaubt die Architektur das — und deine Rechnung merkt es.",
-  "europe.34": "Wenn niemand im Team diesen Job will, ist das eine echte Antwort, und eine Managed-Plattform kauft dir etwas Reales. Unsere heißt <a href=\"/pricing\" class=\"text-tone-400 underline decoration-tone-700 underline-offset-2 hover:text-primary-light\">Corabase Cloud</a>, betrieben von FireCMS S.L. in Spanien — womit wir dein Auftragsverarbeiter sind, mit allem, was das heißt, statt niemand. Uns ist lieber, du entscheidest das beim Eintritt, als dass du es später herausfindest.",
+  "europe.34": "Wenn niemand im Team diesen Job will, ist das eine echte Antwort, und eine Managed-Plattform kauft dir etwas Reales. Unsere heißt <a href=\"/pricing/\" class=\"text-tone-400 underline decoration-tone-700 underline-offset-2 hover:text-primary-light\">Corabase Cloud</a>, betrieben von FireCMS S.L. in Spanien — womit wir dein Auftragsverarbeiter sind, mit allem, was das heißt, statt niemand. Uns ist lieber, du entscheidest das beim Eintritt, als dass du es später herausfindest.",
   "europe.link.selfhost": "Der Self-Hosting-Guide",
   "europe.panelNote": "Das Admin-Panel ist eine eigene React-App, die mit derselben öffentlichen API unter denselben Policies spricht. Nimm es dazu, lass es weg oder lösch es — die API-Antwort ändert sich nicht.",
   "europe.link.panel": "Das Panel ansehen",
@@ -737,7 +737,7 @@ export const de = {
   "europe.meta.description": "Hoste Corabase selbst ohne Drittanbieter oder nutze unser spanisches Unternehmen mit transparenten Unterauftragsverarbeitern in Europa.",
 
   // ── ui ──────────────────────────────────────────────────────────
-  "ui.00": "<a href=\"/cms\" class=\"hover:text-primary-light transition-colors\">Corabase CMS</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Komponentenbibliothek</span>",
+  "ui.00": "<a href=\"/cms/\" class=\"hover:text-primary-light transition-colors\">Corabase CMS</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Komponentenbibliothek</span>",
   "ui.01": "Die Komponenten,<br/>aus denen das Panel besteht.",
   "ui.02": "<code class=\"font-mono text-tone-200\">@corabase/ui</code> ist die React-Bibliothek, mit der das Panel sich selbst rendert — und die, die deine eigenen Felder, Vorschauen und Entity-Views verwenden sollten, damit eine Erweiterung dazugehört statt angeschraubt zu wirken.",
   "ui.03": "Schon eine Abhängigkeit jedes Corabase-Panels. Füge sie direkt hinzu, wenn du Erweiterungen in einem eigenen Paket baust.",
@@ -747,7 +747,7 @@ export const de = {
   "ui.07": "Komponentenreferenz",
 
   // ── cli ─────────────────────────────────────────────────────────
-  "cli.00": "<a href=\"/developers\" class=\"hover:text-primary-light transition-colors\">Für Entwickler</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">CLI &amp; Tooling</span>",
+  "cli.00": "<a href=\"/developers/\" class=\"hover:text-primary-light transition-colors\">Für Entwickler</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">CLI &amp; Tooling</span>",
   "cli.01": "Eine CLI für<br/>den ganzen Lebenszyklus.",
   "cli.02": "Scaffolde ein Projekt, introspiziere eine Datenbank, die du schon hast, bewege das Schema, generiere die Typen neu, starte beide Hälften im Dev-Modus und installiere die Skills, die dein Coding-Agent braucht.",
   "cli.03": "Die ersten fünf Minuten",
@@ -800,7 +800,7 @@ export const de = {
   "contact.06": "Auf GitHub ansehen →",
   "contact.07": "Fragen zu Corabase, eigenen Integrationen oder Enterprise-Support? Wir sind da.",
   "contact.08": "Ein Sicherheitsproblem melden?",
-  "contact.09": "Bitte melde Schwachstellen vertraulich an <a href=\"mailto:security@corabase.dev\" class=\"text-primary-light font-semibold hover:underline\">security@corabase.dev</a>, statt ein öffentliches Issue zu öffnen. Details in unserer <a href=\"https://github.com/corabase/corabase/blob/main/SECURITY.md\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"text-primary-light hover:underline\">Security-Policy</a> und auf der <a href=\"/security\" class=\"text-primary-light hover:underline\">Security-Seite</a>.",
+  "contact.09": "Bitte melde Schwachstellen vertraulich an <a href=\"mailto:security@corabase.dev\" class=\"text-primary-light font-semibold hover:underline\">security@corabase.dev</a>, statt ein öffentliches Issue zu öffnen. Details in unserer <a href=\"https://github.com/corabase/corabase/blob/main/SECURITY.md\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"text-primary-light hover:underline\">Security-Policy</a> und auf der <a href=\"/security/\" class=\"text-primary-light hover:underline\">Security-Seite</a>.",
   "contact.10": "Folg uns in den sozialen Netzen",
   "contact.11": "Discord-Community",
   "contact.12": "GitHub-Repository",
@@ -843,7 +843,7 @@ export const de = {
   "cmspage.23": "Corabase Studio",
 
   // ── sdkpage ─────────────────────────────────────────────────────
-  "sdkpage.00": "<a href=\"/backend\" class=\"hover:text-primary-light transition-colors\">Das Backend</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Client-SDK</span>",
+  "sdkpage.00": "<a href=\"/backend/\" class=\"hover:text-primary-light transition-colors\">Das Backend</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Client-SDK</span>",
   "sdkpage.01": "Ein Client.<br/>Typisiert aus deinem Schema.",
   "sdkpage.02": "Daten, Auth, Storage, Realtime und deine eigenen Functions — aus jeder JavaScript- oder TypeScript-Umgebung, mit Tabellennamen und Feldtypen, die zur Compile-Zeit geprüft werden.",
   "sdkpage.03": "Ein Client, fünf Oberflächen, ein Connection-String",
@@ -902,7 +902,7 @@ export const de = {
 
   // ── studiopage ──────────────────────────────────────────────────
   "studiopage.00": "SQL · Schema · RLS · Logs",
-  "studiopage.01": "<a href=\"/product\" class=\"hover:text-primary-light transition-colors\">Das Panel</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Corabase Studio</span>",
+  "studiopage.01": "<a href=\"/product/\" class=\"hover:text-primary-light transition-colors\">Das Panel</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Corabase Studio</span>",
   "studiopage.02": "Betreib deine Datenbank<br/>aus demselben Panel.",
   "studiopage.03": "Eine SQL-Konsole, der Row-Level-Security-Policy-Editor, ein Schema-Diagramm, Datenbank-Branches, Cron und Logs. Studio ist der Entwickler-Workspace. Es registriert sich im selben Panel wie CMS und arbeitet auf demselben Postgres, das deine API ausliefert.",
   "studiopage.04": "Tabellen sind TypeScript: ein defineTable-Aufruf in backend/schema/. SQL, Policies, API und die Standards des Panels entstehen aus dieser einen Datei — es gibt kein zweites Modell, das synchron gehalten werden muss.",
@@ -1105,7 +1105,7 @@ export const de = {
   "devpage.31": "Dein Code",
 
   // ── securitypage ────────────────────────────────────────────────
-  "securitypage.00": "<a href=\"/backend\" class=\"hover:text-primary-light transition-colors\">Das Backend</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Sicherheit &amp; RLS</span>",
+  "securitypage.00": "<a href=\"/backend/\" class=\"hover:text-primary-light transition-colors\">Das Backend</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Sicherheit &amp; RLS</span>",
   "securitypage.01": "Open Source · self-hosted · Corabase Cloud (Private Beta)",
   "securitypage.02": "Von der Datenbank gesichert.<br/>Nicht von Middleware.",
   "securitypage.03": "Autorisierung ist in Corabase Postgres-Row-Level-Security, durchgesetzt von der Datenbank selbst — und sie scheitert geschlossen: eine Tabelle ohne RLS wird <b>abgelehnt</b>, nie ausgeliefert. Das gilt heute, wenn du den Open-Source-Stack selbst betreibst, und es gilt auf Corabase Cloud, das denselben Server fährt.",
@@ -1160,7 +1160,7 @@ export const de = {
   "securitypage.52": "Corabase Cloud ist unser Managed Hosting. Wir hosten deine Datenbank und deine Anwendung auf unserer Infrastruktur, das heißt <b class=\"text-tone-max\">Corabase handelt als Auftragsverarbeiter</b> in deinem Auftrag, mit Google Cloud als Unterauftragsverarbeiter. Nichts auf dieser Seite tut so, als wäre es anders.",
   "securitypage.53": "Der Abschnitt Corabase\u00a0Cloud unten beschreibt genau, wo diese Daten liegen und wie sie isoliert sind.",
   "securitypage.54": "Wenn wir es hosten, heißt das Folgendes",
-  "securitypage.55": "Das ist die Architektur, die heute läuft: deine Datenbank und deine Anwendung auf Infrastruktur, die wir betreiben, mit Corabase als Auftragsverarbeiter für die Daten, die du hineinlegst, und dir als Verantwortlichem. Corabase Cloud ist in der Private Beta — es betreibt heute echte Tenants und öffnet in Wellen. <a href=\"/pricing\" class=\"text-primary-light hover:underline\">Zugang anfragen</a>.",
+  "securitypage.55": "Das ist die Architektur, die heute läuft: deine Datenbank und deine Anwendung auf Infrastruktur, die wir betreiben, mit Corabase als Auftragsverarbeiter für die Daten, die du hineinlegst, und dir als Verantwortlichem. Corabase Cloud ist in der Private Beta — es betreibt heute echte Tenants und öffnet in Wellen. <a href=\"/pricing/\" class=\"text-primary-light hover:underline\">Zugang anfragen</a>.",
   "securitypage.56": "In der EU gehostet",
   "securitypage.57": "Corabase Cloud läuft auf einem Google-Kubernetes-Engine-Autopilot-Cluster in <b class=\"text-tone-max\">Google&nbsp;Cloud europe-west1 (Belgien)</b>. Deine Datenbank und deine Anwendungscontainer laufen dort. Corabase Cloud bietet derzeit keine Regionswahl.",
   "securitypage.58": "Auftragsverarbeiter und Unterauftragsverarbeiter",

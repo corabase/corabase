@@ -36,7 +36,7 @@ import ClosingCta from "../ClosingCta.astro";
 // fix — the shell expands it first. With no argument the tool reads
 // DATABASE_URL, POSTGRES_URL, then a .env in the working directory.
 const COMMAND = "npx @corabase/rls-check";
-const PAGE_URL = "https://corabase.dev/rls-check";
+const PAGE_URL = "https://corabase.dev/rls-check/";
 const SOURCE_URL = "https://github.com/corabase/corabase/tree/main/packages/rls-check";
 const NPM_URL = "https://www.npmjs.com/package/@corabase/rls-check";
 
@@ -88,7 +88,7 @@ const appSchema = {
         + "failures that make Postgres leak in practice. One command, no account, no install.",
     url: PAGE_URL,
     downloadUrl: "https://www.npmjs.com/package/@corabase/rls-check",
-    softwareHelp: "https://corabase.dev/docs/rls-check",
+    softwareHelp: "https://corabase.dev/docs/rls-check/",
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     featureList: RLS_CHECKS.map((check) => check.title)
 };
@@ -180,7 +180,7 @@ import HeroBackdrop from "../HeroBackdrop.astro";
                                     <code class="flex-none font-mono text-2xs text-tone-500">{check.id}</code>
                                 </div>
                                 <p class="text-sm text-tone-400 leading-relaxed">{check.description}</p>
-                                <a href={`/docs/rls-check#${check.id}`}
+                                <a href={`/docs/rls-check/#${check.id}`}
                                    class="mt-3 inline-block text-sm text-primary-light hover:text-tone-max underline underline-offset-2">
                                     {t("rlscheck.link.fix")}
                                 </a>
@@ -241,7 +241,7 @@ import HeroBackdrop from "../HeroBackdrop.astro";
             <div>
                 <h2 class="text-2xl sm:text-3xl text-tone-max mb-3">{t("rlscheckpage.ci.title")}</h2>
                 <p class="text-tone-400 leading-relaxed mb-5">{t("rlscheckpage.ci.lede")}</p>
-                <a href="/docs/rls-check#in-ci"
+                <a href="/docs/rls-check/#in-ci"
                    class="text-sm text-primary-light hover:text-tone-max underline underline-offset-2">{t("rlscheckpage.ci.docs")}</a>
             </div>
             <div class="rounded-2xl overflow-hidden ring-1 ring-tone-max/10 bg-[#09090b] island-dark">

@@ -10,6 +10,7 @@ import mdx from "@astrojs/mdx";
 import yaml from "@rollup/plugin-yaml";
 import tailwindcss from "@tailwindcss/vite";
 import pageCss from "./integrations/page-css.mjs";
+import rehypeTrailingSlash from "./integrations/rehype-trailing-slash.mjs";
 
 /**
  * Whether the built page asks engines not to index it.
@@ -28,6 +29,11 @@ function builtPageIsNoindex(page) {
 // https://astro.build/config
 export default defineConfig({
     site: "https://corabase.dev",
+    markdown: {
+        // Links in the docs and the blog name the slashed URL the host serves;
+        // see integrations/rehype-trailing-slash.mjs.
+        rehypePlugins: [rehypeTrailingSlash]
+    },
     integrations: [
         react({
             experimentalReactChildren: true

@@ -16,32 +16,32 @@
       },
       {
         "source": "/roadmap",
-        "destination": "/about#roadmap",
+        "destination": "/about/#roadmap",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/roadmap",
-        "destination": "/:lang/about#roadmap",
+        "destination": "/:lang/about/#roadmap",
         "type": 301
       },
       {
         "source": "/f/backend_extension",
-        "destination": "/backend",
+        "destination": "/backend/",
         "type": 301
       },
       {
         "source": "/openai",
-        "destination": "/ai",
+        "destination": "/ai/",
         "type": 301
       },
       {
         "source": "/features",
-        "destination": "/product",
+        "destination": "/product/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/features",
-        "destination": "/:lang/product",
+        "destination": "/:lang/product/",
         "type": 301
       },
       {
@@ -56,22 +56,22 @@
       },
       {
         "source": "/why-rebase",
-        "destination": "/compare",
+        "destination": "/compare/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/why-rebase",
-        "destination": "/:lang/compare",
+        "destination": "/:lang/compare/",
         "type": 301
       },
       {
         "source": "/rebase-vs-supabase",
-        "destination": "/corabase-vs-supabase",
+        "destination": "/corabase-vs-supabase/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/rebase-vs-supabase",
-        "destination": "/:lang/corabase-vs-supabase",
+        "destination": "/:lang/corabase-vs-supabase/",
         "type": 301
       },
       {
@@ -86,12 +86,12 @@
       },
       {
         "source": "/rebase-vs-firebase",
-        "destination": "/corabase-vs-firebase",
+        "destination": "/corabase-vs-firebase/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/rebase-vs-firebase",
-        "destination": "/:lang/corabase-vs-firebase",
+        "destination": "/:lang/corabase-vs-firebase/",
         "type": 301
       },
       {
@@ -106,12 +106,12 @@
       },
       {
         "source": "/rebase-vs-appwrite",
-        "destination": "/corabase-vs-appwrite",
+        "destination": "/corabase-vs-appwrite/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/rebase-vs-appwrite",
-        "destination": "/:lang/corabase-vs-appwrite",
+        "destination": "/:lang/corabase-vs-appwrite/",
         "type": 301
       },
       {
@@ -126,12 +126,12 @@
       },
       {
         "source": "/rebase-vs-directus",
-        "destination": "/corabase-vs-directus",
+        "destination": "/corabase-vs-directus/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/rebase-vs-directus",
-        "destination": "/:lang/corabase-vs-directus",
+        "destination": "/:lang/corabase-vs-directus/",
         "type": 301
       },
       {
@@ -146,12 +146,12 @@
       },
       {
         "source": "/rebase-vs-strapi",
-        "destination": "/corabase-vs-strapi",
+        "destination": "/corabase-vs-strapi/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/rebase-vs-strapi",
-        "destination": "/:lang/corabase-vs-strapi",
+        "destination": "/:lang/corabase-vs-strapi/",
         "type": 301
       },
       {
@@ -166,12 +166,12 @@
       },
       {
         "source": "/rebase-vs-payload",
-        "destination": "/corabase-vs-payload",
+        "destination": "/corabase-vs-payload/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/rebase-vs-payload",
-        "destination": "/:lang/corabase-vs-payload",
+        "destination": "/:lang/corabase-vs-payload/",
         "type": 301
       },
       {
@@ -186,12 +186,12 @@
       },
       {
         "source": "/rebase-vs-retool",
-        "destination": "/corabase-vs-retool",
+        "destination": "/corabase-vs-retool/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/rebase-vs-retool",
-        "destination": "/:lang/corabase-vs-retool",
+        "destination": "/:lang/corabase-vs-retool/",
         "type": 301
       },
       {
@@ -206,12 +206,12 @@
       },
       {
         "source": "/rebase-vs-hasura",
-        "destination": "/corabase-vs-hasura",
+        "destination": "/corabase-vs-hasura/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/rebase-vs-hasura",
-        "destination": "/:lang/corabase-vs-hasura",
+        "destination": "/:lang/corabase-vs-hasura/",
         "type": 301
       },
       {
@@ -226,12 +226,12 @@
       },
       {
         "source": "/rebase-vs-django",
-        "destination": "/corabase-vs-django",
+        "destination": "/corabase-vs-django/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/rebase-vs-django",
-        "destination": "/:lang/corabase-vs-django",
+        "destination": "/:lang/corabase-vs-django/",
         "type": 301
       },
       {
@@ -246,7 +246,7 @@
       },
       {
         "source": "/blog/2026-10-13-your-code-should-call-rebase",
-        "destination": "/blog/2026-10-13-your-code-should-call-corabase",
+        "destination": "/blog/2026-10-13-your-code-should-call-corabase/",
         "type": 301
       },
       {
@@ -256,7 +256,7 @@
       },
       {
         "source": "/blog/2026-11-09-rebase-0-29-your-admin-panel-in-parts",
-        "destination": "/blog/2026-11-09-corabase-0-29-your-admin-panel-in-parts",
+        "destination": "/blog/2026-11-09-corabase-0-29-your-admin-panel-in-parts/",
         "type": 301
       },
       {
@@ -346,22 +346,22 @@
       },
       {
         "source": "/admin",
-        "destination": "/cms",
+        "destination": "/cms/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/admin",
-        "destination": "/:lang/cms",
+        "destination": "/:lang/cms/",
         "type": 301
       },
       {
         "source": "/editing",
-        "destination": "/cms",
+        "destination": "/cms/",
         "type": 301
       },
       {
         "source": "/:lang(es|de|fr)/editing",
-        "destination": "/:lang/cms",
+        "destination": "/:lang/cms/",
         "type": 301
       },
       {
