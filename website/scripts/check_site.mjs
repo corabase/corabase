@@ -144,6 +144,30 @@ for (const [route, file] of [...linkPages].sort()) {
     }
 }
 
+// 1c. firebase.json redirects land on a built page in one hop. Firebase reads
+//     `source` as a glob with `:name` segments and has no `:name(a|b)` form:
+//     every `/:lang(es|de|fr)/…` rule matched nothing, from July until
+//     2026-12-20, and each old localised URL was a 404. A rule that needs
+//     alternatives is a `regex` with a named group, `(?P<lang>es|de|fr)`.
+{
+    /* A redirect to a `draft: true` post lands once the post publishes. */
+    const UNBUILT_OK = new Set(["/blog/2026-10-13-your-code-should-call-corabase/"]);
+    const redirects = JSON.parse(readFileSync("firebase.json", "utf8")).hosting.redirects;
+    for (const r of redirects) {
+        const rule = r.source ?? r.regex;
+        if (r.source && /:\w+\(/.test(r.source)) fail("firebase.json", "redirect-unsupported-source", r.source);
+        if (/^https?:/.test(r.destination)) continue;
+        const langs = (r.regex ?? "").match(/\(\?P<lang>([a-z|]+)\)/)?.[1].split("|") ?? [""];
+        for (const lang of langs) {
+            const dest = r.destination.replace(":lang", lang).replace(/[#?].*$/, "");
+            if (UNBUILT_OK.has(dest)) continue;
+            const isFile = dest.split("/").pop().includes(".");
+            if (!isFile && !dest.endsWith("/")) fail("firebase.json", "redirect-two-hops", `${rule} → ${dest}`);
+            else if (!routeExists(dest)) fail("firebase.json", "redirect-to-404", `${rule} → ${dest}`);
+        }
+    }
+}
+
 for (const [route, file] of [...pages].sort()) {
     const html = readFileSync(file, "utf8");
     const body = html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<style[\s\S]*?<\/style>/g, "");
