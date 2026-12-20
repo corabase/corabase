@@ -12,7 +12,13 @@ import {
     bundleArchiveEntries,
     declaredAppsFrom,
     deployHostsFrom,
-    pendingHostNotices
+    pendingHostNotices,
+    depsLayerHash,
+    packDepsLayer,
+    packAndUploadBundle,
+    WithoutEndOfArchive,
+    tarEntrySize,
+    type BundleUploadApi
 } from "./bundle-deploy";
 import type { CorabaseBundleManifest } from "@corabase/types";
 
@@ -252,6 +258,273 @@ describe("packing a bundle for upload", () => {
         fs.writeFileSync(path.join(scratch, "backend", "schema", "blob.bin"), crypto.randomBytes(64 * 1024));
 
         await expect(packBundleForUpload(scratch, out(), bundleManifest({}), 32 * 1024)).rejects.toThrow(/over the .* upload limit/);
+    });
+});
+
+/**
+ * The split upload: the vendored tree as a deps layer named by its content,
+ * sent only when the control plane does not hold it, and the rest every time.
+ */
+describe("a split bundle upload", () => {
+    const put = (rel: string, body: string | Buffer = "x"): void => {
+        fs.mkdirSync(path.dirname(path.join(scratch, rel)), { recursive: true });
+        fs.writeFileSync(path.join(scratch, rel), body);
+    };
+
+    function vendoredBundle(): void {
+        put("manifest.json", "{}");
+        put("backend/index.js", "export default 1;");
+        put("static/app/node_modules/x/index.js", "a nested tree outside node_modules");
+        put("node_modules/pg/index.js", "module.exports = {};");
+        put("node_modules/pg/node_modules/pg-types/index.js", "x");
+        put("node_modules/zod/index.js", "replaced at boot");
+        // A file whose content ends in zero blocks, the case that rules out
+        // cutting the end marker by trimming trailing zeros.
+        put("node_modules/pg/zeros.bin", Buffer.concat([Buffer.from("head"), Buffer.alloc(2048)]));
+        fs.mkdirSync(path.join(scratch, "node_modules", ".bin"), { recursive: true });
+        fs.symlinkSync("../pg/index.js", path.join(scratch, "node_modules", ".bin", "pg"));
+    }
+
+    const vendored = (vendorTarget = { os: "linux", cpu: "x64", node: "22" }): CorabaseBundleManifest =>
+        bundleManifest({ deps: { declared: { pg: "^8" }, vendored: true, vendorTarget } });
+
+    const hashOf = (manifest = vendored()): string =>
+        depsLayerHash(scratch, bundleArchiveEntries(scratch, { layer: "deps" }), manifest);
+
+    let work: string;
+    beforeEach(() => {
+        work = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-split-work-"));
+    });
+    afterEach(() => fs.rmSync(work, { recursive: true, force: true }));
+
+    /** A control plane in memory: what it holds, and every request it was sent. */
+    function fakeControlPlane(options: { layers?: boolean } = {}) {
+        const stored = new Map<string, Buffer>();
+        const calls: string[] = [];
+        let uploads = 0;
+        const api: BundleUploadApi = {
+            depsLayerStored: async (hash) => {
+                calls.push(`check ${hash.slice(0, 8)}`);
+                return options.layers === false ? null : stored.has(hash);
+            },
+            uploadDepsLayer: async (hash, sha256, archive) => {
+                const bytes = fs.readFileSync(archive);
+                expect(crypto.createHash("sha256").update(bytes).digest("hex")).toBe(sha256);
+                stored.set(hash, bytes);
+                calls.push(`deps ${hash.slice(0, 8)}`);
+            },
+            uploadBundle: async (archive, depsHash) => {
+                calls.push(depsHash ? `app ${depsHash.slice(0, 8)}` : "single");
+                const copy = path.join(work, `uploaded-${++uploads}.tar.gz`);
+                fs.copyFileSync(archive, copy);
+                return copy;
+            }
+        };
+        return { api, stored, calls };
+    }
+
+    function unpack(...archives: string[]): string {
+        const into = fs.mkdtempSync(path.join(work, "unpacked-"));
+        const combined = path.join(work, `combined-${path.basename(into)}.tar.gz`);
+        fs.writeFileSync(combined, Buffer.concat(archives.map(a => fs.readFileSync(a))));
+        execFileSync("tar", ["-xzf", combined, "-C", into]);
+        return into;
+    }
+
+    function tree(dir: string): string[] {
+        const out: string[] = [];
+        const walk = (rel: string): void => {
+            for (const name of fs.readdirSync(path.join(dir, rel)).sort()) {
+                const child = rel ? `${rel}/${name}` : name;
+                const stat = fs.lstatSync(path.join(dir, child));
+                if (stat.isSymbolicLink()) out.push(`${child} -> ${fs.readlinkSync(path.join(dir, child))}`);
+                else if (stat.isDirectory()) { out.push(`${child}/`); walk(child); }
+                else out.push(`${child} ${crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, child))).digest("hex").slice(0, 12)}`);
+            }
+        };
+        walk("");
+        return out;
+    }
+
+    it("splits at the top-level node_modules, and the two halves are the whole archive", () => {
+        vendoredBundle();
+        const whole = bundleArchiveEntries(scratch, { withModules: true });
+        const deps = bundleArchiveEntries(scratch, { layer: "deps" });
+        const app = bundleArchiveEntries(scratch, { layer: "app" });
+
+        expect(deps.every(entry => entry === "./node_modules" || entry.startsWith("./node_modules/"))).toBe(true);
+        expect(app.some(entry => entry === "./node_modules" || entry.startsWith("./node_modules/"))).toBe(false);
+        expect(app).toContain("./static/app/node_modules/x/index.js");
+        expect(deps).not.toContain("./node_modules/zod");
+        expect([...app, ...deps].sort()).toEqual([...whole].sort());
+    });
+
+    it("names the tree by what it holds, not by when it was written", () => {
+        vendoredBundle();
+        const before = hashOf();
+        // `cora build` vendors afresh every time: same bytes, new mtimes.
+        const later = new Date(Date.now() + 86_400_000);
+        for (const rel of ["node_modules/pg/index.js", "node_modules/pg", "node_modules"]) {
+            fs.utimesSync(path.join(scratch, rel), later, later);
+        }
+        expect(hashOf()).toBe(before);
+        // What boot replaces is not in the layer, so it is not in the name.
+        put("node_modules/zod/index.js", "another zod");
+        expect(hashOf()).toBe(before);
+        // Nor is the app.
+        put("backend/index.js", "export default 2;");
+        expect(hashOf()).toBe(before);
+    });
+
+    it("is a new layer when a file, a mode, a link or the vendor target changes", () => {
+        vendoredBundle();
+        const base = hashOf();
+
+        put("node_modules/pg/index.js", "module.exports = { changed: true };");
+        const content = hashOf();
+        expect(content).not.toBe(base);
+
+        fs.chmodSync(path.join(scratch, "node_modules", "pg", "index.js"), 0o755);
+        const mode = hashOf();
+        expect(mode).not.toBe(content);
+
+        fs.unlinkSync(path.join(scratch, "node_modules", ".bin", "pg"));
+        fs.symlinkSync("../pg/other.js", path.join(scratch, "node_modules", ".bin", "pg"));
+        const link = hashOf();
+        expect(link).not.toBe(mode);
+
+        expect(hashOf(vendored({ os: "linux", cpu: "arm64", node: "22" }))).not.toBe(link);
+    });
+
+    it("writes a deps layer without the end marker, so the app layer after it unpacks as one archive", async () => {
+        vendoredBundle();
+        const { api } = fakeControlPlane();
+        const first = await packAndUploadBundle({ bundleDir: scratch, manifest: vendored(), workDir: work, api });
+        expect(first.depsReused).toBe(false);
+
+        // What an old runtime is served: the deps layer, then the app layer.
+        const single = path.join(work, "single.tar.gz");
+        const { packBundle } = await import("./bundle-deploy");
+        await packBundle(scratch, single, { withModules: true });
+        const split = unpack(path.join(work, "deps.tar.gz"), first.bundleId);
+        expect(tree(split)).toEqual(tree(unpack(single)));
+        expect(fs.readFileSync(path.join(split, "node_modules", "pg", "zeros.bin")).length).toBe(2052);
+
+        // And each layer alone is a readable archive.
+        expect(tree(unpack(path.join(work, "deps.tar.gz"))).some(entry => entry.startsWith("manifest.json"))).toBe(false);
+        expect(tree(unpack(first.bundleId))).toContain("manifest.json 44136fa355b3");
+    });
+
+    it("sends the dependencies once: a repeat deploy with the same tree uploads only the app layer", async () => {
+        vendoredBundle();
+        const cp = fakeControlPlane();
+        const lines: string[] = [];
+
+        const first = await packAndUploadBundle({ bundleDir: scratch, manifest: vendored(), workDir: work, api: cp.api, progress: l => lines.push(l) });
+        put("backend/index.js", "export default 2;");
+        const second = await packAndUploadBundle({ bundleDir: scratch, manifest: vendored(), workDir: work, api: cp.api, progress: l => lines.push(l) });
+
+        const hash = first.depsHash!.slice(0, 8);
+        expect(cp.calls).toEqual([`check ${hash}`, `deps ${hash}`, `app ${hash}`, `check ${hash}`, `app ${hash}`]);
+        expect(second.depsReused).toBe(true);
+        expect(second.depsHash).toBe(first.depsHash);
+        expect(second.uploadedBytes).toBe(fs.statSync(second.bundleId).size);
+        expect(second.uploadedBytes).toBeLessThan(first.uploadedBytes);
+        expect(lines.some(line => /not sent again/.test(line))).toBe(true);
+    });
+
+    it("sends a new layer when the tree changed", async () => {
+        vendoredBundle();
+        const cp = fakeControlPlane();
+        const first = await packAndUploadBundle({ bundleDir: scratch, manifest: vendored(), workDir: work, api: cp.api });
+        put("node_modules/left-pad/index.js", "module.exports = s => s;");
+        const second = await packAndUploadBundle({ bundleDir: scratch, manifest: vendored(), workDir: work, api: cp.api });
+
+        expect(second.depsHash).not.toBe(first.depsHash);
+        expect(second.depsReused).toBe(false);
+        expect(cp.stored.size).toBe(2);
+    });
+
+    it("uploads one archive, as before, to a control plane that cannot take layers", async () => {
+        vendoredBundle();
+        const cp = fakeControlPlane({ layers: false });
+        const result = await packAndUploadBundle({ bundleDir: scratch, manifest: vendored(), workDir: work, api: cp.api });
+
+        expect(cp.calls.map(c => c.split(" ")[0])).toEqual(["check", "single"]);
+        expect(result.depsHash).toBeUndefined();
+        expect(tree(unpack(result.bundleId)).some(entry => entry.startsWith("node_modules/pg/index.js"))).toBe(true);
+    });
+
+    it("uploads one archive without asking when nothing was vendored", async () => {
+        vendoredBundle();
+        const cp = fakeControlPlane();
+        await packAndUploadBundle({ bundleDir: scratch, manifest: bundleManifest({ deps: { declared: { pg: "^8" } } }), workDir: work, api: cp.api });
+        expect(cp.calls).toEqual(["single"]);
+    });
+
+    it("leaves a tree over the cap out of one archive, as the single upload does", async () => {
+        vendoredBundle();
+        put("node_modules/blob.bin", crypto.randomBytes(64 * 1024));
+        const cp = fakeControlPlane();
+        const result = await packAndUploadBundle({ bundleDir: scratch, manifest: vendored(), workDir: work, api: cp.api, maxBytes: 32 * 1024 });
+
+        expect(result.modulesLeftOut).toBe(true);
+        expect(cp.calls.map(c => c.split(" ")[0])).toEqual(["check", "single"]);
+        expect(cp.stored.size).toBe(0);
+    });
+
+    it("calls onPacked once, after the last read of the bundle directory", async () => {
+        vendoredBundle();
+        const cp = fakeControlPlane();
+        const order: string[] = [];
+        const tracked: BundleUploadApi = {
+            ...cp.api,
+            uploadDepsLayer: async (...args) => { order.push("deps"); return cp.api.uploadDepsLayer(...args); },
+            uploadBundle: async (...args) => { order.push("app"); return cp.api.uploadBundle(...args); }
+        };
+        await packAndUploadBundle({ bundleDir: scratch, manifest: vendored(), workDir: work, api: tracked, onPacked: () => order.push("packed") });
+        expect(order).toEqual(["packed", "deps", "app"]);
+    });
+
+    it("cuts the end marker at a header, never inside an entry's data", async () => {
+        vendoredBundle();
+        const entries = bundleArchiveEntries(scratch, { layer: "deps" });
+        const archive = path.join(work, "layer.tar.gz");
+        const packed = await packDepsLayer(scratch, entries, archive);
+        expect(packed.bytes).toBe(fs.statSync(archive).size);
+
+        // Walked header to header, the stream ends exactly where the last
+        // entry's data does, with no zero block where a header would be. The
+        // last entry is `pg/zeros.bin`, whose own content ends in zero blocks.
+        const raw = (await import("zlib")).gunzipSync(fs.readFileSync(archive));
+        let at = 0;
+        let last = "";
+        while (at < raw.length) {
+            const header = raw.subarray(at, at + 512);
+            expect(header.every(byte => byte === 0)).toBe(false);
+            last = header.subarray(0, 100).toString("latin1").replace(/\0.*$/s, "");
+            at += 512 + Math.ceil(tarEntrySize(header) / 512) * 512;
+        }
+        expect(at).toBe(raw.length);
+        expect(last).toMatch(/zeros\.bin$/);
+    });
+
+    it("refuses a tar stream that stops partway through an entry", async () => {
+        const header = Buffer.alloc(512);
+        header.write("file.txt", 0);
+        header.write("0000644\0", 100);
+        header.write("00000001000\0", 124); // 512 bytes of data that never come
+        header.write("        ", 148);
+        header[156] = "0".charCodeAt(0);
+        let sum = 0;
+        for (const byte of header) sum += byte;
+        header.write(sum.toString(8).padStart(6, "0") + "\0 ", 148);
+
+        const strip = new WithoutEndOfArchive();
+        const failed = new Promise<Error>(resolve => strip.on("error", resolve));
+        strip.resume();
+        strip.end(Buffer.concat([header, Buffer.alloc(100, 1)]));
+        expect((await failed).message).toMatch(/partway/);
     });
 });
 

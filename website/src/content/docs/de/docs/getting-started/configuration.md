@@ -1,5 +1,5 @@
 ---
-sourceHash: 720615b2aae99f5e
+sourceHash: 431cd9a2937304db
 title: Umgebung & Konfiguration
 sidebar_label: Konfiguration
 description: Alle Umgebungsvariablen und Konfigurationsoptionen für Corabase-Projekte.
@@ -358,6 +358,7 @@ Ein verwaltetes Deployment enthält seinen Code nicht im Image: Die Runtime ruft
 |----------|--------------|----------|
 | `CORABASE_BUNDLE` | Pfad zu einem bereits entpackten Bundle-Verzeichnis. Was `cora start` lokal setzt. | — |
 | `CORABASE_BUNDLE_URL` | Woher das Bundle-Archiv abgerufen werden soll, wenn kein lokales vorhanden ist. | — |
+| `CORABASE_BUNDLE_DEPS_URL` | Woher die Abhängigkeitsschicht des Bundles geladen wird, wenn `CORABASE_BUNDLE_URL` den Rest eines in zwei Schichten hochgeladenen Bundles enthält. Beide werden mit demselben Token abgerufen und in einen Baum entpackt. Corabase Cloud setzt sie. | — |
 | `CORABASE_BUNDLE_TOKEN` | Das Bearer-Credential für diesen Abruf. Behandeln Sie es als Geheimnis: Es autorisiert einen Mandanten zum Herunterladen seines eigenen Codes. | — |
 | `CORABASE_BUNDLE_FETCH_DIR` | Wohin ein abgerufenes Bundle entpackt wird. Muss beschreibbar sein und zwischen dem Abruf und dem Start erhalten bleiben. | — |
 | `CORABASE_RUNTIME_MODULES` | Zusätzliche Module, die das Runtime-Image für das Bundle bereitstellt, über die hinaus, die es selbst deklariert. | — |

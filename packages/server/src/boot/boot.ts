@@ -74,7 +74,7 @@ import { recordPoolWaits } from "../metrics/pool-wait";
 import { recordRealtimeCounts } from "../metrics/realtime";
 import { recordScheduledWork } from "../metrics/scheduled-work";
 import { recordDatabasePools, startDatabaseProbe, type MeteredSource } from "../metrics/database";
-import { fetchBundle, shouldFetchBundle, usableBundleFallback, dedupeRuntimePackages, imageModulesDir, BUNDLE_URL_ENV, BUNDLE_TOKEN_ENV, BUNDLE_FETCH_DIR_ENV } from "./fetch-bundle.js";
+import { fetchBundle, shouldFetchBundle, usableBundleFallback, dedupeRuntimePackages, imageModulesDir, BUNDLE_URL_ENV, BUNDLE_DEPS_URL_ENV, BUNDLE_TOKEN_ENV, BUNDLE_FETCH_DIR_ENV } from "./fetch-bundle.js";
 import { describeDriverSkew, readRuntimeVersion, schemaRecoveryGuidance } from "./version-skew";
 import { describeDatabase, recordSchemaChanges, renderSchemaChangeScript, type SchemaChangeRecorder } from "./schema-change-recorder";
 import { provisionFirstUseTables } from "./provision";
@@ -197,6 +197,7 @@ export async function bootFromBundle(options: BootOptions = {}): Promise<BootedR
         try {
             fetchedDir = await fetchBundle({
                 url: process.env[BUNDLE_URL_ENV]!,
+                depsUrl: process.env[BUNDLE_DEPS_URL_ENV] || undefined,
                 token: process.env[BUNDLE_TOKEN_ENV],
                 destination: process.env[BUNDLE_FETCH_DIR_ENV] || undefined
             });

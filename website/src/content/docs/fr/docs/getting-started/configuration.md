@@ -1,5 +1,5 @@
 ---
-sourceHash: 720615b2aae99f5e
+sourceHash: 431cd9a2937304db
 title: Environnement & Configuration
 sidebar_label: Configuration
 description: Toutes les variables d'environnement et options de configuration pour les projets Corabase.
@@ -389,6 +389,7 @@ bundle au démarrage. Ces variables déterminent lequel et comment.
 |----------|-------------|------------|
 | `CORABASE_BUNDLE` | Chemin vers un répertoire de bundle déjà extrait. Ce que `cora start` définit localement. | — |
 | `CORABASE_BUNDLE_URL` | Emplacement depuis lequel récupérer l'archive du bundle en l'absence de bundle local. | — |
+| `CORABASE_BUNDLE_DEPS_URL` | D'où télécharger la couche de dépendances du bundle, quand `CORABASE_BUNDLE_URL` contient le reste d'un bundle envoyé en deux couches. Les deux sont téléchargées avec le même jeton et décompressées dans une seule arborescence. Corabase Cloud la définit. | — |
 | `CORABASE_BUNDLE_TOKEN` | L'identifiant Bearer autorisant ce téléchargement. À traiter comme un secret : il permet à un tenant de télécharger son propre code. | — |
 | `CORABASE_BUNDLE_FETCH_DIR` | Emplacement où un bundle téléchargé est extrait. Doit être accessible en écriture et persister entre la récupération et le démarrage. | — |
 | `CORABASE_RUNTIME_MODULES` | Modules supplémentaires fournis par l'image de runtime au bundle, au-delà de ceux qu'il déclare lui-même. | — |

@@ -1,5 +1,5 @@
 ---
-sourceHash: 720615b2aae99f5e
+sourceHash: 431cd9a2937304db
 title: Ambiente e configurazione
 sidebar_label: Configurazione
 description: Tutte le variabili d'ambiente e le opzioni di configurazione per i progetti Corabase.
@@ -355,6 +355,7 @@ Un deployment gestito non include il proprio codice all'interno dell'immagine: i
 |----------|-------------|---------|
 | `CORABASE_BUNDLE` | Percorso di una directory contenente un bundle già estratto. Impostato localmente da `cora start`. | — |
 | `CORABASE_BUNDLE_URL` | URL da cui scaricare l'archivio del bundle in assenza di una copia locale. | — |
+| `CORABASE_BUNDLE_DEPS_URL` | Da dove scaricare il livello delle dipendenze del bundle, quando `CORABASE_BUNDLE_URL` contiene il resto di un bundle caricato in due livelli. Entrambi vengono scaricati con lo stesso token ed estratti in un unico albero. La imposta Corabase Cloud. | — |
 | `CORABASE_BUNDLE_TOKEN` | Credenziale Bearer per il download del bundle. Trattarla come un segreto: è l'elemento che autorizza un tenant a scaricare il proprio codice. | — |
 | `CORABASE_BUNDLE_FETCH_DIR` | Directory in cui viene estratto il bundle scaricato. Deve essere accessibile in scrittura e persistere tra il download e l'avvio. | — |
 | `CORABASE_RUNTIME_MODULES` | Moduli aggiuntivi forniti dall'immagine runtime al bundle, oltre a quelli dichiarati autonomamente. | — |

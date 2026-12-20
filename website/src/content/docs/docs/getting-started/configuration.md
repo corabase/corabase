@@ -388,6 +388,7 @@ bundle at boot. These decide which one and how.
 |----------|-------------|---------|
 | `CORABASE_BUNDLE` | Path to an already-extracted bundle directory. What `cora start` sets locally. | — |
 | `CORABASE_BUNDLE_URL` | Where to fetch the bundle archive from, when there is no local one. | — |
+| `CORABASE_BUNDLE_DEPS_URL` | Where to fetch the bundle's dependency layer from, when `CORABASE_BUNDLE_URL` holds the rest of a bundle uploaded as two layers. Both are fetched with the same token and unpacked into one tree. Corabase Cloud sets it. | — |
 | `CORABASE_BUNDLE_TOKEN` | The bearer credential for that fetch. Treat it as a secret: it is what authorises a tenant to download its own code. | — |
 | `CORABASE_BUNDLE_FETCH_DIR` | Where a fetched bundle is extracted. Must be writable and must survive between the fetch and the boot. | — |
 | `CORABASE_RUNTIME_MODULES` | Extra modules the runtime image provides to the bundle, beyond the ones it declares itself. | — |
