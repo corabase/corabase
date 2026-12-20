@@ -9,6 +9,7 @@ import {
     bundleDeployBody,
     bundleCommit,
     packBundleForUpload,
+    bundleArchiveEntries,
     declaredAppsFrom,
     deployHostsFrom,
     pendingHostNotices
@@ -153,6 +154,97 @@ describe("packing a bundle for upload", () => {
         const listing = entries(out());
         expect(listing).toContain("./backend/schema/index.js");
         expect(listing.some(entry => entry.includes("node_modules"))).toBe(false);
+    });
+
+    /** A vendored tree as `cora build` leaves one, holding every kind of entry the trim must tell apart. */
+    function bundleWithProvidedPackages(): void {
+        bundleWithModules();
+        const put = (rel: string, body = "x"): void => {
+            fs.mkdirSync(path.dirname(path.join(scratch, rel)), { recursive: true });
+            fs.writeFileSync(path.join(scratch, rel), body);
+        };
+        // Replaced at boot: under the current scope, the old one, and unscoped.
+        put("node_modules/@corabase/server/package.json", "{\"name\":\"@corabase/server\"}");
+        put("node_modules/@corabase/types/dist/index.js");
+        put("node_modules/@rebasepro/server/package.json");
+        put("node_modules/zod/index.js");
+        put("node_modules/hono/index.js");
+        put("node_modules/@hono/node-server/index.js");
+        // Kept: a package's own nested copy, look-alike names, the driver, and
+        // a dependency only the runtime's packages declare.
+        put("node_modules/foo/node_modules/zod/index.js", "foo's own zod");
+        put("node_modules/zodiac/index.js");
+        put("node_modules/@corabase/server-postgres/index.js");
+        put("node_modules/@corabase/cms-types/index.js");
+        put("node_modules/@hono/zod-validator/index.js");
+        put("node_modules/jsonwebtoken/index.js");
+        put("node_modules/-dash/index.js");
+        fs.mkdirSync(path.join(scratch, "node_modules", ".bin"), { recursive: true });
+        fs.symlinkSync("../pg/index.js", path.join(scratch, "node_modules", ".bin", "pg"));
+    }
+
+    const vendored = (): ReturnType<typeof bundleManifest> => bundleManifest({ deps: { declared: { pg: "^8" }, vendored: true } });
+
+    it("leaves out the top-level copies the runtime replaces at boot, and nothing else", async () => {
+        bundleWithProvidedPackages();
+
+        await packBundleForUpload(scratch, out(), vendored());
+
+        const listing = entries(out()).map(entry => entry.replace(/\/$/, ""));
+        for (const gone of ["@corabase/server", "@corabase/types", "@rebasepro/server", "zod", "hono", "@hono/node-server"]) {
+            expect(listing.filter(entry => entry === `./node_modules/${gone}` || entry.startsWith(`./node_modules/${gone}/`))).toEqual([]);
+        }
+        for (const kept of [
+            "./node_modules/foo/node_modules/zod/index.js",
+            "./node_modules/zodiac/index.js",
+            "./node_modules/@corabase/server-postgres/index.js",
+            "./node_modules/@corabase/cms-types/index.js",
+            "./node_modules/@hono/zod-validator/index.js",
+            "./node_modules/jsonwebtoken/index.js",
+            "./node_modules/-dash/index.js",
+            "./node_modules/pg/node_modules/pg-types/index.js",
+            "./backend/schema/index.js",
+            "./manifest.json"
+        ]) {
+            expect(listing).toContain(kept);
+        }
+    });
+
+    it("unpacks to the same tree, a link still a link, less only what boot replaces", async () => {
+        bundleWithProvidedPackages();
+        await packBundleForUpload(scratch, out(), vendored());
+
+        const unpacked = fs.mkdtempSync(path.join(scratch, "..", "unpacked-"));
+        try {
+            execFileSync("tar", ["-xzf", out(), "-C", unpacked]);
+            expect(fs.lstatSync(path.join(unpacked, "node_modules", ".bin", "pg")).isSymbolicLink()).toBe(true);
+            expect(fs.readlinkSync(path.join(unpacked, "node_modules", ".bin", "pg"))).toBe("../pg/index.js");
+            expect(fs.readFileSync(path.join(unpacked, "node_modules", "foo", "node_modules", "zod", "index.js"), "utf8")).toBe("foo's own zod");
+            expect(fs.existsSync(path.join(unpacked, "node_modules", "zod"))).toBe(false);
+            // The scope directory stays, holding what it still has.
+            expect(fs.readdirSync(path.join(unpacked, "node_modules", "@corabase")).sort()).toEqual(["cms-types", "server-postgres"]);
+        } finally {
+            fs.rmSync(unpacked, { recursive: true, force: true });
+        }
+    });
+
+    it("keeps node_modules itself when everything in it is replaced, so the runtime does not install", async () => {
+        fs.writeFileSync(path.join(scratch, "manifest.json"), "{}");
+        fs.mkdirSync(path.join(scratch, "node_modules", "zod"), { recursive: true });
+        fs.writeFileSync(path.join(scratch, "node_modules", "zod", "index.js"), "x");
+
+        await packBundleForUpload(scratch, out(), vendored());
+
+        const listing = entries(out()).map(entry => entry.replace(/\/$/, ""));
+        expect(listing).toContain("./node_modules");
+        expect(listing.some(entry => entry.startsWith("./node_modules/zod"))).toBe(false);
+    });
+
+    it("leaves out a nested node_modules too when modules are not vendored", () => {
+        bundleWithModules();
+        fs.mkdirSync(path.join(scratch, "static", "app", "node_modules", "x"), { recursive: true });
+        expect(bundleArchiveEntries(scratch).some(entry => entry.includes("node_modules"))).toBe(false);
+        expect(bundleArchiveEntries(scratch, { withModules: true })).toContain("./static/app/node_modules/x");
     });
 
     it("refuses a bundle over the upload cap before uploading it", async () => {

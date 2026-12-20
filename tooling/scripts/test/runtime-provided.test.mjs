@@ -231,3 +231,31 @@ test("the image ships every package a bundle may share with it", () => {
         );
     }
 });
+
+/**
+ * The upload leaves out what the runtime replaces at boot, and nothing more.
+ *
+ * `REPLACED_AT_BOOT` in `packages/cli/src/commands/cloud/bundle-deploy.ts`
+ * drops the top-level copy of each of these from the archive `cora cloud
+ * deploy` uploads, on the promise that every runtime deletes that copy and
+ * links its own (`dedupeRuntimePackages` over `RUNTIME_PROVIDED_PACKAGES`). A
+ * name on the upload's list that the runtime does not replace is a package the
+ * bundle needed and no longer has; a name the runtime replaces and the upload
+ * keeps is only bytes, so that direction is allowed.
+ */
+test("the upload leaves out only packages the runtime replaces at boot", () => {
+    const source = fs.readFileSync(path.join(ROOT, "packages/cli/src/commands/cloud/bundle-deploy.ts"), "utf8");
+    const match = source.match(/REPLACED_AT_BOOT\s*=\s*\[([\s\S]*?)\]/);
+    assert.ok(match, "bundle-deploy.ts declares no REPLACED_AT_BOOT array");
+    const fromUpload = [...match[1].matchAll(/["']([^"']+)["']/g)].map(m => m[1]);
+    assert.ok(fromUpload.length > 0, "parsed nothing out of REPLACED_AT_BOOT");
+    const notReplaced = fromUpload.filter(pkg => !fromFetchPath.includes(pkg));
+    assert.deepEqual(
+        notReplaced,
+        [],
+        `bundle-deploy.ts leaves ${notReplaced.join(", ")} out of the upload, but fetch-bundle.ts does not link the `
+        + "runtime's copy in its place, so a deployed bundle would have none."
+    );
+    // Today the two are the same list; a shorter upload list only costs bytes.
+    assert.deepEqual([...fromUpload].sort(), [...fromFetchPath].sort());
+});

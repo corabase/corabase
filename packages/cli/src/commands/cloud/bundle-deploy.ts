@@ -46,29 +46,110 @@ export function readBundleManifest(bundleDir: string): CorabaseBundleManifest {
 export const MAX_BUNDLE_UPLOAD_BYTES = 1024 * 1024 * 1024;
 
 /**
+ * The packages the managed runtime deletes from a fetched bundle's
+ * `node_modules` at boot and replaces with a link to its own copy: the
+ * runtime's `RUNTIME_PROVIDED_PACKAGES`, each `@corabase/*` one also under
+ * its pre-rename `@rebasepro/*` name (`runtimeLinks` in
+ * `packages/server/src/boot/fetch-bundle.ts`). Every runtime image that can
+ * run a bundle does this, unconditionally, since 0.26.0.
+ *
+ * So their top-level copies were uploaded, stored, downloaded on every pod
+ * start and unpacked only to be deleted: 8.8 of prospector's 30.9 MB archive
+ * (2026-12-20). The upload leaves them out. Only the top-level copy: one nested
+ * under another package is that package's own version, and boot leaves it
+ * where it is. Their own dependencies stay too, since a project's code may
+ * import one it never declared.
+ *
+ * Not `typescript` and `tsx`, which `RUNTIME_PROVIDED` in `bundle.ts` strips
+ * from the declared dependencies but the runtime does not provide.
+ * `tooling/scripts/test/runtime-provided.test.mjs` holds this list to the
+ * runtime's.
+ */
+export const REPLACED_AT_BOOT = [
+    "@corabase/server",
+    "@corabase/types",
+    "@corabase/client",
+    "@corabase/common",
+    "@corabase/utils",
+    "zod",
+    "hono",
+    "@hono/node-server"
+] as const;
+
+const LEGACY_SCOPE_OF_REPLACED = "@rebasepro/";
+
+/** `node_modules/<name>` for every package {@link REPLACED_AT_BOOT}, under both scopes. */
+function replacedModulePaths(): Set<string> {
+    const names = REPLACED_AT_BOOT.flatMap((pkg) => pkg.startsWith("@corabase/")
+        ? [pkg, LEGACY_SCOPE_OF_REPLACED + pkg.slice("@corabase/".length)]
+        : [pkg]);
+    return new Set(names.map((name) => `node_modules/${name}`));
+}
+
+/**
+ * Every path to archive from `bundleDir`, parents before children, as `./…`.
+ *
+ * Listed one by one and handed to tar with recursion off, rather than as
+ * `--exclude` patterns: bsdtar (macOS, Windows) matches an exclude anywhere in
+ * the path, so `--exclude ./node_modules/zod` also drops
+ * `node_modules/foo/node_modules/zod`, a different copy that `foo` needs. A
+ * list means the same thing to every tar. Symbolic links are listed, not
+ * followed (`node_modules/.bin`).
+ */
+export function bundleArchiveEntries(bundleDir: string, options: { withModules?: boolean } = {}): string[] {
+    const skip = replacedModulePaths();
+    const entries: string[] = ["."];
+    const walk = (relative: string): void => {
+        const names = fs.readdirSync(path.join(bundleDir, relative)).sort();
+        for (const name of names) {
+            const child = relative ? `${relative}/${name}` : name;
+            // Without modules, none at any depth, as `--exclude node_modules` did.
+            if (name === "node_modules" && !options.withModules) continue;
+            if (skip.has(child)) continue;
+            entries.push(`./${child}`);
+            const stat = fs.lstatSync(path.join(bundleDir, child));
+            if (stat.isDirectory()) walk(child);
+        }
+    };
+    walk("");
+    return entries;
+}
+
+/**
  * Tar a built bundle into a gzipped archive.
  *
  * `node_modules` goes in only with `withModules`: a tree the build vendored for
  * the runtime's platform is the point of vendoring, while one installed into a
- * prebuilt bundle by hand was installed for whatever machine ran it.
+ * prebuilt bundle by hand was installed for whatever machine ran it. Either way
+ * without the packages the runtime replaces at boot ({@link REPLACED_AT_BOOT}).
  */
-export function packBundle(bundleDir: string, outPath: string, options: { withModules?: boolean } = {}): Promise<void> {
-    return new Promise((resolve, reject) => {
-        const child = spawn(
-            "tar",
-            // `--no-xattrs` (plus COPYFILE_DISABLE) keeps macOS from writing
-            // `LIBARCHIVE.xattr.com.apple.provenance` headers into the archive,
-            // which GNU tar on the runtime image then warns about once per file.
-            // Harmless, but it buries real extraction errors in noise.
-            ["-czf", outPath, "--no-xattrs", ...(options.withModules ? [] : ["--exclude", "node_modules"]), "-C", bundleDir, "."],
-            // Only a deploy packs a bundle, and a deploy's stdout may be its JSON result.
-            { stdio: toolStdio(true),
+export async function packBundle(bundleDir: string, outPath: string, options: { withModules?: boolean } = {}): Promise<void> {
+    // Beside the archive, so it is removed with it (`withTempArchive`).
+    const listPath = `${outPath}.files`;
+    fs.writeFileSync(listPath, bundleArchiveEntries(bundleDir, options).join("\n") + "\n");
+    try {
+        await new Promise<void>((resolve, reject) => {
+            const child = spawn(
+                "tar",
+                // `--no-xattrs` (plus COPYFILE_DISABLE) keeps macOS from writing
+                // `LIBARCHIVE.xattr.com.apple.provenance` headers into the archive,
+                // which GNU tar on the runtime image then warns about once per file.
+                // Harmless, but it buries real extraction errors in noise.
+                //
+                // `--no-recursion` before `-T`: the list names every path itself.
+                // Each line starts `./`, so GNU tar never reads one as an option.
+                ["-czf", outPath, "--no-xattrs", "--no-recursion", "-C", bundleDir, "-T", listPath],
+                // Only a deploy packs a bundle, and a deploy's stdout may be its JSON result.
+                { stdio: toolStdio(true),
 env: { ...process.env,
 COPYFILE_DISABLE: "1" } }
-        );
-        child.on("error", reject);
-        child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`tar exited ${code}`))));
-    });
+            );
+            child.on("error", reject);
+            child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`tar exited ${code}`))));
+        });
+    } finally {
+        fs.rmSync(listPath, { force: true });
+    }
 }
 
 /**
