@@ -56,7 +56,7 @@ The three ratings mean:
 
 | Subsystem | Rating | What the rating rests on |
 |---|---|---|
-| REST API + generated SDK | Stable | Routes, query names, headers and cookies have a baseline (`contracts/surfaces/http.txt` and `wire.txt`, in report mode until 1.0; see [The gates that hold these](#the-gates-that-hold-these)); `client-sdk-e2e` drives register → sign-in → RLS-scoped reads → refresh → storage → realtime end to end |
+| REST API + generated SDK | Stable | Routes, query names, headers and cookies have a baseline (`contracts/surfaces/http.txt` and `wire.txt`; a removal fails CI; see [The gates that hold these](#the-gates-that-hold-these)); `client-sdk-e2e` drives register → sign-in → RLS-scoped reads → refresh → storage → realtime end to end |
 | Auth — email/password, OAuth, OIDC, magic link, one-time code | Stable | Twelve OAuth providers ship. The auth schema is a versioned contract, stamped and checked at boot |
 | Auth — MFA (TOTP) | Beta | Enrolment, verification and recovery work and are tested. Key rotation is implemented for the encryption key, and an admin resets a locked-out user's factor from Studio's user actions (`DELETE /api/admin/users/:uid/mfa`) |
 | Row-level security | Stable | The wedge of the product. `pnpm rls:check` audits a live database against fifteen checks, and the RLS e2e suite runs on every push |
@@ -536,8 +536,8 @@ None of the above is a convention — each has a test that fails when it breaks:
 | `pnpm check:derived-names` | every column, constraint, junction, enum and policy name the framework derives — and that boot and `db push` derive them identically |
 | `pnpm rls:check` | the generated schema's policies |
 | `pnpm check:api-surface` | every export, and its members, of the five packages the image supplies — `@corabase/server`, `types`, `client`, `common`, `utils` — plus three subpaths, `@corabase/server/functions`, `@corabase/server/schema` and `@corabase/common/migrate`, against the eight sections of `contracts/server.api.txt`. These are the packages `infra/docker/entrypoint.mjs` symlinks over a deployed bundle's own copies, so removing an export from one is not a compile error for anyone — it is a boot failure across the fleet, during a rollout nobody asked for |
-| `pnpm check:surfaces` | a baseline per public surface in `contracts/surfaces/`: `http.txt` (routes, query names, error codes), `wire.txt` (headers, cookies, socket frames, roles), `cli.txt` (commands and flags), `config.txt` (`corabase.json` keys), `env.txt` (environment variables) and `deprecated.txt` (aliases editors cannot see), which must stay empty and fails when it is not. The others are in report mode until each surface is settled for 1.0: a change is written into the file and warned about in CI. See [Not yet gated](#not-yet-gated) |
-| `pnpm check:surfaces:exports` | the built `.d.ts` exports of `@corabase/app`, `cms`, `server-postgres`, `studio` and `ui`, against `contracts/surfaces/exports.txt`, in report mode like the above. It runs after the build and refuses a stale `dist` |
+| `pnpm check:surfaces` | a baseline per public surface in `contracts/surfaces/`: `http.txt` (routes, query names, error codes), `wire.txt` (headers, cookies, socket frames, roles), `cli.txt` (commands and flags), `config.txt` (`corabase.json` keys), `env.txt` (environment variables) and `deprecated.txt` (aliases editors cannot see), which must stay empty and fails when it is not. In the others a removal fails, locally and in CI, until it is banked on purpose; an addition is written into the file and warned about in CI. See [Not yet gated](#not-yet-gated) |
+| `pnpm check:surfaces:exports` | the built `.d.ts` exports of `@corabase/app`, `cms`, `server-postgres`, `studio` and `ui`, against `contracts/surfaces/exports.txt`, enforced like the above. It runs after the build and refuses a stale `dist` |
 | `pnpm test:gates` | the gates' own tests, over fixtures — eighty files, `check:api-surface` and the release-bump check below among them — so a gate that stops seeing what it guards fails here. `check:api-surface` spent its whole life unable to see a member disappear from `const corabase` |
 | `node tooling/scripts/check-release-bump.mjs` | that the bump level a release ships under matches what the release did to the baselines above — run by `publish.yml` before the changelog is stamped |
 | saas CI | the control plane built against this repo's `main`, on its own pushes and nightly |
@@ -551,14 +551,12 @@ backfilled after the fact.
 The table above is what holds. These are the parts of the policy nothing holds
 yet, listed so that nobody reads a promise into them:
 
-- **The new baselines only report.** `check:surfaces` and
-  `check:surfaces:exports` cover the HTTP wire format (routes, query names,
-  error codes), headers, cookies and socket frames, CLI commands and flags,
-  `corabase.json` keys, environment variables and the admin packages' exports.
-  Until a surface is switched to enforced, a removal is written into its
-  baseline and CI only warns, so the diff shows it but nothing stops it. Each
-  is enforced before 1.0. They pin names, not shapes: a changed response body is
-  still caught only by an e2e suite that happens to read it.
+- **The surface baselines pin names, not shapes.** `check:surfaces` and
+  `check:surfaces:exports` fail when a name leaves the HTTP wire format, the
+  CLI, `corabase.json`, the environment variables or the admin packages'
+  exports. A changed response body is still caught only by an e2e suite that
+  happens to read it, apart from the error envelope and the socket error frame,
+  which have a JSON Schema.
 - **Fixes reach the latest minor only.** No older minor receives fixes,
   security fixes included. The deprecation window is the two-release rule in
   [What 1.0 promises](#what-10-promises).

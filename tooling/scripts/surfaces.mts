@@ -20,14 +20,12 @@
  *   - `exports`     `cms`, `app`, `ui`, `studio`, `server-postgres`, read from
  *                   the built `.d.ts` (`--exports`, after the build)
  *
- * Every surface is in REPORT mode until the 1.0 surface is decided (the
- * `enforced` flag below): a local run writes the baseline, removals included,
- * so a cut is in the same diff as the change that made it; a CI run warns when
- * the committed baseline is behind the code. Nothing fails yet, except a
- * scanner that finds nothing, which means the gate is checking nothing, and
- * `deprecated` when it is not empty.
- * Turning a surface's `enforced` on makes a removal fail until
- * `pnpm write:surfaces` banks it.
+ * Every surface is enforced (the `enforced` flag below): a removal fails,
+ * locally and in CI, until `pnpm write:surfaces` banks it. An addition is
+ * written into the baseline by a local run and warned about in CI; `--strict`
+ * fails it too. A scanner that finds nothing fails, since it means the gate is
+ * checking nothing. A new surface can start with `enforced` off, in report
+ * mode, where a removal is written and warned about instead.
  *
  * `deprecated` must stay empty, and fails the moment it is not, locally and in
  * CI, `--write` included: a line is an alias written
@@ -358,8 +356,8 @@ function collectExports(): Section[] {
 const SURFACES: Surface[] = [
     {
         name: "http",
-enforced: false,
-collect: collectHttp,
+        enforced: true,
+        collect: collectHttp,
         title: "HTTP surface: routes, query grammar, error codes.",
         intro: `
 Routes are every route the server registers (the scan \`check:endpoint-index\`
@@ -369,8 +367,8 @@ API error codes with every status each is raised with.`
     },
     {
         name: "wire",
-enforced: false,
-collect: collectWire,
+        enforced: true,
+        collect: collectWire,
         title: "Wire names: headers, cookies, socket frames, database names.",
         intro: `
 Names a deployed client, proxy or database already holds. (legacy) marks a
@@ -378,8 +376,8 @@ pre-Corabase spelling that is still written or read.`
     },
     {
         name: "cli",
-enforced: false,
-collect: collectCli,
+        enforced: true,
+        collect: collectCli,
         title: "CLI surface: commands, flags, --json error codes, exit codes.",
         intro: `
 A flag line is \`cora <command> <flag> <type>\`, or \`<flag> <other flag>\` for an
@@ -388,8 +386,8 @@ groups.`
     },
     {
         name: "config",
-enforced: false,
-collect: collectConfig,
+        enforced: true,
+        collect: collectConfig,
         title: "corabase.json: every key path the published schema accepts.",
         intro: `
 Read from website/public/schemas/corabase.json, the schema editors validate
@@ -397,8 +395,8 @@ against. <name> is a key the project chooses.`
     },
     {
         name: "env",
-enforced: false,
-collect: collectEnv,
+        enforced: true,
+        collect: collectEnv,
         title: "Environment variables Corabase reads.",
         intro: `
 Rendered from the registry, tooling/scripts/env-registry.mjs, which must hold
@@ -409,9 +407,9 @@ spelling is an alias of; (legacy) is a REBASE_ name.`
     },
     {
         name: "deprecated",
-enforced: true,
-mustBeEmpty: true,
-collect: collectDeprecated,
+        enforced: true,
+        mustBeEmpty: true,
+        collect: collectDeprecated,
         title: "Deprecated aliases TypeScript does not report. Must stay empty.",
         intro: `
 An alias written \`/** @deprecated */ export { Target as Alias }\` carries its tag on
@@ -422,9 +420,9 @@ as its own \`const\` or \`type\` with the tag.`
     },
     {
         name: "exports",
-enforced: false,
-built: true,
-collect: collectExports,
+        enforced: true,
+        built: true,
+        collect: collectExports,
         title: "Exports of the admin packages and the Postgres driver.",
         intro: `
 Rendered like contracts/server.api.txt, from each entry point's built .d.ts:

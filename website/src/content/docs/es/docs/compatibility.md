@@ -1,5 +1,5 @@
 ---
-sourceHash: b8f02476df3ac39c
+sourceHash: ad6cf220307aed67
 slug: es/docs/compatibility
 title: Compatibilidad
 description: Lo que Corabase promete entre versiones y lo que no — los seis contratos versionados, cómo falla cada uno y qué puede seguir cambiando en una versión menor.
@@ -58,7 +58,7 @@ Las tres clasificaciones significan:
 
 | Subsistema | Clasificación | En qué se basa la clasificación |
 |---|---|---|
-| API REST + SDK generado | Estable | Las rutas, los nombres de consulta, las cabeceras y las cookies tienen una línea base (`contracts/surfaces/http.txt` y `wire.txt`, en modo informe hasta 1.0; consulta [Las barreras (gates) que sostienen esto](#las-barreras-gates-que-sostienen-esto)); `client-sdk-e2e` ejecuta registro → inicio de sesión → lecturas con alcance de RLS → refresco → almacenamiento → tiempo real de extremo a extremo |
+| API REST + SDK generado | Estable | Las rutas, los nombres de consulta, las cabeceras y las cookies tienen una línea base (`contracts/surfaces/http.txt` y `wire.txt`; una eliminación hace fallar la CI; consulta [Las barreras (gates) que sostienen esto](#las-barreras-gates-que-sostienen-esto)); `client-sdk-e2e` ejecuta registro → inicio de sesión → lecturas con alcance de RLS → refresco → almacenamiento → tiempo real de extremo a extremo |
 | Autenticación — correo/contraseña, OAuth, OIDC, magic link, código de un solo uso | Estable | Se incluyen doce proveedores de OAuth. El esquema de autenticación es un contrato versionado, estampado y verificado en el arranque |
 | Autenticación — MFA (TOTP) | Beta | El registro, la verificación y la recuperación funcionan y están probados. La rotación de claves está implementada para la clave de cifrado, y un administrador restablece el factor de un usuario bloqueado desde las acciones de usuario de Studio (`DELETE /api/admin/users/:uid/mfa`) |
 | Seguridad a nivel de fila (RLS) | Estable | La pieza angular del producto. `pnpm rls:check` audita una base de datos activa contra quince comprobaciones, y la suite e2e de RLS se ejecuta en cada push |
@@ -543,8 +543,8 @@ falla cuando se rompe:
 | `pnpm check:derived-names` | cada columna, restricción, tabla de unión, enum y nombre de política que el framework deriva, y que el arranque y `db push` los deriven de forma idéntica |
 | `pnpm rls:check` | las políticas del esquema generado |
 | `pnpm check:api-surface` | cada exportación, y sus miembros, de los cinco paquetes que proporciona la imagen —`@corabase/server`, `types`, `client`, `common`, `utils`— más tres subrutas, `@corabase/server/functions`, `@corabase/server/schema` y `@corabase/common/migrate`, contra las ocho secciones de `contracts/server.api.txt`. Estos son los paquetes que `infra/docker/entrypoint.mjs` enlaza simbólicamente sobre las copias propias de un bundle desplegado, por lo que eliminar una exportación de uno de ellos no es un error de compilación para nadie: es un fallo de arranque en toda la flota, durante un despliegue que nadie solicitó |
-| `pnpm check:surfaces` | una línea base por cada superficie pública en `contracts/surfaces/`: `http.txt` (rutas, nombres de consulta, códigos de error), `wire.txt` (cabeceras, cookies, frames de socket, roles), `cli.txt` (comandos y flags), `config.txt` (claves de `corabase.json`), `env.txt` (variables de entorno) y `deprecated.txt` (alias que los editores no pueden ver), que debe seguir vacío y falla cuando no lo está. Las demás están en modo informe hasta que cada superficie quede fijada para 1.0: un cambio se escribe en el archivo y se advierte en CI. Consulta [Aún no protegido por barreras](#aún-no-protegido-por-barreras) |
-| `pnpm check:surfaces:exports` | las exportaciones `.d.ts` compiladas de `@corabase/app`, `cms`, `server-postgres`, `studio` y `ui`, contra `contracts/surfaces/exports.txt`, en modo informe como la anterior. Se ejecuta después de la compilación y rechaza un `dist` desactualizado |
+| `pnpm check:surfaces` | una línea base por cada superficie pública en `contracts/surfaces/`: `http.txt` (rutas, nombres de consulta, códigos de error), `wire.txt` (cabeceras, cookies, frames de socket, roles), `cli.txt` (comandos y flags), `config.txt` (claves de `corabase.json`), `env.txt` (variables de entorno) y `deprecated.txt` (alias que los editores no pueden ver), que debe seguir vacío y falla cuando no lo está. En las demás, una eliminación falla, en local y en CI, hasta que se registra a propósito; una adición se escribe en el archivo y se advierte en CI. Consulta [Aún no protegido por barreras](#aún-no-protegido-por-barreras) |
+| `pnpm check:surfaces:exports` | las exportaciones `.d.ts` compiladas de `@corabase/app`, `cms`, `server-postgres`, `studio` y `ui`, contra `contracts/surfaces/exports.txt`, aplicada como la anterior. Se ejecuta después de la compilación y rechaza un `dist` desactualizado |
 | `pnpm test:gates` | las pruebas propias de las barreras, sobre fixtures —ochenta archivos, entre ellos `check:api-surface` y la verificación de incremento de versión más abajo—, por lo que una barrera que deje de detectar lo que protege falla aquí. `check:api-surface` pasó toda su vida sin poder detectar si un miembro desaparecía de `const corabase` |
 | `node tooling/scripts/check-release-bump.mjs` | que el nivel de incremento bajo el cual se publica una versión coincida con lo que la versión hizo a las líneas base anteriores; ejecutado por `publish.yml` antes de que se estampe el registro de cambios |
 | CI de saas | el plano de control compilado contra `main` de este repositorio, en sus propios pushes y ejecuciones nocturnas |
@@ -558,15 +558,12 @@ completarse retroactivamente después de los hechos.
 La tabla anterior es lo que se mantiene garantizado. Estas son las partes de la política
 que aún nada garantiza, listadas para que nadie suponga una promesa en ellas:
 
-- **Las nuevas líneas base solo informan.** `check:surfaces` y
-  `check:surfaces:exports` cubren el formato de red HTTP (rutas, nombres de consulta,
-  códigos de error), las cabeceras, las cookies y los frames de socket, los comandos y
-  flags de la CLI, las claves de `corabase.json`, las variables de entorno y las
-  exportaciones de los paquetes de administración. Hasta que una superficie pase a
-  aplicarse, una eliminación se escribe en su línea base y la CI solo advierte, así que
-  el diff la muestra pero nada la detiene. Cada una se aplicará antes de 1.0. Fijan
-  nombres, no formas: una modificación en el cuerpo de una respuesta sigue detectándose
-  solo con una suite e2e que casualmente lo lea.
+- **Las líneas base de las superficies fijan nombres, no formas.** `check:surfaces` y
+  `check:surfaces:exports` fallan cuando un nombre desaparece del formato de red HTTP,
+  la CLI, `corabase.json`, las variables de entorno o las exportaciones de los paquetes
+  de administración. Una modificación en el cuerpo de una respuesta sigue detectándose
+  solo con una suite e2e que casualmente lo lea, salvo el sobre de error y el frame de
+  error del socket, que tienen un JSON Schema.
 - **Las correcciones llegan solo a la versión menor más reciente.** Ninguna versión menor
   anterior recibe correcciones, tampoco las de seguridad. El periodo de obsolescencia es la
   regla de dos versiones de [Lo que promete 1.0](#lo-que-promete-10).

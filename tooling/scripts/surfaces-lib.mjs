@@ -455,7 +455,7 @@ export function compareSurface(baselineText, currentText) {
 /**
  * What one run does with a surface's difference, as data so it can be tested.
  *
- *   - report mode (every surface today): a local run banks the whole difference,
+ *   - report mode (a surface not yet settled): a local run banks the whole difference,
  *     removals too, so a cut shows in the same diff as the code that made it;
  *     a CI run, which cannot commit, warns about a difference nobody banked.
  *     Neither fails.

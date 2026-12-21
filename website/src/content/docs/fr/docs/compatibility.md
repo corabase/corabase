@@ -1,5 +1,5 @@
 ---
-sourceHash: b8f02476df3ac39c
+sourceHash: ad6cf220307aed67
 slug: fr/docs/compatibility
 title: Compatibilité
 description: Ce que Corabase garantit d'une version à l'autre et ce qu'il ne garantit pas — les six contrats versionnés, la façon dont chacun échoue et ce qui peut encore changer dans une version mineure.
@@ -62,7 +62,7 @@ Les trois niveaux d'évaluation signifient :
 
 | Sous-système | Évaluation | Sur quoi repose l'évaluation |
 |---|---|---|
-| API REST + SDK généré | Stable | Les routes, les noms de requête, les en-têtes et les cookies ont une référence (`contracts/surfaces/http.txt` et `wire.txt`, en mode rapport jusqu'à la 1.0 ; voir [Les barrières qui protègent ces contrats](#les-barrières-qui-protègent-ces-contrats)) ; `client-sdk-e2e` pilote inscription → connexion → lectures sous RLS → rafraîchissement → stockage → temps réel de bout en bout |
+| API REST + SDK généré | Stable | Les routes, les noms de requête, les en-têtes et les cookies ont une référence (`contracts/surfaces/http.txt` et `wire.txt` ; une suppression fait échouer la CI ; voir [Les barrières qui protègent ces contrats](#les-barrières-qui-protègent-ces-contrats)) ; `client-sdk-e2e` pilote inscription → connexion → lectures sous RLS → rafraîchissement → stockage → temps réel de bout en bout |
 | Auth — email/mot de passe, OAuth, OIDC, lien magique, code à usage unique | Stable | Douze fournisseurs OAuth intégrés. Le schéma d'authentification est un contrat versionné, gravé et vérifié au démarrage |
 | Auth — MFA (TOTP) | Bêta | L'enrôlement, la vérification et la récupération fonctionnent et sont testés. La rotation de clé est implémentée pour la clé de chiffrement, et un administrateur réinitialise le facteur d'un utilisateur bloqué depuis les actions utilisateur de Studio (`DELETE /api/admin/users/:uid/mfa`) |
 | Sécurité au niveau des lignes (RLS) | Stable | La clé de voûte du produit. `pnpm rls:check` audite une base de données active selon quinze vérifications, et la suite e2e RLS s'exécute à chaque push |
@@ -571,8 +571,8 @@ test qui échoue en cas de rupture :
 | `pnpm check:derived-names` | Chaque nom de colonne, contrainte, jonction, enum et politique dérivé par le framework — et l'assurance que le démarrage et `db push` les dérivent de manière identique |
 | `pnpm rls:check` | Les politiques de sécurité du schéma généré |
 | `pnpm check:api-surface` | Chaque export, et ses membres, des cinq paquets fournis par l'image — `@corabase/server`, `types`, `client`, `common`, `utils` — ainsi que trois sous-chemins, `@corabase/server/functions`, `@corabase/server/schema` et `@corabase/common/migrate`, par rapport aux huit sections de `contracts/server.api.txt`. Ce sont les paquets que `infra/docker/entrypoint.mjs` lie symboliquement sur les propres copies d'un bundle déployé ; supprimer un export de l'un d'eux n'est donc pas une simple erreur de compilation — c'est un échec au démarrage sur tout le parc, lors d'un déploiement non sollicité |
-| `pnpm check:surfaces` | Une référence par surface publique dans `contracts/surfaces/` : `http.txt` (routes, noms de requête, codes d'erreur), `wire.txt` (en-têtes, cookies, trames de socket, rôles), `cli.txt` (commandes et options), `config.txt` (clés de `corabase.json`), `env.txt` (variables d'environnement) et `deprecated.txt` (alias que les éditeurs ne voient pas), qui doit rester vide et échoue lorsqu'il ne l'est pas. Les autres sont en mode rapport jusqu'à ce que chaque surface soit arrêtée pour la 1.0 : une modification est écrite dans le fichier et signalée par un avertissement en CI. Voir [Pas encore sous contrôle automatisé](#pas-encore-sous-contrôle-automatisé) |
-| `pnpm check:surfaces:exports` | Les exports `.d.ts` compilés de `@corabase/app`, `cms`, `server-postgres`, `studio` et `ui`, par rapport à `contracts/surfaces/exports.txt`, en mode rapport comme ci-dessus. Il s'exécute après le build et refuse un `dist` périmé |
+| `pnpm check:surfaces` | Une référence par surface publique dans `contracts/surfaces/` : `http.txt` (routes, noms de requête, codes d'erreur), `wire.txt` (en-têtes, cookies, trames de socket, rôles), `cli.txt` (commandes et options), `config.txt` (clés de `corabase.json`), `env.txt` (variables d'environnement) et `deprecated.txt` (alias que les éditeurs ne voient pas), qui doit rester vide et échoue lorsqu'il ne l'est pas. Pour les autres, une suppression échoue, en local et en CI, jusqu'à ce qu'elle soit enregistrée volontairement ; un ajout est écrit dans le fichier et signalé par un avertissement en CI. Voir [Pas encore sous contrôle automatisé](#pas-encore-sous-contrôle-automatisé) |
+| `pnpm check:surfaces:exports` | Les exports `.d.ts` compilés de `@corabase/app`, `cms`, `server-postgres`, `studio` et `ui`, par rapport à `contracts/surfaces/exports.txt`, appliquée comme ci-dessus. Il s'exécute après le build et refuse un `dist` périmé |
 | `pnpm test:gates` | Les propres tests des barrières de validation, sur des fixtures — quatre-vingts fichiers, parmi lesquels `check:api-surface` et la vérification de saut de version ci-dessous — afin qu'une barrière qui cesserait de détecter ce qu'elle protège échoue ici. `check:api-surface` a passé toute son existence sans pouvoir détecter la disparition d'un membre de `const corabase` |
 | `node tooling/scripts/check-release-bump.mjs` | Vérifie que le niveau d'incrémentation de version sous lequel une release est publiée correspond à ce que la release a modifié sur les références ci-dessus — exécuté par `publish.yml` avant que le changelog ne soit gravé |
 | CI saas | Le plan de contrôle compilé contre la branche `main` de ce dépôt, sur ses propres pushs et chaque nuit |
@@ -587,15 +587,12 @@ Le tableau ci-dessus représente ce qui est aujourd'hui verrouillé. Voici les p
 de la politique qu'aucun test ne verrouille pour l'instant, listées afin que nul n'y
 voie un engagement implicite :
 
-- **Les nouvelles références ne font que signaler.** `check:surfaces` et
-  `check:surfaces:exports` couvrent le format réseau HTTP (routes, noms de requête,
-  codes d'erreur), les en-têtes, les cookies et les trames de socket, les commandes et
-  options du CLI, les clés de `corabase.json`, les variables d'environnement et les
-  exports des paquets d'administration. Tant qu'une surface n'est pas passée en mode
-  appliqué, une suppression est écrite dans sa référence et la CI se contente d'avertir :
-  le diff la montre, mais rien ne l'arrête. Chacune sera appliquée avant la 1.0. Elles
-  fixent des noms, pas des structures : une modification du corps d'une réponse n'est
-  toujours interceptée que par une suite e2e qui se trouve le lire.
+- **Les références des surfaces fixent des noms, pas des structures.** `check:surfaces` et
+  `check:surfaces:exports` échouent quand un nom disparaît du format réseau HTTP, du CLI,
+  de `corabase.json`, des variables d'environnement ou des exports des paquets
+  d'administration. Une modification du corps d'une réponse n'est toujours interceptée
+  que par une suite e2e qui se trouve le lire, sauf l'enveloppe d'erreur et la trame
+  d'erreur du socket, qui ont un JSON Schema.
 - **Les correctifs ne concernent que la dernière version mineure.** Aucune version
   mineure plus ancienne ne reçoit de correctifs, y compris de sécurité. La période de
   dépréciation est la règle des deux versions décrite dans

@@ -1,5 +1,5 @@
 ---
-sourceHash: b8f02476df3ac39c
+sourceHash: ad6cf220307aed67
 slug: de/docs/compatibility
 title: Kompatibilität
 description: Was Corabase über Versionen hinweg verspricht und was nicht – die sechs versionierten Verträge, wie jeder einzelne fehlschlägt und was sich in einem Minor-Release noch ändern kann.
@@ -62,7 +62,7 @@ Die drei Einstufungen bedeuten:
 
 | Subsystem | Einstufung | Worauf die Einstufung basiert |
 |---|---|---|
-| REST-API + generiertes SDK | Stabil | Routen, Query-Namen, Header und Cookies haben eine Baseline (`contracts/surfaces/http.txt` und `wire.txt`, bis 1.0 im Report-Modus; siehe [Die Gates, die diese Verträge absichern](#die-gates-die-diese-verträge-absichern)); `client-sdk-e2e` steuert Registrierung → Anmeldung → RLS-bezogene Lesevorgänge → Refresh → Storage → Realtime durchgängig end-to-end |
+| REST-API + generiertes SDK | Stabil | Routen, Query-Namen, Header und Cookies haben eine Baseline (`contracts/surfaces/http.txt` und `wire.txt`; eine Entfernung lässt die CI fehlschlagen; siehe [Die Gates, die diese Verträge absichern](#die-gates-die-diese-verträge-absichern)); `client-sdk-e2e` steuert Registrierung → Anmeldung → RLS-bezogene Lesevorgänge → Refresh → Storage → Realtime durchgängig end-to-end |
 | Auth — E-Mail/Passwort, OAuth, OIDC, Magic Link, Einmalcode | Stabil | Zwölf OAuth-Provider sind enthalten. Das Auth-Schema ist ein versionierter Vertrag, der beim Booten gestempelt und geprüft wird |
 | Auth — MFA (TOTP) | Beta | Registrierung, Verifizierung und Wiederherstellung funktionieren und sind getestet. Die Schlüsselrotation für den Verschlüsselungsschlüssel ist implementiert, und ein Admin setzt den Faktor eines ausgesperrten Benutzers über die Benutzeraktionen in Studio zurück (`DELETE /api/admin/users/:uid/mfa`) |
 | Row-Level Security | Stabil | Das Kernstück des Produkts. `pnpm rls:check` prüft eine aktive Datenbank anhand von fünfzehn Kontrollen, und die RLS-e2e-Suite wird bei jedem Push ausgeführt |
@@ -574,8 +574,8 @@ fehlschlägt, sobald er verletzt wird:
 | `pnpm check:derived-names` | Jeder Spalten-, Constraint-, Junction-, Enum- und Policy-Name, den das Framework ableitet – und dass Boot und `db push` diese identisch ableiten |
 | `pnpm rls:check` | Die Policies des generierten Schemas |
 | `pnpm check:api-surface` | Jeder Export und dessen Member der fünf Pakete, die das Image bereitstellt — `@corabase/server`, `types`, `client`, `common`, `utils` — plus drei Subpfade, `@corabase/server/functions`, `@corabase/server/schema` und `@corabase/common/migrate`, abgeglichen gegen die acht Abschnitte von `contracts/server.api.txt`. Dies sind die Pakete, die `infra/docker/entrypoint.mjs` per Symlink über die eigenen Kopien eines bereitgestellten Bundles legt. Das Entfernen eines Exports aus einem dieser Pakete führt bei niemandem zu einem Kompilierfehler — sondern zu einem Boot-Fehler in der gesamten Flotte während eines Rollouts, den niemand angefordert hat |
-| `pnpm check:surfaces` | Eine Baseline pro öffentlicher Oberfläche in `contracts/surfaces/`: `http.txt` (Routen, Query-Namen, Fehlercodes), `wire.txt` (Header, Cookies, Socket-Frames, Rollen), `cli.txt` (Befehle und Flags), `config.txt` (Schlüssel von `corabase.json`), `env.txt` (Umgebungsvariablen) und `deprecated.txt` (Aliase, die Editoren nicht sehen können), die leer bleiben muss und fehlschlägt, wenn sie es nicht ist. Die übrigen sind im Report-Modus, bis jede Oberfläche für 1.0 feststeht: Eine Änderung wird in die Datei geschrieben und in der CI als Warnung gemeldet. Siehe [Noch nicht durch Gates abgesichert](#noch-nicht-durch-gates-abgesichert) |
-| `pnpm check:surfaces:exports` | Die gebauten `.d.ts`-Exporte von `@corabase/app`, `cms`, `server-postgres`, `studio` und `ui`, abgeglichen gegen `contracts/surfaces/exports.txt`, im Report-Modus wie oben. Es läuft nach dem Build und weist ein veraltetes `dist` ab |
+| `pnpm check:surfaces` | Eine Baseline pro öffentlicher Oberfläche in `contracts/surfaces/`: `http.txt` (Routen, Query-Namen, Fehlercodes), `wire.txt` (Header, Cookies, Socket-Frames, Rollen), `cli.txt` (Befehle und Flags), `config.txt` (Schlüssel von `corabase.json`), `env.txt` (Umgebungsvariablen) und `deprecated.txt` (Aliase, die Editoren nicht sehen können), die leer bleiben muss und fehlschlägt, wenn sie es nicht ist. Bei den übrigen schlägt eine Entfernung fehl, lokal und in der CI, bis sie bewusst übernommen wird; eine Ergänzung wird in die Datei geschrieben und in der CI als Warnung gemeldet. Siehe [Noch nicht durch Gates abgesichert](#noch-nicht-durch-gates-abgesichert) |
+| `pnpm check:surfaces:exports` | Die gebauten `.d.ts`-Exporte von `@corabase/app`, `cms`, `server-postgres`, `studio` und `ui`, abgeglichen gegen `contracts/surfaces/exports.txt`, durchgesetzt wie oben. Es läuft nach dem Build und weist ein veraltetes `dist` ab |
 | `pnpm test:gates` | Die eigenen Tests der Gates anhand von Fixtures — 80 Dateien, darunter `check:api-surface` und die unten beschriebene Release-Bump-Prüfung —, sodass ein Gate, das den zu schützenden Bereich nicht mehr erfasst, hier fehlschlägt. `check:api-surface` konnte während seiner gesamten bisherigen Laufzeit nicht feststellen, wenn ein Member aus `const corabase` verschwand |
 | `node tooling/scripts/check-release-bump.mjs` | Dass die Bump-Stufe, unter der ein Release ausgeliefert wird, zu den Änderungen passt, die das Release an den obigen Baselines vorgenommen hat — ausgeführt von `publish.yml`, bevor das Changelog gestempelt wird |
 | saas CI | Die Control Plane, gebaut gegen den `main`-Branch dieses Repositories, bei eigenen Pushes und nächtlich |
@@ -590,15 +590,12 @@ Die obige Tabelle zeigt, was abgesichert ist. Dies sind die Teile der Richtlinie
 die noch von keinem Gate geschützt werden – aufgeführt, damit niemand unberechtigte
 Zusagen hineinliest:
 
-- **Die neuen Baselines melden nur.** `check:surfaces` und
-  `check:surfaces:exports` decken das HTTP-Wire-Format (Routen, Query-Namen,
-  Fehlercodes), Header, Cookies und Socket-Frames, CLI-Befehle und -Flags,
-  Schlüssel von `corabase.json`, Umgebungsvariablen und die Exporte der
-  Admin-Pakete ab. Solange eine Oberfläche nicht auf „durchgesetzt“ umgestellt ist,
-  wird eine Entfernung in ihre Baseline geschrieben und die CI warnt nur: Der Diff
-  zeigt sie, aber nichts hält sie auf. Jede wird vor 1.0 durchgesetzt. Sie fixieren
-  Namen, keine Formen: Ein geänderter Response-Body wird weiterhin nur von einer
-  e2e-Suite bemerkt, die ihn zufällig ausliest.
+- **Die Baselines der Oberflächen fixieren Namen, keine Formen.** `check:surfaces` und
+  `check:surfaces:exports` schlagen fehl, wenn ein Name aus dem HTTP-Wire-Format, der
+  CLI, `corabase.json`, den Umgebungsvariablen oder den Exporten der Admin-Pakete
+  verschwindet. Ein geänderter Response-Body wird weiterhin nur von einer e2e-Suite
+  bemerkt, die ihn zufällig ausliest, abgesehen vom Fehler-Envelope und dem
+  Socket-Fehler-Frame, für die es ein JSON-Schema gibt.
 - **Fixes erreichen nur das neueste Minor-Release.** Kein älteres Minor-Release
   erhält Fixes, auch keine Sicherheitsfixes. Die Deprecation-Frist ist die
   Zwei-Release-Regel in [Was 1.0 verspricht](#was-10-verspricht).
