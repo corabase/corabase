@@ -12,7 +12,7 @@
     "backend-as-a-service",
     "postgres"
   ],
-  "homepage": "https://corabase.dev",
+  "homepage": "https://corabase.dev/docs/ai/mcp/",
   "bugs": {
     "url": "https://github.com/corabase/corabase/issues"
   },
