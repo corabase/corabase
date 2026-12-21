@@ -17,7 +17,11 @@ import { ReviewQueueButton } from "./components/ReviewQueueButton";
  * @example
  * ```tsx
  * import { useReviewPlugin } from "@corabase/plugin-review";
- * import { review } from "../config/review";
+ * import type { ReviewConfig } from "@corabase/plugin-review/config";
+ *
+ * // Outside the component. The frontend cannot import backend/review.ts, so
+ * // it repeats what that file declares.
+ * const review: ReviewConfig = { collections: { orders: { mode: "staged-table", reviewerRoles: ["ops"] } } };
  *
  * const reviewPlugin = useReviewPlugin(review);
  * <Corabase plugins={[reviewPlugin]} … />

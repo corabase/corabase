@@ -29,11 +29,18 @@ export const de: ReviewTranslations = {
     review_approved_toast: "Freigegebene Änderungen: {{count}}",
     review_rejected_toast: "Abgelehnte Änderungen: {{count}}",
     review_decide_error: "Die Entscheidung konnte nicht gespeichert werden: {{message}}",
-    review_record: "Datensatz {{id}}",
-    review_new_record: "Neuer Datensatz",
+    review_row: "Zeile {{id}}",
+    review_new_row: "Neue Zeile",
     review_close: "Schließen",
     review_pending_rows: "Wartende Zeilen in „{{value}}“",
     review_proposed_at: "Vorgeschlagen am {{date}}",
     review_reload: "Neu laden",
-    review_own_change: "Sie haben diese Änderung vorgeschlagen; eine andere Person muss sie freigeben."
+    review_own_change: "Sie haben diese Änderung vorgeschlagen; eine andere Person muss sie freigeben.",
+    review_current_value: "Jetzt: {{value}}",
+    review_hidden_value: "Sie dürfen diesen Wert nicht lesen",
+    review_conflict_changed: "Diese Zeile hat sich geändert, seit die Änderung vorgeschlagen wurde.",
+    review_conflict_missing: "Diese Zeile gibt es nicht mehr, oder Sie können sie nicht mehr lesen.",
+    review_conflict_unseen: "Wer die Änderung vorschlug, konnte diese Zeile nicht lesen; es gibt also nichts zum Vergleichen.",
+    review_blocked_conflict: "Veraltet: ablehnen oder einen neuen Vorschlag anfordern.",
+    review_blocked_hidden: "Freigeben muss jemand, der alle Werte lesen darf."
 };

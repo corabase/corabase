@@ -12,7 +12,7 @@ import { compileTables } from "@corabase/common";
 import { reviewFunction, type ReviewConfig, type SqlExecutor, type StagedChange } from "../src/server";
 import { readStagedChange } from "../src/hooks/useReviewApi";
 
-const [orders, users] = compileTables([
+const [orders, invoices, projects, sites, members, users] = compileTables([
     defineTable("orders", {
         columns: {
             id: col.uuid().primaryKey().defaultRandom(),
@@ -21,6 +21,41 @@ const [orders, users] = compileTables([
             locked: col.text().readOnly(),
             discount: col.integer().access({ write: ["ops"] }),
             updated_at: col.timestamp({ withTimezone: true })
+        },
+        rls: "admin-only"
+    }),
+    defineTable("invoices", {
+        columns: {
+            id: col.uuid().primaryKey().defaultRandom(),
+            total: col.integer(),
+            iban: col.text().access({ read: ["finance"], mask: { kind: "last", keep: 4 } }),
+            margin: col.integer().access({ read: ["finance"], write: ["agent", "ops", "finance"] })
+        },
+        rls: "admin-only"
+    }),
+    defineTable("projects", {
+        columns: {
+            id: col.uuid().primaryKey().defaultRandom(),
+            org: col.text().readOnly(),
+            name: col.text()
+        },
+        tenant: { field: "org", from: { membership: { table: "members", userField: "user", tenantField: "org" } } },
+        rls: "admin-only"
+    }),
+    defineTable("sites", {
+        columns: {
+            id: col.uuid().primaryKey().defaultRandom(),
+            org: col.text(),
+            name: col.text()
+        },
+        tenant: { field: "org", from: { membership: { table: "members", userField: "user", tenantField: "org" } } },
+        rls: "admin-only"
+    }),
+    defineTable("members", {
+        columns: {
+            id: col.uuid().primaryKey().defaultRandom(),
+            user: col.text(),
+            org: col.text()
         },
         rls: "admin-only"
     }),
@@ -69,6 +104,18 @@ function memoryStore(): { sql: SqlExecutor; rows: Map<string, Record<string, unk
             const ids = params[0];
             return Array.isArray(ids) ? ids.flatMap(id => rows.has(String(id)) ? [{ ...rows.get(String(id)) }] : []) : [];
         }
+        if (text.startsWith("SELECT")) {
+            const [reviewable, actors] = params;
+            const found = [...rows.values()].reverse().filter(row =>
+                (Array.isArray(reviewable) && reviewable.includes(row.collection_slug)) ||
+                (Array.isArray(actors) && actors.includes(row.actor_id)));
+            const narrowed = found.filter(row =>
+                (!text.includes("AND collection_slug =") || params.includes(row.collection_slug)) &&
+                (!text.includes("AND status =") || params.includes(row.status)));
+            if (text.includes("count(*)")) return [{ total: narrowed.length }];
+            const [limit, offset] = params.slice(-2).map(Number);
+            return narrowed.slice(offset, offset + limit).map(row => ({ ...row }));
+        }
         if (text.startsWith("UPDATE") && text.includes("AND status = 'pending'")) {
             const ids = Array.isArray(params[0]) ? params[0].map(String) : [];
             return ids.flatMap(id => {
@@ -105,11 +152,22 @@ rows };
  * wrapped, naming the operation, with the cause, status and code kept.
  * `duringBatch` is a write that lands after the pre-check and before the batch.
  */
-function fakeDriver(table: Map<string, Record<string, unknown>>, writes: BatchWriteProps[], duringBatch?: () => void): DataDriver {
+function fakeDriver(
+    table: Map<string, Record<string, unknown>>,
+    writes: BatchWriteProps[],
+    duringBatch?: () => void,
+    memberships: Record<string, unknown>[] = []
+): DataDriver {
     const driver: DataDriver = {
         key: "fake",
         checksRowPreconditions: true,
-        fetchCollection: async () => [],
+        fetchCollection: async ({ path, filter, limit }) => {
+            const source = path === "members" ? memberships : [...table.values()];
+            return source.filter(row => Object.entries(filter ?? {}).every(([key, condition]) => {
+                const [operator, wanted] = Array.isArray(condition) ? condition : [];
+                return operator === "in" && Array.isArray(wanted) ? wanted.includes(row[key]) : row[key] === wanted;
+            })).slice(0, limit).map(row => ({ ...row }));
+        },
         fetchOne: async ({ id }) => {
             const row = table.get(String(id));
             return row ? { ...row } : undefined;
@@ -163,6 +221,9 @@ describe("reviewFunction", () => {
     let writes: BatchWriteProps[];
     /** A write that lands between the approval's pre-check and its batch, when a test sets one. */
     let duringBatch: (() => void) | undefined;
+    /** The callers whose row-level security hides every row. */
+    let hiddenFrom: Set<string>;
+    let memberships: Record<string, unknown>[];
 
     const config: ReviewConfig = {
         collections: {
@@ -177,17 +238,19 @@ roles: ["agent"] };
     const agentKey: Caller = {
         uid: "api-key:key-1",
         roles: ["agent"],
-        scopes: ["functions:invoke:review", "data:read:orders"],
+        scopes: ["data:stage:orders", "data:read:orders"],
         apiKey: { id: "key-1",
 name: "outreach",
 key_prefix: "rk_live_abc" }
     };
     const blindKey: Caller = { ...agentKey,
-scopes: ["functions:invoke:review"] };
+scopes: ["data:stage:orders"] };
     const ops: Caller = { uid: "ops-user",
 roles: ["ops"] };
+    const admin: Caller = { uid: "admin-user",
+roles: ["admin"] };
 
-    function appFor(review: ReviewConfig = config, tables: TableDescriptor[] = [orders, users]) {
+    function appFor(review: ReviewConfig = config, tables: TableDescriptor[] = [orders, invoices, projects, sites, members, users]) {
         const app = new Hono<TestEnv>();
         let caller: Caller = agent;
         app.onError((error) => {
@@ -205,7 +268,9 @@ roles: caller.roles });
             if (caller.scopes) c.set("scopes", caller.scopes);
             if (caller.apiKey) c.set("apiKey", caller.apiKey);
             c.set("services", { tables: () => tables });
-            c.set("driver", fakeDriver(table, writes, duringBatch));
+            // What the caller's own row-level security hands them, when a test narrows it.
+            const reads = hiddenFrom.has(caller.uid) ? new Map<string, Record<string, unknown>>() : table;
+            c.set("driver", fakeDriver(reads, writes, duringBatch, memberships));
             await next();
         });
         app.route("/", reviewFunction(review, { sql: store.sql }));
@@ -213,6 +278,12 @@ roles: caller.roles });
             as(next: Caller) {
                 caller = next;
                 return this;
+            },
+            async list(query = ""): Promise<{ data: StagedChange[]; total: number }> {
+                const response = await app.request(`/changes${query}`);
+                const json: { data: Record<string, unknown>[]; meta: { total: number } } = await response.json();
+                return { data: json.data.map(readStagedChange),
+total: json.meta.total };
             },
             async call(path: string, body?: unknown): Promise<{ status: number; code?: string; data?: StagedChange }> {
                 const response = await app.request(path, {
@@ -236,6 +307,8 @@ roles: caller.roles });
         store = memoryStore();
         writes = [];
         duringBatch = undefined;
+        hiddenFrom = new Set();
+        memberships = [];
         table = new Map([[ROW, { id: ROW,
 total: 10,
 secret: "s",
@@ -281,7 +354,7 @@ data: { total: 12 } });
             // A proposal stored before the rules held, or edited in the table.
             const row = store.rows.get(staged.data!.id)!;
             row.proposed_data = JSON.stringify({ total: 12,
-secret: "leaked" });
+locked: "forced" });
             const approved = await app.as(ops).call(`/changes/${staged.data!.id}/approve`, {});
             expect(approved).toMatchObject({ status: 400,
 code: "VALIDATION_EXCLUDED_FIELDS" });
@@ -368,7 +441,7 @@ data: { total: 12 } });
             const staged = await propose(app, agent, { operation: "delete",
 recordId: ROW });
             table.delete(ROW);
-            expect(await app.as(ops).call(`/changes/${staged.data!.id}/approve`, {})).toMatchObject({ status: 409,
+            expect(await app.as(admin).call(`/changes/${staged.data!.id}/approve`, {})).toMatchObject({ status: 409,
 code: "STALE_CHANGE" });
             expect(writes).toHaveLength(0);
         });
@@ -478,7 +551,7 @@ data: { total: 12 } });
             expect(existing.data!.before_data).toBeNull();
             expect(missing.data!.before_data).toBeNull();
             // The approval of the change to a row nobody could read is stale.
-            expect(await app.as(ops).call(`/changes/${missing.data!.id}/approve`, {})).toMatchObject({ status: 409,
+            expect(await app.as(admin).call(`/changes/${missing.data!.id}/approve`, {})).toMatchObject({ status: 409,
 code: "STALE_CHANGE" });
             // The one whose row exists kept its snapshot, and applies.
             expect((await app.as(ops).call(`/changes/${existing.data!.id}/approve`, {})).status).toBe(200);
@@ -491,5 +564,222 @@ data: { total: 12 } }))
                 .toMatchObject({ status: 404,
 code: "NOT_FOUND" });
         });
+    });
+
+    /** A reviewed table by its slug, reviewed by `ops`. */
+    const reviewing = (slug: string, more: Partial<ReviewConfig> = {}): ReviewConfig => ({
+        collections: { [slug]: { mode: "staged-table",
+reviewerRoles: ["ops", "finance"] } },
+        ...more
+    });
+
+    describe("the scope that proposes", () => {
+        const change = { operation: "update",
+recordId: ROW,
+data: { total: 12 } };
+
+        it("takes data:stage on the table, or the scope the write itself needs", async () => {
+            for (const scope of ["data:stage", "data:stage:orders", "data:write:orders"]) {
+                expect((await propose(appFor(), { ...agentKey,
+scopes: [scope] }, change)).status).toBe(201);
+            }
+        });
+
+        it.each([
+            ["another table's", ["data:stage:invoices"]],
+            ["reading alone", ["data:read:orders"]],
+            ["calling the function alone", ["functions:invoke:review"]]
+        ])("refuses %s", async (_what, scopes) => {
+            expect(await propose(appFor(), { ...agentKey,
+scopes }, change)).toMatchObject({ status: 403,
+code: "SCOPE_MISSING" });
+            expect(store.rows.size).toBe(0);
+        });
+
+        it("decides nothing, even where keys may decide", async () => {
+            const app = appFor({ ...config,
+allowApiKeyDecisions: true });
+            const staged = await propose(app, agent, change);
+            const stager: Caller = { ...agentKey,
+roles: ["ops"] };
+            for (const action of ["approve", "reject"]) {
+                expect(await app.as(stager).call(`/changes/${staged.data!.id}/${action}`, {})).toMatchObject({ status: 403,
+code: "SCOPE_MISSING" });
+            }
+            expect(writes).toHaveLength(0);
+        });
+    });
+
+    describe("a reviewer sees what they could read", () => {
+        it("leaves out a change to a row the reviewer's policies hide, and will not let them decide it", async () => {
+            const app = appFor();
+            const staged = await propose(app, agent, { operation: "update",
+recordId: ROW,
+data: { total: 12 } });
+            expect((await app.as(ops).list()).total).toBe(1);
+            hiddenFrom.add(ops.uid);
+            expect(await app.as(ops).list()).toEqual({ data: [],
+total: 0 });
+            for (const action of ["approve", "reject"]) {
+                expect(await app.as(ops).call(`/changes/${staged.data!.id}/${action}`, {})).toMatchObject({ status: 404,
+code: "NOT_FOUND" });
+            }
+            // Its proposer still finds it, and an administrator can clear it.
+            hiddenFrom.add(admin.uid);
+            expect((await app.as(agent).list()).total).toBe(1);
+            expect((await app.as(admin).list()).data[0].conflict).toEqual({ reason: "missing",
+fields: [],
+current: null });
+            expect((await app.as(admin).call(`/changes/${staged.data!.id}/reject`, {})).status).toBe(200);
+        });
+
+        it("masks the snapshot, and withholds a proposed value the reviewer may not read", async () => {
+            table = new Map([[ROW, { id: ROW,
+total: 1,
+iban: "DE001234",
+margin: 7 }]]);
+            const app = appFor(reviewing("invoices"));
+            const finance: Caller = { uid: "finance-user",
+roles: ["finance"] };
+            const staged = await app.as(finance).call("/changes", { collection: "invoices",
+operation: "update",
+recordId: ROW,
+data: { total: 2,
+margin: 9 } });
+            expect(staged.status).toBe(201);
+
+            const [seen] = (await app.as(ops).list()).data;
+            expect(seen.before_data).toEqual({ id: ROW,
+total: 1,
+iban: "****1234" });
+            expect(seen.proposed_data).toEqual({ total: 2 });
+            expect(seen.hidden_fields).toEqual(["margin"]);
+            expect(await app.as(ops).call(`/changes/${staged.data!.id}/approve`, {})).toMatchObject({ status: 403,
+code: "CHANGE_NOT_FULLY_VISIBLE" });
+            expect(writes).toHaveLength(0);
+            expect((await app.as({ uid: "other",
+roles: ["finance"] }).call(`/changes/${staged.data!.id}/approve`, {})).status).toBe(200);
+        });
+
+        it("keeps a masked column out of the snapshot, so a reviewer who reads it can still approve", async () => {
+            table = new Map([[ROW, { id: ROW,
+total: 1,
+iban: "****1234" }]]);
+            const app = appFor(reviewing("invoices"));
+            const staged = await app.as(agent).call("/changes", { collection: "invoices",
+operation: "update",
+recordId: ROW,
+data: { total: 2 } });
+            expect(staged.data!.before_data).toEqual({ id: ROW,
+total: 1 });
+            // The reviewer's read is the value itself, not the mask.
+            table.set(ROW, { id: ROW,
+total: 1,
+iban: "DE001234",
+margin: 7 });
+            expect((await app.as({ uid: "finance-user",
+roles: ["finance"] }).call(`/changes/${staged.data!.id}/approve`, {})).status).toBe(200);
+        });
+    });
+
+    describe("a change whose row moved on says so in the queue", () => {
+        it("names the columns and carries the row as it is now", async () => {
+            const app = appFor();
+            await propose(app, agent, { operation: "update",
+recordId: ROW,
+data: { total: 12 } });
+            expect((await app.as(ops).list()).data[0].conflict).toBeUndefined();
+            table.set(ROW, { ...table.get(ROW)!,
+total: 99 });
+            const [change] = (await app.as(ops).list()).data;
+            expect(change.conflict).toMatchObject({ reason: "changed",
+fields: ["total"],
+current: { total: 99 } });
+        });
+
+        it("marks a change its proposer could not read", async () => {
+            hiddenFrom.add(blindKey.uid);
+            const app = appFor();
+            await propose(app, blindKey, { operation: "delete",
+recordId: ROW });
+            expect((await app.as(ops).list()).data[0].conflict?.reason).toBe("unseen");
+        });
+    });
+
+    describe("a table with a tenant", () => {
+        const app = () => appFor(reviewing("projects"));
+        const insert = (data: Record<string, unknown>) => ({ collection: "projects",
+operation: "insert",
+data });
+
+        const sites = () => appFor(reviewing("sites"));
+        const insertSite = (data: Record<string, unknown>) => ({ ...insert(data),
+collection: "sites" });
+
+        beforeEach(() => {
+            memberships = [
+                { user: agent.uid,
+org: "acme" },
+                { user: ops.uid,
+org: "acme" },
+                { user: "rival",
+org: "rival" },
+                { user: "both",
+org: "acme" },
+                { user: "both",
+org: "rival" }
+            ];
+        });
+
+        it("stamps an insert with the proposer's tenant, not the reviewer's", async () => {
+            const api = app();
+            const staged = await api.as(agent).call("/changes", insert({ name: "Launch" }));
+            expect(staged.data!.proposed_data).toEqual({ name: "Launch",
+org: "acme" });
+            expect((await api.as(admin).call(`/changes/${staged.data!.id}/approve`, {})).status).toBe(200);
+            expect(writes[0].operations[0].values).toEqual({ name: "Launch",
+org: "acme" });
+        });
+
+        it("refuses another tenant, a tenant it cannot infer, and moving a row to another", async () => {
+            expect(await sites().as(agent).call("/changes", insertSite({ org: "rival" }))).toMatchObject({ status: 400,
+code: "TENANT_MISMATCH" });
+            expect(await app().as({ uid: "both",
+roles: [] }).call("/changes", insert({ name: "x" }))).toMatchObject({ status: 400,
+code: "TENANT_REQUIRED" });
+            expect(await app().as(admin).call("/changes", insert({ name: "x" }))).toMatchObject({ status: 400,
+code: "TENANT_REQUIRED" });
+            table = new Map([[ROW, { id: ROW,
+org: "acme" }]]);
+            expect(await sites().as({ uid: "both",
+roles: [] }).call("/changes", { collection: "sites",
+operation: "update",
+recordId: ROW,
+data: { org: "rival" } })).toMatchObject({ status: 400,
+code: "TENANT_IMMUTABLE" });
+            expect(store.rows.size).toBe(0);
+        });
+
+        it("shows an insert to the reviewers of its tenant alone", async () => {
+            const api = app();
+            const staged = await api.as(agent).call("/changes", insert({ name: "Launch" }));
+            expect((await api.as(ops).list()).total).toBe(1);
+            const rival: Caller = { uid: "rival",
+roles: ["ops"] };
+            expect((await api.as(rival).list()).total).toBe(0);
+            expect(await api.as(rival).call(`/changes/${staged.data!.id}/approve`, {})).toMatchObject({ status: 404 });
+        });
+    });
+
+    it("applies a change approved twice at once a single time", async () => {
+        const app = appFor();
+        const staged = await propose(app, agent, { operation: "update",
+recordId: ROW,
+data: { total: 12 } });
+        app.as(ops);
+        const answers = await Promise.all([1, 2, 3].map(() => app.call(`/changes/${staged.data!.id}/approve`, {})));
+        expect(answers.map(answer => answer.status).sort()).toEqual([200, 409, 409]);
+        expect(writes).toHaveLength(1);
+        expect(store.rows.get(staged.data!.id)!.status).toBe("approved");
     });
 });

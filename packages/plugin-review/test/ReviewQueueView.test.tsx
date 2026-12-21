@@ -155,7 +155,7 @@ writable: true });
         expect(total.querySelector("del")?.textContent).toBe("10");
         expect(total.querySelector("ins")?.textContent).toBe("12");
         expect(total.querySelector("del")?.className).toContain("line-through");
-        expect(total.querySelector("ins")?.className).toContain("text-emerald-400");
+        expect(total.querySelector("ins")?.className).toContain("dark:text-emerald-400");
         expect(update.querySelector("[data-field=status]")?.getAttribute("data-kind")).toBe("unchanged");
 
         expect(within(insert).getByText("INSERT")).toBeTruthy();
@@ -247,7 +247,7 @@ allowSelfApproval }} slug="orders"/>
         // Selecting everything and approving leaves the own change out of the batch.
         fireEvent.click(screen.getByLabelText("Select all"));
         await act(async () => {
-            fireEvent.click(screen.getByText("Approve 3"));
+            fireEvent.click(screen.getByText("Approve 2"));
         });
         await waitFor(() => expect(items()).toHaveLength(1));
         expect(calls.find(call => call.url.endsWith("/changes/batch"))?.body).toEqual({ action: "approve",
@@ -255,6 +255,50 @@ ids: [IDS[0], IDS[1]] });
 
         rerender(view(true));
         await waitFor(() => expect(within(items()[0]).getByText("Approve").closest("button")?.disabled).toBe(false));
+    });
+
+    it("flags a change whose row moved on, shows what it holds now, and leaves it out of an approval", async () => {
+        pending[0] = { ...pending[0],
+conflict: { reason: "changed",
+fields: ["total", "status"],
+current: { id: 7,
+total: 99,
+status: "closed" } } };
+        pending[1] = { ...pending[1],
+hidden_fields: ["margin"] };
+        renderQueue("orders");
+        await waitFor(() => expect(items()).toHaveLength(3));
+        const [moved, hidden] = items();
+        expect(within(moved).getByText("This row has changed since the change was proposed.")).toBeTruthy();
+        expect(moved.querySelector("[data-field=total]")?.textContent).toContain("Now: 99");
+        expect(moved.querySelector("[data-field=status]")?.textContent).toContain("Now: closed");
+        expect(within(moved).getByText("Approve").closest("button")?.disabled).toBe(true);
+        expect(hidden.querySelector("[data-field=margin]")?.textContent).toContain("You may not read this value");
+        expect(within(hidden).getByText("Approve").closest("button")?.disabled).toBe(true);
+
+        // `a` on a flagged change asks nothing of the server, and a batch leaves it out.
+        fireEvent.keyDown(screen.getByTestId("review-queue"), { key: "a" });
+        expect(calls.filter(call => call.method === "POST")).toHaveLength(0);
+        fireEvent.click(screen.getByLabelText("Select all"));
+        await act(async () => {
+            fireEvent.click(screen.getByText("Approve 1"));
+        });
+        await waitFor(() => expect(items()).toHaveLength(2));
+        expect(calls.find(call => call.method === "POST")?.url).toContain(`/changes/${IDS[2]}/approve`);
+    });
+
+    it("takes the focus when it opens and gets it back after a decision, so the keys keep working", async () => {
+        renderQueue("orders");
+        await waitFor(() => expect(items()).toHaveLength(3));
+        const queue = screen.getByTestId("review-queue");
+        expect(document.activeElement).toBe(queue);
+        const approve = within(items()[0]).getByText("Approve");
+        approve.closest("button")?.focus();
+        await act(async () => {
+            fireEvent.click(approve);
+        });
+        await waitFor(() => expect(items()).toHaveLength(2));
+        expect(document.activeElement).toBe(queue);
     });
 
     it("leaves keys typed into the note alone", async () => {

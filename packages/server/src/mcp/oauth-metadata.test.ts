@@ -22,7 +22,9 @@ import {
     bearerChallenge,
     insufficientScopeChallenge,
     resourceMatches,
-    MCP_SCOPES
+    MCP_SCOPES,
+    DATA_SCOPE_VOCABULARY,
+    dataVocabularyFor
 } from "./oauth-metadata.js";
 import { sha256Bytes } from "../utils/portable-crypto.js";
 
@@ -315,5 +317,20 @@ describe("resourceMatches", () => {
 
     it("refuses a non-URI", () => {
         expect(resourceMatches("talent.sustentalent.com", canonical)).toBe(false);
+    });
+});
+
+/* ── The vocabulary a backend's own tools ask for ─────────────────── */
+
+describe("dataVocabularyFor", () => {
+    it("is the data scopes unless a tool needs data:stage", () => {
+        expect(dataVocabularyFor()).toBe(DATA_SCOPE_VOCABULARY);
+        expect(dataVocabularyFor([{ requiredScope: "data:read" }])).toBe(DATA_SCOPE_VOCABULARY);
+    });
+
+    it("offers data:stage, and asks for it by default, where a tool proposes changes", () => {
+        const vocabulary = dataVocabularyFor([{ requiredScope: "data:stage" }]);
+        expect(vocabulary.supported.map(entry => entry.scope)).toEqual([...MCP_SCOPES, "data:stage"]);
+        expect(vocabulary.defaultScope).toBe("data:read data:stage");
     });
 });

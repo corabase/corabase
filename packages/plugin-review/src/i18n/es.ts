@@ -29,11 +29,18 @@ export const es: ReviewTranslations = {
     review_approved_toast: "Cambios aprobados: {{count}}",
     review_rejected_toast: "Cambios rechazados: {{count}}",
     review_decide_error: "No se pudo guardar la decisión: {{message}}",
-    review_record: "Registro {{id}}",
-    review_new_record: "Registro nuevo",
+    review_row: "Fila {{id}}",
+    review_new_row: "Fila nueva",
     review_close: "Cerrar",
     review_pending_rows: "Filas pendientes en “{{value}}”",
     review_proposed_at: "Propuesto el {{date}}",
     review_reload: "Recargar",
-    review_own_change: "Propusiste este cambio; otra persona revisora debe aprobarlo."
+    review_own_change: "Propusiste este cambio; otra persona revisora debe aprobarlo.",
+    review_current_value: "Ahora: {{value}}",
+    review_hidden_value: "No puedes leer este valor",
+    review_conflict_changed: "Esta fila ha cambiado desde que se propuso el cambio.",
+    review_conflict_missing: "Esta fila ya no existe, o ya no puedes leerla.",
+    review_conflict_unseen: "Quien propuso el cambio no podía leer esta fila, así que no hay con qué compararla.",
+    review_blocked_conflict: "Desactualizado: recházalo o pide una propuesta nueva.",
+    review_blocked_hidden: "Debe aprobarlo alguien que pueda leer todos los valores."
 };

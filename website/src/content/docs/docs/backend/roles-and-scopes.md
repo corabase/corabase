@@ -33,6 +33,7 @@ all of it. Any other role holds what the app declares for it.
 | `data:read` | data | collection | Read rows, through the caller's row-level security |
 | `data:write` | data | collection | Create and update rows, through the caller's row-level security |
 | `data:delete` | data | collection | Delete rows, through the caller's row-level security |
+| `data:stage` | data | collection | Propose changes that a person approves first. Writes no row, and does nothing without a function or tool that takes it |
 | `storage:read` | data | storage source | List and download files |
 | `storage:write` | data | storage source | Upload files and create folders |
 | `storage:delete` | data | storage source | Delete files |
@@ -280,7 +281,7 @@ the users table, service keys).
 | A person's session | the person | the data plane, every app scope, and their roles' scopes. An admin holds everything |
 | [Service key](/docs/backend/api-keys/#service-keys) `rk_live_…` | `api-key:<id>`, with the RLS roles `service` plus its own `roles` | exactly its scopes |
 | [Personal key](/docs/backend/api-keys/#personal-keys) `rk_live_…` | its owner, with the owner's roles as they are at each request | its scopes, cut down to what the owner holds now |
-| [MCP token](/docs/ai/remote-mcp/) | the person who connected it | `data:read`, `data:write`, `data:delete` as granted, optionally per table |
+| [MCP token](/docs/ai/remote-mcp/) | the person who connected it | `data:read`, `data:write`, `data:delete` as granted, optionally per table. `data:stage` too, where a tool needs it |
 | `CORABASE_SERVICE_KEY` | `service`, with the `admin` role | everything |
 
 A key or a token never bypasses row-level security. Its scopes are one ceiling,

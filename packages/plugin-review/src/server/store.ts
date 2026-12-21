@@ -4,14 +4,14 @@
  * Every statement runs on the owner connection (`corabase.sql`), because the
  * table is not a collection: it has no RLS, the end-user role holds nothing on
  * it, and who may see or decide which change is the routes' business
- * (`./function.ts`). The table is created on first use, idempotently, so
+ * (`./service.ts`). The table is created on first use, idempotently, so
  * installing the plugin needs no migration.
  *
  * @module
  */
 
 import { revokeInternalTableSql } from "@corabase/common";
-import type { StagedChange, StagedChangeOperation, StagedChangeStatus } from "../config/types";
+import type { StagedChange, StagedChangeActorType, StagedChangeOperation, StagedChangeStatus } from "../config/types";
 
 /** Runs one parameterised statement on the owner connection and returns its rows. @group Review */
 export type SqlExecutor = (query: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
@@ -38,7 +38,7 @@ export interface NewStagedChange {
     target_record_id: string | null;
     before_data: Record<string, unknown> | null;
     proposed_data: Record<string, unknown> | null;
-    actor_type: "api_key" | "user";
+    actor_type: StagedChangeActorType;
     actor_id: string | null;
     actor_label: string | null;
     reason: string | null;
@@ -48,8 +48,8 @@ export interface NewStagedChange {
 export interface StagedChangeFilter {
     /** The collections whose changes the caller reviews. */
     reviewable: readonly string[];
-    /** The caller's own id: their proposals are listed whatever the collection. */
-    actorId?: string;
+    /** The ids the caller proposes under: their own proposals are listed whatever the collection. */
+    actorIds: readonly string[];
     collection?: string;
     status?: StagedChangeStatus;
     limit: number;
@@ -101,7 +101,7 @@ function rowToStagedChange(row: Record<string, unknown>): StagedChange {
         before_data: jsonObject(row.before_data),
         proposed_data: jsonObject(row.proposed_data),
         status: row.status === "approved" || row.status === "rejected" ? row.status : "pending",
-        actor_type: row.actor_type === "user" ? "user" : "api_key",
+        actor_type: row.actor_type === "user" || row.actor_type === "mcp_client" ? row.actor_type : "api_key",
         actor_id: text(row.actor_id),
         actor_label: text(row.actor_label),
         reason: text(row.reason),
@@ -188,8 +188,8 @@ export function createStagedChangeStore(sql: SqlExecutor): StagedChangeStore {
         },
 
         async list(filter: StagedChangeFilter): Promise<{ changes: StagedChange[]; total: number }> {
-            const params: unknown[] = [[...filter.reviewable], filter.actorId ?? null];
-            const where = ["(collection_slug = ANY($1::text[]) OR ($2::text IS NOT NULL AND actor_id = $2::text))"];
+            const params: unknown[] = [[...filter.reviewable], [...filter.actorIds]];
+            const where = ["(collection_slug = ANY($1::text[]) OR actor_id = ANY($2::text[]))"];
             if (filter.collection !== undefined) {
                 params.push(filter.collection);
                 where.push(`collection_slug = $${params.length}`);

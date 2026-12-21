@@ -65,7 +65,8 @@ export interface StateFieldReview {
  * function and applied, in one transaction under the reviewer's own row-level
  * security, when a reviewer approves them. Nothing in the collection moves
  * before that. To make proposing the only way an agent can change the
- * collection, give its key `functions:invoke:review` and no `data:write`.
+ * collection, give its key `data:stage:<slug>` and no `data:write`: every
+ * door that writes refuses it, and only the review function takes it.
  *
  * A proposal is held to the rules a write through the REST API is: a
  * `.private()`, `.readOnly()` or generated column, a column whose
@@ -74,7 +75,16 @@ export interface StateFieldReview {
  * roles) and again when it is approved (with the reviewer's). An update or a
  * delete is applied only while the row still holds what it held when it was
  * proposed; otherwise the approval answers `409 STALE_CHANGE` and the change
- * stays pending. The auth table (`defineAuthTable`) cannot be staged: its rows
+ * stays pending.
+ *
+ * A reviewer is shown a change only when they can read what it is about: an
+ * update or a delete whose row their own row-level security hands them, an
+ * insert into a tenant they belong to. Column rules apply to the snapshot and
+ * the proposed values as they do to a read, and a change that sets a column
+ * the reviewer may not read is not theirs to approve
+ * (`403 CHANGE_NOT_FULLY_VISIBLE`).
+ *
+ * The auth table (`defineAuthTable`) cannot be staged: its rows
  * are users, written through the auth adapter's own rules.
  *
  * @example
@@ -163,8 +173,29 @@ export const STAGED_CHANGE_STATUSES: readonly StagedChangeStatus[] = ["pending",
 /** The function name used when {@link ReviewConfig.functionName} is unset. @group Review */
 export const DEFAULT_REVIEW_FUNCTION_NAME = "review";
 
+/** Who proposed a change: a key, a signed-in person, or an assistant connected over MCP. @group Review */
+export type StagedChangeActorType = "api_key" | "user" | "mcp_client";
+
 /**
- * One proposed change, as the plugin's routes return it.
+ * Why a pending update or delete cannot be approved as it stands.
+ *
+ * - `changed`: the row holds other values than the ones its proposer saw.
+ * - `missing`: the row is gone, or the caller can no longer read it.
+ * - `unseen`: the proposer could not read the row, so there is nothing to
+ *   compare it with.
+ *
+ * @group Review
+ */
+export interface StagedChangeConflict {
+    reason: "changed" | "missing" | "unseen";
+    /** The columns that moved, for `changed`. Empty otherwise. */
+    fields: string[];
+    /** The row as the caller reads it now. Null when it is missing. */
+    current: Record<string, unknown> | null;
+}
+
+/**
+ * One proposed change, as the plugin's routes return it to one caller.
  *
  * @group Review
  */
@@ -178,15 +209,15 @@ export interface StagedChange {
     /**
      * The row as the proposer could read it when the change was staged. Null
      * for an insert, and in an answer to a key that may not read the
-     * collection.
+     * collection. Columns the caller may not read are left out, or masked.
      */
     before_data: Record<string, unknown> | null;
     /** The values the change writes. Null for a delete. */
     proposed_data: Record<string, unknown> | null;
     status: StagedChangeStatus;
-    /** `api_key` for a key, `user` for a signed-in person. */
-    actor_type: "api_key" | "user";
-    /** The key id or user id that proposed it. */
+    /** `api_key` for a key, `user` for a signed-in person, `mcp_client` for an assistant connected over MCP. */
+    actor_type: StagedChangeActorType;
+    /** The key id or user id that proposed it; for an MCP client, `mcp:<client id>:<user id>`. */
     actor_id: string | null;
     /** How to name the proposer to a reviewer: a key's prefix and name, or a person's email. */
     actor_label: string | null;
@@ -198,6 +229,18 @@ export interface StagedChange {
     /** What the reviewer said, typically on a rejection. */
     review_note: string | null;
     created_at: string;
+    /**
+     * Proposed columns whose values the caller may not read. Such a change is
+     * approved by someone who can. Absent when there are none.
+     */
+    hidden_fields?: string[];
+    /**
+     * Set on a pending update or delete whose row is no longer the one that
+     * was proposed against: approving it answers `409 STALE_CHANGE`. Absent
+     * when the change still applies, on a decided change, and for a key that
+     * may not read the collection.
+     */
+    conflict?: StagedChangeConflict;
 }
 
 /**
@@ -231,5 +274,13 @@ export interface StagedChangeBatchRequest {
 /** A page of staged changes, as `GET /changes` answers. @group Review */
 export interface StagedChangeListResponse {
     data: StagedChange[];
-    meta: { total: number; limit: number; offset: number; hasMore: boolean };
+    meta: {
+        /** How many changes the caller may see. A lower bound when `truncated`. */
+        total: number;
+        limit: number;
+        offset: number;
+        hasMore: boolean;
+        /** Only the newest changes were looked through; narrow the filter to reach older ones. */
+        truncated?: true;
+    };
 }

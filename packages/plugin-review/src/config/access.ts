@@ -29,6 +29,14 @@ export function mayPropose(roles: readonly string[], review: CollectionReview, o
     return isReviewer(roles, review) || holdsAny(roles, review.agentRoles);
 }
 
+/**
+ * The scope that lets a key or a token propose changes to a table and nothing
+ * else: `data:stage:<slug>`. The review function is the only door that takes it.
+ *
+ * @group Review
+ */
+export const STAGE_SCOPE = "data:stage";
+
 /** The data-plane scope an operation needs once it is applied. @group Review */
 export function scopeForOperation(operation: StagedChangeOperation): "data:write" | "data:delete" {
     return operation === "delete" ? "data:delete" : "data:write";

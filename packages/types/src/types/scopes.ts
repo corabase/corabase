@@ -17,6 +17,9 @@
  *   is decided row by row by the collection's `securityRules` and by storage
  *   policies, never by a scope. On a key or a token these scopes narrow: a key
  *   holding `data:read:posts` reaches nothing else, whatever RLS would allow.
+ *   `data:stage` is the one that reaches no row: its holder may propose a
+ *   change to a table under review, and a person applies it. No door that
+ *   writes accepts it in place of `data:write` or `data:delete`.
  * - **The admin plane** (everything else). Nobody holds it implicitly. The
  *   `admin` role holds all of it; any other role holds what the app declares
  *   for it under `auth.roles` on the users collection.
@@ -34,6 +37,7 @@ export const DATA_PLANE_SCOPES = [
     "data:read",
     "data:write",
     "data:delete",
+    "data:stage",
     "storage:read",
     "storage:write",
     "storage:delete",
@@ -96,6 +100,7 @@ export const SCOPE_TARGETS: Readonly<Partial<Record<BuiltInScope, ScopeTargetKin
     "data:read": "collection",
     "data:write": "collection",
     "data:delete": "collection",
+    "data:stage": "collection",
     "storage:read": "bucket",
     "storage:write": "bucket",
     "storage:delete": "bucket",
@@ -123,6 +128,10 @@ export const BUILT_IN_SCOPE_DESCRIPTIONS: Readonly<Record<BuiltInScope, ScopeDes
     "data:delete": {
         label: "Delete data",
         description: "Delete rows from tables, through the caller's row-level security."
+    },
+    "data:stage": {
+        label: "Propose data changes",
+        description: "Propose inserts, updates and deletes that a person approves first. Changes no row by itself, and needs the review queue."
     },
     "storage:read": {
         label: "Read files",

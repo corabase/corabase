@@ -1,16 +1,19 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
+    Alert,
     Button,
+    cardSelectedMixin,
     Checkbox,
     Chip,
     CircularProgress,
     cls,
+    surfaceHoverMixin,
     TextField,
     Tooltip,
     Typography
 } from "@corabase/ui";
 import { AuthControllerContext, useSnackbarController } from "@corabase/app";
-import type { ReviewConfig, StagedChange, StagedChangeOperation, StagedTableReview, StateFieldReview } from "../config/types";
+import type { ReviewConfig, StagedChange, StagedChangeConflict, StagedChangeOperation, StagedTableReview, StateFieldReview } from "../config/types";
 import { useReviewApi, type ReviewApi, type ReviewRow } from "../hooks/useReviewApi";
 import { useReviewTranslation, type ReviewTranslationKey } from "../i18n";
 import { formatReviewValue, StagedChangeDiff } from "./StagedChangeDiff";
@@ -23,11 +26,12 @@ export interface ReviewQueueItem {
     /** What the reviewer judges: the diff, or the row. */
     body: React.ReactNode;
     /**
-     * Whether this reviewer may approve the entry. False for a change they
-     * proposed themselves, which the server refuses to let them approve; it
-     * can still be rejected. Defaults to true.
+     * Why this reviewer may not approve the entry, in words, when they may
+     * not: they proposed it, its row has moved on, or it sets a value they
+     * may not read. The server refuses the same approvals. It can still be
+     * rejected.
      */
-    approvable?: boolean;
+    blocked?: string;
 }
 
 const OPERATION_COLORS: Record<StagedChangeOperation, "emerald" | "yellow" | "red"> = {
@@ -78,6 +82,18 @@ export function ReviewQueueList({
     const [busy, setBusy] = useState(false);
     const [note, setNote] = useState("");
     const entries = useRef(new Map<string, HTMLElement>());
+    const queue = useRef<HTMLDivElement>(null);
+
+    // The keys work on the list, so it takes the focus when it opens and gets
+    // it back after a decision, which removes the button that had it. A field
+    // someone is typing in keeps its own.
+    const takeFocus = useCallback(() => {
+        if (!isTyping(document.activeElement)) queue.current?.focus({ preventScroll: true });
+    }, []);
+    const hasItems = items.length > 0;
+    useEffect(() => {
+        if (hasItems) takeFocus();
+    }, [hasItems, takeFocus]);
 
     // Keep the focus and the selection on entries that still exist.
     useEffect(() => {
@@ -107,7 +123,7 @@ export function ReviewQueueList({
     const decide = useCallback(async (action: "approve" | "reject", requested: string[]) => {
         // Entries this reviewer may not approve are left out of an approval,
         // and stay in the queue for someone else.
-        const blocked = new Set(items.filter(item => item.approvable === false).map(item => item.id));
+        const blocked = new Set(items.filter(item => item.blocked !== undefined).map(item => item.id));
         const ids = action === "approve" ? requested.filter(id => !blocked.has(id)) : requested;
         if (ids.length === 0 || busy) return;
         if (action === "reject" && !allowReject) return;
@@ -118,8 +134,9 @@ export function ReviewQueueList({
             setNote("");
         } finally {
             setBusy(false);
+            takeFocus();
         }
-    }, [allowReject, busy, items, note, onDecide]);
+    }, [allowReject, busy, items, note, onDecide, takeFocus]);
 
     const targets = useCallback((): string[] => {
         if (selected.size > 0) return items.filter(item => selected.has(item.id)).map(item => item.id);
@@ -160,10 +177,13 @@ export function ReviewQueueList({
         }
     }, [active, allowReject, decide, items, targets, toggle]);
 
+    const approvable = items.filter(item => selected.has(item.id) && item.blocked === undefined).length;
     const allSelected = items.length > 0 && selected.size === items.length;
 
     return (
-        <div className="flex flex-col h-full min-h-0 outline-none" tabIndex={0} onKeyDown={onKeyDown} data-testid="review-queue">
+        // The active entry carries the focus ring, so the list draws none of its own.
+        <div className="flex flex-col h-full min-h-0 outline-none focus-visible:outline-none focus-visible:ring-0" ref={queue} tabIndex={0} onKeyDown={onKeyDown}
+             aria-label={t("review_queue")} data-testid="review-queue">
             <div className="flex items-center gap-2 px-4 py-2">
                 <Checkbox
                     size="small"
@@ -180,7 +200,7 @@ export function ReviewQueueList({
                 </Button>
             </div>
 
-            <div className="flex-grow overflow-auto px-4 pb-4 flex flex-col gap-2" role="list">
+            <div className="flex-grow overflow-auto px-4 pt-1 pb-4 flex flex-col gap-2" role="list">
                 {loading && items.length === 0 && (
                     <div className="flex items-center gap-2 py-8 justify-center">
                         <CircularProgress size="small"/>
@@ -206,8 +226,8 @@ export function ReviewQueueList({
                             }}
                             onClick={() => setActive(index)}
                             className={cls(
-                                "rounded-lg p-3 flex gap-3",
-                                isActive ? "bg-surface-active" : "hover:bg-surface-hover"
+                                "rounded-lg p-3 flex gap-3 scroll-my-1",
+                                isActive ? cardSelectedMixin : surfaceHoverMixin
                             )}>
                             <div className="pt-0.5">
                                 <Checkbox size="small" checked={isSelected} aria-label={t("review_select_change")}
@@ -217,7 +237,7 @@ export function ReviewQueueList({
                                 {item.header}
                                 {item.body}
                                 <div className="flex items-center gap-2">
-                                    <Button size="small" variant="outlined" color="neutral" disabled={busy || item.approvable === false}
+                                    <Button size="small" variant="outlined" color="neutral" disabled={busy || item.blocked !== undefined}
                                             onClick={() => void decide("approve", [item.id])}>
                                         {t("review_approve")}
                                     </Button>
@@ -227,8 +247,8 @@ export function ReviewQueueList({
                                             {t("review_reject")}
                                         </Button>
                                     )}
-                                    {item.approvable === false && (
-                                        <Typography variant="caption" color="secondary">{t("review_own_change")}</Typography>
+                                    {item.blocked !== undefined && (
+                                        <Typography variant="caption" color="secondary">{item.blocked}</Typography>
                                     )}
                                 </div>
                             </div>
@@ -248,8 +268,8 @@ export function ReviewQueueList({
                                 {t("review_reject_selected", { count: selected.size })}
                             </Button>
                         )}
-                        <Button color="primary" disabled={busy} onClick={() => void decide("approve", targets())}>
-                            {t("review_approve_selected", { count: selected.size })}
+                        <Button color="primary" disabled={busy || approvable === 0} onClick={() => void decide("approve", targets())}>
+                            {t("review_approve_selected", { count: approvable })}
                         </Button>
                     </div>
                 )}
@@ -270,7 +290,7 @@ export function StagedChangeHeader({ change }: { change: StagedChange }) {
                     {t(OPERATION_LABELS[change.operation]).toUpperCase()}
                 </Chip>
                 <Typography variant="body2" className="font-medium truncate">
-                    {change.target_record_id ? t("review_record", { id: change.target_record_id }) : t("review_new_record")}
+                    {change.target_record_id ? t("review_row", { id: change.target_record_id }) : t("review_new_row")}
                 </Typography>
                 <Tooltip title={change.actor_id ?? undefined}>
                     <Chip size="small">{change.actor_label ?? t("review_actor_unknown")}</Chip>
@@ -280,6 +300,25 @@ export function StagedChangeHeader({ change }: { change: StagedChange }) {
             <Typography variant="body2" color={change.reason ? "primary" : "secondary"} className={change.reason ? "" : "italic"}>
                 {change.reason ?? t("review_no_reason")}
             </Typography>
+        </div>
+    );
+}
+
+const CONFLICT_TEXT: Record<StagedChangeConflict["reason"], ReviewTranslationKey> = {
+    changed: "review_conflict_changed",
+    missing: "review_conflict_missing",
+    unseen: "review_conflict_unseen"
+};
+
+/** What a reviewer judges: a warning when the row moved on, then the change field by field. */
+function StagedChangeBody({ change }: { change: StagedChange }) {
+    const { t } = useReviewTranslation();
+    return (
+        <div className="flex flex-col gap-2">
+            {change.conflict && (
+                <Alert color="warning" size="small" role={null}>{t(CONFLICT_TEXT[change.conflict.reason])}</Alert>
+            )}
+            <StagedChangeDiff change={change}/>
         </div>
     );
 }
@@ -349,13 +388,21 @@ hasMore: false } });
     useEffect(() => {
         if (!loading) onCountChange?.(value.meta.total);
     }, [loading, onCountChange, value.meta.total]);
+    const { t } = useReviewTranslation();
     const settle = useDecision(reload);
-    const items = useMemo(() => value.data.map((change): ReviewQueueItem => ({
-        id: change.id,
-        header: <StagedChangeHeader change={change}/>,
-        body: <StagedChangeDiff change={change}/>,
-        approvable: allowSelfApproval || uid === undefined || change.actor_id !== uid
-    })), [allowSelfApproval, uid, value.data]);
+    const items = useMemo(() => value.data.map((change): ReviewQueueItem => {
+        const own = !allowSelfApproval && uid !== undefined && change.actor_id === uid;
+        const blocked = own ? "review_own_change"
+            : change.conflict ? "review_blocked_conflict"
+                : change.hidden_fields ? "review_blocked_hidden"
+                    : undefined;
+        return {
+            id: change.id,
+            header: <StagedChangeHeader change={change}/>,
+            body: <StagedChangeBody change={change}/>,
+            ...(blocked ? { blocked: t(blocked) } : {})
+        };
+    }), [allowSelfApproval, t, uid, value.data]);
     const onDecide = useCallback((action: "approve" | "reject", ids: string[], note?: string) =>
         settle(action, async () => (await api.decide(action, ids, note)).length), [api, settle]);
     return <ReviewQueueList items={items} loading={loading} error={error} onDecide={onDecide} onReload={() => void reload()} allowReject/>;
@@ -397,7 +444,7 @@ total: 0 });
             header: (
                 <div className="flex items-center gap-2">
                     <Chip size="small" colorScheme="yellow">{review.pendingValue}</Chip>
-                    <Typography variant="body2" className="font-medium truncate">{t("review_record", { id: String(id) })}</Typography>
+                    <Typography variant="body2" className="font-medium truncate">{t("review_row", { id: String(id) })}</Typography>
                 </div>
             ),
             body: <RowFields row={row} review={review}/>

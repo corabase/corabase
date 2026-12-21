@@ -588,7 +588,7 @@ API keys are long-lived bearer credentials (`rk_live_…`) for agents, MCP clien
 
 ### Scopes a key can hold
 
-- **Data plane** — `data:read`, `data:write`, `data:delete` (target: table slug), `storage:read`, `storage:write`, `storage:delete` (target: storage source id; the default source is `(default)`), `functions:invoke` (target: function name). `data:read:posts` = read `posts` only. The plain scope covers every target.
+- **Data plane** — `data:read`, `data:write`, `data:delete`, `data:stage` (propose changes for a person to approve; writes nothing) (target: table slug), `storage:read`, `storage:write`, `storage:delete` (target: storage source id; the default source is `(default)`), `functions:invoke` (target: function name). `data:read:posts` = read `posts` only. The plain scope covers every target.
 - **Admin plane** — `users:read|write`, `schema:read|write`, `database:read|write`, `backups:read`, `cron:read|write`, `logs:read`. A key holding one reaches that admin surface (e.g. a scheduler key with `cron:write`).
 - **App scopes** — whatever the app declares under `auth.scopes` (e.g. `project:deploy:p1`).
 - **Never** `keys:read` / `keys:write` — `400 KEY_MANAGEMENT_SCOPE`. A key that could manage keys could mint its own successor.

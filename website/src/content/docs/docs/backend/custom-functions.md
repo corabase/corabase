@@ -288,6 +288,21 @@ export default defineFunction((app) => {
 
 Every signed-in person holds every app scope, so for a person `requireScope` decides nothing: check in the handler whether this person may deploy this project. What the scope adds is a way to **narrow a key**: a key holding `project:deploy:p1` passes for `p1` only. A key also needs `functions:invoke`, or `functions:invoke:<name>`, before it reaches the function at all. See [App scopes](/docs/backend/roles-and-scopes/#app-scopes).
 
+A function can let a key in by a scope of your choosing instead. Name it in `admitScopes`, and a key that holds it on any target reaches this function without `functions:invoke`, and no other function:
+
+```typescript
+import { defineFunction, requireAuth, requireScope } from "@corabase/server/functions";
+
+export default defineFunction((app) => {
+    app.post("/:table", requireAuth, requireScope("data:stage", (c) => c.req.param("table")), async (c) => {
+        // Record the proposal for a person to approve.
+        return c.json({ ok: true }, 202);
+    });
+}, { admitScopes: ["data:stage"] });
+```
+
+`admitScopes` only opens the door. The function still checks the scope on the target each request names, as `requireScope` does here.
+
 ### Rate limits
 
 A route that costs something per call takes `rateLimit` middleware, which counts across replicas. See [Rate limits in functions](/docs/backend/function-rate-limits/).

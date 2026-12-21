@@ -2144,6 +2144,8 @@ export const pt: CorabaseTranslations = {
     studio_scope_data_write_description: "Criar e atualizar linhas nas tabelas, através da segurança ao nível da linha de quem chama.",
     studio_scope_data_delete_label: "Eliminar dados",
     studio_scope_data_delete_description: "Eliminar linhas das tabelas, através da segurança ao nível da linha de quem chama.",
+    studio_scope_data_stage_label: "Propor alterações de dados",
+    studio_scope_data_stage_description: "Propor inserções, atualizações e eliminações que uma pessoa aprova primeiro. Por si só não altera nenhuma linha e precisa da fila de revisão.",
     studio_scope_storage_read_label: "Ler ficheiros",
     studio_scope_storage_read_description: "Listar e transferir os ficheiros armazenados.",
     studio_scope_storage_write_label: "Carregar ficheiros",

@@ -1,7 +1,7 @@
 /**
  * E2E: the review plugin against a real backend and a real Postgres.
  *
- * - An `rk_live_` key that may only invoke the review function proposes an
+ * - An `rk_live_` key that may only propose (`data:stage`) proposes an
  *   update; the live row does not move, and the key cannot write it directly.
  * - An operator approves; the row changes, and a batch approval applies all of
  *   its changes in one transaction or none of them.
@@ -179,9 +179,9 @@ emailVerified: true });
         );
         await admin.query("INSERT INTO public.posts (id, title, status) VALUES ($1, 'Hello', 'draft')", [POST]);
 
-        // An agent's key: it may call the review function and read orders,
-        // and nothing else — no `data:write`.
-        key.stage = await mint("outreach-agent", ["functions:invoke:review", "data:read:orders"], ["agent"]);
+        // An agent's key: it may propose changes to orders and read them, and
+        // nothing else — no `data:write`, no `functions:invoke`.
+        key.stage = await mint("outreach-agent", ["data:stage:orders", "data:read:orders"], ["agent"]);
         // An agent's key that may write posts, held to drafts by RLS.
         key.postsWriter = await mint("posts-agent", ["data:read:posts", "data:write:posts"], ["agent"]);
     }, 180_000);

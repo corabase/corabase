@@ -57,23 +57,34 @@ function Value({ value, kind }: { value: unknown; kind: "before" | "after" }) {
         return <Typography variant="caption" color="secondary" className="italic">{t("review_empty_value")}</Typography>;
     }
     return kind === "before"
-        ? <del className="text-surface-500 line-through break-words">{text}</del>
-        : <ins className="text-emerald-400 no-underline break-words">{text}</ins>;
+        ? <del className="text-text-secondary dark:text-text-secondary-dark line-through break-words">{text}</del>
+        : <ins className="text-emerald-700 dark:text-emerald-400 no-underline break-words">{text}</ins>;
 }
 
-function FieldRow({ change }: { change: FieldChange }) {
+/** `now` is what the row holds today, where that is no longer what the proposer saw. */
+function FieldRow({ change, now }: { change: FieldChange; now?: { value: unknown } }) {
+    const { t } = useReviewTranslation();
     return (
         <div className="grid grid-cols-[minmax(6rem,10rem)_1fr] gap-x-3 py-1.5 items-baseline" data-field={change.field} data-kind={change.kind}>
             <Typography variant="caption" className="font-mono truncate" color="secondary">{change.field}</Typography>
             <Typography variant="body2" component="div" className="flex flex-wrap items-baseline gap-x-2 min-w-0">
-                {change.kind === "unchanged" && <Value value={change.after} kind="after"/>}
+                {change.kind === "unchanged" && (
+                    <Typography variant="body2" component="span" color="secondary" className="break-words">
+                        {formatReviewValue(change.after) ?? t("review_empty_value")}
+                    </Typography>
+                )}
                 {change.kind === "added" && <Value value={change.after} kind="after"/>}
                 {change.kind === "removed" && <Value value={change.before} kind="before"/>}
                 {change.kind === "changed" && <>
                     <Value value={change.before} kind="before"/>
-                    <span aria-hidden className="text-surface-500">→</span>
+                    <span aria-hidden className="text-text-secondary dark:text-text-secondary-dark">→</span>
                     <Value value={change.after} kind="after"/>
                 </>}
+                {now && (
+                    <Typography variant="caption" component="span" className="text-amber-800 dark:text-amber-200 break-words" data-testid="review-current-value">
+                        {t("review_current_value", { value: formatReviewValue(now.value) ?? t("review_empty_value") })}
+                    </Typography>
+                )}
             </Typography>
         </div>
     );
@@ -82,19 +93,34 @@ function FieldRow({ change }: { change: FieldChange }) {
 /**
  * A staged change, field by field: what each field held, struck through, and
  * what it will hold. An update lists only the fields it writes, unchanged ones
- * last.
+ * last. A field whose row moved on since also shows what it holds now, and a
+ * field that moved without being part of the change is listed for that alone.
  */
-export function StagedChangeDiff({ change }: { change: Pick<StagedChange, "operation" | "before_data" | "proposed_data"> }) {
+export function StagedChangeDiff({ change }: {
+    change: Pick<StagedChange, "operation" | "before_data" | "proposed_data" | "conflict" | "hidden_fields">;
+}) {
     const { t } = useReviewTranslation();
     const fields = diffStagedChange(change);
     const changed = fields.filter(field => field.kind !== "unchanged");
     const unchanged = fields.filter(field => field.kind === "unchanged");
-    if (changed.length === 0) {
+    const hidden = change.hidden_fields ?? [];
+    const { fields: moved = [], current = null } = change.conflict ?? {};
+    const now = (field: string) => current && moved.includes(field) ? { value: current[field] } : undefined;
+    const alsoMoved = moved
+        .filter(field => !fields.some(entry => entry.field === field))
+        .map((field): FieldChange => ({ field, kind: "unchanged", before: change.before_data?.[field], after: change.before_data?.[field] }));
+    if (changed.length === 0 && hidden.length === 0) {
         return <Typography variant="caption" color="secondary">{t("review_no_changes")}</Typography>;
     }
     return (
         <div className={cls("rounded-lg border px-3 py-1 bg-surface-field", defaultBorderMixin)}>
-            {[...changed, ...unchanged].map(field => <FieldRow key={field.field} change={field}/>)}
+            {[...changed, ...unchanged, ...alsoMoved].map(field => <FieldRow key={field.field} change={field} now={now(field.field)}/>)}
+            {hidden.map(field => (
+                <div key={field} className="grid grid-cols-[minmax(6rem,10rem)_1fr] gap-x-3 py-1.5 items-baseline" data-field={field} data-kind="hidden">
+                    <Typography variant="caption" className="font-mono truncate" color="secondary">{field}</Typography>
+                    <Typography variant="caption" color="secondary" className="italic">{t("review_hidden_value")}</Typography>
+                </div>
+            ))}
         </div>
     );
 }

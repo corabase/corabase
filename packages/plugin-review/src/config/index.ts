@@ -10,7 +10,7 @@
  */
 export * from "./types";
 export { reviewRls } from "./rules";
-export { isReviewer, mayPropose, scopeForOperation } from "./access";
+export { isReviewer, mayPropose, scopeForOperation, STAGE_SCOPE } from "./access";
 export { findReviewConfigProblems, assertReviewConfig, ReviewConfigError } from "./validate";
 export type { ReviewConfigProblem } from "./validate";
 export { diffStagedChange } from "./diff";

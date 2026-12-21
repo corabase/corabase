@@ -2139,6 +2139,8 @@ export const fr: CorabaseTranslations = {
     studio_scope_data_write_description: "Créer et modifier des lignes dans les tables, à travers la sécurité au niveau des lignes de l'appelant.",
     studio_scope_data_delete_label: "Supprimer des données",
     studio_scope_data_delete_description: "Supprimer des lignes des tables, à travers la sécurité au niveau des lignes de l'appelant.",
+    studio_scope_data_stage_label: "Proposer des modifications de données",
+    studio_scope_data_stage_description: "Proposer des insertions, des mises à jour et des suppressions qu'une personne approuve d'abord. Ne modifie aucune ligne par lui-même et nécessite la file de validation.",
     studio_scope_storage_read_label: "Lire les fichiers",
     studio_scope_storage_read_description: "Lister et télécharger les fichiers stockés.",
     studio_scope_storage_write_label: "Téléverser des fichiers",

@@ -18,6 +18,7 @@
  */
 export { reviewFunction } from "./function";
 export type { ReviewFunctionOptions } from "./function";
+export { reviewTools } from "./mcp";
 export { createStagedChangeStore, isStagedChangeId } from "./store";
 export type { NewStagedChange, SqlExecutor, StagedChangeFilter, StagedChangeStore } from "./store";
 export * from "../config";

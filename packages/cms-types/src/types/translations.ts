@@ -2337,6 +2337,8 @@ export interface CorabaseTranslations {
     studio_scope_data_write_description?: string;
     studio_scope_data_delete_label?: string;
     studio_scope_data_delete_description?: string;
+    studio_scope_data_stage_label?: string;
+    studio_scope_data_stage_description?: string;
     studio_scope_storage_read_label?: string;
     studio_scope_storage_read_description?: string;
     studio_scope_storage_write_label?: string;

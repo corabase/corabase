@@ -188,6 +188,7 @@ import { composableLayers, readUiPreferenceLayers, type UiPreferenceSources } fr
 import { findProjectRoot } from "../schema-edit/project-root";
 import { createOAuthRoutes, grantIdentityFromRepository } from "../mcp/oauth-routes";
 import { createMcpRoutes, createMcpWellKnownRoutes } from "../mcp/mcp-routes";
+import { dataVocabularyFor } from "../mcp/oauth-metadata";
 import type { McpCaller } from "../mcp/mcp-tools";
 import { createPlatformMcpRoutes, PLATFORM_MCP_PATH } from "../mcp/platform-mcp";
 import type { McpStorageAccess } from "../mcp/storage-tools";
@@ -213,6 +214,7 @@ import { createPlatformTokenPreAuth, platformTokensFromEnv } from "../auth/platf
 import { createRequireAuth } from "../auth/middleware";
 import { accessModelFromAuthTable, callerScopes, keyOwnerResolverFor, requireScope, requireScopeByMethod, type AccessControl, type KeyOwnerResolver } from "../auth/access";
 import { createScopeRoutes } from "../auth/scope-routes";
+import { admittedScopesOf } from "../functions/admitted-scopes";
 import { verifyCredentialAgainst, type VerifiedCredential } from "../auth/verify-credential";
 import { AUTH_CONFIG_LIMIT, createAuthLimiters, createDataRateLimiter, createDataRateLimitCheck, DEFAULT_FUNCTIONS_ANONYMOUS_LIMIT, requestClientAddress, type DataRateLimitConfig } from "../auth/rate-limiter";
 import { MemoryRateLimitStore } from "../auth/rate-limit-store";
@@ -2040,6 +2042,9 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         // every refresh, and every `/mcp` request.
         const identity = grantIdentityFromRepository(adminIdentityRepo);
         const preferenceSources = uiPreferenceSources;
+        // The scopes a grant may hold: the app's own, or the data scopes its
+        // tools need. The consent screen and the endpoint read the same list.
+        const mcpVocabulary = config.mcp?.scopes ?? dataVocabularyFor([...(config.mcp?.tools ?? []), ...(config.mcp?.extraTools ?? [])]);
         const mcpConfig = {
             // Tokens this backend's OAuth server minted, with its own key.
             jwt,
@@ -2089,7 +2094,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             tools: config.mcp?.tools,
             extraTools: config.mcp?.extraTools,
             instructions: config.mcp?.instructions,
-            vocabulary: config.mcp?.scopes,
+            vocabulary: mcpVocabulary,
             // The skills it serves, read from their folder on the first
             // request that needs them. The adapter is Node's filesystem, so
             // it is bound here, at boot, and not on the request path.
@@ -2120,7 +2125,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             // open on `=0`.
             allowDynamicRegistration: parseEnvBoolean(process.env.CORABASE_MCP_OPEN_REGISTRATION) !== false,
             identity,
-            vocabulary: config.mcp?.scopes
+            vocabulary: mcpVocabulary
         })));
 
         if (announce) {
@@ -3919,8 +3924,10 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
 
         // A narrowed credential must hold `functions:invoke` — unqualified, or
         // on the function it calls. Without this, any valid key, however
-        // narrowly scoped, could invoke every custom function.
-        functionsRouter.use("/*", createFunctionScopeGuard());
+        // narrowly scoped, could invoke every custom function. A function may
+        // declare a scope that admits a key to it alone (`admitScopes`).
+        const admitted = new Map(loadedFunctions.map(fn => [fn.name, admittedScopesOf(fn.app)]));
+        functionsRouter.use("/*", createFunctionScopeGuard(undefined, name => admitted.get(name) ?? []));
 
         // What the caller holds, resolved for the handler: `getScopes(c)`,
         // `hasScope(c, …)` and `requireScope(…)` from

@@ -2139,6 +2139,8 @@ export const de: CorabaseTranslations = {
     studio_scope_data_write_description: "Zeilen in Tabellen erstellen und ändern, über die Row-Level-Security des Aufrufers.",
     studio_scope_data_delete_label: "Daten löschen",
     studio_scope_data_delete_description: "Zeilen aus Tabellen löschen, über die Row-Level-Security des Aufrufers.",
+    studio_scope_data_stage_label: "Datenänderungen vorschlagen",
+    studio_scope_data_stage_description: "Einfügungen, Änderungen und Löschungen vorschlagen, die eine Person zuerst freigibt. Ändert selbst keine Zeile und braucht die Prüfwarteschlange.",
     studio_scope_storage_read_label: "Dateien lesen",
     studio_scope_storage_read_description: "Gespeicherte Dateien auflisten und herunterladen.",
     studio_scope_storage_write_label: "Dateien hochladen",

@@ -262,6 +262,10 @@ happens to the seventeen data tools:
 
 Both can be given: `extraTools` is then listed after `tools`.
 
+A tool whose `requiredScope` is `data:stage`, one that records a change for a
+person to approve instead of writing it, adds that scope to what the endpoint
+offers, and a client that asks for nothing then gets `data:read data:stage`.
+
 ```ts
 import { createCorabaseBackend, mcpCallerDriver, McpToolError } from "@corabase/server";
 import type { FilterValues } from "@corabase/types";

@@ -248,6 +248,11 @@ route answers `403 PERSONAL_KEYS_DISABLED`.
 and `OPTIONS` read, `POST`, `PUT` and `PATCH` write, `DELETE` deletes.
 `POST /api/data/:slug/bulk/delete` counts as a delete, although it is a `POST`.
 
+`data:stage` lets a key propose changes to a function that records them for a
+person to approve. It reads nothing and writes nothing by itself: REST, bulk,
+batch, realtime and MCP writes all refuse a key that holds it without
+`data:write` or `data:delete`.
+
 On a nested path, the operation is checked against the table the path ends
 at, and each table it passes through needs `data:read`. A key holding
 `data:read:posts` alone is refused `/api/data/authors/1/posts` until it can also
@@ -267,6 +272,7 @@ still runs, with the key's identity.
 
 `functions:invoke` calls every custom function. `functions:invoke:<name>` calls
 one. Listing the functions at `GET /api/functions` needs the plain scope.
+A function can also [admit a key by another scope](/docs/backend/custom-functions/#scopes-and-app-scopes).
 
 Don't give `functions:invoke` to a key you mean to be read-only. A function is
 code, and it can write. Inside a function, `getScopes(c)` and `hasScope(c, …)`

@@ -29,11 +29,18 @@ export const pt: ReviewTranslations = {
     review_approved_toast: "Alterações aprovadas: {{count}}",
     review_rejected_toast: "Alterações rejeitadas: {{count}}",
     review_decide_error: "Não foi possível guardar a decisão: {{message}}",
-    review_record: "Registo {{id}}",
-    review_new_record: "Novo registo",
+    review_row: "Linha {{id}}",
+    review_new_row: "Nova linha",
     review_close: "Fechar",
     review_pending_rows: "Linhas à espera em «{{value}}»",
     review_proposed_at: "Proposto em {{date}}",
     review_reload: "Recarregar",
-    review_own_change: "Você propôs esta alteração; outra pessoa revisora deve aprová-la."
+    review_own_change: "Você propôs esta alteração; outra pessoa revisora deve aprová-la.",
+    review_current_value: "Agora: {{value}}",
+    review_hidden_value: "Não pode ler este valor",
+    review_conflict_changed: "Esta linha mudou desde que a alteração foi proposta.",
+    review_conflict_missing: "Esta linha já não existe, ou já não a pode ler.",
+    review_conflict_unseen: "Quem propôs a alteração não podia ler esta linha, por isso não há com que a comparar.",
+    review_blocked_conflict: "Desatualizada: rejeite-a ou peça uma nova proposta.",
+    review_blocked_hidden: "Deve aprová-la alguém que possa ler todos os valores."
 };
