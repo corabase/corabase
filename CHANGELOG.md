@@ -32,6 +32,7 @@
 - **An offline edit is kept when the server refuses the token rather than the edit.** If the access token had expired and its refresh was rate-limited, or the server was restarting, the queued write was rolled back and dropped with `TOKEN_EXPIRED`. It now stays queued and replays once there is a token.
 - **An `updateMany`, `upsert` or `deleteMany` whose answer was lost is applied once.** The offline client queued it under a new idempotency key, so the server ran it again. A batch holding a field operation (`{ $inc: 1 }`) is no longer queued at all: as with `update()`, it rejects, with the key to retry under when it may already have been applied.
 - **`offline.keepLastUser` survives a rate limit on reconnect.** A `429` on the check of who is signed in counted as "nobody", and the device's offline data disappeared until the next sign-in.
+- **The generated SDK's types agree with what the server accepts and serves.** A create of a row whose foreign key is also its primary key, or carries a `.describe()` or `.access()`, had to give both the key and the relation's name; either is enough now. A primary key that is also a foreign key is off `Update`. A column nobody may read (`access({ read: [] })`) is off `Row` unless it has a `mask`, one nobody may write is off `Insert` and `Update`, and a relation joined on a column nobody may read is no longer offered in `include`. Run `cora generate-sdk` to pick the types up.
 
 ### Security
 

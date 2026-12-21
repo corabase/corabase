@@ -1,6 +1,6 @@
 import type { ColumnDescriptor, ColumnType, JsonShape, RelationDescriptor, TableDescriptor } from "@corabase/types";
 import { isNumericColumnType, isTemporalColumnType } from "@corabase/types";
-import { sortCollectionsBySlug } from "@corabase/common";
+import { columnAccess, relationJoinColumns, sortCollectionsBySlug } from "@corabase/common";
 import { toTableAccessor, toSafeIdentifier } from "./utils";
 
 /**
@@ -195,15 +195,22 @@ function insertOptional(column: ColumnDescriptor): boolean {
     return kind === "smallserial" || kind === "serial" || kind === "bigserial";
 }
 
-/** Nobody may read it: `.private()`, or `access({ read: [] })`. */
+/** Nobody may read it in clear: `.private()`, or `access({ read: [] })`. */
 function unreadable(column: ColumnDescriptor): boolean {
-    return column.private === true || column.access?.read?.length === 0;
+    return columnAccess(column)?.read?.length === 0;
 }
 
-/** Nobody may write it: `.private()`, `.readOnly()`, generated, or `access({ write: [] })`. */
+/**
+ * Nobody may write it: `.private()`, `.readOnly()`, generated, `access({ write: [] })`,
+ * or a mask over `read: []` with no write list, which only its readers may write.
+ */
 function unwritable(column: ColumnDescriptor): boolean {
-    return column.private === true || column.readOnly === true || column.generated !== undefined
-        || column.access?.write?.length === 0;
+    return column.readOnly === true || column.generated !== undefined || columnAccess(column)?.write?.length === 0;
+}
+
+/** A read serves it to nobody, not even as a mask. */
+function unserved(column: ColumnDescriptor): boolean {
+    return column.private === true || (unreadable(column) && column.access?.mask === undefined);
 }
 
 /** One emitted `key: type;` line, already indented. */
@@ -380,22 +387,26 @@ function planTable(table: TableDescriptor, run: Run): TablePlan {
     for (const column of table.columns) {
         const closedWrite = unwritable(column);
         if (closedWrite) unwritableKeys.add(column.key);
-        if (closedWrite && unreadable(column)) excluded.add(column.key);
+        if (closedWrite && unserved(column)) excluded.add(column.key);
     }
     for (const relation of table.relations) {
         if (relation.kind !== "belongsTo") continue;
         if (excluded.has(relation.localField)) excluded.add(relation.name);
         if (unwritableKeys.has(relation.localField)) unwritableKeys.add(relation.name);
     }
-    // A relation's own rules, as the server applies them (`isPrivateRelation`,
-    // `canReadRelation`, `canWriteRelation`): `private: true` keeps it off the
+    // A relation's own rules, as the server applies them (`canReadRelation`,
+    // `canWriteRelation`): `private: true` keeps it off the
     // wire entirely, an empty `access.read` refuses every include of it, an
     // empty `access.write` every write through it. A private `belongsTo`'s key
-    // column is a column of its own and keeps its own rules.
+    // column is a column of its own and keeps its own rules. A relation is also
+    // only as readable as the columns it joins on, the target's included.
+    const related = (name: string): TableDescriptor | undefined =>
+        run.bySlug.get(name) ?? [...run.bySlug.values()].find(other => other.table === name);
     const unincludable = new Set<string>();
     for (const relation of table.relations) {
-        if (relation.private === true) excluded.add(relation.name);
-        if (relation.access?.read?.length === 0) unincludable.add(relation.name);
+        const joined = relationJoinColumns(table, relation, related);
+        if (relation.private === true || joined.some(column => column.private === true)) excluded.add(relation.name);
+        if (relation.access?.read?.length === 0 || joined.some(unreadable)) unincludable.add(relation.name);
         if (relation.access?.write?.length === 0) unwritableKeys.add(relation.name);
     }
     for (const key of excluded) unwritableKeys.add(key);
@@ -536,6 +547,8 @@ export function generateTypedefs(input: readonly TableDescriptor[]): string {
 function emitRow(lines: string[], plan: TablePlan, run: Run): void {
     lines.push("    Row: {");
     const emitted = new Set<string>(plan.excluded);
+    // A write-only column (`access.read: []`) is on no row a read returns.
+    for (const column of plan.table.columns) if (unserved(column)) emitted.add(column.key);
     // A primary key is on every row a read can return, and so is every
     // `NOT NULL` column; the rest may be null.
     for (const column of plan.columns) {
@@ -570,7 +583,10 @@ function emitInsert(lines: string[], plan: TablePlan, run: Run): void {
     const emitted = new Set<string>(plan.unwritable);
     for (const column of plan.columns) {
         if (emitted.has(column.key)) continue;
-        lines.push(line(column.key, writableType(column, columnType(column)), insertOptional(column)));
+        // A foreign key that can also be written under its relation's name is
+        // required under either: see `emitWritableRelations`.
+        const optional = insertOptional(column) || relationNamesOf(column, plan).length > 0;
+        lines.push(line(column.key, writableType(column, columnType(column)), optional));
         emitted.add(column.key);
     }
     const eitherSpelling = emitWritableRelations(lines, plan, run, emitted, false);
@@ -586,8 +602,14 @@ function emitInsert(lines: string[], plan: TablePlan, run: Run): void {
 function emitUpdate(lines: string[], plan: TablePlan, run: Run): void {
     lines.push("    Update: {");
     const emitted = new Set<string>(plan.unwritable);
+    // Under any name: a `belongsTo` over a key column writes that column.
+    for (const column of plan.table.columns) {
+        if (!column.primaryKey) continue;
+        for (const name of relationNamesOf(column, plan)) emitted.add(name);
+        emitted.add(column.key);
+    }
     for (const column of plan.columns) {
-        if (column.primaryKey || emitted.has(column.key)) continue;
+        if (emitted.has(column.key)) continue;
         lines.push(line(column.key, writableType(column, columnType(column)), true));
         emitted.add(column.key);
     }
@@ -732,32 +754,20 @@ function emitWritableRelations(
     emittedKeys: Set<string>,
     allOptional: boolean
 ): string[] {
-    // Every name each `belongsTo` can still be written under, so `emit` knows
-    // whether a required one has a second spelling to fall back on.
-    const spellings = new Map<BelongsTo, string[]>();
-    const addSpelling = (relation: BelongsTo, key: string): void => {
-        if (emittedKeys.has(key)) return;
-        const keys = spellings.get(relation) ?? [];
-        if (!keys.includes(key)) keys.push(key);
-        spellings.set(relation, keys);
-    };
-    for (const { relation } of plan.links) addSpelling(relation, relation.localField);
-    for (const { relation } of plan.links) if (relation.constraint) addSpelling(relation, relation.name);
-
-    const eitherSpelling: string[] = [];
     const emit = (key: string, relation: BelongsTo): void => {
         if (emittedKeys.has(key)) return;
-        const required = plan.byKey.get(relation.localField)?.nullable === false;
+        const column = plan.byKey.get(relation.localField);
+        const target = targetKeyType(relation, run, plan);
         // A foreign key that is not required can be unassigned, which is a
         // write of `null` — see `writableType`.
-        const type = required ? targetKeyType(relation, run, plan) : `${targetKeyType(relation, run, plan)} | null`;
-        const names = spellings.get(relation) ?? [key];
-        const oneOfSeveral = required && !allOptional && names.length > 1;
-        lines.push(line(key, type, allOptional || !required || oneOfSeveral));
+        const type = column?.nullable === false ? target : `${target} | null`;
+        // The relation's name is always one of two spellings; the key's is
+        // only when the name can be written too.
+        const optional = allOptional || column === undefined || insertOptional(column)
+            || key === relation.name && !plan.unwritable.has(relation.localField)
+            || relationNamesOf(column, plan).length > 0;
+        lines.push(line(key, type, optional));
         emittedKeys.add(key);
-        if (oneOfSeveral && names[0] === key) {
-            eitherSpelling.push(`(${names.map(name => `{ ${emitKey(name)}: ${type} }`).join(" | ")})`);
-        }
     };
 
     for (const { relation } of plan.links) emit(relation.localField, relation);
@@ -782,7 +792,30 @@ function emitWritableRelations(
         emittedKeys.add(relation.name);
     }
 
+    if (allOptional) return [];
+    // One `(A | B)` per required foreign key that has more than one name.
+    const eitherSpelling: string[] = [];
+    const seen = new Set<string>();
+    for (const { relation, column: listed } of plan.links) {
+        const column = plan.byKey.get(relation.localField);
+        if (column === undefined || seen.has(column.key) || insertOptional(column) || plan.unwritable.has(column.key)) continue;
+        seen.add(column.key);
+        const names = relationNamesOf(column, plan);
+        if (names.length === 0) continue;
+        const target = targetKeyType(relation, run, plan);
+        const own = listed ? target : writableType(column, columnType(column));
+        const spellings = [`{ ${emitKey(column.key)}: ${own} }`, ...names.map(name => `{ ${emitKey(name)}: ${target} }`)];
+        eitherSpelling.push(`(${spellings.join(" | ")})`);
+    }
     return eitherSpelling;
+}
+
+/** The relation names a foreign-key column can also be written under. */
+function relationNamesOf(column: ColumnDescriptor, plan: TablePlan): string[] {
+    return plan.links
+        .filter(({ relation }) => relation.localField === column.key && relation.constraint
+            && !plan.unwritable.has(relation.name) && !plan.byKey.has(relation.name))
+        .map(({ relation }) => relation.name);
 }
 
 /**
