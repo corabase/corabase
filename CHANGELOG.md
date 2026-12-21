@@ -37,6 +37,9 @@
 - **With `offline` on, a page the server answered is returned as the server answered it.** A table whose key is not `id` read as empty; `meta.nextCursor` was dropped, so continuing from it read page one again; a query with `count: "none"` reported an invented `total`; `orderBy` with nulls placed `"first"` or `"last"` was re-sorted without them; and ties were re-sorted by the browser's collation.
 - **With `offline` on, a page read from a cursor no longer repeats a row created offline, and is refused offline if the server never answered it.** It was answered with the first page.
 - **A realtime channel's `leave()` releases its `onError` handlers, and `join()` after one that could not be sent asks again.**
+- **The panel shows a `time` column's value.** Every one read as empty, and duplicating a record lost it.
+- **The panel's date fields show dates inside lists.** A date in an array column, in a map inside a list or in a list's typed blocks reached its field as text and was blank.
+- **An update with `ifMatch` through the panel's data layer is refused when its data source cannot check it.** The version was ignored and the write saved. `search(term, { explain: true })` keeps `explain` there too.
 
 ### Security
 

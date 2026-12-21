@@ -1,4 +1,4 @@
-import { FindParams, LogicalCondition, SDKTableClient, type AggregateParams, type RefreshOptions, type ComputedSortField, type ByIdReadOptions, type SearchMatch, WhereFilterOp, WhereValueFor, isUnsupported, DataDriver } from "@corabase/types";
+import { CorabaseClientError, FindParams, LogicalCondition, SDKTableClient, type AggregateParams, type RefreshOptions, type ComputedSortField, type ByIdReadOptions, type SearchMatch, WhereFilterOp, WhereValueFor, isUnsupported, DataDriver } from "@corabase/types";
 import { TableAccessor, FindResponse, CorabaseData } from "../types/table_accessor";
 import { Entity, EntityValues } from "../types/entities";
 import { toSnakeCase } from "@corabase/utils";
@@ -192,7 +192,17 @@ function entityAccessorOverRows<M extends Record<string, unknown> = Record<strin
             ? async (data, options) => (await rows.createMany!(data.map(row => toStored(row)), options)).map(entity)
             : undefined,
 
-        update: async (id: string | number, data: Partial<EntityValues<M>>) => entity(await rows.update(id, toStored(data))),
+        update: async (id: string | number, data: Partial<EntityValues<M>>, options?: { ifMatch?: string }) => {
+            // Refused as the SDK's own in-process door refuses it: ignored, the
+            // write would land as though the version had been checked.
+            if (options?.ifMatch) {
+                throw new CorabaseClientError(
+                    `update() on "${slug}" cannot honour ifMatch: this data source has no precondition check. Drop it here.`,
+                    { code: "UNSUPPORTED_OPTION", details: { method: "update", options: ["ifMatch"] } }
+                );
+            }
+            return entity(await rows.update(id, toStored(data)));
+        },
 
         delete: (id: string | number) => rows.delete(id),
 
@@ -506,7 +516,7 @@ function toEntityAccessor<M extends Record<string, unknown>>(
         orderBy: (column: keyof M & string, direction?: "asc" | "desc") => new QueryBuilder<M>(accessor).orderBy(column, direction),
         limit: (count: number) => new QueryBuilder<M>(accessor).limit(count),
         offset: (count: number) => new QueryBuilder<M>(accessor).offset(count),
-        search: (searchString: string) => new QueryBuilder<M>(accessor).search(searchString),
+        search: (searchString: string, options?: { explain?: boolean }) => new QueryBuilder<M>(accessor).search(searchString, options),
         vectorSearch: (
             property: string,
             vector: number[],

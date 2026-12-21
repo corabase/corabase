@@ -122,7 +122,7 @@ function toViewModelValues(
     };
 
     for (const [key, rawProperty] of Object.entries(properties)) {
-        const property = rawProperty as { type?: string; of?: { type?: string }; properties?: Record<string, unknown> } | undefined;
+        const property = rawProperty as ViewModelProperty | undefined;
         if (!property) continue;
 
         // A relation nobody included is still a relation: the row carries only
@@ -151,7 +151,7 @@ function toViewModelValues(
 
         // A relation, under the property key or the relation name.
         const relation = relations[key];
-        if (relation && (property.type === "relation" || property.of?.type === "relation" || property.type === "array")) {
+        if (relation && (property.type === "relation" || (!Array.isArray(property.of) && property.of?.type === "relation") || property.type === "array")) {
             const target = relation.targetSlug;
             if (!target) continue;
             const targetProperties = resolveCollection?.(target)?.properties;
@@ -183,22 +183,59 @@ function toViewModelValues(
             continue;
         }
 
-        if (property.type === "date" && !(value instanceof Date)) {
-            if (typeof value === "string" || typeof value === "number") {
-                const date = new Date(value);
-                write(key, isNaN(date.getTime()) ? null : date);
-            }
-            continue;
-        }
-
-        // A map's children are declared too, and a date two levels down is
-        // still a date.
-        if (property.type === "map" && property.properties && typeof value === "object" && !Array.isArray(value)) {
-            write(key, toViewModelValues(value as Record<string, unknown>, property.properties, undefined, resolveCollection));
-        }
+        const converted = toViewModelValue(value, property, resolveCollection);
+        if (converted !== value) write(key, converted);
     }
 
     return out ?? values;
+}
+
+/** What {@link toViewModelValue} reads of a property. */
+interface ViewModelProperty {
+    type?: string;
+    columnType?: string;
+    of?: ViewModelProperty | ViewModelProperty[];
+    properties?: Record<string, unknown>;
+    oneOf?: { properties?: Record<string, ViewModelProperty>; typeField?: string; valueField?: string };
+}
+
+/** A time of day, as a `time` column is served. */
+const TIME_OF_DAY = /^\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+
+/**
+ * One value that is not a relation, as its field and preview take it: a date
+ * as a `Date` (a time of day on 1970-01-01 UTC), wherever it is declared — in
+ * a map, in a list, in a list's typed blocks. A value with nothing to convert
+ * comes back as it is.
+ */
+function toViewModelValue(value: unknown, property: ViewModelProperty, resolveCollection?: CollectionResolver): unknown {
+    if (value === null || value === undefined) return value;
+    if (property.type === "date") {
+        if (typeof value !== "string" && typeof value !== "number") return value;
+        const timeOfDay = property.columnType === "time" && typeof value === "string" && TIME_OF_DAY.test(value);
+        const date = new Date(timeOfDay ? `1970-01-01T${value}Z` : value);
+        return isNaN(date.getTime()) ? null : date;
+    }
+    if (property.type === "map" && property.properties && typeof value === "object" && !Array.isArray(value)) {
+        return toViewModelValues(value as Record<string, unknown>, property.properties, undefined, resolveCollection);
+    }
+    if (property.type === "array" && Array.isArray(value)) {
+        const { of, oneOf } = property;
+        const items = value.map((item, index) => {
+            if (oneOf?.properties) {
+                const { typeField = "type", valueField = "value" } = oneOf;
+                if (typeof item !== "object" || item === null) return item;
+                const block = item as Record<string, unknown>;
+                const child = oneOf.properties[String(block[typeField])];
+                const converted = child ? toViewModelValue(block[valueField], child, resolveCollection) : block[valueField];
+                return converted === block[valueField] ? item : { ...block, [valueField]: converted };
+            }
+            const child = Array.isArray(of) ? of[index] : of;
+            return child ? toViewModelValue(item, child, resolveCollection) : item;
+        });
+        return items.some((item, index) => item !== value[index]) ? items : value;
+    }
+    return value;
 }
 
 /**
