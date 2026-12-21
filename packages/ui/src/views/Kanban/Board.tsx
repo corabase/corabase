@@ -65,6 +65,12 @@ export function Board<T, COLUMN extends string>({
         );
     });
 
+    // Bumped when a drag ends with nothing to report. The columns hold what
+    // `handleDragOver` made of them, and `data` has not changed, so this is
+    // what puts them back.
+    const [abandonedDrags, setAbandonedDrags] = useState(0);
+    const putBack = () => setAbandonedDrags(count => count + 1);
+
     const sensors = useSensors(
         useSensor(PointerSensor, {
             activationConstraint: {
@@ -132,7 +138,7 @@ export function Board<T, COLUMN extends string>({
             }
             return updated;
         });
-    }, [data, columnsProp, assignColumn]);
+    }, [data, columnsProp, assignColumn, abandonedDrags]);
 
     const findColumnByItemId = (id: string): string | undefined => {
         return Object.keys(itemMapState).find(col => itemMapState[col]?.some(i => i.id === id));
@@ -239,14 +245,13 @@ export function Board<T, COLUMN extends string>({
         });
     };
 
-    // Escape, or a drop outside the board. `handleDragOver` may already have
-    // moved the card between columns, so the next `data` effect has to be
-    // allowed to put it back.
+    // Escape. `handleDragOver` may already have moved the card between columns.
     const handleDragCancel = () => {
         setIsDragging(false);
         setActiveItem(null);
         setDragOverColumnId(null);
         dragSourceColumnRef.current = null;
+        putBack();
     };
 
     const handleDragEnd = (event: DragEndEvent) => {
@@ -262,7 +267,10 @@ export function Board<T, COLUMN extends string>({
         setDragOverColumnId(null);
         dragSourceColumnRef.current = null;
 
-        if (!over) return;
+        if (!over) {
+            putBack();
+            return;
+        }
 
         const activeId = active.id as string;
         const overId = over.id as string;
@@ -292,7 +300,10 @@ export function Board<T, COLUMN extends string>({
         }
         targetCol = targetCol ?? currentCol;
 
-        if (!currentCol || !targetCol) return;
+        if (!currentCol || !targetCol) {
+            putBack();
+            return;
+        }
 
         const targetItems = itemMapState[targetCol] || [];
         const movedItem = (itemMapState[currentCol] || []).find(i => i.id === activeId);
