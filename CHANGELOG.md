@@ -42,12 +42,29 @@
 - **An update with `ifMatch` through the panel's data layer is refused when its data source cannot check it.** The version was ignored and the write saved. `search(term, { explain: true })` keeps `explain` there too.
 - **`DatabaseOf<typeof schema>` names a derived foreign key as the server does.** A relation `author_two` was typed `author_twoId` where the server serves `authorTwoId`. A name the server changes in a way a type cannot follow (`campus`, `URLRef`) has no typed key any more, instead of one the server refuses: give the relation a `localKey`, or declare the column.
 - **The migration from collections keeps `requiredMessage` on references and on booleans, geopoints and maps inside a document.** It was dropped without a note.
+- **A picker keeps the values it could not read.** Opening the picker of a relation, reference or filter that held records not loaded yet, deleted or not visible to you, and picking another one, dropped them. They stay until you remove them.
+- **A relation selector keeps what it holds while its records load, and says when its list fails to load.** A pick made before the held records were read replaced them, and a failed load looked like an empty list.
+- **A `CollectionPanel` given another collection starts afresh.** It kept the rows ticked in the previous one, so a bulk delete removed those, and its filter.
+- **The History tab shows a failed load.** Retry asks for the page that failed. Record ids with special characters are encoded in history requests.
+- **A table shows no total while the next query is counted.** After a filter or search changed, the previous query's total stayed until the new count arrived.
+- **Initializing a kanban board's order does not repeat keys in use, and says when it fails.** New cards got keys other cards already held, so nothing could be dropped between them, and a refused save was only logged.
+- **A kanban card goes back when its drag is cancelled.** After Escape or a drop outside the board, it stayed in the column it had been dragged over.
+- **Switching a filter preset off takes back only what it set.** It removed filters another active preset shares, and cleared a sort the preset never stated.
+- **The command palette's arrow keys follow the order on screen.**
+- **A text column's filter is still text after a reload.** `1.10` came back as the number 1.1, `1e3` as 1000, and the text `null` as "no value".
+- **A label or width saved in the panel survives a field's `dynamicProps`.** The form showed the one from the code.
+- **Saving a board's order field no longer hides or disables a column the code shows.**
+- **A saved `display` preference keeps the slots it does not name.** Saving a title dropped the image and subtitle declared in code.
+- **The view of an external collection is remembered.** The server stores preferences only for tables it serves and refused the others, so view mode, widths and order were lost on reload. They are kept in the browser.
+- **A view change made just before the panel closes is saved.**
+- **Saving in the collection editor keeps what `ui-config.json` holds and this version cannot read.** Any save deleted entries with an unknown key, and every key beside `tables`. They are kept and logged, and saving over an invalid entry is refused (`409 UI_CONFIG_FILE_INVALID`) with the keys to fix.
 
 ### Security
 
 - **`GET /api/schema/tables` serves table-level check rules, generated-column expressions and rollup filters to administrators and `schema:read` holders only.** Every caller served a table received them, anonymous callers included under `schemaTables: { public: true }`: a `policy.raw` check as its SQL text, and a check or a `.generatedAlwaysAs()` expression that read a `.private()` column named it. Other callers are still told that a column is generated (with an empty `expression`) and what a rollup aggregates, which is all the panel reads.
 - **Dependencies are raised to their newest release in the same major, which clears the published advisories that reach shipped code.** `@corabase/server` and `@corabase/server-postgres` take `ws` 8.23.2: a peer that flooded pings while not reading made the server buffer pongs until it ran out of memory, and realtime sockets answer pings before they authenticate. `@corabase/firebase` takes `react-router` 8.5.4 (polynomial route matching on a crafted path) and accepts `firebase` 13. `@corabase/mcp` takes `@modelcontextprotocol/server` 2.5.0, which resolves `zod` 4.6.7 (memory exhaustion on oversized collections). `execa` now resolves `cross-spawn` 7.1.2 (command injection on Windows). New scaffolds start from `ws` ^8.23.2, `zod` ^4.6.7, `react-router` ^8.5.4, `react` ^19.3.1, `vite` ^8.4.2 and `@ariga/atlas` ^1.4.4, and the Windows guide and `cora doctor` point at the Atlas 1.4.4 Windows binary.
 - **A schema edit cannot run code on the server while it is only being planned.** The schema editor prints an edit into a table's file and loads that file to check it. A column's `precision`, `scale` and array item type, and an adopted table's relation `kind`, were printed as they arrived, so a string sent in their place was executed by `POST …/schema/plan`, which accepts an API key and a `schema:read` holder, both refused by `/apply`. Every member of a column type and every relation kind is now checked when the edit is parsed, at any depth, and the printer refuses to print anything but a number where a number belongs.
+- **UI preferences stay with the user who made them.** On a shared browser, a view change still waiting to be sent when the user changed was saved into the next user's preferences, and the next user was shown the previous one's when their own failed to load.
 
 ## [0.42.0] - 2026-12-10
 
