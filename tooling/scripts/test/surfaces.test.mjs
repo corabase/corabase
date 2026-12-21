@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 
 import {
     cliFlags, compareSurface, configKeyPaths, decide, deprecatedReexports,
-    envNames, envRegistryProblems, markDeprecatedShortFlag, mustBeEmptyViolations, parseSurface, renderSurface,
+    envNames, envRegistryProblems, markDeprecatedShortFlag, mustBeEmptyViolations, parseSurface, queryParamNames, renderSurface,
     stripCommentsLexically
 } from "../surfaces-lib.mjs";
 
@@ -318,6 +318,25 @@ test("registry: kept sorted, each name once, and never both registered and forei
     assert.match(problems, /keep ENV_REGISTRY sorted/);
     assert.match(problems, /ALLOW_REGISTRATION is registered twice/);
     assert.match(problems, /STRIPE_SECRET_KEY is both registered and listed as foreign/);
+});
+
+// ── the query-parameter reader ─────────────────────────────────────────────
+
+test("query: a parameter read straight off the request is a parameter", () => {
+    const src = [
+        "const onConflict = resolveConflictTarget(",
+        "    c.req.query(\"onConflict\") ?? c.req.query(\"on_conflict\"),",
+        "    table);",
+        "const s = Array.isArray(queryDict.searchString) ? queryDict.searchString[0] : undefined;",
+        "const g = queryDict[\"groupBy\"];",
+        "// c.req.query(\"commented\") is not a read"
+    ].join("\n");
+    assert.deepEqual([...queryParamNames(src)].sort(), ["groupBy", "onConflict", "on_conflict", "searchString"]);
+});
+
+test("query: a header or a route parameter is not a query parameter", () => {
+    const src = "const id = c.req.param(\"id\"); const h = c.req.header(\"x-corabase-client\");";
+    assert.deepEqual([...queryParamNames(src)], []);
 });
 
 // ── deprecated aliases ─────────────────────────────────────────────────────

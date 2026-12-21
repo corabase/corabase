@@ -64,7 +64,7 @@ their parameters, and `select` is required on `/aggregate`.
 
 Text search, vector search, relation inclusion and field selection *are* query
 parameters on `GET /api/data/:slug` rather than routes — `searchString`,
-`vector_search`, `include`, `fields`. See [REST API](/docs/backend/api/).
+`vectorSearch`, `include`, `fields`. See [REST API](/docs/backend/api/).
 
 A project that declares no tables and introspects none serves this prefix
 as a single `404 NO_TABLES`. See [Backend only](/docs/getting-started/headless/).

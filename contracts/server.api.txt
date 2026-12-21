@@ -26,6 +26,7 @@ const IMAGE_MIME_TYPES
 const LEGACY_WEBHOOK_DELIVERY_TASK
 const MCP_APP_URI
 const MCP_VIEW_TOOLS
+const NEW_WIRE_SHAPES_SINCE
 const RUNTIME_BUNDLE_MOUNT
 const RUNTIME_DEFAULT_MAX_BODY_SIZE
 const RUNTIME_LIVENESS_PATH
@@ -66,6 +67,7 @@ function bucket
 function builtInTableClash
 function builtInTableClashMessage
 function cleanupDevPortFile
+function clientReadsNewWireShapes
 function compileLoadedSchema
 function compileSchemaDefs
 function composeTableHooks
@@ -1990,6 +1992,7 @@ function assertUserCreationBodyValid
 function assertWriteRequestValid
 function builtInTableClash
 function builtInTableClashMessage
+function clientReadsNewWireShapes
 function compileLoadedSchema
 function createDdlBootstrapper
 function createEmailService

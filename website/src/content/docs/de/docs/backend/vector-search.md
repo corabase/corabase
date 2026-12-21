@@ -1,5 +1,5 @@
 ---
-sourceHash: 6cf526e42a9edaa6
+sourceHash: 2769ab5f8c681a15
 title: Vektorsuche
 sidebar_label: Vektorsuche
 description: Nächste-Nachbarn-Suche über eine col.vector()-Spalte über die REST-API – die Abfrageparameter, Schwellenwerte, Embeddings, die zu lang für eine URL sind, und wie sich Filter auf einem HNSW-Index verhalten.
@@ -9,7 +9,7 @@ Eine Tabelle mit einer `col.vector()`-Spalte kann nach Ähnlichkeit durchsucht w
 Zeilen zu einem Abfragevektor, bestimmt durch eine in der Datenbankabfrage berechnete pgvector-Distanz.
 
 ```bash
-GET /api/data/products?vector_search=embedding&vector=[0.15,0.22,-0.05]&vector_distance=cosine&vector_threshold=0.8
+GET /api/data/products?vectorSearch=embedding&vector=[0.15,0.22,-0.05]&vectorDistance=cosine&vectorThreshold=0.8
 ```
 
 ## Deklarieren der Spalte
@@ -49,13 +49,15 @@ Skalarprodukt als `inner_product`; die Spaltenoption bezeichnet es als `ip`.
 
 | Parameter | Typ | Beschreibung |
 |-----------|-----|--------------|
-| `vector_search` | `string` | Der Schlüssel der Vektorspalte, die abgefragt werden soll. |
+| `vectorSearch` | `string` | Der Schlüssel der Vektorspalte, die abgefragt werden soll. |
 | `vector` | `string` | Ein JSON-serialisiertes Array von Floats, das den Abfragevektor darstellt. |
-| `vector_distance` | `string` | Die auszuwertende Distanzmetrik. Unterstützte Werte: `cosine` (Standard, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
-| `vector_threshold` | `number` | Maximaler Distanz-Schwellenwert. Es werden nur Datensätze zurückgegeben, deren Distanz kleiner als dieser Schwellenwert ist. |
+| `vectorDistance` | `string` | Die auszuwertende Distanzmetrik. Unterstützte Werte: `cosine` (Standard, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
+| `vectorThreshold` | `number` | Maximaler Distanz-Schwellenwert. Es werden nur Datensätze zurückgegeben, deren Distanz kleiner als dieser Schwellenwert ist. |
+
+Vor 0.43 hießen die Parameter in snake_case (`vector_search`, `vector_distance`, `vector_threshold`). Ein Backend liest diese Schreibweise weiterhin, wenn der camelCase-Name fehlt, sodass eine dafür geschriebene Anfrage weiter funktioniert.
 
 Eine Vektorsuche mit einem
-`vector_threshold` besitzt kein `meta.total`: Das Zählen der Zeilen innerhalb einer Distanz bedeutet,
+`vectorThreshold` besitzt kein `meta.total`: Das Zählen der Zeilen innerhalb einer Distanz bedeutet,
 dass diese Distanz für jede Zeile der Tabelle berechnet werden muss, was kein Index bedienen kann – ein
 Vielfaches der Kosten der Seite selbst, das mit Zeilen × Dimensionen ansteigt. `meta.hasMore` ist
 exakt, da eine Zeile über die Seite hinaus gelesen wird. Ohne einen Schwellenwert entspricht die
@@ -96,9 +98,9 @@ POST /api/data/docs/query
 Content-Type: application/json
 
 {
-  "vector_search": "embedding",
+  "vectorSearch": "embedding",
   "vector": [0.15, 0.22, -0.05],
-  "vector_threshold": 0.8,
+  "vectorThreshold": 0.8,
   "where": { "status": ["==", "published"] },
   "limit": 10
 }

@@ -1,5 +1,5 @@
 ---
-sourceHash: be1d6acc25d54de3
+sourceHash: 6fccfece69a4e1c3
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST autogenerados para cada tabla, con filtrado, ordenación, paginación e inclusión de relaciones.
@@ -138,7 +138,7 @@ Por la misma razón, `page` y `offset` juntos devuelven un 400 `PAGE_WITH_OFFSET
 
 ### Omitir el recuento
 
-`meta.total` es un `COUNT(*)` sobre cada fila coincidente; en una tabla grande, representa la mayor parte del coste de una solicitud de listado. `?count=none` (`GET /api/data/orders?count=none`) lo omite: no hay `meta.total`, mientras que `meta.hasMore` sigue siendo exacto (la lectura solicita una fila más allá de la página). `?count=exact` es el valor predeterminado; cualquier otro valor devuelve un 400 `INVALID_COUNT`. Una lectura con `?distinct=true` nunca se cuenta, y tampoco una búsqueda vectorial con un `vector_threshold` (consulta [Búsqueda vectorial](/docs/backend/vector-search/)).
+`meta.total` es un `COUNT(*)` sobre cada fila coincidente; en una tabla grande, representa la mayor parte del coste de una solicitud de listado. `?count=none` (`GET /api/data/orders?count=none`) lo omite: no hay `meta.total`, mientras que `meta.hasMore` sigue siendo exacto (la lectura solicita una fila más allá de la página). `?count=exact` es el valor predeterminado; cualquier otro valor devuelve un 400 `INVALID_COUNT`. Una lectura con `?distinct=true` nunca se cuenta, y tampoco una búsqueda vectorial con un `vectorThreshold` (consulta [Búsqueda vectorial](/docs/backend/vector-search/)).
 
 ### Paginación por cursor
 
@@ -264,7 +264,7 @@ GET /api/data/products?searchString=wireless%20keyboard
 
 ## Búsqueda vectorial
 
-Una tabla con una columna `col.vector()` admite una búsqueda de vecinos más cercanos en el listado: `?vector_search=embedding&vector=[0.15,0.22,-0.05]`, con un `vector_distance` y `vector_threshold` opcionales. Los parámetros, umbrales y cómo se comportan los filtros en el índice se encuentran en [Búsqueda vectorial](/docs/backend/vector-search/).
+Una tabla con una columna `col.vector()` admite una búsqueda de vecinos más cercanos en el listado: `?vectorSearch=embedding&vector=[0.15,0.22,-0.05]`, con un `vectorDistance` y `vectorThreshold` opcionales. Los parámetros, umbrales y cómo se comportan los filtros en el índice se encuentran en [Búsqueda vectorial](/docs/backend/vector-search/).
 
 ## Consultas demasiado largas para una URL
 

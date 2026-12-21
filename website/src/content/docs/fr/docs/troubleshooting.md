@@ -1,5 +1,5 @@
 ---
-sourceHash: f1e6259032c5f3f8
+sourceHash: ef9b45f3a7a6607f
 slug: fr/docs/troubleshooting
 title: Dépannage
 description: Les erreurs qui empêchent un backend Corabase de démarrer ou de répondre — base de données inaccessible, mauvais identifiants, extension manquante, refus RLS, dérive de schéma, port occupé, fonction qui ne se charge pas — et à quoi ressemble chacune d'entre elles.
@@ -152,13 +152,15 @@ Une lecture exclue par la RLS n'est pas une erreur : les lignes sont filtrées e
 une page vide. Si une table apparaît vide pour un utilisateur connecté qui devrait voir
 des lignes, c'est la politique qu'il faut examiner, pas la requête.
 
-## `SCHEMA_DRIFT` — une table ou une colonne n'existe pas
+## `DATABASE_SCHEMA_STALE` — une table ou une colonne n'existe pas
+
+<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 ```
-SCHEMA_DRIFT — Schema drift: table "posts" does not exist.
+DATABASE_SCHEMA_STALE — Schema drift: table "posts" does not exist.
 ```
 
-Le code et la base de données ne concordent pas. En développement :
+Le code et la base de données ne concordent pas. La base est en retard sur le code. Un client antérieur à 0.43 lit la même erreur sous le nom `SCHEMA_DRIFT`. En développement :
 
 ```bash
 cora db push        # apply the tables to the database

@@ -34,6 +34,22 @@ export type CorabaseErrorCode =
     | "NETWORK_ERROR"
     | "OFFLINE"
     | "DB_PERMISSION_DENIED"
+    /**
+     * A 500: the statement named a table or column the database does not
+     * have (SQLSTATE `42P01` / `42703`). The database is behind the code —
+     * push the schema or run the migrations.
+     */
+    | "DATABASE_SCHEMA_STALE"
+    /**
+     * Never an error's own code: the `cause.code` of a 400 or a 404 when the
+     * caller's `x-corabase-schema` stamp is older than the backend's. The
+     * client is behind the schema — regenerate the SDK and rebuild.
+     */
+    | "CLIENT_SCHEMA_STALE"
+    /**
+     * Both of the above, as a server tells an SDK older than 0.43. Still read,
+     * from an older server.
+     */
     | "SCHEMA_DRIFT"
     /**
      * Realtime: the socket closed after a request was written and before the

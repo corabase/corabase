@@ -15,7 +15,7 @@ Beyond the verbs, the write routes take five things that change how a write
 behaves. All five are opt-in per request, so nothing here changes what a
 request that does not ask for it does. The nested routes
 (`/api/data/authors/42/posts`) run the same write code as the root ones, so
-everything in this section applies to them too, except `?on_conflict=`.
+everything in this section applies to them too, except `?onConflict=`.
 
 A write's body must be a JSON object. `null`, a number, a string or an array is
 a `400 BAD_REQUEST`.
@@ -186,13 +186,14 @@ the request-level validation.
 
 ### Upsert on a natural key
 
-`POST /api/data/:slug?on_conflict=sku` inserts the row, or updates the one
+`POST /api/data/:slug?onConflict=sku` inserts the row, or updates the one
 that already holds that SKU, instead of failing on it. The bulk route takes
 the same target as `onConflict` beside `upsert: true`, and so does each `upsert`
-operation of a batch.
+operation of a batch. The query parameter was `?on_conflict=` before 0.43; a
+backend still reads that spelling when `onConflict` is absent.
 
 ```bash
-curl -X POST '/api/data/products?on_conflict=sku' \
+curl -X POST '/api/data/products?onConflict=sku' \
      -d '{"sku": "LAMP-01", "name": "Desk lamp", "price": 39}'
 
 curl -X POST /api/data/products/bulk -d '{
@@ -213,7 +214,7 @@ CONFLICT specification* from inside a transaction that has already done work.
 Naming a target without `upsert: true` on a bulk write is also a `400`: silently
 ignoring it turns a re-runnable import into a duplicating one.
 
-`?on_conflict=` is refused on a nested create (`INVALID_CONFLICT_TARGET`). The
+`?onConflict=` is refused on a nested create (`INVALID_CONFLICT_TARGET`). The
 row it matched could live under another parent, and the upsert would move it
 under this one. Send the upsert to the table's own route.
 
@@ -237,7 +238,7 @@ would take every "new this week" query with it.
 #### Not on the auth table
 
 The auth table (the one declared with `defineAuthTable`) refuses an upsert on every
-door — `?on_conflict=`, `/bulk` with `upsert: true`, a `_batch` `upsert`
+door — `?onConflict=`, `/bulk` with `upsert: true`, a `_batch` `upsert`
 operation, the SDK's `upsert()` and the realtime socket — with a `400`
 (`INVALID_CONFLICT_TARGET`). Its rows are the users, and creating one and
 changing one follow different rules: a create hashes the password, normalizes

@@ -83,6 +83,8 @@ La traduction est à venir. Le contenu ci-dessous est en anglais.
 - **`@corabase/server/driver` names what a database driver imports from the server.** Validation, access checks, the DDL bootstrapper, errors and logging, in one entry, so a change to that contract is visible as one. The Postgres driver still imports them from the root, which keeps exporting all of them, because the runtime image may supply a server older than this entry. A test fails when the driver imports a server name the entry does not list.
 - **`@corabase/server/testing`** holds the test helpers, `_setCorabaseMock` and `_resetCorabaseMock`.
 
+- **The error envelope and the socket error frame are published as JSON Schemas**, at `https://corabase.dev/schemas/error-envelope.json` and `https://corabase.dev/schemas/socket-error-frame.json`. A test sends one refusal per route family (data, auth, storage, cron, an unknown route) and one per socket error frame, and checks each against them.
+
 - **The SDK says which version is calling.** `@corabase/client` sends `x-corabase-client: js/<version>` on every request, and the same value as `client` in the realtime socket's `AUTHENTICATE` frame (a browser socket cannot send headers). The server logs it with the request and never refuses a request for it. The runtime's CORS allows any requested header, so nothing changes there; a backend with its own `cors()` and a fixed `allowHeaders` list must add `x-corabase-client`, or a browser on another origin refuses every SDK request.
 
 - **`defineCron` is exported from `@corabase/server/functions`**, beside `defineFunction`, and stays edge-portable. The root keeps it.
@@ -107,6 +109,18 @@ La traduction est à venir. Le contenu ci-dessous est en anglais.
 - **The role guard verifies a bearer token where no router resolved the caller.** `requireRole` does what `requireAuth` does there.
 
 - **A guard's refusal is written by the error handler.** The body is the usual `{ error: { code, message } }` envelope with the request id, and an app's `onError` sees it.
+
+- **A response shape that changes for 1.0 goes only to an SDK that reads it.** A backend answers the 1.0 shapes below to a caller that names `@corabase/client` 0.43 or later (`x-corabase-client: js/<version>` on a request, `client` in the socket's `AUTHENTICATE` frame; any 0.43 prerelease counts), and the shapes from before 0.43 to everyone else, a caller that names no version included, through 1.x. The threshold is `NEW_WIRE_SHAPES_SINCE` and the test is `clientReadsNewWireShapes()`, both in `@corabase/server`. The SDK reads both shapes, so a new SDK against an older backend keeps working. The compatibility page lists what each caller gets.
+
+- **`DATABASE_SCHEMA_STALE` and `CLIENT_SCHEMA_STALE` split `SCHEMA_DRIFT` in two, for an SDK of 0.43 or later.** A table or column the code expects but the database lacks (SQLSTATE `42P01` or `42703`) is `500 DATABASE_SCHEMA_STALE`: the database is behind. A client generated against an older schema, the `cause` of a `400` or `404`, is `cause.code: "CLIENT_SCHEMA_STALE"`: the client is behind. An older SDK, or a caller that names none, still reads `SCHEMA_DRIFT` for both. The admin panel's schema banner shows for either code. `cause` is now documented on the errors page.
+
+- **A storage listing pages the way a data listing does, for an SDK of 0.43 or later.** `GET /api/storage/list` answers `{ data: { prefixes, items }, meta: { limit, hasMore, nextCursor? } }` and takes `limit` and `after`; it still reads `maxResults` and `pageToken` from any caller, and answers every other caller `{ data: { prefixes, items, nextPageToken? } }` as before. `client.storage.listObjects()` is unchanged: it sends both spellings, reads both shapes and returns `nextPageToken`.
+
+- **Storage refuses a request that names no object in the envelope, for an SDK of 0.43 or later.** `GET /api/storage/metadata/` with no path is `404 NOT_FOUND` (it was `404 { data: null, fileNotFound: true }`), and `DELETE /api/storage/file/` with no path is `400 BAD_REQUEST` (it was `200 { message: "No file to delete" }`). Every other caller still gets the old answers.
+
+- **The realtime socket's error frames carry one error object, for an SDK of 0.43 or later.** An `error` frame (a refused subscription or channel) always carries `payload.error` as `{ message, code }`, with `TABLE_NOT_FOUND`, `UNKNOWN_MESSAGE_TYPE` or `REALTIME_ERROR` where it had no code, and no longer repeats it as a top-level `error`; `AUTH_ERROR`, `ERROR` and `error` name a channel only at the top of the frame, no longer also in `payload`. A socket whose SDK is older, or that has not signed in, gets the frames it got before.
+
+- **The data API's query parameters are spelt in camelCase.** `vectorSearch`, `vectorDistance`, `vectorThreshold` and `onConflict` join `orderBy`, `searchString` and the rest; the docs, the OpenAPI document and the skills teach them. A backend still reads `vector_search`, `vector_distance`, `vector_threshold` and `on_conflict` when the camelCase name is absent, so no request breaks, and the SDK keeps sending the snake_case names so that it works against an older backend.
 
 ### Fixed
 

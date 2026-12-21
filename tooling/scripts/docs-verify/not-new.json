@@ -1,1 +1,3 @@
-{}
+{
+    "SCHEMA_DRIFT": "An error code since schema drift detection shipped; the entry splits it in two for an SDK of 0.43 or later and keeps it for every older caller."
+}

@@ -1423,7 +1423,8 @@ export class PersistService {
             }
             // `{ cause }` is load-bearing, not tidiness. The API error handler
             // walks the cause chain for a SQLSTATE and classifies from it: a
-            // `42P01` becomes `SCHEMA_DRIFT` with "table X does not exist. Run
+            // `42P01` becomes `DATABASE_SCHEMA_STALE` (`SCHEMA_DRIFT` to an SDK
+            // before 0.43) with "table X does not exist. Run
             // `cora db push`", and a `42501` becomes `DB_PERMISSION_DENIED`
             // naming row-level security. A bare `new Error(message)` severs the
             // chain, so every write against a table the code expects and the

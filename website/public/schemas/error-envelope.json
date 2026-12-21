@@ -1,0 +1,56 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://corabase.dev/schemas/error-envelope.json",
+    "title": "Corabase error envelope",
+    "description": "The body of every refusal a Corabase backend answers over HTTP: the data API, auth, storage, functions, RPC, cron and every other route under /api, except /api/admin/* and the RFC-shaped OAuth routes (/api/oauth/token, /api/oauth/revoke, /api/oauth/register, /api/oauth/authorize, /api/oauth/grants, /api/auth/device/token), which answer the shapes their RFCs define. A caller reads error.code, which is stable; error.message is for people and may change. Two codes are answered only to an SDK of 0.43 or later (x-corabase-client: js/<version>): CLIENT_SCHEMA_STALE in cause.code and DATABASE_SCHEMA_STALE in code; an older caller is told SCHEMA_DRIFT for both.",
+    "type": "object",
+    "required": ["error"],
+    "additionalProperties": false,
+    "properties": {
+        "error": { "$ref": "#/$defs/error" }
+    },
+    "$defs": {
+        "error": {
+            "type": "object",
+            "required": ["message", "code"],
+            "additionalProperties": false,
+            "properties": {
+                "message": {
+                    "type": "string",
+                    "description": "What went wrong, for a person. Not a contract: match on code."
+                },
+                "code": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]*$",
+                    "description": "The stable, machine-readable reason, UPPER_SNAKE_CASE. Every code a backend answers is listed in contracts/surfaces/http.txt and on the errors page of the docs."
+                },
+                "details": {
+                    "description": "Structured context for the code: the field a validation failed on, the database's SQLSTATE, the limits a request exceeded. Its shape depends on the code."
+                },
+                "requestId": {
+                    "type": "string",
+                    "description": "The request's correlation id, as the X-Request-ID response header carries it."
+                },
+                "status": {
+                    "type": "integer",
+                    "minimum": 400,
+                    "maximum": 599,
+                    "description": "Only on one entry of a batch answer (POST /api/storage/metadata): the status that entry would have answered on its own. A whole response carries its status on the HTTP status line."
+                },
+                "cause": { "$ref": "#/$defs/cause" }
+            }
+        },
+        "cause": {
+            "type": "object",
+            "description": "Why this request was going to fail whatever it asked for. Set on a 400 or a 404 only. One cause today: CLIENT_SCHEMA_STALE (SCHEMA_DRIFT to an SDK older than 0.43), the caller's x-corabase-schema stamp is older than this backend's schema, so an unknown field is likely a rename the client has not been regenerated for. It explains the error; it does not replace it. A caller may ignore a cause whose code it does not know.",
+            "required": ["code", "message"],
+            "additionalProperties": false,
+            "properties": {
+                "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+                "message": { "type": "string" },
+                "clientSchema": { "type": "string", "description": "The schema version the caller was generated against." },
+                "serverSchema": { "type": "string", "description": "The schema version this backend serves." }
+            }
+        }
+    }
+}

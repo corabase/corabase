@@ -1,5 +1,5 @@
 ---
-sourceHash: a47d4f788027a67a
+sourceHash: e6a1e7cc5ca8968f
 title: IA & Agents
 sidebar_label: Vue d'ensemble
 description: Ce que Corabase fournit pour les assistants de code IA et les agents autonomes — un serveur MCP, des compétences d'agent locales au projet, des fichiers d'instructions échafaudés, et le modèle d'identifiants qui détermine ce qu'un agent peut réellement atteindre.
@@ -75,7 +75,7 @@ Elle est déjà documentée, à deux endroits plutôt qu'un :
 - [Interroger les données → Recherche vectorielle](/docs/sdk/aggregates-and-search#vector-search) — la méthode
   du SDK, le champ `_distance` qu'elle ajoute à chaque ligne et les points de vigilance
 - [API REST → Recherche vectorielle](/docs/backend/api#vector-search) — les paramètres de
-  requête `vector_search`, `vector`, `vector_distance` et `vector_threshold`
+  requête `vectorSearch`, `vector`, `vectorDistance` et `vectorThreshold`
 
 Trois choses à savoir avant de concevoir votre application autour de cette fonctionnalité. **Corabase stocke et recherche
 des plongements (embeddings) ; il ne les calcule pas** — il n'y a aucun fournisseur d'embeddings,

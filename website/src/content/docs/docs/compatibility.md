@@ -330,6 +330,8 @@ judgement in `packages/server-postgres/src/auth/ensure-tables.ts`.
 
 ### 5 — `manifest.schemaVersion`
 
+<span class="since-badge" data-since="0.43">Since 0.43</span>
+
 A hash of the compiled table descriptors (`v2:…` since 0.31), emitted into the bundle manifest
 and echoed by a generated SDK in the `x-corabase-schema` header
 (`SCHEMA_VERSION_HEADER`). It exists so the platform can say "this app was built
@@ -359,7 +361,7 @@ fails with a 400 or a 404, the error carries the drift as its cause:
     "code": "BAD_REQUEST",
     "message": "Unknown field \"authorName\" on table \"posts\"",
     "cause": {
-      "code": "SCHEMA_DRIFT",
+      "code": "CLIENT_SCHEMA_STALE",
       "clientSchema": "v2:0e1c…",
       "serverSchema": "v2:9ab4…",
       "message": "This client was generated against schema v2:0e1c…; this backend serves v2:9ab4…"
@@ -370,6 +372,8 @@ fails with a 400 or a 404, the error carries the drift as its cause:
 
 So a renamed column reads as "your SDK is stale, regenerate it" rather than as
 a field your own types insist exists. A request that succeeds is never told.
+`CLIENT_SCHEMA_STALE` is told to an SDK of 0.43 or later; an older caller reads
+the same cause as `SCHEMA_DRIFT`, as it always did (see below).
 
 It covers **tables only** — their compiled descriptors, in which a hook is a
 presence flag. A hook's code or a function edit does not change a client's
@@ -380,6 +384,8 @@ every generated SDK reads as stale once.
 
 ### Who is calling
 
+<span class="since-badge" data-since="0.43">Since 0.43</span>
+
 Three more identifying signals, none of which gates anything on its own:
 
 - **`GET /api/meta/schema-version`** is unauthenticated and answers with the
@@ -388,9 +394,37 @@ Three more identifying signals, none of which gates anything on its own:
   credentials, and neither does a client asking which runtime it is talking to.
 - **`x-corabase-client: js/<version>`** goes on every request `@corabase/client`
   sends, and as `client` in the realtime socket's `AUTHENTICATE` frame. The
-  server logs it and refuses nothing for it. It is how a server can tell which
-  SDKs still call it before a wire shape changes; a request without it comes
-  from an SDK older than 0.43 or from something else.
+  server refuses nothing for it. It is how a server can tell which SDKs still
+  call it before a wire shape changes; a request without it comes from an SDK
+  older than 0.43 or from something else.
+
+  It also decides which shape a response takes where a shape changed for 1.0.
+  A deployed frontend keeps the SDK it was built with while the runtime under
+  it is upgraded, so a server answers a changed shape only to an SDK that reads
+  it: `js/<version>` at or above `0.43.0-0` (`NEW_WIRE_SHAPES_SINCE` in
+  `@corabase/server`; any 0.43 prerelease and any 1.0 release candidate
+  qualify). Everyone else, a caller that sends no header included, is answered
+  as before 0.43, through 1.x. What it covers:
+
+  | | An SDK of 0.43 or later | Anyone else |
+  | --- | --- | --- |
+  | Database behind the code (`42P01`, `42703`) | `DATABASE_SCHEMA_STALE` | `SCHEMA_DRIFT` |
+  | A stale `x-corabase-schema`, as `cause.code` | `CLIENT_SCHEMA_STALE` | `SCHEMA_DRIFT` |
+  | `GET /api/storage/list` | `{ data: { prefixes, items }, meta: { limit, hasMore, nextCursor? } }` | `{ data: { prefixes, items, nextPageToken? } }` |
+  | `GET /api/storage/metadata/` naming no object | `404` envelope, `NOT_FOUND` | `404 { data: null, fileNotFound: true }` |
+  | `DELETE /api/storage/file/` naming no file | `400` envelope, `BAD_REQUEST` | `200 { message: "No file to delete" }` |
+  | Socket `error` frame | `payload.error` is `{ message, code }`; routing fields at the top only | `payload.error` a bare string when there is no code, repeated as a top-level `error`; `channel` in `payload` too |
+  | Socket `ERROR` frame about a channel | `channel` at the top only | `channel` at the top and in `payload` |
+
+  The socket decides by the `client` of the `AUTHENTICATE` frame; a socket that
+  has not signed in is answered as before 0.43. Request names are not gated:
+  a server reads the 1.0 spelling and the one before it (`limit` and
+  `maxResults`, `after` and `pageToken` on a storage listing; `vectorSearch`
+  and `vector_search`, `vectorDistance` and `vector_distance`,
+  `vectorThreshold` and `vector_threshold`, `onConflict` and `on_conflict` on
+  the data API). The envelope and the socket error frame are published as JSON
+  Schemas: `https://corabase.dev/schemas/error-envelope.json` and
+  `https://corabase.dev/schemas/socket-error-frame.json`.
 - **`User-Agent: corabase-cli/<version>`** goes on every `cora cloud` request.
   The control plane's wire format runs ahead of what is published to npm, so it
   needs to be able to answer an old client with `CLI_TOO_OLD` and the minimum

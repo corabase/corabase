@@ -1,5 +1,5 @@
 ---
-sourceHash: 8d0fb31edb1b07dd
+sourceHash: ab3c71f571077cdf
 title: Configuración de almacenamiento
 sidebar_label: Configuración de almacenamiento
 description: Configure backends de almacenamiento en sistema de archivos local, compatibles con S3 o GCS/Firebase Storage para la subida de archivos, imágenes y contenido multimedia.
@@ -99,7 +99,7 @@ image: col.storage({ path: "products/", source: "media" }),  // Routes to the "m
 | `GET` | `/api/storage/metadata/*` | Tamaño, tipo de contenido y metadatos personalizados de un objeto, sin sus bytes, más un token de descarga de corta duración cuando es privado |
 | `POST` | `/api/storage/metadata` | Lo mismo para hasta 100 objetos de una fuente: cuerpo `{ keys, storageId? }` |
 | `DELETE` | `/api/storage/file/*` | Eliminar un archivo |
-| `GET` | `/api/storage/list` | Listar objetos bajo un prefijo (`prefix`, `bucket`, `maxResults`, `pageToken`, `storageId`). Un `maxResults` inferior a 1, o un `pageToken` que la fuente nunca emitió, resulta en `400 INVALID_LIST_OPTIONS` |
+| `GET` | `/api/storage/list` | Listar objetos bajo un prefijo (`prefix`, `bucket`, `limit`, `after`, `storageId`). Un `limit` inferior a 1, o un `after` que la fuente nunca emitió, resulta en `400 INVALID_LIST_OPTIONS` |
 | `POST` | `/api/storage/folder` | Crear un marcador de carpeta vacía |
 | `GET` | `/api/storage/sources` | Las fuentes de almacenamiento que sirve este backend, por clave |
 | `OPTIONS` | `/api/storage/tus` | Consultar las capacidades admitidas del protocolo TUS |
@@ -111,14 +111,20 @@ image: col.storage({ path: "products/", source: "media" }),  // Routes to the "m
 **Qué responden.** Un sobre (envelope), el mismo que usa `/api/data`: la carga útil está bajo `data`, y un fallo es `{ "error": { message, code, requestId } }` con los códigos en la [referencia de errores](/docs/backend/errors/). `/api/storage/file/*` es la excepción, ya que su carga útil es el archivo en sí: responde con los bytes, junto con `Content-Type`, `Content-Length` y las cabeceras de almacenamiento en caché.
 
 ```json
-// GET /api/storage/list?prefix=products/images/
+// GET /api/storage/list?prefix=products/images/&limit=100
 { "data": { "items": [ { "bucket": "default", "fullPath": "products/images/a.jpg", "name": "a.jpg",
-  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] } }
+  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] },
+  "meta": { "limit": 100, "hasMore": true, "nextCursor": "products/images/a.jpg" } }
 ```
+
+Un listado pagina como un listado de datos: `limit` es el tamaño de página (1000 si no envía ninguno), y `meta.nextCursor`, presente mientras `meta.hasMore` sea verdadero, vuelve como `after` para la página siguiente. El cursor es opaco: devuélvalo sin modificar. El SDK `@corabase/client` pagina por usted con `listObjects(prefix, { maxResults, pageToken })`.
+
+Esa forma `{ data, meta }` es la que un backend responde a un SDK de 0.43 o posterior, que se identifica en `x-corabase-client`. Cualquier otro llamador recibe la respuesta de antes de 0.43, con el cursor dentro de `data` como `nextPageToken` y sin `meta`; los nombres de petición anteriores a 0.43, `maxResults` y `pageToken`, se siguen leyendo cuando faltan `limit` y `after`.
 
 Un listado describe cada archivo que devuelve: su `size` en bytes y `updated`, cuándo se escribió por última vez, en almacenamiento local, S3 y GCS, y su `contentType` en almacenamiento local y GCS. Un listado de S3 no incluye el tipo, por lo que en S3 está ausente y `/api/storage/metadata/*` sigue indicándolo. Una carpeta en `prefixes` no incluye ninguno de ellos, al igual que un `StorageController` personalizado que no los configure.
 
 `POST /api/storage/upload` responde `201` con el `{ key, bucket, storageUrl }` del objeto almacenado bajo `data`; `GET /api/storage/metadata/*` los metadatos del objeto y, para un objeto privado, el `token` de corta duración; `POST /api/storage/metadata` un objeto cuyas claves son las rutas que se le enviaron, conteniendo cada una lo que el `GET` habría respondido por ella (ver más abajo). Una carpeta no es un objeto: `/metadata` en una clave que termine en `/` devuelve `404` en cualquier almacenamiento, incluso donde S3 o GCS mantienen un marcador `folder/`, por lo que no se genera ningún token de descarga para un prefijo; `GET /api/storage/sources` la matriz de fuentes configuradas, con `configured: true`. En un despliegue sin almacenamiento en absoluto, responde `200 {"data": [], "configured": false}`, mientras que cualquier otra ruta responde `501 STORAGE_NOT_CONFIGURED`. `GET /api/auth/config` reporta el mismo hecho como `storage: false`, para que un cliente pueda evitar preguntar. `GET /api/storage/sources` es público: responde sin token incluso cuando `requireAuth` está activado. Indica las fuentes (su clave, motor, transporte y etiqueta) y nunca un archivo, y el SDK cliente lo lee para conectar sus fuentes, lo cual puede ocurrir antes de que alguien inicie sesión. Una aplicación que lee una fuente `direct` de forma anónima también lo necesita. Cada ruta que lista, lee o escribe un archivo conserva su autenticación. `DELETE /api/storage/file/*` y `POST /api/storage/folder` solo llevan un `message`, ya que no hay nada que devolver.
+Un `GET /api/storage/metadata/` o un `DELETE /api/storage/file/` que no nombra ningún objeto se rechaza en el envelope, `404 NOT_FOUND` y `400 BAD_REQUEST`, a un SDK de 0.43 o posterior; cualquier otro llamador sigue recibiendo las respuestas de antes de 0.43 (`404 { "data": null, "fileNotFound": true }` y `200 { "message": "No file to delete" }`).
 
 En S3 y GCS, un `bucket` debe ser uno de los que sirve la fuente, tanto en escrituras como en lecturas: una subida, un `POST /api/storage/folder` o una subida TUS que nombre cualquier otro bucket responde `404 UNKNOWN_STORAGE_SOURCE`, al igual que el listado. El almacenamiento local sigue creando un bucket en su primera escritura.
 

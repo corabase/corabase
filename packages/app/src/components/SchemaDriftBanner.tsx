@@ -29,8 +29,9 @@ export function useSchemaDriftContext(): SchemaDriftContextValue {
  */
 export function isSchemaDriftError(error: unknown): boolean {
     if (!error || typeof error !== "object") return false;
-    // CorabaseApiError from the SDK has a `code` property
-    if ("code" in error && (error as { code?: string }).code === "SCHEMA_DRIFT") {
+    // CorabaseApiError from the SDK has a `code` property. A server of 0.43
+    // or later says `DATABASE_SCHEMA_STALE`; an older one, `SCHEMA_DRIFT`.
+    if ("code" in error && (error.code === "DATABASE_SCHEMA_STALE" || error.code === "SCHEMA_DRIFT")) {
         return true;
     }
     // Fallback: check the message for the telltale phrase

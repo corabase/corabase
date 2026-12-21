@@ -1,5 +1,5 @@
 ---
-sourceHash: f1e6259032c5f3f8
+sourceHash: ef9b45f3a7a6607f
 slug: de/docs/troubleshooting
 title: Fehlerbehebung
 description: Fehler, die das Starten oder Ausliefern eines Corabase-Backends verhindern – eine nicht erreichbare Datenbank, falsche Anmeldedaten, eine fehlende Erweiterung, RLS-Verweigerung, Schema-Drift, ein belegter Port, eine nicht ladbare Funktion – und wie die einzelnen Fehler aussehen.
@@ -100,13 +100,15 @@ SQLSTATE `42501`. Darunter fallen zwei verschiedene Probleme, die durch die Meld
 
 Ein Lesevorgang, den RLS ausschließt, ist kein Fehler: Die Zeilen werden gefiltert und Sie erhalten eine leere Seite. Wenn eine Tabelle für einen angemeldeten Benutzer als leer ausgegeben wird, obwohl dieser Zeilen sehen sollte, ist die Policy der Ansatzpunkt, nicht die Abfrage.
 
-## `SCHEMA_DRIFT` — eine Tabelle oder Spalte existiert nicht
+## `DATABASE_SCHEMA_STALE` — eine Tabelle oder Spalte existiert nicht
+
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 ```
-SCHEMA_DRIFT — Schema drift: table "posts" does not exist.
+DATABASE_SCHEMA_STALE — Schema drift: table "posts" does not exist.
 ```
 
-Code und Datenbank stimmen nicht überein. In der Entwicklungsumgebung:
+Code und Datenbank stimmen nicht überein. Die Datenbank ist hinter dem Code. Ein Client vor 0.43 liest denselben Fehler als `SCHEMA_DRIFT`. In der Entwicklungsumgebung:
 
 ```bash
 cora db push        # apply the tables to the database

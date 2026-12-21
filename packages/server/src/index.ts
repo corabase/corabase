@@ -353,6 +353,13 @@ export {
 export type {
     PgLikeError
 } from "./api/errors";
+// Which wire shapes a caller reads, by the SDK version it names. Exported
+// for the Postgres driver's socket, which answers its error frames by it, so
+// HTTP and the socket draw the line at the same version.
+export {
+    clientReadsNewWireShapes,
+    NEW_WIRE_SHAPES_SINCE
+} from "./api/wire-shapes";
 // The one exception to "route builder stays internal": the sockets in the
 // driver packages are the other request boundary, and this is the rule they
 // have to apply to be that boundary rather than a way around it.

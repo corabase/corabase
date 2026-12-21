@@ -1,5 +1,5 @@
 ---
-sourceHash: 6cf526e42a9edaa6
+sourceHash: 2769ab5f8c681a15
 title: Búsqueda vectorial
 sidebar_label: Búsqueda vectorial
 description: Búsqueda de vecinos más cercanos sobre una columna col.vector() a través de la API REST — los parámetros de consulta, umbrales, embeddings demasiado largos para una URL y cómo se comportan los filtros en un índice HNSW.
@@ -9,7 +9,7 @@ Una tabla con una columna `col.vector()` se puede buscar por similitud: las fila
 más cercanas a un vector de consulta, mediante una distancia de pgvector calculada en la consulta de la base de datos.
 
 ```bash
-GET /api/data/products?vector_search=embedding&vector=[0.15,0.22,-0.05]&vector_distance=cosine&vector_threshold=0.8
+GET /api/data/products?vectorSearch=embedding&vector=[0.15,0.22,-0.05]&vectorDistance=cosine&vectorThreshold=0.8
 ```
 
 ## Declarar la columna
@@ -49,13 +49,15 @@ escribe el producto interno como `inner_product`; la opción de la columna lo es
 
 | Parámetro | Tipo | Descripción |
 |-----------|------|-------------|
-| `vector_search` | `string` | La clave de la columna vectorial sobre la que se realizará la consulta. |
+| `vectorSearch` | `string` | La clave de la columna vectorial sobre la que se realizará la consulta. |
 | `vector` | `string` | Un array de números flotantes serializado en JSON que representa el vector de consulta. |
-| `vector_distance` | `string` | La métrica de distancia a evaluar. Valores admitidos: `cosine` (por defecto, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
-| `vector_threshold` | `number` | Umbral máximo de distancia. Solo se devuelven los registros con una distancia menor a este umbral. |
+| `vectorDistance` | `string` | La métrica de distancia a evaluar. Valores admitidos: `cosine` (por defecto, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
+| `vectorThreshold` | `number` | Umbral máximo de distancia. Solo se devuelven los registros con una distancia menor a este umbral. |
+
+Antes de 0.43 los parámetros se escribían en snake_case (`vector_search`, `vector_distance`, `vector_threshold`). Un backend sigue leyendo esa grafía cuando falta el nombre en camelCase, así que una petición escrita con ella sigue funcionando.
 
 Una búsqueda vectorial con un
-`vector_threshold` no tiene `meta.total`: contar las filas dentro de una distancia implica
+`vectorThreshold` no tiene `meta.total`: contar las filas dentro de una distancia implica
 calcular esa distancia para cada fila de la tabla, algo para lo que ningún índice sirve —varias
 veces el costo de la página en sí, aumentando con filas × dimensiones. `meta.hasMore` es
 exacto, al leer una fila más allá de la página. Sin un umbral, el recuento es el
@@ -96,9 +98,9 @@ POST /api/data/docs/query
 Content-Type: application/json
 
 {
-  "vector_search": "embedding",
+  "vectorSearch": "embedding",
   "vector": [0.15, 0.22, -0.05],
-  "vector_threshold": 0.8,
+  "vectorThreshold": 0.8,
   "where": { "status": ["==", "published"] },
   "limit": 10
 }

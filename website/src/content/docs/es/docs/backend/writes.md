@@ -1,5 +1,5 @@
 ---
-sourceHash: 52af98d5a42b080c
+sourceHash: aa92c8b1a6201a61
 title: Escritura a través de REST
 sidebar_label: Escritura a través de REST
 description: Claves de idempotencia, escrituras condicionales con ETag e If-Match, operaciones de campo, upserts sobre una clave natural, return=minimal y lotes entre tablas.
@@ -16,7 +16,7 @@ Más allá de los verbos, las rutas de escritura admiten cinco elementos que mod
 de una escritura. Los cinco son opcionales por solicitud, por lo que nada de lo aquí expuesto cambia
 lo que hace una solicitud que no los pide. Las rutas anidadas
 (`/api/data/authors/42/posts`) ejecutan el mismo código de escritura que las rutas raíz, por lo
-que todo lo indicado en esta sección también se aplica a ellas, excepto `?on_conflict=`.
+que todo lo indicado en esta sección también se aplica a ellas, excepto `?onConflict=`.
 
 El cuerpo de una escritura debe ser un objeto JSON. Un valor `null`, un número, una cadena o un array resulta
 en un `400 BAD_REQUEST`.
@@ -187,13 +187,13 @@ la validación a nivel de solicitud.
 
 ### Upsert sobre una clave natural
 
-`POST /api/data/:slug?on_conflict=sku` inserta la fila, o actualiza la que
+`POST /api/data/:slug?onConflict=sku` inserta la fila, o actualiza la que
 ya contiene ese SKU, en lugar de fallar por el conflicto. La ruta bulk admite
 el mismo objetivo como `onConflict` junto a `upsert: true`, y lo mismo ocurre con cada operación
-`upsert` de un lote.
+`upsert` de un lote. Antes de 0.43 el parámetro de consulta era `?on_conflict=`; un backend sigue leyendo esa grafía cuando falta `onConflict`.
 
 ```bash
-curl -X POST '/api/data/products?on_conflict=sku' \
+curl -X POST '/api/data/products?onConflict=sku' \
      -d '{"sku": "LAMP-01", "name": "Desk lamp", "price": 39}'
 
 curl -X POST /api/data/products/bulk -d '{
@@ -212,7 +212,7 @@ que sí existen — de lo contrario, Postgres respondería *there is no unique o
 Especificar un objetivo sin `upsert: true` en una escritura bulk también es un `400`: ignorarlo
 silenciosamente convertiría una importación reejecutable en una que duplica datos.
 
-`?on_conflict=` se rechaza en una creación anidada (`INVALID_CONFLICT_TARGET`). La
+`?onConflict=` se rechaza en una creación anidada (`INVALID_CONFLICT_TARGET`). La
 fila con la que coincidió podría pertenecer a otro registro padre, y el upsert la movería
 bajo este. Envíe el upsert a la ruta propia de la tabla.
 
@@ -236,7 +236,7 @@ arruinaría cualquier consulta de "nuevo esta semana".
 #### No en la tabla de autenticación
 
 La tabla de autenticación (la declarada con `defineAuthTable`) rechaza un upsert por cualquier
-vía — `?on_conflict=`, `/bulk` con `upsert: true`, una operación `upsert` en `_batch`,
+vía — `?onConflict=`, `/bulk` con `upsert: true`, una operación `upsert` en `_batch`,
 el `upsert()` del SDK y el socket en tiempo real — con un `400`
 (`INVALID_CONFLICT_TARGET`). Sus filas son los usuarios, y crear uno o
 modificarlo siguen reglas diferentes: una creación calcula el hash de la contraseña, normaliza

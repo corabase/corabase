@@ -1,5 +1,5 @@
 ---
-sourceHash: 649846b8840909db
+sourceHash: 5565ae2ca966b811
 title: Accès aux champs
 sidebar_label: Accès aux champs
 description: "Permissions de lecture et d'écriture par colonne selon le rôle avec .access(), colonnes qui ne quittent jamais le serveur avec .private(), et colonnes non modifiables par les clients avec .readOnly(). Un appelant autorisé par les stratégies de la ligne ne reçoit tout de même pas une colonne que ses rôles ne lui permettent pas de lire."
@@ -107,7 +107,7 @@ Sans cela, la valeur serait lisible prédicat par prédicat : vingt requêtes é
 
 L'erreur **nomme le champ**. C'est un choix délibéré et non un oubli : le document OpenAPI publié liste chaque colonne de chaque table — il est servi par l'application et non par le routeur de données authentifié — les noms de champs sont donc déjà publics. Masquer le nom ici ne protégerait rien et répondrait à une véritable faute de frappe d'un appelant par "champ inconnu", l'incitant à chercher une faute d'orthographe inexistante. **Les noms de champs sont publics ; les valeurs des champs ne le sont pas.**
 
-Sauf pour une colonne `.private()`. OpenAPI, `describe_table` et le SDK généré l'omettent, de sorte que son nom n'est pas public, et un message "non lisible" confirmerait son existence. Un filtre, `orderBy`, `fields`, `include`, `select` d'agrégat ou `groupBy`, ou encore `vector_search` la nommant reçoit exactement la même réponse qu'un nom mal orthographié — `UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`, `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` ou `UNKNOWN_VECTOR_PROPERTY`, avec le même message et les mêmes détails — et aucune réponse de champ inconnu ne la liste parmi les champs valides.
+Sauf pour une colonne `.private()`. OpenAPI, `describe_table` et le SDK généré l'omettent, de sorte que son nom n'est pas public, et un message "non lisible" confirmerait son existence. Un filtre, `orderBy`, `fields`, `include`, `select` d'agrégat ou `groupBy`, ou encore `vectorSearch` la nommant reçoit exactement la même réponse qu'un nom mal orthographié — `UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`, `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` ou `UNKNOWN_VECTOR_PROPERTY`, avec le même message et les mêmes détails — et aucune réponse de champ inconnu ne la liste parmi les champs valides.
 
 ### Écritures
 

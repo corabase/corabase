@@ -1634,7 +1634,10 @@ export class CorabaseWebSocketClient {
         // Handle responses to pending requests
         if (requestId && this.pendingRequests.has(requestId)) {
             const pendingReq = this.pendingRequests.get(requestId)!;
-            if (type === "ERROR" || type === "AUTH_ERROR" || message.error) {
+            // `message.error` is the text a server repeats at the top of an
+            // `error` frame for an SDK older than 0.43; a newer one is not
+            // sent it, so the frame's type is what says it is an error.
+            if (type === "ERROR" || type === "AUTH_ERROR" || type === "error" || message.error) {
                 if (this.isAuthError(message)) {
                     this.pendingRequests.delete(requestId);
                     this.handleAuthFailure().then(refreshed => {
@@ -1799,7 +1802,7 @@ export class CorabaseWebSocketClient {
         // names it; without this the refusal fell through to a console warning
         // and the listener waited out the watchdog for a "timed out".
         const erroredSubscriptionId = subscriptionId ?? requestId;
-        if (erroredSubscriptionId && (type === "ERROR" || message.error)) {
+        if (erroredSubscriptionId && (type === "ERROR" || type === "error" || message.error)) {
             const collectionKey = this.backendToCollectionKey.get(erroredSubscriptionId);
             if (collectionKey) {
                 const collectionSub = this.collectionSubscriptions.get(collectionKey);

@@ -75,6 +75,29 @@ function resumableMetadataOf(form: FormData): Record<string, string> {
     return entries;
 }
 
+/**
+ * What `GET /storage/list` answers. A server of 0.43 or later answers an SDK
+ * that says it is 0.43 or later (`x-corabase-client`) the `{ data, meta }`
+ * every other list has; an older server answers `nextPageToken` inside `data`.
+ */
+type StorageListResponse =
+    | { data: StorageListResult }
+    | {
+        data: Pick<StorageListResult, "prefixes" | "items">;
+        meta: { limit: number; hasMore: boolean; nextCursor?: string };
+    };
+
+/** A listing in either shape, as the `StorageListResult` this SDK returns. */
+export function readStorageListResponse(response: StorageListResponse): StorageListResult {
+    const prefixes = response.data?.prefixes ?? [];
+    const items = response.data?.items ?? [];
+    if ("meta" in response && response.meta) {
+        return { prefixes, items, ...(response.meta.nextCursor ? { nextPageToken: response.meta.nextCursor } : {}) };
+    }
+    const nextPageToken = "nextPageToken" in response.data ? response.data.nextPageToken : undefined;
+    return { prefixes, items, ...(nextPageToken ? { nextPageToken } : {}) };
+}
+
 export function createStorage(transport: Transport, storageId?: string): ClientStorageSource {
     // Keyed by `[bucket/]keyOrUrl`; an entry lives until its download token
     // expires (public URLs: until evicted), is dropped by `deleteObject`, and
@@ -368,13 +391,24 @@ export function createStorage(transport: Transport, storageId?: string): ClientS
         const params = new URLSearchParams();
         if (prefix) params.set("prefix", prefix);
         if (options?.bucket) params.set("bucket", options.bucket);
-        if (options?.maxResults) params.set("maxResults", String(options.maxResults));
-        if (options?.pageToken) params.set("pageToken", options.pageToken);
+        // The page in both spellings: `limit` and `after` are the names a
+        // server of 0.43 or later reads first, and `maxResults` and
+        // `pageToken` the only ones an older server reads. Sent the new way
+        // alone, an older server would ignore the cursor and hand back its
+        // first page forever.
+        if (options?.maxResults) {
+            params.set("limit", String(options.maxResults));
+            params.set("maxResults", String(options.maxResults));
+        }
+        if (options?.pageToken) {
+            params.set("after", options.pageToken);
+            params.set("pageToken", options.pageToken);
+        }
 
         if (storageId) params.set("storageId", storageId);
 
-        const result = await transport.request<{ data: StorageListResult }>(`/storage/list?${params.toString()}`);
-        return result.data;
+        const result = await transport.request<StorageListResponse>(`/storage/list?${params.toString()}`);
+        return readStorageListResponse(result);
     }
 
     return {

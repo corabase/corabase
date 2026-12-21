@@ -92,6 +92,33 @@ describe("unmatched realtime error frames", () => {
         errorSpy.mockRestore();
     });
 
+    it("tells a refused subscription's listeners from the 1.0 error frame, which repeats no top-level error", async () => {
+        // A server answers an SDK of 0.43 or later (`client` in its
+        // AUTHENTICATE) with `payload.error` as `{ message, code }` and no
+        // top-level `error` string: the frame's type is what says it is one.
+        const { CorabaseWebSocketClient } = await import("./websocket");
+        const { FakeWS, deliver, sent } = fakeSocket();
+        const client = new CorabaseWebSocketClient({ websocketUrl: "ws://localhost:3000", WebSocket: FakeWS });
+        client.ensureConnected();
+        await jest.advanceTimersByTimeAsync(1);
+
+        const onError = jest.fn();
+        client.listenCollection({ path: "nope" }, () => undefined, onError);
+        const subscribe = sent.find((frame) => frame.type === "subscribe_collection");
+        const subscriptionId = (subscribe?.payload as { subscriptionId: string }).subscriptionId;
+
+        deliver({
+            type: "error",
+            subscriptionId,
+            payload: { error: { message: "Table not found: 'nope'.", code: "TABLE_NOT_FOUND" } }
+        });
+
+        expect(onError).toHaveBeenCalledTimes(1);
+        const error = onError.mock.calls[0][0] as Error & { code?: string };
+        expect(error.message).toBe("Table not found: 'nope'.");
+        expect(error.code).toBe("TABLE_NOT_FOUND");
+    });
+
     it("surfaces a channel rate-limit refusal that matches no waiter", async () => {
         const { deliver } = await connect();
 

@@ -254,6 +254,8 @@ PUT /api/data/:slug/:id
 ?limit
 ?not
 ?offset
+?on_conflict
+?onConflict
 ?or
 ?orderBy
 ?page
@@ -264,6 +266,9 @@ PUT /api/data/:slug/:id
 ?vector_distance
 ?vector_search
 ?vector_threshold
+?vectorDistance
+?vectorSearch
+?vectorThreshold
 ?where
 
 ## errors
@@ -307,6 +312,7 @@ CONTRACT_UNAVAILABLE
 CRON_JOB_ALREADY_EXECUTING 409
 CSRF_REFUSED 403
 CURSOR_WITH_OFFSET 400
+DATABASE_SCHEMA_STALE 500
 DATABASE_UNAVAILABLE 503
 DB_CONNECT_TIMEOUT
 DB_CONNECTIONS_EXHAUSTED 503

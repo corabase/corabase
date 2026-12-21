@@ -614,6 +614,41 @@ vector: "nope" })).toThrow(/`vector` format/);
         })).toThrow(/`vector_distance`: manhattan/);
     });
 
+    it("reads the camelCase names, the grammar's spelling since 0.43", () => {
+        const result = parseQueryOptions({
+            vectorSearch: "embedding",
+            vector: "[0.1,0.2,0.3]",
+            vectorDistance: "l2",
+            vectorThreshold: "0.8"
+        });
+        expect(result.vectorSearch).toEqual({
+            property: "embedding",
+            vector: [0.1, 0.2, 0.3],
+            distance: "l2",
+            threshold: 0.8
+        });
+    });
+
+    it("prefers the camelCase name when both spellings are sent, and quotes back the one it read", () => {
+        const result = parseQueryOptions({
+            vectorSearch: "embedding",
+            vector_search: "other",
+            vector: "[0.1]",
+            vectorDistance: "inner_product",
+            vector_distance: "l2"
+        });
+        expect(result.vectorSearch).toMatchObject({ property: "embedding", distance: "inner_product" });
+        expect(() => parseQueryOptions({ vectorSearch: "embedding", vector: "[0.1]", vectorDistance: "manhattan" }))
+            .toThrow(/`vectorDistance`: manhattan/);
+        expect(() => parseQueryOptions({ vectorSearch: "embedding", vector: "[0.1]", vectorThreshold: "high" }))
+            .toThrow(/`vectorThreshold`/);
+    });
+
+    it("reads neither spelling as a filter on a column of that name", () => {
+        const result = parseQueryOptions({ vectorSearch: "embedding", vector: "[0.1]", onConflict: "email", on_conflict: "email" });
+        expect(result.where ?? {}).toEqual({});
+    });
+
     it("ignores vector params unless both vector_search and vector are present", () => {
         // Half a vector search is not a vector search — and not an error either.
         expect(parseQueryOptions({ vector: "garbage" }).vectorSearch).toBeUndefined();

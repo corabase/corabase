@@ -1,5 +1,5 @@
 ---
-sourceHash: a47d4f788027a67a
+sourceHash: e6a1e7cc5ca8968f
 title: KI & Agenten
 sidebar_label: Übersicht
 description: Was Corabase für KI-Coding-Assistenten und autonome Agenten bereitstellt – ein MCP-Server, projektlokale Agent Skills, vorgefertigte Anweisungsdateien und das Berechtigungsmodell, das bestimmt, worauf ein Agent tatsächlich zugreifen kann.
@@ -76,7 +76,7 @@ Dies ist bereits dokumentiert, und zwar an zwei Stellen:
 - [Querying Data → Vector Search](/docs/sdk/aggregates-and-search#vector-search) – die SDK-Methode,
   das `_distance`-Feld, das jeder Zeile hinzugefügt wird, und die Besonderheiten
 - [REST API → Vector Search](/docs/backend/api#vector-search) – die
-  Abfrageparameter `vector_search`, `vector`, `vector_distance` und `vector_threshold`
+  Abfrageparameter `vectorSearch`, `vector`, `vectorDistance` und `vectorThreshold`
 
 Drei Dinge, die man vor dem Entwurf wissen sollte. **Corabase speichert und durchsucht
 Embeddings; es berechnet sie nicht** – es gibt in Corabase weder einen Embedding-Provider

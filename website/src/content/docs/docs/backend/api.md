@@ -158,7 +158,7 @@ what a list request costs. `?count=none` (`GET /api/data/orders?count=none`)
 skips it: no `meta.total`, while `meta.hasMore` stays exact (the read asks for one
 row past the page). `?count=exact` is the default; any other value is a 400
 `INVALID_COUNT`. A `?distinct=true` read is never counted, and neither is a
-vector search with a `vector_threshold` (see [Vector Search](/docs/backend/vector-search/)).
+vector search with a `vectorThreshold` (see [Vector Search](/docs/backend/vector-search/)).
 
 ### Cursor pagination
 
@@ -320,8 +320,8 @@ GET /api/data/products?searchString=wireless%20keyboard
 ## Vector Search
 
 A table with a `col.vector()` column takes a nearest-neighbour search on the
-listing: `?vector_search=embedding&vector=[0.15,0.22,-0.05]`, with an optional
-`vector_distance` and `vector_threshold`. The parameters, thresholds and how
+listing: `?vectorSearch=embedding&vector=[0.15,0.22,-0.05]`, with an optional
+`vectorDistance` and `vectorThreshold`. The parameters, thresholds and how
 filters behave on the index are on [Vector Search](/docs/backend/vector-search/).
 
 ## Queries too long for a URL

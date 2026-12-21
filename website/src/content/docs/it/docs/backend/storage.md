@@ -1,5 +1,5 @@
 ---
-sourceHash: 8d0fb31edb1b07dd
+sourceHash: ab3c71f571077cdf
 title: Configurazione dello storage
 sidebar_label: Configurazione dello storage
 description: Configura backend di storage su filesystem locale, compatibili con S3 o GCS/Firebase per il caricamento di file, immagini e contenuti multimediali.
@@ -99,7 +99,7 @@ image: col.storage({ path: "products/", source: "media" }),  // Routes to the "m
 | `GET` | `/api/storage/metadata/*` | Dimensioni, tipo di contenuto e metadati personalizzati di un oggetto, senza i relativi byte, più un token di download a breve durata se privato |
 | `POST` | `/api/storage/metadata` | Lo stesso per un massimo di 100 oggetti di una sorgente: corpo `{ keys, storageId? }` |
 | `DELETE` | `/api/storage/file/*` | Elimina un file |
-| `GET` | `/api/storage/list` | Elenca gli oggetti sotto un prefisso (`prefix`, `bucket`, `maxResults`, `pageToken`, `storageId`). Un valore di `maxResults` inferiore a 1 o un `pageToken` mai emesso dalla sorgente restituisce `400 INVALID_LIST_OPTIONS` |
+| `GET` | `/api/storage/list` | Elenca gli oggetti sotto un prefisso (`prefix`, `bucket`, `limit`, `after`, `storageId`). Un valore di `limit` inferiore a 1 o un `after` mai emesso dalla sorgente restituisce `400 INVALID_LIST_OPTIONS` |
 | `POST` | `/api/storage/folder` | Crea un marcatore di cartella vuota |
 | `GET` | `/api/storage/sources` | Le sorgenti di storage gestite da questo backend, per chiave |
 | `OPTIONS` | `/api/storage/tus` | Esegue una query sulle funzionalità supportate del protocollo TUS |
@@ -111,14 +111,20 @@ image: col.storage({ path: "products/", source: "media" }),  // Routes to the "m
 **Cosa restituiscono.** Un unico envelope, lo stesso utilizzato da `/api/data`: il payload si trova sotto `data`, e un errore restituisce `{ "error": { message, code, requestId } }` con i codici presenti nel [riferimento agli errori](/docs/backend/errors/). `/api/storage/file/*` costituisce l'eccezione, poiché il suo payload è il file stesso — restituisce direttamente i byte, con `Content-Type`, `Content-Length` e gli header di caching.
 
 ```json
-// GET /api/storage/list?prefix=products/images/
+// GET /api/storage/list?prefix=products/images/&limit=100
 { "data": { "items": [ { "bucket": "default", "fullPath": "products/images/a.jpg", "name": "a.jpg",
-  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] } }
+  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] },
+  "meta": { "limit": 100, "hasMore": true, "nextCursor": "products/images/a.jpg" } }
 ```
+
+Un elenco si pagina come un elenco di dati: `limit` è la dimensione della pagina (1000 se non ne invii una), e `meta.nextCursor`, presente finché `meta.hasMore` è vero, torna come `after` per la pagina successiva. Il cursore è opaco: rimandalo inalterato. L'SDK `@corabase/client` pagina per te tramite `listObjects(prefix, { maxResults, pageToken })`.
+
+Quella forma `{ data, meta }` è quella che un backend risponde a un SDK 0.43 o successivo, che si identifica in `x-corabase-client`. Qualsiasi altro chiamante riceve la risposta di prima della 0.43, con il cursore dentro `data` come `nextPageToken` e senza `meta`; i nomi di richiesta precedenti alla 0.43, `maxResults` e `pageToken`, vengono ancora letti quando mancano `limit` e `after`.
 
 Un elenco descrive ciascun file restituito: la sua dimensione `size` in byte e `updated`, data dell'ultima scrittura, su storage locale, S3 e GCS, e il suo `contentType` su storage locale e GCS. Un elenco su S3 non include il tipo, quindi su S3 questo è assente, ma `/api/storage/metadata/*` continua a fornirlo. Una cartella in `prefixes` non contiene nessuno di questi valori, così come un `StorageController` personalizzato che non li imposti.
 
 `POST /api/storage/upload` risponde con `201` fornendo `{ key, bucket, storageUrl }` dell'oggetto archiviato sotto `data`; `GET /api/storage/metadata/*` restituisce i metadati dell'oggetto e, per un oggetto privato, il `token` a breve durata; `POST /api/storage/metadata` restituisce un oggetto indicizzato dai percorsi inviati, ciascuno contenente ciò che la `GET` avrebbe risposto per esso (vedi sotto). Una cartella non è un oggetto: chiamare `/metadata` su una chiave che termina con `/` restituisce `404` su qualsiasi storage, anche dove S3 o GCS mantengono un marcatore `folder/`, pertanto non viene generato alcun token di download per un prefisso; `GET /api/storage/sources` restituisce l'array delle sorgenti configurate, con `configured: true`. In un deployment privo di storage, risponde con `200 {"data": [], "configured": false}`, mentre tutte le altre route rispondono con `501 STORAGE_NOT_CONFIGURED`. `GET /api/auth/config` segnala la stessa informazione come `storage: false`, consentendo al client di evitare la richiesta. `GET /api/storage/sources` è pubblica: risponde senza token anche quando `requireAuth` è abilitato. Elenca i nomi delle sorgenti (chiave, engine, transport ed etichetta) e mai un file, e l'SDK client la legge per configurare le proprie sorgenti, operazione che può avvenire prima dell'accesso di qualsiasi utente. Anche un'app che legge una sorgente `direct` in modo anonimo ne ha bisogno. Ogni route che elenca, legge o scrive un file mantiene la propria autenticazione. `DELETE /api/storage/file/*` e `POST /api/storage/folder` contengono solo un `message`, poiché non c'è nulla da restituire.
+Un `GET /api/storage/metadata/` o un `DELETE /api/storage/file/` che non nomina alcun oggetto viene rifiutato nell'envelope, `404 NOT_FOUND` e `400 BAD_REQUEST`, a un SDK 0.43 o successivo; qualsiasi altro chiamante riceve ancora le risposte di prima della 0.43 (`404 { "data": null, "fileNotFound": true }` e `200 { "message": "No file to delete" }`).
 
 Su S3 e GCS, un `bucket` deve essere tra quelli gestiti dalla sorgente, sia in scrittura che in lettura: un caricamento, una `POST /api/storage/folder` o un caricamento TUS che specifichi qualsiasi altro bucket restituisce `404 UNKNOWN_STORAGE_SOURCE`, analogamente a quanto fa l'elenco. Lo storage locale continua invece a creare un bucket alla sua prima scrittura.
 

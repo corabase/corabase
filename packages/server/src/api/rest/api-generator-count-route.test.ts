@@ -124,6 +124,8 @@ const MATRIX: [string, string][] = [
     ["search", "searchString=hello"],
     ["vector search", "vector_search=embedding&vector=[0.1,0.2,0.3]&vector_distance=l2"],
     ["vector search with a threshold", "vector_search=embedding&vector=[0.1,0.2,0.3]&vector_threshold=0.5"],
+    ["vector search, spelt in camelCase", "vectorSearch=embedding&vector=[0.1,0.2,0.3]&vectorDistance=l2&vectorThreshold=0.5"],
+    ["refused: vector threshold, spelt in camelCase", "vectorSearch=embedding&vector=[1,2,3]&vectorThreshold=far"],
     ["deleted", "deleted=include"],
     ["a long in list", longIn],
     ["refused: where", "where=not-json"],
@@ -227,7 +229,7 @@ describe("the OpenAPI document", () => {
 
     it("documents the parameters a count actually reads, the vector search among them", () => {
         const names = queryNames(at(spec, "paths", "/data/posts/count", "get", "parameters"));
-        for (const name of ["searchString", "where", "or", "and", "not", "vector_search", "vector", "vector_distance", "vector_threshold"]) {
+        for (const name of ["searchString", "where", "or", "and", "not", "vectorSearch", "vector", "vectorDistance", "vectorThreshold"]) {
             expect(names).toContain(name);
         }
         for (const name of ["limit", "offset", "page", "after", "orderBy", "include", "fields", "count"]) {

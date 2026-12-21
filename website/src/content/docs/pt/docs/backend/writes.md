@@ -1,5 +1,5 @@
 ---
-sourceHash: 52af98d5a42b080c
+sourceHash: aa92c8b1a6201a61
 title: Escrita via REST
 sidebar_label: Escrita via REST
 description: Chaves de idempotência, escritas condicionais com ETag e If-Match, operações de campo, upserts em chave natural, return=minimal e lotes entre tabelas.
@@ -16,7 +16,7 @@ Além dos verbos, as rotas de escrita aceitam cinco coisas que alteram a forma c
 se comporta. Todas as cinco são opcionais por requisição, portanto nada aqui altera o
 comportamento de uma requisição que não as solicita. As rotas aninhadas
 (`/api/data/authors/42/posts`) executam o mesmo código de escrita que as rotas raiz,
-portanto tudo nesta seção também se aplica a elas, exceto `?on_conflict=`.
+portanto tudo nesta seção também se aplica a elas, exceto `?onConflict=`.
 
 O corpo de uma escrita deve ser um objeto JSON. `null`, um número, uma string ou um array
 resulta em `400 BAD_REQUEST`.
@@ -187,13 +187,13 @@ a validação em nível de requisição.
 
 ### Upsert em uma chave natural
 
-`POST /api/data/:slug?on_conflict=sku` insere a linha ou atualiza aquela
+`POST /api/data/:slug?onConflict=sku` insere a linha ou atualiza aquela
 que já possui esse SKU, em vez de falhar ao encontrá-lo. A rota bulk aceita
 o mesmo destino que `onConflict` junto a `upsert: true`, assim como cada
-operação de `upsert` em um lote.
+operação de `upsert` em um lote. Antes da 0.43 o parâmetro de consulta era `?on_conflict=`; um backend ainda lê essa grafia quando `onConflict` está ausente.
 
 ```bash
-curl -X POST '/api/data/products?on_conflict=sku' \
+curl -X POST '/api/data/products?onConflict=sku' \
      -d '{"sku": "LAMP-01", "name": "Desk lamp", "price": 39}'
 
 curl -X POST /api/data/products/bulk -d '{
@@ -214,7 +214,7 @@ CONFLICT specification* de dentro de uma transação que já realizou trabalho.
 Especificar um destino sem `upsert: true` em uma escrita bulk também resulta em `400`:
 ignorá-lo silenciosamente transformaria uma importação reexecutável em uma importação que gera duplicatas.
 
-`?on_conflict=` é recusado em uma criação aninhada (`INVALID_CONFLICT_TARGET`). A
+`?onConflict=` é recusado em uma criação aninhada (`INVALID_CONFLICT_TARGET`). A
 linha correspondente poderia residir sob outro registro pai, e o upsert a moveria
 para baixo deste. Envie o upsert para a rota própria da tabela.
 
@@ -238,7 +238,7 @@ arruinaria qualquer consulta de "novos nesta semana".
 #### Não disponível na tabela de autenticação
 
 A tabela de autenticação (aquela declarada com `defineAuthTable`) recusa um upsert por qualquer
-meio — `?on_conflict=`, `/bulk` com `upsert: true`, uma operação de `upsert` no `_batch`,
+meio — `?onConflict=`, `/bulk` com `upsert: true`, uma operação de `upsert` no `_batch`,
 o `upsert()` do SDK e o socket de tempo real — com um `400`
 (`INVALID_CONFLICT_TARGET`). Suas linhas são os usuários, e criar um e
 alterar um seguem regras diferentes: uma criação gera o hash da senha, normaliza

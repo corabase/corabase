@@ -1,5 +1,5 @@
 ---
-sourceHash: 0566eb7e2481737d
+sourceHash: 06f8a34ca63c1aa1
 title: Indice degli endpoint
 sidebar_label: Indice degli endpoint
 description: Tutte le route HTTP montate da un backend Corabase — data, auth, storage, admin, meta — con il gate di ciascuna e la pagina di spiegazione.
@@ -49,7 +49,7 @@ Generati per ciascuna tabella, quindi i percorsi contengono i tuoi slug anziché
 
 Il conteggio e l'aggregazione sono route a sé stanti, registrate prima di `/:id` in modo che `aggregate` non venga interpretato come l'ID di un'entità. `?select=` e `?groupBy=` sono i loro parametri, e `select` è obbligatorio su `/aggregate`.
 
-La ricerca testuale, la ricerca vettoriale, l'inclusione di relazioni e la selezione dei campi *sono* parametri di query su `GET /api/data/:slug` anziché route separate — `searchString`, `vector_search`, `include`, `fields`. Vedi [API REST](/docs/backend/api/).
+La ricerca testuale, la ricerca vettoriale, l'inclusione di relazioni e la selezione dei campi *sono* parametri di query su `GET /api/data/:slug` anziché route separate — `searchString`, `vectorSearch`, `include`, `fields`. Vedi [API REST](/docs/backend/api/).
 
 Un progetto che non dichiara tabelle e non ne esegue l'introspezione gestisce questo prefisso restituendo un unico `404 NO_TABLES`. Vedi [Solo backend](/docs/getting-started/headless/).
 

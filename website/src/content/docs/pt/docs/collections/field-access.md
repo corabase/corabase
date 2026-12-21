@@ -1,5 +1,5 @@
 ---
-sourceHash: 649846b8840909db
+sourceHash: 5565ae2ca966b811
 title: Acesso a campos
 sidebar_label: Acesso a campos
 description: "Permissões de leitura e gravação por coluna por função com .access(), colunas que nunca saem do servidor com .private() e colunas que clientes não podem gravar com .readOnly(). Um chamador liberado pelas políticas da linha ainda assim não recebe uma coluna que suas funções não possam ler."
@@ -151,7 +151,7 @@ levando-o a procurar um erro de ortografia inexistente. **Os nomes dos campos s�
 
 Exceto para colunas `.private()`. O OpenAPI, `describe_table` e o SDK gerado as omitem, de modo que
 seus nomes não são públicos, e responder com "não legível" confirmaria que elas existem. Um filtro,
-`orderBy`, `fields`, `include`, `select` agregado ou `groupBy`, ou `vector_search` que nomeie uma coluna privada
+`orderBy`, `fields`, `include`, `select` agregado ou `groupBy`, ou `vectorSearch` que nomeie uma coluna privada
 recebe exatamente a mesma resposta dada a um nome incorreto — `UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`,
 `UNKNOWN_FIELD`, `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` ou `UNKNOWN_VECTOR_PROPERTY`, com a mesma
 mensagem e detalhes — e nenhuma resposta de campo desconhecido a listará entre os campos válidos.

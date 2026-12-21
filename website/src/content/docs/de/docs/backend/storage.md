@@ -1,5 +1,5 @@
 ---
-sourceHash: 8d0fb31edb1b07dd
+sourceHash: ab3c71f571077cdf
 title: Speicher-Konfiguration
 sidebar_label: Speicher-Konfiguration
 description: Konfigurieren Sie lokales Dateisystem, S3-kompatible oder GCS/Firebase Storage-Backends für Datei-Uploads, Bilder und Medien.
@@ -99,7 +99,7 @@ image: col.storage({ path: "products/", source: "media" }),  // Routes to the "m
 | `GET` | `/api/storage/metadata/*` | Größe, Content-Type und benutzerdefinierte Metadaten eines Objekts ohne dessen Bytes, plus ein kurzlebiges Download-Token, wenn es privat ist |
 | `POST` | `/api/storage/metadata` | Dasselbe für bis zu 100 Objekte einer Quelle: Body `{ keys, storageId? }` |
 | `DELETE` | `/api/storage/file/*` | Datei löschen |
-| `GET` | `/api/storage/list` | Objekte unter einem Präfix auflisten (`prefix`, `bucket`, `maxResults`, `pageToken`, `storageId`). Ein `maxResults` kleiner als 1 oder ein `pageToken`, der von der Quelle nie ausgestellt wurde, führt zu `400 INVALID_LIST_OPTIONS` |
+| `GET` | `/api/storage/list` | Objekte unter einem Präfix auflisten (`prefix`, `bucket`, `limit`, `after`, `storageId`). Ein `limit` kleiner als 1 oder ein `after`, das von der Quelle nie ausgestellt wurde, führt zu `400 INVALID_LIST_OPTIONS` |
 | `POST` | `/api/storage/folder` | Leere Verzeichnismarkierung erstellen |
 | `GET` | `/api/storage/sources` | Die Speicherquellen, die dieses Backend bereitstellt, nach Schlüssel |
 | `OPTIONS` | `/api/storage/tus` | Unterstützte TUS-Protokollfunktionen abfragen |
@@ -111,14 +111,20 @@ image: col.storage({ path: "products/", source: "media" }),  // Routes to the "m
 **Was sie antworten.** Ein Umschlag (Envelope), derselbe, den auch `/api/data` verwendet: Die Nutzlast befindet sich unter `data`, und ein Fehler ist `{ "error": { message, code, requestId } }` mit den Codes aus der [Fehlerreferenz](/docs/backend/errors/). `/api/storage/file/*` ist die Ausnahme, da dessen Nutzlast die Datei selbst ist — es antwortet mit den Bytes samt `Content-Type`, `Content-Length` und den Caching-Headern.
 
 ```json
-// GET /api/storage/list?prefix=products/images/
+// GET /api/storage/list?prefix=products/images/&limit=100
 { "data": { "items": [ { "bucket": "default", "fullPath": "products/images/a.jpg", "name": "a.jpg",
-  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] } }
+  "size": 48213, "updated": "2026-10-01T12:00:00.000Z", "contentType": "image/jpeg" } ], "prefixes": [] },
+  "meta": { "limit": 100, "hasMore": true, "nextCursor": "products/images/a.jpg" } }
 ```
+
+Eine Auflistung blättert wie eine Datenauflistung: `limit` ist die Seitengröße (1000, wenn Sie keine senden), und `meta.nextCursor`, vorhanden solange `meta.hasMore` wahr ist, geht als `after` für die nächste Seite zurück. Der Cursor ist opak: geben Sie ihn unverändert zurück. Das `@corabase/client`-SDK blättert für Sie über `listObjects(prefix, { maxResults, pageToken })`.
+
+Diese `{ data, meta }`-Form beantwortet ein Backend einem SDK ab 0.43, das sich in `x-corabase-client` nennt. Jeder andere Aufrufer erhält die Antwort wie vor 0.43, mit dem Cursor in `data` als `nextPageToken` und ohne `meta`; die Anfragenamen vor 0.43, `maxResults` und `pageToken`, werden weiterhin gelesen, wenn `limit` und `after` fehlen.
 
 Ein Listing beschreibt jede zurückgegebene Datei: ihre `size` in Bytes und `updated`, wann sie zuletzt geschrieben wurde, bei lokalem Speicher, S3 und GCS, sowie ihren `contentType` bei lokalem Speicher und GCS. Ein S3-Listing enthält den Typ nicht, daher fehlt er bei S3 und `/api/storage/metadata/*` gibt ihn weiterhin an. Ein Ordner in `prefixes` enthält keines davon, ebenso wenig wie ein benutzerdefinierter `StorageController`, der sie nicht setzt.
 
 `POST /api/storage/upload` antwortet mit `201` und dem `{ key, bucket, storageUrl }` des gespeicherten Objekts unter `data`; `GET /api/storage/metadata/*` mit den Metadaten des Objekts und, bei einem privaten Objekt, dem kurzlebigen `token`; `POST /api/storage/metadata` mit einem Objekt, dessen Schlüssel die übergebenen Pfade sind, wobei jeder Eintrag das enthält, was das `GET` dafür geantwortet hätte (siehe unten). Ein Ordner ist kein Objekt: `/metadata` auf einem Schlüssel, der mit `/` endet, liefert auf jedem Speicher `404`, selbst wenn S3 oder GCS eine `folder/`-Markierung vorhalten, sodass für ein Präfix kein Download-Token erzeugt wird; `GET /api/storage/sources` gibt das Array der konfigurierten Quellen mit `configured: true` zurück. Bei einem Deployment ganz ohne Speicher antwortet es mit `200 {"data": [], "configured": false}`, während jede andere Route `501 STORAGE_NOT_CONFIGURED` zurückgibt. `GET /api/auth/config` meldet dieselbe Tatsache als `storage: false`, sodass ein Client sich die Anfrage sparen kann. `GET /api/storage/sources` ist öffentlich: Es antwortet auch dann ohne Token, wenn `requireAuth` aktiviert ist. Es nennt die Quellen (ihren Schlüssel, ihre Engine, ihren Transport und ihr Label) und niemals eine Datei, und das Client-SDK liest es aus, um seine Quellen zu verdrahten, was geschehen kann, bevor sich jemand angemeldet hat. Eine App, die eine `direct`-Quelle anonym liest, benötigt dies ebenfalls. Jede Route, die eine Datei auflistet, liest oder schreibt, behält ihre Authentifizierung bei. `DELETE /api/storage/file/*` und `POST /api/storage/folder` enthalten lediglich eine `message`, da es nichts zurückzugeben gibt.
+Ein `GET /api/storage/metadata/` oder ein `DELETE /api/storage/file/`, das kein Objekt nennt, wird einem SDK ab 0.43 im Envelope abgelehnt, mit `404 NOT_FOUND` bzw. `400 BAD_REQUEST`; jeder andere Aufrufer erhält weiterhin die Antworten wie vor 0.43 (`404 { "data": null, "fileNotFound": true }` und `200 { "message": "No file to delete" }`).
 
 Auf S3 und GCS muss ein `bucket` einer sein, den die Quelle bedient, sowohl bei Schreib- als auch bei Leseoperationen: Ein Upload, ein `POST /api/storage/folder` oder ein TUS-Upload, der einen anderen Bucket angibt, antwortet mit `404 UNKNOWN_STORAGE_SOURCE`, genau wie das Listing. Lokaler Speicher erstellt beim ersten Schreibvorgang weiterhin einen Bucket.
 

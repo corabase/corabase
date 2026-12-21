@@ -1,5 +1,5 @@
 ---
-sourceHash: 52af98d5a42b080c
+sourceHash: aa92c8b1a6201a61
 title: Écriture via REST
 sidebar_label: Écriture via REST
 description: Clés d'idempotence, écritures conditionnelles avec ETag et If-Match, opérations de champ, upserts sur clé naturelle, return=minimal et lots multi-tables.
@@ -9,7 +9,7 @@ Les verbes sont détaillés sur la page [REST API](/docs/backend/api/). Celle-ci
 
 ## Écriture
 
-Au-delà des verbes, les routes d'écriture acceptent cinq éléments qui modifient le comportement d'une écriture. Tous les cinq sont activables par requête, donc rien ici ne modifie ce que fait une requête qui ne les demande pas. Les routes imbriquées (`/api/data/authors/42/posts`) exécutent le même code d'écriture que les routes racines, donc tout ce qui figure dans cette section s'applique également à elles, à l'exception de `?on_conflict=`.
+Au-delà des verbes, les routes d'écriture acceptent cinq éléments qui modifient le comportement d'une écriture. Tous les cinq sont activables par requête, donc rien ici ne modifie ce que fait une requête qui ne les demande pas. Les routes imbriquées (`/api/data/authors/42/posts`) exécutent le même code d'écriture que les routes racines, donc tout ce qui figure dans cette section s'applique également à elles, à l'exception de `?onConflict=`.
 
 Le corps d'une écriture doit être un objet JSON. `null`, un nombre, une chaîne ou un tableau renvoie un `400 BAD_REQUEST`.
 
@@ -94,10 +94,10 @@ Une opération est soumise à la `validation` de la propriété tout comme le se
 
 ### Upsert sur une clé naturelle
 
-`POST /api/data/:slug?on_conflict=sku` insère la ligne ou met à jour celle qui contient déjà ce SKU, au lieu d'échouer. La route bulk accepte la même cible sous la forme de `onConflict` aux côtés de `upsert: true`, tout comme chaque opération `upsert` d'un lot.
+`POST /api/data/:slug?onConflict=sku` insère la ligne ou met à jour celle qui contient déjà ce SKU, au lieu d'échouer. La route bulk accepte la même cible sous la forme de `onConflict` aux côtés de `upsert: true`, tout comme chaque opération `upsert` d'un lot. Avant 0.43, le paramètre de requête s'écrivait `?on_conflict=` ; un backend lit encore cette graphie quand `onConflict` est absent.
 
 ```bash
-curl -X POST '/api/data/products?on_conflict=sku' \
+curl -X POST '/api/data/products?onConflict=sku' \
      -d '{"sku": "LAMP-01", "name": "Desk lamp", "price": 39}'
 
 curl -X POST /api/data/products/bulk -d '{
@@ -111,7 +111,7 @@ La cible doit comporter une garantie d'unicité sur laquelle la base de données
 
 Nommer une cible sans `upsert: true` lors d'une écriture bulk renvoie également un `400` : l'ignorer silencieusement transformerait un import rejouable en un import créant des doublons.
 
-`?on_conflict=` est refusé lors d'une création imbriquée (`INVALID_CONFLICT_TARGET`). La ligne correspondante pourrait appartenir à un autre parent, et l'upsert la déplacerait sous celui-ci. Envoyez l'upsert sur la route propre à la table.
+`?onConflict=` est refusé lors d'une création imbriquée (`INVALID_CONFLICT_TARGET`). La ligne correspondante pourrait appartenir à un autre parent, et l'upsert la déplacerait sous celui-ci. Envoyez l'upsert sur la route propre à la table.
 
 Un upsert qui rencontre une ligne stockée constitue une mise à jour de celle-ci. Le serveur lit la ligne désignée par la clé, dans le périmètre de l'appelant et au sein de la transaction d'écriture, puis exécute la mise à jour habituelle : les champs présents dans le corps sont écrits, ceux laissés de côté conservent leurs valeurs enregistrées plutôt que d'être réinitialisés à leur `.default()`, `beforeSave` et `afterSave` reçoivent `status: "existing"` avec les valeurs précédentes, et l'historique enregistre une mise à jour. Une ligne que la lecture ne pouvait pas voir, ou une ligne insérée simultanément, est tout de même interceptée par `ON CONFLICT … DO UPDATE`, qui ne définit que ce que le corps et les hooks ont écrit, ainsi que les horodatages `.onUpdateNow()`. Une clé désignant une ligne située en dehors du périmètre `beforeQuery` de l'appelant renvoie un `404`. Une clé appartenant à une ligne dans la [corbeille](/docs/collections/soft-delete/) renvoie `409 ROW_IN_TRASH` et n'écrit rien : restaurez d'abord la ligne ou purgez-la.
 
@@ -119,7 +119,7 @@ Une ligne qui existait déjà conserve son horodatage `.onCreateNow()` et son cr
 
 #### Pas sur la table d'authentification
 
-La table d'authentification (déclarée avec `defineAuthTable`) refuse les upserts par tous les moyens d'accès — `?on_conflict=`, `/bulk` avec `upsert: true`, une opération `upsert` dans `_batch`, la méthode `upsert()` du SDK et le socket temps réel — avec un code `400` (`INVALID_CONFLICT_TARGET`). Ses lignes représentent les utilisateurs, et en créer un ou en modifier un répond à des règles différentes : une création hache le mot de passe, normalise l'e-mail, exécute `onCreateUser` et envoie l'invitation, tandis qu'une mise à jour ne peut pas rétrograder le dernier administrateur. Un upsert ne sait de quel cas il s'agit qu'au cours de l'écriture, trop tard pour appliquer l'un ou l'autre. Créez les utilisateurs avec un simple `POST` et modifiez-les avec `PATCH`.
+La table d'authentification (déclarée avec `defineAuthTable`) refuse les upserts par tous les moyens d'accès — `?onConflict=`, `/bulk` avec `upsert: true`, une opération `upsert` dans `_batch`, la méthode `upsert()` du SDK et le socket temps réel — avec un code `400` (`INVALID_CONFLICT_TARGET`). Ses lignes représentent les utilisateurs, et en créer un ou en modifier un répond à des règles différentes : une création hache le mot de passe, normalise l'e-mail, exécute `onCreateUser` et envoie l'invitation, tandis qu'une mise à jour ne peut pas rétrograder le dernier administrateur. Un upsert ne sait de quel cas il s'agit qu'au cours de l'écriture, trop tard pour appliquer l'un ou l'autre. Créez les utilisateurs avec un simple `POST` et modifiez-les avec `PATCH`.
 
 ### `Prefer: return=minimal`
 

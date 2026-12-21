@@ -37,6 +37,7 @@ import { bearerTokenAuth as jwtRequireAuth, optionalAuth as jwtOptionalAuth, que
 import { adapterRefusal } from "../auth/adapter-middleware";
 import { jwtOf, type JwtService } from "../auth/jwt";
 import { ApiError, declaredErrorAnswer, errorHandler } from "../api/errors";
+import { requestReadsNewWireShapes } from "../api/wire-shapes";
 import { logger } from "../utils/logger";
 import { HonoEnv } from "../api/types";
 import { parseTransformOptions, transformImage, transformContentType, isTransformableImage, imageTransformsAvailable, TransformCache, InvalidTransformOptionsError, TransformOverloadedError, UntransformableImageError, type ImageTransformOptions } from "./image-transform";
@@ -350,14 +351,17 @@ function downloadTokenTtlOrThrow(value: number | undefined): number {
  * it was given — a `while (pageToken)` that never ends — and a negative one
  * reached S3 as `MaxKeys`. Absent or empty is the controller's default.
  */
-function maxResultsOrBadRequest(raw: string | undefined): number | undefined {
+function maxResultsOrBadRequest(raw: string | undefined, name = "maxResults"): number | undefined {
     if (raw === undefined || raw === "") return undefined;
     const value = /^\d+$/.test(raw) ? parseInt(raw, 10) : NaN;
     if (!(value >= 1)) {
-        throw new ApiError(400, "INVALID_LIST_OPTIONS", `maxResults must be a whole number of at least 1, got "${raw}".`, undefined, true);
+        throw new ApiError(400, "INVALID_LIST_OPTIONS", `${name} must be a whole number of at least 1, got "${raw}".`, undefined, true);
     }
     return value;
 }
+
+/** The page size a listing that names none gets: every controller's default. */
+const DEFAULT_STORAGE_LIST_LIMIT = 1000;
 
 /**
  * Parse image transform query parameters, answering 400 when they are out of
@@ -1324,6 +1328,10 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
     router.get("/metadata/*", fileTokenAuth, publicObjectAuth, readAuthMiddleware, async (c) => {
         const rawPath = storageRequestWildcard(c);
         if (!rawPath) {
+            // A request that names no object is answered as a missing one.
+            // An SDK of 0.43 or later reads the error envelope every other 404
+            // here answers; an older one was told this, and still is.
+            if (requestReadsNewWireShapes(c)) throw ApiError.notFound("File not found");
             return c.json({ data: null, fileNotFound: true }, 404);
         }
 
@@ -1405,6 +1413,13 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
     router.delete("/file/*", writeAuthMiddleware, async (c) => {
         const rawPath = storageRequestWildcard(c);
         if (!rawPath) {
+            // A delete that names no file is a malformed request. An SDK of
+            // 0.43 or later is told so in the error envelope; an older caller
+            // gets the 200 it always got. (The SDK never sends one: it returns
+            // before the request when the path is empty.)
+            if (requestReadsNewWireShapes(c)) {
+                throw new ApiError(400, "BAD_REQUEST", "Name the file to delete: DELETE /storage/file/<path>.", undefined, true);
+            }
             return c.json({ message: "No file to delete" });
         }
 
@@ -1440,8 +1455,13 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
         // A listing is the read half of the same unvalidated parameter:
         // `?bucket=../../..` enumerated arbitrary directories on the pod,
         // including the TUS temp directory next to the buckets.
-        const maxResults = maxResultsOrBadRequest(c.req.query("maxResults"));
-        const pageToken = c.req.query("pageToken") || undefined;
+        //
+        // The page is asked for as `limit` and `after`, the data API's names;
+        // `maxResults` and `pageToken`, which every SDK before 0.43 sends, are
+        // read when the new name is absent.
+        const limitParam = c.req.query("limit") !== undefined ? "limit" : "maxResults";
+        const maxResults = maxResultsOrBadRequest(c.req.query(limitParam), limitParam);
+        const pageToken = c.req.query("after") || c.req.query("pageToken") || undefined;
         const storageId = c.req.query("storageId");
         const resolved = resolveController(storageId);
         const bucket = servedBucketOrRefuse(canonicalBucketOrBadRequest(c.req.query("bucket")), resolved, sourceKeys());
@@ -1467,6 +1487,19 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
             throw err;
         });
 
+        // `{ data, meta }`, the shape of every other list, to an SDK of 0.43
+        // or later; an older caller reads `nextPageToken` inside `data`, and
+        // still gets it there.
+        if (requestReadsNewWireShapes(c)) {
+            return c.json({
+                data: { prefixes: result.prefixes, items: result.items },
+                meta: {
+                    limit: maxResults ?? DEFAULT_STORAGE_LIST_LIMIT,
+                    hasMore: result.nextPageToken !== undefined && result.nextPageToken !== "",
+                    ...(result.nextPageToken ? { nextCursor: result.nextPageToken } : {})
+                }
+            });
+        }
         return c.json({ data: result });
     });
 

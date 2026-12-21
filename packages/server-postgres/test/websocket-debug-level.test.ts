@@ -18,6 +18,10 @@ jest.mock("ws", () => ({
  */
 jest.mock("@corabase/server", () => ({
     extractUserFromToken: () => ({ uid: "u-1", roles: [] }),
+    // The real rule: which shape an error frame takes follows the SDK
+    // version the AUTHENTICATE frame names, as on HTTP.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    clientReadsNewWireShapes: require("../../server/src/api/wire-shapes").clientReadsNewWireShapes,
     safeCompare: (a: string, b: string) => a === b,
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     logger: require("../../server/src/utils/logger").logger,

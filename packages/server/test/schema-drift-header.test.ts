@@ -63,6 +63,17 @@ describe("x-corabase-schema drift", () => {
         expect(body.error.cause?.message).toContain("regenerate");
     });
 
+    it("calls it CLIENT_SCHEMA_STALE to an SDK of 0.43 or later, SCHEMA_DRIFT to an older one", async () => {
+        const ask = async (client?: string) => (await (await app().request("/unknown-field", {
+            headers: { [SCHEMA_VERSION_HEADER]: STALE, ...(client ? { "x-corabase-client": client } : {}) }
+        })).json() as Envelope).error.cause?.code;
+
+        expect(await ask("js/0.43.0")).toBe("CLIENT_SCHEMA_STALE");
+        expect(await ask("js/1.0.0")).toBe("CLIENT_SCHEMA_STALE");
+        expect(await ask("js/0.42.0")).toBe("SCHEMA_DRIFT");
+        expect(await ask()).toBe("SCHEMA_DRIFT");
+    });
+
     it("names both stamps as the cause of a 404 for a collection that moved", async () => {
         const response = await app().request("/gone", {
             headers: { [SCHEMA_VERSION_HEADER]: STALE }

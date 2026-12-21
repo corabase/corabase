@@ -534,6 +534,11 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     private clients = new Map<string, RealtimeClientSocket>();
     /** What each socket opted into when it opened — see `socket-opt-ins.ts`. */
     private clientOptIns = new Map<string, ReadonlySet<string>>();
+    /**
+     * The sockets whose SDK reads the 1.0 error frames (0.43 or later, as its
+     * `AUTHENTICATE` said). See {@link setClientWireShapes}.
+     */
+    private newWireShapeClients = new Set<string>();
 
     // Broadcast channels: channel name → set of client IDs
     private channels = new Map<string, Set<string>>();
@@ -1483,9 +1488,21 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         this.clientOptIns.set(clientId, optIns);
     }
 
+    /**
+     * Record whether this socket's SDK reads the 1.0 error frames, as its
+     * `AUTHENTICATE` named it (`client: "js/<version>"`; see
+     * `clientReadsNewWireShapes` in `@corabase/server`). Until then — and for
+     * a socket that never signs in — it is sent the frames it always was.
+     */
+    setClientWireShapes(clientId: string, newShapes: boolean): void {
+        if (newShapes) this.newWireShapeClients.add(clientId);
+        else this.newWireShapeClients.delete(clientId);
+    }
+
     async removeClient(clientId: string) {
         this.clients.delete(clientId);
         this.clientOptIns.delete(clientId);
+        this.newWireShapeClients.delete(clientId);
         this.trafficByClient.delete(clientId);
 
         // Remove all subscriptions and callbacks for this client; a group it
@@ -1575,7 +1592,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 break;
 
             default:
-                this.sendError(clientId, "Unknown message type " + message.type, message.subscriptionId);
+                this.sendError(clientId, "Unknown message type " + message.type, message.subscriptionId, undefined, undefined, "UNKNOWN_MESSAGE_TYPE");
         }
     }
 
@@ -1632,7 +1649,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 const registered = this.registry.tables().map(table => table.slug).join(", ");
                 const msg = `Table not found: '${request.path}'. Registered: [${registered}]`;
                 logger.error(`[RealtimeService] ${msg}`);
-                this.sendError(clientId, msg, subscriptionId);
+                this.sendError(clientId, msg, subscriptionId, undefined, undefined, "TABLE_NOT_FOUND");
                 return;
             }
 
@@ -1807,7 +1824,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 const registered = this.registry.tables().map(table => table.slug).join(", ");
                 const msg = `Table not found: '${request.path}'. Registered: [${registered}]`;
                 logger.error(`[RealtimeService] ${msg}`);
-                this.sendError(clientId, msg, subscriptionId);
+                this.sendError(clientId, msg, subscriptionId, undefined, undefined, "TABLE_NOT_FOUND");
                 return;
             }
 
@@ -2654,7 +2671,27 @@ roles: ["anon"] };
      *
      * Additive on the wire: a client that does not read it behaves as before.
      */
-    private sendError(clientId: string, error: string, subscriptionId?: string, code?: string, channel?: string) {
+    /**
+     * The frame a socket whose SDK reads the 1.0 shapes is sent instead (see
+     * {@link setClientWireShapes}): `payload.error` is always
+     * `{ message, code }`, as in the `ERROR` and `AUTH_ERROR` frames and the
+     * HTTP envelope, and the routing fields (`subscriptionId`, `channel`) are
+     * said once, at the top. An older SDK is sent the frame above, whose
+     * `payload.error` is a bare string when there is no code, with the text
+     * repeated in a top-level `error`. `codeIfNone` is the code the 1.0 frame
+     * carries where the older one carried none.
+     */
+    private sendError(clientId: string, error: string, subscriptionId?: string, code?: string, channel?: string, codeIfNone = "REALTIME_ERROR") {
+        if (this.newWireShapeClients.has(clientId)) {
+            const frame = {
+                type: "error" as const,
+                ...(subscriptionId !== undefined && { subscriptionId }),
+                ...(channel !== undefined && { channel }),
+                payload: { error: { message: error, code: code ?? codeIfNone } }
+            };
+            this.sendMessage(clientId, frame);
+            return;
+        }
         const message = {
             type: "error" as const,
             subscriptionId,

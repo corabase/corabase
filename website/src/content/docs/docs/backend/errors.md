@@ -14,9 +14,9 @@ code is neither.
 ```json
 {
   "error": {
-    "message": "Schema drift: table \"posts\" does not exist.",
-    "code": "SCHEMA_DRIFT",
-    "details": { "dbCode": "42P01" },
+    "message": "Cannot complete operation: a unique constraint (products_sku_key) was violated in \"products\".",
+    "code": "PG_23505",
+    "details": { "dbCode": "23505" },
     "requestId": "6f1b2f3e-8a0c-4d1b-9c3e-2a5b7c9d1e0f"
   }
 }
@@ -29,6 +29,82 @@ code is neither.
 - **`details`** — optional, and never guaranteed. See the rules below.
 - **`requestId`** — present whenever the request passed through the request-ID
   middleware, which is every route under `basePath`.
+- **`cause`** — optional, on a `400` or a `404` only. Why the request was going
+  to fail whatever it asked for. See [`cause`](#cause) below.
+
+The envelope is published as a JSON Schema,
+[`https://corabase.dev/schemas/error-envelope.json`](https://corabase.dev/schemas/error-envelope.json).
+Every route under `/api` answers it, storage included, except `/api/admin/*`
+and the OAuth routes that answer the shapes their RFCs define:
+`/api/oauth/token`, `/api/oauth/revoke`, `/api/oauth/register`,
+`/api/oauth/authorize`, `/api/oauth/grants` and `/api/auth/device/token`
+(`{ "error": "invalid_grant", "error_description": "…" }`).
+
+### `cause`
+
+<span class="since-badge" data-since="0.43">Since 0.43</span>
+
+A generated SDK stamps every request with the schema it was generated against
+(`x-corabase-schema`). When that stamp is older than the backend's schema, a
+`400` naming an unknown field, or a `404` for a table that moved, is very
+likely a rename the client was never regenerated for. The backend says so
+beside the error, which is otherwise unchanged:
+
+```json
+{
+  "error": {
+    "message": "Unknown field \"authorName\" on table \"posts\"",
+    "code": "UNKNOWN_FILTER_FIELD",
+    "cause": {
+      "code": "CLIENT_SCHEMA_STALE",
+      "message": "This client was generated against schema v1:0a1b…; this backend serves v1:9f8e…. …",
+      "clientSchema": "v1:0a1b…",
+      "serverSchema": "v1:9f8e…"
+    }
+  }
+}
+```
+
+`CLIENT_SCHEMA_STALE` is the only cause today. The fix is on the client:
+`cora generate-sdk`, then rebuild. A cause never turns a request that would
+have succeeded into a refusal, and never appears on a `5xx`. A caller may
+ignore a cause whose code it does not know.
+
+### Which SDK gets which codes
+
+<span class="since-badge" data-since="0.43">Since 0.43</span>
+
+A deployed frontend keeps the SDK it was built with while the backend under it
+is upgraded, so a backend answers a changed code only to an SDK that reads it.
+The SDK names itself on every request (`x-corabase-client: js/<version>`). An
+SDK of 0.43 or later is told `DATABASE_SCHEMA_STALE` and `CLIENT_SCHEMA_STALE`;
+anything older, including a caller that sends no `x-corabase-client`, is told
+`SCHEMA_DRIFT` for both, as it always was. Code that reads the code directly,
+rather than through the SDK, should accept all three.
+
+### On the realtime socket
+
+The socket carries errors in three frame types: `AUTH_ERROR` (a sign-in
+refused, or a session that ended), `ERROR` (a request refused, carrying the
+`requestId` of the frame it answers) and `error` (a subscription or a channel
+refused). All three carry the envelope's `error` object in `payload`, with the
+request, subscription or channel they are about at the top:
+
+```json
+{
+  "type": "error",
+  "subscriptionId": "sub_42",
+  "payload": { "error": { "message": "Table not found: 'postz'.", "code": "TABLE_NOT_FOUND" } }
+}
+```
+
+The frame is published as a JSON Schema,
+[`https://corabase.dev/schemas/socket-error-frame.json`](https://corabase.dev/schemas/socket-error-frame.json).
+That shape is sent to an SDK of 0.43 or later, which names itself in its
+`AUTHENTICATE` frame (`client: "js/<version>"`). A socket whose SDK is older,
+or that has not signed in, is sent the frames it always was: an `error`
+frame's `payload.error` is a bare string when there is no code, repeated as a
+top-level `error`, and a channel is named inside `payload` as well.
 
 ### `X-Request-ID`
 
@@ -182,6 +258,8 @@ the ID you got. Read the response header.
 
 ## Data, queries and writes
 
+<span class="since-badge" data-since="0.43">Since 0.43</span>
+
 | Code | Status | Means | Do |
 | --- | --- | --- | --- |
 | `AGGREGATE_MASKED_BY_AFTER_READ` | 400 | An aggregate other than `count()` without `groupBy` on a table an `afterRead` hook rewrites (global, table or a column's `.transform()`). An aggregate reads the stored values and never runs the hook, so a sum, minimum, maximum, field count or group would read what the hook hides. | Use `count()` without `groupBy`, or read the rows, which pass through the hook. |
@@ -205,7 +283,7 @@ the ID you got. Read the response header.
 | `DB_CONNECT_TIMEOUT` | 503 | Opening a new database connection took longer than `DB_POOL_CONNECT_TIMEOUT`: the database is slow to accept connections, or far away. Sent with `Retry-After`. | Retry; the SDK does. Check the database's load and the network to it. |
 | `DB_PERMISSION_DENIED` | 500 | Postgres refused the statement (`42501`): either a row-level-security policy denying this role, or a missing `GRANT`. | See [Troubleshooting](/docs/troubleshooting/). |
 | `DB_POOL_EXHAUSTED` | 503 | Every pooled database connection stayed busy for `DB_POOL_CONNECT_TIMEOUT`, so this request never reached the database. Load, not a fault; sent with `Retry-After`. The server logs the remedy once a minute. | Retry; the SDK does. Raise `DB_POOL_MAX`, or find the slow queries or long transactions holding connections. |
-| `FIELD_NOT_READABLE` | 400 | A filter, `orderBy`, `fields`, aggregate `select` or `groupBy` names a field this caller's roles cannot read (`access.read`), a nested path or an aggregate sort names a relation they cannot read — or a field operation (`$inc`, `$push`, …) targets one, where a refused bound would reveal the stored value. A field no response can carry has to be one no query can interrogate, or the value is readable one predicate at a time. A filter through a relation (`author.salary`) and an aggregate sort over a relation's field (`max(staff.salary)`) are judged by the target's rule. `details.violations` names each field. The driver applies the same rule to a read made in process on a caller's behalf (`context.data` under the caller's scope), and to a vector search, include or uniqueness probe. A `.private()` column answers as if it did not exist: a filter, `orderBy`, `fields`, `include`, aggregate `select` or `groupBy`, or `vector_search` naming one gets exactly the answer a misspelt name gets (`UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`, `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` or `UNKNOWN_VECTOR_PROPERTY`), and no unknown-field answer lists one. | Drop the field from the query, or acquire the role. See [Field access](/docs/collections/field-access/). |
+| `FIELD_NOT_READABLE` | 400 | A filter, `orderBy`, `fields`, aggregate `select` or `groupBy` names a field this caller's roles cannot read (`access.read`), a nested path or an aggregate sort names a relation they cannot read — or a field operation (`$inc`, `$push`, …) targets one, where a refused bound would reveal the stored value. A field no response can carry has to be one no query can interrogate, or the value is readable one predicate at a time. A filter through a relation (`author.salary`) and an aggregate sort over a relation's field (`max(staff.salary)`) are judged by the target's rule. `details.violations` names each field. The driver applies the same rule to a read made in process on a caller's behalf (`context.data` under the caller's scope), and to a vector search, include or uniqueness probe. A `.private()` column answers as if it did not exist: a filter, `orderBy`, `fields`, `include`, aggregate `select` or `groupBy`, or `vectorSearch` naming one gets exactly the answer a misspelt name gets (`UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`, `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` or `UNKNOWN_VECTOR_PROPERTY`), and no unknown-field answer lists one. | Drop the field from the query, or acquire the role. See [Field access](/docs/collections/field-access/). |
 | `FIELD_NOT_WRITABLE` | 400 / 403 | The body sets a field this caller's roles cannot write (`access.write`). Refused rather than dropped: a write that discards a field would report success for an edit that did not happen. The same code refuses a write through a parent that sets a relation the caller may not write, and an update that sets a `softDelete` field to a value — only a delete stamps it. The realtime socket answers 403 with this code for a write through a nested path whose parent table, relation or target table is not served there, rather than pass it to the driver unjudged. `details.violations` names each field. | Remove the field, or acquire the role. A field nobody may write answers `VALIDATION_EXCLUDED_FIELDS` instead. |
 | `FILTERED_USER_WRITE` | 400 | A filtered update or delete was sent to the auth table over HTTP, whose writes are checked user by user before they run. | Read the users, then `updateMany`/`deleteMany` them by id. |
 | `FILTER_REQUIRED` | 400 | A filtered write (an update or delete by `where`/`logical`, from the SDK or the bulk routes) carries no condition, so it would address every row. Refused before anything runs. | Add a condition. To change every row on purpose, say so with one that every row meets. |
@@ -221,7 +299,7 @@ the ID you got. Read the response header.
 | `INVALID_BATCH_REF` | 400 | A `{ "$ref": "<name>.<field>" }` names no earlier operation, points forward, or asks for a field the referenced row does not have. Only backward references resolve. | Name the operation with `ref` *before* referencing it. |
 | `INVALID_BULK_BODY` | 400 | The bulk body is not the expected shape. | Send the array the route takes: `{ "rows": [...] }` to `POST /bulk`, `{ "updates": [{ "id", "data" }] }` to `PATCH /bulk`, `{ "ids": [...] }` to `POST /bulk/delete`. |
 | `INVALID_CONFLICT_RULE` | 400 | An upsert's conflict rule (keep duplicates, or replace only on a `where`) was sent without `upsert: true`, or both rules were sent together. | Send `upsert: true`, and one of the two. |
-| `INVALID_CONFLICT_TARGET` | 400 | An upsert's `on_conflict` / `onConflict` names columns carrying no uniqueness guarantee, names them without `upsert: true`, or is sent on a nested create, where a matched row would move under the new parent. Postgres would otherwise answer 42P10 from inside a transaction that has already done work. Also any upsert on the auth table, where a create and an update follow different rules. | Declare `.unique()` on the column or a `unique` index; the message lists the targets that do exist. On the users table, send a `POST` to create and a `PATCH` to update. |
+| `INVALID_CONFLICT_TARGET` | 400 | An upsert's `onConflict` (the query parameter or the bulk body's field) names columns carrying no uniqueness guarantee, names them without `upsert: true`, or is sent on a nested create, where a matched row would move under the new parent. Postgres would otherwise answer 42P10 from inside a transaction that has already done work. Also any upsert on the auth table, where a create and an update follow different rules. | Declare `.unique()` on the column or a `unique` index; the message lists the targets that do exist. On the users table, send a `POST` to create and a `PATCH` to update. |
 | `INVALID_COUNT` | 400 | `?count=` is not `exact` or `none`. Refused rather than read as the default: a mistyped `?count=nnone` would pay for the count it was written to skip. | Send `exact` (the default) or `none`. See [Skipping the count](/docs/backend/api/#skipping-the-count). |
 | `INVALID_CURSOR` | 400 | The `after` cursor cannot be read, or names a row id that does not fit the table's key columns: it was truncated, re-encoded or built by hand. A readable cursor sent with an `orderBy` other than the one it was issued under is `CURSOR_ORDER_MISMATCH`, also a 400. | Pass back `meta.nextCursor` from the previous page unchanged, with the same `orderBy` or none. See [Pagination](/docs/sdk/pagination/). |
 | `INVALID_DELETED_PARAM` | 400 | `?deleted=` is neither `include` nor `only`. Refused rather than ignored: a mistyped `?deleted=true` that quietly hid every deleted row would look like it worked and answer the opposite question. | Send `include` (live and deleted) or `only` (deleted alone). Omit it for live rows only. |
@@ -242,8 +320,8 @@ the ID you got. Read the response header.
 | `INVALID_PARAM` | 400 | A query parameter is malformed. | See the message. |
 | `INVALID_QUERY_BODY` | 400 | The body of a `POST …/query` holds a value the URL could not have carried: a list for a parameter the URL reads once (`fields`, `limit`, …), an object for a filter, or any parameter on the URL as well — a `POST …/query` reads every parameter from the body. | Spell each value as the URL does — a string, or a list for a repeated filter; `where`, `include`, `orderBy` and `vector` take JSON. See [Queries too long for a URL](/docs/backend/vector-search/#queries-too-long-for-a-url). |
 | `INVALID_VECTOR` | 400 | `?vector=` is not a JSON array of numbers. | Send `[0.1,0.2,0.3]`. |
-| `INVALID_VECTOR_DISTANCE` | 400 | `?vector_distance=` is not `cosine`, `l2` or `inner_product`. | Use one of those three. |
-| `INVALID_VECTOR_THRESHOLD` | 400 | `?vector_threshold=` is not a number. | Send a number. |
+| `INVALID_VECTOR_DISTANCE` | 400 | `?vectorDistance=` is not `cosine`, `l2` or `inner_product`. | Use one of those three. |
+| `INVALID_VECTOR_THRESHOLD` | 400 | `?vectorThreshold=` is not a number. | Send a number. |
 | `INVALID_WHERE` | 400 | `?where=` is not a JSON object mapping fields to conditions. | Send `{"status":["==","active"]}`. |
 | `KEY_IMMUTABLE` | 400 | An update names the row's key with a value other than the one it is addressed by — in the body, or written by a `beforeSave`. A row cannot move to another key: everything after the write (the read-back, `afterSave`, history, realtime) addresses it by the key it had. Refused before any hook runs, with nothing written, on every door. `details.violations` names the field. | Create the row under the new key and delete this one. Sending the key the row already has is fine. |
 | `MISSING_AGGREGATE_SELECT` | 400 | The aggregate route was called with no `?select=`. | Add one, e.g. `?select=count()`. |
@@ -263,8 +341,9 @@ the ID you got. Read the response header.
 | `RELATION_PIVOT_UNSUPPORTED` | 400 | The relation declares junction columns, but this data source cannot write them. | The link itself still works; only the payload on it does not. Check the driver's capabilities. |
 | `RELATION_SOURCE_KEY_EMPTY` | 400 | A relation write had no source key to hang the link on. | Save the parent row first. |
 | `RESULT_TOO_LARGE` | — | A statement sent over the realtime socket's `EXECUTE_SQL` — `admin.executeSql` from a client, the admin panel's catalogue reads — returned more than 128 MB of rows, so none of it was sent. Delivered as a WebSocket `ERROR` frame. The SQL console's own runs are not refused: they show the first rows. | Add a `LIMIT`, or select fewer columns, and read the result in parts. |
-| `ROW_IN_TRASH` | 409 | An upsert's key belongs to a row in the trash (a soft-deleted row still holds its key). An upsert does not write into a deleted row, on any door: REST `?on_conflict=`, `/bulk` and `/_batch` upserts, the SDK and the realtime socket. Nothing was written. | Restore the row first (an update setting the soft-delete field to `null`), or purge it with `?hard=true` and upsert again. See [Soft delete](/docs/collections/soft-delete/). |
-| `SCHEMA_DRIFT` | 500 | A table or column the code expects does not exist in the database. | `cora db push` in development; redeploy on a managed tenant. |
+| `ROW_IN_TRASH` | 409 | An upsert's key belongs to a row in the trash (a soft-deleted row still holds its key). An upsert does not write into a deleted row, on any door: REST `?onConflict=`, `/bulk` and `/_batch` upserts, the SDK and the realtime socket. Nothing was written. | Restore the row first (an update setting the soft-delete field to `null`), or purge it with `?hard=true` and upsert again. See [Soft delete](/docs/collections/soft-delete/). |
+| `DATABASE_SCHEMA_STALE` | 500 | A table or column the code expects does not exist in the database (SQLSTATE `42P01` or `42703`): the database is behind the code. An SDK older than 0.43 is told `SCHEMA_DRIFT` instead. | `cora db push` in development; redeploy on a managed tenant. |
+| `SCHEMA_DRIFT` | 500 | `DATABASE_SCHEMA_STALE`, as a backend tells an SDK older than 0.43 or a caller that names no SDK version, and the `cause.code` such a caller reads for `CLIENT_SCHEMA_STALE`. | As for `DATABASE_SCHEMA_STALE`, or `CLIENT_SCHEMA_STALE` in a `cause`. |
 | `SCORE_CURSOR_UNSUPPORTED` | 400 | `startAfter` was combined with `orderBy: "_score"`. Relevance is computed per query rather than stored, so it cannot key a cursor. | Page relevance with `limit`/`offset`, or order by a column. |
 | `SQL_ERROR` | 400 | The database refused SQL a person wrote. Over the realtime socket's `EXECUTE_SQL` it is an `ERROR` frame carrying the database's message. `POST /api/admin/sql/csv` answers it before any of the file is sent: a syntax error, a write (the download runs read-only), more than one statement, or a role the connection may not take. | Fix the SQL. A download takes one `SELECT`, `WITH … SELECT`, `TABLE` or `VALUES`. |
 | `VIEW_NOT_READABLE` | 403 | A caller holding none of a materialized view's `view.roles` read it, or asked to refresh it. A materialized view has no row-level security, so it is served whole and only to those roles. | Read it with one of the roles, or declare the caller's role in `view.roles`. |
@@ -320,7 +399,7 @@ the message names the constraint.
 
 | Code | Status | Means | Do |
 | --- | --- | --- | --- |
-| `INVALID_LIST_OPTIONS` | 400 | A storage listing's `maxResults` is not a whole number of at least 1, or its `pageToken` is not one the source issued. A page size below one used to answer an empty page carrying the same token, so a `while (pageToken)` loop never ended. | Send a positive `maxResults`, and pass back `nextPageToken` unchanged. |
+| `INVALID_LIST_OPTIONS` | 400 | A storage listing's `limit` (or `maxResults`) is not a whole number of at least 1, or its `after` (or `pageToken`) is not a cursor the source issued. A page size below one used to answer an empty page carrying the same cursor, so a paging loop never ended. | Send a positive `limit`, and pass back `meta.nextCursor` unchanged. |
 | `INVALID_STORAGE_BUCKET` | 400 | The bucket name is malformed. | Check the name. |
 | `INVALID_STORAGE_KEY` | 400 | The object key is malformed, escapes its prefix, or is under a reserved prefix (`_rebase/renditions/`, `_rebase/maintenance/`). | Check the key. |
 | `INVALID_TRANSFORM_OPTIONS` | 400 | The image-transform parameters are out of range or contradictory. | See [Storage](/docs/backend/storage/). |

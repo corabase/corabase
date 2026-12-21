@@ -1,5 +1,5 @@
 ---
-sourceHash: 6cf526e42a9edaa6
+sourceHash: 2769ab5f8c681a15
 title: Recherche vectorielle
 sidebar_label: Recherche vectorielle
 description: Recherche des plus proches voisins sur une colonne col.vector() via l'API REST — paramètres de requête, seuils, embeddings trop longs pour une URL et comportement des filtres sur un index HNSW.
@@ -8,7 +8,7 @@ description: Recherche des plus proches voisins sur une colonne col.vector() via
 Une table comportant une colonne `col.vector()` peut faire l'objet d'une recherche par similarité : les lignes les plus proches d'un vecteur de requête, selon une distance pgvector calculée dans la requête de base de données.
 
 ```bash
-GET /api/data/products?vector_search=embedding&vector=[0.15,0.22,-0.05]&vector_distance=cosine&vector_threshold=0.8
+GET /api/data/products?vectorSearch=embedding&vector=[0.15,0.22,-0.05]&vectorDistance=cosine&vectorThreshold=0.8
 ```
 
 ## Déclaration de la colonne
@@ -43,12 +43,14 @@ export const products = defineTable("products", {
 
 | Paramètre | Type | Description |
 |-----------|------|-------------|
-| `vector_search` | `string` | La clé de la colonne vectorielle sur laquelle effectuer la requête. |
+| `vectorSearch` | `string` | La clé de la colonne vectorielle sur laquelle effectuer la requête. |
 | `vector` | `string` | Un tableau de nombres flottants sérialisé en JSON représentant le vecteur de requête. |
-| `vector_distance` | `string` | La métrique de distance à évaluer. Valeurs prises en charge : `cosine` (par défaut, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
-| `vector_threshold` | `number` | Seuil maximal de distance. Seuls les enregistrements dont la distance est inférieure à ce seuil sont renvoyés. |
+| `vectorDistance` | `string` | La métrique de distance à évaluer. Valeurs prises en charge : `cosine` (par défaut, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
+| `vectorThreshold` | `number` | Seuil maximal de distance. Seuls les enregistrements dont la distance est inférieure à ce seuil sont renvoyés. |
 
-Une recherche vectorielle comportant un `vector_threshold` n'a pas de `meta.total` : compter les lignes situées en deçà d'une distance implique de calculer cette distance pour chaque ligne de la table, ce qu'aucun index ne permet de faire — ce qui coûte plusieurs fois le prix de la page elle-même et augmente avec le nombre de lignes × dimensions. `meta.hasMore` est exact, déterminé en lisant une ligne au-delà de la page. Sans seuil, le décompte est le décompte habituel.
+Avant 0.43, les paramètres s'écrivaient en snake_case (`vector_search`, `vector_distance`, `vector_threshold`). Un backend lit encore cette graphie quand le nom en camelCase est absent : une requête écrite avec elle continue de fonctionner.
+
+Une recherche vectorielle comportant un `vectorThreshold` n'a pas de `meta.total` : compter les lignes situées en deçà d'une distance implique de calculer cette distance pour chaque ligne de la table, ce qu'aucun index ne permet de faire — ce qui coûte plusieurs fois le prix de la page elle-même et augmente avec le nombre de lignes × dimensions. `meta.hasMore` est exact, déterminé en lisant une ligne au-delà de la page. Sans seuil, le décompte est le décompte habituel.
 
 Un embedding prend beaucoup de place dans une URL : 768 dimensions représentent environ 17 Ko de chaîne de requête et 1 536 environ 33 Ko. Le serveur accepte jusqu'à 64 Ko pour la ligne de requête et les en-têtes (16 Ko auparavant, entraînant une erreur 431 à partir de 768 dimensions), et un proxy placé en amont accepte généralement moins — la valeur par défaut de nginx étant de 8 Ko. Envoyez plutôt la recherche vectorielle via [`POST …/query`](#requêtes-trop-longues-pour-une-url) ; c'est ce que fait systématiquement le SDK.
 
@@ -65,9 +67,9 @@ POST /api/data/docs/query
 Content-Type: application/json
 
 {
-  "vector_search": "embedding",
+  "vectorSearch": "embedding",
   "vector": [0.15, 0.22, -0.05],
-  "vector_threshold": 0.8,
+  "vectorThreshold": 0.8,
   "where": { "status": ["==", "published"] },
   "limit": 10
 }

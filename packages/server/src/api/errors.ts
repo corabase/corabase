@@ -5,6 +5,26 @@ import { logger } from "../utils/logger";
 import { hostEnv } from "../utils/host";
 import { closedDatabaseName, warnIfDatabaseClosed } from "./closed-database";
 import { noteDbConnectionError } from "../metrics/db-connection-errors";
+import { requestReadsNewWireShapes } from "./wire-shapes";
+
+/**
+ * The code a stale caller's schema stamp is explained with, in `cause.code`:
+ * the client was generated against an older schema than this backend serves.
+ */
+export const CLIENT_SCHEMA_STALE = "CLIENT_SCHEMA_STALE";
+
+/**
+ * The code of a 500 whose statement named a table or column the database does
+ * not have (SQLSTATE `42P01` / `42703`): the database is behind the code.
+ */
+export const DATABASE_SCHEMA_STALE = "DATABASE_SCHEMA_STALE";
+
+/**
+ * Both of the above, as a caller older than the 1.0 wire shapes is told them
+ * (see `wire-shapes.ts`): an admin build of 0.42 or earlier reads this code,
+ * and it never learnt the two that replace it.
+ */
+export const LEGACY_SCHEMA_DRIFT = "SCHEMA_DRIFT";
 
 /**
  * A stale caller's schema stamp, as the cause of the error it explains.
@@ -14,7 +34,7 @@ import { noteDbConnectionError } from "../metrics/db-connection-errors";
  * this half is here because `errors.ts` is in the graph of
  * `@corabase/server/functions` and may not reach `@corabase/types` at runtime.
  */
-function schemaDriftCause(drift: { client: string; server: string } | undefined): {
+function schemaDriftCause(drift: { client: string; server: string } | undefined, newShapes: boolean): {
     code: string;
     message: string;
     clientSchema: string;
@@ -22,7 +42,7 @@ function schemaDriftCause(drift: { client: string; server: string } | undefined)
 } | undefined {
     if (!drift) return undefined;
     return {
-        code: "SCHEMA_DRIFT",
+        code: newShapes ? CLIENT_SCHEMA_STALE : LEGACY_SCHEMA_DRIFT,
         message:
             `This client was generated against schema ${drift.client}; this backend serves `
             + `${drift.server}. If the field named above was renamed or removed, regenerate the `
@@ -552,10 +572,13 @@ export interface ErrorResponse {
         /**
          * Why this request was going to fail whatever it asked for.
          *
-         * Only `SCHEMA_DRIFT` today: the caller's `x-corabase-schema` stamp is
-         * older than this backend's, so a 400 naming an unknown field is very
-         * likely a rename the client has not regenerated for. The error itself
-         * is unchanged — this explains it, it does not cause it.
+         * Set on a 400 or a 404 only, and only one cause today:
+         * `CLIENT_SCHEMA_STALE` (`SCHEMA_DRIFT` to an SDK older than 0.43),
+         * the caller's `x-corabase-schema` stamp is older than this
+         * backend's, so a 400 naming an unknown field is very likely a rename
+         * the client has not regenerated for. The error itself is unchanged —
+         * this explains it, it does not cause it. A caller may ignore a
+         * `cause` whose code it does not know.
          */
         cause?: {
             code: string;
@@ -689,6 +712,9 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     // Typecast custom error properties
     const error: CorabaseApiError = err;
     const reqId = typeof c.get === "function" ? c.get("requestId") : undefined;
+    // An SDK of 0.43 or later is told the two schema codes apart; anything
+    // older reads `SCHEMA_DRIFT` for both, as it always did. See `wire-shapes.ts`.
+    const newShapes = requestReadsNewWireShapes(c);
 
     /* A stale SDK, named on the errors it explains.
 
@@ -699,7 +725,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
        do with how old the caller's schema is. */
     const driftFor = (status: number) =>
         (status === 400 || status === 404) && typeof c.get === "function"
-            ? schemaDriftCause(c.get("schemaDrift"))
+            ? schemaDriftCause(c.get("schemaDrift"), newShapes)
             : undefined;
 
     // An error that chose its own answer — `ApiError`, or the browser-safe
@@ -845,7 +871,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
          const netErr = error as PgLikeError;
          logMessage = `Network unreachable. Cannot connect to service at ${netErr.address}:${netErr.port}.`;
     } else if (dbError && (dbError.code === "42703" || dbError.code === "42P01")) {
-        code = "SCHEMA_DRIFT";
+        code = DATABASE_SCHEMA_STALE;
         const issue = dbError.code === "42703" ? "column" : "table";
         const identifier = dbError.table || dbError.column || extractMissingIdentifier(dbError.message) || "unknown";
         logMessage = `Schema drift: ${issue} "${identifier}" does not exist in the database. ${schemaDriftRemedy().short}`;
@@ -894,7 +920,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
         logMessage = parts.join(". ");
     }
 
-    const isDbSchemaMismatch = code === "SCHEMA_DRIFT";
+    const isDbSchemaMismatch = code === DATABASE_SCHEMA_STALE;
 
     // `logMessage`, not the sanitized client message: the request line is a
     // server log, and the whole point of this branch is the diagnosis it built.
@@ -988,7 +1014,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     } else if (error instanceof ApiError || error.name === "ApiError") {
         // We already handled ApiError above, but just in case
         clientMessage = error.message;
-    } else if (code === "SCHEMA_DRIFT") {
+    } else if (code === DATABASE_SCHEMA_STALE) {
         const pgErr = dbError || (error as PgLikeError);
         const issue = pgErr.code === "42703" ? "column" : "table";
         const identifier = pgErr.table || pgErr.column || extractMissingIdentifier(pgErr.message || error.message) || "unknown";
@@ -1028,7 +1054,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     return c.json({
         error: {
             message: clientMessage,
-            code,
+            code: code === DATABASE_SCHEMA_STALE && !newShapes ? LEGACY_SCHEMA_DRIFT : code,
             ...(error.details !== undefined
                 ? { details: error.details }
                 : dbDetails !== undefined ? { details: dbDetails } : {}),
@@ -1088,6 +1114,7 @@ function codeToStatus(code?: string): number | undefined {
         ROLE_EXISTS: 409,
         READ_ONLY_TRANSACTION: 409,
         INVALID_FILTER_VALUE: 400,
+        DATABASE_SCHEMA_STALE: 500,
         SCHEMA_DRIFT: 500,
         DB_PERMISSION_DENIED: 500,
         INTERNAL_ERROR: 500,

@@ -1,5 +1,5 @@
 ---
-sourceHash: be1d6acc25d54de3
+sourceHash: 6fccfece69a4e1c3
 title: API REST
 sidebar_label: API REST
 description: Points de terminaison d'API REST générés automatiquement pour chaque table, avec filtrage, tri, pagination et inclusion des relations.
@@ -138,7 +138,7 @@ Pour la même raison, l'utilisation conjointe de `page` et `offset` renvoie un c
 
 ### Ignorer le comptage
 
-`meta.total` correspond à un `COUNT(*)` sur chaque ligne correspondante — sur une table volumineuse, cela représente l'essentiel du coût d'une requête de listage. `?count=none` (`GET /api/data/orders?count=none`) permet de l'ignorer : pas de `meta.total`, tandis que `meta.hasMore` reste exact (la lecture demande une ligne supplémentaire au-delà de la page). `?count=exact` est la valeur par défaut ; toute autre valeur déclenche une erreur 400 `INVALID_COUNT`. Une lecture avec `?distinct=true` n'est jamais comptée, de même qu'une recherche vectorielle avec un `vector_threshold` (voir [Recherche vectorielle](/docs/backend/vector-search/)).
+`meta.total` correspond à un `COUNT(*)` sur chaque ligne correspondante — sur une table volumineuse, cela représente l'essentiel du coût d'une requête de listage. `?count=none` (`GET /api/data/orders?count=none`) permet de l'ignorer : pas de `meta.total`, tandis que `meta.hasMore` reste exact (la lecture demande une ligne supplémentaire au-delà de la page). `?count=exact` est la valeur par défaut ; toute autre valeur déclenche une erreur 400 `INVALID_COUNT`. Une lecture avec `?distinct=true` n'est jamais comptée, de même qu'une recherche vectorielle avec un `vectorThreshold` (voir [Recherche vectorielle](/docs/backend/vector-search/)).
 
 ### Pagination par curseur
 
@@ -264,7 +264,7 @@ GET /api/data/products?searchString=wireless%20keyboard
 
 ## Recherche vectorielle
 
-Une table dotée d'une colonne `col.vector()` prend en charge une recherche des plus proches voisins sur le listage : `?vector_search=embedding&vector=[0.15,0.22,-0.05]`, avec `vector_distance` et `vector_threshold` optionnels. Les paramètres, les seuils et le comportement des filtres sur l'index sont détaillés sur la page [Recherche vectorielle](/docs/backend/vector-search/).
+Une table dotée d'une colonne `col.vector()` prend en charge une recherche des plus proches voisins sur le listage : `?vectorSearch=embedding&vector=[0.15,0.22,-0.05]`, avec `vectorDistance` et `vectorThreshold` optionnels. Les paramètres, les seuils et le comportement des filtres sur l'index sont détaillés sur la page [Recherche vectorielle](/docs/backend/vector-search/).
 
 ## Requêtes trop longues pour une URL
 

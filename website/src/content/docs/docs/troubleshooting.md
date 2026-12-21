@@ -151,13 +151,16 @@ A read that RLS excludes is not an error: the rows are filtered and you get an
 empty page. If a table reads as empty for a signed-in user who should see
 rows, the policy is the place to look, not the query.
 
-## `SCHEMA_DRIFT` — a table or column does not exist
+## `DATABASE_SCHEMA_STALE` — a table or column does not exist
+
+<span class="since-badge" data-since="0.43">Since 0.43</span>
 
 ```
-SCHEMA_DRIFT — Schema drift: table "posts" does not exist.
+DATABASE_SCHEMA_STALE — Schema drift: table "posts" does not exist.
 ```
 
-The code and the database disagree. In development:
+The code and the database disagree: the database is behind the code. A client
+older than 0.43 reads the same error as `SCHEMA_DRIFT`. In development:
 
 ```bash
 cora db push        # apply the tables to the database

@@ -1206,14 +1206,17 @@ export class RestApiGenerator {
         const { served, path } = address;
         const table = served.table;
 
-        // `?on_conflict=email` turns the create into an upsert on a natural
+        // `?onConflict=email` turns the create into an upsert on a natural
         // key. A query parameter rather than a body field because the body
         // is the row: mixing a directive into it would collide with a
-        // column of the same name the day someone declares one.
+        // column of the same name the day someone declares one. The
+        // snake_case `?on_conflict=`, its spelling before 0.43, is read when
+        // the camelCase one is absent.
+        const conflictParam = c.req.query("onConflict") !== undefined ? "onConflict" : "on_conflict";
         const onConflict = resolveConflictTarget(
-            c.req.query("on_conflict"),
+            c.req.query(conflictParam),
             table,
-            { where: "`on_conflict`" }
+            { where: `\`${conflictParam}\`` }
         );
         if (onConflict) assertNoUserUpsert(this.authAdapter, table);
 
@@ -2187,9 +2190,9 @@ id };
             // Refused rather than ignored. An upsert through a parent would
             // match a row wherever it lives and write this parent's key onto
             // it — the reparenting an update through a parent refuses to do.
-            if (c.req.query("on_conflict") !== undefined) {
+            if (c.req.query("onConflict") !== undefined || c.req.query("on_conflict") !== undefined) {
                 throw ApiError.badRequest(
-                    "`on_conflict` is not accepted on a nested path: a row it matched would be moved " +
+                    "`onConflict` is not accepted on a nested path: a row it matched would be moved " +
                     `under this parent. Send the upsert to '${row.served.table.slug}' directly.`,
                     "INVALID_CONFLICT_TARGET"
                 );

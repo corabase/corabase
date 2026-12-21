@@ -1,5 +1,5 @@
 ---
-sourceHash: 649846b8840909db
+sourceHash: 5565ae2ca966b811
 title: Feldzugriff
 sidebar_label: Feldzugriff
 description: "Lese- und Schreibberechtigungen pro Spalte nach Rolle mit .access(), Spalten, die den Server nie verlassen mit .private(), und Spalten, die Clients nicht schreiben können mit .readOnly(). Ein Aufrufer, den die Richtlinien der Zeile durchlassen, erhält dennoch keine Spalte, die seine Rollen nicht lesen dürfen."
@@ -154,7 +154,7 @@ suchen ließe, den es gar nicht gibt. **Feldnamen sind öffentlich; Feldwerte si
 Ausgenommen sind die Spalten von `.private()`. OpenAPI, `describe_table` und das generierte
 SDK lassen sie weg, sodass ihr Name nicht öffentlich ist, und "nicht lesbar" würde bestätigen,
 dass sie existieren. Ein Filter, `orderBy`, `fields`, `include`, Aggregat-`select` oder
-`groupBy` oder `vector_search`, der eine solche Spalte benennt, erhält genau die Antwort, die ein falsch geschriebener Name
+`groupBy` oder `vectorSearch`, der eine solche Spalte benennt, erhält genau die Antwort, die ein falsch geschriebener Name
 erhält — `UNKNOWN_FILTER_FIELD`, `UNKNOWN_ORDER_BY_FIELD`, `UNKNOWN_FIELD`,
 `UNKNOWN_RELATION`, `UNKNOWN_AGGREGATE_FIELD` oder `UNKNOWN_VECTOR_PROPERTY`, mit derselben Meldung und denselben Details — und keine Antwort zu unbekannten Feldern listet sie unter den gültigen
 Feldern auf.

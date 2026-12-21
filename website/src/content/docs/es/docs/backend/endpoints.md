@@ -1,5 +1,5 @@
 ---
-sourceHash: 0566eb7e2481737d
+sourceHash: 06f8a34ca63c1aa1
 title: Índice de endpoints
 sidebar_label: Índice de endpoints
 description: Cada ruta HTTP que monta un backend de Corabase — datos, autenticación, almacenamiento, administración, meta — con el control de acceso en cada una y la página que la explica.
@@ -65,7 +65,7 @@ son sus parámetros, y `select` es obligatorio en `/aggregate`.
 
 La búsqueda de texto, búsqueda vectorial, inclusión de relaciones y selección
 de campos *son* parámetros de consulta en `GET /api/data/:slug` en lugar de
-rutas — `searchString`, `vector_search`, `include`, `fields`. Consulta [API REST](/docs/backend/api/).
+rutas — `searchString`, `vectorSearch`, `include`, `fields`. Consulta [API REST](/docs/backend/api/).
 
 Un proyecto que no declara tablas y no introspecciona ninguna sirve este
 prefijo como un único error `404 NO_TABLES`. Consulta [Solo backend](/docs/getting-started/headless/).
