@@ -56,6 +56,24 @@ describe("EntitiesCount, live", () => {
         expect(count).not.toHaveBeenCalled();
     });
 
+    it("withdraws the total when the query changes, and keeps it through a refresh or another order", async () => {
+        const onCountChange = jest.fn();
+        const props = { path: "products", collection, searchString: undefined, onCountChange };
+        const reported = () => onCountChange.mock.calls.map(([total]) => total);
+        const { rerender } = render(<EntitiesCount {...props}/>);
+        act(() => push(5000));
+        rerender(<EntitiesCount {...props} refreshKey={1}/>);
+        rerender(<EntitiesCount {...props} refreshKey={1} sortBy={[["name", "asc"]]}/>);
+        expect(reported()).toEqual([5000]);
+        rerender(<EntitiesCount {...props} refreshKey={1} filter={{ status: ["==", "draft"] }}/>);
+        expect(reported()).toEqual([5000, null]);
+
+        listenCount = undefined;
+        rerender(<EntitiesCount {...props} refreshKey={1} filter={{ status: ["==", "live"] }}/>);
+        await act(async () => undefined);
+        expect(reported()).toEqual([5000, null, null, 3]);
+    });
+
     it("lets go of the subscription when the query changes or the view goes", () => {
         const props = { path: "products", collection, searchString: "widget", onCountChange: () => undefined };
         const { rerender, unmount } = render(<EntitiesCount {...props}/>);

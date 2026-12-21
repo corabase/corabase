@@ -60,7 +60,16 @@ export function EntitiesCount({
     // Serialize filter to a stable string to avoid re-fetches on object identity changes
     const filterKey = React.useMemo(() => filter ? JSON.stringify(filter) : "", [filter]);
 
+    // The query the reported total answers. The order does not change a total.
+    const countedQueryRef = React.useRef<string | undefined>(undefined);
+
     useEffect(() => {
+        // Another query's total is withdrawn until this one's arrives; a
+        // refresh of the same query keeps it.
+        const query = JSON.stringify([path, filterKey, searchString ?? ""]);
+        if (countedQueryRef.current !== undefined && countedQueryRef.current !== query) onCountChangeRef.current?.(null);
+        countedQueryRef.current = query;
+
         const accessor = dataClientRef.current.table(path);
         if (!accessor.count && !accessor.listenCount) {
             onCountChangeRef.current?.(undefined);
