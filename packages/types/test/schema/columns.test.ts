@@ -249,6 +249,9 @@ describe("normalization", () => {
     it("keeps a RegExp as its source and flags, and a Date bound as an ISO string", () => {
         expect(normalizeValidation({ matches: /^[a-z]+$/gi })).toEqual({ matches: "^[a-z]+$", matchesFlags: "gi" });
         expect(normalizeValidation({ matches: /x/ })).toEqual({ matches: "x" });
+        // A later pattern replaces the earlier one whole, flags included.
+        expect(col.text().validate({ matches: /^a$/i }).validate({ matches: /^b$/ }).def.validate).toEqual({ matches: "^b$" });
+        expect(col.text().validate({ matches: /^a$/i }).validate({ max: 3 }).def.validate).toEqual({ matches: "^a$", matchesFlags: "i", max: 3 });
         expect(normalizeValidation({ min: new Date("2024-01-01T00:00:00.000Z"), max: "2025-01-01" }))
             .toEqual({ min: "2024-01-01T00:00:00.000Z", max: "2025-01-01" });
         expect(normalizeValidation({ min: 1, max: undefined })).toEqual({ min: 1 });

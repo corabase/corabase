@@ -253,6 +253,7 @@ function defOf(descriptor: TableDescriptor, resolve: (slug: string) => AnyTableD
         ...(descriptor.softDelete !== undefined ? { softDelete: descriptor.softDelete } : {}),
         ...(descriptor.history !== undefined ? { history: descriptor.history } : {}),
         ...(descriptor.search !== undefined ? { search: descriptor.search } : {}),
+        ...(descriptor.checks !== undefined ? { checks: descriptor.checks } : {}),
         ...(descriptor.strictWrites === false ? { strictWrites: false } : {})
     });
 }
