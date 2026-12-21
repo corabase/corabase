@@ -1,8 +1,8 @@
 ---
-sourceHash: 709ec64be5e229ab
+sourceHash: 42a6650d6f0725d4
 title: Collega Claude a Corabase
 sidebar_label: Connettore Corabase
-description: Un unico connettore MCP per tutti i tuoi progetti Corabase, su Corabase Cloud o self-hosted — aggiungilo una sola volta in Claude, accedi con il tuo account Corabase e leggi, distribuisci e modifica i tuoi progetti con gli accessi che hai nella console, con ogni modifica confermata preventivamente.
+description: Il connettore MCP di Corabase, uno solo per tutti i tuoi progetti Corabase, su Corabase Cloud o self-hosted — aggiungilo una sola volta in Claude, accedi con il tuo account Corabase e leggi, distribuisci e modifica i tuoi progetti con gli accessi che hai nella console, con ogni modifica confermata preventivamente.
 ---
 
 Il connettore Corabase è un unico server MCP per ogni progetto Corabase che esegui: su

@@ -678,8 +678,8 @@ export const en = {
   "cms.meta.description": "The admin panel on every Corabase backend: spreadsheet editing, media, roles and history, extensible with your own React, under your app's policies.",
   "backend.meta.title": "Corabase Backend — REST, typed SDK, realtime and RLS over your Postgres",
   "backend.meta.description": "Point Corabase at Postgres and get REST, an OpenAPI spec, a typed SDK, realtime, auth, storage, functions and cron, with access rules enforced by the database.",
-  "ai.meta.title": "AI & Agents Infrastructure — Corabase Postgres BaaS",
-  "ai.meta.description": "Deploy an agent-ready backend on top of Postgres with a built-in MCP server, scoped API keys, and vector search.",
+  "ai.meta.title": "Corabase MCP & AI agents — real tools under your RLS",
+  "ai.meta.description": "The Corabase MCP server gives Claude, Cursor and any MCP client real tools over your Postgres — read, write, migrate, deploy — under scoped API keys and row-level security.",
   // The page was serving "Corabase Studio — Visual Admin Panel for Postgres", which
   // is the one thing Studio is not: SITE-STORY §4 makes /admin the panel and
   // /studio the database workspace registered as extra views inside it. This uses
@@ -688,8 +688,8 @@ export const en = {
   "studio.meta.description": "SQL editor, schema visualizer, RLS policy editor, logs and API explorer, against your own Postgres: the developers' side of the admin panel.",
   "sdk.meta.title": "Typed SDK — Corabase Postgres BaaS",
   "sdk.meta.description": "A fully typed client library for query composition, file storage, user auth, and real-time state synchronization.",
-  "cli.meta.title": "CLI and dev tooling — Corabase Postgres BaaS",
-  "cli.meta.description": "Scaffold backend apps, run PostgreSQL introspection, and generate TypeScript types with simple terminal commands.",
+  "cli.meta.title": "Corabase CLI (cora) — scaffold, migrate and run your backend",
+  "cli.meta.description": "cora, the Corabase CLI, scaffolds a project, introspects the Postgres you already have, pushes the schema, regenerates the types, runs the dev server and backs it all up.",
   "security.meta.title": "Security, Roles & RLS Policies — Corabase Postgres BaaS",
   "security.meta.description": "Configure Row-Level Security (RLS) and granular role-based access controls right inside your schema.",
   "ui.meta.title": "React UI Components — Corabase Postgres BaaS",

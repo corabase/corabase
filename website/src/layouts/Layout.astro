@@ -16,6 +16,7 @@ import TypeDevPanel from "../components/TypeDevPanel.astro";
 import ManifestoBanner from "../components/ManifestoBanner.astro";
 
 import { getLangFromUrl, useTranslations, languages, defaultLang } from "../i18n/ui";
+import { organizationSchema } from "../data/organization";
 import fs from "node:fs";
 import nodePath from "node:path";
 
@@ -85,22 +86,7 @@ const siteSchema = {
             description: schemaDescription,
             publisher: { "@id": "https://corabase.dev/#organization" },
         },
-        {
-            "@type": "Organization",
-            "@id": "https://corabase.dev/#organization",
-            name: "Corabase",
-            url: "https://corabase.dev",
-            logo: {
-                "@type": "ImageObject",
-                url: "https://corabase.dev/img/logo_small.png",
-                width: 512,
-                height: 512,
-            },
-            // Only profiles that are actually ours. `x.com/rebaseco` 404s and
-            // `@corabase` on X belongs to an unrelated account; the LinkedIn
-            // company page named here was a different company called Corabase.
-            sameAs: ["https://github.com/corabase/corabase"],
-        },
+        organizationSchema,
         {
             "@type": "SoftwareApplication",
             name: "Corabase",

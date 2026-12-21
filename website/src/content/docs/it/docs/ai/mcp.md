@@ -1,11 +1,11 @@
 ---
-sourceHash: 1947c0c7fadcdd29
-title: MCP Server
+sourceHash: 757e669eae92c6d7
+title: Server MCP di Corabase
 sidebar_label: MCP Server
-description: "Connetti Claude Code, Cursor, Gemini CLI o qualsiasi client MCP a un progetto Corabase: i 53 tool che espone, le credenziali con cui si autentica e il loopback gate posto tra un agente e la produzione."
+description: "Il server MCP di Corabase connette Claude Code, Cursor, Gemini CLI o qualsiasi client MCP a un progetto Corabase: i 53 tool che espone, le credenziali con cui si autentica e il loopback gate posto tra un agente e la produzione."
 ---
 
-`@corabase/mcp` è un server [Model Context Protocol](https://modelcontextprotocol.io)
+`@corabase/mcp`, il server MCP di Corabase, è un server [Model Context Protocol](https://modelcontextprotocol.io)
 che fornisce a un assistente IA veri strumenti operativi su un progetto Corabase: leggere e
 scrivere righe, gestire utenti, eseguire migrazioni, invocare funzioni, controllare il dev
 server.

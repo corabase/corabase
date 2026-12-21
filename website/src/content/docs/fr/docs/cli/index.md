@@ -1,8 +1,8 @@
 ---
-sourceHash: 0bb82c686972d773
-title: Référence de la CLI
+sourceHash: 556313d86c92d39c
+title: Référence de la CLI Corabase
 sidebar_label: CLI
-description: Commandes de la CLI Corabase pour l'initialisation de projet, la génération de schéma, les migrations de base de données et la génération de SDK.
+description: cora, la CLI Corabase — commandes pour l'initialisation de projet, la génération de schéma, les migrations de base de données et la génération de SDK.
 ---
 
 ## Vue d'ensemble

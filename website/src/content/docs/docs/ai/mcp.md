@@ -1,10 +1,10 @@
 ---
-title: MCP Server
+title: Corabase MCP Server
 sidebar_label: MCP Server
-description: Connect Claude Code, Cursor, Gemini CLI or any MCP client to a Corabase project — the 53 tools it exposes, the credential it authenticates with, and the loopback gate that stands between an agent and production.
+description: The Corabase MCP server connects Claude Code, Cursor, Gemini CLI or any MCP client to a Corabase project — the 53 tools it exposes, the credential it authenticates with, and the loopback gate that stands between an agent and production.
 ---
 
-`@corabase/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
+`@corabase/mcp`, the Corabase MCP server, is a [Model Context Protocol](https://modelcontextprotocol.io)
 server that hands an AI assistant real tools over a Corabase project: read and
 write rows, manage users, run migrations, invoke functions, drive the dev
 server.

@@ -1,8 +1,8 @@
 ---
-sourceHash: 0bb82c686972d773
-title: CLI-Referenz
+sourceHash: 556313d86c92d39c
+title: Corabase-CLI-Referenz
 sidebar_label: CLI
-description: Corabase-CLI-Befehle für Projektinitialisierung, Schemagenerierung, Datenbankmigrationen und SDK-Generierung.
+description: cora, die Corabase-CLI – Befehle für Projektinitialisierung, Schemagenerierung, Datenbankmigrationen und SDK-Generierung.
 ---
 
 ## Übersicht

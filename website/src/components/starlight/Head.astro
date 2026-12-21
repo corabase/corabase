@@ -2,6 +2,7 @@
 import type { Props } from '@astrojs/starlight/props';
 import Default from '@astrojs/starlight/components/Head.astro';
 import GaOptOut from '../GaOptOut.astro';
+import { organizationSchema } from '../../data/organization';
 import interLatinUrl from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 import instrumentSansLatinUrl from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url";
 
@@ -51,6 +52,9 @@ const breadcrumbSchema = {
         "item": item.url
     }))
 };
+
+// Which "Corabase" these pages are about; see src/data/organization.ts.
+const organizationLd = { "@context": "https://schema.org", ...organizationSchema };
 ---
 
 
@@ -112,6 +116,7 @@ const breadcrumbSchema = {
 
 <!-- Breadcrumb Schema for SEO -->
 <script type="application/ld+json" set:html={JSON.stringify(breadcrumbSchema)} />
+<script type="application/ld+json" set:html={JSON.stringify(organizationLd)} />
 
 <script src="../../scripts/analytics.ts"/>
 
