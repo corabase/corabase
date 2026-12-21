@@ -535,3 +535,26 @@ describe("collectionToTableDef — refusals", () => {
         expect(refusal(() => collectionsToTableDefs([a, b, broken])).filter(problem => problem.startsWith("broken"))).toHaveLength(1);
     });
 });
+
+describe("a custom message for a missing value", () => {
+    const required = { required: true, requiredMessage: "Say which" };
+
+    it("is kept on a reference and on every kind of field inside a document", () => {
+        const { columns, notes } = liftOne({
+            owner: { type: "reference", path: "nowhere", databaseDefault: true, validation: required },
+            doc: {
+                type: "map",
+                properties: {
+                    flag: { type: "boolean", validation: required },
+                    place: { type: "geopoint", validation: required },
+                    inner: { type: "map", properties: { a: { type: "string" } }, validation: required }
+                }
+            }
+        });
+        expect(columns.owner.validate).toEqual({ requiredMessage: "Say which" });
+        const doc = columns.doc.json;
+        if (doc?.kind !== "object") throw new Error("the document has no shape");
+        for (const key of ["flag", "place", "inner"]) expect(doc.fields[key].validate).toEqual({ requiredMessage: "Say which" });
+        expect(notes).toContainEqual(expect.objectContaining({ key: "owner", field: "databaseDefault" }));
+    });
+});

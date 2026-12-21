@@ -40,6 +40,8 @@
 - **The panel shows a `time` column's value.** Every one read as empty, and duplicating a record lost it.
 - **The panel's date fields show dates inside lists.** A date in an array column, in a map inside a list or in a list's typed blocks reached its field as text and was blank.
 - **An update with `ifMatch` through the panel's data layer is refused when its data source cannot check it.** The version was ignored and the write saved. `search(term, { explain: true })` keeps `explain` there too.
+- **`DatabaseOf<typeof schema>` names a derived foreign key as the server does.** A relation `author_two` was typed `author_twoId` where the server serves `authorTwoId`. A name the server changes in a way a type cannot follow (`campus`, `URLRef`) has no typed key any more, instead of one the server refuses: give the relation a `localKey`, or declare the column.
+- **The migration from collections keeps `requiredMessage` on references and on booleans, geopoints and maps inside a document.** It was dropped without a note.
 
 ### Security
 
