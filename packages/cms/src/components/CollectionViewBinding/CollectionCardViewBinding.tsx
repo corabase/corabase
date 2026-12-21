@@ -9,7 +9,7 @@ import {
     Typography,
     CardView
 } from "@corabase/ui";
-import { useComponentOverride } from "@corabase/app";
+import { useSlotComponent } from "@corabase/app";
 
 export type CollectionCardViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
@@ -56,7 +56,7 @@ export function CollectionCardViewBinding<M extends Record<string, unknown> = Re
     renderActions
 }: CollectionCardViewBindingProps<M>) {
 
-    const ResolvedEntityCard = useComponentOverride("Collection.Card", RowCardBinding) as typeof RowCardBinding;
+    const ResolvedEntityCard = useSlotComponent("collection.card", RowCardBinding) as typeof RowCardBinding;
 
     // Memoised, so a page, a push or a tick draws the cards that changed. The
     // grid draws every loaded card, and drew every one again on each update:
@@ -101,7 +101,7 @@ export function CollectionCardViewBinding<M extends Record<string, unknown> = Re
 
     /**
      * A card was clicked: a modifier click ticks it, any other opens it — what
-     * the grid's own per-card handler does, for a `Collection.Card` override
+     * the grid's own per-card handler does, for a `collection.card` contribution
      * that does not handle the modifier itself.
      */
     const handleCardClick = useCallback((entity: AdminRow<M>, event?: React.MouseEvent) => {

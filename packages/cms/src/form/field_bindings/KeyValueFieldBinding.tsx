@@ -1,4 +1,4 @@
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import type { MapProperty } from "@corabase/cms-types";
 import React, { useEffect, useState } from "react";
 
@@ -60,7 +60,7 @@ export function KeyValueFieldBinding({
 
     const initialValues = getIn(context.formex.initialValues, propertyKey) as Record<string, unknown> | undefined;
 
-    const mapFormView = <MapEditView value={value}
+    const mapFormView = <MapEditView value={value ?? undefined}
                                      setValue={setValue}
                                      disabled={disabled}
                                      initialValue={initialValues}

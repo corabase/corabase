@@ -77,7 +77,7 @@ nested collection by its full path.
   for none; or one composed of its pieces: `CollectionToolbar` (with `start` and `end`),
   `CollectionSearchBar`, `CollectionFiltersButton`, `CollectionViewModeToggle`
   and `CollectionAddButton`. They read the panel they are drawn in, and throw
-  anywhere else. Plugin slots and the `Collection.Actions` override live in the
+  anywhere else. Plugin slots and the `collection.action-bar` part slot live in the
   default toolbar.
 - `onRowClick` — called with the clicked row and its id instead of the panel
   opening it, from a row, a card, a kanban card and the edit action. The row is
@@ -266,5 +266,5 @@ served tables with descriptors you pass, for embedding and tests.
   of yours can go, and the recipes built from these panels.
 - [Hooks](/docs/hooks): `useRows`, `useRow`, `useRowCount`, `useAggregate` and
   `useRowWrites`, the rows these panels and `FieldValue` read.
-- [Component overrides](/docs/frontend/component-overrides): replace the view
-  or the form a panel draws.
+- [Replacing Built-in Parts](/docs/frontend/component-overrides): replace the
+  view or the form a panel draws.

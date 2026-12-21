@@ -36,7 +36,9 @@ const RENAMED_TABLE_KEYS: Readonly<Record<string, string>> = {
     defaultEntityAction: "`defaultRowAction`",
     entityActions: "`rowActions`",
     entityViews: "`rowViews`",
-    hideFromEntityViews: "`hideFromRowViews`"
+    hideFromEntityViews: "`hideFromRowViews`",
+    // Overrides became slots for 1.0; `cora upgrade` rewrites them.
+    components: "`slots`: `[{ slot: \"row.form\", Component }]`, one per place (`cora upgrade` writes them)"
 };
 
 /** Old property and property-`admin` names, and what each is called in a field customization. */
@@ -220,13 +222,14 @@ function validateOptions(options: unknown, where: string, allowFields: boolean):
         actions.forEach((component: unknown, index) => assertComponent(component, `${where}.Actions[${index}]`));
     }
 
-    const components = options.components;
-    if (components !== undefined) {
-        if (!isRecord(components)) throw new Error(`${where}.components must be an object keyed by component name.`);
-        for (const [name, override] of Object.entries(components)) {
-            if (!isRecord(override)) throw new Error(`${where}.components["${name}"] must be \`{ Component, wrap? }\`.`);
-            assertComponent(override.Component, `${where}.components["${name}"].Component`);
-        }
+    const slots = options.slots;
+    if (slots !== undefined) {
+        if (!Array.isArray(slots)) throw new Error(`${where}.slots must be a list of \`{ slot, Component }\`.`);
+        slots.forEach((contribution: unknown, index) => {
+            const at = `${where}.slots[${index}]`;
+            if (!isRecord(contribution) || typeof contribution.slot !== "string") throw new Error(`${at} must be \`{ slot, Component }\`, \`slot\` naming the place.`);
+            assertComponent(contribution.Component, `${at}.Component`);
+        });
     }
 
     const display = options.display;
@@ -293,7 +296,7 @@ export function customizeTable<T extends CustomizableTable | undefined = undefin
         for (const field of Object.values(fields)) freezeRecord(field);
         Object.freeze(fields);
     }
-    for (const key of ["kanban", "display", "form", "components"] as const) freezeRecord(options[key]);
+    for (const key of ["kanban", "display", "form"] as const) freezeRecord(options[key]);
 
     return Object.freeze({ ...options, brand: TABLE_CUSTOMIZATION_BRAND, table: slug });
 }

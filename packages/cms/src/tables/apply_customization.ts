@@ -223,7 +223,7 @@ function presentationOf(customization: TableCustomizationOptions, known: Known |
     set(admin, "disableDefaultActions", c.disableDefaultActions ? [...c.disableDefaultActions] : undefined);
     set(admin, "rowViews", c.rowViews ? [...c.rowViews] : undefined);
     set(admin, "Actions", c.Actions ? [...c.Actions] : undefined);
-    set(admin, "components", c.components ? { ...c.components } : undefined);
+    set(admin, "slots", c.slots ? [...c.slots] : undefined);
     set(admin, "browserCallbacks", c.browserCallbacks);
 
     // The block's read-only keys, written once.

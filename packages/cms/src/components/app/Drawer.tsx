@@ -8,16 +8,11 @@ import { DefaultDrawer } from "../DefaultDrawer";
  * For custom drawers, you can use the {@link useApp} to open and close the drawer.
  *
  */
-export function Drawer({
-                           children,
-                           title,
-                           logo,
-                           logoDark,
-                           logoDestination,
-                           footerActions,
-                           className,
-                           style
-                       }: {
+/**
+ * Props of the admin's drawer: what the `shell.drawer` slot hands a component.
+ * @group Components
+ */
+export interface DrawerProps {
     children?: React.ReactNode,
     title?: React.ReactNode,
     logo?: string,
@@ -32,7 +27,18 @@ export function Drawer({
     footerActions?: React.ReactNode | null,
     className?: string,
     style?: React.CSSProperties
-}) {
+}
+
+export function Drawer({
+                           children,
+                           title,
+                           logo,
+                           logoDark,
+                           logoDestination,
+                           footerActions,
+                           className,
+                           style
+                       }: DrawerProps) {
     const usedChildren = children ?? <DefaultDrawer title={title} logo={logo} logoDark={logoDark} logoDestination={logoDestination} footerActions={footerActions} className={className} style={style}/>;
     return <>{usedChildren}</>;
 }

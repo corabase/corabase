@@ -14,7 +14,7 @@ import { Corabase, CorabaseAuth } from "@corabase/app";
 const UIReferenceView = React.lazy(() =>
     import("@corabase/app/debug").then((m) => ({ default: m.UIReferenceView }))
 );
-import { CorabaseCMS, CorabaseShell, type AnalyticsEvent, type CorabasePlugin } from "@corabase/cms";
+import { CorabaseCMS, CorabaseShell, type AnalyticsEvent, type AnySlotContribution, type CorabasePlugin } from "@corabase/cms";
 import { useDataEnhancementPlugin } from "@corabase/plugin-ai";
 import { insightSlots } from "./InsightSlots";
 import { CorabaseStudio } from "@corabase/studio";
@@ -29,6 +29,9 @@ import { DemoLoginView } from "./DemoLoginView";
 // Configuration from environment
 const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:3001" : undefined);
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+
+/** The KPIs and charts, and the demo's own sign-in screen in its place. */
+const slots: AnySlotContribution[] = [...insightSlots, { slot: "auth.login", Component: DemoLoginView }];
 
 // One client for the page, created when this module loads. Inside a component,
 // even in a `useMemo`, `<React.StrictMode>` builds a second one in development,
@@ -105,10 +108,10 @@ export function App() {
             client={corabaseClient}
             authController={authController}
             plugins={plugins}
-            slots={insightSlots}
+            slots={slots}
             onAnalyticsEvent={onAnalyticsEvent}
         >
-            <CorabaseAuth loginView={<DemoLoginView authController={authController} googleClientId={GOOGLE_CLIENT_ID}/>}/>
+            <CorabaseAuth/>
             {/* Every table the backend serves is in the panel on its own;
                 these are only what this demo changes about how they look. */}
             <CorabaseCMS

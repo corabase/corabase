@@ -1,12 +1,12 @@
 ---
 title: Extending Corabase
 sidebar_label: Extending Corabase
-description: A decision guide for choosing the right extension mechanism — plugins, slots, component overrides, entity views, actions, and more.
+description: A decision guide for choosing the right extension mechanism — plugins, slots, part slots, entity views, actions, and more.
 ---
 
 ## Overview
 
-Corabase offers roughly a dozen extension mechanisms — plugins, slots, component overrides, entity views, actions, custom fields, and more. Each one targets a different scope (app-wide, per-collection, per-entity, per-property) and a different part of the UI.
+Corabase offers roughly a dozen extension mechanisms — plugins, slots, entity views, actions, custom fields, and more. Each one targets a different scope (app-wide, per-collection, per-entity, per-property) and a different part of the UI.
 
 This guide helps you pick the right mechanism for your use case, then links to the detailed reference for each.
 
@@ -23,12 +23,12 @@ for the backend.
 
 | I want to… | Mechanism | Scope | Reference |
 |---|---|---|---|
-| Replace the app bar | `components` (`Shell.AppBar`) | app | [Component Overrides](/docs/frontend/component-overrides) |
-| Replace the login page | `components` (`Auth.LoginView`) | app | [Component Overrides](/docs/frontend/component-overrides) |
-| Replace the home page | `components` (`HomePage`) | app | [Component Overrides](/docs/frontend/component-overrides) |
+| Replace the app bar | `shell.app-bar` slot | app | [Replacing Built-in Parts](/docs/frontend/component-overrides) |
+| Replace the login page | `auth.login` slot | app | [Replacing Built-in Parts](/docs/frontend/component-overrides) |
+| Replace the home page | `home.page` slot | app | [Replacing Built-in Parts](/docs/frontend/component-overrides) |
 | Change how one table's form looks entirely | `formView` in `customizeTable` | table | [below](#formview) |
-| Swap one component inside one table's collection | `components` in `customizeTable` | table | [Component Overrides](/docs/frontend/component-overrides#collection-level-component-overrides) |
-| Set default component overrides for all collections | `components` (collection-scoped names) | app | [Component Overrides](/docs/frontend/component-overrides) |
+| Swap one part inside one table's collection | `slots` in `customizeTable` (`row.form`, `collection.card`, …) | table | [Replacing Built-in Parts](/docs/frontend/component-overrides#for-one-table) |
+| Swap one part inside every collection | `slots` on `<Corabase>` (`row.form`, `collection.card`, …) | app | [Replacing Built-in Parts](/docs/frontend/component-overrides) |
 | Add a button to the collection toolbar | `Actions` in `customizeTable` | table | [Entity Actions](/docs/frontend/entity-actions#collection-actions) |
 | Inject UI at a collection toolbar slot | `collection.actions` slot | app/plugin | [Slots](/docs/frontend/slots) |
 | Add a computed column to a table | `additionalFields` in `customizeTable` | table | [Additional Columns](/docs/frontend/additional-columns) |
@@ -56,7 +56,7 @@ colour is invisible in one of the two themes. See
 
 **Scope:** app.
 
-A plugin bundles injected or modified collections, views, slot contributions, field wrappers, providers, hooks, and lifecycle callbacks into a single installable unit. Component overrides, entity views, entity actions and `propertyConfigs` are not plugin fields: they go on `<Corabase>` or in a table's `customizeTable`.
+A plugin bundles injected or modified collections, views, slot contributions (part slots included), field wrappers, providers, hooks, and lifecycle callbacks into a single installable unit. Entity views, entity actions and `propertyConfigs` are not plugin fields: they go on `<Corabase>` or in a table's `customizeTable`.
 
 → [Plugins reference](/docs/plugins)
 
@@ -64,44 +64,45 @@ A plugin bundles injected or modified collections, views, slot contributions, fi
 
 **Scope:** app (contributed per-slot).
 
-Slots are named UI extension points scattered throughout the CMS chrome. You register a React component targeting a slot name, and it renders at that location. There are 27 slots covering the home page, navigation, collection views, forms, entity rows, form fields and the app bar — and every one of them is rendered.
+Slots are the places in the CMS chrome where a component goes. You register a React component targeting a slot name, and it renders at that location, handed the props that slot's name types. 26 of them add to a part — the home page, navigation, collection views, forms, rows, form fields and the app bar — and 20 more are part slots, which hold one built-in part (below). Every one of them is rendered.
 
 → [Slots reference](/docs/frontend/slots)
 
-### Component Overrides (Swizzling)
+### Part slots
 
-**Scope:** app-level defaults or per-collection.
+**Scope:** app-wide, or one table for the parts drawn inside a collection.
 
-Two modes: **Eject** (full replacement) or **Wrap** (augment the original).
+A part slot holds one built-in part. Your component stands in for it and is handed the part's props and `OriginalComponent`: render it to wrap the part, leave it out to replace it.
 
-19 overridable component names in two tiers:
+20 part slots in two tiers:
 
-**App-only (7):**
-- `Shell.AppBar`
-- `Shell.Drawer`
-- `Shell.DrawerNavigationItem`
-- `Shell.DrawerNavigationGroup`
-- `HomePage`
-- `HomePage.CollectionCard`
-- `Auth.LoginView`
+**Drawn once for the app (8):**
+- `shell.app-bar`
+- `shell.drawer`
+- `navigation.item`
+- `navigation.group`
+- `home.page`
+- `home.collection-card`
+- `studio.home`
+- `auth.login`
 
-**Collection-scoped (12):**
-- `Collection.View`
-- `Collection.Table`
-- `Collection.Card`
-- `Collection.EmptyState`
-- `Collection.Actions`
-- `Collection.FilterField`
-- `Entity.Form`
-- `EditView.FormActions`
-- `DetailView`
-- `Entity.SidePanel`
-- `EntityPreview`
-- `Entity.MissingReference`
+**Drawn inside a collection (12):**
+- `collection.view`
+- `collection.table`
+- `collection.card`
+- `collection.empty-state`
+- `collection.action-bar`
+- `collection.filter-field`
+- `row.form`
+- `form.action-bar`
+- `row.detail`
+- `row.side-panel`
+- `row.preview`
+- `row.missing-reference`
 
-**Precedence:** A table's `components` apply on top of app-level defaults for the same component name: a collection replacement replaces both, and a collection `wrap: true` override wraps the app-level one. App-only component names (`Shell.*`, `HomePage`, `Auth.*`) can only be overridden at the `<Corabase>` level.
+**Precedence:** A table's `slots` apply on top of the app's for the same slot: a table component that leaves `OriginalComponent` out replaces both, and one that renders it wraps the app's. The app-wide part slots (`shell.*`, `navigation.*`, `home.*`, `studio.home`, `auth.login`) take components from `<Corabase slots>` and plugins only.
 
-→ [Component Overrides](/docs/frontend/component-overrides)
+→ [Replacing Built-in Parts](/docs/frontend/component-overrides)
 
 ### Entity Views
 
@@ -228,7 +229,7 @@ Replaces the entire default entity form with a custom component, set with
 `includeActions` (default `true`) keeps Save and Discard in the bar.
 
 Use when you need a completely custom layout for one table's record editing.
-For smaller tweaks, prefer the `Entity.Form` override in `components` instead.
+For smaller tweaks, prefer the `row.form` part slot in the table's `slots` instead.
 
 The Builder is rendered inside the record's form and receives its live `formContext`: write with `formContext.setFieldValue`, and the bar's Save stores the record. Where the record cannot be edited — the read-only detail view, or a user without edit permission — `formContext.disabled` is `true` and writes throw. Set `includeActions: false` if your Builder saves on its own through `formContext.submit()`.
 
@@ -265,7 +266,7 @@ panel shows, this is the wrong page. The server has its own ladder:
 
 ## Precedence Summary
 
-- **A table's `components` applies over global `components`** inside its collection. A collection replacement replaces both; a collection `wrap: true` override wraps the global override when there is one. See [Component Overrides](/docs/frontend/component-overrides#when-both-scopes-override-a-component).
+- **A table's `slots` apply over the app's** in a part slot inside its collection. A table component that leaves `OriginalComponent` out replaces both; one that renders it wraps the app's, when there is one. See [Replacing Built-in Parts](/docs/frontend/component-overrides#when-the-app-and-a-table-both-fill-a-part-slot).
 - **Collection `Actions` and `collection.actions` slot are additive** — `Actions` render first, then slot contributions.
 - **App-level `rowActions` and `rowViews` are a registry, not defaults:** a table shows one only when its own `rowActions` / `rowViews` in `customizeTable` names its `key`.
 - **Plugins apply in the order of the `plugins` array**, not by `key`. Slot contributions render by their `order` (lower first, 50 by default), and ties keep that order. Field wrappers from several plugins compose in that order, the first plugin's innermost. See [Plugins](/docs/plugins#field-wrappers-from-several-plugins).

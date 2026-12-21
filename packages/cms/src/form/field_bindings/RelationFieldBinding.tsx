@@ -1,5 +1,5 @@
 import { useEntitySelectionDialog } from "../../hooks/useSelectionDialog";
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import type { RelationProperty } from "@corabase/cms-types";
 import { getDataSourceCapabilities } from "@corabase/types";
 import React, { useCallback, useContext } from "react";

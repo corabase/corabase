@@ -1,6 +1,6 @@
 import { Navigate } from "react-router";
 import React, { Suspense, useLayoutEffect, useMemo } from "react";
-import { useCorabaseEmbedHost, useCorabaseRegistryDispatch, useTranslation, type AppView, type CorabaseStudioConfig } from "@corabase/app";
+import { useCorabaseEmbedHost, useCorabaseRegistryDispatch, useSlotComponent, useTranslation, type AppView, type CorabaseStudioConfig } from "@corabase/app";
 import { CircularProgressCenter, lazyChunk } from "@corabase/ui";
 
 // Lazy-loaded studio tools — each fetched only when its route is visited.
@@ -24,10 +24,15 @@ const DatabaseView = lazyChunk(() => import("./Database/DatabaseView").then(m =>
 import { StudioHomePage } from "./StudioHomePage";
 
 /**
- * Declarative component to configure the Studio in Corabase.
- * Renders nothing — purely registers config into the CorabaseRegistry.
+ * The Studio landing page: the built-in one, or what the app put in the
+ * `studio.home` slot.
  */
-const DEFAULT_HOME_PAGE = <StudioHomePage/>;
+function StudioHome() {
+    const Home = useSlotComponent("studio.home", StudioHomePage);
+    return <Home/>;
+}
+
+const HOME_PAGE = <StudioHome/>;
 
 
 /**
@@ -51,11 +56,9 @@ function warnUsersToolRenamed(): void {
         "Pass \"roles\" in `tools`; \"users\" still works and will be removed in a future release.");
 }
 
-function CorabaseStudioRegistration({ tools, homePage, devViews: extraViews }: CorabaseStudioConfig) {
+function CorabaseStudioRegistration({ tools, devViews: extraViews }: CorabaseStudioConfig) {
     const dispatch = useCorabaseRegistryDispatch();
     const { t, i18n } = useTranslation();
-
-    const resolvedHomePage = homePage ?? DEFAULT_HOME_PAGE;
 
     /**
      * The tool list reduced to a value, so that re-rendering the host does not
@@ -245,11 +248,6 @@ view: suspense(<ApiKeysView/>) });
         [devViews, extraViewsKey]
     );
 
-    // Use a ref for homePage so it never destabilizes the effect.
-    // homePage is a React element — its identity doesn't matter for registration.
-    const homePageRef = React.useRef(resolvedHomePage);
-    homePageRef.current = resolvedHomePage;
-
     // Same reasoning for `tools`: it is registered as config, but a new array
     // with the same contents must not count as a change.
     const toolsRef = React.useRef(tools);
@@ -257,7 +255,7 @@ view: suspense(<ApiKeysView/>) });
 
     useLayoutEffect(() => {
         dispatch.registerStudio({ tools: toolsRef.current,
-homePage: homePageRef.current,
+homePage: HOME_PAGE,
 devViews: allDevViews });
         return () => dispatch.unregisterStudio();
     }, [dispatch, allDevViews]);

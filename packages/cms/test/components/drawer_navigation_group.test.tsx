@@ -16,7 +16,7 @@ jest.mock("@corabase/app", () => ({
     // Only the header label is translated; the group name stays the identifier
     // the icon mapping and the collapse memory key off.
     useNavigationGroupLabel: () => (group: string) => group,
-    useComponentOverride: (_slot: string, fallback: unknown) => fallback
+    useSlotComponent: (_slot: string, fallback: unknown) => fallback
 }));
 
 import { DrawerNavigationGroup } from "../../src/components/DrawerNavigationGroup";
@@ -63,7 +63,7 @@ describe("DrawerNavigationGroup — a group icon decorates the header only", () 
     // choice into framework behaviour — every project that labelled a group with an
     // icon lost the icons on its rows, with no way to turn it off. An app that wants
     // that look builds it in its own drawer, by overriding
-    // `Shell.DrawerNavigationItem` and passing `indented`.
+    // `navigation.item` and passing `indented`.
     const ORIGINAL_LABEL = [
         "typography-micro", "text-text-disabled", "dark:text-text-disabled-dark",
         "flex-grow", "truncate"

@@ -8,7 +8,7 @@ import { FilterValues } from "@corabase/types";
 import { CollectionSize, AdminCollection, RowReference, AdminRow } from "@corabase/cms-types";
 
 import { getPreviewSizeFrom } from "../../../preview/util";
-import { useComponentOverride, ErrorView, CollectionScopeProvider } from "@corabase/app";
+import { useSlotComponent, ErrorView, CollectionScopeProvider } from "@corabase/app";
 import { useCollectionRegistryController } from "../../../hooks/navigation/contexts/CollectionRegistryContext";
 import { useReferencePaths } from "../../../hooks/useReferencePaths";
 import { CompactEntityCellField } from "./CompactEntityCellField";
@@ -38,7 +38,7 @@ type TableReferenceFieldProps = {
 
 
 function TableReferenceFieldResolver(props: TableReferenceFieldProps & { collection: AdminCollection | undefined }) {
-    const ResolvedMissingReference = useComponentOverride("Entity.MissingReference", DefaultMissingReference);
+    const ResolvedMissingReference = useSlotComponent("row.missing-reference", DefaultMissingReference);
     const { path, collection } = props;
 
     if (!collection) {

@@ -9,7 +9,7 @@ an ordinary React component and put it in a place. That is the whole model:
 
 - **Building blocks** you render — a collection's table, one record's form, the UI kit.
 - **Hooks** for data, the signed-in user, toasts and navigation.
-- **Places** to put a component — a page, a view mode, a toolbar button, a record tab, a field, a slot beside a built-in part, or an override that replaces one.
+- **Places** to put a component — a page, a view mode, a toolbar button, a record tab, a field, a slot beside a built-in part, or the part slot that holds one.
 
 If a building block does not do what you need, copy its source into your project
 and change it — see [Copying a built-in part](#copying-a-built-in-part). Nothing
@@ -102,7 +102,7 @@ validates only what it shows — see
 | A tab on a record | `rowViews` in `customizeTable` — see [Entity Views](/docs/frontend/entity-views) |
 | How one field is edited or shown | `Field` / `Preview` on the field in `customizeTable` — see [Custom Fields](/docs/frontend/custom-fields) |
 | Something beside a built-in part | `<Corabase slots>` — see [Slots](/docs/frontend/slots) |
-| A replacement for a built-in part | `<Corabase components>` — see [Component Overrides](/docs/frontend/component-overrides) |
+| A replacement for a built-in part | its part slot in `<Corabase slots>`, or in a table's `slots` — see [Replacing Built-in Parts](/docs/frontend/component-overrides) |
 
 ## What each place hands your component
 
@@ -112,8 +112,8 @@ validates only what it shows — see
 | A view mode `Builder` | `CollectionCustomViewParams`: `collection`, `path`, `tableController` (its `rows` are the rows the toolbar's search and filters select, as the server sends them; `loading`, `error`, …), `onRowClick(row)` to open a row the way the collection opens rows, `selectionController`, `highlightedIds` (ids as strings), `emptyComponent`. |
 | `Actions` | `CollectionActionsProps`: `path`, `collection`, `selectionController` (`hasSelection`, `selection`, `isSelected(id)`, `clearSelection()`), `tableController` (`rows`, and their `ids`), `openNewDocument(defaults?)`, `context`. Turn `selection` into rows and their ids with `const { rows, ids } = await resolveSelection({ selection, data: context.data, collection })` — it may stand for "every row matching the filter", not only the ticked ones. |
 | `rowViews` `Builder` | `RowCustomViewParams`: `collection`, the saved record (`row`) and its id (`id`), both absent while it is being created, its unsaved values (`modifiedValues`) and the form (`formContext`). |
-| `"Auth.LoginView"` | `{ authController }`. Sign in with `authController.emailPasswordLogin?.(email, password)` (optional: present when email sign-in is enabled); a failure throws and is also on `authController.authProviderError`. Once `authController.user` is set the admin replaces your screen by itself. |
-| Any other override | The props of the part it replaces; with `wrap: true`, those plus `OriginalComponent`. |
+| `auth.login` | `{ authController, logo, logoDark }`, and `OriginalComponent`. Sign in with `authController.emailPasswordLogin?.(email, password)` (optional: present when email sign-in is enabled); a failure throws and is also on `authController.authProviderError`. Once `authController.user` is set the admin replaces your screen by itself. |
+| Any slot | Its props, typed by its name: `SlotComponentProps<"row.form">` from `@corabase/cms`. A part slot adds `OriginalComponent`, the part your component stands in for. |
 
 ## Hooks
 
@@ -132,25 +132,28 @@ validates only what it shows — see
 
 When a built-in part is close to what you want, copy its source from the
 `@corabase/cms` (or `@corabase/app`) repository into your project, point its
-relative imports at the packages, change it, and register it under its name in
-`<Corabase components>`. Everything a part imports is a public export, so the copy
-compiles — for every part except three, and the three are deliberate:
+relative imports at the packages, change it, and put it in the part's slot in
+`<Corabase slots>`. Everything a part imports is a public export, so the copy
+compiles — for every part except four, and the four are deliberate:
 
-- **`Collection.View`** is the composition of every view mode — list, table,
+- **`collection.view`** is the composition of every view mode — list, table,
   cards, board, split — with inline editing, the popup field editor, the delete
   dialog and the view mode's URL state. What it imports is those modes'
-  internals. Replace one part of it instead (`Collection.Table`,
-  `Collection.Card`, `Collection.Actions`, `Collection.EmptyState`, which all
-  copy), add a [view mode](/docs/frontend/view-modes) of your own, or wrap it
-  with `wrap: true`.
-- **`DetailView`** is the record view's composition: identity bar, tabs,
+  internals. Replace one part of it instead (`collection.table`,
+  `collection.card`, `collection.action-bar`, `collection.empty-state`, which
+  all copy), add a [view mode](/docs/frontend/view-modes) of your own, or wrap
+  it by rendering the `OriginalComponent` it hands you.
+- **`row.detail`** is the record view's composition: identity bar, tabs,
   inspector and the split list's buttons, around tab ids that are URL values.
   Customize a record with [entity views](/docs/frontend/entity-views),
   [entity actions](/docs/frontend/entity-actions), the `form.*`
-  [slots](/docs/frontend/slots), or the `Entity.Form` and
-  `EditView.FormActions` overrides, which copy.
-- **`HomePage`** copies but for its drag-and-drop reordering of cards and
+  [slots](/docs/frontend/slots), or the `row.form` and `form.action-bar`
+  part slots, whose parts copy.
+- **`home.page`** copies but for its drag-and-drop reordering of cards and
   groups, which has no API of its own to export. A home page of your own
   composes `NavigationGroup`, `NavigationCardBinding` and `FavouritesView` over
   `useNavigationStateController().topLevelNavigation`; to add to the stock one,
   use the `home.cards` slot.
+- **`studio.home`**, Studio's landing page, reads Studio's own admin client,
+  which `@corabase/studio` does not export. Its cards come from Studio's tools:
+  add one rather than copying the page.

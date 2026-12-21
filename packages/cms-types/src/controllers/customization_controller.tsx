@@ -7,7 +7,6 @@ import type { CollectionCustomView } from "../types/collection_views";
 import type { CorabasePlugin } from "../types/plugins";
 import type { PropertyConfig } from "../types/property_config";
 import type { AnySlotContribution } from "../types/slots";
-import type { ComponentOverrideMap } from "../types/component_overrides";
 
 export type CustomizationController = {
 
@@ -68,14 +67,4 @@ export type CustomizationController = {
      * the `propertyConfig` prop of a property in a collection.
      */
     propertyConfigs: Record<string, PropertyConfig>;
-
-    /**
-     * Global component overrides. Keys are component names from
-     * {@link OverridableComponentName}. Values replace the default
-     * implementation everywhere in the app.
-     *
-     * Collection-scoped overrides (set on individual collections)
-     * take precedence over global overrides.
-     */
-    components?: ComponentOverrideMap;
 }

@@ -1,7 +1,7 @@
 import React from "react";
 import { BrowserRouter } from "react-router";
 import type { DataDriver, FilterValues, OrderByTuple, User, WhereFilterOp } from "@corabase/types";
-import type { ComponentOverrideMap, CollectionCustomView } from "@corabase/cms-types";
+import type { AnySlotContribution, CollectionCustomView } from "@corabase/cms-types";
 import { Corabase } from "@corabase/app";
 import { fakeStorageSource } from "../helpers/fakes";
 
@@ -152,18 +152,18 @@ export function authControllerFor(user: User | null, extra: Record<string, unkno
     };
 }
 
-export function InCorabase({ children, user = userWith("ada"), auth, components, collectionViews }: {
+export function InCorabase({ children, user = userWith("ada"), auth, slots, collectionViews }: {
     children: React.ReactNode;
     user?: User | null;
     auth?: ReturnType<typeof authControllerFor>;
-    components?: ComponentOverrideMap;
+    slots?: AnySlotContribution[];
     collectionViews?: CollectionCustomView[];
 }) {
     return (
         <Corabase authController={(auth ?? authControllerFor(user))}
             storageSource={fakeStorageSource()}
             dataSources={[{ key: "(default)", engine: "postgres", driver: memoryDriver }]}
-            components={components}
+            slots={slots}
             collectionViews={collectionViews}>
             <BrowserRouter>{children}</BrowserRouter>
         </Corabase>

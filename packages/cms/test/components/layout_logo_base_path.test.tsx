@@ -29,7 +29,7 @@ jest.mock("@corabase/app", () => {
     return {
         useAdminModeController: () => adminMode,
         useCorabaseRegistry: () => ({ cmsConfig: {}, studioConfig: {} }),
-        useComponentOverride: (_slot: string, Component: React.ComponentType) => Component
+        useSlotComponent: (_slot: string, Component: React.ComponentType) => Component
     };
 });
 

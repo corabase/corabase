@@ -1,5 +1,5 @@
 import { useTranslation } from "@corabase/app";
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import type { NumberProperty, StringProperty } from "@corabase/cms-types";
 import React, { useCallback, useContext } from "react";
 

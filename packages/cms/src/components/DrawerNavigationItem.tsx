@@ -6,7 +6,7 @@ import { useDrawerExpandedWhile } from "./drawer_expansion";
 
 /**
  * Props of a drawer navigation row, named so an app overriding
- * `Shell.DrawerNavigationItem` can type its wrapper against them.
+ * `navigation.item` can type its wrapper against them.
  */
 export type DrawerNavigationItemProps = {
     icon: React.ReactElement,
@@ -16,7 +16,7 @@ export type DrawerNavigationItemProps = {
      * tooltip. Inside `DefaultDrawer` the stock group passes `false` to the
      * stock row, which then follows the drawer itself (its `data-expanded`
      * attribute), so the rail floating open under the pointer re-renders no
-     * row. An overriding `Shell.DrawerNavigationItem` is still passed the
+     * row. An overriding `navigation.item` is still passed the
      * drawer's state.
      */
     drawerOpen: boolean,
@@ -33,7 +33,7 @@ export type DrawerNavigationItemProps = {
      *
      * Nothing in the framework sets this: the stock drawer always passes `false`,
      * and an app that wants the categorised look opts into it by overriding
-     * `Shell.DrawerNavigationItem` and deciding for itself which rows get it.
+     * `navigation.item` and deciding for itself which rows get it.
      */
     indented?: boolean,
 };

@@ -19,7 +19,7 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { restrictToVerticalAxis, restrictToWindowEdges } from "@dnd-kit/modifiers";
 import { RenameGroupDialog } from "./RenameGroupDialog";
 import { toArray } from "@corabase/utils";
-import { useCollapsedGroups, buildCollapsedDefaults, useComponentOverride, useCustomizationController, useTranslation, useSlot, useAdminModeController, useCorabaseRegistry } from "@corabase/app";
+import { useCollapsedGroups, buildCollapsedDefaults, useSlotComponent, useCustomizationController, useTranslation, useSlot, useAdminModeController, useCorabaseRegistry } from "@corabase/app";
 import { useRestoreScroll } from "@corabase/app";
 
 import { SchemaDriftBanner } from "@corabase/app";
@@ -62,7 +62,7 @@ export function ContentHomePage({
     const registry = useCorabaseRegistry();
 
     const { resolvedSlots } = customizationController;
-    const ResolvedCollectionCard = useComponentOverride("HomePage.CollectionCard", NavigationCardBinding);
+    const ResolvedCollectionCard = useSlotComponent("home.collection-card", NavigationCardBinding);
     const breadcrumbs = useBreadcrumbsController();
     const { t } = useTranslation();
 

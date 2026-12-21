@@ -24,8 +24,8 @@ of it resolves too: Node has supported `require(esm)` since 22.12.
 
 | Export | Description |
 |---|---|
-| `CorabaseCMS` | Declares the CMS into the registry: `tableCustomizations`, `externalCollections`, `tables` (embedding and tests), `views`, `homePage`, `rowViews`, `collectionViews`, `rowActions`, `collectionEditor`, `navigationGroupMappings`, `basePath`. Renders nothing; it sits inside `<Corabase>` |
-| `CorabaseShell` | Composes `CorabaseAuthGate`, `CorabaseNavigation`, `CorabaseRouteDefs` and `CorabaseLayout` with sensible defaults |
+| `CorabaseCMS` | Declares the CMS into the registry: `tableCustomizations`, `externalCollections`, `tables` (embedding and tests), `views`, `rowViews`, `collectionViews`, `rowActions`, `collectionEditor`, `navigationGroupMappings`, `basePath`. Renders nothing; it sits inside `<Corabase>` |
+| `CorabaseShell` | Composes `CorabaseAuthGate`, `CorabaseNavigation`, `CorabaseRouteDefs` and `CorabaseLayout` with sensible defaults. Its parts are slots: `shell.app-bar`, `shell.drawer`, `home.page`, `auth.login` (`<Corabase slots>`) |
 | `CorabaseAuthGate` | Auth-gated wrapper — shows login or the CMS based on session state |
 | `CorabaseNavigation` | Renders the sidebar navigation from resolved collections/views |
 | `CorabaseLayout` | Main content layout (header + body area) |

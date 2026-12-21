@@ -6,8 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * A built-in part that does not fit is copied into the user's project and
- * registered as its override (see recipes/README.md). The copy compiles only if
+ * A built-in part that does not fit is copied into the user's project and put
+ * in its part slot (see recipes/README.md). The copy compiles only if
  * everything the part imports is a public export of `@corabase/cms` or
  * `@corabase/app`, which `pnpm report:override-copyability` measures.
  *
@@ -19,29 +19,36 @@ import path from "node:path";
  * grows.
  */
 const COPYABLE = [
-    "Auth.LoginView",
-    "Collection.Actions",
-    "Collection.Card",
-    "Collection.EmptyState",
-    "Collection.FilterField",
-    "Collection.Table",
-    "EditView.FormActions",
-    "Entity.Form",
-    "Entity.MissingReference",
-    "Entity.SidePanel",
-    "EntityPreview",
-    "HomePage.CollectionCard",
-    "Shell.AppBar",
-    "Shell.Drawer",
-    "Shell.DrawerNavigationGroup",
-    "Shell.DrawerNavigationItem"
+    "auth.login",
+    "collection.action-bar",
+    "collection.card",
+    "collection.empty-state",
+    "collection.filter-field",
+    "collection.table",
+    "form.action-bar",
+    "home.collection-card",
+    "navigation.group",
+    "navigation.item",
+    "row.form",
+    "row.missing-reference",
+    "row.preview",
+    "row.side-panel",
+    "shell.app-bar",
+    "shell.drawer"
 ];
 
 const ROOT = path.resolve(__dirname, "../../../..");
 
 type Row = { name: string; component: string; file: string; internal: string[] };
 
-describe("overridable parts", () => {
+/** The keys of one interface declared in `source`. */
+function keysOf(source: string, declaration: string): string[] {
+    const start = source.indexOf(declaration);
+    const body = source.slice(start, source.indexOf("\n}", start));
+    return [...body.matchAll(/^\s+"([a-z][a-z.-]+)":/gm)].map(m => m[1]);
+}
+
+describe("the built-in parts in part slots", () => {
     let rows: Row[];
 
     beforeAll(() => {
@@ -53,8 +60,11 @@ describe("overridable parts", () => {
     }, 120_000);
 
     it("are all measured", () => {
-        const overrides = fs.readFileSync(path.join(ROOT, "packages/cms-types/src/types/component_overrides.ts"), "utf8");
-        const declared = [...overrides.matchAll(/\|\s*"([A-Za-z.]+)"/g)].map(m => m[1]).sort();
+        const declared = [
+            ...keysOf(fs.readFileSync(path.join(ROOT, "packages/cms-types/src/types/slots.tsx"), "utf8"), "export interface PartSlotRegistry"),
+            ...keysOf(fs.readFileSync(path.join(ROOT, "packages/cms/src/types/slots.ts"), "utf8"), "interface PartSlotRegistry")
+        ].sort();
+        expect(declared.length).toBeGreaterThan(15);
         expect(rows.map(r => r.name).sort()).toEqual(declared);
     });
 
@@ -73,7 +83,7 @@ describe("overridable parts", () => {
     // skill's table; a file that moves leaves it pointing at nothing.
     it("are where the corabase-customize-admin skill says", () => {
         const skill = fs.readFileSync(path.join(ROOT, "tooling/corabase-agent-skills/skills/corabase-customize-admin/SKILL.md"), "utf8");
-        const listed = [...skill.matchAll(/^\| `([A-Za-z.]+)` \| `(\w+)` \| `([^`]+)` \|$/gm)]
+        const listed = [...skill.matchAll(/^\| `([a-z][a-z.-]+)` \| `(\w+)` \| `([^`]+)` \|$/gm)]
             .map(m => `${m[1]} ${m[2]} ${m[3]}`).sort();
         expect(listed).toEqual(rows.map(r => `${r.name} ${r.component} ${r.file}`).sort());
     });

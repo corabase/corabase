@@ -5,7 +5,7 @@
  * One "Simulate access" control per screen.
  *
  * The app bar and the drawer each rendered the pill. On a large layout the
- * drawer is always there (a rail or open), so `<CorabaseShell appBar={<AppBar/>}>`
+ * drawer is always there (a rail or open), so an app bar in the `shell.app-bar` slot
  * showed the pill in the top bar and again above the avatar. The drawer's
  * control is the one kept there; the app bar carries it where no drawer is
  * on screen: no drawer at all, or a small layout, where the drawer is a sheet.

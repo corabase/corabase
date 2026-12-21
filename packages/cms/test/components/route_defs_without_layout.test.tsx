@@ -24,7 +24,7 @@ jest.mock("@corabase/app", () => {
         CorabaseRoutes: ({ children }: { children?: React.ReactNode }) => <RouterRoutes>{children}</RouterRoutes>,
         UserSettingsView: () => <div>settings view</div>,
         NotFoundPage: () => <div>not found</div>,
-        useComponentOverride: (_slot: string, fallback: unknown) => fallback,
+        useSlotComponent: (_slot: string, fallback: unknown) => fallback,
         useTranslation: () => translation
     };
 });

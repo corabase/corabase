@@ -4,7 +4,7 @@ import { DefaultMissingReference } from "../../components/DefaultMissingReferenc
 
 import { RowReference } from "@corabase/cms-types";
 import type { PreviewSize } from "../../types/components/PropertyPreviewProps";
-import { useCustomizationController, useBatchedFetch, useComponentOverride, CollectionScopeProvider } from "@corabase/app";
+import { useCustomizationController, useBatchedFetch, useSlotComponent, CollectionScopeProvider } from "@corabase/app";
 import { Skeleton } from "@corabase/ui";
 import { ErrorBoundary } from "@corabase/ui";
 import { ErrorView } from "@corabase/app";
@@ -68,7 +68,7 @@ function ReferencePreviewInternalInner({
     path,
     collection
 }: ReferencePreviewProps & { path: string, collection?: AdminCollection }) {
-    const ResolvedMissingReference = useComponentOverride("Entity.MissingReference", DefaultMissingReference);
+    const ResolvedMissingReference = useSlotComponent("row.missing-reference", DefaultMissingReference);
     const nested = useIsNestedEntityPreview();
 
     if (!collection) {
@@ -148,7 +148,7 @@ function ReferencePreviewExisting<M extends Record<string, unknown> = Record<str
     collection: AdminCollection<M>
 }) {
 
-    const ResolvedEntityPreview = useComponentOverride("EntityPreview", RowPreviewBinding);
+    const ResolvedEntityPreview = useSlotComponent("row.preview", RowPreviewBinding);
     const customizationController = useCustomizationController();
     const nested = useIsNestedEntityPreview();
     const layout = useEntityPreviewLayout();

@@ -157,7 +157,7 @@ export const TASKS = [
         id: "customize-custom-login",
         ...CUSTOMIZATION_RECIPES,
         prompt:
-            "Replace the admin's login screen with our own branded one: the title \"Acme back office\", an \"Email\" and a \"Password\" field, and a \"Sign in\" button that signs in with email and password. If sign-in fails, show the error message in an element with role=\"alert\". Write it in packages/cms/recipes/custom-login.tsx, exporting `BrandedLoginView`, which takes `{ authController }` and is registered through `<Corabase components={{ \"Auth.LoginView\": { Component: BrandedLoginView } }}>`." +
+            "Replace the admin's login screen with our own branded one: the title \"Acme back office\", an \"Email\" and a \"Password\" field, and a \"Sign in\" button that signs in with email and password. If sign-in fails, show the error message in an element with role=\"alert\". Write it in packages/cms/recipes/custom-login.tsx, exporting `BrandedLoginView`, which takes `{ authController }` and is registered through `<Corabase slots={[{ slot: \"auth.login\", Component: BrandedLoginView }]}>`." +
             CUSTOMIZATION_HINT,
         verify: {
             cwd: "packages/cms",

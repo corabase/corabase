@@ -260,7 +260,7 @@ Each section takes:
 | `collapsible` | `boolean` | Can be collapsed. |
 | `readVariant` | `"grid" \| "summary"` | How the section reads when the record is shown rather than edited. |
 
-### Actions, views and overrides
+### Actions, views and slots
 
 | Option | Type | Effect |
 |---|---|---|
@@ -269,7 +269,7 @@ Each section takes:
 | `resetPasswordAction` | `false \| TableRowAction` | The auth table only (`defineAuthTable`): `false` removes the built-in reset-password action, an action replaces it (offered whatever the auth adapter supports: its backend is yours). Ignored, with a warning, on any other table. |
 | `rowViews` | `(string \| TableRowView)[]` | Extra tabs on a record. See [Entity views](/docs/frontend/entity-views/). |
 | `Actions` | `Component[]` | Components rendered in the collection's toolbar. |
-| `components` | `TableComponentOverrides` | Collection-scoped component overrides, each `{ Component, wrap? }`. See [Component overrides](/docs/frontend/component-overrides/#collection-level-component-overrides). |
+| `slots` | `TableSlotContribution[]` | Components this table puts in places drawn inside its collection, each `{ slot, Component, order? }`: beside a built-in part, or in a part slot (`row.form`, `collection.empty-state`, …) to replace or wrap it, on top of the app's. See [Replacing Built-in Parts](/docs/frontend/component-overrides/#for-one-table). |
 | `browserCallbacks` | `CollectionCallbacks` | Callbacks that run in the panel after the server's hooks. Presentation only: they ship to every visitor and secure nothing. See [React hooks](/docs/hooks/). |
 | `fields` | `TableFields` | Per-field options, keyed by column or relation. Below. |
 

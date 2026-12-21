@@ -2,7 +2,7 @@ import React from "react";
 import { Outlet } from "react-router";
 import {
     useAdminModeController,
-    useComponentOverride,
+    useSlotComponent,
     useCorabaseRegistry
 } from "@corabase/app";
 
@@ -19,13 +19,6 @@ import { modePath } from "../util/mode_path";
 export interface CorabaseLayoutProps {
     /** Title shown in the drawer. */
     title?: string;
-    /**
-     * Top bar. Only rendered if provided — pass `<AppBar/>` for the default
-     * one — or when `<Corabase components>` overrides `"Shell.AppBar"`.
-     */
-    appBar?: React.ReactNode;
-    /** Custom Drawer to override the default. */
-    drawer?: React.ReactNode;
     /** Expand the drawer while the pointer is over it. On by default; pass `false` to opt out. Not a load-time default — that is `defaultDrawerOpen`. */
     autoOpenDrawer?: boolean;
     /** Start with the drawer expanded instead of collapsed to icons. Ignored on small layouts. */
@@ -42,8 +35,10 @@ export interface CorabaseLayoutProps {
  * Layout layer — provides the Scaffold, Drawer, and SideDialogs.
  *
  * Wraps the route outlet with the standard Corabase admin layout.
- * Override the drawer via props; pass `appBar` to add a top bar (there is
- * none by default — the drawer owns navigation and user actions).
+ * The drawer is the `shell.drawer` slot. There is no top bar by default — the
+ * drawer owns navigation and user actions — so a component in the
+ * `shell.app-bar` slot is also the ask for one; it is handed the built-in bar
+ * as `OriginalComponent`.
  *
  * **Independently usable**: Use this when you want the Corabase layout
  * without its default route definitions.
@@ -58,7 +53,7 @@ export interface CorabaseLayoutProps {
  *
  * @example
  * ```tsx
- * <CorabaseRouteDefs layout={<CorabaseLayout title="My Admin" appBar={<AppBar/>}/>}>
+ * <CorabaseRouteDefs layout={<CorabaseLayout title="My Admin"/>}>
  *     <Route path="/custom" element={<CustomView/>}/>
  * </CorabaseRouteDefs>
  * ```
@@ -66,8 +61,6 @@ export interface CorabaseLayoutProps {
 export function CorabaseLayout(props: CorabaseLayoutProps) {
     const {
         title = "Corabase",
-        appBar,
-        drawer,
         autoOpenDrawer = true,
         defaultDrawerOpen = false,
         logo,
@@ -77,18 +70,17 @@ export function CorabaseLayout(props: CorabaseLayoutProps) {
 
     const adminModeController = useAdminModeController();
     const urlController = useUrlController();
-    const ResolvedDrawer = useComponentOverride("Shell.Drawer", Drawer);
-    const ResolvedAppBar = useComponentOverride("Shell.AppBar", DefaultAppBar);
+    const ResolvedDrawer = useSlotComponent("shell.drawer", Drawer);
+    const ResolvedAppBar = useSlotComponent("shell.app-bar", DefaultAppBar);
 
-    // There is no top bar by default, so an override of it is also the ask
-    // for one: a replacement renders on its own, and a wrapper is handed the
-    // default bar as `OriginalComponent`. An `appBar` element still wins, the
-    // way a `drawer` element wins over a `"Shell.Drawer"` override.
-    const ActiveAppBar = appBar ?? (ResolvedAppBar !== DefaultAppBar
+    // There is no top bar by default, so a component in its slot is also the
+    // ask for one: a replacement renders on its own, and a wrapper is handed
+    // the default bar as `OriginalComponent`.
+    const ActiveAppBar = ResolvedAppBar !== DefaultAppBar
         ? <ResolvedAppBar title={title} logo={logo} logoDark={logoDark}/>
-        : null);
+        : null;
 
-    const ActiveDrawer = drawer ?? (
+    const ActiveDrawer = (
         <ResolvedDrawer
             title={title}
             logoDestination={modePath(adminModeController.mode, urlController.basePath)}

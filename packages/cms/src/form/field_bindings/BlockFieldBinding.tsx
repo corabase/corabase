@@ -15,7 +15,7 @@ import { getIconForProperty } from "../../util/property_utils";
 import { cls, ExpandablePanel, paperMixin, Select, SelectItem, Typography } from "@corabase/ui";
 import { isDisabled, useTranslation } from "@corabase/app";
 import { ArrayContainer, ArrayEntryParams } from "../../components/ArrayContainer";
-import { mergeDeep } from "@corabase/utils";
+import { isPlainObject, mergeDeep } from "@corabase/utils";
 
 /**
  * If the `oneOf` property is specified, this fields render each array entry as
@@ -62,7 +62,7 @@ export function BlockFieldBinding({
             key={`array_one_of_${internalId}`}
             name={`${propertyKey}.${index}`}
             index={index}
-            value={value[index]}
+            value={blockEntryValue(value?.[index])}
             typeField={property.oneOf!.typeField ?? DEFAULT_ONE_OF_TYPE}
             valueField={property.oneOf!.valueField ?? DEFAULT_ONE_OF_VALUE}
             properties={property.oneOf!.properties}
@@ -82,7 +82,7 @@ export function BlockFieldBinding({
     );
 
     const firstOneOfKey = Object.keys(property.oneOf.properties)[0];
-    const body = <ArrayContainer value={value}
+    const body = <ArrayContainer value={value ?? []}
                                  className={"flex flex-col gap-3"}
                                  droppableId={propertyKey}
                                  addLabel={property.name ? t("add_to_field", { fieldName: property.name }) : t("add_entry")}
@@ -149,6 +149,11 @@ interface BlockEntryProps {
     storedProps?: object,
     storeProps: (props: object) => void
 
+}
+
+/** One stored block: an object holding its type and value, or an empty one for an entry not set yet. */
+function blockEntryValue(entry: unknown): Record<string, unknown> {
+    return isPlainObject(entry) ? entry : {};
 }
 
 function BlockEntry({

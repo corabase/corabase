@@ -79,8 +79,8 @@ import { CorabaseStudio } from "@corabase/studio";
 // Or pick specific tools
 <CorabaseStudio tools={["sql", "rls", "storage", "api"]} />
 
-// Custom home page
-<CorabaseStudio homePage={<MyCustomHomePage />} />
+// Custom home page: the `studio.home` slot
+<Corabase slots={[{ slot: "studio.home", Component: MyCustomHomePage }]}>…</Corabase>
 ```
 
 ### StudioHomePage Props

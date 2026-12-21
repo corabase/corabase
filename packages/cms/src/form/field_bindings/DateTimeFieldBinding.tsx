@@ -1,4 +1,4 @@
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import type { DateProperty } from "@corabase/cms-types";
 import React, { useContext } from "react";
 

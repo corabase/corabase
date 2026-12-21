@@ -1,7 +1,7 @@
 import React from "react";
 import { createCorabaseClient } from "@corabase/client";
 import { Corabase, CorabaseAuth, useCorabaseAuthController, useTranslation } from "@corabase/app";
-import { CorabaseCMS, CorabaseShell } from "@corabase/cms";
+import { CorabaseCMS, CorabaseShell, type AnySlotContribution } from "@corabase/cms";
 import { Alert, ErrorBoundary, Typography } from "@corabase/ui";
 import { ContentHomePage } from "../../cms/src/components/HomePage/ContentHomePage";
 import { CorabaseStudio } from "../src/components/CorabaseStudio";
@@ -35,13 +35,20 @@ function CodeNotice() {
     );
 }
 
+/** The stock home page, with the notice at its start. */
+function StandaloneHomePage() {
+    return <ContentHomePage additionalChildrenStart={<CodeNotice/>}/>;
+}
+
+const SLOTS: AnySlotContribution[] = [{ slot: "home.page", Component: StandaloneHomePage }];
+
 export function StandalonePanel() {
     const authController = useCorabaseAuthController({ client });
     return (
         <ErrorBoundary fullPage>
-            <Corabase client={client} authController={authController}>
+            <Corabase client={client} authController={authController} slots={SLOTS}>
                 <CorabaseAuth/>
-                <CorabaseCMS homePage={<ContentHomePage additionalChildrenStart={<CodeNotice/>}/>}/>
+                <CorabaseCMS/>
                 <CorabaseStudio/>
                 <CorabaseShell title="Corabase"/>
             </Corabase>

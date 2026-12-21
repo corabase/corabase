@@ -1,6 +1,5 @@
 import React, { createContext, useContext } from "react";
 
-import { CollectionComponentOverrideProvider } from "./ComponentOverrideContext";
 import type { AdminCollection } from "@corabase/cms-types";
 
 /**
@@ -35,13 +34,13 @@ export function useCollectionScope(): AdminCollection | undefined {
  * 1. The collection itself — readable via {@link useCollectionScope} —
  *    so leaf components (filter fields, previews, …) can derive
  *    collection-dependent behavior such as engine capabilities.
- * 2. The collection's component overrides (`collection.components`),
- *    by mounting {@link CollectionComponentOverrideProvider}.
+ * 2. The collection's slot contributions (`collection.slots`), which
+ *    `useSlot` and `useSlotComponent` apply on top of the app's.
  *
  * Mount this wherever a subtree is bound to a specific collection. If you
  * build a custom view around `SelectableTable` / `CollectionTableBinding`,
- * wrap it in this provider to get engine-aware filters and collection-scoped
- * component overrides for free:
+ * wrap it in this provider to get engine-aware filters and the
+ * collection's slot contributions for free:
  *
  * ```tsx
  * <CollectionScopeProvider collection={myCollection}>
@@ -60,9 +59,7 @@ export function CollectionScopeProvider({
 }) {
     return (
         <CollectionScopeContext.Provider value={collection as AdminCollection | undefined}>
-            <CollectionComponentOverrideProvider overrides={collection?.components}>
-                {children}
-            </CollectionComponentOverrideProvider>
+            {children}
         </CollectionScopeContext.Provider>
     );
 }

@@ -209,7 +209,7 @@ describe("applyTableCustomization: the collection level", () => {
             customViews: [{ key: "map", name: "Map", Builder }],
             formView: { Builder, includeActions: false },
             Actions: [Toolbar],
-            components: { "Collection.EmptyState": { Component: Toolbar } },
+            slots: [{ slot: "collection.empty-state", Component: Toolbar }],
             additionalFields: [{ key: "score", name: "Score", value }],
             browserCallbacks: { afterRead: ({ row }) => row }
         }));
@@ -223,7 +223,7 @@ describe("applyTableCustomization: the collection level", () => {
         expect(out.customViews).toEqual([{ key: "map", name: "Map", Builder }]);
         expect(out.formView).toEqual({ Builder, includeActions: false });
         expect(out.Actions).toEqual([Toolbar]);
-        expect(out.components).toEqual({ "Collection.EmptyState": { Component: Toolbar } });
+        expect(out.slots).toEqual([{ slot: "collection.empty-state", Component: Toolbar }]);
         expect(out.additionalFields?.[0]).toMatchObject({ key: "score", name: "Score" });
         expect(typeof out.browserCallbacks?.afterRead).toBe("function");
     });

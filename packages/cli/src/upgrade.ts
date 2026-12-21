@@ -33,6 +33,7 @@ import { isDeepStrictEqual } from "util";
 import { getPMCommands } from "./utils/package-manager";
 import { upgradeUiTablePreferences } from "@corabase/types";
 import { rewriteRowNamesInProse, rewriteRowNamesInSource, type TsMorph } from "./codemod/row-names";
+import { rewriteSlotsInProse, rewriteSlotsInSource } from "./codemod/slots";
 
 /** The dependency blocks a pin is moved in. `peerDependencies` is not one. */
 export const PIN_FIELDS = ["dependencies", "devDependencies", "optionalDependencies"] as const;
@@ -1731,6 +1732,62 @@ export async function rewriteRowNames(projectRoot: string, dryRun = false, git: 
         changed.push(relativeTo(projectRoot, full));
     }
     return changed.sort();
+}
+
+/** Something the slots rewrite left for the project: where, and what to do. */
+export interface SlotLeftoverInFile {
+    file: string;
+    line: number;
+    message: string;
+}
+
+/**
+ * Rewrite the ways the project put a component in a place to slots, the one
+ * way 1.0 keeps ({@link rewriteSlotsInSource}): override maps become slot
+ * lists, `components` becomes `slots`, the element props (`appBar`,
+ * `homePage`, `loginView`, …) move into `<Corabase slots>`, and
+ * `useComponentOverride` is `useSlotComponent`. The agent instruction files
+ * follow ({@link rewriteSlotsInProse}).
+ *
+ * Returns the files changed (or that would change, under `dryRun`) and what
+ * was left for the project, relative to the project root with forward slashes.
+ */
+export async function rewriteSlots(projectRoot: string, dryRun = false, git: GitRunner = runGit): Promise<{ changed: string[]; leftovers: SlotLeftoverInFile[] }> {
+    const candidates: { full: string; kind: "source" | "prose" }[] = [];
+    walkProjectSource(projectRoot, git, (full, name, dir) => {
+        if (isAgentInstructions(name, dir)) candidates.push({ full, kind: "prose" });
+        else if (ROW_NAMES_SOURCE.test(name)) candidates.push({ full, kind: "source" });
+    });
+    let tsm: TsMorph | undefined;
+    const changed: string[] = [];
+    const leftovers: SlotLeftoverInFile[] = [];
+    for (const { full, kind } of candidates) {
+        let text: string;
+        try {
+            text = fs.readFileSync(full, "utf8");
+        } catch {
+            continue;
+        }
+        let next = text;
+        if (kind === "source") {
+            if (!/@corabase\//.test(text)) continue;
+            tsm ??= await import("ts-morph");
+            try {
+                const result = rewriteSlotsInSource(text, path.basename(full), tsm);
+                next = result.text;
+                for (const leftover of result.leftovers) leftovers.push({ file: relativeTo(projectRoot, full), ...leftover });
+            } catch {
+                continue;
+            }
+        } else {
+            next = rewriteSlotsInProse(text);
+        }
+        if (next === text) continue;
+        if (!dryRun) fs.writeFileSync(full, next);
+        changed.push(relativeTo(projectRoot, full));
+    }
+    leftovers.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+    return { changed: changed.sort(), leftovers };
 }
 
 /** A `ui-config.json` (`{ tables: { <slug>: preferences } }`) with every table's preferences upgraded; the text as it was when nothing changes or it is not that file. */

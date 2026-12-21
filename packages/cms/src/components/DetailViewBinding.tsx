@@ -5,7 +5,7 @@ import type { PluginFormActionProps } from "@corabase/cms-types";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EntityStatus } from "@corabase/types";
 import { Property, AdminRow } from "@corabase/cms-types";
-import { PluginProviderStack, useComponentOverride, CollectionScopeProvider, getAdminRowChildViews } from "@corabase/app";
+import { PluginProviderStack, useSlotComponent, CollectionScopeProvider, getAdminRowChildViews } from "@corabase/app";
 
 import { CollectionViewBinding } from "./CollectionViewBinding/CollectionViewBinding";
 import { EntityViewBody, useReadOnlyFormContext } from "./EntityViewBody";
@@ -178,7 +178,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
     entity?: AdminRow<M>,
     dataLoading: boolean,
 }) {
-    const ResolvedCollectionView = useComponentOverride("Collection.View", CollectionViewBinding);
+    const ResolvedCollectionView = useSlotComponent("collection.view", CollectionViewBinding);
     const { t } = useTranslation();
     const context = useCorabaseContext();
     const urlController = useUrlController();

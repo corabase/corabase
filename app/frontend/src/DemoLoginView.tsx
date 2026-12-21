@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { LoginView } from "@corabase/app";
 import { Checkbox, Typography } from "@corabase/ui";
-import type { CorabaseAuthController } from "@corabase/app";
+import type { SlotComponentProps } from "@corabase/cms";
 
 /**
  * Subscriptions are recorded on the Corabase Cloud control plane (same store the
@@ -18,10 +18,7 @@ function subscribeToNewsletter(email: string) {
     }).catch(() => undefined);
 }
 
-export interface DemoLoginViewProps {
-    authController: CorabaseAuthController;
-    googleClientId?: string;
-}
+const GOOGLE_CLIENT_ID: string | undefined = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
 const PRIVACY_POLICY_URL = "https://corabase.dev/policy/privacy_policy/";
 
@@ -39,7 +36,8 @@ function PrivacyPolicyLink() {
 }
 
 /**
- * The standard LoginView, gated on the privacy tick.
+ * The standard LoginView, gated on the privacy tick: what this demo puts in
+ * the `auth.login` slot.
  *
  * Every visitor signs in as themselves: there is no shared account, nothing is
  * pre-filled and there is no way past the form without one. A new visitor
@@ -48,13 +46,15 @@ function PrivacyPolicyLink() {
  * which the hourly reset puts back — but cannot read the users table, which
  * holds every other visitor's address.
  */
-export function DemoLoginView({ authController, googleClientId }: DemoLoginViewProps) {
+export function DemoLoginView({ authController, logo, logoDark }: SlotComponentProps<"auth.login">) {
     const [privacyAccepted, setPrivacyAccepted] = useState(false);
 
     return (
         <LoginView
             authController={authController}
-            googleClientId={googleClientId}
+            logo={logo}
+            logoDark={logoDark}
+            googleClientId={GOOGLE_CLIENT_ID}
             subtitle="Sign in, or create a free account with your email, to open the demo."
             disabled={!privacyAccepted}
             onNewsletterOptIn={subscribeToNewsletter}

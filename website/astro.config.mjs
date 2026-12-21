@@ -268,7 +268,7 @@ export default defineConfig({
                         { label: "Theming & Branding", slug: "docs/frontend/theming" },
                         { label: "Styling Custom UI", slug: "docs/frontend/styling" },
                         { label: "Translations", slug: "docs/frontend/i18n" },
-                        { label: "Component Overrides (Swizzling)", slug: "docs/frontend/component-overrides" },
+                        { label: "Replacing Built-in Parts", slug: "docs/frontend/component-overrides" },
                         { label: "Authentication & Login", slug: "docs/frontend/authentication" },
                         { label: "Storage & File Uploads", slug: "docs/frontend/storage" },
                         { label: "View Modes", slug: "docs/frontend/view-modes" },

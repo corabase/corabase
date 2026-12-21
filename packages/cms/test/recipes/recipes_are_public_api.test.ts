@@ -113,12 +113,21 @@ describe("the recipes README", () => {
         expect(packages[pkg][name]).toBeDefined();
     });
 
-    it("lists only override names that exist", () => {
-        const overrides = fs.readFileSync(path.resolve(__dirname, "../../../cms-types/src/types/component_overrides.ts"), "utf8");
-        const declared = new Set([...overrides.matchAll(/\|\s*"([A-Za-z.]+)"/g)].map(m => m[1]));
-        const section = readme.slice(readme.indexOf("The override names are"));
-        const named = [...section.matchAll(/`([A-Z][A-Za-z]*\.[A-Za-z.]+|HomePage)`/g)].map(m => m[1]);
-        expect(named.length).toBeGreaterThan(10);
-        expect(named.filter(n => !declared.has(n))).toEqual([]);
+    it("lists every part slot, and only part slots that exist", () => {
+        const partSlots = (file: string, declaration: string) => {
+            const source = fs.readFileSync(path.resolve(__dirname, "../../..", file), "utf8");
+            const start = source.indexOf(declaration);
+            return [...source.slice(start, source.indexOf("\n}", start)).matchAll(/^\s+"([a-z][a-z.-]+)":/gm)].map(m => m[1]);
+        };
+        const declared = [
+            ...partSlots("cms-types/src/types/slots.tsx", "export interface PartSlotRegistry"),
+            ...partSlots("cms/src/types/slots.ts", "interface PartSlotRegistry")
+        ].sort();
+        const start = readme.indexOf("The part slots — the places");
+        const paragraph = readme.slice(start, readme.indexOf("\n\n", start));
+        const named = [...paragraph.matchAll(/`([a-z]+\.[a-z-]+)`/g)].map(m => m[1]).sort();
+        expect(declared.length).toBeGreaterThan(15);
+        expect(named).toEqual(declared);
     });
+});
 });

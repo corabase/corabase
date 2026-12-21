@@ -35,9 +35,10 @@ There are three things to know:
    toolbar button (`Actions`), a record button (`rowActions`), a record tab
    (`rowViews`), a field (`fields.<key>.Field` / `Preview`) — all options of
    `customizeTable<typeof table>("slug", { … })` in `frontend/src/cms/`,
-   components imported by value — something
-   beside a built-in part (`<Corabase slots>`), or a replacement for a built-in
-   part (`<Corabase components>`, `wrap: true` to keep the original inside).
+   components imported by value — and slots: something beside a built-in part,
+   or a built-in part's own slot to replace or wrap it, both
+   `{ slot, Component }` entries in `<Corabase slots>` (or in a table's
+   `customizeTable` `slots`, for the places drawn inside its collection).
 
 ## First, the `customizeTable` pass
 
@@ -169,13 +170,15 @@ import only package entry points, so they compile as copied.
   reduce over rows read into the browser. For figures one aggregate cannot
   express, `useInsightData` from `@corabase/plugin-insights` runs SQL on the
   server — the `corabase-dashboards` skill is the whole method.
-- **When a built-in part almost fits, override or wrap it** with
-  `<Corabase components={{ "<Name>": { Component, wrap? } }}>`. The names are
-  the type `OverridableComponentName` from `@corabase/cms`. Prefer `wrap: true`:
-  you keep the original inside yours and still get its fixes on upgrade. When
-  wrapping is not enough, copy the original and change the copy — see
-  "Copying a built-in part" below. The props your component receives are the
-  original's.
+- **When a built-in part almost fits, wrap or replace it** through its part
+  slot: `<Corabase slots={[{ slot: "row.form", Component }]}>`, or `slots` in
+  the table's `customizeTable` for one table. The names are the type
+  `PartSlotName` from `@corabase/cms`, and your component is handed
+  `SlotComponentProps<"row.form">`: the original's props and
+  `OriginalComponent`, the original itself. Prefer rendering
+  `OriginalComponent` inside yours: you keep it and still get its fixes on
+  upgrade. When wrapping is not enough, copy the original and change the copy —
+  see "Copying a built-in part" below.
 - **Server-side behaviour (validation that must hold, derived fields, side
   effects) belongs in the table's `hooks` (or a column's `.transform()`) in
   `backend/schema/`**, not only in a component — see the `corabase-tables`
@@ -186,61 +189,65 @@ import only package entry points, so they compile as copied.
 The npm packages ship `dist`, not source. The source of a part, at the version
 the project has, is in https://github.com/corabase/corabase at tag
 `v<installed version>` (read the version from `node_modules/@corabase/cms/package.json`).
-The table and the copyability below are 0.26+; at an older tag most parts
-import internals, and a file may sit elsewhere — find it by its
-`useComponentOverride("<Name>", Default)` call.
+The table and the copyability below are 1.0+; a file may sit elsewhere at
+another tag — find it by its `useSlotComponent("<slot>", Default)` call (before
+1.0, `useComponentOverride("<Name>", Default)`, with the 0.x override name).
 
 
-| Override name | Default component | Source file |
+| Part slot | Default component | Source file |
 |---|---|---|
-| `Auth.LoginView` | `LoginView` | `packages/app/src/components/LoginView/LoginView.tsx` |
-| `Collection.Actions` | `CollectionViewActions` | `packages/cms/src/components/CollectionViewBinding/CollectionViewActions.tsx` |
-| `Collection.Card` | `RowCardBinding` | `packages/cms/src/components/CollectionViewBinding/EntityCardBinding.tsx` |
-| `Collection.EmptyState` | `DefaultCollectionEmptyState` | `packages/cms/src/components/CollectionViewBinding/DefaultCollectionEmptyState.tsx` |
-| `Collection.FilterField` | `DefaultFilterField` | `packages/cms/src/components/SelectableTable/filters/FilterFieldBinding.tsx` |
-| `Collection.Table` | `CollectionTableBinding` | `packages/cms/src/components/CollectionTableBinding/CollectionTableBinding.tsx` |
-| `Collection.View` | `CollectionViewBinding` | `packages/cms/src/components/CollectionViewBinding/CollectionViewBinding.tsx` |
-| `DetailView` | `DetailViewBinding` | `packages/cms/src/components/DetailViewBinding.tsx` |
-| `EditView.FormActions` | `EditFormActions` | `packages/cms/src/components/EditFormActions.tsx` |
-| `Entity.Form` | `RowFormBinding` | `packages/cms/src/form/EntityFormBinding.tsx` |
-| `Entity.MissingReference` | `DefaultMissingReference` | `packages/cms/src/components/DefaultMissingReference.tsx` |
-| `Entity.SidePanel` | `SidePanelBinding` | `packages/cms/src/components/SidePanelBinding.tsx` |
-| `EntityPreview` | `RowPreviewBinding` | `packages/cms/src/components/EntityPreviewBinding.tsx` |
-| `HomePage` | `ContentHomePage` | `packages/cms/src/components/HomePage/ContentHomePage.tsx` |
-| `HomePage.CollectionCard` | `NavigationCardBinding` | `packages/cms/src/components/HomePage/NavigationCardBinding.tsx` |
-| `Shell.AppBar` | `DefaultAppBar` | `packages/cms/src/components/DefaultAppBar.tsx` |
-| `Shell.Drawer` | `Drawer` | `packages/cms/src/components/app/Drawer.tsx` |
-| `Shell.DrawerNavigationGroup` | `DrawerNavigationGroup` | `packages/cms/src/components/DrawerNavigationGroup.tsx` |
-| `Shell.DrawerNavigationItem` | `DrawerNavigationItem` | `packages/cms/src/components/DrawerNavigationItem.tsx` |
+| `auth.login` | `LoginView` | `packages/app/src/components/LoginView/LoginView.tsx` |
+| `collection.action-bar` | `CollectionViewActions` | `packages/cms/src/components/CollectionViewBinding/CollectionViewActions.tsx` |
+| `collection.card` | `RowCardBinding` | `packages/cms/src/components/CollectionViewBinding/EntityCardBinding.tsx` |
+| `collection.empty-state` | `DefaultCollectionEmptyState` | `packages/cms/src/components/CollectionViewBinding/DefaultCollectionEmptyState.tsx` |
+| `collection.filter-field` | `DefaultFilterField` | `packages/cms/src/components/SelectableTable/filters/FilterFieldBinding.tsx` |
+| `collection.table` | `CollectionTableBinding` | `packages/cms/src/components/CollectionTableBinding/CollectionTableBinding.tsx` |
+| `collection.view` | `CollectionViewBinding` | `packages/cms/src/components/CollectionViewBinding/CollectionViewBinding.tsx` |
+| `form.action-bar` | `EditFormActions` | `packages/cms/src/components/EditFormActions.tsx` |
+| `home.collection-card` | `NavigationCardBinding` | `packages/cms/src/components/HomePage/NavigationCardBinding.tsx` |
+| `home.page` | `ContentHomePage` | `packages/cms/src/components/HomePage/ContentHomePage.tsx` |
+| `navigation.group` | `DrawerNavigationGroup` | `packages/cms/src/components/DrawerNavigationGroup.tsx` |
+| `navigation.item` | `DrawerNavigationItem` | `packages/cms/src/components/DrawerNavigationItem.tsx` |
+| `row.detail` | `DetailViewBinding` | `packages/cms/src/components/DetailViewBinding.tsx` |
+| `row.form` | `RowFormBinding` | `packages/cms/src/form/EntityFormBinding.tsx` |
+| `row.missing-reference` | `DefaultMissingReference` | `packages/cms/src/components/DefaultMissingReference.tsx` |
+| `row.preview` | `RowPreviewBinding` | `packages/cms/src/components/EntityPreviewBinding.tsx` |
+| `row.side-panel` | `SidePanelBinding` | `packages/cms/src/components/SidePanelBinding.tsx` |
+| `shell.app-bar` | `DefaultAppBar` | `packages/cms/src/components/DefaultAppBar.tsx` |
+| `shell.drawer` | `Drawer` | `packages/cms/src/components/app/Drawer.tsx` |
+| `studio.home` | `StudioHomePage` | `packages/studio/src/components/StudioHomePage.tsx` |
 
-`Shell.Drawer`'s default is a thin wrapper: the drawer itself is
+`shell.drawer`'s default is a thin wrapper: the drawer itself is
 `DefaultDrawer`, in `packages/cms/src/components/DefaultDrawer.tsx`, and copies
 the same way.
 
 To copy one: put the file in the project's frontend, rewrite each relative
 import (`../hooks/…`, `./drawer_expansion`, …) to `@corabase/cms` or
 `@corabase/app` — everything the file imports is exported from one of them —
-change what you came to change, and register the copy under its name in
-`<Corabase components>` (or `components` in a table's `customizeTable` for the
-collection-scoped names: `Collection.*`, `Entity.*`, `EditView.FormActions`,
-`DetailView` and `EntityPreview`). Keep the copy small: change the part, not its neighbours.
+change what you came to change, and put the copy in the part's slot in
+`<Corabase slots>` (or in a table's `customizeTable` `slots`, for the parts
+drawn inside a collection: `collection.*`, `row.*` and `form.action-bar`).
+Keep the copy small: change the part, not its neighbours.
 
-Three parts are deliberately **not** copyable, because what they import are
+Four parts are deliberately **not** copyable, because what they import are
 internals of a composition, not building blocks. Do not try to export or
 reimplement those internals; customize around them:
 
-- **`Collection.View`** — every view mode with inline editing, the popup field
+- **`collection.view`** — every view mode with inline editing, the popup field
   editor, the delete dialog and the view mode's URL state. Replace one of its
-  parts instead (`Collection.Table`, `Collection.Card`, `Collection.Actions`,
-  `Collection.EmptyState`, all copyable), add a view mode with
-  `collectionViews`, or `wrap: true`.
-- **`DetailView`** — the record view: identity bar, tabs, inspector, split-list
+  parts instead (`collection.table`, `collection.card`,
+  `collection.action-bar`, `collection.empty-state`, all copyable), add a view
+  mode with `collectionViews`, or wrap it by rendering `OriginalComponent`.
+- **`row.detail`** — the record view: identity bar, tabs, inspector, split-list
   buttons, around tab ids that are URL values. Use `rowViews`,
-  `rowActions`, the `form.*` slots, or the copyable `Entity.Form` and
-  `EditView.FormActions`.
-- **`HomePage`** — copyable except its drag-and-drop reordering. A home page of
+  `rowActions`, the `form.*` slots, or the copyable `row.form` and
+  `form.action-bar` parts.
+- **`home.page`** — copyable except its drag-and-drop reordering. A home page of
   your own composes `NavigationGroup`, `NavigationCardBinding` and
   `FavouritesView` (`@corabase/cms`) over
   `useNavigationStateController().topLevelNavigation`; to add to the stock one,
   use the `home.cards` slot.
+- **`studio.home`** — reads Studio's own admin client, which
+  `@corabase/studio` does not export. Its cards come from Studio's tools: add
+  one rather than copying the page.
 

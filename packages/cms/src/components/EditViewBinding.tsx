@@ -5,7 +5,7 @@ import type { PluginFormActionProps } from "@corabase/cms-types";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EntityStatus } from "@corabase/types";
 import { AdminRow } from "@corabase/cms-types";
-import { PluginProviderStack, useComponentOverride, CollectionScopeProvider, getAdminRowChildViews } from "@corabase/app";
+import { PluginProviderStack, useSlotComponent, CollectionScopeProvider, getAdminRowChildViews } from "@corabase/app";
 
 import { CollectionViewBinding } from "./CollectionViewBinding/CollectionViewBinding";
 import { RowViewBinding } from "./EntityViewBinding";
@@ -342,9 +342,9 @@ export function EditViewBindingInner<M extends Record<string, unknown>>({
     deletedElsewhere?: boolean,
 }) {
 
-    const ResolvedFormActions = useComponentOverride("EditView.FormActions", EditFormActions);
-    const ResolvedEntityForm = useComponentOverride("Entity.Form", RowFormBinding) as typeof RowFormBinding;
-    const ResolvedCollectionView = useComponentOverride("Collection.View", CollectionViewBinding);
+    const ResolvedFormActions = useSlotComponent("form.action-bar", EditFormActions);
+    const ResolvedEntityForm = useSlotComponent("row.form", RowFormBinding) as typeof RowFormBinding;
+    const ResolvedCollectionView = useSlotComponent("collection.view", CollectionViewBinding);
 
     const context = useCorabaseContext();
     const adminContext = useAdminContext();

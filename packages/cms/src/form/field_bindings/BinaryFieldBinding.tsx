@@ -1,4 +1,4 @@
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import type { BinaryProperty } from "@corabase/cms-types";
 import React, { useCallback, useEffect, useState } from "react";
 import { Button, CheckIcon, cls, defaultBorderMixin, IconButton, PencilIcon, TextField, Trash2Icon } from "@corabase/ui";

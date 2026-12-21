@@ -4,7 +4,7 @@ import { DefaultMissingReference } from "../../components/DefaultMissingReferenc
 
 import { RowRelation, AdminRow } from "@corabase/cms-types";
 import type { PreviewSize } from "../../types/components/PropertyPreviewProps";
-import { useCustomizationController, useFetch, ErrorView, useComponentOverride, CollectionScopeProvider } from "@corabase/app";
+import { useCustomizationController, useFetch, ErrorView, useSlotComponent, CollectionScopeProvider } from "@corabase/app";
 import { Skeleton } from "@corabase/ui";
 import { RowPreviewBinding, EntityPreviewBindingData, EntityPreviewBindingSkeleton, EntityPreviewContainer } from "../../components/EntityPreviewBinding";
 import {
@@ -99,7 +99,7 @@ function RelationPreviewInternalInner({
     textOnly,
     collection
 }: RelationPreviewProps & { collection?: AdminCollection }) {
-    const ResolvedMissingReference = useComponentOverride("Entity.MissingReference", DefaultMissingReference);
+    const ResolvedMissingReference = useSlotComponent("row.missing-reference", DefaultMissingReference);
     const nested = useIsNestedEntityPreview();
 
     if (!collection) {
@@ -170,7 +170,7 @@ function RelationPreviewExisting<M extends Record<string, unknown> = Record<stri
 
     // admin wire format embeds relation data as { id, path, values }
     const passedEntity = relation.data as AdminRow<M> | undefined;
-    const ResolvedEntityPreview = useComponentOverride("EntityPreview", RowPreviewBinding);
+    const ResolvedEntityPreview = useSlotComponent("row.preview", RowPreviewBinding);
     const customizationController = useCustomizationController();
     const nested = useIsNestedEntityPreview();
     const layout = useEntityPreviewLayout();

@@ -1,9 +1,10 @@
 import { Button, PlusIcon, Typography } from "@corabase/ui";
 import { useTranslation } from "@corabase/app";
+import type { CollectionEmptyStateProps } from "@corabase/cms-types";
 
 /**
- * Default empty state shown when a collection has no entities.
- * Used as the fallback for the `"Collection.EmptyState"` component override.
+ * Default empty state shown when a collection has no rows: the built-in part
+ * of the `collection.empty-state` slot.
  */
 export function DefaultCollectionEmptyState({
     canCreate,
@@ -11,14 +12,7 @@ export function DefaultCollectionEmptyState({
     isSearching,
     isFiltered,
     searchString
-}: {
-    canCreate: boolean;
-    onNewClick: () => void;
-    isSearching: boolean;
-    /** A search or a filter the user applied is narrowing the view. */
-    isFiltered?: boolean;
-    searchString: string;
-}) {
+}: CollectionEmptyStateProps) {
     const { t } = useTranslation();
     if (canCreate) {
         return (

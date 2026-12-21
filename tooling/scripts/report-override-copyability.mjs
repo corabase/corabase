@@ -1,17 +1,18 @@
 /**
- * How far each overridable built-in part is from being copyable.
+ * How far each built-in part in a part slot is from being copyable.
  *
  * The customization model says: when a built-in part does not fit, copy it into
- * your project and change it, and register the copy as its override. A copy only
+ * your project and change it, and put the copy in the part's slot. A copy only
  * compiles if everything the part imports is reachable from a package entry point
- * — a relative import of something `@corabase/cms` or `@corabase/app` does not
- * export has nowhere to point once the file lives in a user's project.
+ * — a relative import of something `@corabase/cms`, `@corabase/app` or
+ * `@corabase/studio` does not export has nowhere to point once the file lives in
+ * a user's project.
  *
- * For every name in `<Corabase components>` this finds the built-in component
- * (the second argument of its `useComponentOverride("<name>", Default)` call),
+ * For every part slot (`PartSlotRegistry`) this finds the built-in component
+ * (the second argument of its `useSlotComponent("<slot>", Default)` call),
  * reads that component's file, and lists each relative import that is not a
- * public export of `@corabase/cms` or `@corabase/app`. Zero means a copy of
- * that file compiles once its relative imports are rewritten to package imports.
+ * public export of those packages. Zero means a copy of that file compiles once
+ * its relative imports are rewritten to package imports.
  *
  * Measured: the default's own file (a `lazyChunk` default is the component it
  * loads), its type imports too, and the names it reads off a relative
@@ -20,8 +21,8 @@
  *
  * It reports; packages/cms/test/recipes/override_parts_are_copyable.test.ts is
  * the gate, failing when a part that copies today stops copying. Three parts
- * are left uncopyable on purpose — `Collection.View`, `DetailView` and
- * `HomePage`'s drag-and-drop — because what they import are compositions'
+ * are left uncopyable on purpose — `collection.view`, `row.detail` and
+ * `home.page`'s drag-and-drop — because what they import are compositions'
  * internals, not building blocks; packages/cms/recipes/README.md ("Copying a
  * built-in part") says why and what to customize instead. Export a blocker
  * only when a copy should reuse it, never to make a number reach zero.
@@ -38,9 +39,10 @@ const ts = require("typescript");
 
 const ENTRIES = {
     "@corabase/cms": path.join(ROOT, "packages/cms/src/index.ts"),
-    "@corabase/app": path.join(ROOT, "packages/app/src/index.ts")
+    "@corabase/app": path.join(ROOT, "packages/app/src/index.ts"),
+    "@corabase/studio": path.join(ROOT, "packages/studio/src/index.ts")
 };
-const SEARCHED = ["packages/cms/src", "packages/app/src"];
+const SEARCHED = ["packages/cms/src", "packages/app/src", "packages/studio/src"];
 
 function sourceFiles(dir) {
     const out = [];
@@ -98,12 +100,12 @@ function lazyTarget(declaration) {
     return target ?? declaration;
 }
 
-/** `useComponentOverride("Name", Default)` call sites → the default's declaring file. */
+/** `useSlotComponent("slot", Default)` call sites → the default's declaring file. */
 const sites = new Map();
 for (const file of files) {
     const source = program.getSourceFile(file);
     const visit = (node) => {
-        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "useComponentOverride"
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "useSlotComponent"
             && node.arguments.length >= 2 && ts.isStringLiteral(node.arguments[0]) && ts.isIdentifier(node.arguments[1])) {
             const name = node.arguments[0].text;
             const declaration = lazyTarget(resolved(checker.getSymbolAtLocation(node.arguments[1]))?.declarations?.[0]);
@@ -178,5 +180,5 @@ if (process.argv.includes("--json")) {
         for (const item of row.internal) console.log(`       · ${item}`);
     }
     const ready = rows.filter(r => r.internal.length === 0).length;
-    console.log(`\n${ready} of ${rows.length} overridable parts can be copied with only package imports.`);
+    console.log(`\n${ready} of ${rows.length} built-in parts in part slots can be copied with only package imports.`);
 }

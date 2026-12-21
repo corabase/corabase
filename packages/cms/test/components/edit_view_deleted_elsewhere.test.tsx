@@ -42,7 +42,7 @@ function FormStub({ row, children }: { row?: { title?: unknown }, children?: Rea
 jest.mock("@corabase/app", () => {
     const data = { table: () => ({}) };
     const corabaseContext = {};
-    const customization = { plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], components: {}, resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] };
     const noSlots: unknown[] = [];
     const snackbar = { open: () => undefined, close: () => undefined };
     const analytics = {};
@@ -56,7 +56,7 @@ jest.mock("@corabase/app", () => {
         useFetch: () => ({ ...fetched, dataLoadingError: undefined }),
         usePermissions: () => ({ canEdit: () => true, canCreate: () => true, canDelete: () => true }),
         useAuthController: () => ({ user: { uid: "u1" } }),
-        useComponentOverride: (name: string, Component: unknown) => name === "Entity.Form" ? FormStub : Component
+        useSlotComponent: (name: string, Component: unknown) => name === "row.form" ? FormStub : Component
     };
     return new Proxy({}, {
         get: (_t, key: string | symbol) =>

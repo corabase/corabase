@@ -35,7 +35,7 @@ export function App() {
 
     return (
         <Corabase client={client} authController={authController}>
-            {/* Sign-in screen. Pass `loginView` to replace it. */}
+            {/* Sign-in screen. Its `auth.login` slot replaces it. */}
             <CorabaseAuth/>
             {/* Every table the backend serves, plus your customizations. */}
             <CorabaseCMS tableCustomizations={tableCustomizations}/>
@@ -53,8 +53,8 @@ matter, and adding a feature means adding a component, not rewiring a tree.
 
 | Component | Package | Registers |
 |---|---|---|
-| `<CorabaseAuth>` | `@corabase/app` | the sign-in screen (`loginView`) |
-| `<CorabaseCMS>` | `@corabase/cms` | the served tables with their customizations, external collections, custom views, the home page |
+| `<CorabaseAuth>` | `@corabase/app` | the sign-in screen (`auth.login` slot to replace it) |
+| `<CorabaseCMS>` | `@corabase/cms` | the served tables with their customizations, external collections, custom views |
 | `<CorabaseStudio>` | `@corabase/studio` | the developer tools (SQL, RLS, logs, backups…) |
 | `<CorabaseShell>` | `@corabase/cms` | nothing — it renders the admin from everything above |
 
@@ -94,7 +94,6 @@ browser. The backend imports nothing from the frontend.
 | `uiConfig` | The workspace's UI preferences as written in development: `import uiConfig from "./cms/ui-config.json"`. Folded over `tableCustomizations`, under each user's own preferences |
 | `tables` | For embedding and tests: the tables to render instead of the ones the server serves (`compileTables([...])`). Given, the server is asked for none |
 | `views` | Top-level pages in the navigation, or a builder of them — see [Custom Views](#custom-views) |
-| `homePage` | Replaces the content home page |
 | `rowViews` | Record tabs any table can name by `key` in its `rowViews` |
 | `collectionViews` | View modes any table can name by `key` in its `customViews` |
 | `rowActions` | Record actions any table can name by `key` in its `rowActions` |
@@ -120,7 +119,7 @@ loaded, is on [Tables in the CMS](/docs/collections/#loading-and-errors).
 
 `<Corabase>` is the root provider that makes all Corabase functionality available to child components via context. It accepts:
 
-All twenty-three of them, in full — the table used to list ten, and two of those
+All twenty-four of them, in full — the table used to list ten, and two of those
 were props the component never read:
 
 <!-- corabase-props:start -->
@@ -140,7 +139,7 @@ were props the component never read:
 | `onAnalyticsEvent` | Called for every analytics event the admin emits |
 | `entityLinkBuilder` | `({ row, id, path }) => string`: the URL for the "open in your app" button on a record, from the record as the server sends the row |
 | `plugins` | Plugin instances — see [Plugins](/docs/plugins) |
-| `slots` | Slot contributions declared directly, without a plugin |
+| `slots` | Components to put in places, declared directly, without a plugin: beside a built-in part, or in a part slot to replace or wrap it — see [Slots](/docs/frontend/slots) and [Replacing Built-in Parts](/docs/frontend/component-overrides) |
 | `propertyConfigs` | Custom field widgets, keyed by the name a field names in `propertyConfig` |
 | `rowViews` | Custom entity view tabs, available to any table that names their `key` in its `rowViews` |
 | `collectionViews` | Custom collection view modes, available to any collection by `key` |
@@ -150,7 +149,6 @@ were props the component never read:
 | `modeController` | Hand Corabase the host app's light/dark mode; Corabase then never touches `<html>`, `prefers-color-scheme` or localStorage — see [Styling](#styling) |
 | `theme` | Theme the admin from three values: `accent`, `background` and `contrast`; the rest of the palette is derived — see [Theming](/docs/frontend/theming/#from-three-values-the-theme-prop) |
 | `translations` | Override or extend any UI string, keyed by locale — see [Translations](/docs/frontend/i18n) |
-| `components` | Replace built-in components — see [Component Overrides](/docs/frontend/component-overrides) |
 <!-- corabase-props:end -->
 
 The navigation, URL and collection-registry controllers are **not** `<Corabase>`
@@ -190,7 +188,7 @@ text — so the server sees what any other client sends. That layer is the admin
 the public surface: an entity action, a display resolver, a view mode
 `Builder`'s `tableController.rows`, a collection action's selection and a slot
 are all handed rows, with each record's id beside its row. You meet `Entity` only in a copy of one of the admin's own
-parts (`Collection.Table`, a card), which is handed the record as the admin
+parts (`collection.table`, a card), which is handed the record as the admin
 draws it. A form's values are the editor's: `Date`s and relations, as a field
 edits them.
 

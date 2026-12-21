@@ -24,7 +24,6 @@ export const ADMIN_COLLECTION_KEYS = [
     "additionalFields",
     "alwaysApplyDefaultValues",
     "browserCallbacks",
-    "components",
     "customViews",
     "defaultFilter",
     "defaultRowAction",
@@ -61,6 +60,7 @@ export const ADMIN_COLLECTION_KEYS = [
     "selectionController",
     "selectionEnabled",
     "sideDialogWidth",
+    "slots",
     "sort"
 ] as const;
 

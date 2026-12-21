@@ -5,13 +5,47 @@ import type { PluginFormActionProps, PluginGenericProps, PluginHomePageActionsPr
 import type { Property } from "./properties";
 import type { CorabaseContext } from "../corabase_context";
 import type { AdminCollection } from "@corabase/cms-types";
+import type { WhereFilterOp } from "@corabase/types";
+import type { SidePanelBindingProps } from "../controllers/side_panel_controller";
+
+/**
+ * The places that hold one built-in part, which a contribution replaces or
+ * wraps: the screens, panels and pieces the admin draws on its own.
+ *
+ * A contribution to one of these is handed the part's props and, as
+ * `OriginalComponent`, what it stands in for — the built-in part, or the
+ * contribution applied before it. Render `OriginalComponent` to keep it and
+ * add around it; leave it out to replace it. Copying a built-in part's source
+ * into a project and contributing the copy is how a part is changed beyond
+ * what its props allow.
+ *
+ * `@corabase/cms` adds the parts whose props it declares (`shell.app-bar`,
+ * `row.form`, …) to this interface, so every name is here once the program
+ * imports it.
+ *
+ * @group Plugins
+ */
+export interface PartSlotRegistry {
+    /** The content-mode home page. */
+    "home.page": HomePageSlotProps;
+    /** The Studio landing page. */
+    "studio.home": HomePageSlotProps;
+    /** What a collection shows when it has no rows. */
+    "collection.empty-state": CollectionEmptyStateProps;
+    /** One column's filter input in the filters dialog. */
+    "collection.filter-field": FilterFieldBindingProps;
+    /** The side panel a row opens in, holding its form or detail view. */
+    "row.side-panel": SidePanelBindingProps;
+}
 
 /**
  * Registry mapping slot names to their component prop types.
- * Each key represents a UI extension point in the admin.
+ * Each key represents a place in the admin where a component goes: the slots
+ * declared here add to the place, and the ones in {@link PartSlotRegistry}
+ * stand in for the part that is there.
  * @group Plugins
  */
-export interface SlotRegistry {
+export interface SlotRegistry extends PartSlotRegistry {
     // ── Home page ─────────────────────────────────────────────────────
     "home.actions": PluginGenericProps;
     "home.cards": PluginHomePageAdditionalCardsProps;
@@ -35,12 +69,10 @@ export interface SlotRegistry {
     "collection.error": CollectionErrorProps;
     /** Extra widgets rendered inside the collection toolbar row. */
     "collection.toolbar": CollectionToolbarProps;
-    /** Custom empty-state component when a collection has no data. */
-    "collection.empty-state": CollectionEmptyStateProps;
     /** Widgets rendered above the collection table. */
     "collection.widgets": CollectionWidgetsSlotProps;
 
-    // ── Entity / Form ─────────────────────────────────────────────────
+    // ── Row form ──────────────────────────────────────────────────────
     "form.actions": PluginFormActionProps;
     "form.actions.top": PluginFormActionProps;
     /** Rendered before the form title / field list. */
@@ -48,11 +80,11 @@ export interface SlotRegistry {
     /** Rendered after the form field list. */
     "form.after": PluginFormActionProps;
 
-    // ── Entity row actions ────────────────────────────────────────────
-    /** Per-row actions in entity tables (e.g. bulk actions, row context menus). */
+    // ── Row actions ───────────────────────────────────────────────────
+    /** Per-row actions in collection tables, beside the built-in row tools. */
     "row.actions": RowActionsSlotProps;
 
-    // ── Entity field decoration ───────────────────────────────────────
+    // ── Field decoration ──────────────────────────────────────────────
     /** Inject UI before an individual form field. */
     "field.before": RowFieldSlotProps;
     /** Inject UI after an individual form field. */
@@ -108,6 +140,49 @@ export const UNRENDERED_SLOTS = [] as const satisfies readonly (keyof SlotRegist
 export type SlotName = keyof SlotRegistry;
 
 /**
+ * The slots that hold one built-in part, which a contribution replaces or wraps.
+ * @group Plugins
+ */
+export type PartSlotName = keyof PartSlotRegistry;
+
+/**
+ * The slots drawn outside any collection — the shell, the navigation, the home
+ * pages and the sign-in screen — which only the app's own contributions reach
+ * (`<Corabase slots>` and plugins), not a collection's.
+ * @group Plugins
+ */
+export type AppSlotName = Extract<SlotName,
+    | `shell.${string}`
+    | `navigation.${string}`
+    | `home.${string}`
+    | `studio.${string}`
+    | `auth.${string}`
+    | `global.${string}`>;
+
+/**
+ * The slots a collection's own contributions reach (`slots` in
+ * `customizeTable`): every place drawn inside one of its views.
+ * @group Plugins
+ */
+export type CollectionSlotName = Exclude<SlotName, AppSlotName>;
+
+/**
+ * What a component contributed to slot `K` is handed: the slot's props and,
+ * for a part slot, `OriginalComponent` — what the contribution stands in for.
+ * @group Plugins
+ */
+export type SlotComponentProps<K extends SlotName> = K extends PartSlotName
+    ? SlotRegistry[K] & {
+        /**
+         * The part this contribution stands in for: the built-in one, or the
+         * contribution applied before this one. Render it to keep it; leave it
+         * out to replace it.
+         */
+        OriginalComponent: React.ComponentType<SlotRegistry[K]>;
+    }
+    : SlotRegistry[K];
+
+/**
  * A single UI component contribution to a named slot.
  * @group Plugins
  */
@@ -120,19 +195,17 @@ export interface SlotContribution<K extends SlotName = SlotName> {
     /**
      * The component to render in the slot, taking that slot's props.
      *
-     * This was `React.ComponentType<any>`, "typed loosely so mixed-slot arrays
-     * work" — and the looseness was doing real damage: `{ slot:
-     * "collection.actions", Component: MyThing }` typechecked whatever
-     * `MyThing`'s props were, so a component written against the wrong slot's
-     * props compiled, registered, and then read `undefined` off every prop it
-     * expected. The only check was at the `useSlot` render site, which is
-     * inside the framework and reports nothing to the author.
+     * In a slot that adds to a place, every contribution renders, in `order`.
+     * In a part slot ({@link PartSlotName}) the contribution stands in for the
+     * part and is handed it as `OriginalComponent`: contributions apply in
+     * `order`, each to what the one before it left, the app's first and a
+     * collection's on top.
      *
-     * The mixed-array problem is real but is a problem with the *array*, not
-     * with this field: see {@link AnySlotContribution}, which distributes over
-     * the slot names so each element is checked against its own slot.
+     * Checked against the slot's props where it is declared, so a component
+     * written against another slot's props is an error there, not `undefined`
+     * at render. A mixed list is {@link AnySlotContribution}.
      */
-    Component: React.ComponentType<SlotRegistry[K]>;
+    Component: React.ComponentType<SlotComponentProps<K>>;
 
     /**
      * Additional props to merge into the slot props before rendering.
@@ -140,7 +213,8 @@ export interface SlotContribution<K extends SlotName = SlotName> {
     props?: Record<string, unknown>;
 
     /**
-     * Ordering hint. Lower values render first. Defaults to 50.
+     * Ordering hint. Lower values render first, or in a part slot apply
+     * first. Defaults to 50.
      */
     order?: number;
 }
@@ -159,6 +233,14 @@ export interface SlotContribution<K extends SlotName = SlotName> {
  * @group Plugins
  */
 export type AnySlotContribution = { [K in SlotName]: SlotContribution<K> }[SlotName];
+
+/**
+ * A contribution to a slot a collection's own contributions reach: what
+ * `slots` in `customizeTable` takes.
+ *
+ * @group Plugins
+ */
+export type AnyCollectionSlotContribution = { [K in CollectionSlotName]: SlotContribution<K> }[CollectionSlotName];
 
 // ── Prop interfaces for slots ─────────────────────────────────────────
 
@@ -194,9 +276,24 @@ export interface CollectionEmptyStateProps {
     collection: AdminCollection;
     parentCollectionSlugs: string[];
     parentEntityIds: string[];
+    /** The user may create a row here, and no search or filter narrows the view. */
     canCreate: boolean;
+    /** Open the form for a new row. */
     onNewClick?: () => void;
+    /** A search is narrowing the view. */
+    isSearching: boolean;
+    /** A search or a filter the user applied is narrowing the view. */
+    isFiltered: boolean;
+    /** The search, `""` when there is none. */
+    searchString: string;
 }
+
+/**
+ * Props for the `home.page` and `studio.home` slots: none. A home page reads
+ * what it shows with the hooks.
+ * @group Plugins
+ */
+export type HomePageSlotProps = object;
 
 /**
  * Props for the `collection.header.action` slot.
@@ -360,4 +457,67 @@ export interface HomeCardWidgetSlotProps {
     slug: string;
     collection: AdminCollection;
     context: CorabaseContext;
+}
+
+/**
+ * Props for the `collection.filter-field` slot, and for a property's own filter
+ * field (`property.ui.Filter`): what a filter input receives.
+ *
+ * The `operators` list is **already resolved**: it is the intersection of the
+ * engine's {@link DataSourceCapabilities.filterOperators}, the property-type
+ * defaults, and any `property.ui.filterOperators` narrowing. A custom field
+ * should only offer operators from this list — anything else may throw at
+ * query time on engines that cannot execute it.
+ *
+ * @example
+ * ```tsx
+ * function MyStatusFilter({ value, setValue, operators }: FilterFieldBindingProps) {
+ *     return (
+ *         <select
+ *             value={value?.[1] as string ?? ""}
+ *             onChange={e => setValue(e.target.value ? ["==", e.target.value] : undefined)}>
+ *             <option value="">Any</option>
+ *             <option value="active">Active</option>
+ *             <option value="archived">Archived</option>
+ *         </select>
+ *     );
+ * }
+ * ```
+ *
+ * @group Plugins
+ */
+export interface FilterFieldBindingProps {
+    /** Key of the property being filtered (the column id). */
+    propertyKey: string;
+
+    /**
+     * The resolved property. For array properties this is the **item**
+     * property (`property.of`), with `isArray` set to true.
+     */
+    property: Property;
+
+    /** True when the underlying property is an array of `property`. */
+    isArray: boolean;
+
+    /**
+     * Operators this field may offer, already narrowed by engine
+     * capabilities, property-type defaults, and `property.ui.filterOperators`.
+     */
+    operators: readonly WhereFilterOp[];
+
+    /** Current filter condition for this property, if any. */
+    value?: [WhereFilterOp, unknown];
+
+    /** Set (or clear, with `undefined`) the filter condition. */
+    setValue: (value?: [WhereFilterOp, unknown]) => void;
+
+    /** Display title for the field (usually the property name). */
+    title?: string;
+
+    /**
+     * Coordination flags used by fields that open their own dialogs
+     * (e.g. the reference picker hides the parent filters dialog).
+     */
+    hidden?: boolean;
+    setHidden?: (hidden: boolean) => void;
 }

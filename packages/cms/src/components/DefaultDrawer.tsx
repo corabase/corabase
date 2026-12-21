@@ -1,7 +1,7 @@
 import type { NavigationEntry, NavigationResult } from "@corabase/cms-types";
 import React, { useCallback, useMemo } from "react";
 
-import { useCollapsedGroups, buildCollapsedDefaults, useLargeLayout, useAdminModeController, useAuthController, useModeController, useTranslation, useSlot, useCorabaseContext, useAnalyticsController, useCorabaseRegistry, useComponentOverride } from "@corabase/app";
+import { useCollapsedGroups, buildCollapsedDefaults, useLargeLayout, useAdminModeController, useAuthController, useModeController, useTranslation, useSlot, useCorabaseContext, useAnalyticsController, useCorabaseRegistry, useSlotComponent } from "@corabase/app";
 import type { AdminModeController } from "@corabase/app";
 import { useUrlController } from "../hooks/navigation/contexts/UrlContext";
 import { useNavigationStateController } from "../hooks/navigation/contexts/NavigationStateContext";
@@ -183,7 +183,7 @@ function AdminNavigationContent() {
     const largeLayout = useLargeLayout();
     const adminModeController = useAdminModeController();
     const registry = useCorabaseRegistry();
-    const ResolvedDrawerNavigationGroup = useComponentOverride("Shell.DrawerNavigationGroup", DrawerNavigationGroup);
+    const ResolvedDrawerNavigationGroup = useSlotComponent("navigation.group", DrawerNavigationGroup);
 
     const allNavigationEntries = navigationState.topLevelNavigation?.navigationEntries ?? [];
 

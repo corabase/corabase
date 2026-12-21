@@ -14,7 +14,7 @@ import {
     type TableRow
 } from "../src/table_customization";
 import type { RowRelation } from "@corabase/cms-types";
-import type { FieldProps } from "../src/types/plugins";
+import type { FieldProps } from "../src/types/fields";
 
 /**
  * The typed half of `customizeTable`: every guarantee its options make about

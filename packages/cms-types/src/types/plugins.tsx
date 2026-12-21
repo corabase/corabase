@@ -2,93 +2,15 @@ import React, { PropsWithChildren } from "react";
 
 import type { CollectionActionsProps } from "../collections";
 import type { EntityStatus } from "@corabase/types";
-import type { InferPropertyType, Property } from "./properties";
+import type { Property } from "./properties";
 import type { FormContext } from "./entity_views";
 import type { CorabaseContext } from "../corabase_context";
 import type { NavigationGroupMapping, AppView } from "../controllers/navigation";
 
 import type { User } from "@corabase/types";
 import type { AnySlotContribution } from "./slots";
+import type { FieldProps } from "./fields";
 import type { AdminCollection } from "@corabase/cms-types";
-
-/**
- * Props interface for custom field components.
- *
- * The `@corabase/cms` package re-exports a narrower version of this
- * interface that adds `formex` and layout-specific fields. This base
- * definition captures the core contract that every field renderer must
- * satisfy, regardless of where it is rendered.
- *
- * @typeParam P - The property type this field is bound to
- * @typeParam CustomProps - Extra props injected via the property's `customProps`
- * @typeParam M - The entity model type
- * @group Form custom fields
- */
-export interface FieldProps<
-    P extends Property = Property,
-    CustomProps = unknown,
-    M extends Record<string, unknown> = Record<string, unknown>
-> {
-    /** Key of the property (e.g. "user.name" for a nested path) */
-    propertyKey: string;
-
-    /** Current value of this field */
-    value: InferPropertyType<P> | null;
-
-    /** Set value of field directly */
-    setValue: (value: InferPropertyType<P> | null, shouldValidate?: boolean) => void;
-
-    /** Set value of a different field directly */
-    setFieldValue: (propertyKey: string, value: unknown, shouldValidate?: boolean) => void;
-
-    /** Is the form currently submitting */
-    isSubmitting?: boolean;
-
-    /** Should this field show the error indicator */
-    showError?: boolean;
-
-    /** Error message for this field, or undefined if valid */
-    error?: string;
-
-    /** Has this field been touched */
-    touched?: boolean;
-
-    /** Property related to this field */
-    property: P;
-
-    /** Should this field include a description */
-    includeDescription?: boolean;
-
-    /** Flag to indicate that the underlying value has been updated in the driver */
-    underlyingValueHasChanged?: boolean;
-
-    /** Is this field part of an array */
-    partOfArray?: boolean;
-
-    /** Is this field part of a block */
-    partOfBlock?: boolean;
-
-    /** Display the child properties directly, without being wrapped in an extendable panel */
-    minimalistView?: boolean;
-
-    /** Should this field autofocus on mount */
-    autoFocus?: boolean;
-
-    /** Additional properties set by the developer */
-    customProps?: CustomProps;
-
-    /** Additional values related to the state of the form or the entity */
-    context: FormContext<M>;
-
-    /** Flag to indicate if this field should be disabled */
-    disabled?: boolean;
-
-    /** Size of the field */
-    size?: "small" | "medium" | "large";
-
-    /** Callback when internal property state changes (e.g. panel expansion) */
-    onPropertyChange?: (property: Partial<Property>) => void;
-}
 
 // ── Plugin ────────────────────────────────────────────────────────────
 

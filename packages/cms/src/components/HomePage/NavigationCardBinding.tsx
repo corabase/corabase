@@ -11,6 +11,16 @@ import { IconForView } from "@corabase/app";
 import { useUserConfigurationPersistence } from "@corabase/app";
 
 /**
+ * Props of a home page card: what the `home.collection-card` slot hands a component.
+ * @group Components
+ */
+export type NavigationCardBindingProps = NavigationEntry & {
+    onClick?: () => void,
+    /** Draw the small card. */
+    shrink?: boolean
+};
+
+/**
  * This is the component used in the home page to render a card for each
  * collection or view.
  * @group Components
@@ -33,10 +43,7 @@ export function NavigationCardBinding({
     onClick,
     type,
     shrink
-}: NavigationEntry & {
-    onClick?: () => void,
-    shrink?: boolean // <-- add shrink prop type
-}) {
+}: NavigationCardBindingProps) {
     const { t } = useTranslation();
 
     const userConfigurationPersistence = useUserConfigurationPersistence();

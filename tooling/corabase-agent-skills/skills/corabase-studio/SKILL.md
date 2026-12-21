@@ -181,7 +181,7 @@ export function App() {
         <Corabase client={corabaseClient} authController={authController} plugins={[dataEnhancementPlugin]}>
             <CorabaseAuth/>
             <CorabaseCMS tableCustomizations={tableCustomizations} collectionEditor={true}/>
-            <CorabaseStudio tools={undefined} homePage={undefined} />
+            <CorabaseStudio tools={undefined} />
             <CorabaseShell title="My App"/>
         </Corabase>
     );
@@ -191,7 +191,7 @@ export function App() {
 ### Props are optional
 
 Every `CorabaseStudioConfig` prop is optional, so `<CorabaseStudio/>` alone type-checks
-and registers every built-in tool; `tools={undefined} homePage={undefined}` is
+and registers every built-in tool; `tools={undefined}` is
 the same thing spelled out.
 
 ### Key Components
@@ -199,94 +199,97 @@ the same thing spelled out.
 | Component | Package | Purpose | Renders UI? |
 |-----------|---------|---------|-------------|
 | `<Corabase>` | `@corabase/app` | Root provider (client, auth, user management, plugins) | Yes (providers) |
-| `<CorabaseAuth>` | `@corabase/app` | Authentication config (custom login view) | No — registers into registry |
+| `<CorabaseAuth>` | `@corabase/app` | The sign-in gate (its screen is the `auth.login` slot) | No — registers into registry |
 | `<CorabaseCMS>` | `@corabase/cms` | CMS config (collections, views, editor) | No — registers into registry |
-| `<CorabaseStudio>` | `@corabase/studio` | Studio config (tools, home page) | No — registers into registry |
+| `<CorabaseStudio>` | `@corabase/studio` | Studio config (tools, your own tools) | No — registers into registry |
 | `<CorabaseShell>` | `@corabase/cms` | App shell (drawer, navigation, routes, layout) | Yes — the actual UI |
 
-## Global Component Overrides (Swizzling)
+## Replacing built-in parts: part slots
 
-Corabase allows you to override default UI components globally by passing a `components` prop to the `<Corabase>` provider. This implements Docusaurus-style component swizzling, supporting both **Eject** and **Wrap** patterns.
+Every part the admin draws on its own sits in a **part slot**: you put your
+component there with the same `{ slot, Component }` entry every slot takes,
+in `<Corabase slots>`. Your component is handed the part's props, typed by the
+slot's name (`SlotComponentProps<"auth.login">` from `@corabase/cms`), and
+`OriginalComponent`, the part it stands in for: render it to wrap the part,
+leave it out to replace it.
 
 ```tsx
 import { Corabase } from "@corabase/app";
+import type { AnySlotContribution, SlotComponentProps } from "@corabase/cms";
 import { MyAppBar } from "./MyAppBar";
 
-<Corabase
-    client={corabaseClient}
-    components={{
-        // Eject Mode: Replace the built-in AppBar entirely
-        "Shell.AppBar": { Component: MyAppBar },
+// Wraps the built-in login screen with a banner above it.
+function BrandedLogin({ OriginalComponent, ...props }: SlotComponentProps<"auth.login">) {
+    return (
+        <div className="custom-login-wrapper">
+            <div className="branding">Welcome to My Enterprise App</div>
+            <OriginalComponent {...props} />
+        </div>
+    );
+}
 
-        // Wrap Mode: Wrap the default LoginView, adding custom branding
-        "Auth.LoginView": {
-            // `OriginalComponent` is injected at runtime when `wrap: true`; the override
-                    // slot's type does not model it, hence the annotation.
-                    Component: (({ OriginalComponent, ...props }: {
-                        OriginalComponent: React.ComponentType<Record<string, unknown>>
-                    }) => (
-                <div className="custom-login-wrapper">
-                    <div className="branding">Welcome to My Enterprise App</div>
-                    <OriginalComponent {...props} />
-                </div>
-            )) as unknown as React.ComponentType<Record<string, unknown>>,
-            wrap: true
-        }
-    }}
->
+const slots: AnySlotContribution[] = [
+    // Replaces the app bar: MyAppBar never renders OriginalComponent.
+    { slot: "shell.app-bar", Component: MyAppBar },
+    { slot: "auth.login", Component: BrandedLogin }
+];
+
+<Corabase client={corabaseClient} slots={slots}>
     {/* your app */}
     …
 </Corabase>
 ```
 
-**Ejecting by copying the built-in.** To start an eject from the original
-rather than from nothing, copy the default component's source and register the
-copy: from 0.26 every part except `Collection.View`, `DetailView` and the home
-page's drag-and-drop compiles with `@corabase/cms` / `@corabase/app` imports
-only. Which component and file each name maps to, and what to do for the three,
-is in the `corabase-customize-admin` skill ("Copying a built-in part").
+**Replacing with a copy of the built-in.** To start from the original rather
+than from nothing, copy the default component's source and put the copy in the
+slot: every part except `collection.view`, `row.detail`, `studio.home` and the
+home page's drag-and-drop compiles with `@corabase/cms` / `@corabase/app`
+imports only. Which component and file each slot maps to, and what to do for
+the four, is in the `corabase-customize-admin` skill ("Copying a built-in
+part").
 
-**Overrides compose across scopes.** A collection's `wrap: true` override (in
-its `admin.components`) receives as `OriginalComponent` whatever the app-level
-`<Corabase components>` made of that component — the app's override when there is
-one, the built-in otherwise. A collection-level eject (no `wrap`) replaces both.
-In 0.24 and earlier a collection's `wrap` always received the built-in, and the
-app-level override did not render for that collection.
+**The app's and a table's compose.** A part drawn inside a collection also
+takes components from the table's `slots` in its `customizeTable`, applied on
+top of the app's: a table component that renders `OriginalComponent` wraps
+whatever the app made of the part (the app's component when there is one, the
+built-in otherwise); one that leaves it out replaces both.
 
-### Overridable Component Scopes
+### The part slots
 
-#### App-scoped Components (`AppComponentName`)
-These components can only be overridden at the root `<Corabase>` provider, as they represent global shell or utility structures.
+#### Drawn once for the app
+These take components from `<Corabase slots>` and plugins.
 
-- `"Shell.AppBar"` — The header bar at the top of the page.
-- `"Shell.Drawer"` — The collapsible main sidebar drawer.
-- `"Shell.DrawerNavigationItem"` — Sidebar navigation link.
-- `"Shell.DrawerNavigationGroup"` — Sidebar navigation group header.
-- `"HomePage"` — The landing dashboard of the CMS (when in content mode).
-- `"HomePage.CollectionCard"` — Individual collection link card on the home page.
-- `"Auth.LoginView"` — The login screen overlay.
+- `"shell.app-bar"` — The header bar at the top of the page.
+- `"shell.drawer"` — The collapsible main sidebar drawer.
+- `"navigation.item"` — Sidebar navigation link.
+- `"navigation.group"` — Sidebar navigation group header.
+- `"home.page"` — The landing page of the CMS (content mode).
+- `"home.collection-card"` — Individual collection link card on the home page.
+- `"studio.home"` — The landing page of Studio.
+- `"auth.login"` — The login screen.
 
-#### Collection-scoped Components (`CollectionComponentName`)
-These components can be overridden globally on `<Corabase>` (applied to every collection) or on individual collections inside their definitions — a collection's `wrap: true` override wraps the global one (see above).
+#### Drawn inside a collection
+These take components from `<Corabase slots>` (every collection) and from a
+table's own `slots` (that collection only, on top).
 
-- `"Collection.View"` — The container view for the collection.
-- `"Collection.Table"` — The default tabular data view.
-- `"Collection.Card"` — Individual card wrapper.
-- `"Collection.EmptyState"` — View shown when a collection is empty.
-- `"Collection.Actions"` — Toolbar actions header.
-- `"Collection.FilterField"` — The per-property filter input.
-- `"Entity.Form"` — The detail form view.
-- `"EditView.FormActions"` — Form action button bar.
-- `"DetailView"` — Read-only detail view.
-- `"Entity.SidePanel"` — Side panel wrapper.
-- `"EntityPreview"` — Reference / relation preview chip.
-- `"Entity.MissingReference"` — Placeholder view when a relation references a deleted/non-existent entity.
+- `"collection.view"` — The container view for the collection.
+- `"collection.table"` — The default tabular data view.
+- `"collection.card"` — Individual card wrapper.
+- `"collection.empty-state"` — View shown when a collection is empty, or nothing matches.
+- `"collection.action-bar"` — Toolbar actions header.
+- `"collection.filter-field"` — The per-property filter input.
+- `"row.form"` — The row's form.
+- `"form.action-bar"` — Form action button bar.
+- `"row.detail"` — Read-only detail view.
+- `"row.side-panel"` — Side panel wrapper.
+- `"row.preview"` — Reference / relation preview chip.
+- `"row.missing-reference"` — Placeholder when a relation references a deleted/non-existent row.
 
-> **IMPORTANT FOR AGENTS:** three keys break the `Entity.` pattern the rest
-> follow — `"EditView.FormActions"`, `"DetailView"` and `"EntityPreview"`.
-> `"Entity.FormActions"`, `"Entity.DetailView"` and `"Entity.Preview"` are not in
-> the union: they type-error, and in plain JavaScript the override silently never
-> applies.
+> **IMPORTANT FOR AGENTS:** before 1.0 these were the `components` override
+> map (`"Shell.AppBar"`, `"Entity.Form"`, `wrap: true`, …) and the element props
+> `appBar`, `drawer`, `homePage` and `loginView`. None of them exists in 1.0;
+> `cora upgrade` rewrites a project's uses into slots and lists what it could
+> not.
 
 ## CorabaseCMS Configuration
 
@@ -299,7 +302,6 @@ interface CorabaseCMSConfig {
     tables?: readonly TableDescriptor[];                 // embedding and tests: render these instead of the served tables
     uiConfig?: { tables?: { [slug: string]: object } };
     views?: AppView[] | AppViewsBuilder;
-    homePage?: ReactNode;
     rowViews?: RowCustomView[];
     collectionViews?: CollectionCustomView[];  // view modes, opted into by customizeTable's customViews
     rowActions?: RowAction[];
@@ -383,7 +385,6 @@ interface NavigationGroupMapping {
 interface CorabaseStudioConfig {
     tools?: ("tables" | "sql" | "js" | "rls" | "storage" | "cron"
         | "schema-visualizer" | "branches" | "backups" | "database" | "api" | "webhooks" | "logs" | "roles" | "users" | "api-keys")[];
-    homePage?: ReactNode;
     devViews?: AppView[];  // Your own Studio tools, added beside the built-in ones
 }
 ```
@@ -427,10 +428,13 @@ a view with no `group` lands in "Tools".
 
 ### Custom Home Page Examples
 
+Studio's landing page is the `studio.home` part slot. A component there is
+handed `OriginalComponent`, the built-in `StudioHomePage`:
+
 **Add extra sections:**
 ```tsx
-<CorabaseStudio
-    homePage={
+function StudioHomeWithAnalytics() {
+    return (
         <StudioHomePage
             sections={[
                 {
@@ -440,44 +444,38 @@ a view with no `group` lands in "Tools".
                 },
             ]}
         />
-    }
-/>
+    );
+}
+
+<Corabase client={corabaseClient} slots={[{ slot: "studio.home", Component: StudioHomeWithAnalytics }]}>…</Corabase>
 ```
 
 **Add action buttons:**
 ```tsx
-<CorabaseStudio
-    homePage={
-        <StudioHomePage
-            additionalActions={
-                <Button onClick={exportAll}>Export All Data</Button>
-            }
-        />
-    }
-/>
+function StudioHomeWithExport() {
+    return <StudioHomePage additionalActions={<Button onClick={exportAll}>Export All Data</Button>}/>;
+}
 ```
 
-**Completely replace the home page:**
-```tsx
-<CorabaseStudio
-    homePage={<MyCustomStudioHome />}
-/>
-```
+**Completely replace the home page:** put `MyCustomStudioHome` in the slot
+instead: `{ slot: "studio.home", Component: MyCustomStudioHome }`.
 
 ## Custom Login View
 
-Use `<CorabaseAuth>` with the `loginView` prop to replace the default login UI:
+The login screen is the `auth.login` part slot. Put your own screen there to
+replace the default login UI; it is handed `authController` (and the shell's
+`logo` and `logoDark`), and `OriginalComponent`, the built-in `LoginView`:
 
 ```tsx
-<Corabase client={corabaseClient} authController={authController}>
-    <CorabaseAuth loginView={<MyCustomLoginPage />} />
+<Corabase client={corabaseClient} authController={authController} slots={[{ slot: "auth.login", Component: MyCustomLoginPage }]}>
+    <CorabaseAuth />
     <CorabaseCMS tableCustomizations={tableCustomizations} />
     <CorabaseStudio />
     <CorabaseShell title="My App" />
 </Corabase>
 ```
 
-The `loginView` is registered into the registry via `registerAuth()` and consumed by `<CorabaseAuthGate>`.
+`<CorabaseAuthGate>` (inside `<CorabaseShell>`) draws it until a user is signed in.
 
 ## Custom Views
 
@@ -773,8 +771,8 @@ context.client                // CorabaseClient instance
 ```typescript
 interface CorabaseShellProps {
     title?: string;              // App title (default: "Corabase")
-    appBar?: React.ReactNode;    // Top bar — only rendered when given (or "Shell.AppBar" is overridden)
-    drawer?: React.ReactNode;    // Custom drawer
+    // The top bar and the drawer are the `shell.app-bar` and `shell.drawer`
+    // slots; the top bar renders only when a component fills its slot.
     autoOpenDrawer?: boolean;    // Expand the drawer on hover (default: true)
     defaultDrawerOpen?: boolean; // Start with the drawer expanded (default: false)
     logo?: string;               // Logo path for the drawer and top bar

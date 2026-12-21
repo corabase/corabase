@@ -1003,7 +1003,7 @@ The admin package exports the following components (from `@corabase/cms`):
 | `CollectionTableBinding` | The table rendering of a collection |
 | `CollectionCardViewBinding` | The card/grid rendering of a collection |
 | `RowViewBinding` | Entity detail/edit view |
-| `EditViewBinding` / `DetailViewBinding` | The record's edit view, and its read-only view — the two `Entity.SidePanel` switches between (0.26+) |
+| `EditViewBinding` / `DetailViewBinding` | The record's edit view, and its read-only view — the two that the `row.side-panel` part switches between (0.26+) |
 | `RowPreviewBinding` | Reference/relation preview chip |
 | `RowCardBinding` | Card representation of an entity |
 | `SelectionTableBinding` / `SelectableTable` | Table for selecting entities |
@@ -1017,13 +1017,14 @@ The admin package exports the following components (from `@corabase/cms`):
 | `CorabaseLayout` | Layout wrapper |
 | `CorabaseRouteDefs` | Route definitions |
 
-> **IMPORTANT FOR AGENTS: a component-override *slot name* is not an export.**
-> `"DetailView"`, `"EntityPreview"`, `"Collection.View"`, `"Collection.Table"`,
-> `"Collection.Card"`, `"Entity.Form"`, `"Entity.SidePanel"` and
-> `"Entity.MissingReference"` are string keys in the `OverridableComponentName`
-> union — what you pass to `components={{ … }}` to *replace* a component. There
-> is no `import { EntityPreview } from "@corabase/cms"`; the component that
-> ships is `RowPreviewBinding`. Importing a slot name gets you `undefined`.
+> **IMPORTANT FOR AGENTS: a part slot's *name* is not an export.**
+> `"row.detail"`, `"row.preview"`, `"collection.view"`, `"collection.table"`,
+> `"collection.card"`, `"row.form"`, `"row.side-panel"` and
+> `"row.missing-reference"` are slot names, in the `PartSlotName` union — what
+> you put in a `{ slot, Component }` entry of `<Corabase slots>` to *replace*
+> a part. The component that ships in `row.preview` is `RowPreviewBinding`;
+> before 1.0 these were override keys (`"EntityPreview"`, `"Entity.Form"`, …),
+> and none of those is an export either.
 > Each name's default component, and the file to copy it from, is the table in
 > the `corabase-customize-admin` skill ("Copying a built-in part").
 

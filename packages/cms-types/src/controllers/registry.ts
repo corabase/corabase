@@ -107,7 +107,6 @@ export interface CorabaseCMSConfig {
      */
     views?: AppView[] | AppViewsBuilder;
 
-    homePage?: ReactNode;
     rowViews?: RowCustomView[];
 
     /**
@@ -162,9 +161,6 @@ export interface CorabaseStudioConfig {
      */
     tools?: ("tables" | "sql" | "js" | "rls" | "storage" | "cron" | "schema-visualizer" | "branches" | "backups" | "database" | "api" | "webhooks" | "logs" | "roles" | "users" | "api-keys")[];
 
-    /** Replaces the Studio landing page. */
-    homePage?: ReactNode;
-
     /**
      * Your own tools, added beside the built-in ones.
      *
@@ -184,6 +180,17 @@ export interface CorabaseStudioConfig {
 }
 
 /**
+ * What `<CorabaseStudio>` registers: its props, and its landing page.
+ *
+ * @internal The landing page is the `studio.home` slot; this carries it,
+ * already resolved, to the admin's routes, which cannot import Studio.
+ */
+export interface RegisteredStudioConfig extends CorabaseStudioConfig {
+    /** The Studio landing page, drawn through the `studio.home` slot. */
+    homePage: ReactNode;
+}
+
+/**
  * Props of the `<CorabaseAuth>` front-end route — what the sign-in screen renders.
  *
  * Named `CorabaseAuthConfig` until it collided head-on with `CorabaseAuthConfig` in
@@ -192,21 +199,19 @@ export interface CorabaseStudioConfig {
  * under one name, one of them exported from a package whose whole job is to be
  * imported alongside the other.
  */
-export interface CorabaseAuthViewConfig {
-    loginView?: ReactNode;
-}
+export type CorabaseAuthViewConfig = Record<string, never>;
 
 export interface CorabaseRegistryController {
     // Current state
     cmsConfig: CorabaseCMSConfig | null;
-    studioConfig: CorabaseStudioConfig | null;
+    studioConfig: RegisteredStudioConfig | null;
     authConfig: CorabaseAuthViewConfig | null;
 
     // Registration functions
     registerAdmin: (config: CorabaseCMSConfig) => void;
     unregisterAdmin: () => void;
 
-    registerStudio: (config: CorabaseStudioConfig) => void;
+    registerStudio: (config: RegisteredStudioConfig) => void;
     unregisterStudio: () => void;
 
     registerAuth: (config: CorabaseAuthViewConfig) => void;

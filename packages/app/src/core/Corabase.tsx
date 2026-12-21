@@ -1,7 +1,6 @@
 "use client";
 import type { CorabaseProps } from "./CorabaseProps";
 import type { CustomizationController, CorabasePlugin, AnySlotContribution } from "@corabase/cms-types";
-import type { ComponentOverrideMap } from "@corabase/cms-types";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { buildThemeStyleSheet, CenteredView, deriveCorabaseTheme, TooltipProvider, Typography } from "@corabase/ui";
@@ -26,7 +25,6 @@ import { ModeControllerProvider, AdminModeControllerProvider, SnackbarProvider }
 import { CorabaseI18nProvider } from "../i18n/CorabaseI18nProvider";
 import { CorabaseRegistryProvider } from "../hooks/useCorabaseRegistry";
 import { SchemaDriftProvider } from "../components/SchemaDriftBanner";
-import { GlobalComponentOverrideProvider } from "../contexts/ComponentOverrideContext";
 import { useBuildModeController } from "../hooks/useBuildModeController";
 import type { ModeController } from "../hooks/useModeController";
 import type { AuthController } from "@corabase/cms-types";
@@ -111,8 +109,7 @@ export function Corabase<USER extends User, DB = unknown>(props: CorabaseProps<U
         modeController: modeControllerProp,
         theme: themeConfig,
         apiUrl,
-        translations,
-        components: componentsProp
+        translations
     } = embed ? {
         ...props,
         client: undefined,
@@ -541,9 +538,8 @@ export function Corabase<USER extends User, DB = unknown>(props: CorabaseProps<U
         rowViews: rowViews ?? [],
         collectionViews: collectionViews ?? [],
         rowActions: rowActions ?? [],
-        propertyConfigs: propertyConfigs ?? {},
-        components: componentsProp
-    }), [dateTimeFormat, locale, entityLinkBuilder, plugins, resolvedSlots, rowViews, collectionViews, rowActions, propertyConfigs, componentsProp]);
+        propertyConfigs: propertyConfigs ?? {}
+    }), [dateTimeFormat, locale, entityLinkBuilder, plugins, resolvedSlots, rowViews, collectionViews, rowActions, propertyConfigs]);
 
     // Keyed on the handler: an inline one — gated on consent, say — closes over
     // that render's state, and the first one frozen kept its consent forever.
@@ -596,7 +592,6 @@ export function Corabase<USER extends User, DB = unknown>(props: CorabaseProps<U
     const content = (
         <TooltipProvider>
         <CorabaseI18nProvider locale={locale} translations={translations}>
-        <GlobalComponentOverrideProvider overrides={componentsProp}>
         <SnackbarProvider>
         <ModeControllerProvider value={modeController}>
         <AdminModeControllerProvider value={adminModeController}>
@@ -655,7 +650,6 @@ export function Corabase<USER extends User, DB = unknown>(props: CorabaseProps<U
         </AdminModeControllerProvider>
         </ModeControllerProvider>
         </SnackbarProvider>
-        </GlobalComponentOverrideProvider>
         </CorabaseI18nProvider>
         </TooltipProvider>
     );

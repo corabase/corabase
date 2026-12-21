@@ -1,6 +1,6 @@
 import { useEntitySelectionDialog } from "../../hooks/useSelectionDialog";
 
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import React, { useCallback, useMemo } from "react";
 import { RowReference, AdminRow } from "@corabase/cms-types";
 import { ReferencePreview } from "../../preview";
@@ -15,7 +15,7 @@ import { useCollectionRegistryController } from "../../hooks/navigation/contexts
 import { useReferencePaths } from "../../hooks/useReferencePaths";
 import type { AdminCollection, ArrayProperty, Property } from "@corabase/cms-types";
 
-type ArrayOfReferencesFieldProps = FieldProps<ArrayProperty, RowReference[]>;
+type ArrayOfReferencesFieldProps = FieldProps<ArrayProperty>;
 
 /**
  * This field allows selecting multiple references.
@@ -37,6 +37,12 @@ export function ArrayOfReferencesFieldBinding({
     setValue,
     setFieldValue
 }: ArrayOfReferencesFieldProps) {
+    // The stored entries, each a reference; a position that holds something
+    // else is a broken entry, kept in place so the list's indices still match.
+    const references = useMemo(
+        () => (value ?? []).map(entry => entry instanceof RowReference ? entry : undefined),
+        [value]
+    );
 
     const minimalistView = minimalistViewProp || property.admin?.minimalistView;
     const { t } = useTranslation();
@@ -47,7 +53,7 @@ export function ArrayOfReferencesFieldBinding({
     }
 
     const expanded = property.admin?.expanded === undefined ? true : property.admin?.expanded;
-    const selectedEntityIds = value && Array.isArray(value) ? value.map((ref) => ref.id) : [];
+    const selectedEntityIds = references.flatMap((ref) => ref ? [ref.id] : []);
 
     const collectionRegistryController = useCollectionRegistryController();
     const { targetPath, referenceTo } = useReferencePaths();
@@ -87,7 +93,7 @@ export function ArrayOfReferencesFieldBinding({
         storedProps,
         storeProps
     }: ArrayEntryParams) => {
-        const entryValue = value && value.length > index ? value[index] : undefined;
+        const entryValue = references.length > index ? references[index] : undefined;
         if (!entryValue)
             return <div>Internal ERROR</div>;
         return (
@@ -103,7 +109,7 @@ export function ArrayOfReferencesFieldBinding({
                 includeRowLink={ofProperty.admin?.includeRowLink}
             />
         );
-    }, [ofProperty.path, ofProperty.admin?.previewProperties, value, disabled, isSubmitting]);
+    }, [ofProperty.path, ofProperty.admin?.previewProperties, references, disabled, isSubmitting]);
 
     const title = (<>
         <LabelWithIcon
@@ -122,7 +128,7 @@ export function ArrayOfReferencesFieldBinding({
         {collection && <div className={"group"}>
 
             <ArrayContainer droppableId={propertyKey}
-                value={value}
+                value={value ?? []}
                 disabled={disabled || isSubmitting}
                 buildEntry={buildEntry}
                 canAddElements={false}

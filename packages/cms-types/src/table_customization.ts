@@ -87,12 +87,12 @@ import type {
 } from "./collections";
 import type { CorabaseContext } from "./corabase_context";
 import type { CollectionCustomView, CollectionCustomViewParams } from "./types/collection_views";
-import type { CollectionComponentName, FilterFieldBindingProps } from "./types/component_overrides";
+import type { CollectionSlotName, FilterFieldBindingProps, SlotComponentProps } from "./types/slots";
 import type { RowAction, RowActionClickProps } from "./types/entity_actions";
 import type { RowCustomView, RowCustomViewParams } from "./types/entity_views";
 import type { ExportConfig } from "./types/export_import";
 import type { PropertySpan } from "./types/form_layout";
-import type { FieldProps } from "./types/plugins";
+import type { FieldProps } from "./types/fields";
 import type { NumberFormatOptions, PreviewType } from "./types/property_options";
 
 // ── The table a customization is typed against ───────────────────────────────
@@ -885,18 +885,22 @@ export type TableCustomView = Omit<CollectionCustomView, "Builder"> & {
 };
 
 /**
- * The collection-scoped component overrides, each a component by value.
+ * A component the table puts in a place of its own views, by value.
  *
  * @group Table customization
  */
-export type TableComponentOverrides = {
-    [K in CollectionComponentName]?: {
-        /** The replacement. With `wrap`, it also receives `OriginalComponent`. */
-        Component: ComponentSlot<Record<string, unknown>>;
-        /** Inject the component it replaces as `OriginalComponent`. */
-        wrap?: boolean;
+export type TableSlotContribution = {
+    [K in CollectionSlotName]: {
+        /** Which place. */
+        slot: K;
+        /** The component; in a part slot it is also handed `OriginalComponent`. */
+        Component: ComponentSlot<SlotComponentProps<K>>;
+        /** Props merged over the slot's. */
+        props?: Record<string, unknown>;
+        /** Lower first. Defaults to 50. */
+        order?: number;
     };
-};
+}[CollectionSlotName];
 
 /**
  * A computed column of the collection table. It is not on the record unless
@@ -1080,8 +1084,11 @@ export interface TableCustomizationOptions<T extends CustomizableTable | undefin
     rowViews?: (string | TableRowView)[];
     /** Components rendered in the collection's toolbar. */
     Actions?: ComponentSlot<CollectionActionsProps>[];
-    /** Collection-scoped component overrides. */
-    components?: TableComponentOverrides;
+    /**
+     * Components put in places of this table's views (`row.form`,
+     * `collection.empty-state`, `form.after`, …), on top of the app's.
+     */
+    slots?: TableSlotContribution[];
     /**
      * Callbacks that run in the panel after the server's hooks. Presentation
      * only: they ship to every visitor and secure nothing.
@@ -1147,7 +1154,6 @@ export const TABLE_CUSTOMIZATION_KEYS = [
     "additionalFields",
     "alwaysApplyDefaultValues",
     "browserCallbacks",
-    "components",
     "customViews",
     "defaultRowAction",
     "defaultFilter",
@@ -1189,6 +1195,7 @@ export const TABLE_CUSTOMIZATION_KEYS = [
     "selectionEnabled",
     "sideDialogWidth",
     "singularName",
+    "slots",
     "sort"
 ] as const satisfies readonly (keyof TableCustomizationOptions)[];
 

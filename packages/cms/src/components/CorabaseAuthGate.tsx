@@ -1,8 +1,7 @@
 import React from "react";
 import {
-    useCorabaseRegistry,
     useAuthController,
-    useComponentOverride
+    useSlotComponent
 } from "@corabase/app";
 import { CircularProgressCenter } from "@corabase/ui";
 import { LoginView, readEmailLinkAction } from "@corabase/app";
@@ -36,11 +35,9 @@ export function CorabaseAuthGate({
     /** The sign-in screen's logo in the dark theme. Falls back to `logo`. */
     logoDark?: string;
 }) {
-    const registry = useCorabaseRegistry();
     const authController = useAuthController();
-    // `<CorabaseAuth loginView>` is an element and wins; `"Auth.LoginView"` in
-    // `<Corabase components>` replaces or wraps the built-in screen.
-    const ResolvedLoginView = useComponentOverride("Auth.LoginView", LoginView);
+    // A component in the `auth.login` slot replaces or wraps the built-in screen.
+    const ResolvedLoginView = useSlotComponent("auth.login", LoginView);
 
     if (authController?.initialLoading) {
         return <CircularProgressCenter size={"large"}/>;
@@ -58,12 +55,9 @@ export function CorabaseAuthGate({
         || openedLink === "magic-link";
 
     if (!authController?.user || linkOpensOverSession) {
-        const ActiveLoginView = registry.authConfig?.loginView ?? (
-            <ResolvedLoginView authController={authController as AuthControllerExtended}
-                logo={logo}
-                logoDark={logoDark}/>
-        );
-        return <>{ActiveLoginView}</>;
+        return <ResolvedLoginView authController={authController as AuthControllerExtended}
+            logo={logo}
+            logoDark={logoDark}/>;
     }
 
     return <>{children}</>;
