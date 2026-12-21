@@ -16,7 +16,7 @@ import { col, defineTable } from "@corabase/types";
 import { compileTables } from "@corabase/common";
 
 import { composeCollections } from "../../src/hooks/navigation/compose_collections";
-import { applyUiPreferences, isColorKey } from "../../src/hooks/navigation/ui_preferences";
+import { applyUiPreferences, isColorKey, withBrowserTables } from "../../src/hooks/navigation/ui_preferences";
 import { userPreferencesOverlay } from "../../src/hooks/navigation/user_preferences_overlay";
 import { useBuildCollectionRegistryController } from "../../src/hooks/navigation/useBuildCollectionRegistryController";
 import { customizeTable } from "../../src/tables/customize_table";
@@ -131,6 +131,30 @@ describe("a preference over what code declares for the same thing", () => {
         const image = () => "https://example.com/cover.png";
         const collection = compose({ code: { display: { title: "title", image } }, workspace: { display: { title: "status" } } });
         expect(collection.display).toEqual({ title: "status", image });
+    });
+});
+
+describe("where a user's preferences are kept", () => {
+    it("the server for a table it serves, the browser for anything else", () => {
+        const store = () => {
+            const kept: Record<string, UiTablePreferences> = {};
+            return {
+                kept,
+                persistence: fakeUserConfigPersistence({
+                    getTablePreferences: (path: string) => kept[path] ?? {},
+                    saveTablePreferences: (path: string, delta: UiTablePreferences) => { kept[path] = delta; }
+                })
+            };
+        };
+        const server = store();
+        const browser = store();
+        const persistence = withBrowserTables(server.persistence, browser.persistence, new Set(["posts"]));
+        for (const path of ["posts", "fs_orders", "posts/1/comments"]) {
+            persistence.saveTablePreferences(path, { defaultViewMode: "cards" });
+            expect(persistence.getTablePreferences(path)).toEqual({ defaultViewMode: "cards" });
+        }
+        expect(Object.keys(server.kept)).toEqual(["posts"]);
+        expect(Object.keys(browser.kept)).toEqual(["fs_orders", "posts/1/comments"]);
     });
 });
 

@@ -35,7 +35,7 @@ import { useBuildNavigationStateController } from "../hooks/navigation/useBuildN
 import { useBuildUrlController } from "../hooks/navigation/useBuildUrlController";
 import { useBuildCollectionRegistryController } from "../hooks/navigation/useBuildCollectionRegistryController";
 import { composeCollectionsInput } from "../hooks/navigation/compose_collections_input";
-import { withUserLayer } from "../hooks/navigation/ui_preferences";
+import { withBrowserTables, withUserLayer } from "../hooks/navigation/ui_preferences";
 import { usePanelTables } from "../hooks/navigation/usePanelTables";
 
 import { CollectionRegistryContext } from "../hooks/navigation/contexts/CollectionRegistryContext";
@@ -131,11 +131,12 @@ export function CorabaseNavigation({ children }: CorabaseNavigationProps) {
         local: browserUserConfigPersistence
     });
     const embeddedUser = embeddedPreferences?.user;
-    const userConfigPersistence = useMemo(
-        () => embeddedUser && uiPreferences.userPersistence
-            ? withUserLayer(uiPreferences.userPersistence, embeddedUser)
-            : uiPreferences.userPersistence,
-        [embeddedUser, uiPreferences.userPersistence]);
+    const userConfigPersistence = useMemo(() => {
+        const kept = uiPreferences.userPersistence;
+        if (embeddedUser && kept) return withUserLayer(kept, embeddedUser);
+        if (!kept || !browserUserConfigPersistence || kept === browserUserConfigPersistence) return kept;
+        return withBrowserTables(kept, browserUserConfigPersistence, new Set(servedTables?.map(table => table.slug)));
+    }, [embeddedUser, uiPreferences.userPersistence, browserUserConfigPersistence, servedTables]);
     const workspacePreferences = embeddedPreferences?.workspace ?? uiPreferences.controller.workspace;
 
     // What the composition last produced, for the collection editor, which

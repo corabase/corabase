@@ -168,6 +168,20 @@ export function uiConfigPreferences(config: { tables?: { [slug: string]: object 
 }
 
 /**
+ * A user's persistence that keeps in the browser what the server has no place
+ * for: it stores preferences for the tables it serves, and refuses one for a
+ * collection whose rows live elsewhere.
+ */
+export function withBrowserTables(server: UserConfigurationPersistence, browser: UserConfigurationPersistence, served: ReadonlySet<string>): UserConfigurationPersistence {
+    const storeOf = (path: string) => served.has(stripCollectionPath(path)) ? server : browser;
+    return {
+        ...server,
+        getTablePreferences: (path: string) => storeOf(path).getTablePreferences(path),
+        saveTablePreferences: (path: string, delta: UiTablePreferences) => storeOf(path).saveTablePreferences(path, delta)
+    };
+}
+
+/**
  * A user's persistence with a layer of their preferences beneath it: what
  * the server stores for them, received by an embedding that asks the server
  * for nothing itself. What they change there is kept by `persistence` and
