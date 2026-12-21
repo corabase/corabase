@@ -1,4 +1,5 @@
 import { useEntitySelectionDialog } from "../../../hooks/useSelectionDialog";
+import { keepHeld } from "../../../util/keep_held";
 
 import React, { useCallback, useEffect } from "react";
 import { deepEqual as equal } from "fast-equals"
@@ -104,8 +105,8 @@ export const TableReferenceFieldInternal = React.memo(
         }, [updateValue, referenceTo]);
 
         const onMultipleEntitiesSelected = useCallback((entities: Entity<any>[]) => {
-            updateValue(entities.map((e) => referenceTo(e)));
-        }, [updateValue, referenceTo]);
+            updateValue(keepHeld(Array.isArray(internalValue) ? internalValue : [], entities, referenceTo));
+        }, [updateValue, referenceTo, internalValue]);
 
         const selectedEntityIds = internalValue
             ? (Array.isArray(internalValue)

@@ -1,7 +1,7 @@
 
 import React, { MouseEventHandler, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FilterValues } from "@corabase/types";
-import { CollectionSize, AdminCollection, Entity } from "@corabase/cms-types";
+import { CollectionSize, AdminCollection, Entity, getPrimaryKeys } from "@corabase/cms-types";
 
 import {
     CollectionRowActions,
@@ -225,55 +225,88 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
         ? selectionController.selection.entities
         : EMPTY_ENTITIES;
 
-    // Track whether the selection has been initialized to avoid
-    // firing onMultipleEntitiesSelected during the initial mount/fetch.
-    const selectionInitializedRef = useRef(false);
+    // Whether the person has picked anything since the dialog was given its
+    // ids. What it opens with is the value already held: reporting that back
+    // would rewrite the field before anything was picked.
+    const pickedRef = useRef(false);
 
     // Propagate selection changes to the parent callback.
     // This runs after the selectionController state updates, ensuring
     // we always send the correct, non-stale selection to the parent.
     useEffect(() => {
-        if (!selectionInitializedRef.current) return;
-        if (onMultipleEntitiesSelected) {
-            onMultipleEntitiesSelected(selectedEntities);
-        }
+        if (!pickedRef.current || !multiselect) return;
+        onMultipleEntitiesSelected?.(selectedEntities);
     }, [selectedEntities]);
 
+    // The controller the rows' checkboxes tick.
+    const toggleEntitySelection = selectionController.toggleEntitySelection;
+    const rowSelectionController = useMemo(() => ({
+        ...selectionController,
+        toggleEntitySelection: (entity: Entity<M>, newSelectedState?: boolean) => {
+            pickedRef.current = true;
+            toggleEntitySelection(entity, newSelectedState);
+        }
+    }), [selectionController, toggleEntitySelection]);
+
+    // By value: most call sites hand a new array on every render.
+    const heldIds = useMemo(
+        () => (selectedEntityIdsProp ?? []).filter(id => id !== undefined && id !== null && id !== ""),
+        [JSON.stringify(selectedEntityIdsProp)]);
+
     /**
-     * Fetch initially selected ids
+     * The selection opens on the held ids themselves, before their rows are
+     * read: one that is deleted, not the caller's to read, or whose read fails
+     * stays selected until it is unticked or cleared.
+     */
+    useEffect(() => {
+        pickedRef.current = false;
+        const keys = getPrimaryKeys(collection);
+        selectionController.setSelection(prev => {
+            const current = prev.type === "entities" ? prev.entities : [];
+            if (current.length === heldIds.length && heldIds.every((id, i) => String(id) === String(current[i].id))) return prev;
+            const byId = new Map(current.map(entity => [String(entity.id), entity]));
+            return {
+                type: "entities",
+                entities: heldIds.map((id): Entity<any> => byId.get(String(id)) ?? {
+                    id,
+                    path,
+                    values: keys.length === 1 ? { [keys[0]]: id } : {}
+                })
+            };
+        });
+    }, [path, heldIds]);
+
+    /**
+     * Read the held rows, and put each in the selection for its id
      */
     useEffect(() => {
         let unmounted = false;
-        const selectedEntityIds = selectedEntityIdsProp?.map(id => id?.toString()).filter(Boolean);
-        if (selectedEntityIds && selectedEntityIds.length > 0 && collection) {
+        if (heldIds.length > 0) {
             // One request per 1,000 ids, not one per id (see findEntitiesByIds).
-            findEntitiesByIds(dataClient.table<M>(path), collection, selectedEntityIds)
+            findEntitiesByIds(dataClient.table<M>(path), collection, heldIds)
                 .then((found) => {
-                    if (!unmounted) {
-                        // In the order given; an id with no row is dropped.
-                        const result = selectedEntityIds
-                            .map(id => found.get(id))
-                            .filter((e): e is Entity<any> => !!e);
-                        selectionController.setSelectedEntities(result);
-                        setEntitiesDisplayedFirst(result);
-                        // Mark initialized after the initial fetch completes
-                        selectionInitializedRef.current = true;
-                    }
+                    if (unmounted) return;
+                    selectionController.setSelection(prev => prev.type === "entities" && found.size > 0
+                        ? { ...prev, entities: prev.entities.map(entity => found.get(String(entity.id)) ?? entity) }
+                        : prev);
+                    // In the order given; an id with no row has none to show.
+                    setEntitiesDisplayedFirst(heldIds
+                        .map(id => found.get(String(id)))
+                        .filter((e): e is Entity<any> => !!e));
                 });
         } else {
-            selectionController.setSelectedEntities([]);
             setEntitiesDisplayedFirst([]);
-            selectionInitializedRef.current = true;
         }
         return () => {
             unmounted = true;
         };
-    }, [dataClient, path, selectedEntityIdsProp, collection, selectionController.setSelectedEntities]);
+    }, [dataClient, path, heldIds, collection, selectionController.setSelection]);
 
     const onClear = () => {
         analyticsController.onAnalyticsEvent?.("reference_selection_clear", {
             path
         });
+        pickedRef.current = true;
         selectionController.setSelectedEntities([]);
         if (!multiselect && onSingleEntitySelected) {
             onSingleEntitySelected(null);
@@ -295,6 +328,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
                 path,
                 entityId: entity.id
             });
+            pickedRef.current = true;
             if (selectedEntities.some((e) => String(e.id) === String(entity.id))) {
                 selectionController.setSelectedEntities(
                     selectedEntities.filter((item: Entity<any>) => String(item.id) !== String(entity.id))
@@ -354,7 +388,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
             selectionEnabled={multiselect}
             hideId={collection?.hideIdFromCollection}
             path={path}
-            selectionController={selectionController}
+            selectionController={rowSelectionController}
             openEntityMode={"side_panel"}
         />;
 
@@ -410,7 +444,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
                         properties={collection.properties}
                         fixedFilter={fixedFilter}
                         inlineEditing={false}
-                        selectionController={selectionController}
+                        selectionController={rowSelectionController}
                         actions={<EntitySelectionDialogActions
                             collection={collection}
                             path={path}

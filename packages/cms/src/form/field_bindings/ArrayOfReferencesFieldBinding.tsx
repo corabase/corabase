@@ -8,6 +8,7 @@ import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { ArrayContainer, ArrayEntryParams } from "../../components/ArrayContainer";
 import { getIconForProperty } from "../../util/property_utils";
+import { keepHeld } from "../../util/keep_held";
 
 import { useTranslation, ErrorView } from "@corabase/app";
 import { Button, cls, ExpandablePanel, fieldBackgroundMixin, PencilIcon, Typography } from "@corabase/ui";
@@ -61,9 +62,8 @@ export function ArrayOfReferencesFieldBinding({
     }
 
     const onMultipleEntitiesSelected = useCallback((entities: Entity<Record<string, unknown>>[]) => {
-        const refs = entities.map(e => referenceTo(e));
-        setValue(refs);
-    }, [setValue, referenceTo]);
+        setValue(keepHeld(Array.isArray(value) ? value : [], entities, referenceTo));
+    }, [setValue, referenceTo, value]);
 
     const referenceDialogController = useEntitySelectionDialog({
         multiselect: true,
