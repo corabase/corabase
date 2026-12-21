@@ -672,6 +672,24 @@ export function defaultCodeForStatus(status: number): string | undefined {
     }
 }
 
+/**
+ * `Retry-After` as whole seconds, or `undefined`.
+ *
+ * The header is either a number of seconds or an HTTP date; both spellings
+ * are legal and servers use both, so both are read. A date in the past —
+ * which happens on a clock skew — is clamped to 0 rather than negative.
+ *
+ * @internal
+ */
+export function parseRetryAfter(header: string | null): number | undefined {
+    if (!header) return undefined;
+    const seconds = Number(header.trim());
+    if (Number.isFinite(seconds)) return Math.max(0, Math.floor(seconds));
+    const at = Date.parse(header);
+    if (Number.isNaN(at)) return undefined;
+    return Math.max(0, Math.round((at - Date.now()) / 1000));
+}
+
 function resolveBaseUrl(configured?: string): string {
     if (configured) return configured.replace(/\/$/, "");
     if (typeof window !== "undefined" && window.location?.origin) return window.location.origin;
@@ -859,22 +877,6 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
     }
 
     /**
-     * `Retry-After` as whole seconds, or `undefined`.
-     *
-     * The header is either a number of seconds or an HTTP date; both spellings
-     * are legal and servers use both, so both are read. A date in the past —
-     * which happens on a clock skew — is clamped to 0 rather than negative.
-     */
-    function parseRetryAfter(header: string | null): number | undefined {
-        if (!header) return undefined;
-        const seconds = Number(header.trim());
-        if (Number.isFinite(seconds)) return Math.max(0, Math.floor(seconds));
-        const at = Date.parse(header);
-        if (Number.isNaN(at)) return undefined;
-        return Math.max(0, Math.round((at - Date.now()) / 1000));
-    }
-
-    /**
      * Everything a failed response says about itself, in one place.
      *
      * The request path reads a response twice — the first attempt and the
@@ -1018,7 +1020,14 @@ headers: getHeaders(retryToken, init) });
 
         if (res.status === 204) return undefined as T; // SAFETY: HTTP 204 No Content has no body
 
-        const text = await res.text().catch(() => "");
+        // Not caught: a body cut off mid-way is a network failure of a request
+        // the server may have applied, and `""` would read as an empty answer.
+        const text = await res.text().catch((e: unknown) => {
+            throw new CorabaseApiError(
+                `The connection failed while the server's answer was being read: ${e instanceof Error ? e.message : String(e)}`,
+                { status: 0, code: "NETWORK_ERROR", cause: e }
+            );
+        });
         /**
          * `undefined` when the body was there and could not be read as JSON.
          *

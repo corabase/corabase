@@ -24,6 +24,9 @@
 - **The server singleton's raw SQL is always a function.** `CorabaseServerClient` declares `sql` as always present, but on a data source that is not a SQL database it was left off the object, so `corabase.sql(...)` failed with "is not a function". It is now there on every backend and, where the source cannot run SQL, rejects with a message naming the source and pointing to `corabase.dataAsAdmin`, the way `email`, `push` and `bucket` already refuse.
 - **A date property's default value survives the collection editor.** Saved and read back, it came back as an ISO string where the property expects a `Date`; it is a `Date` again.
 - **Array previews and fields read a value that is not a list as empty.** A single string on an array-of-images property previewed its first character as a broken image, a repeat field holding a non-list split it into characters on the next add, and the array previews could fail on a non-list value. All of them now treat it as an empty list.
+- **A sign-out, a profile update or an email change that answers late no longer touches the account that signed in meanwhile.** A slow `signOut()` or `revokeAllSessions()` ended the session that had just started, and `updateUser()` or `changeEmail()` wrote the first account's user onto the second one's session.
+- **A sign-in that is refused says as much as a refused read.** Errors from the auth calls now carry `retryAfterSeconds`, `requestId` and, when a proxy answered without one, the `code` for the status. A `200` that holds no session, such as an app's `index.html`, is a `CorabaseApiError` with `INVALID_JSON_RESPONSE` instead of a `TypeError`.
+- **A response cut off while it was being read is a `NETWORK_ERROR`.** It was taken for an empty body, so `create()` resolved to `{}` and the offline client treated the write as done.
 
 ### Security
 

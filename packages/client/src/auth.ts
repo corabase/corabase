@@ -1,4 +1,4 @@
-import { CorabaseApiError, Transport } from "./transport";
+import { CorabaseApiError, Transport, defaultCodeForStatus, parseRetryAfter } from "./transport";
 import { AUTH_FLOW_HEADER, CorabaseClientError, JSON_AUTH_FLOW_HEADERS } from "@corabase/types";
 import { requestAppleAuthorization } from "./apple-sign-in";
 import type { AuthConfigDocument, AuthChangeEvent, CorabaseSession, AuthTokens, DeviceSession, User } from "@corabase/types";
@@ -368,21 +368,28 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         return err instanceof CorabaseApiError && err.status === 400;
     }
 
-    type ErrorBody = { error?: { message?: string; code?: string; details?: unknown }; message?: string; code?: string; details?: unknown } | undefined;
+    type ErrorBody = { error?: { message?: string; code?: string; details?: unknown; requestId?: string }; message?: string; code?: string; details?: unknown } | undefined;
 
-    function apiError(status: number, body: ErrorBody, statusText: string): CorabaseApiError {
+    /** What of a response an error is built from; a test double may have no `headers`. */
+    type FailedResponse = { status: number; statusText: string; headers?: { get(name: string): string | null } };
+
+    function apiError(res: FailedResponse, body: ErrorBody): CorabaseApiError {
+        const requestId = body?.error?.requestId ?? res.headers?.get("X-Request-ID");
+        const retryAfterSeconds = parseRetryAfter(res.headers?.get("Retry-After") ?? null);
         return new CorabaseApiError(
-            body?.error?.message || body?.message || statusText,
+            body?.error?.message || body?.message || res.statusText || `Request failed with status ${res.status}`,
             {
-                status,
-                code: body?.error?.code || body?.code,
-                details: body?.error?.details || body?.details
+                status: res.status,
+                code: body?.error?.code || body?.code || defaultCodeForStatus(res.status),
+                details: body?.error?.details || body?.details,
+                ...(requestId ? { requestId } : {}),
+                ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {})
             }
         );
     }
 
-    function throwApiError(status: number, body: ErrorBody, statusText: string): never {
-        throw apiError(status, body, statusText);
+    function throwApiError(res: FailedResponse, body: ErrorBody): never {
+        throw apiError(res, body);
     }
 
     function emit(event: AuthChangeEvent, session: CorabaseSession | null) {
@@ -714,6 +721,15 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
     }
 
     function handleAuthResponse(data: { tokens: AuthTokens, user: Record<string, unknown> }, event?: AuthChangeEvent): CorabaseSession {
+        // A 200 that is not an auth answer: a single-page-app fallback serving
+        // its HTML where the API was expected, read as an empty body.
+        if (!data?.tokens || !data.user) {
+            throw new CorabaseApiError(
+                "The server answered the sign-in without a session. This usually means the request reached " +
+                "something other than the Corabase API, so check the API URL configuration (e.g. VITE_API_URL).",
+                { code: "INVALID_JSON_RESPONSE" }
+            );
+        }
         sessionEpoch++;
         reportFlowMismatch(data.tokens.refreshToken, data.tokens.accessTokenExpiresAt);
         const user: User = mapRawUser(data.user);
@@ -741,7 +757,7 @@ password }),
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         const session = handleAuthResponse(body, "SIGNED_IN");
         return { user: session.user,
 accessToken: session.accessToken,
@@ -760,7 +776,7 @@ password };
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         // A backend with `requireEmailVerification` registers confirm-first:
         // no session until the address is proven, and the same answer whether
         // or not the address already had an account.
@@ -795,7 +811,7 @@ password };
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const responseBody = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, responseBody, res.statusText);
+        if (!res.ok) throwApiError(res, responseBody);
         const session = handleAuthResponse(responseBody, "SIGNED_IN");
         return { user: session.user,
 accessToken: session.accessToken,
@@ -812,7 +828,7 @@ redirectUri }),
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         const session = handleAuthResponse(body, "SIGNED_IN");
         return { user: session.user,
 accessToken: session.accessToken,
@@ -832,7 +848,7 @@ refreshToken: session.refreshToken };
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         const session = handleAuthResponse(body, "SIGNED_IN");
         return { user: session.user,
 accessToken: session.accessToken,
@@ -948,7 +964,7 @@ redirectUri });
     async function signOut() {
         // The sign-out takes effect when it is asked for, not when /logout
         // answers: a refresh landing in between must not be adopted.
-        sessionEpoch++;
+        const epoch = ++sessionEpoch;
         const fetchFn = getFetch();
         try {
             if (authFlowMode === "cookie" || currentSession?.refreshToken) {
@@ -960,7 +976,9 @@ redirectUri });
                 } as RequestInit);
             }
         } catch (e) { /* ignore */ }
-        endSession();
+        // Someone signed in while /logout was out: that session is not the one
+        // this call was asked to end.
+        if (epoch === sessionEpoch) endSession();
     }
 
     /**
@@ -1152,7 +1170,7 @@ redirectUri });
             throw new CorabaseClientError("Not signed in: this browser holds no session to restore.", { code: "NOT_SIGNED_IN" });
         }
         if (!res.ok) {
-            const err = apiError(res.status, body, res.statusText);
+            const err = apiError(res, body);
             if (isMalformedRefreshError(err)) {
                 // Said out loud, once per refusal, because nothing else will:
                 // the session cannot be renewed, and every caller of a refresh
@@ -1227,11 +1245,14 @@ redirectUri });
     }
 
     async function updateUser(updates: { displayName?: string, photoURL?: string }) {
+        const uid = currentSession?.user.uid;
         const data = await transport.request<{ user: User }>(authPath + "/me", {
             method: "PATCH",
             body: JSON.stringify(updates)
         });
-        if (currentSession) {
+        // The answer is about the account that asked, not whoever is signed in
+        // by the time it lands.
+        if (currentSession && currentSession.user.uid === uid) {
             currentSession = { ...currentSession,
 user: data.user };
             saveSession(currentSession);
@@ -1248,7 +1269,7 @@ user: data.user };
             body: JSON.stringify({ email })
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         return body as { success: boolean; message: string; };
     }
 
@@ -1261,7 +1282,7 @@ user: data.user };
 password })
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         return body as { success: boolean; message: string; };
     }
 
@@ -1288,7 +1309,7 @@ password })
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         const result = body as { success: boolean; message: string; tokens?: AuthTokens; user?: Record<string, unknown> };
         // A server from before this release answers without a session, having
         // revoked this one: nothing to adopt, and the next call signs out.
@@ -1382,7 +1403,7 @@ password })
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         const result = body as {
             success: boolean;
             message?: string;
@@ -1410,12 +1431,13 @@ password })
      * factor this session did not present, and `ANONYMOUS_USER` for a guest.
      */
     async function changeEmail(newEmail: string) {
+        const uid = currentSession?.user.uid;
         const data = await transport.request<{ success: boolean; pendingEmail: string; expiresAt: string }>(authPath + "/change-email", {
             method: "POST",
             body: JSON.stringify({ newEmail })
         });
         // The user this client holds says a change is waiting, as `/me` does.
-        if (currentSession) {
+        if (currentSession && currentSession.user.uid === uid) {
             currentSession = { ...currentSession, user: { ...currentSession.user, pendingEmail: data.pendingEmail } };
             saveSession(currentSession);
             emit("USER_UPDATED", currentSession);
@@ -1442,7 +1464,7 @@ password })
             body: JSON.stringify({ token })
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         const result = body as { user: { uid: string; email: string }; removedProviders?: string[] };
         if (currentSession && currentSession.user.uid === result.user.uid) {
             currentSession = {
@@ -1463,7 +1485,7 @@ password })
             body: JSON.stringify({ email })
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         return body as { success: boolean; message: string; };
     }
 
@@ -1476,7 +1498,7 @@ password })
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         const session = handleAuthResponse(body, "SIGNED_IN");
         return { user: session.user,
 accessToken: session.accessToken,
@@ -1498,7 +1520,7 @@ refreshToken: session.refreshToken };
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         const session = handleAuthResponse(body, "SIGNED_IN");
         return { user: session.user,
 accessToken: session.accessToken,
@@ -1520,7 +1542,7 @@ refreshToken: session.refreshToken };
             body: JSON.stringify({ email })
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         return body as { success: boolean; message: string; expiresInSeconds: number };
     }
 
@@ -1540,7 +1562,7 @@ refreshToken: session.refreshToken };
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         const session = handleAuthResponse(body, "SIGNED_IN");
         return { user: session.user,
 accessToken: session.accessToken,
@@ -1565,7 +1587,7 @@ refreshToken: session.refreshToken };
             body: JSON.stringify({ clientName: options?.clientName })
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         return body as DeviceLoginStart;
     }
 
@@ -1590,7 +1612,7 @@ refreshToken: session.refreshToken };
         });
         const body = await res.json().catch(() => ({}));
         if (!res.ok) {
-            const error = apiError(res.status, body, res.statusText);
+            const error = apiError(res, body);
             const details = error.details;
             const interval = typeof details === "object" && details !== null && "interval" in details && typeof details.interval === "number"
                 ? details.interval
@@ -1649,7 +1671,7 @@ refreshToken: session.refreshToken };
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         const session = handleAuthResponse(body, "SIGNED_IN");
         return { user: session.user,
 accessToken: session.accessToken,
@@ -1824,7 +1846,7 @@ refreshToken: session.refreshToken };
             credentials: authFlowMode === "cookie" ? "include" : undefined
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         return body as T;
     }
 
@@ -1840,10 +1862,11 @@ refreshToken: session.refreshToken };
     }
 
     async function revokeAllSessions() {
+        const uid = currentSession?.user.uid;
         const result = await transport.request<{ success: boolean }>(authPath + "/sessions", {
             method: "DELETE"
         });
-        endSession();
+        if (currentSession?.user.uid === uid) endSession();
         return result;
     }
 
@@ -1854,7 +1877,7 @@ refreshToken: session.refreshToken };
             headers: { "Content-Type": "application/json" }
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throwApiError(res.status, body, res.statusText);
+        if (!res.ok) throwApiError(res, body);
         return body as AuthConfig;
     }
 
