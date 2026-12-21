@@ -272,6 +272,7 @@ export const RelationSelector = React.forwardRef<
             items: availableItems,
             isLoading,
             hasMore,
+            error: listError,
             search,
             loadMore,
             entityToRelationItem
@@ -343,6 +344,21 @@ export const RelationSelector = React.forwardRef<
 
         const relationsArrayRef = useRef(relationsArray);
         relationsArrayRef.current = relationsArray;
+
+        // What the value holds. `selectedItems` follows it once its records
+        // are read; until then the ones not read yet are held by id, so a pick
+        // made meanwhile adds to them instead of replacing them.
+        const heldItems: RelationItem[] = incomingIds === resolvedIdsRef.current
+            ? selectedItems
+            : relationsArray.map((rel): RelationItem => {
+                const held = typeof rel === "string" || typeof rel === "number"
+                    ? new EntityRelation(rel, collection.slug)
+                    : rel;
+                return selectedItems.find(item => String(item.id) === String(held.id))
+                    ?? { id: held.id, label: String(held.id), relation: held };
+            });
+        const heldItemsRef = useRef(heldItems);
+        heldItemsRef.current = heldItems;
 
         useEffect(() => {
             let active = true;
@@ -541,23 +557,33 @@ relation } as RelationItem;
             return items.map(i => String(i.id)).sort().join(",");
         }, []);
 
+        // Shows and emits a selection made here. One that still holds ids whose
+        // records are being read leaves no fingerprint: the echo reads them.
+        const select = useCallback((newSelected: RelationItem[], picked?: RelationItem) => {
+            const read = newSelected.filter(item => item === picked || selectedItemsRef.current.includes(item));
+            setSelectedItems(read);
+            // Mark this fingerprint so the resolution effect skips async work
+            // when the parent echoes the same IDs back via props.
+            localSelectionIdsRef.current = read.length === newSelected.length
+                ? computeSelectionFingerprint(newSelected)
+                : null;
+            emitValueChangeRef.current(newSelected);
+        }, [computeSelectionFingerprint]);
+
         const onItemClick = useCallback((item: RelationItem) => {
             let newSelected: RelationItem[];
             if (multiple) {
-                const isSelected = selectedItems.some(v => String(v.id) === String(item.id));
+                const held = heldItemsRef.current;
+                const isSelected = held.some(v => String(v.id) === String(item.id));
                 newSelected = isSelected
-                    ? selectedItems.filter(v => String(v.id) !== String(item.id))
-                    : [...selectedItems, item];
+                    ? held.filter(v => String(v.id) !== String(item.id))
+                    : [...held, item];
             } else {
                 newSelected = [item];
                 setPopoverOpen(false);
             }
-            setSelectedItems(newSelected);
-            // Mark this fingerprint so the resolution effect skips async work
-            // when the parent echoes the same IDs back via props.
-            localSelectionIdsRef.current = computeSelectionFingerprint(newSelected);
-            emitValueChange(newSelected);
-        }, [multiple, selectedItems, emitValueChange, computeSelectionFingerprint, setPopoverOpen]);
+            select(newSelected, item);
+        }, [multiple, select, setPopoverOpen]);
 
         const handleClear = useCallback(() => {
             setSelectedItems([]);
@@ -566,11 +592,8 @@ relation } as RelationItem;
         }, [onValueChange]);
 
         const handleRemoveItem = useCallback((itemToRemove: RelationItem) => {
-            const newSelected = selectedItems.filter(v => String(v.id) !== String(itemToRemove.id));
-            setSelectedItems(newSelected);
-            localSelectionIdsRef.current = computeSelectionFingerprint(newSelected);
-            emitValueChange(newSelected);
-        }, [selectedItems, emitValueChange, computeSelectionFingerprint]);
+            select(heldItemsRef.current.filter(v => String(v.id) !== String(itemToRemove.id)));
+        }, [select]);
 
         const handleRootOpenChange = useCallback((next: boolean) => {
             if (disabled) return;
@@ -669,19 +692,14 @@ relation } as RelationItem;
                 onSaved: ({ row, id }) => {
                     const entity = entityOfRow(row, id, dataPath, collection);
                     const item = entityToRelationItemRef.current(entity, new EntityRelation(entity.id, dataPath));
-                    const current = selectedItemsRef.current;
+                    const current = heldItemsRef.current;
                     const newSelected = multiple
                         ? [...current.filter(i => String(i.id) !== String(item.id)), item]
                         : [item];
-                    setSelectedItems(newSelected);
-                    // Same bookkeeping `onItemClick` does: mark the fingerprint
-                    // so the resolution effect does not re-fetch the row we
-                    // already hold when the form echoes the value back.
-                    localSelectionIdsRef.current = newSelected.map(i => String(i.id)).sort().join(",");
-                    emitValueChangeRef.current(newSelected);
+                    select(newSelected, item);
                 }
             });
-        }, [buildDefaultValues, searchString, closePopover, sidePanelController, dataPath, collection, multiple]);
+        }, [buildDefaultValues, searchString, closePopover, sidePanelController, dataPath, collection, multiple, select]);
 
         // Text, not `EmptyValue`. That component draws a small grey rounded bar
         // with no text in it, which is the same shape the `Skeleton` component
@@ -989,7 +1007,13 @@ relation } as RelationItem;
                                         fix for each is the opposite: clear the search, or
                                         go and create the first row. With the fetch done,
                                         the search string is what tells them apart. */}
-                                    {!isLoading && availableItems.length === 0 && (
+                                    {!isLoading && availableItems.length === 0 && listError && (
+                                        <div role="alert"
+                                            className="px-4 py-6 text-center text-text-secondary dark:text-text-secondary-dark">
+                                            {t("error_loading_data_message", { message: listError.message })}
+                                        </div>
+                                    )}
+                                    {!isLoading && availableItems.length === 0 && !listError && (
                                         <CommandPrimitive.Empty
                                             className="px-4 py-6 text-center text-text-secondary dark:text-text-secondary-dark">
                                             {searchString
@@ -1012,7 +1036,7 @@ relation } as RelationItem;
                                                 : availableItems;
                                             return sortedItems;
                                         })().map((item) => {
-                                            const isSelected = selectedItems.some(v => String(v.id) === String(item.id));
+                                            const isSelected = heldItems.some(v => String(v.id) === String(item.id));
                                             return (
                                                 <CommandPrimitive.Item
                                                     key={String(item.id)}
