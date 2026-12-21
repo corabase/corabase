@@ -11,7 +11,8 @@ import {
     isIdempotencyInProgressError,
     isIdempotencyKeyReusedError,
     isNetworkError,
-    isRetryableError
+    isRetryableError,
+    isTokenRefusedError
 } from "./offline-connectivity";
 import {
     IndexedDBOfflineStore,
@@ -268,6 +269,29 @@ export interface OfflineApi {
 // In a module of its own so the client's barrel can export it without
 // bringing the engine along — see offline-lazy.ts.
 export { isOfflineError } from "./offline-errors";
+
+/**
+ * A field operation this device will not queue. `sent` when it went out and no
+ * answer came back: "it cannot be applied, retry" would apply it twice, so the
+ * caller hears that the outcome is unknown, and gets the key under which a
+ * retry is applied at most once.
+ */
+function fieldOperationNotQueued(slug: string, sent?: { idempotencyKey: string; cause: unknown }): Error {
+    if (sent) {
+        return new CorabaseApiError(
+            `The connection failed after a field operation on "${slug}" was sent, so it may ` +
+            "or may not have been applied. Retry it with the idempotencyKey in `details` " +
+            "to apply it at most once.",
+            { status: 0, code: "NETWORK_ERROR", details: { idempotencyKey: sent.idempotencyKey }, cause: sent.cause }
+        );
+    }
+    return new CorabaseClientError(
+        `Cannot apply a field operation to "${slug}" while offline: it is evaluated ` +
+        "against the stored value, which this device does not have a current copy of. " +
+        "Send the value itself, or retry when the connection is back.",
+        { code: "OFFLINE_FIELD_OP_UNSUPPORTED" }
+    );
+}
 
 function offlineError(message: string): CorabaseApiError {
     return new CorabaseApiError(message, { status: 0, code: "OFFLINE" });
@@ -1296,9 +1320,12 @@ export class OfflineManager {
             upsert: async (data: Partial<M>, options?: UpsertOptions<M>) => {
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
+                // As in `create`: the key it is sent under is its replay's.
+                const idempotencyKey = options?.idempotencyKey ?? createMutationId();
+                let sent = false;
                 if (this.sendsWrites()) {
                     try {
-                        const row = await inner.upsert(data, options);
+                        const row = await inner.upsert(data, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
                         // A stored row a conflict rule kept comes back as nothing.
                         if (row) await this.ingest(slug, [row], ticket);
@@ -1308,6 +1335,7 @@ export class OfflineManager {
                     } catch (error) {
                         if (!isNetworkError(error)) throw error;
                         this.connectivity.markFailure();
+                        sent = true;
                     }
                 }
                 const rowId = (data as AnyRow).id as string | number | undefined;
@@ -1334,6 +1362,7 @@ export class OfflineManager {
                     type: "createMany",
                     data: [row],
                     upsert: true,
+                    ...(sent ? { sent: { idempotencyKey, data: [{ ...(data as AnyRow) }] } } : {}),
                     rollback: { rows: { [String(rowId)]: this.rawLocalRow(slug, rowId) ?? null } }
                 }, ticket);
                 this.setLocalRow(slug, rowId, row, ticket);
@@ -1357,9 +1386,12 @@ export class OfflineManager {
                 // rows land together, and would reorder writes against a row
                 // whose own create has not landed yet.
                 const anyPending = updates.some((u) => this.hasPending(slug, u.id));
+                const idempotencyKey = options?.idempotencyKey ?? createMutationId();
+                let sent = false;
+                let sendFailure: unknown;
                 if (this.sendsWrites() && !anyPending) {
                     try {
-                        const rows = await inner.updateMany(updates, options);
+                        const rows = await inner.updateMany(updates, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
                         await this.ingest(slug, rows, ticket);
                         this.notifyCollection(slug);
@@ -1367,7 +1399,12 @@ export class OfflineManager {
                     } catch (error) {
                         if (!isNetworkError(error)) throw error;
                         this.connectivity.markFailure();
+                        sent = true;
+                        sendFailure = error;
                     }
+                }
+                if (updates.some((u) => hasFieldOperation(u.data as Record<string, unknown>))) {
+                    throw fieldOperationNotQueued(slug, sent ? { idempotencyKey, cause: sendFailure } : undefined);
                 }
                 const rollback: Record<string, AnyRow | null> = {};
                 const optimistic: M[] = [];
@@ -1381,6 +1418,7 @@ export class OfflineManager {
                     type: "updateMany",
                     updates: updates.map((u) => ({ id: u.id,
 data: u.data as AnyRow })),
+                    ...(sent ? { sent: { idempotencyKey } } : {}),
                     rollback: { rows: rollback }
                 }, ticket);
                 for (const row of optimistic) this.setLocalRow(slug, row.id as string | number, row, ticket);
@@ -1423,9 +1461,11 @@ data: u.data as AnyRow })),
                 }
                 if (ids.length === 0) return;
                 const anyPending = ids.some((id) => this.hasPending(slug, id));
+                const idempotencyKey = options?.idempotencyKey ?? createMutationId();
+                let sent = false;
                 if (this.sendsWrites() && !anyPending) {
                     try {
-                        await inner.deleteMany(ids, options);
+                        await inner.deleteMany(ids, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
                         for (const id of ids) this.removeLocalRow(slug, id, ticket, true);
                         this.notifyCollection(slug);
@@ -1434,6 +1474,7 @@ data: u.data as AnyRow })),
                     } catch (error) {
                         if (!isNetworkError(error)) throw error;
                         this.connectivity.markFailure();
+                        sent = true;
                     }
                 }
                 const rollback: Record<string, AnyRow | null> = {};
@@ -1444,6 +1485,7 @@ data: u.data as AnyRow })),
                     collection: slug,
                     type: "deleteMany",
                     ids,
+                    ...(sent ? { sent: { idempotencyKey } } : {}),
                     rollback: { rows: rollback }
                 }, ticket);
                 for (const id of ids) this.removeLocalRow(slug, id, ticket, false);
@@ -1491,24 +1533,7 @@ data: u.data as AnyRow })),
                 // spread the marker object into the column, so a UI showing
                 // `views` would render `{ $inc: 1 }` until the queue drained.
                 if (hasFieldOperation(data as Record<string, unknown>)) {
-                    // Sent, and no answer: it may well have been applied. "It
-                    // cannot be applied, retry" would apply it twice — so the
-                    // caller hears that the outcome is unknown, and gets the key
-                    // under which a retry is applied at most once.
-                    if (sent) {
-                        throw new CorabaseApiError(
-                            `The connection failed after a field operation on "${slug}" was sent, so it may ` +
-                            "or may not have been applied. Retry it with the idempotencyKey in `details` " +
-                            "to apply it at most once.",
-                            { status: 0, code: "NETWORK_ERROR", details: { idempotencyKey }, cause: sendFailure }
-                        );
-                    }
-                    throw new CorabaseClientError(
-                        `Cannot apply a field operation to "${slug}" while offline: it is evaluated ` +
-                        "against the stored value, which this device does not have a current copy of. " +
-                        "Send the value itself, or retry when the connection is back.",
-                        { code: "OFFLINE_FIELD_OP_UNSUPPORTED" }
-                    );
+                    throw fieldOperationNotQueued(slug, sent ? { idempotencyKey, cause: sendFailure } : undefined);
                 }
                 const base = this.rawLocalRow(slug, id);
                 // The version this edit was made against. On top of another
@@ -2876,8 +2901,19 @@ data: u.data as AnyRow })),
                             await this.resolveConflict(op, error, ticket);
                             continue;
                         }
-                        op.attempts = (op.attempts ?? 0) + 1;
                         op.lastError = (error as Error)?.message ?? String(error);
+                        // The token was refused, not the write: its refresh
+                        // failed for now (a rate limit, a restarting server) or
+                        // for good, which signs the user out and leaves their
+                        // queue for their next sign-in. Neither judges the
+                        // write, so it keeps its place and its attempts.
+                        if (isTokenRefusedError(error)) {
+                            await this.persistMutation(`${ticket.scope}|${op.mutationId}`, op).catch(() => undefined);
+                            this.connectivity.deferRetry();
+                            if (this.isCurrent(ticket)) this.patchStatus({ lastError: op.lastError });
+                            break;
+                        }
+                        op.attempts = (op.attempts ?? 0) + 1;
                         // A key the server is still holding gets a longer
                         // budget than a busy server does. The claim outlives
                         // the request that took it — the process was killed
@@ -3135,7 +3171,7 @@ data: u.data as AnyRow })),
             const rows = await inner.updateMany(
                 queued.map(u => ({ id: u.id,
 data: u.data as AnyRow })),
-                { idempotencyKey: op.mutationId }
+                { idempotencyKey: op.sent?.idempotencyKey ?? op.mutationId }
             );
             for (let i = 0; i < rows.length; i++) {
                 await this.ingestReplaced(op, queued[i].id, rows[i], ticket);
@@ -3161,7 +3197,7 @@ data: u.data as AnyRow })),
         } else if (op.type === "deleteMany") {
             const ids = op.ids ?? [];
             try {
-                await inner.deleteMany(ids, { idempotencyKey: op.mutationId });
+                await inner.deleteMany(ids, { idempotencyKey: op.sent?.idempotencyKey ?? op.mutationId });
             } catch (error) {
                 // The batch is refused whole when one of its rows is already
                 // gone — deleted by someone else while this one was queued.

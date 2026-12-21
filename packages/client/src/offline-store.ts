@@ -87,8 +87,9 @@ export interface PendingMutation {
      * for a different request, and this request is sent again for its stored
      * answer. Replaying under a fresh key wrote the rows a second time.
      *
-     * An `update` or `delete` carries only the key: its queued request is the
-     * one it sent, since nothing is merged into an op that has `sent`.
+     * An `update`, `delete`, `updateMany` or `deleteMany` carries only the key:
+     * its queued request is the one it sent, since nothing is merged into an op
+     * that has `sent`.
      *
      * A queued create or update is marked too, before its first replay goes
      * out, for the same reason: from then on the server may hold it.

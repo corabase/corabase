@@ -806,8 +806,12 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
                 if (confirming || auth.getSession()) return;
                 confirming = true;
                 auth.refreshSession().catch((error: unknown) => {
+                    // Not a rate limit or another tab's rotation: those say
+                    // nothing about whether there is a session.
                     const refused = error instanceof CorabaseApiError
-                        && error.status !== undefined && error.status >= 400 && error.status < 500;
+                        && error.status !== undefined && error.status >= 400 && error.status < 500
+                        && error.status !== 408 && error.status !== 425 && error.status !== 429
+                        && error.code !== "TOKEN_ALREADY_USED";
                     if (refused && !auth.getSession()) offlineManager.setScope(undefined);
                 }).finally(() => {
                     confirming = false;
