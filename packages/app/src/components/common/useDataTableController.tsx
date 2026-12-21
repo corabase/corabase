@@ -146,7 +146,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
     const {
         filterValues: filterUrl,
         sortBy: sortUrl
-    } = parseFilterAndSort(location.search);
+    } = parseFilterAndSort(location.search, collection.properties);
 
     const [filterValues, setFilterValues] = React.useState<FilterValues<Extract<keyof M, string> | (string & {})> | undefined>(
         () => applyFixedFilter((updateUrl ? filterUrl : undefined) ?? defaultFilter ?? undefined, fixedFilter));
@@ -210,11 +210,11 @@ export function useDataTableController<M extends Record<string, any> = any, USER
         if (lastSyncedSearchRef.current === location.search) return;
         lastSyncedSearchRef.current = location.search;
 
-        const urlListState = listStateOf(location.search);
-        if (urlListState !== listStateOf(window.location.search)) return;
+        const urlListState = listStateOf(location.search, collection.properties);
+        if (urlListState !== listStateOf(window.location.search, collection.properties)) return;
         if (urlListState === lastWrittenListStateRef.current) return;
 
-        const { filterValues: urlFilterValues, sortBy: urlSortBy } = parseFilterAndSort(location.search);
+        const { filterValues: urlFilterValues, sortBy: urlSortBy } = parseFilterAndSort(location.search, collection.properties);
         const urlSearchString = parseSearchString(location.search);
 
         setFilterValues(applyFixedFilter<Extract<keyof M, string> | (string & {})>(urlFilterValues ?? defaultFilter, fixedFilter));
@@ -654,8 +654,8 @@ function encodeListState(filterValues: FilterValues<string> | undefined,
  * strings that differ only in encoding, order or other params (`__view`) read
  * the same.
  */
-function listStateOf(search: string): string {
-    const { filterValues, sortBy } = parseFilterAndSort(search);
+function listStateOf(search: string, properties: AdminCollection["properties"]): string {
+    const { filterValues, sortBy } = parseFilterAndSort(search, properties);
     return encodeListState(filterValues, sortBy, parseSearchString(search));
 }
 
@@ -691,7 +691,7 @@ function encodeFilterAndSort(filterValues?: FilterValues<string>, sortBy?: Order
                 // composed outside the admin follow.
                 for (const [op, val] of conditions) {
                     if (!op) continue;
-                    let encodedValue: unknown = val;
+                    let encodedValue: unknown = typeof val === "string" ? encodeText(val) : val;
                     try {
                         if (typeof val === "object") {
                             if (val instanceof Date) {
@@ -730,7 +730,7 @@ function encodeFilterAndSort(filterValues?: FilterValues<string>, sortBy?: Order
     return entries.map(([key, value]) => `${key}=${value}`).join("&");
 }
 
-function parseFilterAndSort<M>(search: string): {
+function parseFilterAndSort<M>(search: string, properties: AdminCollection["properties"]): {
     filterValues: FilterValues<string> | undefined,
     sortBy?: OrderByTuple<Extract<keyof M, string>>[]
 } {
@@ -759,7 +759,10 @@ function parseFilterAndSort<M>(search: string): {
             // pair, and guessing the rest would invent a filter.
             const conditions: [WhereFilterOp, unknown][] = ops
                 .slice(0, values.length)
-                .map((op, index) => [decodeURIComponent(op) as WhereFilterOp, decodeString(values[index])]);
+                .map((encodedOp, index) => {
+                    const op = decodeURIComponent(encodedOp) as WhereFilterOp;
+                    return [op, properties?.[field]?.type === "string" ? decodeText(op, values[index]) : decodeString(values[index])];
+                });
             if (conditions.length === 1) {
                 filterValues[field] = conditions[0];
             } else if (conditions.length > 1) {
@@ -810,6 +813,43 @@ function splitEncodedAddress(value: string): { path: string; id: string } {
         path: address.substring(0, separator),
         id: address.substring(separator + 1)
     };
+}
+
+/** The text a JSON string literal holds, or `undefined` for anything else. */
+function quotedText(val: string): string | undefined {
+    if (!val.startsWith("\"")) return undefined;
+    try {
+        const parsed: unknown = JSON.parse(val);
+        return typeof parsed === "string" ? parsed : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * Text as itself, quoted only where bare it would read as something else: the
+ * word `null`, which stands for no value, and text that is itself quoted.
+ */
+function encodeText(val: string): string {
+    return val === "null" || quotedText(val) !== undefined ? JSON.stringify(val) : val;
+}
+
+/**
+ * A filter value of a string column. It is text whatever it looks like: read
+ * as JSON, `1.10` became the number 1.1 and matched other rows.
+ */
+function decodeText(op: WhereFilterOp, val: string): unknown {
+    if (op === "is-null" || op === "is-not-null") return decodeString(val);
+    if (val === "null") return null;
+    if (op === "in" || op === "not-in" || op.startsWith("array-")) {
+        try {
+            const list: unknown = JSON.parse(val);
+            if (Array.isArray(list)) return list;
+        } catch {
+            // One value, not a list.
+        }
+    }
+    return quotedText(val) ?? val;
 }
 
 function decodeString(val: string): EntityReference | EntityRelation | Date | string {
