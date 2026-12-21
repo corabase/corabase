@@ -1,6 +1,7 @@
 import { buildCorabaseData, wrapAsEntityData } from "@corabase/cms-types";
 import type { CollectionConfig } from "@corabase/cms-types";
-import type { DataDriver, FindParams, SDKCorabaseData } from "@corabase/types";
+import { buildSdkData } from "@corabase/common";
+import type { DataDriver, FindParams } from "@corabase/types";
 import { collectionEntityDataOptions } from "../src/data/collection_view_model";
 
 /** The view model of what the wire serves: a date is a `Date` wherever it is declared. */
@@ -28,9 +29,10 @@ function driverOf(served: Record<string, unknown>, saved: unknown[] = []): DataD
     return {
         fetchCollection: async () => [served],
         fetchOne: async () => served,
-        listenCollection: () => () => undefined,
-        save: async (write: unknown) => { saved.push(write); return served; }
-    } as unknown as DataDriver;
+        save: async (write: unknown) => { saved.push(write); return served; },
+        delete: async () => undefined,
+        checkUniqueField: async () => true
+    };
 }
 const options = collectionEntityDataOptions(slug => slug === "shops" ? shops : undefined);
 
@@ -58,9 +60,13 @@ it("a source with no precondition check refuses ifMatch instead of writing unche
 
 it("search(…, { explain }) reaches the client", async () => {
     const asked: unknown[] = [];
+    const inner = buildSdkData(driverOf(row));
     const sdk = {
-        table: () => ({ find: async (params: FindParams) => { asked.push(params); return { data: [], meta: { total: 0, limit: 50, offset: 0, hasMore: false } }; } })
-    } as unknown as SDKCorabaseData;
+        table: (slug: string) => ({
+            ...inner.table(slug),
+            find: async (params?: FindParams) => { asked.push(params); return { data: [], meta: { total: 0, limit: 50, offset: 0, hasMore: false } }; }
+        })
+    };
     await wrapAsEntityData(sdk, options).table("shops").search?.("x", { explain: true }).find();
     expect(asked).toEqual([expect.objectContaining({ searchString: "x", searchExplain: true })]);
 });
