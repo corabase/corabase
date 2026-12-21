@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals
  * hide: the roster is not pushed on join, and presence expires after 30s.
  */
 import type { ChannelMessage } from "@corabase/types";
+import { CorabaseApiError } from "./transport";
 import {
     CorabaseRealtimeChannel,
     type BroadcastEvent,
@@ -681,6 +682,18 @@ describe("CorabaseRealtimeChannel", () => {
             expect(fake.types().slice(fake.types().lastIndexOf("leave_channel") + 1)).toEqual([]);
         });
 
+        it("releases the error handlers with the others", async () => {
+            let lose: ((error: CorabaseApiError) => void) | undefined;
+            fake.transport.onConnectionLost = handler => { lose = handler; return () => { lose = undefined; }; };
+            const seen: string[] = [];
+            channel.onError(() => seen.push("before the leave"));
+            await channel.leave();
+            channel.onError(() => seen.push("after it"));
+            await jest.advanceTimersByTimeAsync(0);
+            lose?.(new CorabaseApiError("lost", { status: 0, code: "CONNECTION_LOST" }));
+            expect(seen).toEqual(["after it"]);
+        });
+
         it("can rejoin after leaving", async () => {
             await channel.join();
             await channel.leave();
@@ -690,5 +703,15 @@ describe("CorabaseRealtimeChannel", () => {
 
             expect(fake.types()).toEqual(["join_channel", "presence_state"]);
         });
+    });
+
+    it("a join that could not be sent is sent by the next join(), over one subscription", async () => {
+        const deliver = fake.transport.sendMessage;
+        fake.transport.sendMessage = async () => { throw new Error("refused"); };
+        await expect(channel.join()).rejects.toThrow("refused");
+        fake.transport.sendMessage = deliver;
+        await channel.join();
+        await channel.join();
+        expect(fake.types()).toEqual(["join_channel", "presence_state"]);
     });
 });

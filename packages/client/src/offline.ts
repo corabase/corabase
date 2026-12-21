@@ -1,5 +1,5 @@
 import { buildQueryString, FindParams, CorabaseApiError } from "./transport";
-import { FindAllParams, FindResult, IterateParams, LogicalCondition, SDKTableClient, WhereFilterOp, WhereValueFor, WriteOptions, hasFieldOperation, isUnsupported, type ByIdReadOptions, type FilteredWriteParams, type UpdateValues, type UpsertOptions } from "@corabase/types";
+import { FindAllParams, FindResult, IterateParams, LogicalCondition, SDKTableClient, WhereFilterOp, WhereValueFor, WriteOptions, hasFieldOperation, isUnsupported, type ByIdReadOptions, type FilteredWriteParams, type PaginationMeta, type UpdateValues, type UpsertOptions } from "@corabase/types";
 import { collectAllPages, normalizeOrderBy, paginateFind, withETag } from "@corabase/common";
 import { TableClient, LiveResult, ObserveOptions, RowSnapshotMeta, byIdRead, etagOf, invalidBulkBody, type ObserveByIdOptions, type RestoreOptions, type TrashClient } from "./table";
 import { SDKQueryBuilder } from "./sdk_query_builder";
@@ -24,6 +24,7 @@ import {
 } from "./offline-store";
 import {
     isExactlyEvaluable,
+    isInOrder,
     isLocallySortable,
     matchesParams,
     resolvePagination,
@@ -510,6 +511,28 @@ function isProjection(params?: FindParams): boolean {
     return (params?.fields?.length ?? 0) > 0 || params?.distinct === true;
 }
 
+/** Can the row store hold this row? It files every row under its `id`. */
+function hasId(row: AnyRow): boolean {
+    return row.id !== undefined && row.id !== null;
+}
+
+/**
+ * Do rows created here belong on this page? Only on a listing's first, which a
+ * page continued from a cursor is not, whatever its offset says.
+ */
+function isFirstPage(params: FindParams | undefined, snapshot: QuerySnapshot): boolean {
+    return (snapshot.offset ?? 0) === 0 && params?.after === undefined;
+}
+
+/** The server's `meta` for a page, with what the local rows change about it. */
+function answerMeta(snapshot: QuerySnapshot, total: number, more: boolean): PaginationMeta {
+    const { limit, hasMore } = snapshot;
+    const meta: PaginationMeta = { ...(snapshot.meta ?? { total }), total, limit, offset: snapshot.offset ?? 0, hasMore: hasMore || more };
+    if (!snapshot.meta || snapshot.meta.total !== undefined) return meta;
+    // Not counted, so no total is claimed here either.
+    return { ...snapshot.meta, limit, offset: meta.offset, hasMore: meta.hasMore };
+}
+
 /** `row` narrowed to `keys`: a local row in the shape a projection has. */
 function pick(row: AnyRow, keys: readonly string[]): AnyRow {
     const out: AnyRow = {};
@@ -531,10 +554,17 @@ interface QuerySnapshot {
     offset: number;
     hasMore: boolean;
     /**
-     * For a projected query (`fields`, `distinct`): the rows the server
-     * answered with, as it sent them. They carry only the columns asked for,
-     * so they are kept with the answer rather than in the row store, where
-     * they would replace the full rows every other query reads.
+     * The server's own `meta`: what it did not count has no `total` there, and
+     * its `nextCursor` continues the listing. Absent from an answer stored
+     * before this was kept.
+     */
+    meta?: PaginationMeta;
+    /**
+     * For a projected query (`fields`, `distinct`), and for a table whose rows
+     * carry no `id`: the rows the server answered with, as it sent them. A
+     * projected row carries only the columns asked for, so it is kept with the
+     * answer rather than in the row store, where it would replace the full row
+     * every other query reads; a row without an `id` has no place there.
      */
     rows?: AnyRow[];
 }
@@ -1154,6 +1184,8 @@ export class OfflineManager {
                             return this.localRow<M>(slug, id);
                         }
                         if (row !== undefined) {
+                            // No `id` to keep it under: the server's answer is all there is.
+                            if (!hasId(row)) return row;
                             await this.ingest(slug, [row], ticket);
                         } else if (!this.hasPending(slug, id)) {
                             // The server is authoritative that it is gone, and
@@ -1930,13 +1962,29 @@ data: u.data as AnyRow })),
         const read = byIdRead(options);
         let closed = false;
         let unlisten: (() => void) | undefined;
+        /** The server's row when it has no `id` to be kept under (see {@link hasId}). */
+        let unkept: { row: M; ticket: ScopeTicket } | undefined;
+        const load = async (): Promise<void> => {
+            const ticket = this.ticket() ?? await this.nextTicket();
+            const row = await wrapped.findById(id, read);
+            unkept = row !== undefined && !hasId(row) ? { row, ticket } : undefined;
+        };
         const observer: Observer = {
             slug,
             id,
             settled: false,
-            refresh: () => wrapped.findById(id, read).catch(() => undefined),
+            refresh: () => load().then(() => observer.emit(), () => undefined),
             emit: () => {
                 if (closed || !this.collections.get(slug)?.ready) return;
+                const live = unkept && this.isCurrent(unkept.ticket) ? unkept.row : undefined;
+                if (live) {
+                    const signature = JSON.stringify(live);
+                    if (observer.settled && signature === observer.signature) return;
+                    observer.signature = signature;
+                    observer.settled = true;
+                    onResult(live, { fromCache: false, hasPendingWrites: false });
+                    return;
+                }
                 const row = this.localRow<M>(slug, id);
                 const entry = this.collections.get(slug)?.rows.get(String(id));
                 const fromCache = !this.collections.get(slug)?.freshRows.has(String(id));
@@ -1956,7 +2004,7 @@ data: u.data as AnyRow })),
             if (closed) return;
             if (this.localRow<M>(slug, id) !== undefined) observer.emit();
             try {
-                await wrapped.findById(id, read);
+                await load();
             } catch (error) {
                 if (closed) return;
                 if (!observer.settled) {
@@ -1974,8 +2022,14 @@ data: u.data as AnyRow })),
                 const ticket = this.ticket();
                 if (!ticket || ticket.unverified) return;
                 if (!row) {
+                    unkept = undefined;
                     if (!this.hasPending(slug, id)) this.removeLocalRow(slug, id, ticket, true);
                     this.notifyCollection(slug, false);
+                    return;
+                }
+                if (!hasId(row)) {
+                    unkept = { row, ticket };
+                    observer.emit();
                     return;
                 }
                 void this.ingest(slug, [row], ticket).then(() => this.notifyCollection(slug, false));
@@ -2087,7 +2141,9 @@ data: u.data as AnyRow })),
 
     private hasLocalAnswer(state: CollectionState | undefined, slug: string, params?: FindParams): boolean {
         if (!state) return false;
-        return state.snapshots.has(buildQueryString(params)) || state.rows.size > 0;
+        // Where a cursor points is the server's to say: the cached rows cannot
+        // stand in for a page it never answered here.
+        return state.snapshots.has(buildQueryString(params)) || (state.rows.size > 0 && params?.after === undefined);
     }
 
     /**
@@ -2157,8 +2213,7 @@ data: u.data as AnyRow })),
         // matching query. Injecting them into *every* page would show the same
         // new row once per page.
         let added = 0;
-        const offset = snapshot.offset ?? 0;
-        if (exact && offset === 0) {
+        if (exact && isFirstPage(params, snapshot)) {
             for (const [key, entry] of state.rows) {
                 if (seen.has(key) || !this.hasPending(slug, key)) continue;
                 if (!this.isLocallyCreated(slug, key) && !this.movedIntoFilter(slug, key, params)) continue;
@@ -2187,18 +2242,13 @@ data: u.data as AnyRow })),
         // that was asked for.
         const orderIsLocal = isLocallySortable(rows, params?.orderBy);
         const sorted = Boolean(params?.orderBy && orderIsLocal);
-        if (sorted) sortRows(rows, params!.orderBy!);
+        if (sorted && (added > 0 || !isInOrder(rows, params?.orderBy))) sortRows(rows, params?.orderBy);
 
         const total = Math.max(rows.length, snapshot.total - removed + added);
         const page = fitToLimit(rows, snapshot.limit, added, sorted);
         return {
             data: page,
-            meta: {
-                total,
-                limit: snapshot.limit,
-                offset,
-                hasMore: snapshot.hasMore || page.length < rows.length
-            },
+            meta: answerMeta(snapshot, total, page.length < rows.length),
             fromCache,
             hasPendingWrites: rows.some((row) => this.hasPending(slug, row.id as string | number)),
             // Not the page that was asked for if either the membership
@@ -2248,8 +2298,7 @@ data: u.data as AnyRow })),
 
         let added = 0;
         let unplaced = false;
-        const offset = snapshot.offset ?? 0;
-        if (exact && offset === 0) {
+        if (exact && isFirstPage(params, snapshot)) {
             const shape = served.length > 0 ? Object.keys(served[0]) : ["id", ...(params?.fields ?? [])];
             const placeable = !params?.distinct
                 && (normalizeOrderBy(params?.orderBy) ?? []).every(([field]) => shape.includes(field));
@@ -2272,12 +2321,7 @@ data: u.data as AnyRow })),
 
         return {
             data: page as M[],
-            meta: {
-                total: Math.max(rows.length, snapshot.total - removed + added),
-                limit: snapshot.limit,
-                offset,
-                hasMore: snapshot.hasMore || page.length < rows.length
-            },
+            meta: answerMeta(snapshot, Math.max(rows.length, snapshot.total - removed + added), page.length < rows.length),
             fromCache,
             hasPendingWrites: rows.some((row) => row.id !== undefined && row.id !== null
                 && this.hasPending(slug, row.id as string | number)),
@@ -2290,7 +2334,7 @@ data: u.data as AnyRow })),
         const snapshot = this.snapshotFor(slug, params);
         // However recent it looks, this answer did not come from the server.
         state?.fresh.delete(buildQueryString(params));
-        if (!snapshot && (!state || state.rows.size === 0)) {
+        if (!snapshot && !this.hasLocalAnswer(state, slug, params)) {
             throw offlineError(`Offline: no cached data for "${slug}".`);
         }
         const answer = this.answer<M>(slug, params, snapshot);
@@ -2504,7 +2548,8 @@ data: u.data as AnyRow })),
             limit: meta.limit ?? window.limit,
             offset: meta.offset ?? window.offset,
             hasMore: meta.hasMore ?? false,
-            ...(isProjection(params) ? { rows: (result.data ?? []).map((row) => ({ ...row })) } : {})
+            ...(result.meta ? { meta: result.meta } : {}),
+            ...(isProjection(params) || (result.data ?? []).some((row) => !hasId(row)) ? { rows: (result.data ?? []).map((row) => ({ ...row })) } : {})
         };
         if (!this.isCurrent(ticket) || ticket.unverified) return snapshot;
         const state = this.collectionState(slug);

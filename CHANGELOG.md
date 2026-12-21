@@ -34,6 +34,9 @@
 - **`offline.keepLastUser` survives a rate limit on reconnect.** A `429` on the check of who is signed in counted as "nobody", and the device's offline data disappeared until the next sign-in.
 - **The generated SDK's types agree with what the server accepts and serves.** A create of a row whose foreign key is also its primary key, or carries a `.describe()` or `.access()`, had to give both the key and the relation's name; either is enough now. A primary key that is also a foreign key is off `Update`. A column nobody may read (`access({ read: [] })`) is off `Row` unless it has a `mask`, one nobody may write is off `Insert` and `Update`, and a relation joined on a column nobody may read is no longer offered in `include`. Run `cora generate-sdk` to pick the types up.
 - **A second `.validate({ matches })` does not keep the first pattern's flags.** `col.text().validate({ matches: /^a$/i }).validate({ matches: /^b$/ })` accepted `"B"`.
+- **With `offline` on, a page the server answered is returned as the server answered it.** A table whose key is not `id` read as empty; `meta.nextCursor` was dropped, so continuing from it read page one again; a query with `count: "none"` reported an invented `total`; `orderBy` with nulls placed `"first"` or `"last"` was re-sorted without them; and ties were re-sorted by the browser's collation.
+- **With `offline` on, a page read from a cursor no longer repeats a row created offline, and is refused offline if the server never answered it.** It was answered with the first page.
+- **A realtime channel's `leave()` releases its `onError` handlers, and `join()` after one that could not be sent asks again.**
 
 ### Security
 

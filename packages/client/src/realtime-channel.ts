@@ -157,6 +157,8 @@ export class CorabaseRealtimeChannel {
     private trackedState: Record<string, unknown> | null = null;
     private heartbeat: ReturnType<typeof setInterval> | null = null;
     private joined = false;
+    /** The last request to join was not answered with a membership. */
+    private joinFailed = false;
 
     /** Whether this handle asks the server to replay missed messages. */
     private wantsHistory: boolean;
@@ -273,7 +275,10 @@ export class CorabaseRealtimeChannel {
     }
 
     async join(): Promise<void> {
-        if (this.joined) return;
+        if (this.joined) {
+            if (this.joinFailed) await this.sendJoin();
+            return;
+        }
         this.joined = true;
 
         this.unsubscribers.push(
@@ -295,7 +300,20 @@ export class CorabaseRealtimeChannel {
         const onConnectionLost = this.transport.onConnectionLost?.((error) => this.emitError(error));
         if (onConnectionLost) this.unsubscribers.push(onConnectionLost);
 
-        await this.send("join_channel");
+        await this.sendJoin();
+    }
+
+    /** Ask for membership, and for what comes with it. */
+    private async sendJoin(): Promise<void> {
+        this.joinFailed = false;
+        try {
+            await this.send("join_channel");
+        } catch (error) {
+            // Still subscribed, so a reconnect re-joins; and the next `join()`
+            // asks again instead of taking the refused one as done.
+            this.joinFailed = this.joined;
+            throw error;
+        }
         // A `leave()` that landed while the join was on the wire has already
         // released this membership; asking for its roster or its history now
         // would start a catch-up nothing is listening for.
@@ -334,6 +352,7 @@ export class CorabaseRealtimeChannel {
     private async rejoin(): Promise<void> {
         try {
             await this.send("join_channel");
+            this.joinFailed = false;
             await this.send("presence_state");
             if (this.trackedState) {
                 await this.send("presence_track", { state: this.trackedState });
@@ -564,6 +583,8 @@ export class CorabaseRealtimeChannel {
         this.presences = {};
         this.presenceHandlers.clear();
         this.broadcastHandlers.clear();
+        this.errorHandlers.clear();
+        this.joinFailed = false;
         // A rejoin is a fresh start: replaying from a watermark left over from
         // the previous membership would silently skip everything before it.
         this.lastSeq = 0;
