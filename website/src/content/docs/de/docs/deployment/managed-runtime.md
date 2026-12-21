@@ -1,5 +1,5 @@
 ---
-sourceHash: 03b20c202491e367
+sourceHash: 5104cbbdf0ac0205
 title: Verwaltete Backend-Runtime
 sidebar_label: Managed Runtime
 description: Was ein Backend mit der Runtime "managed" auf Corabase Cloud tun kann und was nicht — Pakete und Binärdateien, Arbeitsspeicher und CPU, Timeouts und Body-Größen, das Dateisystem, Zustand im Speicher, Secrets, Speicher für generierte Dateien und ausgehender Netzwerkverkehr.
@@ -46,7 +46,7 @@ Die Zahlen hier stammen aus dem aktuellen Stand der Runtime und der Plattform. E
 
 - **Install-Skripte werden niemals ausgeführt.** Die Installation verwendet `--ignore-scripts`. Ein Paket, das ein Binary herunterlädt oder etwas in `postinstall` baut, wird ohne dieses installiert.
 - **Nur Registry-Versionen werden installiert.** Eine Abhängigkeit via `file:`, `link:`, `git+…` oder `github:` lässt den Build fehlschlagen, da die Runtime über keine Möglichkeit verfügt, diese aufzulösen.
-- **Einige Pakete stammen aus dem Image, nicht von Ihnen.** `@corabase/server`, `@corabase/types`, `@corabase/client`, `@corabase/common`, `@corabase/utils`, `hono`, `@hono/node-server` und `zod` werden aus den Abhängigkeiten des Bundles entfernt und die im Image vorhandenen Kopien werden verlinkt, sodass Ihre Version davon keine Anwendung findet. Andere `@corabase/*`-Pakete, wie z. B. der Datenbanktreiber, werden ganz normal aus Ihrer `package.json` installiert. `typescript` und `tsx` werden ebenfalls entfernt; sie sind Build-Tools.
+- **Einige Pakete stammen aus dem Image, nicht von Ihnen.** `@corabase/server`, `@corabase/types`, `@corabase/client`, `@corabase/common`, `@corabase/utils`, `hono`, `@hono/node-server` und `zod` werden aus den Abhängigkeiten des Bundles entfernt und die im Image vorhandenen Kopien werden verlinkt, sodass Ihre Version davon keine Anwendung findet. Andere `@corabase/*`-Pakete, wie z. B. der Datenbanktreiber, werden ganz normal aus Ihrer `package.json` installiert. `typescript` und `tsx` werden ebenfalls entfernt; sie sind Build-Tools. Die Kopien der verlinkten Pakete auf oberster Ebene werden auch beim Upload weggelassen, da die Runtime sie beim Start löschen würde; eine Kopie, die unter einem anderen Paket verschachtelt ist, gehört zu diesem Paket und wird mit ihm hochgeladen.
 - **Private Pakete erfordern eine `.npmrc`.** `cora build` kopiert die `.npmrc` des Projekts (und `backend/.npmrc`) in das Bundle, sodass die Installation dieselben Registry-Einstellungen wie Ihr Rechner verwendet. Jede darin enthaltene Anmeldeinformation muss eine Umgebungsreferenz sein, niemals der Token selbst; ein literaler Token führt zum Fehlschlagen des Builds, da das Bundle mit Ihrem Code hochgeladen wird:
 
   ```ini title=".npmrc"
@@ -58,7 +58,9 @@ Die Zahlen hier stammen aus dem aktuellen Stand der Runtime und der Plattform. E
   cora cloud env set NPM_TOKEN=ghp_… --secret
   ```
 
-Der Bundle-Upload ist im komprimierten Zustand auf 1 GB begrenzt.
+Der Bundle-Upload ist im komprimierten Zustand auf 1 GB begrenzt, wobei beide unten beschriebenen Layer zusammengezählt werden.
+
+**Ein erneuter Deploy lädt unveränderte Abhängigkeiten nur einmal hoch.** Wenn die Abhängigkeiten im Bundle installiert sind, lädt `cora cloud deploy` sie als separaten Layer hoch, benannt nach einem Hash ihres Inhalts und der Plattform, für die sie installiert wurden, und nur dann, wenn das Projekt diesen Layer noch nicht besitzt. Der Rest des Bundles wird bei jedem Deploy hochgeladen, sodass ein Deploy, der nur Ihren Code ändert, auch nur Ihren Code sendet. Ein Bundle, das ohne seine Abhängigkeiten hochgeladen wird, wird wie bisher als ein einziges Archiv übertragen.
 
 **Native Module werden abgewiesen.** Ein Paket, das eine kompilierte `.node`-Binärdatei mitbringt, kann in der Managed-Runtime nicht geladen werden. `cora build` warnt davor, und `cora cloud deploy` bricht vor dem Upload ab:
 

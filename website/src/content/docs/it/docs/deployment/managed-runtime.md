@@ -1,5 +1,5 @@
 ---
-sourceHash: 03b20c202491e367
+sourceHash: 5104cbbdf0ac0205
 title: Runtime backend gestito
 sidebar_label: Runtime gestito
 description: Cosa può e non può fare un backend con runtime "managed" su Corabase Cloud — pacchetti e binari, memoria e CPU, timeout e dimensioni del body, filesystem, stato in memoria, segreti, archiviazione per i file generati e rete in uscita.
@@ -69,7 +69,10 @@ lo segnala: ogni istanza le installerà quindi all'avvio, con `npm ci` (o
   dipendenze del bundle e vengono collegate le copie interne dell'immagine, quindi la tua
   versione non viene applicata. Altri pacchetti `@corabase/*`, come il driver del
   database, vengono installati dal tuo `package.json` come qualsiasi altra dipendenza.
-  Anche `typescript` e `tsx` vengono rimossi; sono strumenti di build.
+  Anche `typescript` e `tsx` vengono rimossi; sono strumenti di build. Anche le
+  copie di primo livello dei pacchetti collegati vengono escluse dal caricamento,
+  poiché il runtime le eliminerebbe all'avvio; una copia annidata all'interno di un altro
+  pacchetto appartiene a quel pacchetto e viene caricata con esso.
 - **I pacchetti privati richiedono un file `.npmrc`.** `cora build` copia il file
   `.npmrc` del progetto (e `backend/.npmrc`) nel bundle, in modo che l'installazione utilizzi le stesse
   impostazioni di registry della tua macchina. Ogni credenziale al suo interno deve essere un
@@ -85,7 +88,15 @@ lo segnala: ogni istanza le installerà quindi all'avvio, con `npm ci` (o
   cora cloud env set NPM_TOKEN=ghp_… --secret
   ```
 
-Il caricamento del bundle ha un limite massimo di 1 GB, compresso.
+Il caricamento del bundle ha un limite massimo di 1 GB, compresso, contando entrambi i layer descritti di seguito.
+
+**Un nuovo deploy carica le dipendenze invariate una sola volta.** Quando le dipendenze sono
+installate nel bundle, `cora cloud deploy` le carica come layer separato,
+identificato da un hash del loro contenuto e della piattaforma per cui sono state installate, e
+solo quando il progetto non dispone ancora di quel layer. Il resto del bundle viene
+caricato a ogni deploy, quindi un deploy che modifica solo il tuo codice invia solo
+il tuo codice. Un bundle caricato senza le sue dipendenze viene inviato come un unico archivio, come
+in precedenza.
 
 **I moduli nativi vengono rifiutati.** Un pacchetto che include un binario compilato `.node`
 non può essere caricato sul runtime gestito. `cora build` segnala un avviso e

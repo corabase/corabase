@@ -1,5 +1,5 @@
 ---
-sourceHash: 03b20c202491e367
+sourceHash: 5104cbbdf0ac0205
 title: Runtime backend managé
 sidebar_label: Runtime managé
 description: Ce qu'un backend avec le runtime "managed" peut et ne peut pas faire sur Corabase Cloud — paquets et binaires, mémoire et CPU, timeouts et tailles de corps, système de fichiers, état en mémoire, secrets, stockage pour les fichiers générés et réseau sortant.
@@ -69,7 +69,10 @@ le signale : chaque instance les installe alors à son démarrage, avec `npm ci`
   dépendances du bundle et les propres copies de l'image sont liées, ainsi votre
   version de ces paquets ne s'applique pas. D'autres paquets `@corabase/*`, comme le
   driver de base de données, s'installent depuis votre `package.json` comme n'importe quelle dépendance.
-  `typescript` et `tsx` sont également retirés ; ce sont des outils de build.
+  `typescript` et `tsx` sont également retirés ; ce sont des outils de build. Les
+  copies de premier niveau des paquets liés sont elles aussi exclues du téléversement,
+  car le runtime les supprimerait au démarrage ; une copie imbriquée sous un autre
+  paquet appartient à ce paquet et est téléversée avec lui.
 - **Les paquets privés nécessitent un `.npmrc`.** `cora build` copie le `.npmrc` du projet
   (et `backend/.npmrc`) dans le bundle, afin que l'installation utilise les mêmes
   paramètres de registre que votre machine. Chaque identifiant à l'intérieur doit être une
@@ -85,7 +88,15 @@ le signale : chaque instance les installe alors à son démarrage, avec `npm ci`
   cora cloud env set NPM_TOKEN=ghp_… --secret
   ```
 
-Le téléversement du bundle est limité à 1 Go, compressé.
+Le téléversement du bundle est limité à 1 Go, compressé, en comptant les deux couches décrites ci-dessous.
+
+**Un redéploiement ne téléverse qu'une seule fois les dépendances inchangées.** Lorsque les dépendances
+sont installées dans le bundle, `cora cloud deploy` les téléverse dans une couche distincte,
+nommée d'après un hash de leur contenu et de la plateforme pour laquelle elles ont été installées, et
+seulement si le projet ne possède pas encore cette couche. Le reste du bundle est
+téléversé à chaque déploiement, de sorte qu'un déploiement qui ne modifie que votre code n'envoie que
+votre code. Un bundle téléversé sans ses dépendances est envoyé sous la forme d'une seule archive, comme
+auparavant.
 
 **Les modules natifs sont refusés.** Un paquet qui fournit un binaire compilé `.node`
 ne peut pas se charger sur le runtime managé. `cora build` émet un avertissement à ce sujet, et
