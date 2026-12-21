@@ -99,7 +99,7 @@ describe("a relation picker still reading the records it holds", () => {
             setValue(relations);
         }}/>;
     }
-    beforeEach(() => emitted.mockClear());
+    beforeEach(() => { emitted.mockClear(); });
 
     it("adds a pick to the held ones, and shows them all once read", async () => {
         list.items = [option("3"), option("4")];

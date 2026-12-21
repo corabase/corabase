@@ -64,7 +64,7 @@ beforeEach(() => {
 const posts: AdminCollection = { slug: "posts", name: "Posts", properties: { title: { type: "string", name: "Title" } } };
 const entity = (id: string): Entity<Record<string, unknown>> => ({ id, path: "posts", values: { title: "Now" } });
 const open = (id = "p1") => render(
-    <EntityHistoryView collection={posts} entity={entity(id)} formContext={fakeFormContext({ title: "Now" })}/>);
+    <EntityHistoryView collection={posts} entity={entity(id)} formContext={fakeFormContext<Record<string, unknown>>({ title: "Now" })}/>);
 const revisions = () => screen.queryAllByTestId("revision").map(node => node.textContent);
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
 const all = Array.from({ length: TOTAL }, (_, i) => `r${i}`);

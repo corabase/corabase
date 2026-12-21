@@ -84,7 +84,7 @@ describe("a held value whose record the picker could not read", () => {
 
     it("stays as it was in a to-many relation cell", () => {
         render(<TableMultipleRelationFieldInternal name="Tags" relation={relation} collection={tags}
-            internalValue={[heldRelation]} updateValue={written} disabled={false} size="m"/>);
+            internalValue={[heldRelation]} updateValue={written} disabled={false}/>);
         expect(pick()[0]).toBe(heldRelation);
     });
 
