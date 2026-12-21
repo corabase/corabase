@@ -30,8 +30,17 @@ const isPlainObject = (value: object): boolean => {
     return proto === Object.prototype || proto === null;
 };
 
-/** A number literal, including the values JSON has no spelling for. */
-export function printNumber(value: number): string {
+/**
+ * A number literal, including the values JSON has no spelling for.
+ *
+ * Refuses anything else, whatever its declared type: a definition may have
+ * arrived over the wire, and `String()` of a string is its text unquoted, which
+ * in a source file is code.
+ */
+export function printNumber(value: number, path = "a number"): string {
+    if (typeof value !== "number") {
+        throw new TablePrintError(path, `it must be a number, and is ${value === null ? "null" : `a ${typeof value}`}.`);
+    }
     if (Object.is(value, -0)) return "-0";
     if (Number.isNaN(value)) return "NaN";
     if (value === Infinity) return "Infinity";

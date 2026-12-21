@@ -258,14 +258,14 @@ function simpleBuilder(def: ColumnDef, name: string | undefined, ctx: ColumnPrin
             return call("col.timestamp", builderArgs(name, object([["withTimezone", text("true")]])));
         case "varchar":
         case "char": {
-            const entries: [string, Doc][] = [["length", text(printNumber(type.length))]];
+            const entries: [string, Doc][] = [["length", text(printNumber(type.length, `${ctx.path}.type.length`))]];
             if (oneOfInConfig(def)) entries.push(["enum", valueDoc(def.oneOf, `${ctx.path}.oneOf`)]);
             return call(`col.${type.kind}`, builderArgs(name, object(entries)));
         }
         case "numeric": {
             const entries: [string, Doc][] = [];
-            if (type.precision !== undefined) entries.push(["precision", text(printNumber(type.precision))]);
-            if (type.scale !== undefined) entries.push(["scale", text(printNumber(type.scale))]);
+            if (type.precision !== undefined) entries.push(["precision", text(printNumber(type.precision, `${ctx.path}.type.precision`))]);
+            if (type.scale !== undefined) entries.push(["scale", text(printNumber(type.scale, `${ctx.path}.type.scale`))]);
             return call("col.numeric", builderArgs(name, entries.length > 0 ? object(entries) : undefined));
         }
         case "enum": {
@@ -277,7 +277,7 @@ function simpleBuilder(def: ColumnDef, name: string | undefined, ctx: ColumnPrin
             return call(render(call("pgEnum", [text(printString(type.name)), values])), builderArgs(name));
         }
         case "vector":
-            return call("col.vector", builderArgs(name, object([["dimensions", text(printNumber(type.dimensions))]])));
+            return call("col.vector", builderArgs(name, object([["dimensions", text(printNumber(type.dimensions, `${ctx.path}.type.dimensions`))]])));
         case "array":
             throw new TablePrintError(ctx.path, "an array column needs its element definition to be printed.");
         case "other":
@@ -328,7 +328,7 @@ function typeBuilder(def: ColumnDef, ctx: ColumnPrintContext, name: string | und
         case "vector":
             if (def.vectorIndex !== undefined) {
                 return call("col.vector", builderArgs(name, object([
-                    ["dimensions", text(printNumber(type.dimensions))],
+                    ["dimensions", text(printNumber(type.dimensions, `${ctx.path}.type.dimensions`))],
                     ["index", valueDoc(def.vectorIndex, `${ctx.path}.vectorIndex`)]
                 ])));
             }

@@ -401,6 +401,9 @@ function relationOfDef(name: string, relation: RelationDef, state: TableState): 
 
 function relationOfDescriptor(relation: RelationDescriptor, owner: TableDescriptor, state: TableState): Doc {
     const path = `${state.label}.relations.${relation.name}`;
+    if (!Object.keys(RELATION_KEYS).includes(relation.kind)) {
+        throw new TablePrintError(path, `${JSON.stringify(relation.kind)} is not a relation kind; it is one of ${Object.keys(RELATION_KEYS).join(", ")}.`);
+    }
     state.used.add("rel");
     const { doc: thunk, printed } = targetThunk(state, { slug: relation.target }, path);
     const entries: [string, Doc][] = [];
