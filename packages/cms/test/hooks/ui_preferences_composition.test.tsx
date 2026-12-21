@@ -116,6 +116,16 @@ describe("a preference over what code declares for the same thing", () => {
         expect(inForm("draft")).toMatchObject({ name: "Headline" });
         expect(inForm("draft")?.admin?.readOnly).toBeUndefined();
     });
+
+    it("naming the board's order field leaves the column as code shows it", () => {
+        const kanban = { columnField: "status", orderField: "title" };
+        const shown = compose({
+            code: { kanban, fields: { title: { hidden: false, disabled: false } } },
+            workspace: { kanban }
+        });
+        expect(shown.properties.title.admin).toMatchObject({ hideFromCollection: false, disabled: false });
+        expect(compose({ workspace: { kanban } }).properties.title.admin).toMatchObject({ hideFromCollection: true, disabled: true });
+    });
 });
 
 describe("the user's layer, last", () => {

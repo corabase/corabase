@@ -575,8 +575,16 @@ function applyTyped(property: Property, field: AnyFieldCustomization, where: str
     }
 }
 
-/** What `kanban.orderField` implies for its column, before the column's own `fields` entry. */
-const BOARD_ORDER_FIELD: AnyFieldCustomization = { hidden: true, disabled: true };
+/**
+ * What `kanban.orderField` implies for its column, where neither an earlier
+ * layer nor the column's own `fields` entry says otherwise.
+ */
+function boardOrderField(column: Property): AnyFieldCustomization {
+    return {
+        ...(column.admin?.hideFromCollection === undefined ? { hidden: true } : {}),
+        ...(column.admin?.disabled === undefined ? { disabled: true } : {})
+    };
+}
 
 // ── Entry points ─────────────────────────────────────────────────────────────
 
@@ -615,7 +623,7 @@ export function applyTableCustomization(collection: TableCollection, customizati
     const orderKey = presentation.orderProperty;
     const orderColumn = orderKey !== undefined ? properties[orderKey] : undefined;
     if (orderKey !== undefined && orderColumn) {
-        properties[orderKey] = applyField(orderColumn, BOARD_ORDER_FIELD, `${where} kanban.orderField`);
+        properties[orderKey] = applyField(orderColumn, boardOrderField(orderColumn), `${where} kanban.orderField`);
     }
     const overrides = new Map<string, Partial<AnyCollectionConfig>>();
     for (const [key, field] of Object.entries(customization.fields ?? {})) {
