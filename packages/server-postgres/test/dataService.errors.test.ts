@@ -1,6 +1,7 @@
 import { DataService } from "../src/services/dataService";
 import { drizzleChainMock, type DrizzleChainMock } from "./helpers/drizzle-chain-mock";
 import { LegacyCollectionConfig } from "@corabase/common/migrate";
+import { integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
 import { FixtureTableRegistry } from "./helpers/tables";
 const collectionRegistry = new FixtureTableRegistry();
@@ -15,9 +16,8 @@ const collectionRegistry = new FixtureTableRegistry();
  * in {@link sqlTextOf} was spliced into the statement, and one that appears in
  * {@link boundValuesOf} was handed to the driver as a parameter.
  *
- * `PgDialect.sqlToQuery` is the real renderer, but it needs real `Column`
- * instances and the table below is a plain object — hence the walk over
- * `queryChunks`.
+ * The walk over `queryChunks` reads a condition as composed, before any
+ * renderer or dialect touches it.
  */
 function sqlTextOf(node: unknown): string {
     if (node && typeof node === "object") {
@@ -46,12 +46,10 @@ describe("DataService - Error Handling & Edge Cases", () => {
     let dataService: DataService;
     let db: DrizzleChainMock;
 
-    const mockTable = {
-        id: { name: "id",
-dataType: "number" },
-        name: { name: "name" },
-        _def: { tableName: "test_table" }
-    };
+    const mockTable = pgTable("test_table", {
+        id: integer("id"),
+        name: text("name")
+    });
 
     const testCollection: LegacyCollectionConfig = {
         slug: "test",
@@ -72,7 +70,7 @@ dataType: "number" },
         });
 
         jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName => {
-            if (tableName === "test_table") return mockTable as any;
+            if (tableName === "test_table") return mockTable;
             return undefined;
         });
 
@@ -123,14 +121,10 @@ name: "Test" };
             // the read runs in, so the error the user sees is the 25P02 that
             // the *next* statement raises — about a transaction they never
             // asked for. The column can be asked first, and cannot hold it.
-            const uuidTable = {
-                id: { name: "id",
-columnType: "PgUUID",
-dataType: "string",
-primary: true },
-                name: { name: "name" },
-                _def: { tableName: "uuid_table" }
-            };
+            const uuidTable = pgTable("uuid_table", {
+                id: uuid("id").primaryKey(),
+                name: text("name")
+            });
             const uuidCollection: LegacyCollectionConfig = {
                 slug: "uuidthings",
                 name: "UUID things",
@@ -145,7 +139,7 @@ isId: "uuid" },
             jest.spyOn(collectionRegistry, "getCollectionByPath").mockImplementation(path =>
                 (path === "uuidthings" || path === "uuid_table") ? uuidCollection : undefined);
             jest.spyOn(collectionRegistry, "getPgTable").mockImplementation(tableName =>
-                tableName === "uuid_table" ? uuidTable as any : undefined);
+                tableName === "uuid_table" ? uuidTable : undefined);
 
             await expect(dataService.fetchOne("uuidthings", "new")).resolves.toBeUndefined();
             expect(db.select).not.toHaveBeenCalled();
@@ -200,7 +194,7 @@ name: "Test" };
             // Fix: Mock the delete method since delete doesn't use returning()
             db.delete.mockReturnValue({
                 where: jest.fn().mockRejectedValue(dbError)
-            } as any);
+            });
 
             await expect(
                 dataService.delete("test", 1)
@@ -326,7 +320,7 @@ name: "Updated" }]);
                 name: `Entity ${i + 1}`
             }));
             // Override the then method to return our mock data for this specific test
-            (db as any).then = jest.fn((resolve) => resolve(mockEntities.slice(0, 20)));
+            db.then = jest.fn((resolve: (rows: unknown[]) => unknown) => resolve(mockEntities.slice(0, 20)));
 
             const entities = await dataService.fetchCollection("test", {
                 limit: 20

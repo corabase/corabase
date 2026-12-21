@@ -1,8 +1,8 @@
 ---
-sourceHash: 709ec64be5e229ab
+sourceHash: 42a6650d6f0725d4
 title: Claude mit Corabase verbinden
 sidebar_label: Corabase-Connector
-description: Ein MCP-Connector für alle Ihre Corabase-Projekte, auf Corabase Cloud oder selbst gehostet – fügen Sie ihn einmal in Claude hinzu, melden Sie sich mit Ihrem Corabase-Konto an und lesen, deployen und ändern Sie Ihre Projekte mit denselben Zugriffsrechten, die Sie in der Konsole haben, wobei jede Änderung zuerst bestätigt wird.
+description: Der Corabase-MCP-Connector, einer für alle Ihre Corabase-Projekte, auf Corabase Cloud oder selbst gehostet – fügen Sie ihn einmal in Claude hinzu, melden Sie sich mit Ihrem Corabase-Konto an und lesen, deployen und ändern Sie Ihre Projekte mit denselben Zugriffsrechten, die Sie in der Konsole haben, wobei jede Änderung zuerst bestätigt wird.
 ---
 
 Der Corabase-Connector ist ein MCP-Server für jedes Corabase-Projekt, das Sie betreiben: auf

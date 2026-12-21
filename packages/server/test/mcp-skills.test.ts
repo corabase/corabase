@@ -321,7 +321,9 @@ size: Buffer.byteLength(CHECKLIST) }
         expect(got.body.result).toMatchObject({ resultType: "complete",
 ttlMs: 300_000,
 cacheScope: "private" });
-        expect(got.body.result?.skill).toEqual((listed.body.result?.skills as unknown[])[0]);
+        const skills = listed.body.result?.skills;
+        if (!Array.isArray(skills)) throw new Error("skills/list answered no list of skills");
+        expect(got.body.result?.skill).toEqual(skills[0]);
         const unknown = await modern(app, "skills/get", { uri: "skill://misnamed/SKILL.md" });
         expect(unknown.body.error?.code).toBe(-32602);
         const noUri = await modern(app, "skills/get", {});

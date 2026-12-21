@@ -1,4 +1,4 @@
-import type { Property } from "@corabase/cms-types";
+import type { AdminStringOptions, Property } from "@corabase/cms-types";
 import {
     SUMMARY_RANK,
     canSummariseProperty,
@@ -104,9 +104,10 @@ describe("canSummariseProperty", () => {
 describe("isLongTextProperty / isStorageProperty", () => {
     it("recognises long text only on strings", () => {
         expect(isLongTextProperty(property({ type: "string", admin: { markdown: true } }))).toBe(true);
-        // Deliberately invalid: a number cannot declare `multiline`, and the check
-        // must not read it as long text when one arrives anyway.
-        const multilineNumber = { type: "number", admin: { multiline: true } } as unknown as Property;
+        // A number carrying a string's options: `multiline` means nothing on it,
+        // and the check must not read it as long text when it arrives anyway.
+        const stringOptions: AdminStringOptions = { multiline: true };
+        const multilineNumber: Property = { type: "number", admin: stringOptions };
         expect(isLongTextProperty(multilineNumber)).toBe(false);
         expect(isLongTextProperty(undefined)).toBe(false);
     });

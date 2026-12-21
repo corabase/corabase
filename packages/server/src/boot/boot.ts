@@ -31,6 +31,7 @@ import { describeCauseChain, logger, type Logger } from "../utils/logger";
 import { serveSPA } from "../serve-spa";
 import { installShutdownHandlers } from "../init/shutdown";
 import { listenWithPortRetry, cleanupDevPortFile } from "../utils/dev-port";
+import { waitForPostgresSources } from "./database-wait";
 
 import { bootEnvExtension, loadBootEnv, resolveCorsOptions, resolveEnableSwagger, type CorabaseBootEnv } from "./env";
 import { runtimeCors } from "./runtime-cors";
@@ -73,7 +74,7 @@ import { recordPoolWaits } from "../metrics/pool-wait";
 import { recordRealtimeCounts } from "../metrics/realtime";
 import { recordScheduledWork } from "../metrics/scheduled-work";
 import { recordDatabasePools, startDatabaseProbe, type MeteredSource } from "../metrics/database";
-import { fetchBundle, shouldFetchBundle, usableBundleFallback, dedupeRuntimePackages, imageModulesDir, BUNDLE_URL_ENV, BUNDLE_TOKEN_ENV, BUNDLE_FETCH_DIR_ENV } from "./fetch-bundle.js";
+import { fetchBundle, shouldFetchBundle, usableBundleFallback, dedupeRuntimePackages, imageModulesDir, BUNDLE_URL_ENV, BUNDLE_DEPS_URL_ENV, BUNDLE_TOKEN_ENV, BUNDLE_FETCH_DIR_ENV } from "./fetch-bundle.js";
 import { describeDriverSkew, readRuntimeVersion, schemaRecoveryGuidance } from "./version-skew";
 import { describeDatabase, recordSchemaChanges, renderSchemaChangeScript, type SchemaChangeRecorder } from "./schema-change-recorder";
 import { provisionFirstUseTables } from "./provision";
@@ -196,6 +197,7 @@ export async function bootFromBundle(options: BootOptions = {}): Promise<BootedR
         try {
             fetchedDir = await fetchBundle({
                 url: process.env[BUNDLE_URL_ENV]!,
+                depsUrl: process.env[BUNDLE_DEPS_URL_ENV] || undefined,
                 token: process.env[BUNDLE_TOKEN_ENV],
                 destination: process.env[BUNDLE_FETCH_DIR_ENV] || undefined
             });
@@ -396,6 +398,11 @@ export async function bootFromBundle(options: BootOptions = {}): Promise<BootedR
     // Before any connection opens: an audit that was asked for and cannot run
     // is refused here, not after the pools are up.
     const rlsAudit = await resolveRlsAuditOptions(env, driverRoots);
+    // On a platform that starts the app and its database together, the
+    // database may not take connections yet; with CORABASE_DATABASE_WAIT_SECONDS
+    // set, boot waits for it here, before the first connection opens, rather
+    // than ending on the first query (boot/database-wait.ts). Unset, no wait.
+    await waitForPostgresSources(resolvedSources, process.env);
     const dataSources = await initializeDataSources(resolvedSources, schema, driverRoots);
     warnOnDriverSkew(dataSources, readRuntimeVersion(driverRoots));
     // Installed while the pools are still empty — a `pg.Pool` connects lazily —

@@ -14,13 +14,53 @@ import {
     resetDeclaredResources,
     resetDeclaredSubscriptions,
     topic,
+    unsupportedMethod,
     type QueueRuntime,
     type CorabaseServerClient,
     type TopicRuntime
 } from "@corabase/types";
+import { buildSdkData } from "@corabase/common";
 import { corabase } from "../src/index";
 import { runInBackendScope, setDefaultBackendScope, type BackendScope } from "../src/backend/scope";
 import { _resetCorabaseMock } from "../src/singleton";
+import { fakeDataDriver } from "./helpers/server-a-fakes";
+
+/** A member the scope never calls: calling it fails the test, saying which. */
+function notUsed<F>(member: string): F {
+    return unsupportedMethod<F>(`${member} is not used by this test`);
+}
+
+/**
+ * A whole `CorabaseServerClient` that says its name, every member of it
+ * refusing: the scope merely forwards the client, and its name is all this reads.
+ */
+function namedClient(name: string): CorabaseServerClient & { name: string } {
+    return {
+        name,
+        dataAsAdmin: buildSdkData(fakeDataDriver()),
+        auth: {
+            getUser: notUsed("auth.getUser"),
+            getSession: notUsed("auth.getSession"),
+            signOut: notUsed("auth.signOut"),
+            onAuthStateChange: notUsed("auth.onAuthStateChange"),
+            refreshSession: notUsed("auth.refreshSession")
+        },
+        email: {
+            send: notUsed("email.send"),
+            isConfigured: notUsed("email.isConfigured")
+        },
+        push: {
+            isConfigured: notUsed("push.isConfigured"),
+            publicKey: notUsed("push.publicKey"),
+            sendToUser: notUsed("push.sendToUser"),
+            sendToSubscriptions: notUsed("push.sendToSubscriptions"),
+            subscriptionsOf: notUsed("push.subscriptionsOf")
+        },
+        sql: notUsed("sql"),
+        sqlAsAdmin: notUsed("sqlAsAdmin"),
+        bucket: notUsed("bucket")
+    };
+}
 
 /** A backend as the scope sees one: a client that says its name, and runtimes that record what reached them. */
 function fakeBackend(name: string): BackendScope & { published: unknown[]; enqueued: unknown[] } {
@@ -28,11 +68,7 @@ function fakeBackend(name: string): BackendScope & { published: unknown[]; enque
     const enqueued: unknown[] = [];
     const topics: TopicRuntime = { publish: async (t, event) => { published.push({ t, event }); } };
     const queues: QueueRuntime = { enqueue: async (q, payload) => { enqueued.push({ q, payload }); return { id: `${name}-job` }; } };
-    // A `CorabaseServerClient` is assembled only by a booted backend (its
-    // `dataAsAdmin` is an index-signature accessor no literal satisfies), and
-    // the scope merely forwards it: a client that answers its name is all this reads.
-    const client = { name } as unknown as CorabaseServerClient;
-    return { corabase: client, topics, queues, published, enqueued };
+    return { corabase: namedClient(name), topics, queues, published, enqueued };
 }
 
 afterEach(() => {

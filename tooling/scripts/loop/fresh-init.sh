@@ -64,8 +64,13 @@ export HOME="$DIR/home"
 # isolated: no CLI config, credentials or global installs carry over.
 LOOP_CACHE="${CORABASE_LOOP_SCRATCH:-$REAL_HOME/Library/Caches/corabase-loop}/cache"
 mkdir -p "$LOOP_CACHE"
-export npm_config_store_dir="$LOOP_CACHE/pnpm-store"
-export npm_config_cache_dir="$LOOP_CACHE/pnpm-cache"
+# store-dir and cache-dir are pnpm's keys only: exported to an npm run, npm 11+
+# prints "Unknown env config" for each on every command, and the noise check
+# counted the script's own warnings as the product's.
+if [ "$PM" = pnpm ]; then
+    export npm_config_store_dir="$LOOP_CACHE/pnpm-store"
+    export npm_config_cache_dir="$LOOP_CACHE/pnpm-cache"
+fi
 export npm_config_cache="$LOOP_CACHE/npm"
 export CORABASE_TELEMETRY_DISABLED=1
 export CI=""   # init must see an interactive run, as a user's terminal is
@@ -214,6 +219,16 @@ echo "  init warnings:  $(strip < "$LOGS/init.log" | grep -ciE 'warn|deprecated|
 echo "  dev WARN lines: $(strip < "$LOGS/dev.log" | grep -c 'WARN' || true)"
 strip < "$LOGS/dev.log" | grep 'WARN' | sed 's/^ *//' | sort | uniq -c | sort -rn | head -10 | sed 's/^/    /'
 echo "  dev ERROR lines: $(strip < "$LOGS/dev.log" | grep -cE 'ERROR|❌' || true)"
+# What a new project's install reports as vulnerable. Asked of npmjs even on a
+# --registry run: a local Verdaccio answers no audit queries. Informational only.
+if [ -d "$APP" ]; then
+    (cd "$APP" && "$PM" audit --registry=https://registry.npmjs.org/) > "$LOGS/audit.log" 2>&1
+    echo "  audit: $(strip < "$LOGS/audit.log" | grep -iE 'Severity:|vulnerabilit(y|ies) \(' | tail -1 | sed 's/^ *//')"
+    # Advisories per package: pnpm's table ("│ Package │ name │") or npm's "name  <range" lines.
+    { strip < "$LOGS/audit.log" | grep '│ Package' | awk -F'│' '{gsub(/ /, "", $3); print $3}'
+      strip < "$LOGS/audit.log" | grep -E '^[a-z@][^ ]*  +[<>=*0-9]' | awk '{print $1}'; } \
+        | sort | uniq -c | sort -rn | head -5 | sed 's/^/    /'
+fi
 echo
 printf '| %-16s | %6s | %s\n' step secs result
 printf '|------------------|--------|--------\n'

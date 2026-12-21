@@ -16,14 +16,14 @@
 <p align="center">
   <strong>Public beta.</strong> The API you write against can change in a minor,
   with a changelog entry. Your data cannot break quietly.<br/>
-  <a href="https://corabase.dev/docs/compatibility">What that promise rests on, and
+  <a href="https://corabase.dev/docs/compatibility/">What that promise rests on, and
   which subsystems are ready</a>
 </p>
 
 <p align="center">
   <a href="https://demo.corabase.dev">Live Demo</a> •
-  <a href="https://corabase.dev/docs">Documentation</a> •
-  <a href="https://corabase.dev/product">Features</a> •
+  <a href="https://corabase.dev/docs/">Documentation</a> •
+  <a href="https://corabase.dev/product/">Features</a> •
   <a href="https://discord.gg/fxy7xsQm3m">Discord</a>
 </p>
 
@@ -178,7 +178,7 @@ Native S3-compatible file storage with:
 
 ### 🛠️ Studio — Developer Toolbox
 
-A full developer environment built into the admin panel — SQL and JS editors, RLS policies, a schema visualizer, database branches, backups, request logs, cron jobs, a storage browser, an API explorer and API keys. **[What each tool does →](https://corabase.dev/docs/studio)**
+A full developer environment built into the admin panel — SQL and JS editors, RLS policies, a schema visualizer, database branches, backups, request logs, cron jobs, a storage browser, an API explorer and API keys. **[What each tool does →](https://corabase.dev/docs/studio/)**
 
 ### 🔌 Realtime Engine
 
@@ -209,9 +209,9 @@ Auto-generate fully typed **TypeScript SDKs** from your tables. Use them in any 
 pnpm dlx @corabase/cli generate-sdk
 ```
 
-### 🤖 MCP Server
+### 🤖 Corabase MCP Server
 
-A built-in **Model Context Protocol** server that enables AI assistants to:
+[`@corabase/mcp`](https://corabase.dev/docs/ai/mcp/) is a built-in **Model Context Protocol** server that enables AI assistants to:
 
 - Query and manage your database schema
 - Create, read, update, and delete documents
@@ -359,7 +359,7 @@ Every project scaffolded with `cora init` carries its agent rules in `ai-instruc
 
 It speaks MCP over stdio and needs no login: while `cora dev` is running it reads the backend URL and service key from `.rebase/state.json`. Write tools are refused against anything that is not on the loopback interface, which is the single most valuable thing in the package.
 
-[**Setup, the tool list, and what the server can reach →**](https://corabase.dev/docs/ai/mcp) — copy-paste blocks for Claude Code, Cursor, Gemini CLI, Codex and Kiro, and the credential model to read before pointing an assistant at a database you care about.
+[**Setup, the tool list, and what the server can reach →**](https://corabase.dev/docs/ai/mcp/) — copy-paste blocks for Claude Code, Cursor, Gemini CLI, Codex and Kiro, and the credential model to read before pointing an assistant at a database you care about.
 
 ### 3. Troubleshooting Database Permissions in Studio
 If your AI coding agent or database role permissions cause a `permission denied for table <table_name>` error when executing queries in the **Corabase Studio SQL Editor**:
@@ -396,7 +396,7 @@ Built and maintained by [Camberi](https://camberi.com?utm_source=corabase&utm_me
 
 ## Support & Community
 
-- 📖 [Documentation](https://corabase.dev/docs)
+- 📖 [Documentation](https://corabase.dev/docs/)
 - 💬 [Discord Community](https://discord.gg/fxy7xsQm3m)
 - 🐛 [GitHub Issues](https://github.com/corabase/corabase/issues)
 - 📝 [Changelog](CHANGELOG.md)

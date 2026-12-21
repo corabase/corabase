@@ -1,7 +1,7 @@
 ---
 title: Connect Claude to Corabase
 sidebar_label: Corabase connector
-description: One MCP connector for all your Corabase projects, on Corabase Cloud or self-hosted — add it once in Claude, sign in with your Corabase account, and read, deploy and change your projects with the access you have in the console, every change confirmed first.
+description: The Corabase MCP connector, one for all your Corabase projects, on Corabase Cloud or self-hosted — add it once in Claude, sign in with your Corabase account, and read, deploy and change your projects with the access you have in the console, every change confirmed first.
 ---
 
 The Corabase connector is one MCP server for every Corabase project you run: on

@@ -64,6 +64,20 @@ const run = promisify(execFile);
 
 /** Where the runtime is told to fetch its bundle from. */
 export const BUNDLE_URL_ENV = "CORABASE_BUNDLE_URL";
+/**
+ * Where to fetch a layered bundle's deps layer from, beside its app layer at
+ * {@link BUNDLE_URL_ENV}.
+ *
+ * Corabase Cloud stores a vendored `node_modules` as a layer of its own, named
+ * by its content, so a deploy whose dependencies did not change uploads only
+ * the app. The control plane serves both layers back to back as one archive at
+ * the bundle URL, which every runtime boots; to a runtime from this release on
+ * it may instead give the two URLs, and both are fetched side by side and
+ * unpacked into the same tree. The deps layer is a tar with no end-of-archive
+ * marker (that is what lets the two concatenate), which tar reads as ending at
+ * the end of its input.
+ */
+export const BUNDLE_DEPS_URL_ENV = "CORABASE_BUNDLE_DEPS_URL";
 /** Bearer token for that fetch. Does not expire — see the module note. */
 export const BUNDLE_TOKEN_ENV = "CORABASE_BUNDLE_TOKEN";
 /**
@@ -158,6 +172,11 @@ export function usableBundleFallback(dir: string | undefined): string | undefine
 
 export interface FetchBundleOptions {
     url: string;
+    /**
+     * A layered bundle's deps layer ({@link BUNDLE_DEPS_URL_ENV}), fetched beside
+     * `url`, which is then its app layer. Absent: `url` is the whole bundle.
+     */
+    depsUrl?: string;
     token?: string;
     /** Where to unpack. Defaults to a fresh directory under the OS temp dir. */
     destination?: string;
@@ -244,7 +263,10 @@ async function extractWithTar(tarball: string, destination: string): Promise<voi
     // `destination` so the moves are renames within one filesystem — no second
     // copy of the tree, which matters where the bundle is already the largest
     // thing in an ephemeral-storage grant.
-    const staging = path.join(destination, ".corabase-unpack");
+    // One staging directory per archive, so a layered bundle's two layers can
+    // unpack at the same time.
+    const layer = path.basename(tarball).replace(/\.tar\.gz$/, "");
+    const staging = path.join(destination, layer === "bundle" ? ".corabase-unpack" : `.corabase-unpack-${layer}`);
     fs.rmSync(staging, { recursive: true, force: true });
     fs.mkdirSync(staging, { recursive: true });
 
@@ -581,8 +603,9 @@ export function dedupeRuntimePackages(bundleRoot: string, imageModules: string |
     return deduped;
 }
 
-/** One download attempt, streamed to `destination`. */
+/** One download attempt of `url`, streamed to `tarball`. */
 async function downloadTo(
+    url: string,
     tarball: string,
     options: FetchBundleOptions,
     fetchImpl: typeof fetch
@@ -599,20 +622,21 @@ async function downloadTo(
         timer = setTimeout(() => controller.abort(), idleMs);
     };
     try {
-        await downloadWithin(tarball, options, fetchImpl, controller.signal, progressed);
+        await downloadWithin(url, tarball, options, fetchImpl, controller.signal, progressed);
     } finally {
         clearTimeout(timer);
     }
 }
 
 async function downloadWithin(
+    url: string,
     tarball: string,
     options: FetchBundleOptions,
     fetchImpl: typeof fetch,
     signal: AbortSignal,
     progressed: () => void
 ): Promise<void> {
-    const response = await fetchImpl(options.url, {
+    const response = await fetchImpl(url, {
         headers: options.token ? { authorization: `Bearer ${options.token}` } : {},
         signal
     });
@@ -698,26 +722,15 @@ export function retryAfterMs(detail: string, now: number = Date.now()): number |
 /** Ceiling on an honoured `Retry-After`. See `retryAfterMs`. */
 export const MAX_RETRY_AFTER_MS = 30_000;
 
-export async function fetchBundle(options: FetchBundleOptions): Promise<string> {
-    const fetchImpl = options.fetchImpl ?? fetch;
-    const extract = options.extract ?? extractWithTar;
+/** Download `url` to `tarball`, retrying what may clear on its own; throws the last error. */
+async function downloadWithRetries(url: string, tarball: string, options: FetchBundleOptions, fetchImpl: typeof fetch): Promise<void> {
     const attempts = Math.max(1, options.attempts ?? 6);
     const retryDelayMs = options.retryDelayMs ?? 3000;
-
-    const destination = options.destination
-        ?? fs.mkdtempSync(path.join(os.tmpdir(), "corabase-bundle-"));
-    fs.mkdirSync(destination, { recursive: true });
-
-    const tarball = path.join(destination, "bundle.tar.gz");
-
-    let lastError: unknown;
-    for (let attempt = 1; attempt <= attempts; attempt++) {
+    for (let attempt = 1; ; attempt++) {
         try {
-            await downloadTo(tarball, options, fetchImpl);
-            lastError = undefined;
-            break;
+            await downloadTo(url, tarball, options, fetchImpl);
+            return;
         } catch (error: unknown) {
-            lastError = error;
             const detail = error instanceof Error ? error.message : String(error);
             // A 401/403/404 will not become a 200 by waiting. Retrying them
             // turns a clear failure into a slow one, and the pod spends its
@@ -733,20 +746,39 @@ export async function fetchBundle(options: FetchBundleOptions): Promise<string> 
             // verdict instead, a rollout that brought two pods up together took
             // the whole deployment down and rolled it back.
             const permanent = /^4\d\d /.test(detail) && !isTransientStatus(detail);
-            if (permanent || attempt === attempts) break;
+            if (permanent || attempt >= attempts) throw error;
             const wait = retryAfterMs(detail) ?? retryDelayMs;
             logger.warn("Bundle download failed; retrying", {
-                attempt, of: attempts, error: detail, waitMs: wait
+                attempt, of: attempts, error: detail, waitMs: wait, url
             });
             await new Promise(resolve => setTimeout(resolve, wait));
         }
     }
+}
 
-    if (lastError) {
-        fs.rmSync(tarball, { force: true });
+export async function fetchBundle(options: FetchBundleOptions): Promise<string> {
+    const fetchImpl = options.fetchImpl ?? fetch;
+    const extract = options.extract ?? extractWithTar;
+
+    const destination = options.destination
+        ?? fs.mkdtempSync(path.join(os.tmpdir(), "corabase-bundle-"));
+    fs.mkdirSync(destination, { recursive: true });
+
+    const tarball = path.join(destination, "bundle.tar.gz");
+    const depsTarball = path.join(destination, "deps.tar.gz");
+    // The two layers of a layered bundle side by side: neither waits on the other.
+    const layers: Array<{ url: string; tarball: string }> = [
+        { url: options.url, tarball },
+        ...(options.depsUrl ? [{ url: options.depsUrl, tarball: depsTarball }] : [])
+    ];
+
+    const downloads = await Promise.allSettled(layers.map(layer => downloadWithRetries(layer.url, layer.tarball, options, fetchImpl)));
+    for (const [index, result] of downloads.entries()) {
+        if (result.status === "fulfilled") continue;
+        for (const layer of layers) fs.rmSync(layer.tarball, { force: true });
         throw new Error(
-            `Could not download the bundle from ${options.url}: ` +
-                (lastError instanceof Error ? lastError.message : String(lastError))
+            `Could not download the bundle from ${layers[index].url}: ` +
+                (result.reason instanceof Error ? result.reason.message : String(result.reason))
         );
     }
 
@@ -763,27 +795,31 @@ export async function fetchBundle(options: FetchBundleOptions): Promise<string> 
         });
         for (const entry of fs.readdirSync(destination)) {
             const victim = path.join(destination, entry);
-            if (victim === tarball) continue;
+            if (layers.some(layer => layer.tarball === victim)) continue;
             fs.rmSync(victim, { recursive: true, force: true });
         }
     }
 
-    const { size } = fs.statSync(tarball);
-    try {
-        await extract(tarball, destination);
-    } catch (error: unknown) {
-        throw new Error(
-            `The bundle downloaded from ${options.url} could not be unpacked ` +
-                `(${size} bytes): ` + (error instanceof Error ? error.message : String(error))
-        );
-    } finally {
-        // The archive is dead weight in an instance whose temp directory counts
-        // against a limit — a Cloud Run instance's /tmp is a tmpfs, and a pod's
-        // emptyDir counts against its ephemeral-storage grant. Leaving it there
-        // costs the size of the bundle for the life of the instance, and it is
-        // the first of the three copies an install has to fit beside.
-        fs.rmSync(tarball, { force: true });
-    }
+    // Each layer is unpacked as its own archive, at the same time: they hold
+    // disjoint trees (the deps layer is `node_modules` and nothing else).
+    await Promise.all(layers.map(async (layer) => {
+        const { size } = fs.statSync(layer.tarball);
+        try {
+            await extract(layer.tarball, destination);
+        } catch (error: unknown) {
+            throw new Error(
+                `The bundle downloaded from ${layer.url} could not be unpacked ` +
+                    `(${size} bytes): ` + (error instanceof Error ? error.message : String(error))
+            );
+        } finally {
+            // The archive is dead weight in an instance whose temp directory counts
+            // against a limit — a Cloud Run instance's /tmp is a tmpfs, and a pod's
+            // emptyDir counts against its ephemeral-storage grant. Leaving it there
+            // costs the size of the bundle for the life of the instance, and it is
+            // the first of the three copies an install has to fit beside.
+            fs.rmSync(layer.tarball, { force: true });
+        }
+    }));
 
     const root = bundleRootIn(destination);
     if (!root) {

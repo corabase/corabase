@@ -80,7 +80,8 @@ describe("defineRpc against Postgres (E2E)", () => {
             headers: { "content-type": "application/json", ...(authorization ? { authorization } : {}) },
             ...(body !== undefined ? { body: JSON.stringify(body) } : {})
         });
-        return { status: res.status, body: await res.json() as unknown };
+        const answer: unknown = await res.json();
+        return { status: res.status, body: answer };
     }
 
     beforeAll(async () => {

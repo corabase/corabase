@@ -11,8 +11,8 @@
  */
 import { describe, expect, it, beforeAll, afterAll } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
-import { drizzle } from "drizzle-orm/pglite";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { pgliteNodePg } from "./helpers/spg-b-pglite-node-pg";
 import { ensureAuthTablesExist } from "../src/auth/ensure-tables";
 import { createAuthSchema } from "../src/schema/auth-schema";
 import {
@@ -35,9 +35,8 @@ const authTables = [
 beforeAll(async () => {
     pglite = new PGlite();
     await pglite.waitReady;
-    // PGlite's drizzle database stands in for node-postgres's: the driver names NodePgDatabase, whose
-    // `$client` is a pg pool, and no typed bridge between the two exists.
-    db = drizzle(pglite) as unknown as NodePgDatabase;
+    // The services run on node-postgres: a node-postgres drizzle database over this PGlite.
+    db = pgliteNodePg(pglite);
     await ensureAuthTablesExist(db);
 }, 60_000);
 

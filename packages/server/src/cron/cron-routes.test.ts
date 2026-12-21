@@ -132,7 +132,7 @@ description: "First job" }),
 
             expect(body.skipped).toBe(2);
             expect(body.note).toMatch(/NOT scheduled/);
-            expect((body.jobs as unknown[])).toHaveLength(2);
+            expect(body.jobs).toHaveLength(2);
         });
 
         it("names a job whose schedule the scheduler refused, and the reason", async () => {
@@ -152,7 +152,7 @@ description: "First job" }),
                 reason: "Expected 5 fields, got 6"
             }]);
             expect(body.note).toMatch(/1 job\(s\) were refused/);
-            expect((body.jobs as unknown[])).toHaveLength(2);
+            expect(body.jobs).toHaveLength(2);
         });
 
         it("counts unloadable files and refused schedules together", async () => {
@@ -163,7 +163,7 @@ description: "First job" }),
             const body = await jsonBody(await withBoth.request("/cron"));
 
             expect(body.skipped).toBe(3);
-            expect((body.rejected as unknown[])).toHaveLength(1);
+            expect(body.rejected).toHaveLength(1);
         });
 
         it("each job has the expected shape", async () => {
@@ -390,7 +390,7 @@ description: "First job" }),
 
             const res = await app.request("/cron/job-a/logs?limit=2");
             const body = await jsonBody(res);
-            expect((body.logs as unknown[]).length).toBe(2);
+            expect(body.logs).toHaveLength(2);
         });
 
         it("returns 404 for nonexistent job", async () => {

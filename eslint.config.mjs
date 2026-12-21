@@ -76,6 +76,43 @@ const lucideIconNumericSize = {
     }
 };
 
+/**
+ * `as any` and `as unknown` switch the type checker off for one value. The
+ * second is the subtler one: `x as unknown as T` compiles for every `T`, so it
+ * says nothing more than `as any` while reading as if it were careful. Both were
+ * taken out of every file on 2026-12-06 (209 sites, src and tests), and this
+ * rule keeps the count at zero.
+ *
+ * What to write instead: `const v: unknown = JSON.parse(s)` to widen,
+ * `Array.isArray` / `isRecord` / `instanceof` to narrow, a typed fake in a test,
+ * a `declare global` for a property on `window`. `@typescript-eslint/no-explicit-any`
+ * does not cover this: it reports `any` but never `unknown`, and it is off for
+ * most packages.
+ */
+const noEscapeCast = {
+    meta: {
+        type: "problem",
+        messages: {
+            escapeCast: "`as {{type}}` turns type checking off for this value. Narrow it with a guard (Array.isArray, isRecord, instanceof), annotate a variable `: unknown` to widen, or give a test fake the real type."
+        },
+        schema: []
+    },
+    create(context) {
+        const escapeKind = (type) => {
+            if (type.type === "TSAnyKeyword") return "any";
+            if (type.type === "TSUnknownKeyword") return "unknown";
+            if (type.type === "TSArrayType" && type.elementType.type === "TSUnknownKeyword") return "unknown[]";
+            if (type.type === "TSArrayType" && type.elementType.type === "TSAnyKeyword") return "any[]";
+            return undefined;
+        };
+        const check = (node) => {
+            const kind = escapeKind(node.typeAnnotation);
+            if (kind) context.report({ node, messageId: "escapeCast", data: { type: kind } });
+        };
+        return { TSAsExpression: check, TSTypeAssertion: check };
+    }
+};
+
 /** @type {import("eslint").Linter.Config[]} */
 /**
  * A global key listener — `keydown`/`keyup` on `window` or `document` — must
@@ -281,7 +318,8 @@ export default [
             corabase: {
                 rules: {
                     "lucide-icon-numeric-size": lucideIconNumericSize,
-                    "global-key-handler-yields": globalKeyHandlerYields
+                    "global-key-handler-yields": globalKeyHandlerYields,
+                    "no-escape-cast": noEscapeCast
                 }
             }
         },
@@ -371,6 +409,8 @@ export default [
             "react-hooks/exhaustive-deps": "warn",
             // See `lucideIconNumericSize` at the top of this file.
             "corabase/lucide-icon-numeric-size": "error",
+            // See `noEscapeCast` at the top of this file.
+            "corabase/no-escape-cast": "error",
             "@typescript-eslint/no-unused-vars": ["warn", {
                 "argsIgnorePattern": "^_",
                 "varsIgnorePattern": "^_",

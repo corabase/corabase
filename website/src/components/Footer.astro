@@ -1,6 +1,7 @@
 ---
 import { getLangFromUrl, useTranslations, useTranslatedPath } from "../i18n/ui";
 import { DEMO_URL } from "../utils/links";
+import { withTrailingSlash } from "../i18n/trailing-slash";
 import { CLOUD_FLAGS, CLOUD_SIGNUP_URL } from "../data/cloud-offer";
 
 const lang = getLangFromUrl(Astro.url);
@@ -189,7 +190,7 @@ const footerNavs = [
                             {nav.links.map((link) => (
                                 <li>
                                     <a
-                                        href={link.external || link.plain ? link.url : translatePath(link.url)}
+                                        href={link.external ? link.url : link.plain ? withTrailingSlash(link.url) : translatePath(link.url)}
                                         target={link.external ? "_blank" : "_self"}
                                         rel={link.external ? "noopener noreferrer" : ""}
                                         class="hover:underline hover:text-primary-light transition-colors duration-200"

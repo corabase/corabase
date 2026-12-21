@@ -32,8 +32,8 @@ const t = useTranslations(currentLang as keyof typeof languages);
 
 const breadcrumbs = [
     { name: "Home", url: "https://corabase.dev" },
-    { name: "Compare", url: "https://corabase.dev/compare" },
-    { name: `${page.name} alternatives`, url: `https://corabase.dev/alternatives/${page.slug}` }
+    { name: "Compare", url: "https://corabase.dev/compare/" },
+    { name: `${page.name} alternatives`, url: `https://corabase.dev/alternatives/${page.slug}/` }
 ];
 ---
 <Layout title={t(page.title)} description={t(page.description)} breadcrumbs={breadcrumbs}>

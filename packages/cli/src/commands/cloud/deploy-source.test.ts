@@ -45,7 +45,20 @@ vi.mock("../../resources/derive", async (importOriginal) => {
 // The real upload unless a test says otherwise, so a test can see which archive it sent.
 vi.mock("./bundle-deploy", async (importOriginal) => {
     const actual = await importOriginal<typeof import("./bundle-deploy")>();
-    return { ...actual, uploadBundle: vi.fn(actual.uploadBundle) };
+    const uploadBundle = vi.fn(actual.uploadBundle);
+    return {
+        ...actual,
+        uploadBundle,
+        // The deploy reaches the upload through the API object, whose own call
+        // to `uploadBundle` is inside the module: routed to the stand-in here.
+        controlPlaneBundleApi: (...args: Parameters<typeof actual.controlPlaneBundleApi>) => {
+            const [url, token, projectId] = args;
+            return {
+                ...actual.controlPlaneBundleApi(...args),
+                uploadBundle: async (archivePath: string, depsHash?: string) => uploadBundle(url, await token(), projectId, archivePath, depsHash)
+            };
+        }
+    };
 });
 
 import { createCorabaseClient } from "@corabase/client";

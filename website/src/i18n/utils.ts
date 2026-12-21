@@ -1,4 +1,7 @@
 import { ui, defaultLang } from "./locales";
+import { withTrailingSlash } from "./trailing-slash";
+
+export { withTrailingSlash };
 
 export function getLangFromUrl(url: URL) {
   const [, lang] = url.pathname.split("/");
@@ -22,6 +25,6 @@ export function useTranslations(lang: keyof typeof ui) {
 
 export function useTranslatedPath(lang: keyof typeof ui) {
   return function translatePath(path: string, l: string = lang) {
-    return l === defaultLang ? path : `/${l}${path}`;
+    return withTrailingSlash(l === defaultLang ? path : `/${l}${path}`);
   };
 }

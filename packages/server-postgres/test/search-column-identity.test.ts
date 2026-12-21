@@ -22,7 +22,7 @@
  * nothing this module imported is exactly what the second copy hands over.
  */
 import { LegacyCollectionConfig } from "@corabase/common/migrate";
-import { pgTable, PgDialect, uuid, varchar, text } from "drizzle-orm/pg-core";
+import { pgTable, PgDialect, PgVarchar, uuid, varchar, text } from "drizzle-orm/pg-core";
 import { DrizzleConditionBuilder } from "../src/utils/drizzle-conditions";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { tablesFromCollections } from "./helpers/tables";
@@ -79,25 +79,22 @@ describe("the ILIKE fallback tests column type, not class identity", () => {
     });
 
     it("still searches them when the table came from another module instance", () => {
-        // Same columns, re-created so that `instanceof PgVarchar` is false —
-        // the shape a duplicate `drizzle-orm` install produces.
-        const foreign = Object.fromEntries(
-            Object.entries(users).map(([key, column]) => [
-                key,
-                Object.assign(Object.create(Object.getPrototypeOf(column)), column)
-            ])
-        );
-        // Prototype chain deliberately broken: nothing here is an instance of
-        // any class this module imported.
-        for (const column of Object.values(foreign)) {
-            Object.setPrototypeOf(column as object, {
-                getSQLType: users.email.getSQLType.bind(column)
-            });
-        }
+        // The same table, built by a second copy of `drizzle-orm` — the shape a
+        // duplicate install produces: nothing in it is an instance of any class
+        // this module imported.
+        let foreignCore: typeof import("drizzle-orm/pg-core") | undefined;
+        jest.isolateModules(() => {
+            foreignCore = jest.requireActual<typeof import("drizzle-orm/pg-core")>("drizzle-orm/pg-core");
+        });
+        if (!foreignCore || foreignCore.PgVarchar === PgVarchar) throw new Error("no second copy of drizzle-orm was loaded");
+        const foreign = foreignCore.pgTable("users", {
+            id: foreignCore.uuid("id").primaryKey(),
+            email: foreignCore.varchar("email").notNull(),
+            displayName: foreignCore.varchar("display_name"),
+            bio: foreignCore.text("bio")
+        });
 
-        // Deliberately not a table: the columns of one, re-created outside any
-        // drizzle class, which is what the builder has to cope with.
-        expect(searchedColumns(foreign as unknown as PgTable)).toHaveLength(3);
+        expect(searchedColumns(foreign)).toHaveLength(3);
     });
 
     it("leaves the uuid primary key out of the search", () => {

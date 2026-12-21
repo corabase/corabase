@@ -16,7 +16,7 @@ const translatePath = useTranslatedPath(getLangFromUrl(Astro.url));
                 <h2 class="text-base sm:text-lg text-surface-900 dark:text-white mb-1.5 sm:mb-2">{t("cookies.title")}</h2>
                 <p class="text-xs sm:text-sm leading-relaxed text-surface-800 dark:text-surface-200 m-0">
                     <Fragment set:html={t("cookies.body")} />{" "}
-                    <a href="/policy/cookies_policy" target="_blank"
+                    <a href="/policy/cookies_policy/" target="_blank"
                        class="text-primary-light hover:text-tone-max underline transition-colors">{t("cookies.link")}</a>.
                 </p>
             </div>

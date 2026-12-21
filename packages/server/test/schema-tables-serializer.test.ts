@@ -1,12 +1,12 @@
 import { describe, expect, it } from "@jest/globals";
 import { Hono, type MiddlewareHandler } from "hono";
-import { col, defineTable, defineView, policy, rel, type TableDescriptor } from "@corabase/types";
+import { col, defineTable, defineView, policy, rel, sql, type TableDescriptor } from "@corabase/types";
 import { compileSchemaDefs } from "../src/schema/load-schema";
 import { TableRegistry } from "../src/schema/table-registry";
 import { errorHandler } from "../src/api/errors";
 import type { HonoEnv } from "../src/api/types";
 import { createSchemaTablesRoutes, createSchemaTablesService } from "../src/api/schema-tables-routes";
-import { redactRule, ruleAppliesTo, schemaViewFor, schemaViewKey, serializeTables, tableReachable } from "../src/api/schema-tables";
+import { COLUMN_FIELD_AUDIENCE, TABLE_FIELD_AUDIENCE, redactRule, ruleAppliesTo, schemaViewFor, schemaViewKey, serializeTables, tableReachable } from "../src/api/schema-tables";
 import { buildTableInputSchema, buildTableSchema } from "../src/api/openapi-generator";
 
 /**
@@ -264,5 +264,80 @@ describe("a relation is described only if the caller may read every column its j
         expect(describedFor(["editor"], "cases")).toEqual([]);
         expect(describedFor(["hr"], "staff")).toEqual(["handledCases", "notes"]);
         expect(describedFor(["hr"], "cases")).toEqual(["handlerVia"]);
+    });
+});
+
+describe("SQL and withheld names outside the rules: checks, generated columns, rollups", () => {
+    const lines = defineTable("lines", {
+        columns: {
+            id: col.uuid().primaryKey().defaultRandom(),
+            cost: col.integer(),
+            paid: col.boolean().default(false)
+        },
+        relations: { order: rel.belongsTo(() => orders) },
+        rls: [{ operation: "select", access: "authenticated" }]
+    });
+    const orders = defineTable("orders", {
+        columns: {
+            id: col.uuid().primaryKey().defaultRandom(),
+            price: col.integer(),
+            margin: col.integer().private(),
+            net: col.integer().generatedAlwaysAs(sql`price - margin`),
+            spent: col.integer().rollup("lines", { sum: "cost", where: policy.raw("{paid} IS NOT FALSE") })
+        },
+        relations: { lines: rel.hasMany(() => lines) },
+        checks: [
+            { name: "margin_below_price", condition: policy.compare(policy.field("margin"), "lt", policy.field("price")) },
+            { name: "odd_price", condition: policy.raw("{price} % 2 = 1") }
+        ],
+        rls: [{ operation: "select", access: "public" }]
+    });
+    const compiled = (): TableDescriptor[] => compileSchemaDefs([orders, lines]).descriptors;
+    const servedOrders = (caller: Parameters<typeof schemaViewFor>[0]): TableDescriptor => {
+        const view = schemaViewFor(caller);
+        if ("refused" in view) throw new Error("refused");
+        const table = serializeTables(compiled(), view).find(candidate => candidate.slug === "orders");
+        if (!table) throw new Error("orders is not served");
+        return table;
+    };
+
+    it.each([
+        ["an anonymous caller", { kind: "anonymous", roles: [], scopes: [] }],
+        ["a signed-in person", { kind: "person", roles: ["editor"], scopes: [] }],
+        ["a credential with a data scope", { kind: "credential", roles: [], scopes: ["data:read"] }]
+    ] as const)("serves %s no SQL and no name of a private column", (_who, caller) => {
+        const table = servedOrders(caller);
+        const body = JSON.stringify(table);
+        expect(table.columns.map(column => column.key)).not.toContain("margin");
+        expect(body).not.toContain("margin");
+        expect(body).not.toContain("% 2");
+        expect(body).not.toContain("IS NOT FALSE");
+        expect(table.checks).toBeUndefined();
+        // Still told the column is the database's to fill.
+        const net = table.columns.find(column => column.key === "net");
+        expect(net).toMatchObject({ readOnly: true, generated: { expression: "" } });
+        const spent = table.columns.find(column => column.key === "spent");
+        expect(spent).toMatchObject({ readOnly: true, rollup: { relation: "lines", aggregate: "sum", field: "cost" } });
+        expect(spent?.rollup?.where).toBeUndefined();
+    });
+
+    it("serves a schema:read holder the checks, the expression and the rollup as declared", () => {
+        const table = servedOrders({ kind: "person", roles: ["admin"], scopes: ["schema:read"] });
+        expect(table.checks?.map(check => check.name)).toEqual(["margin_below_price", "odd_price"]);
+        expect(table.columns.find(column => column.key === "net")?.generated).toEqual({ expression: "price - margin" });
+        expect(table.columns.find(column => column.key === "spent")?.rollup).toMatchObject({ field: "cost", where: { kind: "raw" } });
+    });
+
+    it("serves a caller without schema:read no field the audience records call privileged", () => {
+        const table = servedOrders({ kind: "person", roles: ["editor"], scopes: [] });
+        const privileged = (audience: Record<string, string>): string[] =>
+            Object.keys(audience).filter(key => audience[key] === "privileged");
+        for (const key of privileged(TABLE_FIELD_AUDIENCE)) expect(table).not.toHaveProperty(key);
+        for (const column of table.columns) {
+            for (const key of privileged(COLUMN_FIELD_AUDIENCE)) expect(column).not.toHaveProperty(key);
+        }
+        // The fixture declares what the records withhold, so the loop above reads something.
+        const declared = compiled().find(candidate => candidate.slug === "orders");
+        expect(Object.keys(declared ?? {})).toEqual(expect.arrayContaining(privileged(TABLE_FIELD_AUDIENCE).filter(key => key !== "indexes")));
     });
 });

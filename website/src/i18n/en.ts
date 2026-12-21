@@ -678,8 +678,8 @@ export const en = {
   "cms.meta.description": "The admin panel on every Corabase backend: spreadsheet editing, media, roles and history, extensible with your own React, under your app's policies.",
   "backend.meta.title": "Corabase Backend — REST, typed SDK, realtime and RLS over your Postgres",
   "backend.meta.description": "Point Corabase at Postgres and get REST, an OpenAPI spec, a typed SDK, realtime, auth, storage, functions and cron, with access rules enforced by the database.",
-  "ai.meta.title": "AI & Agents Infrastructure — Corabase Postgres BaaS",
-  "ai.meta.description": "Deploy an agent-ready backend on top of Postgres with a built-in MCP server, scoped API keys, and vector search.",
+  "ai.meta.title": "Corabase MCP & AI agents — real tools under your RLS",
+  "ai.meta.description": "The Corabase MCP server gives Claude, Cursor and any MCP client real tools over your Postgres — read, write, migrate, deploy — under scoped API keys and row-level security.",
   // The page was serving "Corabase Studio — Visual Admin Panel for Postgres", which
   // is the one thing Studio is not: SITE-STORY §4 makes /admin the panel and
   // /studio the database workspace registered as extra views inside it. This uses
@@ -688,8 +688,8 @@ export const en = {
   "studio.meta.description": "SQL editor, schema visualizer, RLS policy editor, logs and API explorer, against your own Postgres: the developers' side of the admin panel.",
   "sdk.meta.title": "Typed SDK — Corabase Postgres BaaS",
   "sdk.meta.description": "A fully typed client library for query composition, file storage, user auth, and real-time state synchronization.",
-  "cli.meta.title": "CLI and dev tooling — Corabase Postgres BaaS",
-  "cli.meta.description": "Scaffold backend apps, run PostgreSQL introspection, and generate TypeScript types with simple terminal commands.",
+  "cli.meta.title": "Corabase CLI (cora) — scaffold, migrate and run your backend",
+  "cli.meta.description": "cora, the Corabase CLI, scaffolds a project, introspects the Postgres you already have, pushes the schema, regenerates the types, runs the dev server and backs it all up.",
   "security.meta.title": "Security, Roles & RLS Policies — Corabase Postgres BaaS",
   "security.meta.description": "Configure Row-Level Security (RLS) and granular role-based access controls right inside your schema.",
   "ui.meta.title": "React UI Components — Corabase Postgres BaaS",
@@ -1005,7 +1005,7 @@ export const en = {
   "europe.31": "<b class=\"text-tone-max\">Backups are yours to prove.</b> <code class=\"font-mono text-tone-300\">cora db backup</code> takes role-complete dumps and restores them, but a backup nobody has restored is a hypothesis.",
   "europe.32": "<b class=\"text-tone-max\">Keys are yours to lose.</b> There is no support ticket that recovers a <code class=\"font-mono text-tone-300\">JWT_SECRET</code> you deleted.",
   "europe.33": "<b class=\"text-tone-max\">Uptime is yours to own.</b> One VPS is one machine. If the business needs two, the architecture allows it and your invoice notices.",
-  "europe.34": "If nobody on the team wants that job, that is a real answer, and a managed platform is buying you something real. Ours is <a href=\"/pricing\" class=\"text-tone-400 underline decoration-tone-700 underline-offset-2 hover:text-primary-light\">Corabase Cloud</a>, operated by FireCMS S.L. in Spain — which makes us your processor, with everything that implies, rather than nobody at all. We would rather you decide that on the way in than find out later.",
+  "europe.34": "If nobody on the team wants that job, that is a real answer, and a managed platform is buying you something real. Ours is <a href=\"/pricing/\" class=\"text-tone-400 underline decoration-tone-700 underline-offset-2 hover:text-primary-light\">Corabase Cloud</a>, operated by FireCMS S.L. in Spain — which makes us your processor, with everything that implies, rather than nobody at all. We would rather you decide that on the way in than find out later.",
   "europe.link.selfhost": "The self-hosting guide",
   "europe.panelNote": "The admin panel is a separate React app that talks to the same public API under the same policies. Add it, skip it, or delete it — the API response does not move.",
   "europe.link.panel": "See the panel",
@@ -1016,7 +1016,7 @@ export const en = {
   "europe.meta.description": "Anyone can host in Europe. What matters is the second party: self-host Corabase and there is none, or let a Spanish company run it, sub-processors disclosed.",
 
   // ── ui ──────────────────────────────────────────────────────────
-  "ui.00": "<a href=\"/cms\" class=\"hover:text-primary-light transition-colors\">Corabase CMS</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Component library</span>",
+  "ui.00": "<a href=\"/cms/\" class=\"hover:text-primary-light transition-colors\">Corabase CMS</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Component library</span>",
   "ui.01": "The components<br/>the panel is built from.",
   "ui.02": "<code class=\"font-mono text-tone-200\">@corabase/ui</code> is the React library the admin panel renders itself with — and the one your custom fields, previews and entity views should use, so an extension looks like it belongs rather than like a bolt-on.",
   "ui.03": "Already a dependency of every Corabase panel. Add it directly when you are building extensions in a separate package.",
@@ -1026,7 +1026,7 @@ export const en = {
   "ui.07": "Component reference",
 
   // ── cli ─────────────────────────────────────────────────────────
-  "cli.00": "<a href=\"/developers\" class=\"hover:text-primary-light transition-colors\">For developers</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">CLI &amp; tooling</span>",
+  "cli.00": "<a href=\"/developers/\" class=\"hover:text-primary-light transition-colors\">For developers</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">CLI &amp; tooling</span>",
   "cli.01": "One CLI for<br/>the whole lifecycle.",
   "cli.02": "Scaffold a project, introspect a database you already have, move the schema, regenerate the types, run both halves in dev, and install the skills your coding agent needs.",
   "cli.03": "The first five minutes",
@@ -1079,7 +1079,7 @@ export const en = {
   "contact.06": "View on GitHub →",
   "contact.07": "Questions about Corabase, custom integrations, or enterprise support? We're here to help.",
   "contact.08": "Reporting a security issue?",
-  "contact.09": "Please report vulnerabilities privately to <a href=\"mailto:security@corabase.dev\" class=\"text-primary-light font-semibold hover:underline\">security@corabase.dev</a> rather than opening a public issue. See our <a href=\"https://github.com/corabase/corabase/blob/main/SECURITY.md\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"text-primary-light hover:underline\">security policy</a> and the <a href=\"/security\" class=\"text-primary-light hover:underline\">security page</a> for details.",
+  "contact.09": "Please report vulnerabilities privately to <a href=\"mailto:security@corabase.dev\" class=\"text-primary-light font-semibold hover:underline\">security@corabase.dev</a> rather than opening a public issue. See our <a href=\"https://github.com/corabase/corabase/blob/main/SECURITY.md\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"text-primary-light hover:underline\">security policy</a> and the <a href=\"/security/\" class=\"text-primary-light hover:underline\">security page</a> for details.",
   "contact.10": "Follow us on social media",
   "contact.11": "Discord community",
   "contact.12": "GitHub repository",
@@ -1120,7 +1120,7 @@ export const en = {
   "cmspage.23": "Corabase Studio",
 
   // ── sdkpage ─────────────────────────────────────────────────────
-  "sdkpage.00": "<a href=\"/backend\" class=\"hover:text-primary-light transition-colors\">The backend</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Typed SDK</span>",
+  "sdkpage.00": "<a href=\"/backend/\" class=\"hover:text-primary-light transition-colors\">The backend</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Typed SDK</span>",
   "sdkpage.01": "One client.<br/>Typed from your schema.",
   "sdkpage.02": "Data, auth, storage, realtime and your own functions — from any JavaScript or TypeScript environment, with table names and field types checked at compile time.",
   "sdkpage.03": "One client, five surfaces, one connection string",
@@ -1179,7 +1179,7 @@ export const en = {
 
   // ── studiopage ──────────────────────────────────────────────────
   "studiopage.00": "SQL · Schema · RLS · Logs",
-  "studiopage.01": "<a href=\"/product\" class=\"hover:text-primary-light transition-colors\">The panel</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Corabase Studio</span>",
+  "studiopage.01": "<a href=\"/product/\" class=\"hover:text-primary-light transition-colors\">The panel</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Corabase Studio</span>",
   "studiopage.02": "Run your database<br/>from the same panel.",
   "studiopage.03": "A SQL console, the row-level-security policy editor, a schema diagram, database branches, cron and logs. Studio is the developer workspace. It registers inside the same panel as CMS and runs against the same Postgres your API serves.",
   "studiopage.04": "Tables are TypeScript: a defineTable call in backend/schema/. The SQL, the policies, the API and the panel's defaults all come from that one file, so there is no second model to keep in sync.",
@@ -1376,7 +1376,7 @@ export const en = {
   "devpage.31": "Your code",
 
   // ── securitypage ────────────────────────────────────────────────
-  "securitypage.00": "<a href=\"/backend\" class=\"hover:text-primary-light transition-colors\">The backend</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Security &amp; RLS</span>",
+  "securitypage.00": "<a href=\"/backend/\" class=\"hover:text-primary-light transition-colors\">The backend</a> <span class=\"mx-2 text-tone-600\">/</span><span class=\"text-tone-500\">Security &amp; RLS</span>",
   "securitypage.01": "Open source · self-hosted · Corabase Cloud (private beta)",
   "securitypage.01.open": "Open source · self-hosted · Corabase Cloud",
   "securitypage.02": "Secured by the database.<br/>Not by middleware.",
@@ -1434,8 +1434,8 @@ export const en = {
   "securitypage.52.fsn1": "Corabase Cloud is our managed hosting. We host your database and your application for you, which means <b class=\"text-tone-max\">Corabase acts as a data processor</b> on your behalf, with Hetzner Online GmbH, in Germany, as a sub-processor. Nothing on this page pretends otherwise.",
   "securitypage.53": "The Corabase\u00a0Cloud section below describes exactly where that data lives and how it is isolated.",
   "securitypage.54": "When we host it, here is what that means",
-  "securitypage.55": "This is the architecture running today: your database and your application on infrastructure we operate, with Corabase as a data processor for the data you put in it and you as the controller. Corabase Cloud is in private beta — it runs real tenants today and opens in batches. <a href=\"/pricing\" class=\"text-primary-light hover:underline\">Request access</a>.",
-  "securitypage.55.open": "This is the architecture running today: your database and your application on machines we operate, with Corabase as a data processor for the data you put in it and you as the controller. <a href=\"/pricing\" class=\"text-primary-light hover:underline\">See the prices</a>.",
+  "securitypage.55": "This is the architecture running today: your database and your application on infrastructure we operate, with Corabase as a data processor for the data you put in it and you as the controller. Corabase Cloud is in private beta — it runs real tenants today and opens in batches. <a href=\"/pricing/\" class=\"text-primary-light hover:underline\">Request access</a>.",
+  "securitypage.55.open": "This is the architecture running today: your database and your application on machines we operate, with Corabase as a data processor for the data you put in it and you as the controller. <a href=\"/pricing/\" class=\"text-primary-light hover:underline\">See the prices</a>.",
   "securitypage.56": "Hosted in the EU",
   "securitypage.57": "Corabase Cloud runs in <b class=\"text-tone-max\">Google&nbsp;Cloud's europe-west1 region, in Belgium</b>. Your database and your application run there. Corabase Cloud does not currently offer a choice of location.",
   "securitypage.57.fsn1": "Corabase Cloud runs in Hetzner's data centre in <b class=\"text-tone-max\">Falkenstein, Germany</b>. Your database and your application run there. Corabase Cloud does not currently offer a choice of location.",

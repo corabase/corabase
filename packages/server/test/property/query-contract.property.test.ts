@@ -199,7 +199,7 @@ describe("client → server query contract", () => {
                 const options = roundTrip({ where: { [field]: tuples } });
                 const received = (options.where ?? {})[field];
                 expect(Array.isArray(received?.[0])).toBe(true);
-                expect(received as unknown[]).toHaveLength(tuples.length);
+                expect(received).toHaveLength(tuples.length);
             }
         ), { numRuns: RUNS });
     });

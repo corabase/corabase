@@ -15,6 +15,7 @@ import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { planSchema } from "../src/schema/plan/plan-schema";
 import { renderPostgresDdl } from "../src/schema/plan/render-ddl";
 import { planCollections } from "./helpers/plan-tables";
+import { malformed } from "./helpers/malformed";
 
 const events: LegacyCollectionConfig = {
     name: "Events",
@@ -60,9 +61,10 @@ describe("a date property's DEFAULT", () => {
             properties: {
                 id: { name: "ID", type: "number", isId: "increment" },
                 // Deliberately outside the type (`Date`): a config written by hand or read from JSON carries a string, and the planner keeps it.
-                day: { name: "Day", type: "date", columnType: "date", defaultValue: "2024-12-25" as unknown as Date },
+                // Simulates malformed input: built with a `Date`, rewritten at runtime.
+                day: malformed({ name: "Day", type: "date", columnType: "date", defaultValue: new Date(0) }, { defaultValue: "2024-12-25" }),
                 // Deliberately outside the type, as above.
-                opensAt: { name: "Opens", type: "date", columnType: "time", defaultValue: "09:00" as unknown as Date }
+                opensAt: malformed({ name: "Opens", type: "date", columnType: "time", defaultValue: new Date(0) }, { defaultValue: "09:00" })
             }
         });
         await database.query("INSERT INTO events DEFAULT VALUES");
@@ -78,7 +80,8 @@ describe("a date property's DEFAULT", () => {
             properties: {
                 id: { name: "ID", type: "number", isId: "increment" },
                 // Deliberately invalid: a string that is no date at all, which the planner must refuse to render.
-                opensAt: { name: "Opens", type: "date", columnType: "time", defaultValue: "soon" as unknown as Date }
+                // Simulates malformed input: built with a `Date`, rewritten at runtime.
+                opensAt: malformed({ name: "Opens", type: "date", columnType: "time", defaultValue: new Date(0) }, { defaultValue: "soon" })
             }
         }]);
         const ddl = renderPostgresDdl(plan, { includePolicies: false });

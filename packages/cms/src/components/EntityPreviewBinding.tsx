@@ -135,9 +135,8 @@ export function EntityPreviewBindingData({
     };
 
     const imageValue = imagePropertyKey ? getValueInPath(entity.values, imagePropertyKey) : undefined;
-    const usedImageValue = imageProperty !== undefined ? ("of" in imageProperty
-        ? (((imageValue as unknown[]) ?? []).length > 0
-            ? (imageValue as unknown[])[0] : undefined)
+    const usedImageValue: unknown = imageProperty !== undefined ? ("of" in imageProperty
+        ? (Array.isArray(imageValue) ? imageValue[0] : undefined)
         : imageValue)
         : undefined;
 

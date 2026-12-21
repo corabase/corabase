@@ -35,7 +35,7 @@ import type {
     FilterPreset
 } from "./types/filter_preset";
 // A value, not a type: the runtime list core owns.
-import { type ADMIN_COLLECTION_KEYS, nestAdminCollectionKeys } from "./admin_block";
+import { ADMIN_COLLECTION_KEYS } from "./admin_block";
 
 import type {
     AdditionalFieldDelegate,
@@ -759,15 +759,59 @@ export function resolveAdminCollection<
  * {@link ADMIN_COLLECTION_KEYS} found at the top level is moved down, so a
  * round trip through the panel does not leave the file flat.
  *
- * The nesting itself lives in `@corabase/types` because the schema editor in
- * `@corabase/server` — which cannot import this package — has to do exactly the
- * same thing when it writes a collection file back to disk. Two copies of the
- * rule disagreed on which side wins, and the disagreement was invisible.
+ * The precedence is the one `nestAdminKeysOf` in `./admin_block` implements
+ * for untyped records, and the schema editor in `@corabase/server` — which
+ * cannot import this package — has to do exactly the same thing when it writes
+ * a collection file back to disk. Two copies of the rule disagreed on which
+ * side wins, and the disagreement was invisible; `admin_collection.test.ts`
+ * holds this typed walk to that rule.
  */
 export function toAdminCollectionConfig<
     M extends Record<string, unknown> = Record<string, unknown>,
     USER extends User = User
 >(collection: AdminCollection<M, USER> | CollectionConfig<M, USER>): CollectionConfig<M, USER> {
-    // The walk moves keys between levels of an untyped record; no type maps the flat shape onto the nested one.
-    return nestAdminCollectionKeys(collection as Record<string, unknown>) as unknown as CollectionConfig<M, USER>;
+    const result = { ...collection };
+    nestFlatAdminFields<M, USER>(result);
+    return result;
+}
+
+/** The admin keys, as a set, for {@link isAdminCollectionKey}. */
+const ADMIN_COLLECTION_KEY_SET: ReadonlySet<string> = new Set<string>(ADMIN_COLLECTION_KEYS);
+
+function isAdminCollectionKey(key: string): key is AdminCollectionKeyName {
+    return ADMIN_COLLECTION_KEY_SET.has(key);
+}
+
+/**
+ * The fields {@link toAdminCollectionConfig} moves: the admin options at the top
+ * level, and the block they move into.
+ */
+type FlatAdminFields<M extends Record<string, unknown>, USER extends User> =
+    AdminCollectionOptions<M, USER> & { admin?: AdminCollectionOptions<M, USER> };
+
+function moveAdminField<M extends Record<string, unknown>, USER extends User, K extends AdminCollectionKeyName>(
+    from: AdminCollectionOptions<M, USER>,
+    to: AdminCollectionOptions<M, USER>,
+    key: K
+): void {
+    to[key] = from[key];
+    delete from[key];
+}
+
+/**
+ * Move every admin key found at the top level of `collection` down into its
+ * `admin` block, in place. The precedence is {@link nestAdminKeysOf}'s: the
+ * top-level value wins over the one the block was loaded with, an admin key
+ * keeps its place in the block, and a block left empty is dropped. The block
+ * lands last, after the fields left at the top level.
+ */
+function nestFlatAdminFields<M extends Record<string, unknown>, USER extends User>(
+    collection: FlatAdminFields<M, USER>
+): void {
+    const block: AdminCollectionOptions<M, USER> = { ...collection.admin };
+    delete collection.admin;
+    for (const key of Object.keys(collection)) {
+        if (isAdminCollectionKey(key)) moveAdminField<M, USER, AdminCollectionKeyName>(collection, block, key);
+    }
+    if (Object.keys(block).length > 0) collection.admin = block;
 }

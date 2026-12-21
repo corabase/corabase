@@ -167,16 +167,19 @@ test.describe("entity actions", () => {
         // A click on the row's controls can land while the row re-renders and
         // open nothing (CI run 44571572289). Opening the menu writes nothing,
         // so retry it — but only while it is still closed, since a second
-        // click on an open menu closes it.
+        // click on an open menu closes it. The checks on the item sit inside
+        // the retry too: a re-render can also close the menu after it opened,
+        // which left the text check waiting on an item that was gone (CI run
+        // 50537686214).
         const refund = page.getByRole("menuitem", { name: /^Refund/ });
         await expect(async () => {
             if (!(await refund.isVisible())) {
                 await clickInTableRow(row, row.getByRole("button", { name: "More actions", exact: true }));
             }
             await expect(refund).toBeVisible({ timeout: 2_000 });
+            await expect(refund).toBeDisabled({ timeout: 1_000 });
+            await expect(refund).toContainText("Nothing to refund: the order is not paid", { timeout: 1_000 });
         }).toPass({ timeout: 15_000 });
-        await expect(refund).toBeDisabled();
-        await expect(page.getByRole("menuitem", { name: /^Refund/ })).toContainText("Nothing to refund: the order is not paid");
     });
 
     test("a product card's Publish makes it active, and the card says so", async ({ page, request }) => {

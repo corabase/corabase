@@ -119,7 +119,7 @@ const column = (plan: SchemaPlan, table: string, name: string): ColumnPlan => {
 
 const asQueryable = (db: PGlite) => ({
     query: <R,>(text: string, values?: unknown[]) =>
-        db.query<R>(text, values as unknown[]) as Promise<{ rows: R[] }>
+        db.query<R>(text, values)
 });
 
 /** The RLS helpers the default policies call; the auth boot creates them in a real database. */

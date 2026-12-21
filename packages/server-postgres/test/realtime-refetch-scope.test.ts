@@ -16,7 +16,7 @@ import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { pgTable, varchar } from "drizzle-orm/pg-core";
-import type { DataDriver, CorabaseServerClient } from "@corabase/types";
+import type { DataDriver } from "@corabase/types";
 import type { LegacyCollectionCallbacks, LegacyCollectionConfig } from "@corabase/common/migrate";
 import { corabase } from "@corabase/server";
 
@@ -26,6 +26,7 @@ import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
 import { FixtureTableRegistry } from "./helpers/tables";
 import { RealtimeService } from "../src/services/realtimeService";
 import { testUser } from "./helpers/spg-c-user";
+import { serverClientStandIn } from "./helpers/server-client-stand-in";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 const widgetsTable = pgTable("widgets", { id: varchar("id").primaryKey(), name: varchar("name") });
@@ -52,9 +53,7 @@ const widgets: LegacyCollectionConfig = {
 };
 
 /** The owning backend's client, as far as the hook can tell: its `sql` names it. */
-// Only `sql` is reached by the hook; CorabaseServerClient is the whole SDK
-// surface, and no builder makes one from a single answer.
-const backendB = { sql: async () => [{ name: "B" }] } as unknown as CorabaseServerClient;
+const backendB = serverClientStandIn({ sql: async () => [{ name: "B" }] });
 
 let db: PGlite;
 let realtime: RealtimeService;

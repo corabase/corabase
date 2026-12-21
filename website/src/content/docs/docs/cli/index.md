@@ -1,7 +1,7 @@
 ---
-title: CLI Reference
+title: Corabase CLI Reference
 sidebar_label: CLI
-description: Corabase CLI commands for project initialization, schema generation, database migrations, and SDK generation.
+description: cora, the Corabase CLI — commands for project initialization, schema generation, database migrations, and SDK generation.
 ---
 
 ## Overview

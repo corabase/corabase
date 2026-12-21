@@ -40,7 +40,7 @@ const TRUNCATED = "customer_subscription_billing_events_payment_processor_status
 
 const asQueryable = (db: PGlite) => ({
     query: <R,>(text: string, values?: unknown[]) =>
-        db.query<R>(text, values as unknown[]) as Promise<{ rows: R[] }>
+        db.query<R>(text, values)
 });
 
 describe("an enum type whose derived name is longer than 63 bytes", () => {

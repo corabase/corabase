@@ -1,5 +1,6 @@
-import { and, eq, getTableColumns, inArray, lte, or, sql, SQL } from "drizzle-orm";
-import { alias, AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
+import { and, eq, getTableColumns, inArray, lte, or, sql, SQL, type ColumnsSelection } from "drizzle-orm";
+import { alias, AnyPgColumn, PgTable, type PgSelectBase } from "drizzle-orm/pg-core";
+import type { JoinNullability, SelectMode } from "drizzle-orm/query-builders/select.types";
 import { DrizzleClient } from "../interfaces";
 import type { FilterValues, OrderByTuple, RelationDescriptor } from "@corabase/types";
 import { joinConditions, type JoinStep } from "@corabase/types";
@@ -38,17 +39,35 @@ import { andSoftDelete, softDeleteCondition } from "./soft-delete";
 import { beforeQueryCondition, type ReadCallContextProvider } from "./read-scope";
 
 /**
- * Typed wrapper for Drizzle dynamic query innerJoin.
- * Drizzle's `$dynamic()` queries lose the `innerJoin` method from
- * their static type, but it exists at runtime. This helper bridges
- * the gap with a single confined cast.
+ * A dynamic `select()` that has been inner-joined some number of times.
  *
- * Exported so `data-transformer` uses this one rather than restating the same
- * fact — it double-cast `query.innerJoin(...)` to `typeof query`, which is
- * the same claim about the same drizzle behaviour in a second spelling.
+ * Every join changes the row type drizzle infers: a table's columns stop being
+ * the row and become one key of it, beside one per joined table. A `via` path
+ * has as many joins as it has steps, known only at run time, so no static type
+ * names the row exactly — this one says what is true of all of them: rows are
+ * records, keyed by selection.
  */
-export function applyDynamicJoin<T>(query: T, joinTable: PgTable, condition: SQL): T {
-    return (query as unknown as { innerJoin(t: PgTable, c: SQL): T }).innerJoin(joinTable, condition) as T;
+export type JoinedSelect = PgSelectBase<
+    string,
+    ColumnsSelection,
+    SelectMode,
+    Record<string, JoinNullability>,
+    true,
+    never,
+    Record<string, unknown>[],
+    ColumnsSelection
+>;
+
+/**
+ * One inner join on a dynamic query, as the same query type.
+ *
+ * The constraint is the whole contract: `Q`'s own `innerJoin` must answer a
+ * `Q`, which the compiler checks at every call. A partial select (explicit
+ * fields) passes as itself — a join leaves its selection alone; a whole-table
+ * `select()` passes as a {@link JoinedSelect}, since a join does change its row.
+ */
+export function applyDynamicJoin<Q extends { innerJoin(table: PgTable, on: SQL): Q }>(query: Q, joinTable: PgTable, condition: SQL): Q {
+    return query.innerJoin(joinTable, condition);
 }
 
 /**
@@ -688,9 +707,10 @@ export class RelationService {
 
         if (relation.kind === "via") {
             const path = this.viaJoinPath(parentTable, relation);
+            const from: JoinedSelect = this.db.select().from(path.source).$dynamic();
             let query = path.joins.reduce(
                 (joined, { table, condition }) => applyDynamicJoin(joined, table, condition),
-                this.db.select().from(path.source).$dynamic()
+                from
             );
 
             // The parent row by every key column — a condition on the first
@@ -953,9 +973,10 @@ export class RelationService {
         if (relation.kind === "via") {
             const path = this.viaJoinPath(parentTable, relation);
             // Match every parent at once, each by its whole key.
+            const from: JoinedSelect = this.db.select().from(path.source).$dynamic();
             const results = await path.joins.reduce(
                 (joined, { table, condition }) => applyDynamicJoin(joined, table, condition),
-                this.db.select().from(path.source).$dynamic()
+                from
             ).where(narrowed(this.parentKeyCondition(path.source, parentPks, parentIds), narrowTarget));
             const resultMap = new Map<string, RelatedRow<Record<string, unknown>>>();
 
@@ -1148,7 +1169,7 @@ export class RelationService {
         if (relation.kind === "via") {
             const path = this.viaJoinPath(parentTable, relation);
             const source = path.source;
-            const throughPath = <Q>(query: Q): Q =>
+            const throughPath = <Q extends { innerJoin(table: PgTable, on: SQL): Q }>(query: Q): Q =>
                 path.joins.reduce((joined, { table, condition }) => applyDynamicJoin(joined, table, condition), query);
 
             const scope = narrowed(this.parentKeyCondition(source, parentPks, parentIds), narrowTarget);
@@ -1165,12 +1186,12 @@ export class RelationService {
                 const ranked = throughPath(
                     this.db.selectDistinct(rankedKeyFields(keys, parentKeys, order, window.totals ? targetKeys : undefined)).from(source).$dynamic()
                 ).where(scope).as(RANKED);
-                results = await throughPath(this.db.select().from(source).$dynamic())
+                results = await throughPath<JoinedSelect>(this.db.select().from(source).$dynamic())
                     .innerJoin(ranked, and(...keys.map((key, i) => eq(key, ranked[`k${i}`])))!)
                     .where(lte(ranked.rank, window.limit))
                     .orderBy(ranked.rank);
             } else {
-                const query = throughPath(this.db.select().from(source).$dynamic()).where(scope);
+                const query = throughPath<JoinedSelect>(this.db.select().from(source).$dynamic()).where(scope);
                 results = window?.orderBy?.length ? await query.orderBy(...order) : await query;
             }
             const resultMap = new Map<string, RelatedRow<Record<string, unknown>>[]>();

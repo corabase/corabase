@@ -342,7 +342,7 @@ export class RelationWriteService {
             await tx
                 .update(targetTable)
                 .set({ [fkField]: null })
-                .where(and(eq(fkCol, parentKeyValue), notInArray(targetIdCol as AnyPgColumn, parsedTargetIds as unknown[]), visible));
+                .where(and(eq(fkCol, parentKeyValue), notInArray(targetIdCol as AnyPgColumn, parsedTargetIds), visible));
 
             // Only the rows not already pointing here: rewriting a link that
             // is already in place is a statement and a change event for nothing.
@@ -350,7 +350,7 @@ export class RelationWriteService {
                 .update(targetTable)
                 .set({ [fkField]: parentKeyValue })
                 .where(and(
-                    inArray(targetIdCol as AnyPgColumn, parsedTargetIds as unknown[]),
+                    inArray(targetIdCol as AnyPgColumn, parsedTargetIds),
                     sql`${fkCol} IS DISTINCT FROM ${parentKeyValue}`,
                     visible
                 ));

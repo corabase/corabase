@@ -4430,3 +4430,18 @@ else's package (class 74).
 breaks 136 tests whose fixtures do exactly that, so it is a decision); an intake
 floor on the bundle's driver version; what "platform admin" means in the
 console.
+
+### Audit — 2026-12-19, the schema pipeline
+
+The weekly audit of `schema-pipeline`: the definition of a table, its DDL, the
+database commands, introspection, and what the schema endpoint serves.
+
+| Finding | Class | Fix and guard |
+|---|---|---|
+| `GET /api/schema/tables` served table `checks`, a generated column's expression and a rollup's `where` to every caller, anonymous ones included: raw SQL, and the names of `.private()` columns. The serializer spreads the fields it does not name, so the three fields added on 2026-12-07 were served without anyone deciding it. | 17 (a list kept by hand at every hop), on the fail-open side | Withheld from every view but the privileged one. `TABLE_FIELD_AUDIENCE` and `COLUMN_FIELD_AUDIENCE` in `schema-tables.ts` have a key per descriptor field, so a new field does not compile until it has an audience, and the serializer test holds the output to them. |
+| `cora doctor` called every table of a named database missing from the default one, and exited 1 with a fix that cannot clear it. One half of the check filtered to the default database's tables and the other half did not. | 2 (one predicate, several implementations) | The filter is applied once, at the top of `checkTablesVsDatabase`. `doctor-other-database-tables.test.ts`. |
+| Two rollups derived one trigger function, and a column rule and a table check derived one CHECK constraint: names joined with `_` from parts that may contain `_`. The second replaced the first with no error. | 35's neighbour: a derived name nobody checks for a second owner | `planRollups` and `planTableCheckConstraints` refuse a second owner of a name. `derived-name-collisions.test.ts`. Foreign-key and `.onUpdateNow()` trigger names over 63 bytes have the same gap and are left as a decision (shipped names are frozen). |
+| Introspection read `UNIQUE (tenant_id, lower(email))` as unique on `tenant_id`: the catalogue query joined keys to attributes, and an expression key has none. | 38 (a correct check over a lossily transformed copy) | The query skips indexes with expression keys and stops at `indnkeyatts`. `introspect-unique-index-keys.test.ts` runs it on a live catalogue. |
+| The staleness check stripped `//…` from each declaration before comparing, inside string literals too: a line holding a URL compared equal whatever followed the scheme. | 38 (a correct check over a lossily transformed copy) | The strip skips strings and templates. Three cases in `generated-schema-staleness.test.ts`. |
+| `--database ""` acted on the default database: an empty key fell through `||` to the default, where an unknown key fails closed. | 10 (a flag whose empty value grants instead of skipping) | `resolveDatabaseTarget` refuses a key that was passed and is empty. `database-target.test.ts`. |
+| Doctor and the push's NOT NULL remedy told people to write `isId` and `validation: { required: true }`, options `defineTable` does not have. | 5 (remediation text nobody tested) | Rewritten to the `col.*` spelling. `remediation-names-tables-api.test.ts` fails when a message in `server-postgres` names either again. Whether messages should say `config/resources.ts` or `backend/resources.ts` is left open: both are written across the packages. |

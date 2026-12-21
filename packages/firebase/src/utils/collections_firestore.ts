@@ -1,5 +1,5 @@
 import { deleteField, DocumentSnapshot } from "firebase/firestore";
-import { COLLECTION_PATH_SEPARATOR, sortProperties, stripCollectionPath, CollectionConfig, FirebaseCollectionConfig, Properties, Property } from "@corabase/cms-types";
+import { COLLECTION_PATH_SEPARATOR, sortProperties, stripCollectionPath, CollectionConfig, EnumValueConfig, EnumValues, FirebaseCollectionConfig, Properties, Property } from "@corabase/cms-types";
 
 export function buildCollectionId(idOrPath: string, parentCollectionSlugs?: string[], parentEntityIds?: string[]): string {
     if (!parentCollectionSlugs)
@@ -66,9 +66,9 @@ export const docToCollection = (doc: DocumentSnapshot): CollectionConfig => {
  * @returns Array of EnumValueConfig objects
  */
 function normalizeEnumValuesToArray(
-    enumValues: unknown,
+    enumValues: EnumValues,
     sortObjectFormat = false
-): unknown[] {
+): EnumValueConfig[] {
     if (Array.isArray(enumValues)) {
         // Already an array - preserve order! This order is intentional
         // (e.g., user reordered Kanban columns)
@@ -76,14 +76,14 @@ function normalizeEnumValuesToArray(
     } else if (typeof enumValues === "object" && enumValues !== null) {
         // Convert object to array format
         // Object keys don't have guaranteed order in Firestore, so we sort alphabetically
-        const entries = Object.entries(enumValues).map(([id, value]) =>
+        const entries: EnumValueConfig[] = Object.entries(enumValues).map(([id, value]) =>
             typeof value === "string"
                 ? {
                     id,
                     label: value
                 }
                 : {
-                    ...(value as object),
+                    ...value,
                     id
                 }
         );
@@ -110,22 +110,24 @@ function normalizePropertiesEnumValues(
     const result: Properties = {};
     Object.entries(properties).forEach(([key, property]) => {
         if (typeof property === "object" && property !== null) {
-            const normalizedProperty = { ...property } as Record<string, unknown>;
+            const normalizedProperty: Property = { ...property };
 
             // Handle direct enum values
-            if (normalizedProperty.enum) {
+            if ("enum" in normalizedProperty && normalizedProperty.enum) {
                 normalizedProperty.enum = normalizeEnumValuesToArray(
                     normalizedProperty.enum,
                     sortObjectFormat
                 );
             }
 
-            const propType = normalizedProperty.type ?? normalizedProperty.dataType;
+            // A collection stored by an older editor names the type `dataType`.
+            const legacyType: unknown = "dataType" in normalizedProperty ? normalizedProperty.dataType : undefined;
+            const propType: unknown = normalizedProperty.type ?? legacyType;
 
             // Handle array properties with enum values in "of"
-            if (propType === "array" && typeof normalizedProperty.of === "object" && normalizedProperty.of !== null) {
-                const ofProp = normalizedProperty.of as Record<string, unknown>;
-                if (ofProp.enum) {
+            if (propType === "array" && "of" in normalizedProperty && typeof normalizedProperty.of === "object" && normalizedProperty.of !== null) {
+                const ofProp = normalizedProperty.of;
+                if (!Array.isArray(ofProp) && "enum" in ofProp && ofProp.enum) {
                     normalizedProperty.of = {
                         ...ofProp,
                         enum: normalizeEnumValuesToArray(
@@ -137,15 +139,14 @@ function normalizePropertiesEnumValues(
             }
 
             // Handle map properties recursively
-            if (propType === "map" && normalizedProperty.properties) {
+            if (propType === "map" && "properties" in normalizedProperty && normalizedProperty.properties) {
                 normalizedProperty.properties = normalizePropertiesEnumValues(
-                    normalizedProperty.properties as Properties,
+                    normalizedProperty.properties,
                     sortObjectFormat
                 );
             }
 
-            // A copy of a `Property` with `enum` and `properties` rewritten in kind; the open record cannot say so.
-            result[key] = normalizedProperty as unknown as Property;
+            result[key] = normalizedProperty;
         } else {
             result[key] = property;
         }

@@ -1,9 +1,10 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import type { SDKTableClient } from "@corabase/types";
+import type { RestoreOptions, SDKTableClient, UpsertOptions, WriteOptions } from "@corabase/types";
 import type { AdminCollection, CorabaseContext, CollectionCallbacks } from "@corabase/cms-types";
 import { createDataChanges, type DataChanges } from "../src/hooks/data/dataChanges";
 import { buildContextData, createRowWriter, MAX_WRITE_DEPTH } from "../src/hooks/data/rowWrites";
 import type { SdkDataLayer } from "../src/hooks/data/sdkData";
+import { fakeSdkTable, fakeSdkTrash } from "./helpers/fakes";
 
 /**
  * The flat layer's single-row writes and `context.data`, over a stub
@@ -19,30 +20,61 @@ interface Sent {
     args: unknown[];
 }
 
-function stubAccessor(sent: Sent[], answer: (method: string) => unknown = () => ({ id: 1, title: "Saved" })) {
-    const record = (method: string) => async (...args: unknown[]) => {
+/**
+ * An accessor that records each write it is sent and resolves it with
+ * `answer` — `undefined` standing for a write asked not to return its row
+ * (`returning: false`), which the overloads below allow only for those.
+ */
+function stubAccessor(sent: Sent[], answer: (method: string) => Row | undefined = () => ({ id: 1, title: "Saved" })): SDKTableClient {
+    const write = async (method: string, args: unknown[]): Promise<Row | undefined> => {
         sent.push({ method, args });
         return answer(method);
     };
-    return {
+    /** A write whose contract is a row: the stub must have answered one. */
+    const writeRow = async (method: string, args: unknown[]): Promise<Row> => {
+        const row = await write(method, args);
+        if (row === undefined) throw new Error(`the stub answered no row for ${method}`);
+        return row;
+    };
+    const writeNothing = async (method: string, args: unknown[]): Promise<void> => {
+        await write(method, args);
+    };
+
+    function create(values: Row, id: string | number | undefined, options: WriteOptions & { returning: false }): Promise<Row | undefined>;
+    function create(values: Row, id?: string | number, options?: WriteOptions): Promise<Row>;
+    function create(...args: [Row, (string | number)?, WriteOptions?]): Promise<Row | undefined> {
+        return write("create", args);
+    }
+    function update(id: string | number, values: Row, options: WriteOptions & { returning: false }): Promise<Row | undefined>;
+    function update(id: string | number, values: Row, options?: WriteOptions): Promise<Row>;
+    function update(...args: [string | number, Row, WriteOptions?]): Promise<Row | undefined> {
+        return write("update", args);
+    }
+    function upsert(values: Row, options: UpsertOptions): Promise<Row | undefined>;
+    function upsert(values: Row, options?: UpsertOptions): Promise<Row>;
+    function upsert(...args: [Row, UpsertOptions?]): Promise<Row | undefined> {
+        return write("upsert", args);
+    }
+
+    return fakeSdkTable("tasks", {
         find: async () => ({ data: [], meta: { total: 0, limit: 50, offset: 0, hasMore: false } }),
         findById: async () => ({ id: 1, title: "Before" }),
-        create: record("create"),
-        update: record("update"),
-        delete: record("delete"),
-        upsert: record("upsert"),
-        trash: {
+        create,
+        update,
+        delete: (...args: [string | number, WriteOptions?]) => writeNothing("delete", args),
+        upsert,
+        trash: fakeSdkTrash("tasks", {
             find: async () => ({ data: [], meta: { total: 0, limit: 50, offset: 0, hasMore: false } }),
             count: async () => 0,
-            restore: record("trash.restore"),
-            restoreMany: record("trash.restoreMany"),
-            purge: record("trash.purge"),
-            purgeMany: record("trash.purgeMany")
-        }
-    };
+            restore: (...args: [string | number, RestoreOptions?]) => writeRow("trash.restore", args),
+            restoreMany: async (...args: [(string | number)[], RestoreOptions?]) => [await writeRow("trash.restoreMany", args)],
+            purge: (...args: [string | number, WriteOptions?]) => writeNothing("trash.purge", args),
+            purgeMany: (...args: [(string | number)[], WriteOptions?]) => writeNothing("trash.purgeMany", args)
+        })
+    });
 }
 
-function layerOver(accessor: object, callbacks?: CollectionCallbacks, changes: DataChanges = createDataChanges()) {
+function layerOver(accessor: SDKTableClient, callbacks?: CollectionCallbacks, changes: DataChanges = createDataChanges()) {
     const slugs: string[] = [];
     const tasks: AdminCollection = {
         slug: "tasks",
@@ -54,10 +86,7 @@ function layerOver(accessor: object, callbacks?: CollectionCallbacks, changes: D
         data: {
             table: (slug: string) => {
                 slugs.push(slug);
-                // A stub answers per method, `undefined` included (as a `returning:
-                // false` write does), and a class instance whose methods read
-                // `this`; SDKTableClient's overloads type neither on an object.
-                return accessor as unknown as SDKTableClient;
+                return accessor;
             }
         } as SdkDataLayer["data"],
         changes,
@@ -88,7 +117,7 @@ describe("createRowWriter", () => {
 
     it("runs afterSaveError on a failed write in a collection whose only callback it is", async () => {
         const errors: string[] = [];
-        const accessor = { ...stubAccessor([]), update: async () => Promise.reject(new Error("refused")) };
+        const accessor: SDKTableClient = { ...stubAccessor([]), update: async () => Promise.reject(new Error("refused")) };
         const { layer } = layerOver(accessor, {
             afterSaveError: ({ error }) => {
                 errors.push(error instanceof Error ? error.message : String(error));
@@ -179,7 +208,11 @@ describe("buildContextData", () => {
                 return this.#rows.length;
             }
         }
-        const { layer } = layerOver(new Accessor());
+        // The rest of the client, every member throwing, on the instance itself:
+        // `count` stays the prototype's method that reads `this`.
+        const { find: _find, count: _count, ...rest } = fakeSdkTable("tasks");
+        const accessor: SDKTableClient = Object.assign(new Accessor(), rest);
+        const { layer } = layerOver(accessor);
         const { count } = buildContextData(layer, context).table("tasks");
         await expect(count!()).resolves.toBe(1);
     });

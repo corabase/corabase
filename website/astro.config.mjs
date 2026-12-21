@@ -5,10 +5,14 @@ import react from "@astrojs/react";
 import sitemap from "@astrojs/sitemap";
 import path from "node:path";
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import starlight from "@astrojs/starlight";
 import mdx from "@astrojs/mdx";
 import yaml from "@rollup/plugin-yaml";
 import tailwindcss from "@tailwindcss/vite";
+import pageCss from "./integrations/page-css.mjs";
+import rehypeTrailingSlash from "./integrations/rehype-trailing-slash.mjs";
 
 /**
  * Whether the built page asks engines not to index it.
@@ -24,9 +28,65 @@ function builtPageIsNoindex(page) {
     return /<meta\s+name="robots"\s+content="[^"]*noindex/.test(fs.readFileSync(file, "utf8"));
 }
 
+/**
+ * When each English docs page and blog post last changed, from git, for the
+ * sitemap's `<lastmod>`: route → ISO date of the newest commit to its file.
+ *
+ * Without it the sitemap gave a crawler no reason to fetch again a page it
+ * already held. On 2026-12-21 Google still served /docs/ai/mcp/ from before the
+ * rename (its snippet read "@rebasepro/mcp"), and "corabase mcp" found three MCP
+ * directories listing the package but not the page itself.
+ *
+ * Content files only. A marketing page is assembled from a route, a component
+ * and four locale files, so no one file's date is the page's, and a wrong
+ * lastmod teaches Google to ignore all of them. A shallow clone would date
+ * every file to its single commit, so it gets no dates, and so does a build
+ * with no git at all.
+ */
+function contentLastModified() {
+    const dates = new Map();
+    const git = (...args) => execFileSync("git", args, {
+        cwd: fileURLToPath(new URL(".", import.meta.url)),
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "ignore"]
+    });
+    try {
+        if (git("rev-parse", "--is-shallow-repository").trim() !== "false") return dates;
+        // Newest commit first, so the first date a file is seen with is its last
+        // change. A merge lists what it brought onto its first parent: without
+        // that, a page a merge commit itself added (the 0.41 → 0.42 upgrade
+        // guide) had no date at all.
+        const log = git("log", "--format=%x00%cI", "--name-only", "--relative", "--diff-merges=first-parent", "--", "src/content/docs/docs", "src/content/blog");
+        let date;
+        for (const line of log.split("\n")) {
+            if (line.startsWith("\0")) {
+                date = line.slice(1);
+                continue;
+            }
+            const file = line.match(/^src\/content\/(docs\/docs|blog)\/(.+)\.mdx?$/);
+            if (!file || !date) continue;
+            const slug = file[2].replace(/(^|\/)index$/, "").toLowerCase();
+            const route = `/${file[1] === "blog" ? "blog" : "docs"}/${slug ? `${slug}/` : ""}`;
+            if (!dates.has(route)) dates.set(route, date);
+        }
+    } catch {
+        return new Map();
+    }
+    return dates;
+}
+
+/** @type {Map<string, string> | undefined} */
+let contentDates;
+
 // https://astro.build/config
 export default defineConfig({
     site: "https://corabase.dev",
+    markdown: {
+        // Links in the docs and the blog name the slashed URL the host serves;
+        // see integrations/rehype-trailing-slash.mjs.
+        rehypePlugins: [rehypeTrailingSlash]
+    },
     integrations: [
         react({
             experimentalReactChildren: true
@@ -425,6 +485,12 @@ export default defineConfig({
              * private page needs nothing here.
              */
             filter: (page) => !builtPageIsNoindex(page),
+            // See contentLastModified(). Read once, on the first URL.
+            serialize(item) {
+                contentDates ??= contentLastModified();
+                const lastmod = contentDates.get(new URL(item.url).pathname);
+                return lastmod ? { ...item, lastmod } : item;
+            },
             i18n: {
                 defaultLocale: 'en',
                 locales: {
@@ -436,15 +502,22 @@ export default defineConfig({
                     pt: 'pt',
                 },
             },
-        })
+        }),
+        // Inlines each built page's own CSS and makes the shared stylesheets
+        // non-blocking. See integrations/page-css.mjs; checked by
+        // `pnpm run check:page-css`.
+        pageCss()
     ],
     build: {
-        // The only render-blocking resource left on the landing page was the
-        // 28.5KB stylesheet, costing a full round trip before anything could
-        // paint. Inlining trades the cross-page stylesheet cache for one fewer
-        // hop on first paint, which is the right trade for a marketing site
-        // where most visits are a cold single page view.
-        inlineStylesheets: "always"
+        // Astro's default: a stylesheet under 4KB is inlined, anything larger
+        // is one hashed file under /_astro/ (cached for a year, immutable, in
+        // firebase.json). `"always"` was chosen when the stylesheet was 28.5KB;
+        // by 2026-12 it was 338KB on a marketing page and 607KB on a docs page,
+        // pasted into every one of 1,818 pages: 1.05GB of the 1.4GB build, no
+        // cache between pages, and a CSS change rewrote every page on deploy.
+        // Each page still paints without waiting for these files: pageCss()
+        // inlines the rules its own markup uses.
+        inlineStylesheets: "auto"
     },
     vite: {
         build: {

@@ -74,6 +74,10 @@ interface Logo {
     invert: boolean;
     height?: number;
     type: "startups" | "agencies" | "companies";
+    // One of the featured logos is always on screen: the carousel never swaps out
+    // the last one showing. They are also the first five, so they are the row a
+    // visitor sees before the script runs.
+    featured?: boolean;
 }
 
 // A logo earns its place by being a company a reader knows, or one that is plainly
@@ -91,7 +95,8 @@ const allLogos: Logo[] = [
         src: "/img/logos/google.svg",
         invert: true,
         height: 30,
-        type: "companies"
+        type: "companies",
+        featured: true
     },
     {
         key: "microsoft",
@@ -101,7 +106,8 @@ const allLogos: Logo[] = [
         src: "/img/logos/microsoft.svg",
         invert: true,
         height: 26,
-        type: "companies"
+        type: "companies",
+        featured: true
     },
     {
         key: "ikea",
@@ -111,7 +117,8 @@ const allLogos: Logo[] = [
         src: "/img/logos/ikea.svg",
         invert: true,
         height: 30,
-        type: "companies"
+        type: "companies",
+        featured: true
     },
     {
         key: "atecspine",
@@ -122,7 +129,8 @@ const allLogos: Logo[] = [
         src: "/img/logos/atecspine.png",
         invert: false,
         height: 46,
-        type: "companies"
+        type: "companies",
+        featured: true
     },
     {
         key: "gft",
@@ -133,7 +141,8 @@ const allLogos: Logo[] = [
         src: "/img/logos/gft.svg",
         invert: true,
         height: 26,
-        type: "companies"
+        type: "companies",
+        featured: true
     },
     {
         key: "teamglobalexpress",
@@ -271,12 +280,22 @@ const initialLogos = filteredLogos.slice(0, 5);
 <script define:vars={{ allLogos: filteredLogos, INTRINSIC, LOGO_IMG_CLASSES, LOGO_TEXT_CLASSES }}>
     document.addEventListener('astro:page-load', () => {
         const container = document.getElementById('logo-container');
-        if (!container) return;
+        // One rotation per row. A client-side navigation can run this inline script
+        // again and add a second listener, and two timers on one row swapped over
+        // each other: a logo showed twice, and the guard below could be outrun.
+        if (!container || container.dataset.rotating) return;
+        container.dataset.rotating = 'true';
 
         let currentLogoKeys = Array.from(container.querySelectorAll('.logo-item')).map(el => el.dataset.key);
         let lastReplacedIndex = -1;
+        // One swap at a time, held until the new logo has faded in, so every logo
+        // in the row is fully shown whenever the next swap is chosen. A throttled
+        // background tab can fire a tick before the last swap has finished.
+        let swapping = false;
 
         const intervalId = setInterval(() => {
+            if (swapping) return;
+
             const allElements = Array.from(container.children);
             const nonHoveredIndices = allElements
                 .map((el, index) => ({ el, index }))
@@ -290,6 +309,16 @@ const initialLogos = filteredLogos.slice(0, 5);
                 possibleIndices = nonHoveredIndices.filter(index => index !== lastReplacedIndex);
             }
 
+            // Keep a featured logo on screen: when only one is showing, its slot is
+            // not a candidate, so it never fades out until another has come in.
+            const featuredIndices = allElements
+                .map((el, index) => allLogos.some(logo => logo.key === el.dataset.key && logo.featured) ? index : -1)
+                .filter(index => index !== -1);
+            if (featuredIndices.length === 1) {
+                possibleIndices = possibleIndices.filter(index => index !== featuredIndices[0]);
+            }
+            if (possibleIndices.length === 0) return;
+
             const logoToReplaceIndex = possibleIndices[Math.floor(Math.random() * possibleIndices.length)];
             lastReplacedIndex = logoToReplaceIndex;
 
@@ -302,6 +331,7 @@ const initialLogos = filteredLogos.slice(0, 5);
             if (!oldElement) return;
 
             // Animate out old element
+            swapping = true;
             oldElement.style.opacity = '0';
             oldElement.style.transform = 'translateY(-20px)';
 
@@ -361,6 +391,9 @@ const initialLogos = filteredLogos.slice(0, 5);
                 // Animate in the new element
                 newElement.style.opacity = '1';
                 newElement.style.transform = 'translateY(0)';
+
+                // The next swap may start once this one has faded in (0.5s).
+                setTimeout(() => { swapping = false; }, 600);
             };
 
             // Prefer transitionend; fallback in case it doesn't fire

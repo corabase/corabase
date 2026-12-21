@@ -69,7 +69,10 @@ so: each instance then installs them as it starts, with `npm ci` (or
   bundle's dependencies and the image's own copies are linked in, so your
   version of them does not apply. Other `@corabase/*` packages, such as the
   database driver, install from your `package.json` like any dependency.
-  `typescript` and `tsx` are removed too; they are build tools.
+  `typescript` and `tsx` are removed too; they are build tools. The
+  top-level copies of the linked-in packages are also left out of the upload,
+  since the runtime would delete them at start; a copy nested under another
+  package is that package's own and is uploaded with it.
 - **Private packages need an `.npmrc`.** `cora build` copies the project's
   `.npmrc` (and `backend/.npmrc`) into the bundle, so the install uses the same
   registry settings as your machine. Every credential in it must be an
@@ -85,7 +88,15 @@ so: each instance then installs them as it starts, with `npm ci` (or
   cora cloud env set NPM_TOKEN=ghp_… --secret
   ```
 
-The bundle upload is capped at 1 GB, compressed.
+The bundle upload is capped at 1 GB, compressed, counting both layers below.
+
+**A redeploy uploads unchanged dependencies once.** When the dependencies are
+installed into the bundle, `cora cloud deploy` uploads them as a separate layer,
+named by a hash of their contents and the platform they were installed for, and
+only when the project does not hold that layer yet. The rest of the bundle is
+uploaded on every deploy, so a deploy that changes only your code sends only
+your code. A bundle uploaded without its dependencies goes up as one archive, as
+before.
 
 **Native modules are refused.** A package that ships a compiled `.node` binary
 cannot load on the managed runtime. `cora build` warns about it, and

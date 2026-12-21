@@ -46,8 +46,8 @@ import { deployFrameworkVersion, driftSentence, readFrameworkDrift } from "./fra
 import { appKeyPayload, mintMissingAppKey, reportMintedAppKey } from "./init";
 import {
     readBundleManifest,
-    packBundleForUpload,
-    uploadBundle,
+    packAndUploadBundle,
+    controlPlaneBundleApi,
     bundleDeployBody,
     bundleCommit,
     declaredAppsFrom,
@@ -646,18 +646,25 @@ async function uploadAndTrigger(opts: {
     let bundleId: string;
     try {
         bundleId = await withTempArchive("corabase-bundle", async (tarPath) => {
-            const packed = await packBundleForUpload(bundleDir, tarPath, manifest);
-            opts.onPacked?.();
-            if (packed.modulesLeftOut) {
+            const uploaded = await packAndUploadBundle({
+                bundleDir,
+                manifest,
+                workDir: path.dirname(tarPath),
+                // Read before each request rather than once, as the single
+                // upload did: a slow first layer must not leave the second
+                // holding a token that expired while it waited.
+                api: controlPlaneBundleApi(url, () => uploadToken(client, url), projectId),
+                onPacked: opts.onPacked,
+                progress: (line) => progress(chalk.gray(`  ${line}`))
+            });
+            if (uploaded.modulesLeftOut) {
                 warn(
                     "This bundle's dependencies would take it past the upload limit, so they were left out: " +
                     "each new instance installs them when it starts, which adds about a minute.",
                     "Shrink the declared dependencies to get that minute back."
                 );
             }
-            const sizeMb = (packed.bytes / 1024 / 1024).toFixed(1);
-            progress(chalk.gray(`  Uploading bundle (${sizeMb} MB)...`));
-            return uploadBundle(url, await uploadToken(client, url), projectId, tarPath);
+            return uploaded.bundleId;
         });
     } catch (e) {
         fail(e instanceof Error ? e.message : String(e));

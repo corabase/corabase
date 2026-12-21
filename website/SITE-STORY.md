@@ -578,9 +578,40 @@ there once. Do not re-implement any of them inline on a page.
 - **Meta titles are `<Page> — Corabase Postgres BaaS`**, em dash: a new name alone says nothing about what the product is, in search or in model answers, so the suffix carries the category (2026-11-24; the reason then was that "Corabase" lost to git rebase, and the name became Corabase on 2026-11-30). `Layout.astro`'s default
   title, description and the Organization JSON-LD read `index.meta.*`; a page
   that sets no meta gets the home page's, never a stale string of its own.
+- **A page that owns a branded query opens with it.** On 2026-12-21 Google put
+  corabase.dev first for "corabase cms" and "corabase studio", whose titles open
+  on those words, and nowhere in the top ten for "corabase mcp" or "corabase
+  cli", whose pages were titled "MCP Server" and "CLI and dev tooling". So the
+  owner of a query in the table below opens its meta title (and, in the docs,
+  its H1) with that query: `Corabase MCP & AI agents — …`, `Corabase CLI
+  (cora) — …`. The category suffix gives way; the description carries the
+  category instead. Google also reads "corabase" as a misspelling of CoreBase,
+  so every page, docs included, carries the Organization JSON-LD from
+  `src/data/organization.ts`, and each npm package's `homepage` (and the MCP
+  registry's `websiteUrl` in `packages/mcp/server.json`) names the page that
+  owns its query: the directories that list `@corabase/mcp` outranked us for our
+  own name, and linked to the home page.
+
+  | Query | Owner | Google, 2026-12-21 |
+  |-------|-------|--------------------|
+  | corabase | `/` | 1st |
+  | corabase mcp · corabase mcp server · @corabase/mcp | `/docs/ai/mcp/`, then `/ai/` | not in top 10 · 4th |
+  | corabase claude · corabase connector | `/docs/ai/corabase-connector/` | 1st |
+  | corabase cli · cora cli | `/cli/`, `/docs/cli/` | not in top 10 |
+  | corabase cms | `/cms/` | 1st |
+  | corabase studio | `/studio/` | 1st |
+  | corabase cloud | `/cloud/` | not in top 10 (corebase.cloud first) |
+  | corabase postgres | `/` | not in top 10 (the GitHub repo first) |
+  | corabase supabase · corabase vs supabase | `/corabase-vs-supabase/` | not in top 10 |
+  | corabase rls · corabase rls check | `/rls-check/` | not in top 10 (npm's `@corabase/rls-check` first) |
+
+  Measure with `&hl=en&gl=us&pws=0`, which turns personalisation off. The order
+  is what matters, not the exact position.
 - **Only the GitHub org is a real social handle.** `@corabase` on X is an
   unrelated account, `x.com/rebaseco` does not exist, and the LinkedIn page that
   was in `sameAs` is Corabase Australia. Do not add a handle you have not opened.
+  `sameAs` also names the npm scope (`npmjs.com/org/corabase`), opened 2026-12-21:
+  a package registry, not a social account, and ours.
 
 **Trap, recorded because it cost most of a day:** Astro's dev server serves stale
 component style modules after edits. A rule that appears not to apply is usually

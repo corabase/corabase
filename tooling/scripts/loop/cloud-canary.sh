@@ -8,6 +8,9 @@
 #     --cli <command>    the CLI to drive, as a user has it (default: rebase, the
 #                        globally installed one)
 #     --keep             leave the scaffold on disk (default: only logs/ is kept)
+#     --hold             after the checks, wait while <scratch-dir>/HOLD exists
+#                        (at most 30 minutes) so a person can sign into the admin;
+#                        remove the file to go on. The teardown still runs.
 #
 # It leaves nothing behind in the cloud. Each run creates its own project,
 # `loop-canary-<UTC date>`, in the Corabase Team organization, and deletes it when
@@ -33,17 +36,20 @@ set -uo pipefail
 SLUG="loop-canary-$(date -u +%Y%m%d)"   # this run's project; created and deleted here
 CANARY_SLUG_RE='^loop-canary(-[0-9]{8})?$'   # the only slugs this script may touch
 ORG_NAME="Corabase Team"                      # test projects go here, never in a client's org
-HOST="https://$SLUG.rebase.website"
+HOST="https://$SLUG.corabase.net"            # the host the docs name (deployment/cloud.md)
+OLD_HOST="https://$SLUG.rebase.website"      # the pre-rename host: must still answer
 
 DIR="${1:-}"
 [ -n "$DIR" ] || { sed -n '2,25p' "$0"; exit 2; }
 shift
 CLI="rebase"
 KEEP=0
+HOLD=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --cli) CLI="$2"; shift 2 ;;
         --keep) KEEP=1; shift ;;
+        --hold) HOLD=1; shift ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -224,6 +230,10 @@ else r="FAIL(/=$page health=$health auth/config=$auth anonymous posts=$anon, wan
 record http "$(( $(date +%s) - start ))" "$r"
 
 start=$(date +%s)
+old="$(curl -s -m 20 "$OLD_HOST/health" | jget status)"
+record old-host "$(( $(date +%s) - start ))" "$([ "$old" = ok ] && echo ok || echo "FAIL($OLD_HOST/health=${old:-no answer}, want ok)")"
+
+start=$(date +%s)
 asset="$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' "$APP/frontend/dist/index.html" 2>/dev/null | head -1)"
 served="$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' "$LOGS/index.html" 2>/dev/null | head -1)"
 if [ -z "$asset" ]; then r="FAIL(no entry script in the local build)"
@@ -261,5 +271,15 @@ record error-lines 0 "ok (${errors:-?} error/warning line(s) since $DEPLOY_AT; $
 start=$(date +%s)
 rows="$(cloud db query "select count(*) from posts" | jget results.0.rows.0.count)"
 record db-query "$(( $(date +%s) - start ))" "$([ -n "$rows" ] && echo "ok (posts: $rows)" || echo "FAIL(no answer to select count(*) from posts)")"
+
+# ── 7. optional: hold the live project for checks by hand ─────────────────
+if [ "$HOLD" = 1 ]; then
+    : > "$DIR/HOLD"
+    echo "── hold: $HOST is live; remove $DIR/HOLD to tear down (30 min at most)"
+    start=$(date +%s)
+    while [ -e "$DIR/HOLD" ] && [ $(( $(date +%s) - start )) -lt 1800 ]; do sleep 5; done
+    rm -f "$DIR/HOLD"
+    record hold "$(( $(date +%s) - start ))" ok
+fi
 
 finish

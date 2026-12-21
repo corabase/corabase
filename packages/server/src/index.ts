@@ -804,7 +804,7 @@ export type { ContractRoutesConfig } from "./api/contract-routes";
 // What the chart and the control plane must agree on about the pod. Exported so
 // the control plane conforms by construction; the chart is held to it by
 // `tooling/scripts/check-chart.mjs`, which cannot import TypeScript.
-export { RUNTIME_LIVENESS_PATH, RUNTIME_PROBE_PATHS, TOPOLOGY_ENV_VARS, RUNTIME_PRESTOP_DRAIN_SECONDS, RUNTIME_STARTUP_BUDGET_SECONDS, RUNTIME_BUNDLE_MOUNT, RUNTIME_DEFAULT_MAX_BODY_SIZE } from "./deploy/pod-contract";
+export { RUNTIME_LIVENESS_PATH, RUNTIME_PROBE_PATHS, TOPOLOGY_ENV_VARS, RUNTIME_PRESTOP_DRAIN_SECONDS, RUNTIME_STARTUP_BUDGET_SECONDS, RUNTIME_DATABASE_WAIT_ENV, RUNTIME_MAX_DATABASE_WAIT_SECONDS, RUNTIME_BUNDLE_MOUNT, RUNTIME_DEFAULT_MAX_BODY_SIZE } from "./deploy/pod-contract";
 /** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { RUNTIME_HEALTH_PATH, isTopologyEnvVar, RUNTIME_MIN_TERMINATION_GRACE_SECONDS } from "./deploy/pod-contract";
 /** @internal Not part of the public API; kept at runtime for deployed bundles. */

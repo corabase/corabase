@@ -1119,8 +1119,8 @@ export class PostgresBackendDriver implements DataDriver {
             typeof r === "string" ? r : String((r as { id?: unknown })?.id ?? r));
         const bypass = !this.user || callerRoles.some(r => bypassRoles.includes(r));
 
-        const { tenants, complete } = bypass
-            ? { tenants: [] as unknown[], complete: true }
+        const { tenants, complete }: { tenants: unknown[]; complete: boolean } = bypass
+            ? { tenants: [], complete: true }
             : await this.resolveCallerTenants(tenant);
 
         const decision = resolveTenantWrite({

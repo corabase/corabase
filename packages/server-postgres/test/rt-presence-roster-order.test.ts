@@ -17,7 +17,6 @@
  */
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import { RealtimeService } from "../src/services/realtimeService";
 import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
@@ -59,9 +58,7 @@ describe("the shared presence roster", () => {
             if (gate && text.includes("INSERT INTO cora.channel_presence")) await gate;
             return execute(query);
         }) as typeof handle.execute;
-        // PGlite's drizzle database stands in for node-postgres's: the service names NodePgDatabase,
-        // whose `$client` is a pg pool, and no typed bridge between the two exists.
-        service = new RealtimeService(handle as unknown as NodePgDatabase<Record<string, unknown>>, new FixtureTableRegistry());
+        service = new RealtimeService(handle, new FixtureTableRegistry());
         await service.configureChannelBus(new SilentBus());
     }, 60_000);
 

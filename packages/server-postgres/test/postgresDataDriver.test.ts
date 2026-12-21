@@ -4,10 +4,11 @@ import { AuthenticatedPostgresBackendDriver, PostgresBackendDriver } from "../sr
 import { RealtimeService } from "../src/services/realtimeService";
 import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
 import { FixtureTableRegistry } from "./helpers/tables";
-import { isSQLAdmin, type CorabaseServerClient, type User } from "@corabase/types";
+import { isSQLAdmin, type User } from "@corabase/types";
 import { type LegacyPostgresCollectionConfig } from "@corabase/common/migrate";
 import { recordingDb, type RecordedQuery } from "./helpers/spg-b-recording-db";
 import { tableMetadata, testUser } from "./helpers/spg-b-fixtures";
+import { refusingStorageSource, serverClientStandIn } from "./helpers/server-client-stand-in";
 
 const collection = (slug: string, extra: Partial<LegacyPostgresCollectionConfig> = {}): LegacyPostgresCollectionConfig => ({
     slug,
@@ -155,7 +156,9 @@ describe("PostgresBackendDriver", () => {
 
         it("should set app.user_roles handling array of objects correctly", async () => {
             // Deliberately invalid: `roles` is `string[]`, and the normalisation under test accepts `{ id }` objects too.
-            const user = { ...testUser({ uid: "test-user-123", email: "test@example.com" }), roles: [{ id: "admin" }, { id: "editor" }] } as unknown as User;
+            // Simulates malformed input: a valid user whose roles are rewritten at runtime.
+            const user = testUser({ uid: "test-user-123", email: "test@example.com" });
+            Reflect.set(user, "roles", [{ id: "admin" }, { id: "editor" }]);
             const authDelegate = await authed(user);
 
             jest.spyOn(PostgresBackendDriver.prototype, "fetchCollection").mockResolvedValueOnce([]);
@@ -184,7 +187,10 @@ describe("PostgresBackendDriver", () => {
 
         it("should gracefully handle completely null or undefined user objects", async () => {
             // Deliberately invalid: `null` where a `User` belongs, which the driver must read as anonymous.
-            const authDelegate = await authed(null as unknown as User);
+            // Simulates malformed input: a caller's user, cleared at runtime.
+            const caller = { user: testUser({ uid: "u1" }) };
+            Reflect.set(caller, "user", null);
+            const authDelegate = await authed(caller.user);
 
             jest.spyOn(PostgresBackendDriver.prototype, "fetchCollection").mockResolvedValueOnce([]);
 
@@ -553,7 +559,9 @@ describe("PostgresBackendDriver", () => {
 
         it("should handle role objects missing the id field by falling back to String()", async () => {
             // Deliberately invalid: `roles` is `string[]`, and the fallback under test handles whatever else arrives.
-            const user = { ...testUser({ uid: "u1" }), roles: [{ name: "viewer" }, 42, null] } as unknown as User;
+            // Simulates malformed input: a valid user whose roles are rewritten at runtime.
+            const user = testUser({ uid: "u1" });
+            Reflect.set(user, "roles", [{ name: "viewer" }, 42, null]);
             const authDelegate = await authed(user);
 
             jest.spyOn(PostgresBackendDriver.prototype, "fetchCollection").mockResolvedValueOnce([]);
@@ -702,11 +710,9 @@ table_name: "users" }])
     });
 
     describe("storageSource in hooks", () => {
-        const mockStorage = { key: "mockStorage" };
-        // A `CorabaseServerClient` needs auth, email, sql, buckets and an admin
-        // SDK; these tests read `client.storage` alone, and server-postgres has
-        // no builder for a whole client, so this is the one stand-in.
-        const storageOnlyClient = { storage: mockStorage } as unknown as CorabaseServerClient;
+        const mockStorage = refusingStorageSource();
+        // These tests read `client.storage` alone; every other member refuses.
+        const storageOnlyClient = serverClientStandIn({ storage: mockStorage });
 
         beforeEach(() => {
             delegate.client = storageOnlyClient;

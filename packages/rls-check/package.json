@@ -14,7 +14,7 @@
     "supabase",
     "policy"
   ],
-  "homepage": "https://corabase.dev",
+  "homepage": "https://corabase.dev/rls-check/",
   "bugs": {
     "url": "https://github.com/corabase/corabase/issues"
   },

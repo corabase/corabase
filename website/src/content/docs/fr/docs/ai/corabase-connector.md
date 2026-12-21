@@ -1,8 +1,8 @@
 ---
-sourceHash: 709ec64be5e229ab
+sourceHash: 42a6650d6f0725d4
 title: Connecter Claude à Corabase
 sidebar_label: Connecteur Corabase
-description: Un seul connecteur MCP pour tous vos projets Corabase, sur Corabase Cloud ou auto-hébergés — ajoutez-le une fois dans Claude, connectez-vous avec votre compte Corabase, et lisez, déployez et modifiez vos projets avec les accès dont vous disposez dans la console, chaque modification étant préalablement confirmée.
+description: Le connecteur MCP Corabase, un seul pour tous vos projets Corabase, sur Corabase Cloud ou auto-hébergés — ajoutez-le une fois dans Claude, connectez-vous avec votre compte Corabase, et lisez, déployez et modifiez vos projets avec les accès dont vous disposez dans la console, chaque modification étant préalablement confirmée.
 ---
 
 Le connecteur Corabase est un serveur MCP unique pour tous les projets Corabase que vous exécutez : sur Corabase Cloud et sur vos propres serveurs. Vous l'ajoutez une fois dans Claude, vous vous connectez avec votre compte Corabase, et Claude peut voir vos projets, lire leurs logs, les déployer et effectuer des rollbacks, définir leurs variables d'environnement, ainsi que lire et modifier leurs données. Il fonctionne dans Claude sur le web, l'application de bureau et mobile.

@@ -72,9 +72,11 @@ describe("rowOfAdminRow", () => {
     });
 
     it("hands a record that was not found no columns", () => {
-        // Deliberately invalid: a record that was not found carries no `values`,
-        // which `Entity` requires, and that is the case under test.
-        const missing = { id: "gone", path: "tasks" } as unknown as AdminRow;
+        // A record that was not found carries no `values` at runtime, which
+        // `AdminRow` requires. Build a valid record and take `values` away the way
+        // malformed data arrives — at runtime, not by lying to the type checker.
+        const missing: AdminRow = { id: "gone", path: "tasks", values: {} };
+        Reflect.deleteProperty(missing, "values");
         expect(rowOfAdminRow(missing, tasks)).toEqual({});
     });
 });

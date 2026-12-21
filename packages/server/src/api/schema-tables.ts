@@ -51,7 +51,8 @@ import { logger } from "../utils/logger";
  * | structured `rls.rules` | everyone served the table; a non-privileged person under `"granted"` only the rules that can apply to their roles (see {@link ruleAppliesTo}), the rest dropped |
  * | raw SQL in a rule (`using`, `withCheck`, a `policy.raw` node) | administrators and `schema:read` holders; everyone else gets a {@link RedactedSecurityRule} |
  * | `rls.policies`, `rls.junctions` (compiled policies) | administrators and `schema:read` holders |
- * | `view.query`, `indexes` | administrators and `schema:read` holders |
+ * | `view.query`, `indexes`, `checks` | administrators and `schema:read` holders |
+ * | a generated column's `expression`, a rollup's `where` | administrators and `schema:read` holders; everyone else is told the column is generated (`expression: ""`) or a rollup, and not how: the SQL may name a column they are not served |
  * | `auth.roles`, `auth.scopes` (labels) | administrators, `schema:read` and `users:read` holders |
  * | `hooks`, column `transforms`, `auth.hooks` | everyone served the table but a non-privileged person under `"granted"` and an anonymous caller (presence flags; code never leaves the server, and the panel reads none of them) |
  * | `metadata`, `softDelete`, `tenant`, `history`, `search` | everyone served the table: the panel renders and gates from them (`metadata` is public to the callers served the table by definition) |
@@ -455,6 +456,96 @@ function servedRelation(
     };
 }
 
+/**
+ * Who is served each field of a descriptor, decided once per field.
+ *
+ * `serializeTable` spreads what it does not name, so a field added to
+ * `TableDescriptor` or `ColumnDescriptor` would be served to every caller
+ * without anyone deciding it: that is how table `checks` and a generated
+ * column's expression reached anonymous callers. These two records have a key
+ * for every field, so adding one does not compile until it is given an
+ * audience here, and `schema-tables-serializer.test.ts` holds the serializer
+ * to what they say.
+ *
+ * - `served`: everyone served the table (or the column);
+ * - `redacted`: everyone, with the part only a privileged view may read removed;
+ * - `privileged`: administrators and `schema:read` holders.
+ *
+ * @group Schema
+ */
+export type DescriptorFieldAudience = "served" | "redacted" | "privileged";
+
+export const TABLE_FIELD_AUDIENCE: { [K in keyof Required<TableDescriptor>]: DescriptorFieldAudience } = {
+    name: "served",
+    slug: "served",
+    table: "served",
+    schema: "served",
+    database: "served",
+    kind: "served",
+    description: "served",
+    columns: "redacted",
+    primaryKey: "served",
+    relations: "redacted",
+    rls: "redacted",
+    tenant: "served",
+    softDelete: "served",
+    history: "served",
+    search: "redacted",
+    indexes: "privileged",
+    checks: "privileged",
+    view: "redacted",
+    auth: "redacted",
+    hooks: "redacted",
+    strictWrites: "served",
+    metadata: "served"
+};
+
+export const COLUMN_FIELD_AUDIENCE: { [K in keyof Required<ColumnDescriptor>]: DescriptorFieldAudience } = {
+    key: "served",
+    column: "served",
+    type: "served",
+    nullable: "served",
+    primaryKey: "served",
+    unique: "served",
+    default: "served",
+    generated: "redacted",
+    rollup: "redacted",
+    readOnly: "served",
+    private: "served",
+    access: "served",
+    stamp: "served",
+    validate: "served",
+    oneOf: "served",
+    description: "served",
+    storage: "served",
+    semantic: "served",
+    vectorIndex: "served",
+    json: "served",
+    element: "served",
+    transforms: "redacted",
+    foreignKeyOf: "redacted",
+    derived: "served"
+};
+
+/**
+ * A column without the SQL a caller who may not see SQL is not served: the
+ * expression of a generated column and the `where` of a rollup. Both can name
+ * a column the caller is not described (a `.private()` one, one closed to
+ * their roles) and a rollup's `where` can be `policy.raw`. The facts the panel
+ * renders from stay: that the column is generated, and what a rollup
+ * aggregates.
+ */
+function withoutColumnSql(column: ColumnDescriptor, view: SchemaView): ColumnDescriptor {
+    if (view.privileged) return column;
+    let served = column;
+    if (served.generated !== undefined) served = { ...served, generated: { expression: "" } };
+    if (served.rollup?.where !== undefined) {
+        const { where: _where, ...rollup } = served.rollup;
+        served = { ...served, rollup };
+    }
+    return served;
+}
+
 function servedRls(rls: RlsDescriptor, view: SchemaView, policies: TablePolicies | undefined): RlsDescriptor {
     const { policies: _policies, junctions: _junctions, ...base } = rls;
     if (!view.privileged) {
@@ -487,7 +578,7 @@ function serializeTable(
         .filter(column => columnServed(column, view.viewer))
         .filter(column => !withheldKeys.has(column.key))
         .map(column => {
-            let served = column;
+            let served = withoutColumnSql(column, view);
             if (!hookFlags && served.transforms !== undefined) {
                 const { transforms: _transforms, ...rest } = served;
                 served = rest;
@@ -504,6 +595,7 @@ function serializeTable(
         relations: _relations,
         rls,
         indexes,
+        checks,
         view: viewDefinition,
         auth,
         search,
@@ -537,6 +629,7 @@ function serializeTable(
         rls: servedRls(rls, view, policies),
         ...(search && searchFields && searchFields.length > 0 ? { search: { ...search, fields: searchFields } } : {}),
         ...(indexes && view.privileged ? { indexes } : {}),
+        ...(checks && view.privileged ? { checks } : {}),
         ...(servedView ? { view: servedView } : {}),
         ...(servedAuth ? { auth: servedAuth } : {}),
         ...(hooks && hookFlags ? { hooks } : {})

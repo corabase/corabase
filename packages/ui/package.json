@@ -17,7 +17,7 @@
     "backend-as-a-service",
     "postgres"
   ],
-  "homepage": "https://corabase.dev",
+  "homepage": "https://corabase.dev/ui/",
   "bugs": {
     "url": "https://github.com/corabase/corabase/issues"
   },

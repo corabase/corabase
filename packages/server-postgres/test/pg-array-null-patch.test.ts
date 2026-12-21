@@ -1,7 +1,7 @@
 import { describe, it, expect, jest } from "@jest/globals";
 import { pgTable, text, integer, boolean, bigint, date } from "drizzle-orm/pg-core";
 import { parsePgArrayLiteral, patchPgArrayNullSafety } from "../src/utils/pg-array-null-patch";
-import { getTableColumns } from "drizzle-orm";
+import { getTableColumns, type Column } from "drizzle-orm";
 import { PgArray } from "drizzle-orm/pg-core";
 
 // Build a table that has native array columns
@@ -17,15 +17,16 @@ describe("patchPgArrayNullSafety", () => {
     it("should patch PgArray columns to handle null", () => {
         patchPgArrayNullSafety({ test_items: testTable });
 
-        const columns = getTableColumns(testTable);
-        const tagsColumn = columns.tags;
+        // Read as drizzle's row mapper reads every column: through `Column`,
+        // whose mapper takes whatever the driver sent — null for a NULL
+        // column, which is what the patch is for.
+        const tagsColumn: Column = getTableColumns(testTable).tags;
 
         // Before patch, calling mapFromDriverValue(null) would throw TypeError
         // After patch, it should return null
-        // Outside drizzle's type on purpose: a NULL column hands the mapper null, which is what the patch is for.
-        expect(tagsColumn.mapFromDriverValue(null as unknown as string)).toBeNull();
+        expect(tagsColumn.mapFromDriverValue(null)).toBeNull();
         // As above, for a value that is absent altogether.
-        expect(tagsColumn.mapFromDriverValue(undefined as unknown as string)).toBeNull();
+        expect(tagsColumn.mapFromDriverValue(undefined)).toBeNull();
     });
 
     it("should still process valid array values correctly", () => {

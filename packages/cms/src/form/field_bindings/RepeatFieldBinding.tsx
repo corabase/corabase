@@ -93,7 +93,7 @@ export function RepeatFieldBinding({
     const sortable = property.admin?.sortable === undefined ? true : property.admin.sortable;
     const arrayContainer = <ArrayContainer droppableId={propertyKey}
         addLabel={property.name ? t("add_to_field", { fieldName: property.name }) : t("add_entry")}
-        value={(value as unknown[]) ?? []}
+        value={Array.isArray(value) ? value : []}
         buildEntry={buildEntry}
         onInternalIdAdded={setLastAddedId}
         disabled={isSubmitting || isDisabled(property)}

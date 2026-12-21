@@ -1,8 +1,8 @@
 import { mergeDeep } from "@corabase/utils";
 
-// Deliberately invalid: `mergeDeep` takes objects, and its guard against a null
-// or primitive arriving anyway can only be reached past the type.
-const notObjects = [null, "string", 123] as unknown as Record<string, unknown>[];
+// A null and primitives where objects usually go: `mergeDeep` admits them, and
+// hands back the target as it is, or a copy of it when only the source is one.
+const notObjects = [null, "string", 123] as const;
 
 describe("mergeDeep", () => {
 

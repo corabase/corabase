@@ -28,10 +28,16 @@ export function extractEnumFromValues(values: unknown) {
     return enumValues;
 }
 
-export function resolveEnumValues(input: EnumValues | null | undefined): EnumValueConfig[] | undefined {
+/**
+ * An enum as a list of `{ id, label }` entries, or `undefined` when there is
+ * none. A scalar where an enum belongs (a bare string or number, as a
+ * hand-edited or inferred property can carry) is not one, and answers
+ * `undefined` too, so the parameter admits it.
+ */
+export function resolveEnumValues(input: EnumValues | string | number | boolean | null | undefined): EnumValueConfig[] | undefined {
     // Check Array.isArray first since typeof [] === "object" is true in JavaScript
     if (Array.isArray(input)) {
-        return input as EnumValueConfig[];
+        return input;
     } else if (typeof input === "object" && input !== null) {
         return Object.entries(input).map(([id, value]) =>
         (typeof value === "string"

@@ -2,7 +2,7 @@ import { chromium } from "@playwright/test";
 import * as fs from "fs";
 import * as path from "path";
 import { pathToFileURL } from "url";
-import { execSync, spawn, spawnSync } from "child_process";
+import { execSync, spawn, spawnSync, type ChildProcess, type StdioOptions } from "child_process";
 // The one derivation of what a release ships, shared with the release pipeline
 // itself — see tooling/scripts/publishable-packages.mjs.
 import { publishablePackages } from "../../../tooling/scripts/publishable-packages.mjs";
@@ -25,7 +25,23 @@ for (const signal of ["exit", "SIGINT", "SIGTERM"] as const) {
     });
 }
 
-export function execa(command: string, args: string[], options: any = {}) {
+export interface ExecaOptions {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    stdio?: StdioOptions;
+    detached?: boolean;
+}
+
+export interface ExecaResult {
+    stdout: string;
+    stderr: string;
+    exitCode: number;
+}
+
+/** The spawned process, which can also be awaited: it settles when the process closes. */
+export type ExecaProcess = ChildProcess & Pick<Promise<ExecaResult>, "then" | "catch">;
+
+export function execa(command: string, args: string[], options: ExecaOptions = {}): ExecaProcess {
     const cp = spawn(command, args, {
         cwd: options.cwd,
         env: options.env,
@@ -33,28 +49,29 @@ export function execa(command: string, args: string[], options: any = {}) {
         // Long-running servers pass detached so they get their own process
         // group and killTree can take the whole thing down. See killTree.
         detached: options.detached ?? false
-    }) as any;
+    });
 
-    if (options.detached && cp.pid) {
-        detachedGroups.add(cp.pid);
-        cp.on("close", () => detachedGroups.delete(cp.pid));
+    const pid = cp.pid;
+    if (options.detached && pid) {
+        detachedGroups.add(pid);
+        cp.on("close", () => detachedGroups.delete(pid));
     }
 
     let stdoutData = "";
     let stderrData = "";
 
     if (cp.stdout) {
-        cp.stdout.on("data", (chunk: any) => {
+        cp.stdout.on("data", (chunk: Buffer) => {
             stdoutData += chunk.toString();
         });
     }
     if (cp.stderr) {
-        cp.stderr.on("data", (chunk: any) => {
+        cp.stderr.on("data", (chunk: Buffer) => {
             stderrData += chunk.toString();
         });
     }
 
-    const promise = new Promise<{ stdout: string; stderr: string; exitCode: number }>((resolve, reject) => {
+    const promise = new Promise<ExecaResult>((resolve, reject) => {
         cp.on("close", (code: number | null) => {
             if (code === 0 || code === null) {
                 resolve({ stdout: stdoutData,
@@ -64,15 +81,15 @@ exitCode: code || 0 });
                 reject(new Error(`Command failed with exit code ${code}: ${command} ${args.join(" ")}\n${stderrData}`));
             }
         });
-        cp.on("error", (err: any) => {
+        cp.on("error", (err: Error) => {
             reject(err);
         });
     });
 
-    const result = cp;
-    result.then = promise.then.bind(promise);
-    result.catch = promise.catch.bind(promise);
-    return result;
+    return Object.assign(cp, {
+        then: promise.then.bind(promise),
+        catch: promise.catch.bind(promise)
+    });
 }
 
 /**
@@ -1129,11 +1146,15 @@ timeout: 10000 });
             if (!apiResponse.ok) {
                 throw new Error(`Local API request failed with status: ${apiResponse.status}`);
             }
-            const booksList = await apiResponse.json() as any;
+            const booksList: unknown = await apiResponse.json();
             console.log("API Response JSON:", JSON.stringify(booksList, null, 2));
 
             // Verify content
-            const foundGatsby = booksList.data?.some((b: any) => b.title === "The Great Gatsby" && b.author === "F. Scott Fitzgerald");
+            const books: unknown = typeof booksList === "object" && booksList !== null && "data" in booksList ? booksList.data : undefined;
+            const foundGatsby = Array.isArray(books) && books.some((b: unknown) =>
+                typeof b === "object" && b !== null
+                && "title" in b && b.title === "The Great Gatsby"
+                && "author" in b && b.author === "F. Scott Fitzgerald");
             if (!foundGatsby) {
                 throw new Error("Failed to find 'The Great Gatsby' in local API response!");
             }
@@ -1278,11 +1299,13 @@ timeout: 10000 });
         // CI never sees this: a fresh runner has no volume. It makes the step
         // unrepeatable everywhere else, which is where a test gets debugged.
         console.log("Removing any previous compose stack (including volumes)...");
+        // It rejects on a non-zero exit, as every call here does (a `reject:
+        // false` once passed here was never read); with nothing to remove,
+        // `down` exits 0.
         await execa("docker", ["compose", "down", "-v", "--remove-orphans"], {
             cwd: projectPath,
             stdio: "inherit",
-            env: cleanEnv,
-            reject: false
+            env: cleanEnv
         });
 
         // Start only the DB first so we can run migrations before the backend auto-creates internal tables
@@ -1408,7 +1431,7 @@ timeout: 10000 });
             if (!dockerApiResp.ok) {
                 throw new Error(`Docker API request failed with status: ${dockerApiResp.status}`);
             }
-            const dockerBooksList = await dockerApiResp.json() as any;
+            const dockerBooksList: unknown = await dockerApiResp.json();
             console.log("Docker API Books response:", JSON.stringify(dockerBooksList, null, 2));
             console.log("✅ Docker deployment verified successfully!");
 

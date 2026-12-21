@@ -33,6 +33,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 import { probeTool } from "./probe-tool.mjs";
@@ -131,6 +132,68 @@ fs.writeFileSync(path.join(bundleDir, "package.json"), JSON.stringify({
 const tarball = path.join(scratch, "bundle.tar.gz");
 execFileSync("tar", ["-czf", tarball, "-C", bundleDir, "."]);
 
+// ── 1b. The same bundle as Corabase Cloud stores a vendored one: two layers ──
+//
+// `cora cloud deploy` uploads a vendored `node_modules` as a deps layer of its
+// own, named by its content, so an unchanged tree is not sent again. The deps
+// layer is a tar with NO end-of-archive marker: that is what lets the control
+// plane serve deps + app back to back as one archive to a runtime that
+// predates layers. Built here as the CLI builds it (`WithoutEndOfArchive` in
+// packages/cli/src/commands/cloud/bundle-deploy.ts): walked header to header
+// and cut at the marker, never by trimming zeros. The dependency is one the
+// schema imports and the registry does not have, so a boot that did not get
+// the deps layer cannot hide it behind an install.
+const layeredDir = path.join(scratch, "layered-bundle");
+fs.cpSync(bundleDir, layeredDir, { recursive: true });
+fs.writeFileSync(path.join(layeredDir, "package.json"), JSON.stringify({
+    name: "boot-check-bundle", private: true, type: "module",
+    dependencies: { "corabase-boot-check-dep": "1.0.0" }
+}, null, 2));
+fs.mkdirSync(path.join(layeredDir, "node_modules", "corabase-boot-check-dep"), { recursive: true });
+fs.writeFileSync(path.join(layeredDir, "node_modules", "corabase-boot-check-dep", "package.json"),
+    JSON.stringify({ name: "corabase-boot-check-dep", version: "1.0.0", type: "module", main: "index.js" }));
+fs.writeFileSync(path.join(layeredDir, "node_modules", "corabase-boot-check-dep", "index.js"), "export const marker = 'from the deps layer';\n");
+// Content that ends in zero blocks, which trimming zeros would have eaten.
+fs.writeFileSync(path.join(layeredDir, "node_modules", "corabase-boot-check-dep", "zeros.bin"), Buffer.alloc(4096));
+fs.writeFileSync(path.join(layeredDir, "backend", "schema", "index.js"),
+    "import { marker } from \"corabase-boot-check-dep\";\nconsole.log(`[bundle] dependency ${marker}`);\n" +
+    fs.readFileSync(path.join(bundleDir, "backend", "schema", "index.js"), "utf8"));
+
+/** Every path under `root` that is or sits below `under` (or not, with `invert`), parents first, as `./…`. */
+function listUnder(root, under, invert) {
+    const out = [];
+    const walk = (rel) => {
+        for (const name of fs.readdirSync(path.join(root, rel)).sort()) {
+            const child = rel ? `${rel}/${name}` : name;
+            const inside = child === under || child.startsWith(`${under}/`);
+            if (inside === invert) continue;
+            out.push(`./${child}`);
+            if (fs.lstatSync(path.join(root, child)).isDirectory()) walk(child);
+        }
+    };
+    walk("");
+    return out;
+}
+
+function withoutEndMarker(tar) {
+    let at = 0;
+    while (at + 512 <= tar.length && !tar.subarray(at, at + 512).every((byte) => byte === 0)) {
+        const size = parseInt(tar.subarray(at + 124, at + 136).toString("latin1").replace(/\0.*$/s, "").trim() || "0", 8);
+        at += 512 + Math.ceil(size / 512) * 512;
+    }
+    return tar.subarray(0, at);
+}
+
+const tarEnv = { ...process.env, COPYFILE_DISABLE: "1" };
+const depsTar = execFileSync("tar", ["-cf", "-", "--no-recursion", "-C", layeredDir, ...listUnder(layeredDir, "node_modules", false)],
+    { env: tarEnv, maxBuffer: 64 * 1024 * 1024 });
+fs.writeFileSync(path.join(scratch, "deps.tar.gz"), zlib.gzipSync(withoutEndMarker(depsTar)));
+execFileSync("tar", ["-czf", path.join(scratch, "app.tar.gz"), "--no-recursion", "-C", layeredDir, ".", ...listUnder(layeredDir, "node_modules", true)],
+    { env: tarEnv });
+// What the bundle route serves a runtime that is not given the layers.
+fs.writeFileSync(path.join(scratch, "combined.tar.gz"),
+    Buffer.concat([fs.readFileSync(path.join(scratch, "deps.tar.gz")), fs.readFileSync(path.join(scratch, "app.tar.gz"))]));
+
 // ── 2. Build ─────────────────────────────────────────────────────────────────
 if (BUILD) {
     console.log(`${DIM}building ${IMAGE}…${NC}`);
@@ -175,8 +238,8 @@ runDetached("corabase-boot-files", [
     "-w", "/srv",
     "node:22-slim",
     "node", "-e",
-    "require('http').createServer((q,s)=>{const f='/srv/bundle.tar.gz';" +
-    "if(q.url!=='/bundle.tar.gz'){s.writeHead(404);return s.end()}" +
+    "require('http').createServer((q,s)=>{const n=q.url.split('?')[0];const f='/srv'+n;" +
+    "if(!['/bundle.tar.gz','/app.tar.gz','/deps.tar.gz','/combined.tar.gz'].includes(n)){s.writeHead(404);return s.end()}" +
     "s.writeHead(200,{'content-type':'application/gzip'});" +
     "require('fs').createReadStream(f).pipe(s)}).listen(8000)"
 ]);
@@ -280,7 +343,42 @@ check("mode=url foreign dir", !/could not be unpacked/.test(foreign),
 check("mode=url foreign dir", /listening on port/i.test(foreign),
     `never started serving:\n${foreign.slice(-1500)}`);
 
-// ── 4c. The image can take the backups its docs tell you to schedule ────────
+// ── 4c. A layered bundle, both ways the control plane can serve one ──────────
+//
+// Into the emptyDir's shape, as a managed pod. Given both URLs, the runtime
+// fetches the two layers itself; given the bundle URL alone, it is served the
+// layers as one archive, which is what every runtime older than layers gets.
+// Either way the dependency must come from the deps layer: an install would
+// fail here (the package is not on the registry), and saying "Installing" at
+// all means the layer did not arrive.
+for (const [label, urlArgs] of [
+    ["mode=url layered", [
+        "-e", "CORABASE_BUNDLE_URL=http://corabase-boot-files:8000/app.tar.gz?layer=app",
+        "-e", "CORABASE_BUNDLE_DEPS_URL=http://corabase-boot-files:8000/deps.tar.gz?layer=deps"
+    ]],
+    ["mode=url layers as one archive", [
+        "-e", "CORABASE_BUNDLE_URL=http://corabase-boot-files:8000/combined.tar.gz"
+    ]]
+]) {
+    console.log(`${DIM}booting ${label}…${NC}`);
+    const name = `corabase-boot-${label.replace(/[^a-z]+/g, "-")}`;
+    const logs = bootLogs(name, [
+        "--tmpfs", "/bundle:rw,mode=0775,uid=0,gid=1000",
+        ...urlArgs,
+        "-e", "CORABASE_BUNDLE_FETCH_DIR=/bundle"
+    ]);
+    check(label, /\[bundle\] dependency from the deps layer/.test(logs),
+        `the bundle's code did not load its dependency from the deps layer:\n${logs.slice(-1500)}`);
+    check(label, !/Installing bundle dependencies/.test(logs),
+        `the runtime installed dependencies the deps layer carries:\n${logs.slice(-1500)}`);
+    check(label, /listening on port/i.test(logs), `never started serving:\n${logs.slice(-1500)}`);
+    if (/listening on port/i.test(logs)) {
+        const zeros = docker(["exec", name, "sh", "-c", "wc -c < /bundle/node_modules/corabase-boot-check-dep/zeros.bin"]);
+        check(label, zeros.stdout.trim() === "4096", `a file ending in zero blocks came out ${zeros.stdout.trim()} bytes, not 4096`);
+    }
+}
+
+// ── 4d. The image can take the backups its docs tell you to schedule ────────
 //
 // `createBackupCron` runs `pg_dump` and `pg_dumpall` inside this process. The
 // image used to ship neither, so every scheduled backup failed with "Could not
@@ -322,7 +420,7 @@ if (problems.length > 0) {
     for (const p of problems) console.error(`  ${RED}•${NC} ${p}\n`);
     process.exit(1);
 }
-console.log(`\n${DIM}Booted the built image with a mounted bundle and with a fetched one, ` +
+console.log(`\n${DIM}Booted the built image with a mounted bundle, a fetched one, and a layered one both ways, ` +
     `against a real Postgres, dumped that Postgres from inside it, and confirmed it still refuses ` +
     `when given neither.${NC}`);
 console.log(`${GREEN}✓ the runtime image boots both ways a bundle can arrive.${NC}`);

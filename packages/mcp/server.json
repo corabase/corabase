@@ -3,7 +3,7 @@
   "name": "io.github.corabase/corabase",
   "title": "Corabase",
   "description": "Schema, database, document, user and dev-server tools for a Corabase backend project.",
-  "websiteUrl": "https://corabase.dev",
+  "websiteUrl": "https://corabase.dev/docs/ai/mcp/",
   "repository": {
     "url": "https://github.com/corabase/corabase",
     "source": "github",

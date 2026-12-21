@@ -7,6 +7,7 @@ import {
     type Queryable
 } from "./ensure-tables";
 import { compileSet } from "../../test/helpers/plan-tables";
+import { malformed } from "../../test/helpers/malformed";
 
 const posts: LegacyCollectionConfig = {
     name: "Posts",
@@ -129,13 +130,14 @@ describe("planning an additive schema ensure", () => {
 
     // Deliberately a `reference` on a Postgres collection: `PostgresProperty`
     // leaves that spelling of a foreign key out, and the planner still reads it.
-    const postsWithAuthor = {
+    // Simulates malformed input: built as a string property, rewritten at runtime.
+    const postsWithAuthor: LegacyCollectionConfig = {
         ...posts,
         properties: {
             ...posts.properties,
-            author: { name: "Author", type: "reference", path: "authors" }
+            author: malformed({ name: "Author", type: "string" }, { type: "reference", path: "authors" })
         }
-    } as unknown as LegacyCollectionConfig;
+    };
 
     const tags: LegacyCollectionConfig = {
         name: "Tags",

@@ -12,7 +12,7 @@ const locale = Astro.locals.starlightRoute.locale ?? "";
 const href = !config.locales || !locale
     ? "/"
     : locale in languages
-      ? "/" + locale
+      ? `/${locale}/`
       : `/${locale}/docs/`;
 ---
 

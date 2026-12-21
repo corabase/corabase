@@ -306,7 +306,7 @@ export function useFirestoreDriver({
         filter: FilterValues<Extract<keyof M, string>> | undefined,
         orderBy: string | OrderByTuple[] | undefined,
         order: "desc" | "asc" | undefined,
-        startAfter: unknown[] | undefined,
+        startAfter: unknown,
         limit: number | undefined,
         databaseId?: string,
         logical?: LogicalCondition) => {
@@ -534,7 +534,7 @@ export function useFirestoreDriver({
             fetchLimit,
             skip
         } = resolveOffsetWindow(limit, offset);
-        const query = buildQuery(resolvedPath, filter, orderBy, order, startAfter as unknown[] | undefined, fetchLimit, databaseId, logical);
+        const query = buildQuery(resolvedPath, filter, orderBy, order, startAfter, fetchLimit, databaseId, logical);
 
         const entity = await getDocs(query);
         return entity.docs.slice(skip).map((doc) => createRowFromDocument(doc, modelOptions));
@@ -613,7 +613,7 @@ export function useFirestoreDriver({
             fetchLimit,
             skip
         } = resolveOffsetWindow(limit, offset);
-        const query = buildQuery(resolvedPath, filter, orderBy, order, startAfter as unknown[] | undefined, fetchLimit, databaseId, logical);
+        const query = buildQuery(resolvedPath, filter, orderBy, order, startAfter, fetchLimit, databaseId, logical);
         return onSnapshot(query,
             {
                 next: (entity) => {
@@ -1029,7 +1029,8 @@ export function corabaseToFirestoreModel(
     } else if (data === null) {
         return null;
     } else if (Array.isArray(data)) {
-        return (data as unknown[]).filter(v => v !== undefined).map(v => corabaseToFirestoreModel(v, firestore, { ...options, inArray: true }));
+        const items: readonly unknown[] = data;
+        return items.filter(v => v !== undefined).map(v => corabaseToFirestoreModel(v, firestore, { ...options, inArray: true }));
     } else if (data instanceof RowReference || (typeof data === "object" && "isEntityReference" in data && typeof data.isEntityReference === "function" && data.isEntityReference() === true && "path" in data && "id" in data)) {
         const entityRef = data instanceof RowReference
             ? data

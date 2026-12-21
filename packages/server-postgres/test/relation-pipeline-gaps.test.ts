@@ -24,7 +24,7 @@ import { FixtureTableRegistry } from "./helpers/tables";
 import { relationOfTable } from "./helpers/relation-descriptors";
 import { LegacyCollectionConfig, LegacyRelation, LegacyRelationProperty, resolveLegacyCollectionRelations, resolveLegacyRelation } from "@corabase/common/migrate";
 import { integer, pgTable, text } from "drizzle-orm/pg-core";
-import { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
 
 // ─── Tables ───────────────────────────────────────────────────────────
 const mockPostsTable = pgTable("posts", { id: integer("id"), title: text("title"), authorId: integer("author_id") });
@@ -85,17 +85,29 @@ const tagsWithInversePosts: LegacyCollectionConfig = {
 
 // ─── Mock DB Factory ──────────────────────────────────────────────────
 
+/** What a mock database saw: how a read was built, and which tables were written with what. */
+interface QueryRecorder {
+    selectCount: number;
+    innerJoinCount: number;
+    fromTable: string | undefined;
+    deleteCalls: unknown[];
+    insertCalls: unknown[];
+    /**
+     * The junction rows themselves. `insertCalls` records only WHICH table
+     * was written, so without this a save that inserts nothing at all is
+     * indistinguishable from one that writes the right links.
+     */
+    insertedValues: unknown[];
+}
+
 function createMockDb(resolveResults: () => unknown[]) {
-    const recorder = {
+    const recorder: QueryRecorder = {
         selectCount: 0,
         innerJoinCount: 0,
-        fromTable: undefined as string | undefined,
-        deleteCalls: [] as unknown[],
-        insertCalls: [] as unknown[],
-        // The junction rows themselves. `insertCalls` records only WHICH table
-        // was written, so without this a save that inserts nothing at all is
-        // indistinguishable from one that writes the right links.
-        insertedValues: [] as unknown[]
+        fromTable: undefined,
+        deleteCalls: [],
+        insertCalls: [],
+        insertedValues: []
     };
 
     function makeChainable(): Record<string, unknown> {
@@ -151,11 +163,11 @@ function createMockDb(resolveResults: () => unknown[]) {
     }
 
     return {
-        // A chainable stand-in for drizzle's builder: it answers the rows the
-        // test names exactly as given — a driver's mistyped ids included —
-        // which drizzle's own column mapping would correct before the code
-        // under test saw them. No typed seam injects raw driver rows.
-        db: makeChainable() as unknown as NodePgDatabase,
+        // A real drizzle database (no client) whose builder is a chainable
+        // stand-in: it answers the rows the test names exactly as given — a
+        // driver's mistyped ids included — which drizzle's own column mapping
+        // would correct before the code under test saw them.
+        db: Object.assign(drizzle.mock(), makeChainable()),
         recorder
     };
 }
@@ -657,7 +669,7 @@ columnType: "uuid" },
         }
 
         // The same chainable stand-in as above, answering one result per query in turn.
-        return makeChainable() as unknown as NodePgDatabase;
+        return Object.assign(drizzle.mock(), makeChainable());
     }
 
     beforeEach(() => {

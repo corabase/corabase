@@ -197,6 +197,7 @@ booting and prints that line.
 | `cora db url` | Print the connection string this project uses — nothing else goes to stdout, so it pipes. After `cora dev --docker` it, like every command, uses the Docker database until a `cora dev` without the flag |
 | `cora db stop` | Stop the managed local database. It comes back on the same port, and a running `cora dev` reconnects once any command starts it again |
 | `cora db reset` | Delete and recreate the managed local database |
+| `cora db schema-rename` | Move a pre-0.40 database from the `rebase` schema to `cora` (and build the `rebase` compatibility schema) on its own, for servers that do not provision (`CORABASE_PROVISION=false`); a provisioning boot, `cora db push` and `cora db migrate` already do it the first time. `--revert` moves it back for a rollback to 0.39 (stop every 0.40 server first); with no terminal it needs `--yes` |
 | `cora db request-role migrate --to <role>` | Move this database to new request role(s): re-creates their grants and policies here only, and records them (`--dry-run` prints the plan) |
 | `cora db provision --print` | Print the SQL that sets up the request role, for a DBA to run |
 | `cora db --help` | Show database command help |

@@ -11,6 +11,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import zlib from "zlib";
 import { execFileSync } from "child_process";
 import {
     fetchBundle,
@@ -19,6 +20,7 @@ import {
     installBundleDependencies,
     dedupeRuntimePackages,
     BUNDLE_URL_ENV,
+    BUNDLE_DEPS_URL_ENV,
     BUNDLE_TOKEN_ENV,
     unpackedBundleSource,
     usableBundleFallback,
@@ -348,6 +350,142 @@ describe("the environment contract", () => {
         // produces a container that boots with no bundle and no explanation.
         expect(BUNDLE_URL_ENV).toBe("CORABASE_BUNDLE_URL");
         expect(BUNDLE_TOKEN_ENV).toBe("CORABASE_BUNDLE_TOKEN");
+        // `BUNDLE_DEPS_URL_ENV` in the SaaS repo's `managed/deployment.ts`.
+        expect(BUNDLE_DEPS_URL_ENV).toBe("CORABASE_BUNDLE_DEPS_URL");
+    });
+});
+
+/**
+ * A layered bundle: the vendored `node_modules` as a deps layer (a tar with no
+ * end-of-archive marker), the rest as the app layer. Built here the way the
+ * CLI builds them, with the system tar, so the default extractor is what runs.
+ */
+describe("fetchBundle with a layered bundle", () => {
+    const APP_URL = `${URL_}?layer=app`;
+    const DEPS_URL = `${URL_}?layer=deps`;
+    let src: string;
+    let archives: string;
+
+    beforeEach(() => {
+        src = fs.mkdtempSync(path.join(os.tmpdir(), "layered-src-"));
+        archives = fs.mkdtempSync(path.join(os.tmpdir(), "layered-archives-"));
+        fs.writeFileSync(path.join(src, MANIFEST_FILENAME), JSON.stringify({ kind: "backend" }));
+        fs.writeFileSync(path.join(src, "package.json"), JSON.stringify({ dependencies: { pg: "^8" } }));
+        fs.mkdirSync(path.join(src, "backend"));
+        fs.writeFileSync(path.join(src, "backend", "index.js"), "app");
+        fs.mkdirSync(path.join(src, "node_modules", "pg"), { recursive: true });
+        fs.writeFileSync(path.join(src, "node_modules", "pg", "index.js"), "pg");
+        // Content ending in zero blocks: cutting the marker by trimming zeros would eat it.
+        fs.writeFileSync(path.join(src, "node_modules", "pg", "zeros.bin"), Buffer.concat([Buffer.from("z"), Buffer.alloc(2048)]));
+    });
+    afterEach(() => {
+        fs.rmSync(src, { recursive: true, force: true });
+        fs.rmSync(archives, { recursive: true, force: true });
+    });
+
+    /** The tar stream of `entries`, without its end-of-archive marker, walked header to header. */
+    function withoutEndMarker(tar: Buffer): Buffer {
+        let at = 0;
+        while (at + 512 <= tar.length && !tar.subarray(at, at + 512).every(byte => byte === 0)) {
+            const size = parseInt(tar.subarray(at + 124, at + 136).toString("latin1").replace(/\0.*$/s, "").trim() || "0", 8);
+            at += 512 + Math.ceil(size / 512) * 512;
+        }
+        return tar.subarray(0, at);
+    }
+
+    function layers(): { app: Buffer; deps: Buffer } {
+        const env = { ...process.env, COPYFILE_DISABLE: "1" };
+        const depsTar = execFileSync("tar", ["-cf", "-", "--no-recursion", "-C", src,
+            "./node_modules", "./node_modules/pg", "./node_modules/pg/index.js", "./node_modules/pg/zeros.bin"], { env });
+        const deps = zlib.gzipSync(withoutEndMarker(depsTar));
+        const appPath = path.join(archives, "app.tar.gz");
+        execFileSync("tar", ["-czf", appPath, "--no-recursion", "-C", src,
+            ".", `./${MANIFEST_FILENAME}`, "./package.json", "./backend", "./backend/index.js"], { env });
+        return { app: fs.readFileSync(appPath), deps };
+    }
+
+    const routed = (bodies: Record<string, Uint8Array | number>, seen: string[] = []): typeof fetch => async (input) => {
+        const url = String(input);
+        seen.push(url);
+        const body = bodies[url];
+        return typeof body === "number"
+            ? new Response("no", { status: body, statusText: "Not Found" })
+            : new Response(Uint8Array.from(body), { status: 200, statusText: "OK" });
+    };
+
+    function expectWholeTree(dir: string): void {
+        expect(fs.readFileSync(path.join(dir, "backend", "index.js"), "utf8")).toBe("app");
+        expect(fs.readFileSync(path.join(dir, "node_modules", "pg", "index.js"), "utf8")).toBe("pg");
+        expect(fs.readFileSync(path.join(dir, "node_modules", "pg", "zeros.bin")).length).toBe(2049);
+    }
+
+    it("fetches both layers and unpacks them into one tree, leaving neither archive nor staging behind", async () => {
+        const { app, deps } = layers();
+        const seen: string[] = [];
+        const root = await fetchBundle({
+            url: APP_URL,
+            depsUrl: DEPS_URL,
+            destination: scratch,
+            fetchImpl: routed({ [APP_URL]: app, [DEPS_URL]: deps }, seen),
+            ...noInstall
+        });
+
+        expect(root).toBe(scratch);
+        expect(seen.sort()).toEqual([APP_URL, DEPS_URL].sort());
+        expectWholeTree(scratch);
+        expect(fs.readdirSync(scratch).filter(name => name.endsWith(".tar.gz") || name.startsWith(".corabase-unpack"))).toEqual([]);
+        // A restart inside the pod compares this to `CORABASE_BUNDLE_URL`, which is the app layer's.
+        expect(unpackedBundleSource(scratch)).toBe(APP_URL);
+    });
+
+    it("needs no install: the deps layer is the vendored tree", async () => {
+        const { app, deps } = layers();
+        const installs: string[] = [];
+        await fetchBundle({
+            url: APP_URL,
+            depsUrl: DEPS_URL,
+            destination: scratch,
+            fetchImpl: routed({ [APP_URL]: app, [DEPS_URL]: deps }),
+            installImpl: (root) => installBundleDependencies(root, async (cmd, args) => { installs.push(`${cmd} ${args[0]}`); })
+        });
+        expect(installs).toEqual([]);
+    });
+
+    it("unpacks the two layers served back to back as one archive, which is what a runtime without layers is sent", async () => {
+        const { app, deps } = layers();
+        await fetchBundle({
+            url: URL_,
+            destination: scratch,
+            fetchImpl: routed({ [URL_]: Buffer.concat([deps, app]) }),
+            ...noInstall
+        });
+        expectWholeTree(scratch);
+    });
+
+    it("refuses the boot when the deps layer cannot be fetched, naming its URL, and keeps no archive", async () => {
+        const { app } = layers();
+        await expect(fetchBundle({
+            url: APP_URL,
+            depsUrl: DEPS_URL,
+            destination: scratch,
+            fetchImpl: routed({ [APP_URL]: app, [DEPS_URL]: 404 }),
+            attempts: 1,
+            ...noInstall
+        })).rejects.toThrow(`Could not download the bundle from ${DEPS_URL}: 404`);
+        expect(fs.readdirSync(scratch).filter(name => name.endsWith(".tar.gz"))).toEqual([]);
+        expect(unpackedBundleSource(scratch)).toBeNull();
+    });
+
+    it("refuses a deps layer that will not unpack, naming its URL", async () => {
+        const { app } = layers();
+        await expect(fetchBundle({
+            url: APP_URL,
+            depsUrl: DEPS_URL,
+            destination: scratch,
+            fetchImpl: routed({ [APP_URL]: app, [DEPS_URL]: Buffer.from("not gzip") }),
+            ...noInstall
+        })).rejects.toThrow(`The bundle downloaded from ${DEPS_URL} could not be unpacked`);
+        expect(unpackedBundleSource(scratch)).toBeNull();
     });
 });
 

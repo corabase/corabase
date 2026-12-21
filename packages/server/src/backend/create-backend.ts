@@ -46,7 +46,10 @@ import {
     type AdminScope,
     type AuthConfigDocument,
     type CorabaseServerClient,
+    type CorabaseSdkData,
+    type RegisteredDatabase,
     type StorageAuthorize,
+    type StorageSource,
     type TableDescriptor,
     type TableHooks
 } from "@corabase/types";
@@ -705,6 +708,15 @@ function settleLegacyEnvironment(): void {
         "The CORABASE_ name is the one used; change or remove the REBASE_ one so the two cannot be read as the same setting."
     );
 }
+
+/**
+ * The database the in-process singleton is typed with: the one the project
+ * registered on `Register`, so `corabase.dataAsAdmin.authors` is typed from it
+ * as `CorabaseServerClient` promises. With none registered, `RegisteredDatabase`
+ * is `unknown`, which `CorabaseSdkData` reads as untyped but the client's data
+ * layer does not; the client's own untyped default stands in for it there.
+ */
+type SingletonDatabase = unknown extends RegisteredDatabase ? Record<string, unknown> : RegisteredDatabase;
 
 async function buildCorabaseBackend(options: CorabaseBackendOptions, announcements: BootAnnouncements): Promise<CorabaseBackend> {
     // A copy, down to the auth config, because the build fills in what the
@@ -3557,7 +3569,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // `fetch` serves, not the application's, so they answer the same wherever
     // (or whether) the application mounted anything.
     // `corabase.data` is replaced below with a native driver-backed data plane.
-    const serverClient = createCorabaseClient({
+    const serverClient = createCorabaseClient<SingletonDatabase>({
         baseUrl: "http://localhost",
         apiPath: IN_PROCESS_BASE_PATH,
         // `realtime: false`, not `websocketUrl: ""`.
@@ -3597,7 +3609,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // `corabase.dataAsAdmin.myNotes` is the collection whose generated accessor
     // is `myNotes`, whatever its slug's snake_case or its table is.
     const resolveAccessor = createAccessorSlugResolver(() => tableRegistry.list());
-    const defaultData = buildSdkData(scopedDefaultDriver, { resolveAccessor });
+    const defaultData = buildSdkData<SingletonDatabase>(scopedDefaultDriver, { resolveAccessor });
 
     // Hand the storage authorize hook its trusted reader: the unscoped driver,
     // on the owner connection, so row-level security does not apply — what
@@ -3613,13 +3625,13 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
 
     // Multi-database: scope and wrap each non-default delegate so
     // corabase.data on a collection routed to another database reaches its driver.
-    const dataSourcesByKey: Record<string, import("@corabase/types").CorabaseSdkData> = {};
+    const dataSourcesByKey: Record<string, CorabaseSdkData<SingletonDatabase>> = {};
     for (const driverKey of driverRegistry.list()) {
         if (driverKey === DEFAULT_DRIVER_ID) continue;
         const delegate = driverRegistry.get(driverKey);
         if (!delegate) continue;
         const scopedDelegate = await scopeDataDriver(delegate, serviceIdentity);
-        dataSourcesByKey[driverKey] = buildSdkData(scopedDelegate, { resolveAccessor });
+        dataSourcesByKey[driverKey] = buildSdkData<SingletonDatabase>(scopedDelegate, { resolveAccessor });
     }
 
     const serverData = buildRoutedSdkData({
@@ -3644,25 +3656,22 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // thing the type change was for: one name for a privileged plane, visible at
     // the call site. A hidden alias means untyped code can still reach it by the
     // name that reads user-scoped everywhere else. Removed, so `corabase.data` is
-    // `undefined` in JavaScript as it is absent in TypeScript.
-    Object.assign(serverClient, { dataAsAdmin: serverData });
+    // `undefined` in JavaScript as it is absent in TypeScript. The members are
+    // collected here and attached in one typed step, below, where the
+    // singleton is assembled.
     // `corabase.sqlAsAdmin`: one statement as the same service identity, under
     // the same policies — what a function needs for SQL over admin-only
     // tables without the owner's DDL and auth-schema reach. Absent from a
     // driver with no row-level security, and then refused by name.
-    Object.assign(serverClient, {
-        sqlAsAdmin: async (query: string, sqlOptions?: import("@corabase/types").CallerSqlOptions) => {
-            if (!scopedDefaultDriver.sql) {
-                throw new Error(
-                    `corabase.sqlAsAdmin: the "${scopedDefaultDriver.key}" driver cannot run SQL under row-level security. ` +
-                    "Use corabase.dataAsAdmin, or corabase.sql for owner-level SQL."
-                );
-            }
-            return scopedDefaultDriver.sql(query, sqlOptions);
+    const sqlAsAdmin: CorabaseServerClient["sqlAsAdmin"] = async (query, sqlOptions) => {
+        if (!scopedDefaultDriver.sql) {
+            throw new Error(
+                `corabase.sqlAsAdmin: the "${scopedDefaultDriver.key}" driver cannot run SQL under row-level security. ` +
+                "Use corabase.dataAsAdmin, or corabase.sql for owner-level SQL."
+            );
         }
-    });
-    delete (serverClient as { data?: unknown }).data;
-    logger.debug("Native data plane attached to singleton (bypasses HTTP loop)");
+        return scopedDefaultDriver.sql(query, sqlOptions);
+    };
 
     // Same treatment for storage: server-side `corabase.storage` must talk to the
     // controller directly, not loop back through `POST /api/storage/upload`. The
@@ -3671,10 +3680,11 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // every backend-initiated write — e.g. the deploy build-context upload —
     // failed at ~2ms with "Request failed with status 403". The controller
     // exposes the same StorageSource surface (putObject/getObject/…).
-    if (storageController) {
-        Object.assign(serverClient, { storage: storageController });
-        logger.debug("Native storage attached to singleton (bypasses HTTP loop)");
-    }
+    // Checked as a `StorageSource` here, the type `CorabaseServerClient`
+    // declares: the controller's upload takes a key where the HTTP client's
+    // takes a Blob, so it is not the client's own `ClientStorageSource`.
+    const storage: StorageSource | undefined = storageController ?? serverClient.storage;
+    if (storageController) logger.debug("Native storage attached to singleton (bypasses HTTP loop)");
     // `corabase.bucket(media)`: the source a declared bucket names, by handle or
     // by key, straight to its controller. Refuses an unknown source by name
     // rather than handing back the default — a write that lands in the wrong
@@ -3682,28 +3692,26 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // Installed unconditionally, like `email`: a backend with no storage at all
     // refuses by name instead of leaving the property undefined, where the
     // first sign of trouble is `corabase.bucket is not a function` at the call.
-    Object.assign(serverClient, {
-        bucket: (source: import("@corabase/types").ResourceRef) => {
-            const key = resourceKeyOf(source);
-            if (storageRegistry) {
-                const found = storageRegistry.get(key);
-                if (found) return found;
-                throw new Error(
-                    `No storage source "${key}" is configured on this backend. ` +
-                    `Configured: ${storageRegistry.list().map(k => `"${k}"`).join(", ") || "(none)"}. ` +
-                    "Declare it in config/resources.ts and bind it — `cora status` shows which variable."
-                );
-            }
-            if (storageController && key === DEFAULT_STORAGE_ID) return storageController;
-            if (storageController) {
-                throw new Error(`No storage source "${key}" is configured on this backend; only the default is.`);
-            }
+    const bucket: CorabaseServerClient["bucket"] = (source) => {
+        const key = resourceKeyOf(source);
+        if (storageRegistry) {
+            const found = storageRegistry.get(key);
+            if (found) return found;
             throw new Error(
-                `No storage source "${key}" is configured: this backend has no storage at all. ` +
-                "Declare a bucket in config/resources.ts and bind it — `cora status` shows which variable."
+                `No storage source "${key}" is configured on this backend. ` +
+                `Configured: ${storageRegistry.list().map(k => `"${k}"`).join(", ") || "(none)"}. ` +
+                "Declare it in config/resources.ts and bind it — `cora status` shows which variable."
             );
         }
-    });
+        if (storageController && key === DEFAULT_STORAGE_ID) return storageController;
+        if (storageController) {
+            throw new Error(`No storage source "${key}" is configured on this backend; only the default is.`);
+        }
+        throw new Error(
+            `No storage source "${key}" is configured: this backend has no storage at all. ` +
+            "Declare a bucket in config/resources.ts and bind it — `cora status` shows which variable."
+        );
+    };
 
     // Attach email service to the server client when configured.
     // The email service may come from the auth bootstrapper or from the auth config directly.
@@ -3721,16 +3729,12 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // configured. The stand-in throws a sentence that names the fix, and reports
     // `isConfigured() === false`, so the auth routes that already check that keep
     // answering 503 rather than reaching it.
-    {
-        const attached = emailService ?? createUnconfiguredEmailService();
-        Object.assign(serverClient, { email: attached });
-        logger.debug("Email service attached to singleton", { configured: attached.isConfigured() });
-    }
+    const email: EmailService = emailService ?? createUnconfiguredEmailService();
+    logger.debug("Email service attached to singleton", { configured: email.isConfigured() });
 
     // Web Push. Always attached, like `email`: off or without keys, it is the
     // stand-in that throws the reason, never `undefined`.
     const pushSetUp = await setUpPush({ push: config.push, driver: defaultDriver, provision: provision.database });
-    Object.assign(serverClient, { push: pushSetUp.service });
     let pushSurface: Hono<HonoEnv> | undefined;
     if (pushSetUp.enabled) {
         pushSurface = createPushRoutes({
@@ -3748,9 +3752,18 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         });
     }
 
-    // Attach raw SQL capability when the driver supports it. Postgres does; a
-    // custom test driver may not.
+    // Raw SQL when the driver supports it. Postgres does; a custom test driver
+    // may not, and then `corabase.sql` is the stand-in that refuses by name —
+    // always present, as `CorabaseServerClient` declares it and as `email`,
+    // `push`, `bucket` and `sqlAsAdmin` are. It used to be left off the object,
+    // so the type promised a function that was `undefined` at the call.
     const driverAdmin = defaultBootstrapper.getAdmin?.(defaultDriverResult);
+    let sql: CorabaseServerClient["sql"] = async () => {
+        throw new Error(
+            `corabase.sql: the "${defaultDriverId}" data source is not a SQL database, so it cannot run raw SQL. ` +
+            "Use corabase.dataAsAdmin."
+        );
+    };
     if (isSQLAdmin(driverAdmin)) {
         // `{ database }` names a declared data source — `database("analytics")`
         // or its key — and the query runs on THAT source's own connection, as
@@ -3777,29 +3790,29 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             }
             return admin;
         };
-        Object.assign(serverClient, {
-            sql: async (rawQuery: string, sqlOptions?: { database?: import("@corabase/types").ResourceRef; role?: string; params?: unknown[] }) => {
-                const query = inCurrentSchema(rawQuery, message => logger.warn(message));
-                // Application tables are collections: a table made here has no rules, callbacks or admin view (see warnOnTableDdl).
-                warnOnTableDdl(query, message => logger.warn(message));
-                const admin = sqlOptions?.database !== undefined ? sqlAdminFor(resourceKeyOf(sqlOptions.database)) : driverAdmin;
-                return admin.executeSql(query, sqlOptions && { role: sqlOptions.role, params: sqlOptions.params });
-            }
-        });
+        sql = async (rawQuery, sqlOptions) => {
+            const query = inCurrentSchema(rawQuery, message => logger.warn(message));
+            // Application tables are collections: a table made here has no rules, callbacks or admin view (see warnOnTableDdl).
+            warnOnTableDdl(query, message => logger.warn(message));
+            const admin = sqlOptions?.database !== undefined ? sqlAdminFor(resourceKeyOf(sqlOptions.database)) : driverAdmin;
+            return admin.executeSql(query, sqlOptions && { role: sqlOptions.role, params: sqlOptions.params });
+        };
         logger.debug("SQL capability attached to singleton");
     }
 
-    // The server client is assembled dynamically above (native data plane,
-    // dataAsAdmin, email, sql attached via Object.assign), so TS can't see the
-    // full CorabaseServerClient shape statically — assert once, here.
+    // The singleton: the HTTP client above, minus its `data` (see the note at
+    // `serverData`), plus the server-only members collected above, attached in
+    // one step so the compiler checks the result is a `CorabaseServerClient`.
     //
-    // Named rather than cast inline because there are two consumers, and while
+    // Named rather than built inline because there are two consumers, and while
     // each cast separately they could disagree about what they were receiving:
     // the cron scheduler took a `CorabaseClient`, which re-exposed the `data`
     // alias that `CorabaseServerClient` deliberately omits so the RLS-bypassing
     // plane has exactly one name. Both now take this value, so "the singleton"
     // means one type in one place.
-    const serverSingleton = serverClient as unknown as import("@corabase/types").CorabaseServerClient;
+    Reflect.deleteProperty(serverClient, "data");
+    const serverSingleton: CorabaseServerClient = Object.assign(serverClient, { dataAsAdmin: serverData, sqlAsAdmin, bucket, email, push: pushSetUp.service, sql, storage });
+    logger.debug("Native data plane attached to singleton (bypasses HTTP loop)");
     // What `corabase` is inside this backend's scope: every request its groups
     // answer, every cron run and job it executes. Not the process's — that is
     // whichever backend `setDefaultBackend` installed.

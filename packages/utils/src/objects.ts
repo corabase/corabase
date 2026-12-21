@@ -183,14 +183,20 @@ export function isPlainObject(obj: unknown): obj is Record<string, unknown> {
     return proto === Object.prototype;
 }
 
-export function mergeDeep<T extends object, U extends object>(
+export function mergeDeep<T extends object, U extends object>(target: T, source: U, ignoreUndefined?: boolean): T & U;
+/**
+ * A target that is not a plain object (null, a primitive, an array) comes back
+ * as it is, and a source that is not one adds nothing to a copy of the target.
+ */
+export function mergeDeep<T, U>(target: T, source: U, ignoreUndefined?: boolean): T | (T & U);
+export function mergeDeep<T, U>(
     target: T,
     source: U,
     ignoreUndefined = false
-): T & U {
+): T | (T & U) {
     // If target is not a true object (e.g., null, array, primitive), return target itself.
     if (!isObject(target)) {
-        return target as T & U;
+        return target;
     }
 
     // Create a shallow copy of the target to avoid modifying the original object.
@@ -291,10 +297,12 @@ export function getValueInPath(o: object | undefined, path: string): unknown {
                 pathSegments = pathSegments.map(segment => segment.replace("]", ""));
             }
             const firstSegment = pathSegments[0];
-            const isArrayAndIndexExists = Array.isArray((o as Record<string, unknown>)[firstSegment]) && !isNaN(parseInt(pathSegments[1]));
-            const nextObject = isArrayAndIndexExists
-                ? ((o as Record<string, unknown>)[firstSegment] as unknown[])[parseInt(pathSegments[1])]
-                : (o as Record<string, unknown>)[firstSegment];
+            const firstValue: unknown = (o as Record<string, unknown>)[firstSegment];
+            const index = parseInt(pathSegments[1]);
+            const isArrayAndIndexExists = Array.isArray(firstValue) && !isNaN(index);
+            const nextObject: unknown = isArrayAndIndexExists
+                ? firstValue[index]
+                : firstValue;
 
             const nextPath = pathSegments.slice(isArrayAndIndexExists ? 2 : 1).join(".");
             if (nextPath === "")

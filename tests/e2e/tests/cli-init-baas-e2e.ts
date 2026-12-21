@@ -26,6 +26,7 @@ import {
     stopPgContainer,
     rootDir,
     cliBin,
+    type ExecaProcess,
     type PgContainer
 } from "./cli-init-e2e";
 
@@ -113,7 +114,7 @@ async function waitForApi(url: string, timeoutMs = 90_000): Promise<boolean> {
 }
 
 async function run() {
-    let devProcess: { pid?: number; kill(signal?: string): void } | undefined;
+    let devProcess: ExecaProcess | undefined;
 
     if (fs.existsSync(projectPath)) {
         fs.rmSync(projectPath, { recursive: true, force: true });
@@ -210,7 +211,7 @@ async function run() {
             env: cleanEnv,
             stdio: "inherit",
             detached: true // so killTree can reap the backend it spawns
-        }) as unknown as { pid?: number; kill(signal?: string): void };
+        });
 
         const base = `http://localhost:${backendPort}`;
         const up = await waitForApi(`${base}/health`);
@@ -312,7 +313,7 @@ process.exit(0);
         let sdkOk = false;
         try {
             const res = await execa("npx", ["tsx", "sdk-check.ts"], { cwd: projectPath, env: cleanEnv });
-            sdkOk = String((res as unknown as { stdout?: string }).stdout ?? "").includes("SDK_OK");
+            sdkOk = res.stdout.includes("SDK_OK");
         } catch (err) {
             console.log("  SDK script failed:", (err as Error).message.slice(0, 1200));
         }
@@ -333,7 +334,7 @@ process.exit(0);
             env: { ...cleanEnv, CORABASE_ENABLE_SWAGGER: "true" },
             stdio: "inherit",
             detached: true
-        }) as unknown as { pid?: number; kill(signal?: string): void };
+        });
         const upAgain = await waitForApi(`${base}/health`);
         check("API boots again with swagger on", upAgain);
         if (!upAgain) throw new Error("API never became healthy with CORABASE_ENABLE_SWAGGER=true");

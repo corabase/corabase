@@ -96,7 +96,11 @@ export interface ColumnDescriptor {
     unique?: true;
     /** The DEFAULT. A create may omit the column. */
     default?: ColumnDefault;
-    /** `GENERATED ALWAYS AS (…) STORED`. Never writable. */
+    /**
+     * `GENERATED ALWAYS AS (…) STORED`. Never writable. `GET /api/schema/tables`
+     * serves the expression to administrators and `schema:read` holders, and
+     * `""` to everyone else.
+     */
     generated?: { expression: string };
     /** An aggregate of a `hasMany` relation that Postgres keeps current (`.rollup()`). Never writable. */
     rollup?: RollupDescriptor;

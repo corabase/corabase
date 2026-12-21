@@ -114,7 +114,10 @@ describe("RealtimeService — Channels, Presence & Lifecycle", () => {
         it("joinChannel() with undefined channel name does not crash, but does create the channel", () => {
             // Deliberately invalid: a channel name the signature forbids, to pin
             // what the service does when a frame arrives without one.
-            const missingName = undefined as unknown as string;
+            // Simulates malformed input: a frame payload whose name is removed at runtime.
+            const frame = { channel: "room:lobby" };
+            Reflect.deleteProperty(frame, "channel");
+            const missingName = frame.channel;
             const ws1 = createClient(service, "c1");
             createClient(service, "c2");
 

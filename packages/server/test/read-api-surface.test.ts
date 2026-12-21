@@ -184,7 +184,7 @@ describe("the REST read surface", () => {
             // Two rows came back for a limit of 2, so the probe row was not
             // there: this is the last page.
             expect((body.meta as Record<string, unknown>).hasMore).toBe(false);
-            expect((body.data as unknown[]).length).toBe(2);
+            expect(body.data).toHaveLength(2);
         });
 
         it("reports meta.offset as a number on every page, 0 when none was asked for", async () => {
@@ -202,7 +202,7 @@ describe("the REST read surface", () => {
             fetchCollectionForRest.mockResolvedValue([{ id: "1" }, { id: "2" }, { id: "3" }]);
             const { body } = await json(`/posts?limit=2&after=${encodeURIComponent(cursor)}`);
 
-            expect((body.data as unknown[]).length).toBe(2);
+            expect(body.data).toHaveLength(2);
             expect((body.meta as Record<string, unknown>).hasMore).toBe(true);
         });
     });

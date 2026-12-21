@@ -428,6 +428,28 @@ export interface DeclarationDifference {
  * splitting on them needs no brace counting and cannot get out of step with a
  * policy clause that happens to contain a brace.
  */
+/**
+ * A line without its `//` remark. A `//` inside a string or a template is part
+ * of the declaration: a default of `'https://…'` lost everything after the
+ * scheme, on both sides of the comparison, so a changed URL and whatever
+ * followed it on the line (`.notNull()`) compared equal.
+ */
+function withoutLineComment(line: string): string {
+    let quote: string | undefined;
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (quote) {
+            if (ch === "\\") i++;
+            else if (ch === quote) quote = undefined;
+        } else if (ch === "\"" || ch === "'" || ch === "`") {
+            quote = ch;
+        } else if (ch === "/" && line[i + 1] === "/") {
+            return line.slice(0, i);
+        }
+    }
+    return line;
+}
+
 function declarations(source: string): Map<string, string> {
     const out = new Map<string, string>();
     const starts = [...source.matchAll(/^export const (\w+) =/gm)];
@@ -440,7 +462,7 @@ function declarations(source: string): Map<string, string> {
                 // The `// INCLUDE (...)` note on a covering index, and any other
                 // remark the renderer leaves: they describe the declaration,
                 // they are not part of it.
-                .replace(/\/\/[^\n]*/g, "")
+                .split("\n").map(withoutLineComment).join("\n")
                 .replace(/\s+/g, " ")
                 .trim()
         );

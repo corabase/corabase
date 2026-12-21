@@ -39,30 +39,44 @@ type NeatGradientInstance = Record<Movable, number> & {
 /**
  * The private fields this file reaches for, named in one place.
  *
- * Every one of these is internal to `@firecms/neat` and absent from its public
- * types — reached deliberately, for the reasons given at each use below. No
- * assertion about another package's privates can be checked by the compiler, so
- * the cast is irreducible; what is avoidable is having four different inline
- * spellings of it, each free to disagree with the others about a field's type.
+ * Every one of these is internal to `@firecms/neat`: its types declare them
+ * `private`, so neither the instance type nor a declaration merge can name
+ * them. They are reached deliberately, for the reasons given at each use
+ * below, by key through `Reflect`, and every value read is checked at runtime
+ * (`instanceof`, `typeof`) before it is used — nothing here asserts a type the
+ * library did not give.
  *
  * If a Neat upgrade renames one of these, nothing here will fail to compile —
- * the optional members will simply read `undefined` and the render will regress
- * in the specific way each comment describes. That is the standing cost of
- * touching privates, and it is why the list is short.
+ * the read will find nothing and the render will regress in the specific way
+ * each comment describes. That is the standing cost of touching privates, and
+ * it is why the list is short.
  */
-interface NeatInternals {
-    /** Set by an IntersectionObserver; gates rAF re-registration. */
-    _isVisible: boolean;
+const neatInternals = {
     /** Flips once the licence validates; until then every draw is watermarked. */
-    _licensed?: boolean;
-    sizeObserver?: { disconnect(): void };
-    _visibilityObserver?: { disconnect(): void };
-    _visibilityHandler?: EventListener;
-}
+    isLicensed(neat: NeatGradientInstance): boolean {
+        return Boolean(Reflect.get(neat, "_licensed"));
+    },
+    /** Set by an IntersectionObserver; gates rAF re-registration. */
+    markVisible(neat: NeatGradientInstance): void {
+        Reflect.set(neat, "_isVisible", true);
+    },
+    /** The ResizeObserver, IntersectionObserver and visibilitychange listener Neat redraws from. */
+    stopRedrawObservers(neat: NeatGradientInstance): void {
+        const sizeObserver: unknown = Reflect.get(neat, "sizeObserver");
+        if (sizeObserver instanceof ResizeObserver) sizeObserver.disconnect();
+        const visibilityObserver: unknown = Reflect.get(neat, "_visibilityObserver");
+        if (visibilityObserver instanceof IntersectionObserver) visibilityObserver.disconnect();
+        const visibilityHandler: unknown = Reflect.get(neat, "_visibilityHandler");
+        if (isEventListener(visibilityHandler)) {
+            document.removeEventListener("visibilitychange", visibilityHandler);
+        }
+    }
+};
 
-/** Reach the internals of a Neat instance. See {@link NeatInternals}. */
-const internalsOf = (neat: NeatGradientInstance): NeatInternals =>
-    neat as unknown as NeatInternals;
+/** A listener `removeEventListener` can be handed: any function (it is matched by identity). */
+function isEventListener(value: unknown): value is EventListener {
+    return typeof value === "function";
+}
 
 type NeatCtor = new (config: Record<string, unknown>) => NeatGradientInstance;
 
@@ -337,12 +351,7 @@ export const NeatCanvas: React.FC<NeatCanvasProps> = ({
          * Nothing is lost by removing them. The canvas cannot resize during a
          * render and it is always on screen; both observers exist to save
          * battery on a web page. */
-        const internals = internalsOf(neat);
-        internals.sizeObserver?.disconnect();
-        internals._visibilityObserver?.disconnect();
-        if (internals._visibilityHandler) {
-            document.removeEventListener("visibilitychange", internals._visibilityHandler);
-        }
+        neatInternals.stopRedrawObservers(neat);
 
         /* The licence is verified asynchronously, and until it resolves the
          * instance draws a "NEAT" watermark into the bottom-right of the
@@ -362,7 +371,7 @@ export const NeatCanvas: React.FC<NeatCanvasProps> = ({
         const startedAt = Date.now();
         const waitForLicence = () => {
             if (!neatRef.current) return;   // unmounted while we waited
-            if (internalsOf(neat)._licensed) {
+            if (neatInternals.isLicensed(neat)) {
                 setLicensed(true);
                 return;
             }
@@ -392,7 +401,7 @@ export const NeatCanvas: React.FC<NeatCanvasProps> = ({
         // a reliable place to ask whether something is on screen. It only
         // gates rAF re-registration — but that queue is the animation, so
         // losing it once freezes the gradient for the rest of the render.
-        internalsOf(neat)._isVisible = true;
+        neatInternals.markVisible(neat);
 
         // Move the camera BEFORE the draw, so the frame that is captured is the
         // one this position produces rather than the previous one.

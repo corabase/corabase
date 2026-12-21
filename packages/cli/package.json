@@ -13,7 +13,7 @@
     "baas",
     "backend-as-a-service"
   ],
-  "homepage": "https://corabase.dev",
+  "homepage": "https://corabase.dev/cli/",
   "bugs": {
     "url": "https://github.com/corabase/corabase/issues"
   },

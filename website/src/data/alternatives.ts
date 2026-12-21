@@ -96,7 +96,7 @@ const SUPABASE: Alternative = {
         "alt.tool.supabase.desc",
     licence: "alt.tool.supabase.licence",
     hosting: "alt.tool.supabase.hosting",
-    compare: "/corabase-vs-supabase"
+    compare: "/corabase-vs-supabase/"
 };
 
 const POCKETBASE: Alternative = {
@@ -117,7 +117,7 @@ const APPWRITE: Alternative = {
         "alt.tool.appwrite.desc",
     licence: "alt.tool.appwrite.licence",
     hosting: "alt.tool.appwrite.hosting",
-    compare: "/corabase-vs-appwrite"
+    compare: "/corabase-vs-appwrite/"
 };
 
 const DIRECTUS: Alternative = {
@@ -132,7 +132,7 @@ const DIRECTUS: Alternative = {
     // against directus/directus, 2026-09-02.
     licence: "alt.tool.directus.licence",
     hosting: "alt.tool.directus.hosting",
-    compare: "/corabase-vs-directus"
+    compare: "/corabase-vs-directus/"
 };
 
 const HASURA: Alternative = {
@@ -145,7 +145,7 @@ const HASURA: Alternative = {
     // product is a separate offering under separate terms; this row is the engine.
     licence: "alt.tool.hasura.licence",
     hosting: "alt.tool.hasura.hosting",
-    compare: "/corabase-vs-hasura"
+    compare: "/corabase-vs-hasura/"
 };
 
 const NOCODB: Alternative = {
@@ -186,7 +186,7 @@ const RETOOL: Alternative = {
         "alt.tool.retool.desc",
     licence: "alt.tool.retool.licence",
     hosting: "alt.tool.retool.hosting",
-    compare: "/corabase-vs-retool"
+    compare: "/corabase-vs-retool/"
 };
 
 const STRAPI: Alternative = {
@@ -199,7 +199,7 @@ const STRAPI: Alternative = {
     // separate enterprise licence. Verified against strapi/strapi, 2026-09-02.
     licence: "alt.tool.strapi.licence",
     hosting: "alt.tool.strapi.hosting",
-    compare: "/corabase-vs-strapi"
+    compare: "/corabase-vs-strapi/"
 };
 
 const PAYLOAD: Alternative = {
@@ -210,7 +210,7 @@ const PAYLOAD: Alternative = {
         "alt.tool.payload.desc",
     licence: "alt.tool.payload.licence",
     hosting: "alt.tool.payload.hosting",
-    compare: "/corabase-vs-payload"
+    compare: "/corabase-vs-payload/"
 };
 
 const FIREBASE: Alternative = {
@@ -221,7 +221,7 @@ const FIREBASE: Alternative = {
         "alt.tool.firebase.desc",
     licence: "alt.tool.firebase.licence",
     hosting: "alt.tool.firebase.hosting",
-    compare: "/corabase-vs-firebase"
+    compare: "/corabase-vs-firebase/"
 };
 
 const NEON: Alternative = {
@@ -272,7 +272,7 @@ const DJANGO: Alternative = {
         "alt.tool.django.desc",
     licence: "alt.tool.django.licence",
     hosting: "alt.tool.django.hosting",
-    compare: "/corabase-vs-django"
+    compare: "/corabase-vs-django/"
 };
 
 /* ── The pages ─────────────────────────────────────────────────────────────── */

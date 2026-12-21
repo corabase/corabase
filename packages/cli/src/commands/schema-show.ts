@@ -137,7 +137,7 @@ export async function schemaShowCommand(rawArgs: string[]): Promise<void> {
         const { loadProjectSchema } = await import("../utils/project-schema");
         try {
             const { compiled } = await loadProjectSchema(projectRoot, schemaDir);
-            raws = compiled.descriptors.map(descriptor => JSON.parse(JSON.stringify(descriptor)) as unknown).filter(isRecord);
+            raws = compiled.descriptors.map((descriptor): unknown => JSON.parse(JSON.stringify(descriptor))).filter(isRecord);
         } catch (e) {
             fail(`Could not load ${path.relative(process.cwd(), schemaDir) || schemaDir}: ${e instanceof Error ? e.message : String(e)}`, undefined, "schema_load_failed");
         }
