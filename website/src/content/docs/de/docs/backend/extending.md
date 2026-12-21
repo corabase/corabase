@@ -1,5 +1,5 @@
 ---
-sourceHash: 2310e22a17713704
+sourceHash: 5a4b32063cf8ceec
 title: Corabase unterstützt X nicht
 sidebar_label: Server erweitern
 description: Die serverseitige Erweiterungsleiter – Deklaration, Tabellen-Hook, benutzerdefinierte Funktion, eigene Routen, eigener Server, Eject – und worauf die jeweilige Stufe zugreifen kann und worauf nicht.
@@ -12,7 +12,7 @@ in der Sie vorgehen sollten, und – was noch nützlicher ist – worauf jede St
 damit Sie auf der ersten Stufe anhalten, die die Aufgabe erfüllen kann.
 
 Es gibt eine passende Seite für das Admin-Panel:
-[Corabase erweitern](/docs/frontend/extending) behandelt Plugins, Slots, Komponenten-Overrides
+[Corabase erweitern](/docs/frontend/extending) behandelt Plugins, Slots
 und benutzerdefinierte Ansichten. Diese Seite hier behandelt den Server.
 
 Die Regel, die der Leiter zugrunde liegt: **Jede Stufe kostet Sie etwas, das die darunterliegende Stufe

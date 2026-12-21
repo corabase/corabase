@@ -1,5 +1,5 @@
 ---
-sourceHash: a0edeb657a09b235
+sourceHash: 97201df89a5e28e8
 title: Formular-Layout
 sidebar_label: Formular-Layout
 description: "Gestalten Sie das Formular eines Datensatzes: Feldbreiten in einem vierspaltigen Raster, betitelte und einklappbare Abschnitte, die Metadaten-Leiste und eine Komponente, die das generierte Formular ersetzt."
@@ -129,8 +129,8 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
 });
 ```
 
-Für kleinere Änderungen können Sie stattdessen nur einen Teil des Formulars überschreiben (`Entity.Form`, siehe
-[Component Overrides](/docs/frontend/component-overrides/)) oder einige
+Für kleinere Änderungen können Sie stattdessen nur einen Teil des Formulars ersetzen (der Slot `row.form`, siehe
+[Integrierte Teile ersetzen](/docs/frontend/component-overrides/)) oder einige
 Felder mit `<RowForm>` und `<FormField>` auf einer eigenen Seite selbst anordnen
 (siehe [Panels](/docs/frontend/panels/)).
 

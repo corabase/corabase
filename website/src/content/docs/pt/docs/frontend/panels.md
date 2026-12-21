@@ -1,5 +1,5 @@
 ---
-sourceHash: 72540a50b7e6811f
+sourceHash: 03954eef0f7fadcc
 title: Painéis em uma página própria
 sidebar_label: Painéis em suas próprias páginas
 description: "Exiba uma tabela, o formulário de um registro, um registro ou um valor em uma página própria: CollectionPanel, RowForm, RowDetail, FieldValue e CollectionsProvider, sem nenhuma estrutura de admin em torno deles."
@@ -78,7 +78,7 @@ coleção aninhada pelo seu caminho completo.
   para nenhuma; ou uma composta por suas partes: `CollectionToolbar` (com `start` e `end`),
   `CollectionSearchBar`, `CollectionFiltersButton`, `CollectionViewModeToggle`
   e `CollectionAddButton`. Elas leem o painel no qual são renderizadas e lançam erro
-  em qualquer outro lugar. Os slots de plugin e a sobreposição `Collection.Actions` residem na
+  em qualquer outro lugar. Os slots de plugin e o slot de parte `collection.action-bar` residem na
   barra de ferramentas padrão.
 - `onRowClick` — chamado com a linha clicada e seu id em vez de o painel
   abri-la, a partir de uma linha, um card, um card de kanban e da ação de edição. A linha é
@@ -266,5 +266,5 @@ tabelas fornecidas por descritores que você passar, para incorporação e teste
   seu pode ser inserido e as receitas construídas a partir desses painéis.
 - [Hooks](/docs/hooks): `useRows`, `useRow`, `useRowCount`, `useAggregate` e
   `useRowWrites`, as linhas que esses painéis e `FieldValue` leem.
-- [Substituições de componentes](/docs/frontend/component-overrides): substitua a visualização
+- [Substituindo Partes Integradas](/docs/frontend/component-overrides): substitua a visualização
   ou o formulário renderizado por um painel.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 89b08c00b7741dfb
+sourceHash: 29378c286d1bf77f
 title: Personalizando o Admin
 sidebar_label: Personalizando o Admin
 description: Como personalizar o admin do Corabase — blocos de construção, hooks e locais, com receitas testadas para singletons, configurações por usuário, ações em massa, visualizações em calendário, dashboards e telas de login personalizadas.
@@ -10,7 +10,7 @@ um componente React comum e o coloca em um local. Esse é todo o modelo:
 
 - **Blocos de construção** que você renderiza — a tabela de uma coleção, o formulário de um registro, o kit de UI.
 - **Hooks** para dados, o usuário autenticado, toasts e navegação.
-- **Locais** para colocar um componente — uma página, um modo de visualização, um botão da barra de ferramentas, uma aba de registro, um campo, um slot ao lado de uma parte integrada ou um override que substitui uma.
+- **Locais** para colocar um componente — uma página, um modo de visualização, um botão da barra de ferramentas, uma aba de registro, um campo, um slot ao lado de uma parte integrada ou o slot de parte que contém uma.
 
 Se um bloco de construção não fizer o que você precisa, copie seu código-fonte para o seu projeto
 e altere-o — consulte [Copiando uma parte integrada](#copiando-uma-parte-integrada). Nada
@@ -103,7 +103,7 @@ valida apenas o que exibe — consulte
 | Uma aba em um registro | `rowViews` em `customizeTable` — consulte [Visualizações de Entidade](/docs/frontend/entity-views) |
 | Como um campo é editado ou exibido | `Field` / `Preview` no campo em `customizeTable` — consulte [Campos Personalizados](/docs/frontend/custom-fields) |
 | Algo ao lado de uma parte integrada | `<Corabase slots>` — consulte [Slots](/docs/frontend/slots) |
-| Uma substituição para uma parte integrada | `<Corabase components>` — consulte [Substituições de Componentes](/docs/frontend/component-overrides) |
+| Uma substituição para uma parte integrada | seu slot de parte em `<Corabase slots>`, ou nos `slots` de uma tabela — consulte [Substituindo Partes Integradas](/docs/frontend/component-overrides) |
 
 ## O que cada local entrega ao seu componente
 
@@ -113,8 +113,8 @@ valida apenas o que exibe — consulte
 | Um `Builder` de modo de visualização | `CollectionCustomViewParams`: `collection`, `path`, `tableController` (suas `rows` são as linhas que a busca e os filtros da barra de ferramentas selecionam, conforme o servidor as envia; `loading`, `error`, …), `onRowClick(row)` para abrir uma linha da mesma forma que a coleção abre linhas, `selectionController`, `highlightedIds` (ids como strings), `emptyComponent`. |
 | `Actions` | `CollectionActionsProps`: `path`, `collection`, `selectionController` (`hasSelection`, `selection`, `isSelected(id)`, `clearSelection()`), `tableController` (`rows`, e seus `ids`), `openNewDocument(defaults?)`, `context`. Transforme `selection` em linhas e seus ids com `const { rows, ids } = await resolveSelection({ selection, data: context.data, collection })` — ela pode representar "todas as linhas que correspondem ao filtro", não apenas as marcadas. |
 | `Builder` de `rowViews` | `RowCustomViewParams`: `collection`, o registro salvo (`row`) e seu id (`id`), ambos ausentes enquanto ele estiver sendo criado, seus valores não salvos (`modifiedValues`) e o formulário (`formContext`). |
-| `"Auth.LoginView"` | `{ authController }`. Faça login com `authController.emailPasswordLogin?.(email, password)` (opcional: presente quando o login por e-mail está habilitado); uma falha lança um erro e também fica disponível em `authController.authProviderError`. Assim que `authController.user` for definido, o admin substitui sua tela automaticamente. |
-| Qualquer outro override | As props da parte que ele substitui; com `wrap: true`, essas props mais `OriginalComponent`. |
+| `auth.login` | `{ authController, logo, logoDark }`, e `OriginalComponent`. Faça login com `authController.emailPasswordLogin?.(email, password)` (opcional: presente quando o login por e-mail está habilitado); uma falha lança um erro e também fica disponível em `authController.authProviderError`. Assim que `authController.user` for definido, o admin substitui sua tela automaticamente. |
+| Qualquer slot | Suas props, tipadas pelo nome dele: `SlotComponentProps<"row.form">` de `@corabase/cms`. Um slot de parte acrescenta `OriginalComponent`, a parte que seu componente substitui. |
 
 ## Hooks
 
@@ -133,24 +133,27 @@ valida apenas o que exibe — consulte
 
 Quando uma parte integrada for próxima do que você deseja, copie seu código-fonte do
 repositório `@corabase/cms` (ou `@corabase/app`) para o seu projeto, aponte seus
-imports relativos para os pacotes, altere-a e registre-a sob o seu nome em
-`<Corabase components>`. Tudo o que uma parte importa é uma exportação pública, portanto a cópia
-compila — para todas as partes, exceto três, e as três exceções são intencionais:
+imports relativos para os pacotes, altere-a e coloque-a no slot da parte em
+`<Corabase slots>`. Tudo o que uma parte importa é uma exportação pública, portanto a cópia
+compila — para todas as partes, exceto quatro, e as quatro exceções são intencionais:
 
-- **`Collection.View`** é a composição de todos os modos de visualização — list, table,
+- **`collection.view`** é a composição de todos os modos de visualização — list, table,
   cards, board, split — com edição inline, o editor de campos em popup, a caixa de diálogo
   de exclusão e o estado de URL do modo de visualização. O que ele importa são os elementos
-  internos desses modos. Em vez disso, substitua uma parte dele (`Collection.Table`,
-  `Collection.Card`, `Collection.Actions`, `Collection.EmptyState`, que podem ser
+  internos desses modos. Em vez disso, substitua uma parte dele (`collection.table`,
+  `collection.card`, `collection.action-bar`, `collection.empty-state`, que podem ser
   copiados normalmente), adicione um [modo de visualização](/docs/frontend/view-modes)
-  próprio ou envolva-o com `wrap: true`.
-- **`DetailView`** é a composição da visualização de registro: barra de identidade, abas,
+  próprio ou envolva-o renderizando o `OriginalComponent` que ele entrega a você.
+- **`row.detail`** é a composição da visualização de registro: barra de identidade, abas,
   inspetor e os botões da lista dividida (split list), em torno de ids de abas que são valores de URL.
   Personalize um registro com [visualizações de entidade](/docs/frontend/entity-views),
   [ações de entidade](/docs/frontend/entity-actions), os [slots](/docs/frontend/slots) de `form.*`,
-  ou os overrides de `Entity.Form` e `EditView.FormActions`, que podem ser copiados.
-- **`HomePage`** pode ser copiado, exceto por sua reordenação por arrastar e soltar (drag-and-drop) de cards e
+  ou os slots de parte `row.form` e `form.action-bar`, cujas partes podem ser copiadas.
+- **`home.page`** pode ser copiado, exceto por sua reordenação por arrastar e soltar (drag-and-drop) de cards e
   grupos, que não possui uma API própria para exportar. Uma página inicial própria
   compõe `NavigationGroup`, `NavigationCardBinding` e `FavouritesView` sobre
   `useNavigationStateController().topLevelNavigation`; para estender a página padrão,
   use o slot `home.cards`.
+- **`studio.home`**, a página inicial do Studio, lê o cliente administrativo próprio do Studio,
+  que `@corabase/studio` não exporta. Seus cards vêm das ferramentas do Studio:
+  adicione uma em vez de copiar a página.

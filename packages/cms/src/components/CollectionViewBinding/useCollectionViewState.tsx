@@ -27,7 +27,7 @@ import {
     useAnalyticsController,
     useAuthController,
     useColumnIds,
-    useComponentOverride,
+    useSlotComponent,
     useCustomizationController,
     useData,
     useDataTableController,
@@ -565,15 +565,6 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
         selectionController: rowSelectionController
     });
 
-    const pluginEmptyStates = useSlot("collection.empty-state", {
-        path,
-        parentCollectionSlugs: parentCollectionSlugs ?? EMPTY_ARRAY,
-parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
-        collection,
-        canCreate: canCreateEntities,
-        onNewClick
-    });
-
     const pluginWidgets = useSlot("collection.widgets", {
         path,
         parentCollectionSlugs: parentCollectionSlugs ?? EMPTY_ARRAY,
@@ -1085,18 +1076,20 @@ parentEntityIds,
     const fixedFilter = collection.fixedFilter;
     const isFiltered = isSearching || Object.keys(tableController.filterValues ?? {})
         .some(key => !fixedFilter || !(key in fixedFilter));
-    const ResolvedEmptyState = useComponentOverride("Collection.EmptyState", DefaultCollectionEmptyState);
-    const ResolvedCollectionActions = useComponentOverride("Collection.Actions", CollectionViewActions);
-    const ResolvedCollectionTable = useComponentOverride("Collection.Table", CollectionTableBinding) as typeof CollectionTableBinding;
-    const emptyComponent = pluginEmptyStates.length > 0
-        ? <>{pluginEmptyStates}</>
-        : <ResolvedEmptyState
-            canCreate={canCreateEntities && !isFiltered}
-            onNewClick={onNewClick}
-            isSearching={isSearching}
-            isFiltered={isFiltered}
-            searchString={tableController.searchString ?? ""}
-        />;
+    const ResolvedEmptyState = useSlotComponent("collection.empty-state", DefaultCollectionEmptyState);
+    const ResolvedCollectionActions = useSlotComponent("collection.action-bar", CollectionViewActions);
+    const ResolvedCollectionTable = useSlotComponent("collection.table", CollectionTableBinding) as typeof CollectionTableBinding;
+    const emptyComponent = <ResolvedEmptyState
+        path={path}
+        collection={collection}
+        parentCollectionSlugs={parentCollectionSlugs ?? EMPTY_ARRAY}
+        parentEntityIds={parentEntityIds ?? EMPTY_ARRAY}
+        canCreate={canCreateEntities && !isFiltered}
+        onNewClick={onNewClick}
+        isSearching={isSearching}
+        isFiltered={isFiltered}
+        searchString={tableController.searchString ?? ""}
+    />;
 
     return {
         t,

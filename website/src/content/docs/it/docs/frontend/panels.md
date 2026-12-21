@@ -1,5 +1,5 @@
 ---
-sourceHash: 72540a50b7e6811f
+sourceHash: 03954eef0f7fadcc
 title: Pannelli in una pagina personalizzata
 sidebar_label: Pannelli nelle tue pagine
 description: "Mostra una tabella, il form di un record, un record o un singolo valore in una pagina personalizzata: CollectionPanel, RowForm, RowDetail, FieldValue e CollectionsProvider, senza alcuna shell di amministrazione attorno."
@@ -77,7 +77,7 @@ collezione annidata tramite il suo percorso completo.
   per ometterla; oppure una toolbar composta dai suoi singoli elementi: `CollectionToolbar` (con `start` ed `end`),
   `CollectionSearchBar`, `CollectionFiltersButton`, `CollectionViewModeToggle`
   e `CollectionAddButton`. Questi elementi leggono il pannello in cui sono inseriti e generano un errore
-  altrove. Gli slot dei plugin e l'override `Collection.Actions` risiedono nella
+  altrove. Gli slot dei plugin e lo slot di parte `collection.action-bar` risiedono nella
   toolbar predefinita.
 - `onRowClick` — funzione richiamata passando la riga cliccata e il suo ID invece che aprire il pannello,
   da una riga, una scheda, una scheda kanban e dall'azione di modifica. La riga corrisponde a quella
@@ -265,5 +265,5 @@ tabelle servite con i descrittori forniti, utile per l'integrazione e i test.
   componente e le soluzioni realizzate a partire da questi pannelli.
 - [Hook](/docs/hooks): `useRows`, `useRow`, `useRowCount`, `useAggregate` e
   `useRowWrites`, le righe lette da questi pannelli e da `FieldValue`.
-- [Override dei componenti](/docs/frontend/component-overrides): sostituisci la vista
+- [Sostituire le parti predefinite](/docs/frontend/component-overrides): sostituisci la vista
   o il form renderizzato da un pannello.

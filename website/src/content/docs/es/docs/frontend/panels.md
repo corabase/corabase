@@ -1,5 +1,5 @@
 ---
-sourceHash: 72540a50b7e6811f
+sourceHash: 03954eef0f7fadcc
 title: Paneles en tu propia página
 sidebar_label: Paneles en tus propias páginas
 description: "Muestra una tabla, el formulario de un registro, un registro o un valor en tu propia página: CollectionPanel, RowForm, RowDetail, FieldValue y CollectionsProvider, sin un shell de administración a su alrededor."
@@ -78,7 +78,7 @@ colección anidada por su ruta completa.
   para ninguno; o uno compuesto por sus partes: `CollectionToolbar` (con `start` y `end`),
   `CollectionSearchBar`, `CollectionFiltersButton`, `CollectionViewModeToggle`
   y `CollectionAddButton`. Estos leen el panel en el que se dibujan y lanzan un error
-  en cualquier otro lugar. Los slots de plugins y la sobreescritura de `Collection.Actions` residen en la
+  en cualquier otro lugar. Los slots de plugins y el slot de parte `collection.action-bar` residen en la
   barra de herramientas predeterminada.
 - `onRowClick`: se llama con la fila clicada y su id en lugar de que el panel
   la abra, desde una fila, una tarjeta, una tarjeta kanban y la acción de edición. La fila es
@@ -267,5 +267,5 @@ tablas servidas con los descriptores que proporciones, para incrustaciones y pru
   puede ir un componente tuyo y las recetas creadas a partir de estos paneles.
 - [Hooks](/docs/hooks): `useRows`, `useRow`, `useRowCount`, `useAggregate` y
   `useRowWrites`, las filas que estos paneles y `FieldValue` leen.
-- [Sobrescribir componentes](/docs/frontend/component-overrides): reemplaza la vista
+- [Reemplazar partes integradas](/docs/frontend/component-overrides): reemplaza la vista
   o el formulario que dibuja un panel.

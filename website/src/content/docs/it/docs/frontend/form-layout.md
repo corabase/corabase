@@ -1,5 +1,5 @@
 ---
-sourceHash: a0edeb657a09b235
+sourceHash: 97201df89a5e28e8
 title: Layout del form
 sidebar_label: Layout del form
 description: "Organizza il form di un record: larghezze dei campi su una griglia a quattro colonne, sezioni con titolo e comprimibili, la barra laterale dei metadati e un componente che sostituisce il form generato."
@@ -97,7 +97,7 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
 });
 ```
 
-Per una modifica più mirata, sostituisci invece una singola parte del form (`Entity.Form`, consulta [Sovrascrittura dei componenti](/docs/frontend/component-overrides/)), oppure organizza autonomamente alcuni campi con `<RowForm>` e `<FormField>` all'interno di una pagina personalizzata (consulta [Pannelli](/docs/frontend/panels/)).
+Per una modifica più mirata, sostituisci invece una singola parte del form (lo slot `row.form`, consulta [Sostituire le parti predefinite](/docs/frontend/component-overrides/)), oppure organizza autonomamente alcuni campi con `<RowForm>` e `<FormField>` all'interno di una pagina personalizzata (consulta [Pannelli](/docs/frontend/panels/)).
 
 ## Altre opzioni del form
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5fc8a2ff07f92831
+sourceHash: 38fe6d67f0ebd95c
 title: Theming & Branding
 sidebar_label: Theming & Branding
 description: Verleihen Sie dem Admin-Bereich Ihre Markenidentität – Farben, Schriftarten, Ecken, Oberflächen, Hell- und Dunkelmodus, Logo und Anmeldebildschirm –, indem Sie eine Handvoll CSS-Tokens überschreiben, anstatt Komponenten neu zu schreiben.
@@ -12,7 +12,7 @@ Jeder Teil des Admin-Bereichs – der Drawer, die Tabellen, die Formulare, die D
 Ein Rebranding erfolgt daher auf zwei Ebenen, wobei Sie die zweite nur selten benötigen:
 
 1. **Tokens.** Markenfarbe, Schriftarten, Eckenradien und Oberflächen sind CSS-Variablen, die Sie in `frontend/src/index.css` überschreiben. Logo und Name sind Props an `<CorabaseShell>`. Dies deckt ab, was die meisten Projekte unter „wie unseres aussehen lassen“ verstehen.
-2. **Komponenten.** Wenn sich ein Teil anders *verhalten oder angeordnet sein* soll – Ihre eigene App-Bar, Ihr eigener Anmeldebildschirm –, ersetzen Sie ihn durch einen [Component Override](/docs/frontend/component-overrides).
+2. **Komponenten.** Wenn sich ein Teil anders *verhalten oder angeordnet sein* soll – Ihre eigene App-Bar, Ihr eigener Anmeldebildschirm –, legen Sie Ihre eigene Komponente in dessen [Part-Slot](/docs/frontend/component-overrides).
 
 ## Markenfarbe
 
@@ -188,30 +188,35 @@ Titel und Icon des Browser-Tabs stammen aus `frontend/index.html`:
 
 Der integrierte Anmeldebildschirm übernimmt Ihre Markenfarbe, Schriftarten, Oberflächen und das `logo` der Shell ohne zusätzlichen Code.
 
-Um die Texte anzupassen oder eigene Inhalte hinzuzufügen, übergeben Sie an `<CorabaseAuth>` eine konfigurierte `LoginView`. In der generierten `App.tsx` befindet sich `authController` bereits im Gültigkeitsbereich:
+Um die Texte anzupassen oder eigene Inhalte hinzuzufügen, legen Sie eine konfigurierte `LoginView` in den Slot `auth.login`. Der Slot übergibt ihr den `authController`:
 
 ```tsx
-import { LoginView, CorabaseAuth } from "@corabase/app";
+import { LoginView } from "@corabase/app";
+import type { SlotComponentProps } from "@corabase/cms";
 
-<CorabaseAuth loginView={
-    <LoginView
-        authController={authController}
-        logo="/logo.svg"
-        logoDark="/logo-dark.svg"
-        title="Acme Ops"
-        subtitle="Sign in with your work account"
-        additionalComponent={<a href="https://acme.example/help">Trouble signing in?</a>}
-    />
-}/>
+function AcmeLogin({ authController }: SlotComponentProps<"auth.login">) {
+    return (
+        <LoginView
+            authController={authController}
+            logo="/logo.svg"
+            logoDark="/logo-dark.svg"
+            title="Acme Ops"
+            subtitle="Sign in with your work account"
+            additionalComponent={<a href="https://acme.example/help">Trouble signing in?</a>}
+        />
+    );
+}
+
+<Corabase client={client} slots={[{ slot: "auth.login", Component: AcmeLogin }]}>…</Corabase>
 ```
 
 Weitere Props: `topComponent` (über den Anmelde-Buttons), `layout="form-first"` (ohne eigene Card, für Seiten, die den Anmeldebereich selbst einbetten, wie z. B. ein Split-Screen neben einem Produktbild) und `disableSignupScreen`.
 
-Um den Bildschirm vollständig zu ersetzen, überschreiben Sie `"Auth.LoginView"` (siehe [Component Overrides](/docs/frontend/component-overrides)).
+Um den Bildschirm vollständig zu ersetzen, legen Sie eine eigene Komponente in denselben Slot (siehe [Integrierte Teile ersetzen](/docs/frontend/component-overrides)).
 
 ## Über Tokens hinaus
 
-- **Ersetzen Sie einen Teil der Shell** – die App-Bar, den Drawer, eine Navigationszeile, den Anmeldebildschirm – durch einen [Component Override](/docs/frontend/component-overrides).
+- **Ersetzen Sie einen Teil der Shell** – die App-Bar, den Drawer, eine Navigationszeile, den Anmeldebildschirm –, indem Sie Ihre eigene Komponente in dessen [Part-Slot](/docs/frontend/component-overrides) legen.
 - **Fügen Sie eigene Seiten hinzu**, die zum Theme passen: [Styling Custom UI](/docs/frontend/styling) erklärt, aus welchen Komponenten und Klassen Sie diese aufbauen können, damit Ihre Tokens auch dort greifen.
 
 ## Checkliste

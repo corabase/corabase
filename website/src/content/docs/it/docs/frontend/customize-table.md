@@ -1,5 +1,5 @@
 ---
-sourceHash: 164de2d09f52585e
+sourceHash: 70db82482767b74f
 title: customizeTable
 sidebar_label: customizeTable
 description: "customizeTable definisce come la collection di una tabella si differenzia da ciò che il CMS ricava: etichette, icona, viste, kanban, display slot, layout del form, azioni e opzioni per campo con componenti React importati per valore. Tutte le opzioni, con relativo tipo ed effetto."
@@ -16,7 +16,7 @@ che importi come qualsiasi altro.
 // frontend/src/cms/posts.tsx
 import { customizeTable, updateRow } from "@corabase/cms";
 import type { posts } from "../../../backend/schema/posts";
-import { CustomMarkdownEditor } from "../../../../../components/CustomMarkdownEditor";
+import { CustomMarkdownEditor } from "../components/CustomMarkdownEditor";
 
 export const postsCms = customizeTable<typeof posts>("posts", {
     name: "Blog Posts",
@@ -268,7 +268,7 @@ Ogni sezione accetta:
 | `collapsible` | `boolean` | Può essere compressa. |
 | `readVariant` | `"grid" \| "summary"` | Come viene visualizzata la sezione quando il record viene mostrato anziché modificato. |
 
-### Azioni, viste e override
+### Azioni, viste e slot
 
 | Opzione | Tipo | Effetto |
 |---|---|---|
@@ -277,7 +277,7 @@ Ogni sezione accetta:
 | `resetPasswordAction` | `false \| TableRowAction` | Solo per la tabella di autenticazione (`defineAuthTable`): `false` rimuove l'azione integrata di reimpostazione della password, un'azione la sostituisce (offerta indipendentemente da ciò che supporta l'adattatore di autenticazione: il backend è tuo). Ignorato, con un avviso, su qualsiasi altra tabella. |
 | `rowViews` | `(string \| TableRowView)[]` | Schede aggiuntive su un record. Vedi [Viste di entità](/docs/frontend/entity-views/). |
 | `Actions` | `Component[]` | Componenti renderizzati nella barra degli strumenti della collection. |
-| `components` | `TableComponentOverrides` | Override dei componenti con ambito di collection, ciascuno `{ Component, wrap? }`. Vedi [Override dei componenti](/docs/frontend/component-overrides/#collection-level-component-overrides). |
+| `slots` | `TableSlotContribution[]` | Componenti che questa tabella inserisce nei punti disegnati all'interno della sua collection, ciascuno `{ slot, Component, order? }`: accanto a una parte integrata, oppure in uno slot di parte (`row.form`, `collection.empty-state`, …) per sostituirla o avvolgerla, al di sopra di quelli dell'app. Vedi [Sostituire le parti predefinite](/docs/frontend/component-overrides/#for-one-table). |
 | `browserCallbacks` | `CollectionCallbacks` | Callback eseguiti nel pannello dopo gli hook del server. Solo a scopo di presentazione: vengono inviati a ogni visitatore e non garantiscono alcuna sicurezza. Vedi [Hook React](/docs/hooks/). |
 | `fields` | `TableFields` | Opzioni per singolo campo, indicizzate per colonna o relazione. Descritte di seguito. |
 

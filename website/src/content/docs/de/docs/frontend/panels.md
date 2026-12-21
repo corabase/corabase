@@ -1,5 +1,5 @@
 ---
-sourceHash: 72540a50b7e6811f
+sourceHash: 03954eef0f7fadcc
 title: Panels auf einer eigenen Seite
 sidebar_label: Panels auf eigenen Seiten
 description: "Zeigen Sie eine Tabelle, das Formular eines Datensatzes, einen Datensatz oder einen Wert auf einer eigenen Seite an: CollectionPanel, RowForm, RowDetail, FieldValue und CollectionsProvider, ganz ohne Admin-Shell drumherum."
@@ -77,8 +77,8 @@ verschachtelte Collection über ihren vollständigen Pfad.
   die Person Datensätze erstellen darf) umfasst; `"none"` (oder `null`) für keine Toolbar; oder eine aus ihren
   Bestandteilen zusammengesetzte: `CollectionToolbar` (mit `start` und `end`), `CollectionSearchBar`,
   `CollectionFiltersButton`, `CollectionViewModeToggle` und `CollectionAddButton`. Diese lesen das Panel aus,
-  in dem sie gerendert werden, und werfen an anderer Stelle einen Fehler. Plugin-Slots und das
-  `Collection.Actions`-Override befinden sich in der Standard-Toolbar.
+  in dem sie gerendert werden, und werfen an anderer Stelle einen Fehler. Plugin-Slots und der
+  Part-Slot `collection.action-bar` befinden sich in der Standard-Toolbar.
 - `onRowClick` — wird mit der angeklickten Zeile und ihrer ID aufgerufen, anstatt dass das Panel sie öffnet,
   und zwar von einer Zeile, einer Karte, einer Kanban-Karte und der Bearbeiten-Aktion aus. Die Zeile entspricht
   derjenigen, die der Server sendet, in der Form, wie sie `useRows`, `useRow` und `<FieldValue>` annehmen:
@@ -257,5 +257,5 @@ Deskriptoren, nützlich für Einbettungen und Tests.
   Vorlagen auf Basis dieser Panels.
 - [Hooks](/docs/hooks): `useRows`, `useRow`, `useRowCount`, `useAggregate` und
   `useRowWrites`, die Zeilen, die diese Panels und `FieldValue` lesen.
-- [Komponenten-Overrides](/docs/frontend/component-overrides): Ersetzen Sie die Ansicht
+- [Integrierte Teile ersetzen](/docs/frontend/component-overrides): Ersetzen Sie die Ansicht
   oder das Formular, das ein Panel darstellt.

@@ -52,7 +52,7 @@ import type { RowDisplay } from "./types/entity_display";
 import type { FormLayoutConfig } from "./types/form_layout";
 import type { RowAction } from "./types/entity_actions";
 import type { ExportConfig } from "./types/export_import";
-import type { CollectionComponentOverrideMap } from "./types/component_overrides";
+import type { AnyCollectionSlotContribution } from "./types/slots";
 
 /**
  * A key naming one of `M`'s fields, or a dotted path into a `map` field.
@@ -607,29 +607,24 @@ export type AdminCollectionOptions<
     Actions?: React.ComponentType<CollectionActionsProps>[];
 
     /**
-     * Collection-scoped component overrides. These take precedence over
-     * global overrides set on `<Corabase>`, but only within this collection's
-     * views (entity form, detail view, table, empty state, etc.).
+     * Components this collection puts in places of its own views: its form,
+     * table, cards, empty state, side panel and the rest. They apply on top
+     * of the app's (`<Corabase slots>` and plugins), and only inside this
+     * collection's views.
      *
-     * Only collection-scoped components (like `Entity.Form`, `Collection.EmptyState`,
-     * `Collection.Card`, etc.) can be overridden here. App-level components
-     * (like `Shell.AppBar`, `HomePage`) can only be overridden at the `<Corabase>` level.
+     * Places drawn outside any collection — the shell, the navigation, the
+     * home pages, the sign-in screen — take the app's contributions only, and
+     * are not accepted here.
      *
      * @example
      * ```tsx
-     * const productsCollection: PostgresCollectionConfig = {
-     *     name: "Products",
-     *     slug: "products",
-     *     table: "products",
-     *     components: {
-     *         "Entity.Form": { Component: ProductCustomForm },
-     *         "Collection.Card": { Component: ProductCard },
-     *     },
-     *     properties: { ... }
-     * };
+     * slots: [
+     *     { slot: "row.form", Component: ProductCustomForm },
+     *     { slot: "collection.card", Component: ProductCard }
+     * ]
      * ```
      */
-    components?: CollectionComponentOverrideMap;};
+    slots?: AnyCollectionSlotContribution[];};
 
 /**
  * There is deliberately no `AdminCollectionConfig` here any more.

@@ -5,7 +5,7 @@ import { ChevronDownIcon, cls, iconSize, Typography } from "@corabase/ui";
 import { IconForView, getIcon } from "@corabase/app";
 import { DrawerNavigationItem, DrawerNavigationItemProps } from "./DrawerNavigationItem";
 import { DrawerExpansionContext } from "./drawer_expansion";
-import { useComponentOverride, useNavigationGroupLabel } from "@corabase/app";
+import { useSlotComponent, useNavigationGroupLabel } from "@corabase/app";
 import { NAVIGATION_DEFAULT_GROUP_NAME } from "../hooks/navigation/utils";
 
 export interface DrawerNavigationGroupProps {
@@ -47,7 +47,7 @@ export interface DrawerNavigationGroupProps {
      * It decorates the header and nothing else: the entries below are untouched and
      * keep their own icons. An app that wants the categorised look — rows giving up
      * their icons to indent under the group — builds it in its own drawer, by
-     * overriding `Shell.DrawerNavigationItem` and passing `indented`.
+     * overriding `navigation.item` and passing `indented`.
      */
     icon?: string;
 }
@@ -71,7 +71,7 @@ export function DrawerNavigationGroup({
     // mapping, the collapse memory, `AppView.group`. Only the header is
     // translated, and only for the groups Corabase itself ships.
     const groupLabel = useNavigationGroupLabel();
-    const ResolvedDrawerNavigationItem = useComponentOverride("Shell.DrawerNavigationItem", DrawerNavigationItem);
+    const ResolvedDrawerNavigationItem = useSlotComponent("navigation.item", DrawerNavigationItem);
 
     // Inside the stock drawer, the stock rows follow the drawer themselves (see
     // DrawerNavigationItem), so they are handed a `drawerOpen` that does not

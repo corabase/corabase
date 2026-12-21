@@ -31,7 +31,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 
 import { NavigationCardBinding } from "./NavigationCardBinding";
-import { useComponentOverride } from "@corabase/app";
+import { useSlotComponent } from "@corabase/app";
 ;
 import { cls } from "@corabase/ui";
 
@@ -112,7 +112,7 @@ export function SortableNavigationCard({
             animateLayoutChanges
         });
 
-    const ResolvedCollectionCard = useComponentOverride("HomePage.CollectionCard", NavigationCardBinding);
+    const ResolvedCollectionCard = useSlotComponent("home.collection-card", NavigationCardBinding);
 
     const style = {
         transform: transform ? CSS.Transform.toString(transform) : undefined,

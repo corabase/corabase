@@ -1,7 +1,7 @@
 import React from "react";
 import type { CorabaseThemeConfig } from "@corabase/ui";
 import { User, DataDriver, DataSourceDefinition, StorageSource, StorageSourceDefinition, DatabaseAdmin, CorabaseClient } from "@corabase/types";
-import { Locale, AuthController, AnalyticsEvent, UserConfigurationPersistence, UrlController, NavigationStateController, CorabaseContext, RowLinkBuilder, CorabasePlugin, AnySlotContribution, PropertyConfig, RowCustomView, CollectionCustomView, RowAction, CorabaseTranslations, ComponentOverrideMap, CollectionRegistryController } from "@corabase/cms-types";
+import { Locale, AuthController, AnalyticsEvent, UserConfigurationPersistence, UrlController, NavigationStateController, CorabaseContext, RowLinkBuilder, CorabasePlugin, AnySlotContribution, PropertyConfig, RowCustomView, CollectionCustomView, RowAction, CorabaseTranslations, CollectionRegistryController } from "@corabase/cms-types";
 
 /**
  * A data source registered on `<Corabase>`. Extends the shared
@@ -263,7 +263,25 @@ export type CorabaseProps<USER extends User, DB = unknown> = {
     plugins?: CorabasePlugin[];
 
     /**
-     * Extra slots for the admin
+     * Components put in places of the admin, each `{ slot, Component }`.
+     *
+     * A slot that adds to a place (`home.cards`, `form.after`,
+     * `collection.toolbar`, …) renders every contribution. A part slot
+     * (`shell.app-bar`, `auth.login`, `row.form`, `collection.empty-state`, …)
+     * holds one built-in part: a contribution stands in for it and is handed
+     * it as `OriginalComponent`, to render around or to leave out. The names
+     * and the props each hands are `SlotRegistry`.
+     *
+     * @example
+     * ```tsx
+     * <Corabase
+     *     client={client}
+     *     slots={[
+     *         { slot: "shell.app-bar", Component: MyAppBar },
+     *         { slot: "home.cards", Component: StatsCard }
+     *     ]}
+     * >
+     * ```
      */
     slots?: AnySlotContribution[];
 
@@ -348,28 +366,5 @@ export type CorabaseProps<USER extends User, DB = unknown> = {
     translations?: {
         [locale: string]: DeepPartial<CorabaseTranslations> | (() => Promise<DeepPartial<CorabaseTranslations>>);
     };
-
-    /**
-     * Override built-in UI components with custom implementations.
-     *
-     * Keys are component names from {@link OverridableComponentName}.
-     * Values specify the replacement component and an optional `wrap`
-     * flag for the wrapping pattern.
-     *
-     * @example
-     * ```tsx
-     * <Corabase
-     *     client={client}
-     *     components={{
-     *         "Shell.AppBar": { Component: MyCustomAppBar },
-     *         "EditView.FormActions": {
-     *             Component: MyFormActions,
-     *             wrap: true
-     *         }
-     *     }}
-     * >
-     * ```
-     */
-    components?: ComponentOverrideMap;
 
 };

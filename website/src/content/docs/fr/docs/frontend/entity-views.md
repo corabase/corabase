@@ -20,7 +20,7 @@ Les vues d'entités vous permettent d'ajouter des **onglets** personnalisés à 
 // frontend/src/cms/products.tsx
 import { customizeTable } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
-import { ArticlePreview } from "../../../../../components/ArticlePreview";
+import { ArticlePreview } from "../components/ArticlePreview";
 
 export const productsCms = customizeTable<typeof products>("products", {
     rowViews: [

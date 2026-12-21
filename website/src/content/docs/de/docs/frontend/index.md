@@ -1,5 +1,5 @@
 ---
-sourceHash: 261297653b8816d0
+sourceHash: c03c4cab69a9d063
 title: Frontend-Übersicht
 sidebar_label: Frontend
 description: "Erstellen und passen Sie das Panel an — Corabase CMS und Corabase Studio — mit React: Controller, Scaffold, Routing und Ansichten."
@@ -36,7 +36,7 @@ export function App() {
 
     return (
         <Corabase client={client} authController={authController}>
-            {/* Sign-in screen. Pass `loginView` to replace it. */}
+            {/* Sign-in screen. Its `auth.login` slot replaces it. */}
             <CorabaseAuth/>
             {/* Every table the backend serves, plus your customizations. */}
             <CorabaseCMS tableCustomizations={tableCustomizations}/>
@@ -54,8 +54,8 @@ keine Rolle, und das Hinzufügen eines Features bedeutet das Hinzufügen einer K
 
 | Komponente | Paket | Registriert |
 |---|---|---|
-| `<CorabaseAuth>` | `@corabase/app` | den Anmeldebildschirm (`loginView`) |
-| `<CorabaseCMS>` | `@corabase/cms` | die bereitgestellten Tabellen mit ihren Anpassungen, externe Collections, benutzerdefinierte Ansichten, die Startseite |
+| `<CorabaseAuth>` | `@corabase/app` | den Anmeldebildschirm (Slot `auth.login`, um ihn zu ersetzen) |
+| `<CorabaseCMS>` | `@corabase/cms` | die bereitgestellten Tabellen mit ihren Anpassungen, externe Collections, benutzerdefinierte Ansichten |
 | `<CorabaseStudio>` | `@corabase/studio` | die Entwicklerwerkzeuge (SQL, RLS, Logs, Backups …) |
 | `<CorabaseShell>` | `@corabase/cms` | nichts — es rendert das Admin-Panel aus allem Obigen |
 
@@ -95,7 +95,6 @@ Browser erreichen. Das Backend importiert nichts aus dem Frontend.
 | `uiConfig` | Die UI-Einstellungen des Workspaces wie in der Entwicklung geschrieben: `import uiConfig from "./cms/ui-config.json"`. Über `tableCustomizations` gelegt, unter den eigenen Einstellungen jedes Benutzers |
 | `tables` | Für Einbettungen und Tests: die Tabellen, die gerendert werden sollen, anstelle der vom Server bereitgestellten (`compileTables([...])`). Wenn angegeben, werden vom Server keine angefordert |
 | `views` | Top-Level-Seiten in der Navigation oder ein Builder dafür — siehe [Custom Views](#custom-views) |
-| `homePage` | Ersetzt die Content-Startseite |
 | `rowViews` | Datensatz-Tabs, die jede Tabelle über `key` in ihren `rowViews` angeben kann |
 | `collectionViews` | Ansichtsmodi, die jede Tabelle über `key` in ihren `customViews` angeben kann |
 | `rowActions` | Datensatz-Aktionen, die jede Tabelle über `key` in ihren `rowActions` angeben kann |
@@ -121,7 +120,7 @@ geladen werden können, finden Sie unter [Tables in the CMS](/docs/collections/#
 
 `<Corabase>` ist der Root-Provider, der alle Corabase-Funktionen für Kindkomponenten über den Kontext verfügbar macht. Er akzeptiert:
 
-Alle dreiundzwanzig Props im Detail — die Tabelle listete zuvor zehn auf, und zwei davon
+Alle vierundzwanzig Props im Detail — die Tabelle listete zuvor zehn auf, und zwei davon
 waren Props, die die Komponente nie gelesen hat:
 
 <!-- corabase-props:start -->
@@ -141,7 +140,7 @@ waren Props, die die Komponente nie gelesen hat:
 | `onAnalyticsEvent` | Wird für jedes Analytics-Event aufgerufen, das das Admin-Panel ausgibt |
 | `entityLinkBuilder` | `({ row, id, path }) => string`: die URL für den Button „In Ihrer App öffnen“ an einem Datensatz, basierend auf dem Datensatz, wie der Server die Zeile sendet |
 | `plugins` | Plugin-Instanzen — siehe [Plugins](/docs/plugins) |
-| `slots` | Direkt deklarierte Slot-Beiträge ohne Plugin |
+| `slots` | Komponenten, die an bestimmten Stellen platziert werden, direkt deklariert, ohne Plugin: neben einem integrierten Teil oder in einem Part-Slot, um ihn zu ersetzen oder zu umschließen — siehe [Slots](/docs/frontend/slots) und [Integrierte Teile ersetzen](/docs/frontend/component-overrides) |
 | `propertyConfigs` | Benutzerdefinierte Feld-Widgets, zugeordnet nach dem Namen, den ein Feld in `propertyConfig` angibt |
 | `rowViews` | Benutzerdefinierte Entity-Ansichts-Tabs, verfügbar für jede Tabelle, die deren `key` in ihren `rowViews` angibt |
 | `collectionViews` | Benutzerdefinierte Collection-Ansichtsmodi, verfügbar für jede Collection über `key` |
@@ -151,7 +150,6 @@ waren Props, die die Komponente nie gelesen hat:
 | `modeController` | Übergibt Corabase den Hell-/Dunkelmodus der Host-App; Corabase fasst dann `<html>`, `prefers-color-scheme` oder localStorage niemals an — siehe [Styling](#styling) |
 | `theme` | Das Admin-Theme aus drei Werten: `accent`, `background` und `contrast`; der Rest der Palette wird daraus abgeleitet — siehe [Theming](/docs/frontend/theming/#from-three-values-the-theme-prop) |
 | `translations` | Überschreibt oder erweitert beliebige UI-Strings, zugeordnet nach Locale — siehe [Translations](/docs/frontend/i18n) |
-| `components` | Ersetzt integrierte Komponenten — siehe [Component Overrides](/docs/frontend/component-overrides) |
 <!-- corabase-props:end -->
 
 Die Controller für Navigation, URL und Collection-Registry sind **keine** `<Corabase>`-Props —
@@ -191,7 +189,7 @@ sodass der Server das sieht, was jeder andere Client sendet. Diese Schicht ist d
 der öffentlichen Schnittstelle: Einer Entity-Aktion, einem Display-Resolver, dem `tableController.rows` eines
 Ansichtsmodus-`Builder`s, der Auswahl einer Collection-Aktion und einem Slot
 werden allesamt Zeilen übergeben, wobei die ID jedes Datensatzes neben seiner Zeile steht. Mit `Entity` kommen Sie nur in Berührung, wenn Sie eine Kopie eines
-der panel-eigenen Teile verwenden (`Collection.Table`, eine Karte), der der Datensatz so übergeben wird, wie das Admin-Panel
+der panel-eigenen Teile verwenden (`collection.table`, eine Karte), der der Datensatz so übergeben wird, wie das Admin-Panel
 ihn zeichnet. Die Werte eines Formulars sind die des Editors: `Date`-Objekte und Relationen, so wie ein Feld
 sie bearbeitet.
 

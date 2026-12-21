@@ -1,54 +1,64 @@
 ---
-sourceHash: 557d7fa36f1fc0f0
-title: Sobrescritura de componentes (Swizzling)
-sidebar_label: Sobrescritura de componentes
-description: Sobrescribe componentes de interfaz de usuario predeterminados con implementaciones personalizadas a nivel de aplicación o colección.
+sourceHash: 1fb14f157aa1824e
+title: Reemplazar partes integradas
+sidebar_label: Reemplazar partes integradas
+description: Coloque su propio componente en un slot de parte para reemplazar o envolver una parte integrada del panel de administración, para toda la aplicación o para una tabla.
 ---
 
 ## Descripción general
 
-Corabase le permite sobrescribir los componentes de interfaz de usuario (UI) predeterminados con sus propias implementaciones personalizadas. Esto implementa un modelo de swizzling de componentes al estilo de Docusaurus que admite dos patrones de personalización:
-- **Modo Eject** (predeterminado): Su componente reemplaza por completo al componente integrado.
-- **Modo Wrap** (`wrap: true`): Su componente envuelve al original. Lo que envuelve (generalmente el componente integrado) se pasa como la prop `OriginalComponent` para que pueda renderizarlo dentro de su diseño/lógica personalizada.
+Cada parte que el panel de administración dibuja por sí mismo —la barra de la
+aplicación, el drawer, la página de inicio, la pantalla de inicio de sesión, la
+tabla de una colección, el formulario de una fila— ocupa un **slot de parte**.
+Usted coloca un componente ahí del mismo modo que en cualquier otro
+[slot](/docs/frontend/slots/): una entrada `{ slot, Component }` en una lista
+`slots`. El nombre del slot determina el tipo de lo que recibe su componente.
 
-Para cambiar únicamente la *apariencia* del panel de administración (color, fuentes, esquinas redondeadas, logotipo), no necesita una sobrescritura: consulte [Temas y personalización de marca](/docs/frontend/theming).
+Un componente en un slot de parte ocupa el lugar de la parte. Recibe las props
+de la parte y, como `OriginalComponent`, aquello a lo que sustituye:
 
-Las sobrescrituras de componentes se pueden aplicar **globalmente** a nivel de aplicación (en el proveedor `<Corabase>`) o **localmente** a nivel de colección (dentro de las definiciones de colecciones individuales).
+- **Omita `OriginalComponent`** y su componente reemplaza la parte.
+- **Renderice `OriginalComponent`** y su componente la envuelve: la parte
+  integrada, con su propio diseño o lógica alrededor.
+
+Para cambiar únicamente la *apariencia* del panel de administración (color,
+fuentes, esquinas redondeadas, logotipo), no necesita un componente: consulte
+[Temas y personalización de marca](/docs/frontend/theming).
+
+Un slot de parte toma componentes de toda la aplicación (`<Corabase slots>`, o
+los `slots` de un plugin) y, para las partes que se dibujan dentro de una
+colección, de una sola tabla (`slots` en su `customizeTable`).
 
 ---
 
-## Sobrescrituras globales de componentes
+## Para toda la aplicación
 
-Para sobrescribir componentes globalmente en toda su aplicación, pase un objeto `components` al proveedor raíz `<Corabase>`.
+Pase las entradas al proveedor raíz `<Corabase>`, junto a cualquier otro slot.
 
 ```tsx
 import { Corabase } from "@corabase/app";
+import type { AnySlotContribution, SlotComponentProps } from "@corabase/cms";
 import { MyAppBar } from "./components/MyAppBar";
+
+// Wraps the login screen: the built-in form, with a header above it.
+function BrandedLogin({ OriginalComponent, ...props }: SlotComponentProps<"auth.login">) {
+    return (
+        <div className="login-branding-container">
+            <header className="branding-header">My Custom Brand</header>
+            <OriginalComponent {...props} />
+        </div>
+    );
+}
+
+const slots: AnySlotContribution[] = [
+    // Replaces the app bar: `MyAppBar` never renders `OriginalComponent`.
+    { slot: "shell.app-bar", Component: MyAppBar },
+    { slot: "auth.login", Component: BrandedLogin }
+];
 
 function App() {
     return (
-        <Corabase
-            client={corabaseClient}
-            components={{
-                // Eject Mode: Replace the default AppBar entirely
-                "Shell.AppBar": { Component: MyAppBar },
-
-                // Wrap Mode: Wrap the login view to insert branding
-                "Auth.LoginView": {
-                    // `OriginalComponent` is injected at runtime when `wrap: true`; the override
-                    // slot's type does not model it, hence the annotation.
-                    Component: (({ OriginalComponent, ...props }: {
-                        OriginalComponent: React.ComponentType<Record<string, unknown>>
-                    }) => (
-                        <div className="login-branding-container">
-                            <header className="branding-header">My Custom Brand</header>
-                            <OriginalComponent {...props} />
-                        </div>
-                    )) as unknown as React.ComponentType<Record<string, unknown>>,
-                    wrap: true
-                }
-            }}
-        >
+        <Corabase client={corabaseClient} slots={slots}>
             {/* your app */}
             …
         </Corabase>
@@ -58,45 +68,42 @@ function App() {
 
 ---
 
-## Sobrescrituras de componentes a nivel de colección
+## Para una tabla
 
-Para sobrescribir componentes solo para una tabla, pase `components` en su
-`customizeTable`. Esto es útil para el estado vacío, las tarjetas o el formulario de una
-tabla en particular. Cada `Component` es el componente en sí, importado por valor:
-el archivo solo se ejecuta en el navegador.
+Para cambiar una parte solo en una tabla, coloque la entrada en `slots` dentro
+de su `customizeTable`: el estado vacío, las tarjetas o el formulario de una
+tabla en particular. Cada `Component` es el componente en sí, importado por
+valor: el archivo solo se ejecuta en el navegador.
 
 ```tsx
 // frontend/src/cms/products.tsx
 import { customizeTable } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
-import { ProductCustomForm } from "../../../../../components/ProductCustomForm";
-import { ProductsEmptyState } from "../../../../../components/ProductsEmptyState";
+import { ProductCustomForm } from "../components/ProductCustomForm";
+import { ProductsEmptyState } from "../components/ProductsEmptyState";
 
 export const productsCms = customizeTable<typeof products>("products", {
-    components: {
-        // Replace: the product form is drawn by your component alone.
-        "Entity.Form": { Component: ProductCustomForm },
-        // Wrap: your component receives the original as `OriginalComponent`.
-        "Collection.EmptyState": { Component: ProductsEmptyState, wrap: true },
-    },
+    slots: [
+        // Replaces the product form.
+        { slot: "row.form", Component: ProductCustomForm },
+        // Wraps the empty state: it renders `OriginalComponent`.
+        { slot: "collection.empty-state", Component: ProductsEmptyState }
+    ]
 });
 ```
 
-Un componente envoltorio recibe lo que envuelve como `OriginalComponent`: el
-componente integrado, a menos que su aplicación también lo sobrescriba (consulte
-[Cuando ambos ámbitos sobrescriben un componente](#cuando-ambos-ámbitos-sobrescriben-un-componente)):
+El estado vacío recibe la colección, si fue una búsqueda o un filtro lo que la
+dejó vacía, y `OriginalComponent`:
 
 ```tsx
 // frontend/src/components/ProductsEmptyState.tsx
-import React from "react";
+import type { SlotComponentProps } from "@corabase/cms";
 
-export function ProductsEmptyState({ OriginalComponent, ...props }: {
-    OriginalComponent: React.ComponentType<Record<string, unknown>>
-}) {
+export function ProductsEmptyState({ OriginalComponent, ...props }: SlotComponentProps<"collection.empty-state">) {
     return (
         <div className="empty-state-wrapper">
             <OriginalComponent {...props} />
-            <a href="/docs/import">Import your first products</a>
+            {!props.isFiltered && <a href="/docs/import">Import your first products</a>}
         </div>
     );
 }
@@ -104,79 +111,75 @@ export function ProductsEmptyState({ OriginalComponent, ...props }: {
 
 Una ruta en cadena de texto o un thunk diferido `() => import(…)` en `Component` generará un error al cargar el módulo, indicando qué escribir en su lugar.
 
-### Cuando ambos ámbitos sobrescriben un componente
+### Cuando la aplicación y una tabla llenan el mismo slot de parte
 
-Los dos ámbitos se componen. La sobrescritura a nivel de aplicación (`<Corabase components>`) se aplica primero al componente integrado, y la de la tabla (`components` en `customizeTable`) se aplica al resultado:
+Las entradas se componen. Las de la aplicación (`<Corabase slots>` y las de los
+plugins, por `order`) se aplican primero a la parte integrada, y las de la tabla
+encima del resultado:
 
-| Nivel de aplicación | Nivel de colección | Qué se renderiza dentro de esa colección |
+| Aplicación | Tabla | Qué se renderiza dentro de esa tabla |
 |---|---|---|
-| cualquiera | ninguno | lo que se renderiza en cualquier otro lugar: la sobrescritura a nivel de aplicación o el componente integrado |
-| ninguno | wrap | el envoltorio de la colección alrededor del componente integrado |
-| replace o wrap | wrap | el envoltorio de la colección alrededor de la sobrescritura a nivel de aplicación, pasada como `OriginalComponent` |
-| cualquiera | replace | solo el componente de la colección; reemplaza a ambos |
+| cualquiera | ninguno | lo que se renderiza en cualquier otro lugar: el componente de la aplicación o la parte integrada |
+| ninguno | renderiza `OriginalComponent` | el componente de la tabla alrededor de la parte integrada |
+| cualquiera | renderiza `OriginalComponent` | el componente de la tabla alrededor del de la aplicación, que recibe como `OriginalComponent` |
+| cualquiera | lo omite | solo el componente de la tabla; reemplaza a ambos |
 
-De este modo, una colección puede agregar algo alrededor de un componente que su aplicación ya personaliza sin perder esa personalización. Para descartar la versión a nivel de aplicación en una colección específica, use reemplazo (replace) en lugar de envolver (wrap).
+De este modo, una tabla puede agregar algo alrededor de una parte que su
+aplicación ya personaliza sin perder esa personalización. Para descartar la
+versión de la aplicación en una tabla, omita `OriginalComponent`.
 
 ---
 
-## Ámbitos de componentes sobrescribibles
+## Los slots de parte
 
-### Componentes con ámbito de aplicación (`AppComponentName`)
+### Dibujados una vez para la aplicación
 
-Estos componentes solo se pueden sobrescribir a nivel del proveedor raíz `<Corabase>`, ya que representan la estructura a nivel de shell.
+Estos van en `<Corabase slots>` o en los `slots` de un plugin.
 
-| Clave del componente | Descripción |
+| Slot | La parte |
 |---|---|
-| `"Shell.AppBar"` | La barra de encabezado en la parte superior de la página |
-| `"Shell.Drawer"` | El menú lateral desplegable principal de navegación |
-| `"Shell.DrawerNavigationItem"` | Enlaces individuales dentro de la barra lateral |
-| `"Shell.DrawerNavigationGroup"` | Encabezados de grupos de navegación plegables en la barra lateral |
-| `"HomePage"` | La página de inicio predeterminada en modo de contenido |
-| `"HomePage.CollectionCard"` | Tarjetas de colección individuales en la página de inicio |
-| `"Auth.LoginView"` | La superposición (overlay) mostrada cuando se solicita autenticación |
+| `shell.app-bar` | La barra de encabezado en la parte superior de la página |
+| `shell.drawer` | El menú lateral desplegable principal de navegación |
+| `navigation.item` | Un enlace dentro de la barra lateral |
+| `navigation.group` | Un encabezado de grupo de navegación plegable en la barra lateral |
+| `home.page` | La página de inicio en modo de contenido |
+| `home.collection-card` | La tarjeta de una colección en la página de inicio |
+| `studio.home` | La página de inicio de Studio |
+| `auth.login` | La pantalla que se muestra cuando hace falta iniciar sesión |
 
-### Componentes con ámbito de colección (`CollectionComponentName`)
+### Dibujados dentro de una colección
 
-Estos componentes se pueden sobrescribir globalmente (actuando como valores predeterminados para todas las colecciones) o en colecciones individuales.
+Estos van en `<Corabase slots>` (todas las tablas) o en los propios `slots` de una tabla.
 
-| Clave del componente | Descripción |
+| Slot | La parte |
 |---|---|
-| `"Collection.View"` | La página de inicio completa de la colección |
-| `"Collection.Table"` | La vista tabular predeterminada estilo hoja de cálculo |
-| `"Collection.Card"` | El contenedor (wrapper) de elementos en la vista de tarjetas |
-| `"Collection.EmptyState"` | Vista mostrada cuando una colección está vacía |
-| `"Collection.Actions"` | Botones de la barra de herramientas sobre la tabla/tarjetas |
-| `"Collection.FilterField"` | Entrada de filtro personalizada para una columna |
-| `"Entity.Form"` | El formulario de detalle para creación/actualización |
-| `"EditView.FormActions"` | Barra de botones para enviar/cancelar el formulario |
-| `"DetailView"` | Vista de detalle de solo lectura |
-| `"Entity.SidePanel"` | El contenedor del panel lateral para formulario/detalle |
-| `"EntityPreview"` | Vista previa integrada (chip) de referencia/relación |
-| `"Entity.MissingReference"` | Se renderiza cuando falta una entidad referenciada |
+| `collection.view` | La página completa de la colección |
+| `collection.table` | La vista estilo hoja de cálculo |
+| `collection.card` | Una tarjeta de la vista de tarjetas |
+| `collection.empty-state` | Lo que muestra una colección cuando no tiene filas |
+| `collection.action-bar` | Los botones de la barra de herramientas sobre la tabla o las tarjetas |
+| `collection.filter-field` | La entrada de filtro de una columna |
+| `row.form` | El formulario de una fila, para crearla o editarla |
+| `form.action-bar` | La barra de guardar y cancelar del formulario |
+| `row.detail` | La vista de solo lectura de una fila |
+| `row.side-panel` | El panel lateral que contiene el formulario o la vista de detalle de una fila |
+| `row.preview` | El chip de vista previa de una referencia |
+| `row.missing-reference` | Lo que muestra una referencia a una fila que no existe |
 
-:::note[Tres claves rompen el patrón `Entity.`]
-`"DetailView"`, `"EntityPreview"` y `"EditView.FormActions"` no llevan el prefijo
-`Entity.`. `"Entity.DetailView"`, `"Entity.Preview"` y `"Entity.FormActions"` no
-forman parte de la unión: generarán un error de tipo en TypeScript, y en JavaScript simple la sobrescritura
-simplemente nunca se aplicará.
-:::
+Su componente recibe lo que se le entregó a la parte integrada, tipado por el
+slot: `SlotComponentProps<"row.form">` de `@corabase/cms` son las props y
+`OriginalComponent`, y `SlotRegistry["row.form"]` solo las props. La mayoría
+también se exportan con su propio nombre: `CollectionEmptyStateProps`,
+`FilterFieldBindingProps`, `RowFormBindingProps`, `RowFormActionsProps`,
+`CollectionTableBindingProps`, `DetailViewBindingProps`,
+`DrawerNavigationItemProps`, `DrawerNavigationGroupProps`, `DrawerProps`,
+`NavigationCardBindingProps`, `MissingReferenceProps` (`@corabase/cms`) y
+`LoginViewProps` (`@corabase/app`).
 
-Su reemplazo recibe las mismas props que se le entregaron al componente integrado. El
-mapa de sobrescritura no define un tipo de props por clave (`ComponentOverride<P>` establece
-`P` por defecto como `Record<string, unknown>`), por lo que deberá tipar el parámetro usted mismo, o pasar un argumento
-de tipo, cuando desee validar las props. Algunos de los componentes integrados sí exportan un
-tipo de props que puede importar y reutilizar: `CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps`
-y `FilterFieldBindingProps` (`@corabase/cms-types`); `AdminRowFormProps`,
-`RowFormBindingProps`, `RowFormActionsProps`, `CollectionTableBindingProps`,
-`DetailViewBindingProps`, `DrawerNavigationItemProps` y
-`DrawerNavigationGroupProps` (`@corabase/cms`); `LoginViewProps`
-(`@corabase/app`). El resto no tiene un tipo de props exportado: escriba la forma que
-realmente lea.
+### Lo que debe respetar un componente de `collection.view`
 
-### Lo que debe respetar una sobrescritura de `Collection.View`
-
-`Collection.View` es lo que dibuja un `CollectionPanel`, por lo que las props del panel llegan
-a su sobrescritura como `CollectionViewBindingProps` (`@corabase/cms`), propagadas sobre las
+`collection.view` es lo que dibuja un `CollectionPanel`, por lo que las props del panel llegan
+a su componente como `CollectionViewBindingProps` (`@corabase/cms`), propagadas sobre las
 propias de la colección. Un reemplazo que las ignore romperá cada página que inserte
 la colección. Respete al menos estas:
 
@@ -189,17 +192,19 @@ la colección. Respete al menos estas:
 
 El panel también pasa `viewMode` (el modo en el que abrir), `toolbar` (la barra de herramientas
 a dibujar, `null` para ninguna) y `title` (`false` para no dibujar título), cuando quien
-lo invoca los ha definido. El `CollectionViewBinding` integrado maneja todos ellos; una
-sobrescritura que lo envuelve en lugar de reemplazarlo puede pasarlos directamente.
+lo invoca los ha definido. La parte integrada maneja todos ellos; un componente
+que renderiza `OriginalComponent` en lugar de reemplazarla puede pasarlos
+directamente.
 
 Para comenzar desde la parte integrada en lugar de hacerlo desde cero, copie su código fuente en
-su proyecto y registre la copia aquí: cada parte, excepto `Collection.View`,
-`DetailView` y el arrastrar y soltar (drag-and-drop) de la página de inicio, compila con importaciones de paquetes.
-Consulte [Copia de una parte integrada](/docs/frontend/customizing#copying-a-built-in-part).
+su proyecto y coloque la copia en el slot: cada parte, excepto `collection.view`,
+`row.detail`, `studio.home` y el arrastrar y soltar (drag-and-drop) de la página de
+inicio, compila con importaciones de paquetes. Consulte
+[Copia de una parte integrada](/docs/frontend/customizing#copying-a-built-in-part).
 
 ## Relacionado
 
+- [Slots](/docs/frontend/slots/) — todos los slots, tanto los que agregan algo a una parte como estos
 - [Temas y personalización de marca](/docs/frontend/theming/) — rediseño del panel de administración con tokens en lugar de componentes
-- [Extensión de Corabase](/docs/frontend/extending/) — puntos de extensión que no requieren una sobrescritura
-- [Campos personalizados](/docs/frontend/custom-fields/) — reemplazo del editor de una sola propiedad en lugar de un componente
-- [Slots](/docs/frontend/slots/) — agregar elementos a un componente en lugar de reemplazarlo
+- [Extensión de Corabase](/docs/frontend/extending/) — puntos de extensión que no requieren un componente propio
+- [Campos personalizados](/docs/frontend/custom-fields/) — reemplazo del editor de una sola propiedad en lugar de una parte

@@ -146,9 +146,8 @@ export interface AdminPropertyOptions<CustomProps = unknown> {
      * filter UIs. The component receives `FilterFieldBindingProps`
      * (property, resolved `operators`, `value`, `setValue`, …).
      *
-     * Takes precedence over the collection-level
-     * `components["Collection.FilterField"]` override and the built-in
-     * per-type filter fields.
+     * Takes precedence over a component in the `collection.filter-field`
+     * slot and the built-in per-type filter fields.
      */
     Filter?: React.ComponentType<any>;
 }

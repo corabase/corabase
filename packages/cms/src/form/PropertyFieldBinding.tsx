@@ -316,7 +316,10 @@ function FieldInternal<CustomProps, M extends Record<string, unknown>>
 
     const cmsFieldProps: FieldProps<Property, CustomProps, M> = {
         propertyKey,
-        value,
+        // The form holds each field's value under its key, of the type its
+        // property declares: this is where the form's untyped state is read
+        // as that type.
+        value: value as FieldProps<Property>["value"],
         setValue,
         setFieldValue,
         error: error as string | undefined,

@@ -908,7 +908,7 @@ export const postsCms = customizeTable<typeof posts>("posts", {
   `additionalFields`, `sort`, `fixedFilter`, `defaultFilter`, `filterPresets`,
   `pagination`, `inlineEditing`, `exportable`, `openRowMode`, `form`,
   `formView`, `includeJsonView`, `rowActions`, `disableDefaultActions`,
-  `rowViews`, `Actions`, `components`, `browserCallbacks`.
+  `rowViews`, `Actions`, `slots`, `browserCallbacks`.
 - **Components are imported by value** (`Field: RatingField`), never as string
   paths or lazy thunks; `customizeTable` throws on those, on an unknown option
   (naming the nearest one, or the new name of an old `admin` option such as

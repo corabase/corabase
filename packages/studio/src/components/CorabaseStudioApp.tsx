@@ -9,6 +9,7 @@ import {
     useCorabaseAuthController,
     useCorabaseRegistry,
     useTranslation,
+    useSlotComponent,
     type CorabaseAuthController,
     type CorabaseStudioConfig
 } from "@corabase/app";
@@ -31,6 +32,12 @@ import {
 } from "@corabase/ui";
 import { CorabaseStudio } from "./CorabaseStudio";
 import { STUDIO_GROUP_ORDER, StudioHomePage } from "./StudioHomePage";
+
+/** The landing page through the `studio.home` slot, where no `<CorabaseStudio>` registered it. */
+function ResolvedStudioHomePage() {
+    const Home = useSlotComponent("studio.home", StudioHomePage);
+    return <Home/>;
+}
 
 export interface CorabaseStudioAppProps {
     /** Base URL of the Corabase API (e.g. `""` for same-origin, or `"http://localhost:3000"`). */
@@ -305,7 +312,7 @@ function StudioStandaloneShell({
             {/* Active Studio Tool Content */}
             <div className="flex-1 min-w-0 h-full overflow-hidden bg-surface-sheet">
                 <Routes>
-                    <Route path="/" element={registry.studioConfig?.homePage ?? <StudioHomePage />} />
+                    <Route path="/" element={registry.studioConfig?.homePage ?? <ResolvedStudioHomePage />} />
                     {routedViews.map((view) => {
                         const ViewEl = view.view;
                         const element = typeof ViewEl === "function" ? <ViewEl /> : ViewEl;

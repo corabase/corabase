@@ -2,7 +2,7 @@ export { LoginView } from "./LoginView";
 export type { LoginViewProps } from "./LoginView";
 export { readEmailLinkAction } from "./email-link";
 export type { EmailLinkAction } from "./email-link";
-// The parts of the login screen a copy of it (an `"Auth.LoginView"` override)
+// The parts of the login screen a copy of it (in the `auth.login` slot)
 // reuses. The OAuth pair carries `state`, expiry and PKCE; a sign-in screen that
 // rebuilt it would be the one to ship without them. The MFA helpers read the
 // server's `MFA_REQUIRED` refusal and the challenge's answers; the messages are

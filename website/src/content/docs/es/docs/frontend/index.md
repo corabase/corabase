@@ -1,5 +1,5 @@
 ---
-sourceHash: 261297653b8816d0
+sourceHash: c03c4cab69a9d063
 title: Visión general del Frontend
 sidebar_label: Frontend
 description: "Construye y personaliza el panel — Corabase CMS y Corabase Studio — con React: controladores, scaffold, enrutamiento y vistas."
@@ -34,7 +34,7 @@ export function App() {
 
     return (
         <Corabase client={client} authController={authController}>
-            {/* Sign-in screen. Pass `loginView` to replace it. */}
+            {/* Sign-in screen. Its `auth.login` slot replaces it. */}
             <CorabaseAuth/>
             {/* Every table the backend serves, plus your customizations. */}
             <CorabaseCMS tableCustomizations={tableCustomizations}/>
@@ -53,8 +53,8 @@ no recablear un árbol.
 
 | Componente | Paquete | Registra |
 |---|---|---|
-| `<CorabaseAuth>` | `@corabase/app` | la pantalla de inicio de sesión (`loginView`) |
-| `<CorabaseCMS>` | `@corabase/cms` | las tablas servidas con sus personalizaciones, colecciones externas, vistas personalizadas, la página de inicio |
+| `<CorabaseAuth>` | `@corabase/app` | la pantalla de inicio de sesión (slot `auth.login` para reemplazarla) |
+| `<CorabaseCMS>` | `@corabase/cms` | las tablas servidas con sus personalizaciones, colecciones externas, vistas personalizadas |
 | `<CorabaseStudio>` | `@corabase/studio` | las herramientas para desarrolladores (SQL, RLS, logs, copias de seguridad…) |
 | `<CorabaseShell>` | `@corabase/cms` | nada: renderiza el panel de administración a partir de todo lo anterior |
 
@@ -94,7 +94,6 @@ llegan al navegador. El backend no importa nada del frontend.
 | `uiConfig` | Las preferencias de UI del espacio de trabajo tal como se definieron en desarrollo: `import uiConfig from "./cms/ui-config.json"`. Superpuestas sobre `tableCustomizations`, debajo de las preferencias de cada usuario |
 | `tables` | Para incrustaciones y pruebas: las tablas a renderizar en lugar de las que sirve el servidor (`compileTables([...])`). Si se proporcionan, no se le solicita ninguna al servidor |
 | `views` | Páginas de nivel superior en la navegación, o un constructor de las mismas; consulta [Vistas personalizadas](#vistas-personalizadas) |
-| `homePage` | Reemplaza la página de inicio de contenido |
 | `rowViews` | Pestañas de registro que cualquier tabla puede designar por `key` en su `rowViews` |
 | `collectionViews` | Modos de vista que cualquier tabla puede designar por `key` en su `customViews` |
 | `rowActions` | Acciones de registro que cualquier tabla puede designar por `key` en su `rowActions` |
@@ -120,7 +119,7 @@ encuentra en [Tablas en el CMS](/docs/collections/#loading-and-errors).
 
 `<Corabase>` es el proveedor raíz que pone toda la funcionalidad de Corabase a disposición de los componentes secundarios a través del contexto. Acepta:
 
-Las veintitrés en su totalidad: la tabla solía listar diez, y dos de ellas eran
+Las veinticuatro en su totalidad: la tabla solía listar diez, y dos de ellas eran
 props que el componente nunca leía:
 
 <!-- corabase-props:start -->
@@ -140,7 +139,7 @@ props que el componente nunca leía:
 | `onAnalyticsEvent` | Se llama para cada evento analítico que emite el panel de administración |
 | `entityLinkBuilder` | `({ row, id, path }) => string`: la URL para el botón "abrir en tu aplicación" en un registro, a partir del registro tal como el servidor envía la fila |
 | `plugins` | Instancias de plugins; consulta [Plugins](/docs/plugins) |
-| `slots` | Contribuciones de slots declaradas directamente, sin un plugin |
+| `slots` | Componentes que se colocan en lugares, declarados directamente, sin un plugin: junto a una parte integrada, o en un slot de parte para reemplazarla o envolverla; consulta [Slots](/docs/frontend/slots) y [Reemplazar partes integradas](/docs/frontend/component-overrides) |
 | `propertyConfigs` | Widgets de campos personalizados, indexados por el nombre que un campo designa en `propertyConfig` |
 | `rowViews` | Pestañas de vista de entidad personalizadas, disponibles para cualquier tabla que nombre su `key` en su `rowViews` |
 | `collectionViews` | Modos de vista de colección personalizados, disponibles para cualquier colección por `key` |
@@ -150,7 +149,6 @@ props que el componente nunca leía:
 | `modeController` | Pasa a Corabase el modo claro/oscuro de la aplicación anfitriona; entonces Corabase nunca modificará `<html>`, `prefers-color-scheme` ni localStorage; consulta [Estilos](#estilos) |
 | `theme` | El tema del admin a partir de tres valores: `accent`, `background` y `contrast`; el resto de la paleta se deriva — consulta [Theming](/docs/frontend/theming/#from-three-values-the-theme-prop) |
 | `translations` | Anula o amplía cualquier cadena de texto de la UI, indexada por configuración regional; consulta [Traducciones](/docs/frontend/i18n) |
-| `components` | Reemplaza componentes integrados; consulta [Reemplazo de componentes](/docs/frontend/component-overrides) |
 <!-- corabase-props:end -->
 
 Los controladores de navegación, URL y registro de colecciones **no** son props de
@@ -194,7 +192,7 @@ capa es propia del panel de administración y no forma parte de la superficie p�
 una acción de entidad, un resolver de visualización, el `tableController.rows` del
 `Builder` de un modo de vista, la selección de una acción de colección y un slot
 reciben todos filas, con el id de cada registro junto a su fila. Solo te encuentras con
-`Entity` en una copia de una de las partes del propio panel (`Collection.Table`, una
+`Entity` en una copia de una de las partes del propio panel (`collection.table`, una
 tarjeta), a la cual se le pasa el registro tal como lo dibuja el panel de administración.
 Los valores de un formulario son los del editor: `Date`s y relaciones, según los edita
 un campo.

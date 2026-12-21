@@ -1,5 +1,5 @@
 ---
-sourceHash: 27a3ef51e1859d6e
+sourceHash: 4a3f9a82b2e10091
 title: Champs personnalisés
 sidebar_label: Champs personnalisés
 description: Créez des champs de formulaire personnalisés pour l'édition d'entités avec un accès complet au contexte du formulaire, aux valeurs de l'entité et aux hooks Corabase.
@@ -148,8 +148,8 @@ export function ColorPreview({ value }: FieldPreviewProps) {
 
 ## Filtres personnalisés
 
-`Filter` remplace le contrôle de filtre d'un champ. Il prend le pas sur une
-surcharge globale à la collection `Collection.FilterField` ainsi que sur le
+`Filter` remplace le contrôle de filtre d'un champ. Il prend le pas sur un
+composant placé dans le slot `collection.filter-field` ainsi que sur le
 contrôle natif pour ce type. Pour restreindre uniquement les opérateurs proposés,
 utilisez plutôt `filterOperators`.
 

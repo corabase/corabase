@@ -1,5 +1,5 @@
 ---
-sourceHash: 5fc8a2ff07f92831
+sourceHash: 38fe6d67f0ebd95c
 title: Thèmes et image de marque
 sidebar_label: Thèmes et image de marque
 description: Appliquez votre image de marque à l'interface d'administration — couleur, polices, arrondis, surfaces, modes clair et sombre, logo et écran de connexion — en surchargeant simplement quelques tokens CSS, sans réécrire de composants.
@@ -12,7 +12,7 @@ Chaque élément de l'administration — le volet latéral (drawer), les tableau
 La personnalisation graphique s'opère donc à deux niveaux, et vous aurez rarement besoin du second :
 
 1. **Les tokens.** La couleur de marque, les polices, les rayons d'arrondi et les surfaces sont des variables CSS que vous surchargez dans `frontend/src/index.css`. Le logo et le nom sont des props sur `<CorabaseShell>`. Cela couvre ce que la plupart des projets entendent par « adapter à notre identité ».
-2. **Les composants.** Lorsqu'un élément doit *se comporter ou être agencé* différemment — votre propre barre d'application, votre propre écran de connexion — remplacez-le par une [surcharge de composant](/docs/frontend/component-overrides).
+2. **Les composants.** Lorsqu'un élément doit *se comporter ou être agencé* différemment — votre propre barre d'application, votre propre écran de connexion — placez votre propre composant dans son [slot d'élément](/docs/frontend/component-overrides).
 
 ## Couleur de marque
 
@@ -188,30 +188,35 @@ Le titre et l'icône de l'onglet du navigateur proviennent de `frontend/index.ht
 
 L'écran de connexion intégré hérite automatiquement de votre couleur de marque, de vos polices, de vos surfaces et du `logo` du shell sans code supplémentaire.
 
-Pour modifier ses textes ou ajouter votre propre contenu, fournissez à `<CorabaseAuth>` une `LoginView` configurée. Dans le fichier généré `App.tsx`, `authController` est déjà disponible :
+Pour modifier ses textes ou ajouter votre propre contenu, placez une `LoginView` configurée dans le slot `auth.login`. Le slot lui transmet l'`authController` :
 
 ```tsx
-import { LoginView, CorabaseAuth } from "@corabase/app";
+import { LoginView } from "@corabase/app";
+import type { SlotComponentProps } from "@corabase/cms";
 
-<CorabaseAuth loginView={
-    <LoginView
-        authController={authController}
-        logo="/logo.svg"
-        logoDark="/logo-dark.svg"
-        title="Acme Ops"
-        subtitle="Sign in with your work account"
-        additionalComponent={<a href="https://acme.example/help">Trouble signing in?</a>}
-    />
-}/>
+function AcmeLogin({ authController }: SlotComponentProps<"auth.login">) {
+    return (
+        <LoginView
+            authController={authController}
+            logo="/logo.svg"
+            logoDark="/logo-dark.svg"
+            title="Acme Ops"
+            subtitle="Sign in with your work account"
+            additionalComponent={<a href="https://acme.example/help">Trouble signing in?</a>}
+        />
+    );
+}
+
+<Corabase client={client} slots={[{ slot: "auth.login", Component: AcmeLogin }]}>…</Corabase>
 ```
 
 Autres props : `topComponent` (au-dessus des boutons de connexion), `layout="form-first"` (sans carte dédiée, pour une page qui intègre elle-même le formulaire de connexion, comme un écran partagé à côté d'une image de produit) et `disableSignupScreen`.
 
-Pour remplacer complètement l'écran, surchargez `"Auth.LoginView"` (voir [Surcharges de composants](/docs/frontend/component-overrides)).
+Pour remplacer complètement l'écran, placez un composant de votre cru dans le même slot (voir [Remplacer les éléments intégrés](/docs/frontend/component-overrides)).
 
 ## Au-delà des tokens
 
-- **Remplacez une partie du shell** — la barre d'application, le volet latéral, une ligne de navigation, l'écran de connexion — à l'aide d'une [surcharge de composant](/docs/frontend/component-overrides).
+- **Remplacez une partie du shell** — la barre d'application, le volet latéral, une ligne de navigation, l'écran de connexion — en plaçant votre propre composant dans son [slot d'élément](/docs/frontend/component-overrides).
 - **Ajoutez vos propres pages** en accord avec le thème : [Styliser une UI personnalisée](/docs/frontend/styling) explique avec quels composants et classes les construire afin que vos tokens s'y appliquent également.
 
 ## Checklist

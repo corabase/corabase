@@ -1,13 +1,13 @@
 ---
-sourceHash: ed054333451c54dd
+sourceHash: b8964e467bd6a30f
 title: Slots
 sidebar_label: Slots
-description: Referenz für alle in Corabase verfügbaren UI-Erweiterungspunkt-Slots – benannte Stellen, an denen Sie benutzerdefinierte Komponenten einfügen können.
+description: Referenz für jeden Slot in Corabase – die benannten Stellen, an denen Ihre eigene Komponente platziert wird, neben einem integrierten Teil oder an dessen Stelle.
 ---
 
 ## Übersicht
 
-Slots sind benannte UI-Erweiterungspunkte, an denen Sie benutzerdefinierte React-Komponenten einfügen können. Jeder Slot verfügt über typisierte Props, die für seine Position in der UI spezifisch sind. Corabase wird mit 27 integrierten Slots ausgeliefert, die die Startseite, die Navigation, Sammlungsansichten, Entitätsformulare, die App-Leiste und mehr abdecken.
+Slots sind die benannten Stellen, an denen Sie Ihre eigene React-Komponente platzieren: ein einziger Weg, ein `{ slot, Component }`-Eintrag, für jede Stelle. Der Name jedes Slots typisiert die Props, die Ihrer Komponente übergeben werden. Corabase hat 46 davon: 26, die einen Teil ergänzen – die Startseite, die Navigation, Sammlungsansichten, Zeilenformulare, die App-Leiste und mehr –, und 20 [Part-Slots](#part-slots), die jeweils einen integrierten Teil enthalten, den Ihre Komponente ersetzt oder umschließt.
 
 Jeder Slot in der folgenden Tabelle wird gerendert. Wenn Sie eine Komponente für einen Slot registrieren und nichts sehen, liegt der Fehler in Ihrer Komponente oder deren Props, nicht im Slot – `UNRENDERED_SLOTS` in `@corabase/cms-types` ist leer, und ein Test leitet diese Liste durch das Scannen nach Render-Stellen ab, sodass ein Slot hier nicht ohne eine solche deklariert werden kann.
 
@@ -30,6 +30,16 @@ Jeder Slot in der folgenden Tabelle wird gerendert. Wenn Sie eine Komponente fü
         }
     ]}
 >
+```
+
+### Über `customizeTable`, für eine Tabelle
+
+Ein Slot, der innerhalb einer Sammlung dargestellt wird (`collection.*`, `row.*`, `form.*`, `field.*`, `kanban.*`), nimmt auch Komponenten aus den `slots` einer einzelnen Tabelle entgegen, zusätzlich zu denen der App:
+
+```tsx
+export const ordersCms = customizeTable<typeof orders>("orders", {
+    slots: [{ slot: "collection.toolbar", Component: OrdersTotals }]
+});
 ```
 
 ### Über ein Plugin
@@ -81,7 +91,6 @@ const myPlugin: CorabasePlugin = {
 | `collection.add-column` | `CollectionAddColumnProps` | „Spalte hinzufügen“-Bereich im Tabellen-Header |
 | `collection.error` | `CollectionErrorProps` | Fehlerstatusanzeige für eine Sammlung |
 | `collection.toolbar` | `CollectionToolbarProps` | Zusätzliche Widgets innerhalb der Sammlungs-Toolbar-Zeile |
-| `collection.empty-state` | `CollectionEmptyStateProps` | Benutzerdefinierter Empty-State, wenn die Sammlung keine Daten enthält |
 | `collection.widgets` | `CollectionWidgetsSlotProps` | Widgets oberhalb der Sammlungstabelle |
 
 Wenn einem Sammlungs-Slot der `tableController` oder `selectionController` der Ansicht übergeben wird, übermitteln diese Zeilen so, wie der Server sie sendet: `tableController.rows` (mit ihren IDs an denselben Positionen in `tableController.ids`, `loading`, `error` sowie Filter, Suche und Sortierung der Toolbar) und eine Auswahl nach ID – `selection` ist `{ type: "rows", ids, rows }` oder `{ type: "query", query, excludedIds, count }`, und `isSelected(id)` fragt eine einzelne Zeile ab.
@@ -118,18 +127,47 @@ Verwenden Sie für Filter-UI neben einer Tabelle `collection.toolbar` oder `coll
 | `kanban.setup` | `KanbanSetupProps` | Setup-UI für das Kanban-Board |
 | `kanban.add-column` | `KanbanAddColumnProps` | „Spalte hinzufügen“ in der Kanban-Ansicht |
 
+## Part-Slots
+
+Ein Part-Slot enthält einen integrierten Teil. Jedem Beitrag dazu werden die Props des Teils übergeben und, als `OriginalComponent`, das, an dessen Stelle er tritt: Rendern Sie es, um den Teil innerhalb Ihrer Komponente zu behalten, oder lassen Sie es weg, um den Teil zu ersetzen. Beiträge werden nach `order` verkettet, zuerst die der App und darüber die einer Tabelle. Was jedem übergeben wird, ist `SlotComponentProps<"row.form">`, siehe unten. Siehe [Integrierte Teile ersetzen](/docs/frontend/component-overrides).
+
+| Slot | Der Teil |
+|------|----------|
+| `shell.app-bar` | Die Kopfzeile am oberen Rand der Seite |
+| `shell.drawer` | Der Navigations-Drawer in der Sidebar |
+| `navigation.item` | Ein Link im Drawer |
+| `navigation.group` | Ein Gruppen-Header im Drawer |
+| `home.page` | Die Startseite im Content-Modus |
+| `home.collection-card` | Die Karte einer Sammlung auf der Startseite |
+| `studio.home` | Die Startseite von Studio |
+| `auth.login` | Der Anmeldebildschirm |
+| `collection.view` | Die gesamte Seite der Sammlung |
+| `collection.table` | Die Tabellenansicht |
+| `collection.card` | Eine Karte der Kartenansicht |
+| `collection.empty-state` | Was eine Sammlung anzeigt, wenn sie keine Zeilen hat oder keine übereinstimmen |
+| `collection.action-bar` | Die Schaltflächen der Toolbar |
+| `collection.filter-field` | Das Filtereingabefeld einer Spalte |
+| `row.form` | Das Formular einer Zeile |
+| `form.action-bar` | Die Leiste mit Speichern und Abbrechen des Formulars |
+| `row.detail` | Die schreibgeschützte Ansicht einer Zeile |
+| `row.side-panel` | Das Seitenpanel, in dem eine Zeile geöffnet wird |
+| `row.preview` | Der Vorschau-Chip einer Referenz |
+| `row.missing-reference` | Was eine Referenz auf eine fehlende Zeile anzeigt |
+
 ## Referenz der Slot-Props
 
-Alle Slot-Prop-Typen werden aus `@corabase/cms` exportiert und können für typsichere Slot-Komponenten importiert werden:
+Was ein Slot Ihrer Komponente übergibt, ist `SlotComponentProps<"name">`, exportiert aus `@corabase/cms`: die Props des Slots und, bei einem Part-Slot, `OriginalComponent`. Die Props-Typen werden auch unter ihren eigenen Namen exportiert:
 
 ```typescript
-import type { CollectionActionsProps, NavigationSlotProps } from "@corabase/cms";
+import type { CollectionActionsProps, NavigationSlotProps, SlotComponentProps } from "@corabase/cms";
+
+function Toolbar(props: SlotComponentProps<"collection.actions">) { return null; }
 ```
 
 Jeder Props-Typ bietet Zugriff auf den Kontext, der für die Position des Slots relevant ist – Sammlungsmetadaten, Entitätsdaten, Navigationsstatus und mehr. Die vollständigen Property-Details entnehmen Sie bitte den einzelnen Typdefinitionen.
 
 ## Verwandte Themen
 
-- [Komponenten-Overrides (Swizzling)](/docs/frontend/component-overrides/) – wenn ein Slot nicht ausreicht
+- [Integrierte Teile ersetzen](/docs/frontend/component-overrides/) – die Part-Slots im Detail
 - [Corabase erweitern](/docs/frontend/extending/) – der Rest der Erweiterungsoberfläche
 - [Plugins](/docs/plugins/) – Bereitstellen von Slot-Inhalten als Plugin

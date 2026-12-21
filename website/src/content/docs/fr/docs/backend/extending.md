@@ -1,5 +1,5 @@
 ---
-sourceHash: 2310e22a17713704
+sourceHash: 5a4b32063cf8ceec
 title: Corabase ne fait pas X
 sidebar_label: Étendre le serveur
 description: L'échelle d'extension côté serveur — déclaration, hook de table, fonction personnalisée, vos propres routes, votre propre serveur, eject — avec ce que chacun peut et ne peut pas atteindre.
@@ -12,8 +12,8 @@ essayer les différentes approches, et — ce qui est plus utile — ce que chaq
 de monter dès le premier niveau capable de faire le travail.
 
 Il existe une page correspondante pour le panneau d'administration :
-[Étendre Corabase](/docs/frontend/extending) couvre les plugins, les slots, les surcharges
-de composants et les vues personnalisées. Celle-ci concerne le serveur.
+[Étendre Corabase](/docs/frontend/extending) couvre les plugins, les slots
+et les vues personnalisées. Celle-ci concerne le serveur.
 
 La règle codifiée par l'échelle : **chaque barreau vous coûte quelque chose que le précédent
 conservait.** Une déclaration est portable, évolutive et comprise par le planificateur

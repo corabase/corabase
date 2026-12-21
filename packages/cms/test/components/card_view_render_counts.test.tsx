@@ -13,7 +13,7 @@ import { act, fireEvent, render } from "@testing-library/react";
  * cards of the 41st page. It draws the cards on screen now, and a page, a push
  * or a tick has to draw the cards that changed and no other.
  *
- * Counted with the real binding, grid and card: the `Collection.Card` override
+ * Counted with the real binding, grid and card: the `collection.card` slot
  * slot hands back the real card wrapped in a counter.
  */
 
@@ -41,7 +41,7 @@ jest.mock("@corabase/app", () => {
         useData: () => data,
         useTranslation: () => translation,
         useLargeLayout: () => true,
-        useComponentOverride: (_name: string, Default: React.ComponentType<Record<string, unknown>>) => {
+        useSlotComponent: (_name: string, Default: React.ComponentType<Record<string, unknown>>) => {
             if (!wrapped.has(Default)) {
                 wrapped.set(Default, function CountedCard(props: Record<string, unknown>) {
                     mockCounts.cardRenders++;

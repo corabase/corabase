@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { ArrayProperty, EnumValues } from "@corabase/cms-types";
 import { apiBaseOf, useAuthController, useCorabaseClient, useTranslation } from "@corabase/app";
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import { MultiSelectFieldBinding } from "./MultiSelectFieldBinding";
 
 /** A role as `GET /admin/roles` answers it. */

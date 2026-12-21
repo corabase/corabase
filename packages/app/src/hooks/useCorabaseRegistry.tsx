@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useMemo, useRef } from "react";
-import type { CorabaseRegistryController, CorabaseCMSConfig, CorabaseStudioConfig, CorabaseAuthViewConfig } from "@corabase/cms-types";
+import type { CorabaseRegistryController, CorabaseCMSConfig, RegisteredStudioConfig, CorabaseAuthViewConfig } from "@corabase/cms-types";
 
 /**
  * Split into two contexts to prevent infinite re-render loops:
@@ -14,7 +14,7 @@ import type { CorabaseRegistryController, CorabaseCMSConfig, CorabaseStudioConfi
 interface RegistryDispatch {
     registerAdmin: (config: CorabaseCMSConfig) => void;
     unregisterAdmin: () => void;
-    registerStudio: (config: CorabaseStudioConfig) => void;
+    registerStudio: (config: RegisteredStudioConfig) => void;
     unregisterStudio: () => void;
     registerAuth: (config: CorabaseAuthViewConfig) => void;
     unregisterAuth: () => void;
@@ -22,7 +22,7 @@ interface RegistryDispatch {
 
 interface RegistryState {
     cmsConfig: CorabaseCMSConfig | null;
-    studioConfig: CorabaseStudioConfig | null;
+    studioConfig: RegisteredStudioConfig | null;
     authConfig: CorabaseAuthViewConfig | null;
 }
 
@@ -35,14 +35,14 @@ const RegistryStateContext = createContext<RegistryState>({
 
 export function CorabaseRegistryProvider({ children }: { children: React.ReactNode }) {
     const [cmsConfig, setCmsConfig] = useState<CorabaseCMSConfig | null>(null);
-    const [studioConfig, setStudioConfig] = useState<CorabaseStudioConfig | null>(null);
+    const [studioConfig, setStudioConfig] = useState<RegisteredStudioConfig | null>(null);
     const [authConfig, setAuthConfig] = useState<CorabaseAuthViewConfig | null>(null);
 
     // Dispatch functions are stable — never change identity
     const dispatch = useMemo<RegistryDispatch>(() => ({
         registerAdmin: (config: CorabaseCMSConfig) => setCmsConfig(config),
         unregisterAdmin: () => setCmsConfig(null),
-        registerStudio: (config: CorabaseStudioConfig) => setStudioConfig(config),
+        registerStudio: (config: RegisteredStudioConfig) => setStudioConfig(config),
         unregisterStudio: () => setStudioConfig(null),
         registerAuth: (config: CorabaseAuthViewConfig) => setAuthConfig(config),
         unregisterAuth: () => setAuthConfig(null)

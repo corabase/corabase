@@ -13,7 +13,6 @@ export * from "./UserConfigurationPersistenceContext";
 export * from "./DialogsProvider";
 export * from "./CorabaseClientInstanceContext";
 export * from "./CustomizationControllerContext";
-export * from "./ComponentOverrideContext";
 export * from "./CollectionScopeContext";
 export * from "./CollectionResolverContext";
 export * from "./RlsSimulationContext";

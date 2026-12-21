@@ -1,13 +1,13 @@
 ---
-sourceHash: 3d5dfe883383d35c
+sourceHash: 4c46657114f0228d
 title: Étendre Corabase
 sidebar_label: Étendre Corabase
-description: Un guide de décision pour choisir le bon mécanisme d'extension — plugins, slots, surcharges de composants, vues d'entités, actions, et plus encore.
+description: Un guide de décision pour choisir le bon mécanisme d'extension — plugins, slots, slots d'éléments, vues d'entités, actions, et plus encore.
 ---
 
 ## Vue d'ensemble
 
-Corabase propose une douzaine de mécanismes d'extension — plugins, slots, surcharges de composants, vues d'entités, actions, champs personnalisés, et bien plus. Chacun cible une portée différente (à l'échelle de l'application, par collection, par entité, par propriété) et une partie distincte de l'interface utilisateur.
+Corabase propose une douzaine de mécanismes d'extension — plugins, slots, vues d'entités, actions, champs personnalisés, et bien plus. Chacun cible une portée différente (à l'échelle de l'application, par collection, par entité, par propriété) et une partie distincte de l'interface utilisateur.
 
 Ce guide vous aide à choisir le bon mécanisme pour votre cas d'usage, puis renvoie vers la référence détaillée de chacun.
 
@@ -21,12 +21,12 @@ Tout ce qui est décrit ici concerne le **panneau d'administration**. Pour le se
 
 | Je souhaite… | Mécanisme | Portée | Référence |
 |---|---|---|---|
-| Remplacer la barre d'application | `components` (`Shell.AppBar`) | app | [Surcharges de composants](/docs/frontend/component-overrides) |
-| Remplacer la page de connexion | `components` (`Auth.LoginView`) | app | [Surcharges de composants](/docs/frontend/component-overrides) |
-| Remplacer la page d'accueil | `components` (`HomePage`) | app | [Surcharges de composants](/docs/frontend/component-overrides) |
+| Remplacer la barre d'application | slot `shell.app-bar` | app | [Remplacer les éléments intégrés](/docs/frontend/component-overrides) |
+| Remplacer la page de connexion | slot `auth.login` | app | [Remplacer les éléments intégrés](/docs/frontend/component-overrides) |
+| Remplacer la page d'accueil | slot `home.page` | app | [Remplacer les éléments intégrés](/docs/frontend/component-overrides) |
 | Modifier entièrement l'apparence du formulaire d'une table | `formView` dans `customizeTable` | table | [ci-dessous](#formview) |
-| Remplacer un composant au sein de la collection d'une table | `components` dans `customizeTable` | table | [Surcharges de composants](/docs/frontend/component-overrides#collection-level-component-overrides) |
-| Définir des surcharges de composants par défaut pour toutes les collections | `components` (noms de portée collection) | app | [Surcharges de composants](/docs/frontend/component-overrides) |
+| Remplacer un élément au sein de la collection d'une table | `slots` dans `customizeTable` (`row.form`, `collection.card`, …) | table | [Remplacer les éléments intégrés](/docs/frontend/component-overrides#for-one-table) |
+| Remplacer un élément au sein de toutes les collections | `slots` sur `<Corabase>` (`row.form`, `collection.card`, …) | app | [Remplacer les éléments intégrés](/docs/frontend/component-overrides) |
 | Ajouter un bouton à la barre d'outils de collection | `Actions` dans `customizeTable` | table | [Actions d'entités](/docs/frontend/entity-actions#collection-actions) |
 | Injecter de l'UI au niveau d'un slot de la barre d'outils de collection | slot `collection.actions` | app/plugin | [Slots](/docs/frontend/slots) |
 | Ajouter une colonne calculée à une table | `additionalFields` dans `customizeTable` | table | [Colonnes additionnelles](/docs/frontend/additional-columns) |
@@ -50,7 +50,7 @@ Chaque mécanisme ci-dessous vous fournit un composant React sans rien imposer q
 
 **Portée :** application.
 
-Un plugin regroupe des collections injectées ou modifiées, des vues, des contributions de slots, des wrappers de champs, des providers, des hooks et des callbacks de cycle de vie en une seule unité installable. Les surcharges de composants, les vues d'entités, les actions d'entités et `propertyConfigs` ne sont pas des champs de plugin : ils se placent sur `<Corabase>` ou dans le `customizeTable` d'une table.
+Un plugin regroupe des collections injectées ou modifiées, des vues, des contributions de slots (slots d'éléments compris), des wrappers de champs, des providers, des hooks et des callbacks de cycle de vie en une seule unité installable. Les vues d'entités, les actions d'entités et `propertyConfigs` ne sont pas des champs de plugin : ils se placent sur `<Corabase>` ou dans le `customizeTable` d'une table.
 
 → [Référence des plugins](/docs/plugins)
 
@@ -58,44 +58,45 @@ Un plugin regroupe des collections injectées ou modifiées, des vues, des contr
 
 **Portée :** application (contribué par slot).
 
-Les slots sont des points d'extension d'interface utilisateur nommés, répartis dans tout le chrome du CMS. Vous enregistrez un composant React ciblant un nom de slot, et il s'affiche à cet emplacement. Il existe 27 slots couvrant la page d'accueil, la navigation, les vues de collection, les formulaires, les lignes d'entités, les champs de formulaires et la barre d'application — et chacun d'entre eux est rendu.
+Les slots sont les emplacements du chrome du CMS où se place un composant. Vous enregistrez un composant React ciblant un nom de slot, et il s'affiche à cet emplacement, en recevant les props que type le nom de ce slot. 26 d'entre eux ajoutent du contenu à un élément — la page d'accueil, la navigation, les vues de collection, les formulaires, les lignes, les champs de formulaires et la barre d'application — et 20 autres sont des slots d'éléments, qui contiennent chacun un élément intégré (voir ci-dessous). Chacun d'entre eux est rendu.
 
 → [Référence des slots](/docs/frontend/slots)
 
-### Surcharges de composants (Swizzling)
+### Slots d'éléments
 
-**Portée :** valeurs par défaut au niveau de l'application ou par collection.
+**Portée :** toute l'application, ou une seule table pour les éléments affichés au sein d'une collection.
 
-Deux modes : **Eject** (remplacement total) ou **Wrap** (enrichissement de l'original).
+Un slot d'élément contient un élément intégré. Votre composant en tient lieu et reçoit les props de l'élément ainsi que `OriginalComponent` : affichez-le pour envelopper l'élément, omettez-le pour le remplacer.
 
-19 noms de composants surchargeables répartis en deux niveaux :
+20 slots d'éléments répartis en deux niveaux :
 
-**Spécifiques à l'application (7) :**
-- `Shell.AppBar`
-- `Shell.Drawer`
-- `Shell.DrawerNavigationItem`
-- `Shell.DrawerNavigationGroup`
-- `HomePage`
-- `HomePage.CollectionCard`
-- `Auth.LoginView`
+**Affichés une seule fois pour l'application (8) :**
+- `shell.app-bar`
+- `shell.drawer`
+- `navigation.item`
+- `navigation.group`
+- `home.page`
+- `home.collection-card`
+- `studio.home`
+- `auth.login`
 
-**De portée collection (12) :**
-- `Collection.View`
-- `Collection.Table`
-- `Collection.Card`
-- `Collection.EmptyState`
-- `Collection.Actions`
-- `Collection.FilterField`
-- `Entity.Form`
-- `EditView.FormActions`
-- `DetailView`
-- `Entity.SidePanel`
-- `EntityPreview`
-- `Entity.MissingReference`
+**Affichés au sein d'une collection (12) :**
+- `collection.view`
+- `collection.table`
+- `collection.card`
+- `collection.empty-state`
+- `collection.action-bar`
+- `collection.filter-field`
+- `row.form`
+- `form.action-bar`
+- `row.detail`
+- `row.side-panel`
+- `row.preview`
+- `row.missing-reference`
 
-**Priorité :** Les `components` d'une table s'appliquent par-dessus les valeurs par défaut au niveau de l'application pour le même nom de composant : un remplacement au niveau de la collection remplace les deux, et une surcharge de collection avec `wrap: true` enveloppe celle du niveau de l'application. Les noms de composants spécifiques à l'application (`Shell.*`, `HomePage`, `Auth.*`) ne peuvent être surchargés qu'au niveau de `<Corabase>`.
+**Priorité :** Les `slots` d'une table s'appliquent par-dessus ceux de l'application pour le même slot : un composant de table qui omet `OriginalComponent` remplace les deux, et un composant qui l'affiche enveloppe celui de l'application. Les slots d'éléments à l'échelle de l'application (`shell.*`, `navigation.*`, `home.*`, `studio.home`, `auth.login`) n'acceptent que les composants provenant de `<Corabase slots>` et des plugins.
 
-→ [Surcharges de composants](/docs/frontend/component-overrides)
+→ [Remplacer les éléments intégrés](/docs/frontend/component-overrides)
 
 ### Vues d'entités
 
@@ -133,7 +134,7 @@ Une carte, un calendrier, une galerie, une frise chronologique — un autre rend
 // frontend/src/cms/tasks.tsx
 import { customizeTable } from "@corabase/cms";
 import type { tasks } from "../../../backend/schema/tasks";
-import { MapView } from "../../../../../components/MapView";
+import { MapView } from "../components/MapView";
 
 export const tasksCms = customizeTable<typeof tasks>("tasks", {
     customViews: [
@@ -203,7 +204,7 @@ Sélectionner la vue met à jour `?__view=`, persiste après un rechargement et 
 
 Remplace l'intégralité du formulaire d'entité par défaut par un composant personnalisé, configuré via `formView: { Builder, includeActions }` dans `customizeTable` ; voir [Remplacer le formulaire](/docs/frontend/form-layout/#replacing-the-form). `includeActions` (`true` par défaut) conserve Enregistrer et Abandonner dans la barre.
 
-À utiliser lorsque vous avez besoin d'une disposition entièrement personnalisée pour l'édition des enregistrements d'une table. Pour des ajustements plus légers, préférez plutôt la surcharge de `Entity.Form` dans `components`.
+À utiliser lorsque vous avez besoin d'une disposition entièrement personnalisée pour l'édition des enregistrements d'une table. Pour des ajustements plus légers, préférez plutôt le slot d'élément `row.form` dans les `slots` de la table.
 
 Le Builder est rendu à l'intérieur du formulaire de l'enregistrement et reçoit son `formContext` en direct : écrivez avec `formContext.setFieldValue`, et le bouton Enregistrer de la barre sauvegarde l'enregistrement. Lorsque l'enregistrement ne peut pas être modifié — vue détaillée en lecture seule, ou utilisateur sans permission de modification — `formContext.disabled` vaut `true` et les écritures lèvent une exception. Définissez `includeActions: false` si votre Builder gère lui-même la sauvegarde via `formContext.submit()`.
 
@@ -239,7 +240,7 @@ Si ce que vous souhaitez modifier concerne le comportement du serveur plutôt qu
 
 ## Résumé des priorités
 
-- **Les `components` d'une table prévalent sur les `components` globaux** au sein de sa collection. Un remplacement de collection remplace les deux ; une surcharge de collection avec `wrap: true` enveloppe la surcharge globale lorsqu'elle existe. Voir [Surcharges de composants](/docs/frontend/component-overrides#when-both-scopes-override-a-component).
+- **Les `slots` d'une table prévalent sur ceux de l'application** dans un slot d'élément au sein de sa collection. Un composant de table qui omet `OriginalComponent` remplace les deux ; un composant qui l'affiche enveloppe celui de l'application, lorsqu'il existe. Voir [Remplacer les éléments intégrés](/docs/frontend/component-overrides#when-the-app-and-a-table-both-fill-a-part-slot).
 - **Les `Actions` de collection et le slot `collection.actions` sont cumulatifs** — les `Actions` sont rendues en premier, suivies des contributions du slot.
 - **Les `rowActions` et `rowViews` au niveau applicatif constituent un registre, pas des valeurs par défaut :** une table n'en affiche un que si son propre `rowActions` / `rowViews` dans `customizeTable` mentionne sa `key`.
 - **Les plugins s'appliquent dans l'ordre du tableau `plugins`**, et non par `key`. Les contributions de slots s'affichent selon leur `order` (le plus bas en premier, 50 par défaut), et les ex æquo conservent cet ordre. Les wrappers de champs issus de plusieurs plugins se composent dans cet ordre, le premier plugin étant le plus interne. Voir [Plugins](/docs/plugins#field-wrappers-from-several-plugins).

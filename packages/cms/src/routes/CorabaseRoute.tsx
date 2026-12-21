@@ -11,7 +11,7 @@ import {
     LazyDetailViewBinding as DetailViewBinding,
     LazyEditViewBinding as EditViewBinding
 } from "../components/lazy_record_views";
-import { ErrorView, NotFoundPage, useCustomizationController, useTranslation, useUserConfigurationPersistence, useComponentOverride, useNavigationBlocker } from "@corabase/app";
+import { ErrorView, NotFoundPage, useCustomizationController, useTranslation, useUserConfigurationPersistence, useSlotComponent, useNavigationBlocker } from "@corabase/app";
 import { resolveCollectionOpenMode } from "../util/collection_open_mode";
 import { isPathWithinRecord } from "../util/navigation_utils";
 import { tabOfUrlSegment } from "../util/view_constants";
@@ -41,7 +41,7 @@ function CorabaseRouteContent() {
     const breadcrumbs = useBreadcrumbsController();
     const userConfigPersistence = useUserConfigurationPersistence();
     const customizationController = useCustomizationController();
-    const ResolvedCollectionView = useComponentOverride("Collection.View", CollectionViewBinding);
+    const ResolvedCollectionView = useSlotComponent("collection.view", CollectionViewBinding);
     const navigationState = useNavigationStateController();
 
     const hash = location.hash;

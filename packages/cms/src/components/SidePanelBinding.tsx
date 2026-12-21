@@ -10,7 +10,7 @@ import { EditViewBinding } from "./EditViewBinding";
 import { DetailViewBinding } from "./DetailViewBinding";
 import { useSideDialogContext } from "./SideDialogs";
 import { useNavigate } from "react-router";
-import { useComponentOverride, useTranslation } from "@corabase/app";
+import { useSlotComponent, useTranslation } from "@corabase/app";
 import { useCollectionRegistryController } from "../hooks/navigation/contexts/CollectionRegistryContext";
 import { useSidePanel } from "../hooks/useSidePanel";
 import { useUrlController } from "../hooks/navigation/contexts/UrlContext";
@@ -35,7 +35,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
         formProps
     } = props;
 
-    const ResolvedDetailView = useComponentOverride("DetailView", DetailViewBinding);
+    const ResolvedDetailView = useSlotComponent("row.detail", DetailViewBinding);
 
     const {
         blocked,

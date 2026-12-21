@@ -64,7 +64,12 @@ export interface FieldConfig<Value, C extends React.ElementType | undefined = un
 
 }
 
-export type FieldProps<T, C extends React.ElementType | undefined> = {
+/**
+ * The props of formex's own `<Field>` element: a `name` bound to the form and
+ * what to render it as. Not the props of an admin form field, which are
+ * `FieldProps` in `@corabase/cms`.
+ */
+export type FieldAttributes<T, C extends React.ElementType | undefined> = {
     as?: C;
 } & (C extends React.ElementType ? (React.ComponentProps<C> & FieldConfig<T, C>) : FieldConfig<T, C>);
 
@@ -76,7 +81,7 @@ export function Field<T, C extends React.ElementType | undefined = undefined>({
                                                                                   // component,
                                                                                   className,
                                                                                   ...props
-                                                                              }: FieldProps<T, C>) {
+                                                                              }: FieldAttributes<T, C>) {
     const formex = useFormex();
 
     const field = getFieldProps({ name,

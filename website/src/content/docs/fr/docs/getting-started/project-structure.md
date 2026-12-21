@@ -1,5 +1,5 @@
 ---
-sourceHash: 4379d7f2b27346a2
+sourceHash: 0a13e09dfce72e28
 title: Structure du projet
 sidebar_label: Structure du projet
 description: "L'organisation d'un projet Corabase — les tables dans backend/schema, les modules backend que le runtime lit, et les personnalisations du panneau d'administration dans frontend/src/cms — avec et sans le panneau."
@@ -182,8 +182,8 @@ export function App() {
                 client={corabaseClient}
                 authController={authController}
             >
-                {/* The sign-in screen. On its own this changes nothing —
-                    it is where you pass `loginView` to replace it. */}
+                {/* The sign-in screen. To replace it, put your own component in
+                    its slot: `<Corabase slots={[{ slot: "auth.login", Component }]}>`. */}
                 <CorabaseAuth />
                 {/* Every table the backend serves gets an admin view with no
                     code. A file in ./cms changes how one of them looks:

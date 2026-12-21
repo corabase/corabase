@@ -161,7 +161,7 @@ export interface SelectionQuery<M extends Record<string, unknown> = Record<strin
 
 /**
  * What a selection *is*, as the admin holds it: the selected records in its
- * `Entity` view model. What a copy of a built-in part (`Collection.Table`, a
+ * `Entity` view model. What a copy of a built-in part (`collection.table`, a
  * card) is handed; an app's own code reads {@link RowSelection}.
  *
  * Ticking rows gives you `"entities"` — the rows themselves, all of them
@@ -209,7 +209,7 @@ export type AdminRowSelection<M extends Record<string, unknown> = Record<string,
 
 /**
  * The admin's own selection state, over its `Entity` view model: what the
- * built-in views and a copy of one of them (`Collection.Table`, a card)
+ * built-in views and a copy of one of them (`collection.table`, a card)
  * drive. An app's own code is handed a {@link SelectionController}, which
  * speaks rows and ids.
  *
@@ -557,7 +557,7 @@ export type TableController<M extends Record<string, unknown> = Record<string, u
 
 /**
  * The admin's own table state, over its `Entity` view model: what the
- * built-in views and a copy of one of them (`Collection.Table`, a card)
+ * built-in views and a copy of one of them (`collection.table`, a card)
  * drive. An app's own code is handed a {@link TableController}, which speaks
  * rows.
  *

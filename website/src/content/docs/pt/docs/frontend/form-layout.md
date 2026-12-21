@@ -1,5 +1,5 @@
 ---
-sourceHash: a0edeb657a09b235
+sourceHash: 97201df89a5e28e8
 title: Layout do Formulário
 sidebar_label: Layout do Formulário
 description: "Organize o formulário de um registro: larguras de campos em uma grade de quatro colunas, seções com título e recolhíveis, a barra lateral de metadados e um componente que substitui o formulário gerado."
@@ -97,7 +97,7 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
 });
 ```
 
-Para uma alteração menor, sobrescreva apenas uma parte do formulário (`Entity.Form`, veja [Substituição de componentes](/docs/frontend/component-overrides/)), ou estruture alguns campos manualmente com `<RowForm>` e `<FormField>` em uma página própria (veja [Painéis](/docs/frontend/panels/)).
+Para uma alteração menor, substitua apenas uma parte do formulário (o slot `row.form`, veja [Substituindo Partes Integradas](/docs/frontend/component-overrides/)), ou estruture alguns campos manualmente com `<RowForm>` e `<FormField>` em uma página própria (veja [Painéis](/docs/frontend/panels/)).
 
 ## Outras opções de formulário
 

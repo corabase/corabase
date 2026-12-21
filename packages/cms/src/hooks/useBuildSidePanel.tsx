@@ -8,7 +8,7 @@ import { NavigationViewInternal } from "@corabase/app";
 import { getNavigationEntriesFromPath, removeInitialAndTrailingSlashes, removeTrailingSlash, resolveDefaultSelectedView } from "@corabase/app";
 import { resolvedSelectedEntityView } from "../util/resolutions";
 import { CONTAINER_FULL_WIDTH, SIDE_PANEL_DEFAULT_WIDTH } from "@corabase/app";
-import { useCustomizationController, useLargeLayout, useComponentOverride, CollectionScopeProvider } from "@corabase/app";
+import { useCustomizationController, useLargeLayout, useSlotComponent, CollectionScopeProvider } from "@corabase/app";
 import { JSON_TAB_VALUE, HISTORY_TAB_VALUE, tabOfSelectedView } from "../util/view_constants";
 import React, { Suspense } from "react";
 import { CircularProgressCenter } from "@corabase/ui";
@@ -17,13 +17,13 @@ import { CircularProgressCenter } from "@corabase/ui";
 import { LazySidePanelBinding as SidePanelBinding } from "../components/lazy_record_views";
 
 /**
- * Thin wrapper that resolves the Entity.SidePanel component override.
+ * Thin wrapper that resolves the `row.side-panel` slot.
  * Because the JSX is created inside `propsToSidePanel` (a plain function,
  * not a React component), we need this wrapper so the hook is called at the
  * top level of a React component per the Rules of Hooks.
  */
 function ResolvedSidePanelBindingInner(props: SidePanelBindingProps) {
-    const Resolved = useComponentOverride<SidePanelBindingProps>("Entity.SidePanel", SidePanelBinding);
+    const Resolved = useSlotComponent("row.side-panel", SidePanelBinding);
     return <Suspense fallback={<CircularProgressCenter/>}>
         <Resolved {...props}/>
     </Suspense>;

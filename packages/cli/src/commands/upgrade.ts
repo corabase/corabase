@@ -30,6 +30,7 @@ import {
     planUpgrade,
     rewriteLegacyImports,
     rewriteRowNames,
+    rewriteSlots,
     rewriteLegacyRuntimeImage,
     prereleaseChannel,
     resolveTarget,
@@ -39,6 +40,7 @@ import {
     type LegacyRuntimeVersionPin,
     type OverrideFinding,
     type SkippedSpec,
+    type SlotLeftoverInFile,
     type UnreadableFile,
     type UpgradePlan
 } from "../upgrade";
@@ -154,6 +156,10 @@ export interface UpgradeResult {
     projectFiles: ProjectFileRename[];
     /** The files whose admin names renamed for 1.0 (`RecordForm`, `entityActions`, …) now say Row. */
     rowNames: string[];
+    /** The files whose overrides and element props (`components`, `appBar`, `homePage`, …) are now slots. */
+    slots: string[];
+    /** What the slots rewrite could not do, by file and line: each is the project's to finish by hand. */
+    slotLeftovers: SlotLeftoverInFile[];
     /** The files whose `rebasepro/server` image reference now names `corabase/server`. */
     runtimeImage: string[];
     /**
@@ -372,6 +378,13 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
     if (!json && rowNames.length > 0) {
         console.log(chalk.gray(`  ${dryRun ? "Would rename" : "Renamed"} the admin's Entity and Record names to their 1.0 Row names in ${rowNames.length} file${rowNames.length === 1 ? "" : "s"}.`));
     }
+    // 1.0 has one way to put a component in a place, slots: the overrides
+    // (`components`) and element props (`appBar`, `homePage`, `loginView`)
+    // are slot contributions now.
+    const slotRewrite = await rewriteSlots(projectRoot, dryRun);
+    if (!json && slotRewrite.changed.length > 0) {
+        console.log(chalk.gray(`  ${dryRun ? "Would write" : "Wrote"} the overrides and element props as slots in ${slotRewrite.changed.length} file${slotRewrite.changed.length === 1 ? "" : "s"}.`));
+    }
     // The runtime image is published as corabase/server: the project's compose
     // file, Dockerfile and the like follow, or they pull a repository that is gone.
     const runtimeImage = rewriteLegacyRuntimeImage(projectRoot, dryRun);
@@ -448,6 +461,8 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         skills,
         projectFiles,
         rowNames,
+        slots: slotRewrite.changed,
+        slotLeftovers: slotRewrite.leftovers,
         runtimeImage,
         legacyCommands,
         runtimeVersionPins
@@ -468,7 +483,7 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         wouldRefuse: dryRun ? downgradeRefusal : null,
         migrateFirst: legacyNotice.length > 0
     });
-    const commandsNotice = [...legacyCommandsNotice(legacyCommands), ...runtimeVersionPinsNotice(runtimeVersionPins, plan.target)];
+    const commandsNotice = [...legacyCommandsNotice(legacyCommands), ...runtimeVersionPinsNotice(runtimeVersionPins, plan.target), ...slotLeftoversNotice(slotRewrite.leftovers)];
     if (commandsNotice.length > 0) {
         for (const line of commandsNotice) console.log(chalk.yellow(line));
         console.log("");
@@ -546,6 +561,15 @@ export function skillsRefreshNotice(skills: SkillsRefresh | null): string[] {
         default:
             return [`⚠ The agent skills (${which}) were not refreshed. Run \`cora skills install\` to bring them to the new release.`];
     }
+}
+
+/** What the slots rewrite left for the project, one line each; nothing when it left nothing. */
+export function slotLeftoversNotice(leftovers: readonly SlotLeftoverInFile[]): string[] {
+    if (leftovers.length === 0) return [];
+    return [
+        `  ${leftovers.length} place${leftovers.length === 1 ? "" : "s"} to finish by hand for 1.0's slots:`,
+        ...leftovers.map(({ file, line, message }) => `    ${file}:${line}  ${message}`)
+    ];
 }
 
 /** What to say about the command lines that still run `@rebasepro/cli`; nothing when there are none. */

@@ -1,5 +1,5 @@
 ---
-sourceHash: 164de2d09f52585e
+sourceHash: 70db82482767b74f
 title: customizeTable
 sidebar_label: customizeTable
 description: "customizeTable establece cómo la colección de una tabla difiere de lo que el CMS deriva: etiquetas, icono, vistas, kanban, ranuras de visualización, diseño de formularios, acciones y opciones por campo con componentes de React importados por valor. Cada opción, con su tipo y efecto."
@@ -15,7 +15,7 @@ de tu código de React, por lo que un campo personalizado es un componente que i
 // frontend/src/cms/posts.tsx
 import { customizeTable, updateRow } from "@corabase/cms";
 import type { posts } from "../../../backend/schema/posts";
-import { CustomMarkdownEditor } from "../../../../../components/CustomMarkdownEditor";
+import { CustomMarkdownEditor } from "../components/CustomMarkdownEditor";
 
 export const postsCms = customizeTable<typeof posts>("posts", {
     name: "Blog Posts",
@@ -261,7 +261,7 @@ Cada sección acepta:
 | `collapsible` | `boolean` | Se puede contraer. |
 | `readVariant` | `"grid" \| "summary"` | Cómo se visualiza la sección cuando el registro se muestra en lugar de editarse. |
 
-### Acciones, vistas y overrides
+### Acciones, vistas y slots
 
 | Opción | Tipo | Efecto |
 |---|---|---|
@@ -270,7 +270,7 @@ Cada sección acepta:
 | `resetPasswordAction` | `false \| TableRowAction` | Solo para la tabla de autenticación (`defineAuthTable`): `false` elimina la acción integrada de restablecer contraseña, una acción la reemplaza (ofrecida independientemente de lo que admita el adaptador de autenticación: el backend es tuyo). Se ignora, con una advertencia, en cualquier otra tabla. |
 | `rowViews` | `(string \| TableRowView)[]` | Pestañas adicionales en un registro. Consulta [Vistas de entidad](/docs/frontend/entity-views/). |
 | `Actions` | `Component[]` | Componentes renderizados en la barra de herramientas de la colección. |
-| `components` | `TableComponentOverrides` | Overrides de componentes con ámbito de colección, cada uno `{ Component, wrap? }`. Consulta [Overrides de componentes](/docs/frontend/component-overrides/#collection-level-component-overrides). |
+| `slots` | `TableSlotContribution[]` | Componentes que esta tabla coloca en lugares dibujados dentro de su colección, cada uno `{ slot, Component, order? }`: junto a una parte integrada, o en un slot de parte (`row.form`, `collection.empty-state`, …) para reemplazarla o envolverla, por encima de los de la aplicación. Consulta [Reemplazar partes integradas](/docs/frontend/component-overrides/#for-one-table). |
 | `browserCallbacks` | `CollectionCallbacks` | Callbacks que se ejecutan en el panel después de los hooks del servidor. Solo para presentación: se envían a todos los visitantes y no aportan seguridad. Consulta [Hooks de React](/docs/hooks/). |
 | `fields` | `TableFields` | Opciones por campo, indexadas por columna o relación. A continuación. |
 

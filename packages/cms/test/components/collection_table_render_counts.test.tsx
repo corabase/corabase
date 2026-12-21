@@ -76,7 +76,7 @@ jest.mock("@corabase/app", () => {
     const corabaseContext = { authController: auth };
     const permissions = { canCreate: () => true, canEdit: () => true, canDelete: () => true };
     const analytics = {};
-    const customization = { plugins: [], propertyConfigs: {}, rowActions: [], components: {}, resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, rowActions: [], resolvedSlots: [] };
     const noSlots: unknown[] = [];
     const subscribe = (listener: () => void) => {
         mockState.listeners.add(listener);

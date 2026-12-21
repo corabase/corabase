@@ -28,7 +28,7 @@ jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useLargeLayout: () => true,
         useCustomizationController: () => ({}),
-        useComponentOverride: (_key: string, fallback: unknown) => fallback
+        useSlotComponent: (_key: string, fallback: unknown) => fallback
     };
     return new Proxy({}, {
         get: (_t, key: string | symbol) =>

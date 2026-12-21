@@ -1,5 +1,5 @@
 ---
-sourceHash: 261297653b8816d0
+sourceHash: c03c4cab69a9d063
 title: Panoramica del Frontend
 sidebar_label: Frontend
 description: "Costruisci e personalizza il pannello — Corabase CMS e Corabase Studio — con React: controller, scaffold, routing e viste."
@@ -31,7 +31,7 @@ export function App() {
 
     return (
         <Corabase client={client} authController={authController}>
-            {/* Sign-in screen. Pass `loginView` to replace it. */}
+            {/* Sign-in screen. Its `auth.login` slot replaces it. */}
             <CorabaseAuth/>
             {/* Every table the backend serves, plus your customizations. */}
             <CorabaseCMS tableCustomizations={tableCustomizations}/>
@@ -46,8 +46,8 @@ I primi tre non renderizzano nulla: *registrano* la configurazione all'interno d
 
 | Componente | Pacchetto | Cosa registra |
 |---|---|---|
-| `<CorabaseAuth>` | `@corabase/app` | la schermata di accesso (`loginView`) |
-| `<CorabaseCMS>` | `@corabase/cms` | le tabelle fornite con le relative personalizzazioni, collezioni esterne, viste personalizzate, la home page |
+| `<CorabaseAuth>` | `@corabase/app` | la schermata di accesso (slot `auth.login` per sostituirla) |
+| `<CorabaseCMS>` | `@corabase/cms` | le tabelle fornite con le relative personalizzazioni, collezioni esterne, viste personalizzate |
 | `<CorabaseStudio>` | `@corabase/studio` | gli strumenti per sviluppatori (SQL, RLS, log, backup…) |
 | `<CorabaseShell>` | `@corabase/cms` | nulla — esegue il rendering dell'admin a partire da tutto quanto sopra |
 
@@ -78,7 +78,6 @@ Il frontend importa il **tipo** di una tabella da `backend/schema`, mai un valor
 | `uiConfig` | Le preferenze di interfaccia grafica dell'area di lavoro scritte in sviluppo: `import uiConfig from "./cms/ui-config.json"`. Applicate sopra a `tableCustomizations`, subordinate alle preferenze del singolo utente |
 | `tables` | Per incorporamento e test: le tabelle di cui effettuare il rendering al posto di quelle fornite dal server (`compileTables([...])`). Se specificato, non ne viene richiesta alcuna al server |
 | `views` | Pagine di primo livello nella navigazione, o un loro builder — vedi [Viste Personalizzate](#viste-personalizzate) |
-| `homePage` | Sostituisce la home page dei contenuti |
 | `rowViews` | Schede dei record a cui qualsiasi tabella può fare riferimento tramite `key` nel proprio `rowViews` |
 | `collectionViews` | Modalità di visualizzazione a cui qualsiasi tabella può fare riferimento tramite `key` nel proprio `customViews` |
 | `rowActions` | Azioni sui record a cui qualsiasi tabella può fare riferimento tramite `key` nel proprio `rowActions` |
@@ -100,7 +99,7 @@ Il modo in cui il pannello attende il caricamento delle tabelle e ciò che mostr
 
 `<Corabase>` è il provider principale che rende disponibili tutte le funzionalità di Corabase ai componenti figli tramite context. Accetta:
 
-Tutte e ventitré le proprietà complete — la tabella in precedenza ne elencava dieci, e due di esse erano proprietà che il componente non leggeva mai:
+Tutte e ventiquattro le proprietà complete — la tabella in precedenza ne elencava dieci, e due di esse erano proprietà che il componente non leggeva mai:
 
 <!-- corabase-props:start -->
 | Proprietà | Descrizione |
@@ -119,7 +118,7 @@ Tutte e ventitré le proprietà complete — la tabella in precedenza ne elencav
 | `onAnalyticsEvent` | Chiamato per ogni evento di analitica emesso dall'admin |
 | `entityLinkBuilder` | `({ row, id, path }) => string`: l'URL per il pulsante "apri nella tua app" su un record, generato a partire dal record inviato dal server |
 | `plugins` | Istanze di plugin — vedi [Plugin](/docs/plugins) |
-| `slots` | Contributi slot dichiarati direttamente, senza un plugin |
+| `slots` | Componenti da inserire nei vari punti, dichiarati direttamente, senza un plugin: accanto a una parte predefinita, oppure in uno slot di parte per sostituirla o avvolgerla — vedi [Slot](/docs/frontend/slots) e [Sostituire le parti predefinite](/docs/frontend/component-overrides) |
 | `propertyConfigs` | Widget di campi personalizzati, indicizzati in base al nome referenziato in `propertyConfig` |
 | `rowViews` | Schede di visualizzazione entità personalizzate, disponibili per qualsiasi tabella che ne referenzia la `key` nel proprio `rowViews` |
 | `collectionViews` | Modalità di visualizzazione personalizzate delle collezioni, disponibili per qualsiasi collezione tramite `key` |
@@ -129,7 +128,6 @@ Tutte e ventitré le proprietà complete — la tabella in precedenza ne elencav
 | `modeController` | Assegna a Corabase la modalità light/dark dell'app host; Corabase non toccherà quindi `<html>`, `prefers-color-scheme` o il localStorage — vedi [Stili](#stili) |
 | `theme` | Il tema dell'admin da tre valori: `accent`, `background` e `contrast`; il resto della palette viene derivato — vedi [Theming](/docs/frontend/theming/#from-three-values-the-theme-prop) |
 | `translations` | Sovrascrivi o estendi qualsiasi stringa dell'interfaccia utente, indicizzata per locale — vedi [Traduzioni](/docs/frontend/i18n) |
-| `components` | Sostituisci i componenti predefiniti — vedi [Sovrascrittura dei Componenti](/docs/frontend/component-overrides) |
 <!-- corabase-props:end -->
 
 I controller di navigazione, URL e del registro delle collezioni **non** sono proprietà di `<Corabase>`: vengono costruiti dagli hook sottostanti e consumati all'interno dell'albero dell'admin (`<CorabaseShell>` li collega per te nello scaffold predefinito).
@@ -150,7 +148,7 @@ const { rows } = useRows("posts");
 rows[0].title;
 ```
 
-L'admin stesso effettua il rendering di un view model `Entity`: l'involucro `id` / `path` / `values` da cui le viste delle collezioni e i moduli attingono, con le date rappresentate come `Date` e le relazioni come `RowRelation` (le classi di valori `RowRelation`, `RowReference`, `GeoPoint` e `Vector` provengono da `@corabase/cms-types`). Prima di ogni operazione di scrittura e di ogni filtro, l'admin converte questi valori nei tipi di trasporto grezzi all'interno del browser — le relazioni come chiavi, i vettori come elenchi di numeri, i punti come `{ latitude, longitude }`, le date come testo ISO — in modo che il server riceva lo stesso formato inviato da qualsiasi altro client. Questo strato è interno all'admin e non fa parte dell'interfaccia pubblica: a un'azione di entità, un resolver di visualizzazione, al `tableController.rows` del `Builder` di una modalità di vista, alla selezione di un'azione di collezione e a uno slot vengono sempre passate righe regolari, con l'ID di ciascun record accanto alla propria riga. Si incontra `Entity` solo copiando una delle parti interne dell'admin (`Collection.Table`, una card), a cui viene passato il record così come l'admin lo disegna. I valori di un form appartengono invece all'editor: `Date` e relazioni, nel formato gestito durante la modifica di un campo.
+L'admin stesso effettua il rendering di un view model `Entity`: l'involucro `id` / `path` / `values` da cui le viste delle collezioni e i moduli attingono, con le date rappresentate come `Date` e le relazioni come `RowRelation` (le classi di valori `RowRelation`, `RowReference`, `GeoPoint` e `Vector` provengono da `@corabase/cms-types`). Prima di ogni operazione di scrittura e di ogni filtro, l'admin converte questi valori nei tipi di trasporto grezzi all'interno del browser — le relazioni come chiavi, i vettori come elenchi di numeri, i punti come `{ latitude, longitude }`, le date come testo ISO — in modo che il server riceva lo stesso formato inviato da qualsiasi altro client. Questo strato è interno all'admin e non fa parte dell'interfaccia pubblica: a un'azione di entità, un resolver di visualizzazione, al `tableController.rows` del `Builder` di una modalità di vista, alla selezione di un'azione di collezione e a uno slot vengono sempre passate righe regolari, con l'ID di ciascun record accanto alla propria riga. Si incontra `Entity` solo copiando una delle parti interne dell'admin (`collection.table`, una card), a cui viene passato il record così come l'admin lo disegna. I valori di un form appartengono invece all'editor: `Date` e relazioni, nel formato gestito durante la modifica di un campo.
 
 ## Una collezione o un record all'interno di una pagina personalizzata
 

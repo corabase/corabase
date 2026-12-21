@@ -1,15 +1,16 @@
 /**
  * Recipe: your own login screen.
  *
- * Any built-in screen can be replaced or wrapped through `<Corabase components>`.
- * The login screen is `"Auth.LoginView"`, and it is handed the auth controller:
- * sign in with `emailPasswordLogin`, and read a failure from
- * `authProviderError`. Once a user is signed in, the admin renders instead.
+ * Any built-in screen is a place: put a component in its slot with
+ * `<Corabase slots>`. The login screen is the `auth.login` slot, and it is
+ * handed the auth controller: sign in with `emailPasswordLogin`, and read a
+ * failure from `authProviderError`. Once a user is signed in, the admin
+ * renders instead.
  *
  * To use it:
- *   <Corabase components={{ "Auth.LoginView": { Component: BrandedLoginView } }} …>
- * Or keep the built-in form and only frame it: `{ Component: …, wrap: true }`
- * hands you the original as `OriginalComponent`.
+ *   <Corabase slots={[{ slot: "auth.login", Component: BrandedLoginView }]} …>
+ * Or keep the built-in form and only frame it: the slot also hands you the
+ * built-in screen as `OriginalComponent`, to render inside yours.
  */
 import React, { useState } from "react";
 import type { AuthControllerExtended } from "@corabase/cms";

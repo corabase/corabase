@@ -69,6 +69,11 @@
 
   The override keys (`"Entity.Form"`, `"Entity.SidePanel"`, `"Entity.MissingReference"`), translation keys, the `cora_entity_changes` table and the socket frame names keep their names.
 
+- **A component is put in a place one way: `slots`.** Component overrides (`<Corabase components>`, `components` in `customizeTable` and on a collection) and the element props (`appBar` and `drawer` on `<CorabaseShell>` and `<CorabaseLayout>`, `homePage` on `<CorabaseCMS>` and `<CorabaseStudio>`, `loginView` on `<CorabaseAuth>`) are removed. Each place is a slot with typed props: `components={{ "Entity.Form": { Component: MyForm, wrap: true } }}` is `slots={[{ slot: "row.form", Component: MyForm }]}`. The component is always handed the built-in part as `OriginalComponent`, so `wrap` is gone. `cora upgrade` rewrites a project and lists, with the line, what it leaves for you. See upgrade section 192.
+  - **Renamed:** `useComponentOverride` → `useSlotComponent`; `OverridableComponentName`, `AppComponentName` and `CollectionComponentName` → `PartSlotName`; `ComponentOverrideMap` → `AnySlotContribution[]`; `CollectionComponentOverrideMap` → `AnyCollectionSlotContribution[]`.
+  - **Removed:** `GlobalComponentOverrideProvider`; pass the contributions to `<Corabase slots>`.
+- **`FieldProps` is one type.** `@corabase/cms` and the plugin types share the declaration in `@corabase/cms-types`. The headless form's own `FieldProps` in `@corabase/forms`, the attributes of its `<Field>`, is now `FieldAttributes`.
+
 ### Added
 
 - **`@corabase/server/driver` names what a database driver imports from the server.** Validation, access checks, the DDL bootstrapper, errors and logging, in one entry, so a change to that contract is visible as one. The Postgres driver still imports them from the root, which keeps exporting all of them, because the runtime image may supply a server older than this entry. A test fails when the driver imports a server name the entry does not list.

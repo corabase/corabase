@@ -30,7 +30,7 @@ jest.mock("@corabase/app", () => ({
     // References read through the batched form, with the same answer.
     useBatchedFetch: () => fetchState,
     useCustomizationController: () => ({}),
-    useComponentOverride: (_id: string, fallback: unknown) => fallback,
+    useSlotComponent: (_id: string, fallback: unknown) => fallback,
     CollectionScopeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     useCollectionScope: () => undefined,
     ErrorView: ({ error }: { error: unknown }) => <div>{String(error)}</div>

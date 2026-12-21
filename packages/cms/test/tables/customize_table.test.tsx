@@ -179,8 +179,8 @@ describe("customizeTable", () => {
             expect(() => untypedCustomizeTable("posts", options)).toThrow(/formView\.Builder is not a React component\. Components are imported by value now/);
             const views: Record<string, unknown> = { rowViews: [{ key: "preview", name: "Preview", Builder: "./Preview" }] };
             expect(() => untypedCustomizeTable("posts", views)).toThrow(/rowViews\[0\]\.Builder is the string/);
-            const overrides: Record<string, unknown> = { components: { "Entity.Form": { Component: "./Form" } } };
-            expect(() => untypedCustomizeTable("posts", overrides)).toThrow(/components\["Entity\.Form"\]\.Component is the string/);
+            const slots: Record<string, unknown> = { slots: [{ slot: "row.form", Component: "./Form" }] };
+            expect(() => untypedCustomizeTable("posts", slots)).toThrow(/slots\[0\]\.Component is the string/);
             const actions: Record<string, unknown> = { Actions: ["./Toolbar"] };
             expect(() => untypedCustomizeTable("posts", actions)).toThrow(/Actions\[0\] is the string/);
         });
@@ -189,6 +189,13 @@ describe("customizeTable", () => {
             const fields: Record<string, unknown> = { seo: { fields: { title: { Field: "./SeoTitle" } } } };
             expect(() => untypedCustomizeTable("posts", { fields }))
                 .toThrow(/fields\.seo\.fields\.title\.Field is the string/);
+        });
+
+        it("the old `components` key, and a slot entry that is not one", () => {
+            const components: Record<string, unknown> = { components: { "Entity.Form": { Component: () => null } } };
+            expect(() => untypedCustomizeTable("posts", components)).toThrow(/`components` — it is `slots`/);
+            const notAnEntry: Record<string, unknown> = { slots: [{ Component: () => null }] };
+            expect(() => untypedCustomizeTable("posts", notAnEntry)).toThrow(/slots\[0\] must be `\{ slot, Component \}`/);
         });
 
         it("the old kanban key", () => {

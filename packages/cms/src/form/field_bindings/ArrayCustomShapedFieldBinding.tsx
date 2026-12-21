@@ -1,4 +1,4 @@
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import type { ArrayProperty, Property } from "@corabase/cms-types";
 import React from "react";
 ;

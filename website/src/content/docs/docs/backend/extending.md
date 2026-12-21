@@ -11,8 +11,8 @@ try things in, and — more useful — what each rung *cannot* reach, so you sto
 climbing at the first one that can do the job.
 
 There is a matching page for the admin panel:
-[Extending Corabase](/docs/frontend/extending) covers plugins, slots, component
-overrides and custom views. This one is the server.
+[Extending Corabase](/docs/frontend/extending) covers plugins, slots and custom
+views. This one is the server.
 
 The rule the ladder encodes: **each rung costs you something the one below it
 kept.** A declaration is portable, upgradeable and understood by the schema

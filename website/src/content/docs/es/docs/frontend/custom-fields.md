@@ -1,5 +1,5 @@
 ---
-sourceHash: 27a3ef51e1859d6e
+sourceHash: 4a3f9a82b2e10091
 title: Campos personalizados
 sidebar_label: Campos personalizados
 description: Construye campos de formulario personalizados para la edición de entidades con acceso total al contexto del formulario, los valores de la entidad y los hooks de Corabase.
@@ -145,8 +145,8 @@ export function ColorPreview({ value }: FieldPreviewProps) {
 
 ## Filtros personalizados
 
-`Filter` reemplaza el control de filtro de un campo. Prevalece sobre una
-sobrescritura a nivel de colección mediante `Collection.FilterField` y sobre el control integrado
+`Filter` reemplaza el control de filtro de un campo. Prevalece sobre un
+componente en el slot `collection.filter-field` y sobre el control integrado
 para ese tipo. Para solo restringir los operadores ofrecidos, utiliza `filterOperators` en su lugar.
 
 ## Próximos pasos

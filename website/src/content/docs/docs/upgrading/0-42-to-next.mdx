@@ -326,3 +326,63 @@ the agent's environment.
 ```bash
 cora cloud status --json | jq -r '.blockedOn // "ready"'
 ```
+
+---
+
+## 192. Component overrides and element props are slots, and FieldProps is one type
+
+**Who this hits:** an app that passes `components` to `<Corabase>`,
+`customizeTable` or a collection; that passes `appBar`, `drawer`, `homePage` or
+`loginView` as an element; that calls `useComponentOverride`; or that imports
+`FieldProps` from `@corabase/forms`.
+
+**What changed:** a component is put in a place one way, with `slots`. Each
+place has a name and typed props, and your component is always handed the
+built-in part as `OriginalComponent`: render it to keep it, leave it out to
+replace it. That is what `wrap: true` did, so the flag is gone.
+
+| Override | Slot |
+| --- | --- |
+| `"Shell.AppBar"` | `"shell.app-bar"` |
+| `"Shell.Drawer"` | `"shell.drawer"` |
+| `"Shell.DrawerNavigationItem"` | `"navigation.item"` |
+| `"Shell.DrawerNavigationGroup"` | `"navigation.group"` |
+| `"HomePage"` | `"home.page"` |
+| `"HomePage.CollectionCard"` | `"home.collection-card"` |
+| `"Auth.LoginView"` | `"auth.login"` |
+| `"Collection.View"` | `"collection.view"` |
+| `"Collection.Table"` | `"collection.table"` |
+| `"Collection.Card"` | `"collection.card"` |
+| `"Collection.EmptyState"` | `"collection.empty-state"` |
+| `"Collection.Actions"` | `"collection.action-bar"` |
+| `"Collection.FilterField"` | `"collection.filter-field"` |
+| `"Entity.Form"` | `"row.form"` |
+| `"EditView.FormActions"` | `"form.action-bar"` |
+| `"DetailView"` | `"row.detail"` |
+| `"Entity.SidePanel"` | `"row.side-panel"` |
+| `"EntityPreview"` | `"row.preview"` |
+| `"Entity.MissingReference"` | `"row.missing-reference"` |
+
+The element props map the same way: `appBar` is `shell.app-bar`, `drawer` is
+`shell.drawer`, `loginView` is `auth.login`, and `homePage` is `home.page` on
+`<CorabaseCMS>` and `studio.home` on `<CorabaseStudio>`.
+
+`FieldProps`, what a custom field receives, is declared once and imported from
+`@corabase/cms`. The headless form's type of the same name is now
+`FieldAttributes`.
+
+**The symptom you would see:** a compile error naming `components`, one of the
+element props, `useComponentOverride`, or a `FieldProps` import from
+`@corabase/forms`. In plain JavaScript there is no error: the built-in part
+renders instead of yours.
+
+**What to do:** run `cora upgrade`. It rewrites these and lists, with the line,
+what it could not. By hand:
+
+```tsx
+// Before
+<Corabase client={client} components={{ "Entity.Form": { Component: MyForm, wrap: true } }}>
+
+// After
+<Corabase client={client} slots={[{ slot: "row.form", Component: MyForm }]}>
+```

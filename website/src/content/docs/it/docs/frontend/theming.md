@@ -1,5 +1,5 @@
 ---
-sourceHash: 5fc8a2ff07f92831
+sourceHash: 38fe6d67f0ebd95c
 title: Theming e branding
 sidebar_label: Theming e branding
 description: Applica il tuo brand al pannello di amministrazione — colori, font, angoli, superfici, modalità chiara e scura, logo e schermata di accesso — sovrascrivendo una manciata di token CSS, senza dover riscrivere i componenti.
@@ -12,7 +12,7 @@ Ogni elemento dell'amministrazione — il drawer, le tabelle, i form, le finestr
 La personalizzazione del brand si articola quindi su due livelli, e raramente avrai bisogno del secondo:
 
 1. **Token.** Colore del brand, font, raggio degli angoli e superfici sono variabili CSS che puoi sovrascrivere in `frontend/src/index.css`. Logo e nome sono prop di `<CorabaseShell>`. Questo copre ciò che la maggior parte dei progetti intende con "farlo sembrare nostro".
-2. **Componenti.** Quando una parte deve *comportarsi o essere disposta* in modo diverso — la tua barra dell'app personalizzata, la tua schermata di accesso — sostituiscila con un [component override](/docs/frontend/component-overrides).
+2. **Componenti.** Quando una parte deve *comportarsi o essere disposta* in modo diverso — la tua barra dell'app personalizzata, la tua schermata di accesso — inserisci il tuo componente nel relativo [slot di parte](/docs/frontend/component-overrides).
 
 ## Colore del brand
 
@@ -188,30 +188,35 @@ Il titolo e l'icona della scheda del browser provengono da `frontend/index.html`
 
 La schermata di accesso predefinita eredita il colore del brand, i font, le superfici e il `logo` della shell senza richiedere codice aggiuntivo.
 
-Per modificarne i testi o aggiungere contenuti personalizzati, passa a `<CorabaseAuth>` una `LoginView` configurata. Nel file generato `App.tsx`, `authController` è già nello scope:
+Per modificarne i testi o aggiungere contenuti personalizzati, inserisci una `LoginView` configurata nello slot `auth.login`. Lo slot le passa l'`authController`:
 
 ```tsx
-import { LoginView, CorabaseAuth } from "@corabase/app";
+import { LoginView } from "@corabase/app";
+import type { SlotComponentProps } from "@corabase/cms";
 
-<CorabaseAuth loginView={
-    <LoginView
-        authController={authController}
-        logo="/logo.svg"
-        logoDark="/logo-dark.svg"
-        title="Acme Ops"
-        subtitle="Sign in with your work account"
-        additionalComponent={<a href="https://acme.example/help">Trouble signing in?</a>}
-    />
-}/>
+function AcmeLogin({ authController }: SlotComponentProps<"auth.login">) {
+    return (
+        <LoginView
+            authController={authController}
+            logo="/logo.svg"
+            logoDark="/logo-dark.svg"
+            title="Acme Ops"
+            subtitle="Sign in with your work account"
+            additionalComponent={<a href="https://acme.example/help">Trouble signing in?</a>}
+        />
+    );
+}
+
+<Corabase client={client} slots={[{ slot: "auth.login", Component: AcmeLogin }]}>…</Corabase>
 ```
 
 Altre prop: `topComponent` (sopra i pulsanti di accesso), `layout="form-first"` (senza una card propria, per una pagina che inquadra direttamente il login, come una schermata divisa a metà accanto all'immagine di un prodotto) e `disableSignupScreen`.
 
-Per sostituire completamente la schermata, sovrascrivi `"Auth.LoginView"` (consulta [Component Overrides](/docs/frontend/component-overrides)).
+Per sostituire completamente la schermata, inserisci un tuo componente nello stesso slot (consulta [Sostituire le parti predefinite](/docs/frontend/component-overrides)).
 
 ## Oltre i token
 
-- **Sostituisci una parte della shell** — la barra dell'applicazione, il drawer, una riga di navigazione, la schermata di accesso — con un [component override](/docs/frontend/component-overrides).
+- **Sostituisci una parte della shell** — la barra dell'applicazione, il drawer, una riga di navigazione, la schermata di accesso — inserendo il tuo componente nel relativo [slot di parte](/docs/frontend/component-overrides).
 - **Aggiungi le tue pagine** coerenti con il tema: [Styling Custom UI](/docs/frontend/styling) illustra con quali componenti e classi realizzarle, affinché recepiscano anch'esse i tuoi token.
 
 ## Checklist

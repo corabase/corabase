@@ -1,13 +1,13 @@
 ---
-sourceHash: 3d5dfe883383d35c
+sourceHash: 4c46657114f0228d
 title: Corabase erweitern
 sidebar_label: Corabase erweitern
-description: Ein Entscheidungsleitfaden zur Auswahl des richtigen Erweiterungsmechanismus – Plugins, Slots, Komponenten-Overrides, Entity Views, Aktionen und mehr.
+description: Ein Entscheidungsleitfaden zur Auswahl des richtigen Erweiterungsmechanismus – Plugins, Slots, Part-Slots, Entity Views, Aktionen und mehr.
 ---
 
 ## Übersicht
 
-Corabase bietet rund ein Dutzend Erweiterungsmechanismen – Plugins, Slots, Komponenten-Overrides, Entity Views, Aktionen, benutzerdefinierte Felder und mehr. Jeder zielt auf einen anderen Scope ab (anwendungsweit, pro Collection, pro Entity, pro Property) und auf einen anderen Teil der Benutzeroberfläche.
+Corabase bietet rund ein Dutzend Erweiterungsmechanismen – Plugins, Slots, Entity Views, Aktionen, benutzerdefinierte Felder und mehr. Jeder zielt auf einen anderen Scope ab (anwendungsweit, pro Collection, pro Entity, pro Property) und auf einen anderen Teil der Benutzeroberfläche.
 
 Dieser Leitfaden hilft Ihnen, den richtigen Mechanismus für Ihren Anwendungsfall auszuwählen, und verlinkt anschließend auf die jeweilige detaillierte Referenz.
 
@@ -21,12 +21,12 @@ Alles hier bezieht sich auf das **Admin-Panel**. Für den Server – das Einschr
 
 | Ich möchte… | Mechanismus | Scope | Referenz |
 |---|---|---|---|
-| Die App-Leiste ersetzen | `components` (`Shell.AppBar`) | App | [Component Overrides](/docs/frontend/component-overrides) |
-| Die Login-Seite ersetzen | `components` (`Auth.LoginView`) | App | [Component Overrides](/docs/frontend/component-overrides) |
-| Die Startseite ersetzen | `components` (`HomePage`) | App | [Component Overrides](/docs/frontend/component-overrides) |
+| Die App-Leiste ersetzen | `shell.app-bar`-Slot | App | [Integrierte Teile ersetzen](/docs/frontend/component-overrides) |
+| Die Login-Seite ersetzen | `auth.login`-Slot | App | [Integrierte Teile ersetzen](/docs/frontend/component-overrides) |
+| Die Startseite ersetzen | `home.page`-Slot | App | [Integrierte Teile ersetzen](/docs/frontend/component-overrides) |
 | Das Aussehen des Formulars einer Tabelle komplett ändern | `formView` in `customizeTable` | Tabelle | [unten](#formview) |
-| Eine Komponente innerhalb der Collection einer Tabelle austauschen | `components` in `customizeTable` | Tabelle | [Component Overrides](/docs/frontend/component-overrides#collection-level-component-overrides) |
-| Standard-Komponenten-Overrides für alle Collections festlegen | `components` (Collection-bezogene Namen) | App | [Component Overrides](/docs/frontend/component-overrides) |
+| Einen Teil innerhalb der Collection einer Tabelle austauschen | `slots` in `customizeTable` (`row.form`, `collection.card`, …) | Tabelle | [Integrierte Teile ersetzen](/docs/frontend/component-overrides#for-one-table) |
+| Einen Teil innerhalb jeder Collection austauschen | `slots` auf `<Corabase>` (`row.form`, `collection.card`, …) | App | [Integrierte Teile ersetzen](/docs/frontend/component-overrides) |
 | Eine Schaltfläche zur Collection-Toolbar hinzufügen | `Actions` in `customizeTable` | Tabelle | [Entity Actions](/docs/frontend/entity-actions#collection-actions) |
 | UI an einem Collection-Toolbar-Slot einbinden | `collection.actions`-Slot | App/Plugin | [Slots](/docs/frontend/slots) |
 | Einer Tabelle eine berechnete Spalte hinzufügen | `additionalFields` in `customizeTable` | Tabelle | [Additional Columns](/docs/frontend/additional-columns) |
@@ -50,7 +50,7 @@ Jeder der folgenden Mechanismen übergibt Ihnen eine React-Komponente und macht 
 
 **Scope:** App.
 
-Ein Plugin bündelt injizierte oder modifizierte Collections, Ansichten, Slot-Beiträge, Field-Wrapper, Provider, Hooks und Lifecycle-Callbacks in einer einzigen installierbaren Einheit. Component Overrides, Entity Views, Entity Actions und `propertyConfigs` sind keine Plugin-Felder: Sie gehören zu `<Corabase>` oder in das `customizeTable` einer Tabelle.
+Ein Plugin bündelt injizierte oder modifizierte Collections, Ansichten, Slot-Beiträge (einschließlich Part-Slots), Field-Wrapper, Provider, Hooks und Lifecycle-Callbacks in einer einzigen installierbaren Einheit. Entity Views, Entity Actions und `propertyConfigs` sind keine Plugin-Felder: Sie gehören zu `<Corabase>` oder in das `customizeTable` einer Tabelle.
 
 → [Plugin-Referenz](/docs/plugins)
 
@@ -58,44 +58,45 @@ Ein Plugin bündelt injizierte oder modifizierte Collections, Ansichten, Slot-Be
 
 **Scope:** App (wird pro Slot bereitgestellt).
 
-Slots sind benannte UI-Erweiterungspunkte, die über die gesamte CMS-Shell (Chrome) verteilt sind. Sie registrieren eine React-Komponente für einen bestimmten Slot-Namen, und sie wird an dieser Stelle gerendert. Es gibt 27 Slots, die die Startseite, die Navigation, Collection-Ansichten, Formulare, Entity-Zeilen, Formularfelder und die App-Leiste abdecken – und jeder einzelne davon wird gerendert.
+Slots sind die Stellen in der CMS-Shell (Chrome), an denen eine Komponente platziert wird. Sie registrieren eine React-Komponente für einen bestimmten Slot-Namen, und sie wird an dieser Stelle gerendert und erhält die Props, die der Name dieses Slots typisiert. 26 davon ergänzen einen Teil – die Startseite, die Navigation, Collection-Ansichten, Formulare, Zeilen, Formularfelder und die App-Leiste –, und 20 weitere sind Part-Slots, die jeweils einen integrierten Teil enthalten (siehe unten). Jeder einzelne davon wird gerendert.
 
 → [Slots-Referenz](/docs/frontend/slots)
 
-### Component Overrides (Swizzling)
+### Part-Slots
 
-**Scope:** App-weite Standardwerte oder pro Collection.
+**Scope:** App-weit oder eine einzelne Tabelle für die Teile, die innerhalb einer Collection dargestellt werden.
 
-Zwei Modi: **Eject** (vollständiger Ersatz) oder **Wrap** (Erweiterung des Originals).
+Ein Part-Slot enthält einen integrierten Teil. Ihre Komponente tritt an dessen Stelle und erhält die Props des Teils sowie `OriginalComponent`: Rendern Sie sie, um den Teil zu umschließen, oder lassen Sie sie weg, um ihn zu ersetzen.
 
-19 überschreibbare Komponentennamen auf zwei Ebenen:
+20 Part-Slots auf zwei Ebenen:
 
-**Nur App (7):**
-- `Shell.AppBar`
-- `Shell.Drawer`
-- `Shell.DrawerNavigationItem`
-- `Shell.DrawerNavigationGroup`
-- `HomePage`
-- `HomePage.CollectionCard`
-- `Auth.LoginView`
+**Einmal für die App dargestellt (8):**
+- `shell.app-bar`
+- `shell.drawer`
+- `navigation.item`
+- `navigation.group`
+- `home.page`
+- `home.collection-card`
+- `studio.home`
+- `auth.login`
 
-**Collection-bezogen (12):**
-- `Collection.View`
-- `Collection.Table`
-- `Collection.Card`
-- `Collection.EmptyState`
-- `Collection.Actions`
-- `Collection.FilterField`
-- `Entity.Form`
-- `EditView.FormActions`
-- `DetailView`
-- `Entity.SidePanel`
-- `EntityPreview`
-- `Entity.MissingReference`
+**Innerhalb einer Collection dargestellt (12):**
+- `collection.view`
+- `collection.table`
+- `collection.card`
+- `collection.empty-state`
+- `collection.action-bar`
+- `collection.filter-field`
+- `row.form`
+- `form.action-bar`
+- `row.detail`
+- `row.side-panel`
+- `row.preview`
+- `row.missing-reference`
 
-**Rangfolge:** Die `components` einer Tabelle greifen vor den app-weiten Standardwerten für denselben Komponentennamen: Ein Collection-Ersatz ersetzt beides, und ein Collection-Override mit `wrap: true` umschließt den Override auf App-Ebene. Komponentennamen, die nur für die App gelten (`Shell.*`, `HomePage`, `Auth.*`), können nur auf `<Corabase>`-Ebene überschrieben werden.
+**Rangfolge:** Die `slots` einer Tabelle werden für denselben Slot auf die der App angewendet: Eine Tabellen-Komponente, die `OriginalComponent` weglässt, ersetzt beides, und eine, die sie rendert, umschließt die der App. Die app-weiten Part-Slots (`shell.*`, `navigation.*`, `home.*`, `studio.home`, `auth.login`) nehmen Komponenten nur aus `<Corabase slots>` und Plugins entgegen.
 
-→ [Component Overrides](/docs/frontend/component-overrides)
+→ [Integrierte Teile ersetzen](/docs/frontend/component-overrides)
 
 ### Entity Views
 
@@ -133,7 +134,7 @@ Eine Karte, ein Kalender, eine Galerie, eine Zeitleiste – eine andere Darstell
 // frontend/src/cms/tasks.tsx
 import { customizeTable } from "@corabase/cms";
 import type { tasks } from "../../../backend/schema/tasks";
-import { MapView } from "../../../../../components/MapView";
+import { MapView } from "../components/MapView";
 
 export const tasksCms = customizeTable<typeof tasks>("tasks", {
     customViews: [
@@ -203,7 +204,7 @@ Die Auswahl der Ansicht aktualisiert `?__view=`, übersteht ein Neuladen der Sei
 
 Ersetzt das gesamte Standard-Entity-Formular durch eine benutzerdefinierte Komponente, festgelegt mit `formView: { Builder, includeActions }` in `customizeTable`; siehe [Replacing the form](/docs/frontend/form-layout/#replacing-the-form). `includeActions` (Standard `true`) behält „Speichern“ und „Verwerfen“ in der Leiste bei.
 
-Verwenden Sie dies, wenn Sie ein komplett benutzerdefiniertes Layout für die Datensatzbearbeitung einer Tabelle benötigen. Für kleinere Anpassungen empfiehlt sich stattdessen der `Entity.Form`-Override in `components`.
+Verwenden Sie dies, wenn Sie ein komplett benutzerdefiniertes Layout für die Datensatzbearbeitung einer Tabelle benötigen. Für kleinere Anpassungen empfiehlt sich stattdessen der Part-Slot `row.form` in den `slots` der Tabelle.
 
 Der Builder wird innerhalb des Formulars des Datensatzes gerendert und empfängt dessen aktiven `formContext`: Schreiben Sie mit `formContext.setFieldValue`, und „Speichern“ in der Leiste sichert den Datensatz. Wo der Datensatz nicht bearbeitet werden kann – in der schreibgeschützten Detailansicht oder bei einem Benutzer ohne Bearbeitungsberechtigung – ist `formContext.disabled` auf `true` gesetzt und Schreibversuche werfen einen Fehler. Setzen Sie `includeActions: false`, wenn Ihr Builder selbst über `formContext.submit()` speichert.
 
@@ -239,7 +240,7 @@ Wenn das, was Sie ändern möchten, das Verhalten des Servers betrifft und nicht
 
 ## Zusammenfassung der Rangfolge
 
-- **Die `components` einer Tabelle haben Vorrang vor globalen `components`** innerhalb ihrer Collection. Ein Collection-Ersatz ersetzt beides; ein Collection-Override mit `wrap: true` umschließt den globalen Override, sofern vorhanden. Siehe [Component Overrides](/docs/frontend/component-overrides#when-both-scopes-override-a-component).
+- **Die `slots` einer Tabelle haben Vorrang vor denen der App** in einem Part-Slot innerhalb ihrer Collection. Eine Tabellen-Komponente, die `OriginalComponent` weglässt, ersetzt beides; eine, die sie rendert, umschließt die der App, sofern vorhanden. Siehe [Integrierte Teile ersetzen](/docs/frontend/component-overrides#when-the-app-and-a-table-both-fill-a-part-slot).
 - **Collection `Actions` und der Slot `collection.actions` ergänzen sich additiv** – `Actions` werden zuerst gerendert, dann die Slot-Beiträge.
 - **`rowActions` und `rowViews` auf App-Ebene fungieren als Registry, nicht als Standardwerte:** Eine Tabelle zeigt ein Element nur dann an, wenn dessen `key` in den eigenen `rowActions` / `rowViews` in `customizeTable` angegeben ist.
 - **Plugins werden in der Reihenfolge des `plugins`-Arrays angewendet**, nicht nach `key`. Slot-Beiträge werden nach ihrer `order` gerendert (niedrigere Werte zuerst, standardmäßig 50), und bei Gleichstand bleibt die Reihenfolge erhalten. Field-Wrapper aus mehreren Plugins werden in dieser Reihenfolge zusammengesetzt, wobei der des ersten Plugins am weitesten innen liegt. Siehe [Plugins](/docs/plugins#field-wrappers-from-several-plugins).

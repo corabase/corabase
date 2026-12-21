@@ -1,5 +1,5 @@
 ---
-sourceHash: a0edeb657a09b235
+sourceHash: 97201df89a5e28e8
 title: Diseño del formulario
 sidebar_label: Diseño del formulario
 description: "Organice el formulario de un registro: anchos de campo en una cuadrícula de cuatro columnas, secciones con título y plegables, la barra lateral de metadatos y un componente que reemplaza el formulario generado."
@@ -97,7 +97,7 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
 });
 ```
 
-Para un cambio menor, puede sobrescribir una parte del formulario en su lugar (`Entity.Form`, consulte [Sobrescrituras de componentes](/docs/frontend/component-overrides/)), o diseñar algunos campos usted mismo con `<RowForm>` y `<FormField>` en una página propia (consulte [Paneles](/docs/frontend/panels/)).
+Para un cambio menor, puede reemplazar una parte del formulario en su lugar (el slot `row.form`, consulte [Reemplazar partes integradas](/docs/frontend/component-overrides/)), o diseñar algunos campos usted mismo con `<RowForm>` y `<FormField>` en una página propia (consulte [Paneles](/docs/frontend/panels/)).
 
 ## Otras opciones del formulario
 

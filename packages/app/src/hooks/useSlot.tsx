@@ -1,11 +1,17 @@
-import type { SlotName, SlotRegistry } from "@corabase/cms-types";
+import type { AnySlotContribution, PartSlotName, SlotName, SlotRegistry } from "@corabase/cms-types";
 import React, { useMemo } from "react";
-;
 import { useCustomizationController } from "./useCustomizationController";
+import { useCollectionScope } from "../contexts/CollectionScopeContext";
 import { ErrorBoundary } from "@corabase/ui";
 
+const NO_CONTRIBUTIONS: readonly AnySlotContribution[] = [];
+
 /**
- * Hook that retrieves and renders all slot contributions for a given slot name.
+ * Hook that retrieves and renders all slot contributions for a given slot name:
+ * the app's (`<Corabase slots>` and plugins), then those of the collection the
+ * subtree is scoped to (its `slots`), each group in `order`.
+ *
+ * For a part slot — one that holds a built-in part — use `useSlotComponent`.
  *
  * @param slot - The slot name to render contributions for.
  * @param props - Props passed to each slot component.
@@ -36,11 +42,12 @@ function shallowEqual(a: object, b: object): boolean {
     return keys.every((key) => a[key as keyof typeof a] === b[key as keyof typeof b]);
 }
 
-export function useSlot<K extends SlotName>(
+export function useSlot<K extends Exclude<SlotName, PartSlotName>>(
     slot: K,
     props: SlotRegistry[K]
 ): React.ReactNode[] {
     const { resolvedSlots } = useCustomizationController();
+    const collectionSlots = useCollectionScope()?.slots ?? NO_CONTRIBUTIONS;
 
     const propsRef = React.useRef(props);
     if (!shallowEqual(props, propsRef.current)) {
@@ -50,9 +57,10 @@ export function useSlot<K extends SlotName>(
     const stableProps = propsRef.current;
 
     return useMemo(() => {
-        return resolvedSlots
+        const inOrder = (contributions: readonly AnySlotContribution[]) => contributions
             .filter(s => s.slot === slot)
-            .sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
+            .sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+        return [...inOrder(resolvedSlots), ...inOrder(collectionSlots)]
             .map((s, i) => {
                 // `filter` cannot narrow a discriminated union through a
                 // callback, so `s.Component` is still "some slot's component"
@@ -71,5 +79,5 @@ export function useSlot<K extends SlotName>(
                     </ErrorBoundary>
                 );
             });
-    }, [resolvedSlots, slot, stableProps]);
+    }, [resolvedSlots, collectionSlots, slot, stableProps]);
 }

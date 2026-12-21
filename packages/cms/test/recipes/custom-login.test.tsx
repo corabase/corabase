@@ -2,21 +2,20 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import type { ComponentOverrideMap } from "@corabase/cms-types";
+import type { AnySlotContribution } from "@corabase/cms";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CorabaseAuthGate } from "@corabase/cms";
 import { authControllerFor, InCorabase, userWith } from "./recipe_harness";
 import { BrandedLoginView } from "../../recipes/custom-login";
 
-// An override's props are untyped (`Record<string, unknown>`) for every name, so a
-// screen that declares the props the gate renders it with has no typed route in.
-const components: ComponentOverrideMap = { "Auth.LoginView": { Component: BrandedLoginView as never } };
+// The slot hands the screen its props, typed: no cast between the recipe and the place.
+const slots: AnySlotContribution[] = [{ slot: "auth.login", Component: BrandedLoginView }];
 
 describe("recipe: custom login screen", () => {
 
     it("replaces the built-in login screen and signs in with email and password", async () => {
         const emailPasswordLogin = jest.fn(async () => undefined);
-        render(<InCorabase auth={authControllerFor(null, { emailPasswordLogin })} components={components}>
+        render(<InCorabase auth={authControllerFor(null, { emailPasswordLogin })} slots={slots}>
             <CorabaseAuthGate><div>the admin</div></CorabaseAuthGate>
         </InCorabase>);
 
@@ -34,7 +33,7 @@ describe("recipe: custom login screen", () => {
         const emailPasswordLogin = jest.fn(async () => {
             throw new Error("Wrong email or password");
         });
-        render(<InCorabase auth={authControllerFor(null, { emailPasswordLogin })} components={components}>
+        render(<InCorabase auth={authControllerFor(null, { emailPasswordLogin })} slots={slots}>
             <CorabaseAuthGate><div>the admin</div></CorabaseAuthGate>
         </InCorabase>);
 
@@ -48,7 +47,7 @@ describe("recipe: custom login screen", () => {
     });
 
     it("gives way to the admin once someone is signed in", async () => {
-        render(<InCorabase user={userWith("ada")} components={components}>
+        render(<InCorabase user={userWith("ada")} slots={slots}>
             <CorabaseAuthGate><div>the admin</div></CorabaseAuthGate>
         </InCorabase>);
         expect(await screen.findByText("the admin")).toBeTruthy();

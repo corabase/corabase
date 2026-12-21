@@ -1,5 +1,5 @@
 ---
-sourceHash: 5fc8a2ff07f92831
+sourceHash: 38fe6d67f0ebd95c
 title: Temas e Marca
 sidebar_label: Temas e Marca
 description: Aplique a sua marca no admin — cores, fontes, cantos, superfícies, modo claro e escuro, logotipo e tela de login — substituindo alguns tokens de CSS, sem precisar reescrever componentes.
@@ -12,7 +12,7 @@ Cada parte do admin — o drawer, as tabelas, os formulários, as caixas de diá
 Portanto, a personalização da marca possui dois níveis, e você raramente precisará do segundo:
 
 1. **Tokens.** Cor da marca, fontes, raio dos cantos e superfícies são variáveis CSS que você substitui em `frontend/src/index.css`. Logotipo e nome são propriedades (props) no `<CorabaseShell>`. Isso atende ao que a maioria dos projetos busca ao "deixar com a nossa cara".
-2. **Componentes.** Quando uma parte precisa se *comportar ou ser estruturada* de maneira diferente — sua própria barra de aplicativo, sua própria tela de login — substitua-a com uma [substituição de componente](/docs/frontend/component-overrides).
+2. **Componentes.** Quando uma parte precisa se *comportar ou ser estruturada* de maneira diferente — sua própria barra de aplicativo, sua própria tela de login — coloque seu próprio componente no [slot de parte](/docs/frontend/component-overrides) dela.
 
 ## Cor da marca
 
@@ -188,30 +188,35 @@ O título e o ícone da aba do navegador vêm de `frontend/index.html`:
 
 A tela de login integrada herda a cor da sua marca, as fontes, as superfícies e o `logo` do shell sem a necessidade de código extra.
 
-Para alterar seus textos ou adicionar conteúdo próprio, passe para o `<CorabaseAuth>` uma `LoginView` configurada. No `App.tsx` gerado na estrutura inicial, o `authController` já está no escopo:
+Para alterar seus textos ou adicionar conteúdo próprio, coloque uma `LoginView` configurada no slot `auth.login`. O slot entrega a ela o `authController`:
 
 ```tsx
-import { LoginView, CorabaseAuth } from "@corabase/app";
+import { LoginView } from "@corabase/app";
+import type { SlotComponentProps } from "@corabase/cms";
 
-<CorabaseAuth loginView={
-    <LoginView
-        authController={authController}
-        logo="/logo.svg"
-        logoDark="/logo-dark.svg"
-        title="Acme Ops"
-        subtitle="Sign in with your work account"
-        additionalComponent={<a href="https://acme.example/help">Trouble signing in?</a>}
-    />
-}/>
+function AcmeLogin({ authController }: SlotComponentProps<"auth.login">) {
+    return (
+        <LoginView
+            authController={authController}
+            logo="/logo.svg"
+            logoDark="/logo-dark.svg"
+            title="Acme Ops"
+            subtitle="Sign in with your work account"
+            additionalComponent={<a href="https://acme.example/help">Trouble signing in?</a>}
+        />
+    );
+}
+
+<Corabase client={client} slots={[{ slot: "auth.login", Component: AcmeLogin }]}>…</Corabase>
 ```
 
 Outras props: `topComponent` (acima dos botões de login), `layout="form-first"` (sem um card próprio, ideal para uma página que emoldura o login por conta própria, como uma tela dividida ao lado da imagem de um produto) e `disableSignupScreen`.
 
-Para substituir a tela completamente, sobrescreva `"Auth.LoginView"` (consulte [Substituições de componentes](/docs/frontend/component-overrides)).
+Para substituir a tela completamente, coloque um componente próprio no mesmo slot (consulte [Substituindo Partes Integradas](/docs/frontend/component-overrides)).
 
 ## Além dos tokens
 
-- **Substitua uma parte do shell** — a barra de aplicativos, o drawer, uma linha de navegação, a tela de login — com uma [substituição de componente](/docs/frontend/component-overrides).
+- **Substitua uma parte do shell** — a barra de aplicativos, o drawer, uma linha de navegação, a tela de login — colocando seu próprio componente no [slot de parte](/docs/frontend/component-overrides) dela.
 - **Adicione suas próprias páginas** que combinem com o tema: [Estilizando UI personalizada](/docs/frontend/styling) explica com quais componentes e classes construí-las, para que seus tokens também sejam aplicados a elas.
 
 ## Checklist

@@ -1,6 +1,7 @@
 import { useTranslation } from "@corabase/app";
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import type { VectorProperty } from "@corabase/cms-types";
+import { Vector } from "@corabase/cms-types";
 import React, { useState, useEffect, useCallback } from "react";
 import {
     Button,
@@ -75,10 +76,7 @@ export function VectorFieldBinding({
             .filter(str => str !== "")
             .map(Number);
 
-        setValue({
-            __type: "Vector",
-            value: numbers
-        });
+        setValue(new Vector(numbers));
     };
 
     const label = hideLabel ? null : (

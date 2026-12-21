@@ -1,13 +1,13 @@
 ---
-sourceHash: 3d5dfe883383d35c
+sourceHash: 4c46657114f0228d
 title: Extender Corabase
 sidebar_label: Extender Corabase
-description: "Una guía de decisión para elegir el mecanismo de extensión adecuado: plugins, slots, reemplazos de componentes, vistas de entidad, acciones y más."
+description: "Una guía de decisión para elegir el mecanismo de extensión adecuado: plugins, slots, slots de parte, vistas de entidad, acciones y más."
 ---
 
 ## Información general
 
-Corabase ofrece alrededor de una docena de mecanismos de extensión: plugins, slots, reemplazos de componentes (component overrides), vistas de entidad, acciones, campos personalizados y más. Cada uno apunta a un alcance diferente (a nivel de app, por colección, por entidad, por propiedad) y a una parte diferente de la interfaz de usuario.
+Corabase ofrece alrededor de una docena de mecanismos de extensión: plugins, slots, vistas de entidad, acciones, campos personalizados y más. Cada uno apunta a un alcance diferente (a nivel de app, por colección, por entidad, por propiedad) y a una parte diferente de la interfaz de usuario.
 
 Esta guía te ayuda a elegir el mecanismo adecuado para tu caso de uso y luego te enlaza a la referencia detallada de cada uno.
 
@@ -21,12 +21,12 @@ Todo lo que se describe aquí corresponde al **panel de administración**. Para 
 
 | Quiero… | Mecanismo | Alcance | Referencia |
 |---|---|---|---|
-| Reemplazar la barra de la app | `components` (`Shell.AppBar`) | app | [Reemplazos de componentes](/docs/frontend/component-overrides) |
-| Reemplazar la página de inicio de sesión | `components` (`Auth.LoginView`) | app | [Reemplazos de componentes](/docs/frontend/component-overrides) |
-| Reemplazar la página de inicio | `components` (`HomePage`) | app | [Reemplazos de componentes](/docs/frontend/component-overrides) |
+| Reemplazar la barra de la app | Slot `shell.app-bar` | app | [Reemplazar partes integradas](/docs/frontend/component-overrides) |
+| Reemplazar la página de inicio de sesión | Slot `auth.login` | app | [Reemplazar partes integradas](/docs/frontend/component-overrides) |
+| Reemplazar la página de inicio | Slot `home.page` | app | [Reemplazar partes integradas](/docs/frontend/component-overrides) |
 | Cambiar por completo la apariencia del formulario de una tabla | `formView` en `customizeTable` | tabla | [más abajo](#formview) |
-| Cambiar un componente dentro de la colección de una tabla | `components` en `customizeTable` | tabla | [Reemplazos de componentes](/docs/frontend/component-overrides#collection-level-component-overrides) |
-| Establecer reemplazos de componentes por defecto para todas las colecciones | `components` (nombres con alcance de colección) | app | [Reemplazos de componentes](/docs/frontend/component-overrides) |
+| Cambiar una parte dentro de la colección de una tabla | `slots` en `customizeTable` (`row.form`, `collection.card`, …) | tabla | [Reemplazar partes integradas](/docs/frontend/component-overrides#for-one-table) |
+| Cambiar una parte dentro de todas las colecciones | `slots` en `<Corabase>` (`row.form`, `collection.card`, …) | app | [Reemplazar partes integradas](/docs/frontend/component-overrides) |
 | Añadir un botón a la barra de herramientas de la colección | `Actions` en `customizeTable` | tabla | [Acciones de entidad](/docs/frontend/entity-actions#collection-actions) |
 | Inyectar UI en un slot de la barra de herramientas de la colección | Slot `collection.actions` | app/plugin | [Slots](/docs/frontend/slots) |
 | Añadir una columna calculada a una tabla | `additionalFields` en `customizeTable` | tabla | [Columnas adicionales](/docs/frontend/additional-columns) |
@@ -50,7 +50,7 @@ Cada mecanismo a continuación te entrega un componente de React sin imponer có
 
 **Alcance:** app.
 
-Un plugin empaqueta colecciones inyectadas o modificadas, vistas, contribuciones a slots, envoltorios de campos (field wrappers), proveedores, hooks y callbacks de ciclo de vida en una única unidad instalable. Los reemplazos de componentes, vistas de entidad, acciones de entidad y `propertyConfigs` no son campos de plugins: se configuran en `<Corabase>` o en el `customizeTable` de una tabla.
+Un plugin empaqueta colecciones inyectadas o modificadas, vistas, contribuciones a slots (incluidos los slots de parte), envoltorios de campos (field wrappers), proveedores, hooks y callbacks de ciclo de vida en una única unidad instalable. Las vistas de entidad, las acciones de entidad y `propertyConfigs` no son campos de plugins: se configuran en `<Corabase>` o en el `customizeTable` de una tabla.
 
 → [Referencia de plugins](/docs/plugins)
 
@@ -58,44 +58,45 @@ Un plugin empaqueta colecciones inyectadas o modificadas, vistas, contribuciones
 
 **Alcance:** app (aportado por slot).
 
-Los slots son puntos de extensión de UI con nombre distribuidos por todo el chrome del CMS. Registras un componente de React apuntando al nombre de un slot y este se renderiza en esa ubicación. Hay 27 slots que cubren la página de inicio, la navegación, las vistas de colección, los formularios, las filas de entidad, los campos de formulario y la barra de la app —y cada uno de ellos se renderiza.
+Los slots son los lugares del chrome del CMS donde se coloca un componente. Registras un componente de React apuntando al nombre de un slot y este se renderiza en esa ubicación, con las props que tipa el nombre de ese slot. 26 de ellos añaden algo a una parte (la página de inicio, la navegación, las vistas de colección, los formularios, las filas, los campos de formulario y la barra de la app) y otros 20 son slots de parte, que contienen una parte integrada (más abajo). Cada uno de ellos se renderiza.
 
 → [Referencia de slots](/docs/frontend/slots)
 
-### Reemplazos de componentes (Swizzling)
+### Slots de parte
 
-**Alcance:** valores predeterminados a nivel de app o por colección.
+**Alcance:** toda la app, o una sola tabla para las partes dibujadas dentro de una colección.
 
-Dos modos: **Eject** (reemplazo completo) o **Wrap** (aumentar el original).
+Un slot de parte contiene una parte integrada. Tu componente ocupa su lugar y recibe las props de la parte y `OriginalComponent`: renderízalo para envolver la parte, omítelo para reemplazarla.
 
-19 nombres de componentes reemplazables en dos niveles:
+20 slots de parte en dos niveles:
 
-**Solo a nivel de app (7):**
-- `Shell.AppBar`
-- `Shell.Drawer`
-- `Shell.DrawerNavigationItem`
-- `Shell.DrawerNavigationGroup`
-- `HomePage`
-- `HomePage.CollectionCard`
-- `Auth.LoginView`
+**Dibujados una vez para la app (8):**
+- `shell.app-bar`
+- `shell.drawer`
+- `navigation.item`
+- `navigation.group`
+- `home.page`
+- `home.collection-card`
+- `studio.home`
+- `auth.login`
 
-**Con alcance de colección (12):**
-- `Collection.View`
-- `Collection.Table`
-- `Collection.Card`
-- `Collection.EmptyState`
-- `Collection.Actions`
-- `Collection.FilterField`
-- `Entity.Form`
-- `EditView.FormActions`
-- `DetailView`
-- `Entity.SidePanel`
-- `EntityPreview`
-- `Entity.MissingReference`
+**Dibujados dentro de una colección (12):**
+- `collection.view`
+- `collection.table`
+- `collection.card`
+- `collection.empty-state`
+- `collection.action-bar`
+- `collection.filter-field`
+- `row.form`
+- `form.action-bar`
+- `row.detail`
+- `row.side-panel`
+- `row.preview`
+- `row.missing-reference`
 
-**Precedencia:** Los `components` de una tabla se aplican sobre los valores predeterminados a nivel de app para el mismo nombre de componente: un reemplazo de colección sustituye a ambos, y un override de colección con `wrap: true` envuelve al de nivel de app. Los nombres de componentes exclusivos de la app (`Shell.*`, `HomePage`, `Auth.*`) solo se pueden reemplazar a nivel de `<Corabase>`.
+**Precedencia:** Los `slots` de una tabla se aplican sobre los de la app para el mismo slot: un componente de tabla que omite `OriginalComponent` reemplaza a ambos, y uno que lo renderiza envuelve al de la app. Los slots de parte de toda la app (`shell.*`, `navigation.*`, `home.*`, `studio.home`, `auth.login`) solo aceptan componentes de `<Corabase slots>` y de los plugins.
 
-→ [Reemplazos de componentes](/docs/frontend/component-overrides)
+→ [Reemplazar partes integradas](/docs/frontend/component-overrides)
 
 ### Vistas de entidad (Entity Views)
 
@@ -133,7 +134,7 @@ Un mapa, un calendario, una galería, una línea de tiempo: otra forma de render
 // frontend/src/cms/tasks.tsx
 import { customizeTable } from "@corabase/cms";
 import type { tasks } from "../../../backend/schema/tasks";
-import { MapView } from "../../../../../components/MapView";
+import { MapView } from "../components/MapView";
 
 export const tasksCms = customizeTable<typeof tasks>("tasks", {
     customViews: [
@@ -203,7 +204,7 @@ Al elegir la vista se actualiza `?__view=`, sobrevive a una recarga de página y
 
 Reemplaza todo el formulario de entidad predeterminado por un componente personalizado, configurado con `formView: { Builder, includeActions }` en `customizeTable`; consulta [Reemplazar el formulario](/docs/frontend/form-layout/#replacing-the-form). `includeActions` (por defecto `true`) mantiene Guardar y Descartar en la barra.
 
-Úsalo cuando necesites un diseño completamente personalizado para la edición de registros de una tabla. Para ajustes menores, es preferible usar el reemplazo de `Entity.Form` en `components`.
+Úsalo cuando necesites un diseño completamente personalizado para la edición de registros de una tabla. Para ajustes menores, es preferible usar el slot de parte `row.form` en los `slots` de la tabla.
 
 El Builder se renderiza dentro del formulario del registro y recibe su `formContext` en vivo: escribe con `formContext.setFieldValue`, y el botón Guardar de la barra almacenará el registro. Cuando el registro no se puede editar (la vista de detalle de solo lectura o un usuario sin permiso de edición), `formContext.disabled` es `true` y los intentos de escritura lanzan un error. Establece `includeActions: false` si tu Builder guarda por su cuenta mediante `formContext.submit()`.
 
@@ -239,7 +240,7 @@ Si lo que quieres cambiar es lo que hace el servidor en lugar de lo que muestra 
 
 ## Resumen de precedencia
 
-- **Los `components` de una tabla se aplican sobre los `components` globales** dentro de su colección. Un reemplazo de colección sustituye a ambos; un override de colección con `wrap: true` envuelve al override global cuando existe. Consulta [Reemplazos de componentes](/docs/frontend/component-overrides#when-both-scopes-override-a-component).
+- **Los `slots` de una tabla se aplican sobre los de la app** en un slot de parte dentro de su colección. Un componente de tabla que omite `OriginalComponent` reemplaza a ambos; uno que lo renderiza envuelve al de la app, cuando existe. Consulta [Reemplazar partes integradas](/docs/frontend/component-overrides#when-the-app-and-a-table-both-fill-a-part-slot).
 - **Las `Actions` de colección y el slot `collection.actions` son aditivos**: `Actions` se renderiza primero, seguido de las contribuciones del slot.
 - **`rowActions` y `rowViews` a nivel de app son un registro, no valores por defecto:** una tabla solo muestra uno cuando su propio `rowActions` / `rowViews` en `customizeTable` especifica su `key`.
 - **Los plugins se aplican en el orden del array `plugins`**, no por `key`. Las contribuciones de slots se renderizan según su propiedad `order` (los valores menores primero, 50 por defecto), y los empates conservan ese orden. Los envoltorios de campo (field wrappers) de varios plugins se componen en ese orden, siendo el del primer plugin el más interno. Consulta [Plugins](/docs/plugins#field-wrappers-from-several-plugins).

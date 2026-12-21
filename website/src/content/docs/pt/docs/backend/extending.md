@@ -1,5 +1,5 @@
 ---
-sourceHash: 2310e22a17713704
+sourceHash: 5a4b32063cf8ceec
 title: O Corabase não faz X
 sidebar_label: Estendendo o servidor
 description: A escada de extensão do lado do servidor — declaração, hook de tabela, função customizada, suas próprias rotas, seu próprio servidor, eject — com o que cada um pode e não pode alcançar.
@@ -12,8 +12,8 @@ para tentar as soluções e — o que é mais útil — o que cada degrau *não 
 alcançar, para que você pare de subir assim que encontrar o primeiro capaz de resolver o problema.
 
 Existe uma página correspondente para o painel administrativo:
-[Estendendo o Corabase](/docs/frontend/extending) aborda plugins, slots, substituições
-de componentes e visualizações customizadas. Esta aqui é sobre o servidor.
+[Estendendo o Corabase](/docs/frontend/extending) aborda plugins, slots
+e visualizações customizadas. Esta aqui é sobre o servidor.
 
 A regra que a escada define: **cada degrau custa algo que o degrau abaixo dele
 mantinha.** Uma declaração é portátil, atualizável e compreendida pelo planejador

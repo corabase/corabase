@@ -8,6 +8,9 @@ export type {
     PreviewSize,
     PropertyPreviewProps
 } from "./types";
+// The part slots this package declares the props of (`shell.app-bar`,
+// `row.form`, …), added to `SlotRegistry`, and the props types they name.
+export type { DrawerProps, MissingReferenceProps, NavigationCardBindingProps } from "./types/slots";
 // Editor types only — the full ProseMirror editor (RichTextEditor) is a heavy import (~300 KB)
 // and is available as a separate entry point: @corabase/cms/editor
 export type { RichTextEditorProps, RichTextEditorTextSize, JSONContent, EditorAIController } from "./editor";
@@ -67,6 +70,12 @@ export type {
     AdminCollection,
     AnalyticsEvent,
     AnySlotContribution,
+    AnyCollectionSlotContribution,
+    CollectionEmptyStateProps,
+    FilterFieldBindingProps,
+    SlotComponentProps,
+    SlotName,
+    SlotRegistry,
     AppView,
     ArrayProperty,
     AuthControllerExtended,
@@ -84,7 +93,7 @@ export type {
     HomeCardWidgetSlotProps,
     NavigationSlotProps,
     NumberProperty,
-    OverridableComponentName,
+    PartSlotName,
     Property,
     StringProperty,
     TableRowAction
@@ -184,8 +193,8 @@ export {
 
 // Leaf parts of overridable components, public so a copy of the component
 // compiles in a user's project with package imports only (see
-// tooling/scripts/report-override-copyability.mjs). `HomePage.CollectionCard`
-// is drawn with the two cards; `Collection.FilterField` falls back to the
+// tooling/scripts/report-override-copyability.mjs). `home.collection-card`
+// is drawn with the two cards; `collection.filter-field` falls back to the
 // per-type fields, which a custom filter can reuse for the types it leaves alone.
 export { NavigationCard } from "./components/HomePage/NavigationCard";
 export type { NavigationCardProps } from "./components/HomePage/NavigationCard";
@@ -207,7 +216,7 @@ export type { DrawerExpansion } from "./components/drawer_expansion";
 export { NAVIGATION_DEFAULT_GROUP_NAME } from "./hooks/navigation/utils";
 
 // The collection toolbar: whether it has room for labels, and the collection
-// editor's gear, which a copy of `Collection.Actions` keeps beside its own.
+// editor's gear, which a copy of `collection.action-bar` keeps beside its own.
 export { CollectionTableToolbar, useToolbarLabels } from "./components/CollectionTableBinding/internal/CollectionTableToolbar";
 export type { CollectionTableToolbarProps } from "./components/CollectionTableBinding/internal/CollectionTableToolbar";
 // A collection view's toolbar and its pieces, for a `CollectionPanel`'s
@@ -222,11 +231,11 @@ export type { CollectionToolbarProps } from "./components/CollectionViewBinding/
 export { CollectionAddButton } from "./components/CollectionViewBinding/CollectionAddButton";
 export type { CollectionAddButtonProps } from "./components/CollectionViewBinding/CollectionAddButton";
 // Whether the collection view a part is drawn in is wide enough for its large
-// layout — its own width, not the window's. A copy of `Collection.Table`
+// layout — its own width, not the window's. A copy of `collection.table`
 // freezes its id column by it.
 export { useCollectionLargeLayout } from "./components/CollectionViewBinding/useCollectionLargeLayout";
 
-// The table's cells and columns, for a copy of `Collection.Table`: the frame
+// The table's cells and columns, for a copy of `collection.table`: the frame
 // every cell sits in, a property's cell, an `additionalFields` value, and the
 // columns a collection's properties make.
 export type { CollectionTableBindingProps } from "./components/CollectionTableBinding/CollectionTableBindingProps";
@@ -260,7 +269,7 @@ export type { UseRowDisplayParams, ResolvedDisplayValue } from "./hooks/useEntit
 export { useSearchExplanation, MatchExplanation, fieldLabel } from "./components/CollectionViewBinding/SearchExplanation";
 export { Highlighted } from "./components/CollectionViewBinding/SearchHighlight";
 
-// A preview inside another collapses to a chip; a copy of `EntityPreview`
+// A preview inside another collapses to a chip; a copy of `row.preview`
 // marks its children so references below it do too.
 export { NestedRowPreviewBoundary } from "./components/EntityPreviewNesting";
 export type { RowPreviewLayout } from "./components/EntityPreviewNesting";
@@ -275,15 +284,15 @@ export { useSideDialogContext } from "./components/SideDialogs";
 export type { SideDialogController } from "./components/SideDialogs";
 export { useChildViewSource } from "./hooks/useChildViewSource";
 
-// The record views `Entity.SidePanel` switches between: the edit view, and
-// the `DetailView` override's default.
+// The record views `row.side-panel` switches between: the edit view, and
+// the `row.detail` slot's built-in part.
 export { EditViewBinding } from "./components/EditViewBinding";
 export type { EditViewBindingProps } from "./components/EditViewBinding";
 export { DetailViewBinding } from "./components/DetailViewBinding";
 export type { DetailViewBindingProps } from "./components/DetailViewBinding";
 
 // The home page's sections, for a home page of your own: the
-// `HomePage.CollectionCard` default, a group of cards, the favourites row.
+// `home.collection-card` default, a group of cards, the favourites row.
 export { NavigationCardBinding } from "./components/HomePage/NavigationCardBinding";
 export { NavigationGroup } from "./components/HomePage/NavigationGroup";
 export { FavouritesView } from "./components/HomePage/FavouritesView";

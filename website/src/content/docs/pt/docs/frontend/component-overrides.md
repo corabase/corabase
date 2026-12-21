@@ -1,54 +1,53 @@
 ---
-sourceHash: 557d7fa36f1fc0f0
-title: Substituições de Componentes (Swizzling)
-sidebar_label: Substituições de Componentes
-description: Substitua componentes de interface padrão por implementações personalizadas no nível da aplicação ou da coleção.
+sourceHash: 1fb14f157aa1824e
+title: Substituindo Partes Integradas
+sidebar_label: Substituindo Partes Integradas
+description: Coloque seu próprio componente em um slot de parte para substituir ou envolver uma parte integrada do admin, para toda a aplicação ou para uma tabela.
 ---
 
 ## Visão Geral
 
-O Corabase permite que você substitua componentes de UI padrão por suas próprias implementações personalizadas. Isso implementa um modelo de swizzling de componentes no estilo Docusaurus que suporta dois padrões de personalização:
-- **Modo Eject** (padrão): Seu componente substitui completamente o componente integrado.
-- **Modo Wrap** (`wrap: true`): Seu componente envolve o original. O que ele envolve (geralmente o componente integrado) é passado como a prop `OriginalComponent` para que você possa renderizá-lo dentro do seu layout/lógica personalizada.
+Cada parte que o admin renderiza por conta própria — a barra de aplicativos, o drawer, a página inicial, a tela de login, a tabela de uma coleção, o formulário de uma linha — fica em um **slot de parte**. Você coloca um componente nele da mesma forma que em qualquer outro [slot](/docs/frontend/slots/): uma entrada `{ slot, Component }` em uma lista `slots`. O nome do slot tipa o que seu componente recebe.
 
-Para alterar apenas a *aparência* do admin — cores, fontes, cantos, logotipo — você não precisa de uma substituição: consulte [Theming & Branding](/docs/frontend/theming).
+Um componente em um slot de parte ocupa o lugar da parte. Ele recebe as props da parte e, como `OriginalComponent`, aquilo que ele substitui:
 
-As substituições de componentes podem ser aplicadas **globalmente** no nível da aplicação (no provedor `<Corabase>`) ou **localmente** no nível da coleção (dentro das definições individuais de coleção).
+- **Omita `OriginalComponent`** e seu componente substitui a parte.
+- **Renderize `OriginalComponent`** e seu componente a envolve: a parte integrada, com seu próprio layout ou lógica ao redor.
+
+Para alterar apenas a *aparência* do admin — cores, fontes, cantos, logotipo — você não precisa de um componente: consulte [Theming & Branding](/docs/frontend/theming).
+
+Um slot de parte recebe componentes de toda a aplicação (`<Corabase slots>`, ou os `slots` de um plugin) e, para as partes renderizadas dentro de uma coleção, de uma única tabela (`slots` em seu `customizeTable`).
 
 ---
 
-## Substituições Globais de Componentes
+## Para toda a aplicação
 
-Para substituir componentes globalmente em toda a sua aplicação, passe um objeto `components` para o provedor raiz `<Corabase>`.
+Passe as entradas para o provedor raiz `<Corabase>`, junto com quaisquer outros slots.
 
 ```tsx
 import { Corabase } from "@corabase/app";
+import type { AnySlotContribution, SlotComponentProps } from "@corabase/cms";
 import { MyAppBar } from "./components/MyAppBar";
+
+// Wraps the login screen: the built-in form, with a header above it.
+function BrandedLogin({ OriginalComponent, ...props }: SlotComponentProps<"auth.login">) {
+    return (
+        <div className="login-branding-container">
+            <header className="branding-header">My Custom Brand</header>
+            <OriginalComponent {...props} />
+        </div>
+    );
+}
+
+const slots: AnySlotContribution[] = [
+    // Replaces the app bar: `MyAppBar` never renders `OriginalComponent`.
+    { slot: "shell.app-bar", Component: MyAppBar },
+    { slot: "auth.login", Component: BrandedLogin }
+];
 
 function App() {
     return (
-        <Corabase
-            client={corabaseClient}
-            components={{
-                // Eject Mode: Replace the default AppBar entirely
-                "Shell.AppBar": { Component: MyAppBar },
-
-                // Wrap Mode: Wrap the login view to insert branding
-                "Auth.LoginView": {
-                    // `OriginalComponent` is injected at runtime when `wrap: true`; the override
-                    // slot's type does not model it, hence the annotation.
-                    Component: (({ OriginalComponent, ...props }: {
-                        OriginalComponent: React.ComponentType<Record<string, unknown>>
-                    }) => (
-                        <div className="login-branding-container">
-                            <header className="branding-header">My Custom Brand</header>
-                            <OriginalComponent {...props} />
-                        </div>
-                    )) as unknown as React.ComponentType<Record<string, unknown>>,
-                    wrap: true
-                }
-            }}
-        >
+        <Corabase client={corabaseClient} slots={slots}>
             {/* your app */}
             …
         </Corabase>
@@ -58,40 +57,38 @@ function App() {
 
 ---
 
-## Substituições de Componentes no Nível da Coleção
+## Para uma tabela
 
-Para substituir componentes de apenas uma tabela, passe `components` em seu `customizeTable`. Isso é útil para o estado vazio (empty state), os cards ou o formulário de uma tabela específica. Cada `Component` é o próprio componente, importado por valor: o arquivo é executado apenas no navegador.
+Para alterar uma parte em apenas uma tabela, coloque a entrada em `slots` no seu `customizeTable`: o estado vazio (empty state), os cards ou o formulário de uma tabela específica. Cada `Component` é o próprio componente, importado por valor: o arquivo é executado apenas no navegador.
 
 ```tsx
 // frontend/src/cms/products.tsx
 import { customizeTable } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
-import { ProductCustomForm } from "../../../../../components/ProductCustomForm";
-import { ProductsEmptyState } from "../../../../../components/ProductsEmptyState";
+import { ProductCustomForm } from "../components/ProductCustomForm";
+import { ProductsEmptyState } from "../components/ProductsEmptyState";
 
 export const productsCms = customizeTable<typeof products>("products", {
-    components: {
-        // Replace: the product form is drawn by your component alone.
-        "Entity.Form": { Component: ProductCustomForm },
-        // Wrap: your component receives the original as `OriginalComponent`.
-        "Collection.EmptyState": { Component: ProductsEmptyState, wrap: true },
-    },
+    slots: [
+        // Replaces the product form.
+        { slot: "row.form", Component: ProductCustomForm },
+        // Wraps the empty state: it renders `OriginalComponent`.
+        { slot: "collection.empty-state", Component: ProductsEmptyState }
+    ]
 });
 ```
 
-Um componente wrapper recebe o que ele envolve como `OriginalComponent`: o componente integrado, a menos que sua aplicação também o substitua (consulte [Quando ambos os escopos substituem um componente](#quando-ambos-os-escopos-substituem-um-componente)):
+O estado vazio recebe a coleção, se foi uma busca ou um filtro que a deixou vazia, e `OriginalComponent`:
 
 ```tsx
 // frontend/src/components/ProductsEmptyState.tsx
-import React from "react";
+import type { SlotComponentProps } from "@corabase/cms";
 
-export function ProductsEmptyState({ OriginalComponent, ...props }: {
-    OriginalComponent: React.ComponentType<Record<string, unknown>>
-}) {
+export function ProductsEmptyState({ OriginalComponent, ...props }: SlotComponentProps<"collection.empty-state">) {
     return (
         <div className="empty-state-wrapper">
             <OriginalComponent {...props} />
-            <a href="/docs/import">Import your first products</a>
+            {!props.isFiltered && <a href="/docs/import">Import your first products</a>}
         </div>
     );
 }
@@ -99,65 +96,62 @@ export function ProductsEmptyState({ OriginalComponent, ...props }: {
 
 Um caminho de string ou um thunk lazy `() => import(…)` em `Component` lança um erro quando o módulo é carregado, informando o que escrever em vez disso.
 
-### Quando ambos os escopos substituem um componente
+### Quando a aplicação e uma tabela preenchem o mesmo slot de parte
 
-Os dois escopos se compõem. A substituição no nível da aplicação (`<Corabase components>`) é aplicada primeiro ao componente integrado, e a da tabela (`components` em `customizeTable`) é aplicada ao resultado:
+As entradas se compõem. As da aplicação (`<Corabase slots>` e as dos plugins, por `order`) são aplicadas primeiro à parte integrada, e as da tabela por cima do resultado:
 
-| Nível da aplicação | Nível da coleção | O que é renderizado dentro dessa coleção |
+| Aplicação | Tabela | O que é renderizado dentro dessa tabela |
 |---|---|---|
-| qualquer | nenhum | o que é renderizado em qualquer outro lugar: a substituição no nível da aplicação ou o componente integrado |
-| nenhum | wrap | o wrapper da coleção em torno do componente integrado |
-| replace ou wrap | wrap | o wrapper da coleção em torno da substituição no nível da aplicação, passado como `OriginalComponent` |
-| qualquer | replace | somente o componente da coleção; ele substitui ambos |
+| qualquer | nenhum | o que é renderizado em qualquer outro lugar: o componente da aplicação ou a parte integrada |
+| nenhum | renderiza `OriginalComponent` | o componente da tabela em torno da parte integrada |
+| qualquer | renderiza `OriginalComponent` | o componente da tabela em torno do da aplicação, que ele recebe como `OriginalComponent` |
+| qualquer | o omite | somente o componente da tabela; ele substitui ambos |
 
-Dessa forma, uma coleção pode adicionar algo ao redor de um componente que sua aplicação já personaliza sem perder essa personalização. Para descartar a versão no nível da aplicação para uma coleção, substitua em vez de envolver.
+Dessa forma, uma tabela pode adicionar algo ao redor de uma parte que sua aplicação já personaliza sem perder essa personalização. Para descartar a versão da aplicação em uma tabela, omita `OriginalComponent`.
 
 ---
 
-## Escopos de Componentes Substituíveis
+## Os slots de parte
 
-### Componentes com Escopo de Aplicação (`AppComponentName`)
+### Renderizados uma vez para a aplicação
 
-Esses componentes só podem ser substituídos no nível do provedor raiz `<Corabase>`, pois representam a estrutura no nível do shell.
+Estes vão em `<Corabase slots>` ou nos `slots` de um plugin.
 
-| Chave do Componente | Descrição |
+| Slot | A parte |
 |---|---|
-| `"Shell.AppBar"` | A barra de cabeçalho na parte superior da página |
-| `"Shell.Drawer"` | O menu lateral principal retrátil de navegação |
-| `"Shell.DrawerNavigationItem"` | Links individuais dentro da barra lateral |
-| `"Shell.DrawerNavigationGroup"` | Cabeçalhos de grupos de navegação retráteis na barra lateral |
-| `"HomePage"` | A página inicial padrão no modo de conteúdo |
-| `"HomePage.CollectionCard"` | Cards individuais de coleção na página inicial |
-| `"Auth.LoginView"` | A sobreposição exibida ao solicitar autenticação |
+| `shell.app-bar` | A barra de cabeçalho na parte superior da página |
+| `shell.drawer` | O menu lateral principal retrátil de navegação |
+| `navigation.item` | Um link dentro da barra lateral |
+| `navigation.group` | Um cabeçalho de grupo de navegação retrátil na barra lateral |
+| `home.page` | A página inicial no modo de conteúdo |
+| `home.collection-card` | O card de uma coleção na página inicial |
+| `studio.home` | A página inicial do Studio |
+| `auth.login` | A tela exibida quando é necessário fazer login |
 
-### Componentes com Escopo de Coleção (`CollectionComponentName`)
+### Renderizados dentro de uma coleção
 
-Esses componentes podem ser substituídos globalmente (atuando como padrões para todas as coleções) ou em coleções individuais.
+Estes vão em `<Corabase slots>` (todas as tabelas) ou nos próprios `slots` de uma tabela.
 
-| Chave do Componente | Descrição |
+| Slot | A parte |
 |---|---|
-| `"Collection.View"` | A página inicial completa da coleção |
-| `"Collection.Table"` | A visualização tabular padrão em formato de planilha |
-| `"Collection.Card"` | O wrapper de item na visualização em cards |
-| `"Collection.EmptyState"` | Visualização exibida quando uma coleção está vazia |
-| `"Collection.Actions"` | Botões da barra de ferramentas acima da tabela/cards |
-| `"Collection.FilterField"` | Campo de entrada de filtro personalizado para uma coluna |
-| `"Entity.Form"` | O formulário de detalhes para criação/atualização |
-| `"EditView.FormActions"` | Barra de botões para envio/cancelamento de formulário |
-| `"DetailView"` | Visualização de detalhes somente leitura |
-| `"Entity.SidePanel"` | O contêiner do painel lateral para formulário/detalhes |
-| `"EntityPreview"` | Pré-visualização inline em chip de referência/relação |
-| `"Entity.MissingReference"` | Renderizado quando uma entidade referenciada está ausente |
+| `collection.view` | A página completa da coleção |
+| `collection.table` | A visualização em formato de planilha |
+| `collection.card` | Um card da visualização em cards |
+| `collection.empty-state` | O que uma coleção exibe quando não tem linhas |
+| `collection.action-bar` | Os botões da barra de ferramentas acima da tabela ou dos cards |
+| `collection.filter-field` | O campo de filtro de uma coluna |
+| `row.form` | O formulário de uma linha, para criá-la ou editá-la |
+| `form.action-bar` | A barra de salvar e cancelar do formulário |
+| `row.detail` | A visualização somente leitura de uma linha |
+| `row.side-panel` | O painel lateral que contém o formulário ou a visualização de detalhes de uma linha |
+| `row.preview` | O chip de pré-visualização de uma referência |
+| `row.missing-reference` | O que uma referência a uma linha ausente exibe |
 
-:::note[Três chaves não seguem o padrão `Entity.`]
-`"DetailView"`, `"EntityPreview"` e `"EditView.FormActions"` não possuem o prefixo `Entity.`. `"Entity.DetailView"`, `"Entity.Preview"` e `"Entity.FormActions"` não fazem parte da união — eles causam erros de tipo e, em JavaScript puro, a substituição simplesmente nunca é aplicada.
-:::
+Seu componente recebe o que foi passado à parte integrada, tipado pelo slot: `SlotComponentProps<"row.form">` de `@corabase/cms` são as props e `OriginalComponent`, e `SlotRegistry["row.form"]` apenas as props. A maioria delas também é exportada com seu próprio nome — `CollectionEmptyStateProps`, `FilterFieldBindingProps`, `RowFormBindingProps`, `RowFormActionsProps`, `CollectionTableBindingProps`, `DetailViewBindingProps`, `DrawerNavigationItemProps`, `DrawerNavigationGroupProps`, `DrawerProps`, `NavigationCardBindingProps`, `MissingReferenceProps` (`@corabase/cms`) e `LoginViewProps` (`@corabase/app`).
 
-Seu substituto recebe as mesmas props que o componente integrado recebeu. O mapa de substituição não nomeia um tipo de props por chave — `ComponentOverride<P>` define `P` por padrão como `Record<string, unknown>` — portanto, tipifique o parâmetro você mesmo ou passe um argumento de tipo quando quiser que as props sejam validadas. Alguns dos componentes integrados exportam um tipo de props que você pode importar e reutilizar: `CollectionEmptyStateProps`, `CollectionActionsProps`, `SidePanelBindingProps` e `FilterFieldBindingProps` (`@corabase/cms-types`); `AdminRowFormProps`, `RowFormBindingProps`, `RowFormActionsProps`, `CollectionTableBindingProps`, `DetailViewBindingProps`, `DrawerNavigationItemProps` e `DrawerNavigationGroupProps` (`@corabase/cms`); `LoginViewProps` (`@corabase/app`). Os demais não possuem tipos de props exportados — defina o formato que você de fato lê.
+### O que um componente de `collection.view` deve respeitar
 
-### O que uma substituição de `Collection.View` deve respeitar
-
-O `Collection.View` é o que um `CollectionPanel` renderiza, de modo que as props do painel chegam à sua substituição como `CollectionViewBindingProps` (`@corabase/cms`), distribuídas sobre as da própria coleção. Uma substituição que as ignore quebra todas as páginas que incorporam a coleção. Respeite pelo menos estas:
+`collection.view` é o que um `CollectionPanel` renderiza, de modo que as props do painel chegam ao seu componente como `CollectionViewBindingProps` (`@corabase/cms`), distribuídas sobre as da própria coleção. Um substituto que as ignore quebra todas as páginas que incorporam a coleção. Respeite pelo menos estas:
 
 | Prop | O que o chamador espera |
 |---|---|
@@ -166,13 +160,13 @@ O `Collection.View` é o que um `CollectionPanel` renderiza, de modo que as prop
 | `highlightedIds` | Os IDs das linhas exibidas como selecionadas; `[]` para nenhuma |
 | `onRowClick` | Chamado com a linha clicada, conforme enviada pelo servidor, e seu ID, em vez de abri-la. O próprio `onRowClick` do painel |
 
-O painel também passa `viewMode` (o modo em que deve abrir), `toolbar` (a barra de ferramentas a ser exibida, `null` para nenhuma) e `title` (`false` para não exibir título), onde o chamador os definiu. O `CollectionViewBinding` integrado lida com todos eles; uma substituição que o envolva em vez de substituí-lo pode simplesmente repassá-los diretamente.
+O painel também passa `viewMode` (o modo em que deve abrir), `toolbar` (a barra de ferramentas a ser exibida, `null` para nenhuma) e `title` (`false` para não exibir título), onde o chamador os definiu. A parte integrada lida com todos eles; um componente que renderiza `OriginalComponent` em vez de substituí-la pode simplesmente repassá-los diretamente.
 
-Para começar a partir da parte integrada em vez de começar do zero, copie o código-fonte dela para o seu projeto e registre a cópia aqui: todas as partes, com exceção de `Collection.View`, `DetailView` e o recurso de arrastar e soltar (drag-and-drop) da página inicial, compilam com importações de pacotes. Consulte [Copying a built-in part](/docs/frontend/customizing#copying-a-built-in-part).
+Para começar a partir da parte integrada em vez de começar do zero, copie o código-fonte dela para o seu projeto e coloque a cópia no slot: todas as partes, com exceção de `collection.view`, `row.detail`, `studio.home` e o recurso de arrastar e soltar (drag-and-drop) da página inicial, compilam com importações de pacotes. Consulte [Copiando uma parte integrada](/docs/frontend/customizing#copying-a-built-in-part).
 
 ## Relacionados
 
+- [Slots](/docs/frontend/slots/) — todos os slots, tanto os que adicionam algo a uma parte quanto estes
 - [Theming & Branding](/docs/frontend/theming/) — reestilizando o admin com tokens em vez de componentes
-- [Extending Corabase](/docs/frontend/extending/) — os pontos de extensão que não necessitam de substituição
-- [Custom Fields](/docs/frontend/custom-fields/) — substituindo o editor de uma propriedade em vez de um componente
-- [Slots](/docs/frontend/slots/) — adicionando a um componente em vez de substituí-lo
+- [Extending Corabase](/docs/frontend/extending/) — os pontos de extensão que não necessitam de um componente próprio
+- [Custom Fields](/docs/frontend/custom-fields/) — substituindo o editor de uma propriedade em vez de uma parte

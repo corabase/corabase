@@ -13,7 +13,7 @@ import {
     normalizeToRowRelation
 } from "@corabase/cms-types";
 import { resolveFilterOperators } from "@corabase/app";
-import { useCollectionScope, useComponentOverride } from "@corabase/app";
+import { useCollectionScope, useSlotComponent } from "@corabase/app";
 import { StringNumberFilterField } from "./StringNumberFilterField";
 import { BooleanFilterField } from "./BooleanFilterField";
 import { DateTimeFilterField } from "./DateTimeFilterField";
@@ -48,8 +48,8 @@ export interface FilterFieldBindingInput {
  * Resolution order:
  * 1. `property.admin.Filter` — per-property replacement (rendered even when the
  *    resolved operator list is empty; the component owns filterability).
- * 2. `components["Collection.FilterField"]` — collection-level or app-level
- *    override (wrap mode supported via `OriginalComponent`).
+ * 2. the `collection.filter-field` slot — the app's or the collection's
+ *    contribution, handed the built-in field as `OriginalComponent`.
  * 3. Built-in field dispatched by property type.
  *
  * The operators handed to the field are the intersection of the engine's
@@ -77,7 +77,7 @@ export function FilterFieldBinding({
 
     // Hooks must run unconditionally — before any early return.
     const scopeCollection = useCollectionScope();
-    const ResolvedFilterField = useComponentOverride<FilterFieldBindingProps>("Collection.FilterField", DefaultFilterField);
+    const ResolvedFilterField = useSlotComponent("collection.filter-field", DefaultFilterField);
     const PropertyFilter: React.ComponentType<FilterFieldBindingProps> | undefined = baseProperty?.admin?.Filter;
 
     if (!baseProperty) return null;
@@ -116,9 +116,8 @@ export function FilterFieldBinding({
 }
 
 /**
- * Built-in filter field dispatch by property type. This is the
- * `OriginalComponent` received by `"Collection.FilterField"` overrides in
- * wrap mode.
+ * Built-in filter field dispatch by property type: the `OriginalComponent`
+ * a `collection.filter-field` contribution is handed.
  */
 /**
  * A relation filter's value as `RowRelation`s. The URL decoder builds them,

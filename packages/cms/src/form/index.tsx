@@ -38,7 +38,7 @@ export {
     zodToFormErrors,
     // What `RowFormBinding` opens with and keeps: the link a child created
     // from its parent's tab takes, and the edit it carries or backs up, whole.
-    // A copy of `Entity.Form` that rebuilt these would bring back the drafts
+    // A copy of `row.form` that rebuilt these would bring back the drafts
     // that resurrected deleted items.
     getParentLinkValues,
     getTouchedPropertyValues,

@@ -1,6 +1,6 @@
 import { useEntitySelectionDialog } from "../../hooks/useSelectionDialog";
 
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import React, { useCallback, useMemo } from "react";
 
 import { RowReference, AdminRow } from "@corabase/cms-types";

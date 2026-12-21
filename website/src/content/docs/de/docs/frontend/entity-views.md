@@ -20,7 +20,7 @@ Mit Entitätsansichten (Entity Views) können Sie der Entitätsdetailseite neben
 // frontend/src/cms/products.tsx
 import { customizeTable } from "@corabase/cms";
 import type { products } from "../../../backend/schema/products";
-import { ArticlePreview } from "../../../../../components/ArticlePreview";
+import { ArticlePreview } from "../components/ArticlePreview";
 
 export const productsCms = customizeTable<typeof products>("products", {
     rowViews: [

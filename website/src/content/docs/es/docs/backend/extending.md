@@ -1,5 +1,5 @@
 ---
-sourceHash: 2310e22a17713704
+sourceHash: 5a4b32063cf8ceec
 title: Corabase no hace X
 sidebar_label: Extender el servidor
 description: La escala de extensiones del lado del servidor — declaración, hook de tabla, función personalizada, tus propias rutas, tu propio servidor, eject — con lo que cada uno puede y no puede alcanzar.
@@ -12,8 +12,8 @@ el que debes probar las cosas y —lo más útil— qué es lo que cada peldaño
 alcanzar, para que dejes de subir en el primero que pueda hacer el trabajo.
 
 Hay una página equivalente para el panel de administración:
-[Extender Corabase](/docs/frontend/extending) cubre plugins, slots, reemplazos de
-componentes y vistas personalizadas. Esta se centra en el servidor.
+[Extender Corabase](/docs/frontend/extending) cubre plugins, slots
+y vistas personalizadas. Esta se centra en el servidor.
 
 La regla que codifica la escala: **cada peldaño te cuesta algo que el anterior
 conservaba.** Una declaración es portable, actualizable y comprendida por el planificador

@@ -6,7 +6,7 @@ import { useAuthController, useStorageSource, useTranslation } from "@corabase/a
 import { useStorageSources } from "@corabase/app";
 import { resolveStorageSource } from "@corabase/cms-types";
 import { getIconForProperty } from "../../util/property_utils";
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import type { ArrayProperty, StringProperty } from "@corabase/cms-types";
 import {
     cls,
@@ -214,7 +214,7 @@ export function MarkdownEditorFieldBinding({
 
     const editor = <Suspense fallback={<Skeleton height={200} className="w-full rounded-md"/>}>
         <RichTextEditor
-        content={value}
+        content={value ?? undefined}
         onMarkdownContentChange={onContentChange}
         version={context.formex.version + fieldVersion}
         highlight={highlight}

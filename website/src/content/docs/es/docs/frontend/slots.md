@@ -1,13 +1,13 @@
 ---
-sourceHash: ed054333451c54dd
+sourceHash: b8964e467bd6a30f
 title: Slots
 sidebar_label: Slots
-description: Referencia para todos los slots de puntos de extensión de la interfaz de usuario disponibles en Corabase — ubicaciones con nombre donde puedes inyectar componentes personalizados.
+description: Referencia de todos los slots de Corabase — los lugares con nombre donde va tu propio componente, junto a una parte integrada o en su lugar.
 ---
 
 ## Información general
 
-Los slots son puntos de extensión con nombre en la interfaz de usuario donde puedes inyectar componentes React personalizados. Cada slot tiene props tipadas específicas para su ubicación en la UI. Corabase incluye 27 slots integrados que abarcan la página de inicio, la navegación, las vistas de colecciones, los formularios de entidades, la barra de la aplicación y más.
+Los slots son los lugares con nombre donde colocas tu propio componente React: una sola forma, una entrada `{ slot, Component }`, para todos los lugares. El nombre de cada slot tipa las props que recibe tu componente. Corabase tiene 46: 26 que añaden algo a una parte (la página de inicio, la navegación, las vistas de colecciones, los formularios de filas, la barra de la aplicación y más) y 20 [slots de parte](#slots-de-parte) que contienen una parte integrada, donde tu componente la reemplaza o la envuelve.
 
 Cada slot de la siguiente tabla se renderiza. Si registras un componente para uno de ellos y no ves nada, el fallo está en tu componente o en sus props, no en el slot: `UNRENDERED_SLOTS` en `@corabase/cms-types` está vacío, y una prueba obtiene esa lista buscando puntos de renderizado, por lo que no es posible declarar un slot aquí sin tener uno.
 
@@ -30,6 +30,18 @@ Cada slot de la siguiente tabla se renderiza. Si registras un componente para un
         }
     ]}
 >
+```
+
+### A través de `customizeTable`, para una tabla
+
+Un slot dibujado dentro de una colección (`collection.*`, `row.*`, `form.*`,
+`field.*`, `kanban.*`) también acepta componentes de los `slots` de una tabla, por encima
+de los de la aplicación:
+
+```tsx
+export const ordersCms = customizeTable<typeof orders>("orders", {
+    slots: [{ slot: "collection.toolbar", Component: OrdersTotals }]
+});
 ```
 
 ### A través de un plugin
@@ -81,7 +93,6 @@ const myPlugin: CorabasePlugin = {
 | `collection.add-column` | `CollectionAddColumnProps` | Área de "Añadir columna" en el encabezado de la tabla |
 | `collection.error` | `CollectionErrorProps` | Visualización del estado de error para una colección |
 | `collection.toolbar` | `CollectionToolbarProps` | Widgets adicionales dentro de la fila de la barra de herramientas de la colección |
-| `collection.empty-state` | `CollectionEmptyStateProps` | Estado vacío personalizado cuando la colección no tiene datos |
 | `collection.widgets` | `CollectionWidgetsSlotProps` | Widgets encima de la tabla de la colección |
 
 Cuando a un slot de colección se le pasa el `tableController` o el
@@ -129,18 +140,54 @@ una barra lateral de filtros en la que pueda renderizarse.
 | `kanban.setup` | `KanbanSetupProps` | UI de configuración del tablero Kanban |
 | `kanban.add-column` | `KanbanAddColumnProps` | "Añadir columna" en la vista kanban |
 
+## Slots de parte
+
+Un slot de parte contiene una parte integrada. Cada contribución a él recibe las
+props de la parte y, como `OriginalComponent`, aquello a lo que sustituye: renderízalo para
+mantener la parte dentro de la tuya, omítelo para reemplazar la parte. Las contribuciones
+se encadenan por `order`, primero las de la aplicación y encima las de una tabla. Lo que recibe cada una es
+`SlotComponentProps<"row.form">`, más abajo. Consulta
+[Reemplazar partes integradas](/docs/frontend/component-overrides).
+
+| Slot | La parte |
+|------|----------|
+| `shell.app-bar` | La barra de encabezado en la parte superior de la página |
+| `shell.drawer` | El panel lateral de navegación |
+| `navigation.item` | Un enlace en el panel lateral |
+| `navigation.group` | Un encabezado de grupo en el panel lateral |
+| `home.page` | La página de inicio en modo de contenido |
+| `home.collection-card` | La tarjeta de una colección en la página de inicio |
+| `studio.home` | La página de inicio de Studio |
+| `auth.login` | La pantalla de inicio de sesión |
+| `collection.view` | La página completa de la colección |
+| `collection.table` | La vista de hoja de cálculo |
+| `collection.card` | Una tarjeta de la vista de tarjetas |
+| `collection.empty-state` | Lo que muestra una colección cuando no tiene filas, o ninguna coincide |
+| `collection.action-bar` | Los botones de la barra de herramientas |
+| `collection.filter-field` | La entrada de filtro de una columna |
+| `row.form` | El formulario de una fila |
+| `form.action-bar` | La barra de guardar y cancelar del formulario |
+| `row.detail` | La vista de solo lectura de una fila |
+| `row.side-panel` | El panel lateral en el que se abre una fila |
+| `row.preview` | El chip de vista previa de una referencia |
+| `row.missing-reference` | Lo que muestra una referencia a una fila que no existe |
+
 ## Referencia de props de slots
 
-Todos los tipos de props de los slots se exportan desde `@corabase/cms` y se pueden importar para crear componentes de slots con seguridad de tipos:
+Lo que un slot entrega a tu componente es `SlotComponentProps<"name">`, exportado
+desde `@corabase/cms`: las props del slot, y `OriginalComponent` en el caso de un slot de
+parte. Los tipos de props también se exportan con su propio nombre:
 
 ```typescript
-import type { CollectionActionsProps, NavigationSlotProps } from "@corabase/cms";
+import type { CollectionActionsProps, NavigationSlotProps, SlotComponentProps } from "@corabase/cms";
+
+function Toolbar(props: SlotComponentProps<"collection.actions">) { return null; }
 ```
 
 Cada tipo de props proporciona acceso al contexto relevante para la ubicación del slot: metadatos de la colección, datos de la entidad, estado de navegación y más. Consulta las definiciones de tipos individuales para ver todos los detalles de las propiedades.
 
 ## Relacionado
 
-- [Sobrescritura de componentes (Swizzling)](/docs/frontend/component-overrides/) — cuando un slot no es suficiente
+- [Reemplazar partes integradas](/docs/frontend/component-overrides/) — los slots de parte, en profundidad
 - [Extender Corabase](/docs/frontend/extending/) — el resto de la superficie de extensión
 - [Plugins](/docs/plugins/) — distribuir contenido de slots como un plugin

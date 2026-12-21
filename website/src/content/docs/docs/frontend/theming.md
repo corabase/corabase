@@ -11,7 +11,7 @@ Every part of the admin — the drawer, the tables, the forms, the dialogs, Stud
 So rebranding has two levels, and you rarely need the second:
 
 1. **Tokens.** Brand colour, fonts, corner radius and surfaces are CSS variables you override in `frontend/src/index.css`. Logo and name are props on `<CorabaseShell>`. This covers what most projects mean by "make it look like ours".
-2. **Components.** When a part should *behave or be laid out* differently — your own app bar, your own sign-in screen — replace it with a [component override](/docs/frontend/component-overrides).
+2. **Components.** When a part should *behave or be laid out* differently — your own app bar, your own sign-in screen — put your own component in its [part slot](/docs/frontend/component-overrides).
 
 ## Brand colour
 
@@ -187,30 +187,35 @@ The browser tab's title and icon come from `frontend/index.html`:
 
 The built-in sign-in screen picks up your brand colour, fonts, surfaces and the shell's `logo` with no extra code.
 
-To change its copy or add your own content, hand `<CorabaseAuth>` a configured `LoginView`. In the scaffolded `App.tsx`, `authController` is already in scope:
+To change its copy or add your own content, put a configured `LoginView` in the `auth.login` slot. The slot hands it the `authController`:
 
 ```tsx
-import { LoginView, CorabaseAuth } from "@corabase/app";
+import { LoginView } from "@corabase/app";
+import type { SlotComponentProps } from "@corabase/cms";
 
-<CorabaseAuth loginView={
-    <LoginView
-        authController={authController}
-        logo="/logo.svg"
-        logoDark="/logo-dark.svg"
-        title="Acme Ops"
-        subtitle="Sign in with your work account"
-        additionalComponent={<a href="https://acme.example/help">Trouble signing in?</a>}
-    />
-}/>
+function AcmeLogin({ authController }: SlotComponentProps<"auth.login">) {
+    return (
+        <LoginView
+            authController={authController}
+            logo="/logo.svg"
+            logoDark="/logo-dark.svg"
+            title="Acme Ops"
+            subtitle="Sign in with your work account"
+            additionalComponent={<a href="https://acme.example/help">Trouble signing in?</a>}
+        />
+    );
+}
+
+<Corabase client={client} slots={[{ slot: "auth.login", Component: AcmeLogin }]}>…</Corabase>
 ```
 
 Other props: `topComponent` (above the sign-in buttons), `layout="form-first"` (no card of its own, for a page that frames the sign-in itself, such as a split screen beside a product picture), and `disableSignupScreen`.
 
-To replace the screen outright, override `"Auth.LoginView"` (see [Component Overrides](/docs/frontend/component-overrides)).
+To replace the screen outright, put a component of your own in the same slot (see [Replacing Built-in Parts](/docs/frontend/component-overrides)).
 
 ## Beyond tokens
 
-- **Replace a part of the shell** — the app bar, the drawer, a navigation row, the sign-in screen — with a [component override](/docs/frontend/component-overrides).
+- **Replace a part of the shell** — the app bar, the drawer, a navigation row, the sign-in screen — by putting your own component in its [part slot](/docs/frontend/component-overrides).
 - **Add your own pages** that match the theme: [Styling Custom UI](/docs/frontend/styling) explains which components and classes to build them from, so your tokens reach them too.
 
 ## Checklist

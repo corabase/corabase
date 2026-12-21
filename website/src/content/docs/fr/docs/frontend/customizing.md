@@ -1,5 +1,5 @@
 ---
-sourceHash: 89b08c00b7741dfb
+sourceHash: 29378c286d1bf77f
 title: Personnaliser l'administration
 sidebar_label: Personnaliser l'administration
 description: Comment personnaliser l'administration Corabase — blocs de construction, hooks et emplacements, avec des recettes testées pour les singletons, les paramètres par utilisateur, les actions groupées, les vues calendrier, les tableaux de bord et les écrans de connexion personnalisés.
@@ -9,7 +9,7 @@ L'interface d'administration est construite à partir d'éléments que vous pouv
 
 - Des **blocs de construction** à afficher — la table d'une collection, le formulaire d'un enregistrement, le kit d'interface utilisateur (UI kit).
 - Des **hooks** pour les données, l'utilisateur connecté, les notifications toast et la navigation.
-- Des **emplacements** où placer un composant — une page, un mode de vue, un bouton de barre d'outils, un onglet d'enregistrement, un champ, un slot à côté d'un élément intégré, ou une surcharge qui en remplace un.
+- Des **emplacements** où placer un composant — une page, un mode de vue, un bouton de barre d'outils, un onglet d'enregistrement, un champ, un slot à côté d'un élément intégré, ou le slot d'élément qui en contient un.
 
 Si un bloc de construction ne répond pas entièrement à vos besoins, copiez son code source dans votre projet et modifiez-le — voir [Copier un élément intégré](#copier-un-élément-intégré). Rien ici ne nécessite qu'une option de configuration existe au préalable. Les emplacements spécifiques à une table sont des options de [`customizeTable`](/docs/frontend/customize-table/).
 
@@ -90,7 +90,7 @@ Pour n'afficher que certains champs, passez `fields={["siteName"]}`. Pour les or
 | Un onglet sur un enregistrement | `rowViews` dans `customizeTable` — voir [Vues d'entité](/docs/frontend/entity-views) |
 | La façon dont un champ est modifié ou affiché | `Field` / `Preview` sur le champ dans `customizeTable` — voir [Champs personnalisés](/docs/frontend/custom-fields) |
 | Quelque chose à côté d'un élément intégré | `<Corabase slots>` — voir [Slots](/docs/frontend/slots) |
-| Un remplacement pour un élément intégré | `<Corabase components>` — voir [Surcharges de composants](/docs/frontend/component-overrides) |
+| Un remplacement pour un élément intégré | son slot d'élément dans `<Corabase slots>`, ou dans les `slots` d'une table — voir [Remplacer les éléments intégrés](/docs/frontend/component-overrides) |
 
 ## Ce que chaque emplacement fournit à votre composant
 
@@ -100,8 +100,8 @@ Pour n'afficher que certains champs, passez `fields={["siteName"]}`. Pour les or
 | Un `Builder` de mode de vue | `CollectionCustomViewParams` : `collection`, `path`, `tableController` (ses `rows` sont les lignes sélectionnées par la recherche et les filtres de la barre d'outils, telles que le serveur les envoie ; `loading`, `error`, …), `onRowClick(row)` pour ouvrir une ligne de la même manière que la collection ouvre les lignes, `selectionController`, `highlightedIds` (identifiants sous forme de chaînes), `emptyComponent`. |
 | `Actions` | `CollectionActionsProps` : `path`, `collection`, `selectionController` (`hasSelection`, `selection`, `isSelected(id)`, `clearSelection()`), `tableController` (`rows`, et leurs `ids`), `openNewDocument(defaults?)`, `context`. Convertissez `selection` en lignes et en leurs identifiants avec `const { rows, ids } = await resolveSelection({ selection, data: context.data, collection })` — cela peut représenter "toutes les lignes correspondant au filtre", et pas seulement celles qui sont cochées. |
 | `Builder` de `rowViews` | `RowCustomViewParams` : `collection`, l'enregistrement sauvegardé (`row`) et son identifiant (`id`), tous deux absents pendant sa création, ses valeurs non sauvegardées (`modifiedValues`) et le formulaire (`formContext`). |
-| `"Auth.LoginView"` | `{ authController }`. Connectez-vous avec `authController.emailPasswordLogin?.(email, password)` (facultatif : présent lorsque la connexion par e-mail est activée) ; un échec lève une exception et est également accessible via `authController.authProviderError`. Une fois `authController.user` défini, l'administration remplace votre écran d'elle-même. |
-| Toute autre surcharge | Les props de l'élément qu'elle remplace ; avec `wrap: true`, celles-ci ainsi que `OriginalComponent`. |
+| `auth.login` | `{ authController, logo, logoDark }`, ainsi que `OriginalComponent`. Connectez-vous avec `authController.emailPasswordLogin?.(email, password)` (facultatif : présent lorsque la connexion par e-mail est activée) ; un échec lève une exception et est également accessible via `authController.authProviderError`. Une fois `authController.user` défini, l'administration remplace votre écran d'elle-même. |
+| Tout slot | Ses props, typées par son nom : `SlotComponentProps<"row.form">` de `@corabase/cms`. Un slot d'élément y ajoute `OriginalComponent`, l'élément dont votre composant tient lieu. |
 
 ## Hooks
 
@@ -118,8 +118,9 @@ Pour n'afficher que certains champs, passez `fields={["siteName"]}`. Pour les or
 
 ## Copier un élément intégré
 
-Lorsqu'un élément intégré est proche de ce que vous souhaitez, copiez son code source depuis le dépôt `@corabase/cms` (ou `@corabase/app`) dans votre projet, faites pointer ses imports relatifs vers les paquets, modifiez-le, et enregistrez-le sous son nom dans `<Corabase components>`. Tout ce qu'un composant importe est un export public, donc la copie se compile — pour tous les éléments sauf trois, et cette exception est intentionnelle :
+Lorsqu'un élément intégré est proche de ce que vous souhaitez, copiez son code source depuis le dépôt `@corabase/cms` (ou `@corabase/app`) dans votre projet, faites pointer ses imports relatifs vers les paquets, modifiez-le, et placez-le dans le slot de l'élément dans `<Corabase slots>`. Tout ce qu'un composant importe est un export public, donc la copie se compile — pour tous les éléments sauf quatre, et ces quatre exceptions sont intentionnelles :
 
-- **`Collection.View`** est la composition de chaque mode de vue — liste, table, cartes, tableau (board), vue fractionnée (split) — avec l'édition en ligne, l'éditeur de champ contextuel, la boîte de dialogue de suppression et l'état d'URL du mode de vue. Ce qu'il importe correspond aux détails internes de ces modes. Remplacez plutôt une de ses sous-parties (`Collection.Table`, `Collection.Card`, `Collection.Actions`, `Collection.EmptyState`, qui sont toutes copiables), ajoutez votre propre [mode de vue](/docs/frontend/view-modes), ou enveloppez-le avec `wrap: true`.
-- **`DetailView`** est la composition de la vue d'enregistrement : barre d'identité, onglets, inspecteur et boutons de la liste fractionnée, autour d'identifiants d'onglets qui sont des valeurs d'URL. Personnalisez un enregistrement avec les [vues d'entité](/docs/frontend/entity-views), les [actions d'entité](/docs/frontend/entity-actions), les [slots](/docs/frontend/slots) `form.*`, ou les surcharges `Entity.Form` et `EditView.FormActions`, qui sont copiables.
-- **`HomePage`** est copiable, à l'exception de sa logique de réorganisation par glisser-déposer des cartes et des groupes, qui ne dispose pas d'API propre à exporter. Une page d'accueil personnalisée compose `NavigationGroup`, `NavigationCardBinding` et `FavouritesView` par-dessus `useNavigationStateController().topLevelNavigation` ; pour ajouter des éléments à la page standard, utilisez le slot `home.cards`.
+- **`collection.view`** est la composition de chaque mode de vue — liste, table, cartes, tableau (board), vue fractionnée (split) — avec l'édition en ligne, l'éditeur de champ contextuel, la boîte de dialogue de suppression et l'état d'URL du mode de vue. Ce qu'il importe correspond aux détails internes de ces modes. Remplacez plutôt une de ses sous-parties (`collection.table`, `collection.card`, `collection.action-bar`, `collection.empty-state`, qui sont toutes copiables), ajoutez votre propre [mode de vue](/docs/frontend/view-modes), ou enveloppez-le en affichant l'`OriginalComponent` qu'il vous transmet.
+- **`row.detail`** est la composition de la vue d'enregistrement : barre d'identité, onglets, inspecteur et boutons de la liste fractionnée, autour d'identifiants d'onglets qui sont des valeurs d'URL. Personnalisez un enregistrement avec les [vues d'entité](/docs/frontend/entity-views), les [actions d'entité](/docs/frontend/entity-actions), les [slots](/docs/frontend/slots) `form.*`, ou les slots d'éléments `row.form` et `form.action-bar`, dont les éléments sont copiables.
+- **`home.page`** est copiable, à l'exception de sa logique de réorganisation par glisser-déposer des cartes et des groupes, qui ne dispose pas d'API propre à exporter. Une page d'accueil personnalisée compose `NavigationGroup`, `NavigationCardBinding` et `FavouritesView` par-dessus `useNavigationStateController().topLevelNavigation` ; pour ajouter des éléments à la page standard, utilisez le slot `home.cards`.
+- **`studio.home`**, la page d'accueil de Studio, lit le client d'administration propre à Studio, que `@corabase/studio` n'exporte pas. Ses cartes proviennent des outils de Studio : ajoutez-en un plutôt que de copier la page.

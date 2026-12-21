@@ -25,7 +25,7 @@ always match the version you have installed.
 | [Master-detail](master-detail.tsx) | `SplitView`: a `CollectionPanel` (`fields`, `onRowClick`, `highlightedIds`) beside the picked row's `RowForm` (`fields`); in a narrow container the form covers the list. |
 | [Calendar view](calendar-view.tsx) | A new view mode for a collection: rows on a month grid. |
 | [Orders dashboard](orders-dashboard.tsx) | A total (`useRowCount`) and a count per status (`useAggregate`), drawn with `KpiTile` and `BarChart`; the total opens the collection (`KpiTile` `href` + `onClick`) and each bar opens it filtered to that status. |
-| [Custom login screen](custom-login.tsx) | Replacing a built-in screen through `<Corabase components>`. |
+| [Custom login screen](custom-login.tsx) | Replacing a built-in screen through its slot, `auth.login`. |
 
 ## Which part for which job
 
@@ -96,7 +96,8 @@ Components you render anywhere under `<Corabase>` and a router.
 | A tab on a record | `admin.rowViews: [{ key, name, Builder }]` | |
 | How one field is edited or shown | `admin.Field` / `admin.Preview` on the property | |
 | Something beside a built-in part | `<Corabase slots={[{ slot, Component }]}>` (`home.cards`, `form.after`, `collection.toolbar`, …) | |
-| A replacement for a built-in part | `<Corabase components={{ "Auth.LoginView": { Component } }}>` — or `wrap: true` to keep the original inside yours | custom login |
+| A replacement for a built-in part | `<Corabase slots={[{ slot: "auth.login", Component }]}>`, a part slot: render the `OriginalComponent` it hands you to keep the original inside yours | custom login |
+| Either, for one collection only | `slots` in its `customizeTable`, on top of the app's | |
 
 ## What each place hands your component
 
@@ -107,8 +108,8 @@ Components you render anywhere under `<Corabase>` and a router.
 | `admin.Actions` | `CollectionActionsProps`: `path`, `collection`, `selectionController` (`hasSelection`, `selection`, `isSelected(id)`, `setSelectedRows(rows)`, `clearSelection()`), `tableController` (`rows`, `ids`), `openNewDocument(defaults?)`. `context`, whose `data` reads rows. Turn `selection` into rows and their ids with `const { rows, ids } = await resolveSelection({ selection, data: context.data, collection })` — it may stand for "every row matching the filter", not only the ticked ones. |
 | `rowActions` `onClick` | `RowActionClickProps`: `row` (the record, as the server sends it), `id`, `path`, `collection`, `context`, `view` (`"collection"` or `"form"`). |
 | `admin.rowViews` `Builder` | `RowCustomViewParams`: `collection`, the saved record (`row`) and its id (`id`), both absent while it is being created, the form's values with unsaved edits (`modifiedValues`) and the form (`formContext`). |
-| `"Auth.LoginView"` | `{ authController }`. Sign in with `authController.emailPasswordLogin?.(email, password)` (optional: present when email sign-in is enabled); a failure throws and is also on `authController.authProviderError`. Once `authController.user` is set the admin replaces your screen by itself. |
-| Any other override | The props of the part it replaces; with `wrap: true`, those plus `OriginalComponent`. |
+| `auth.login` | `{ authController, logo, logoDark }`, and `OriginalComponent`. Sign in with `authController.emailPasswordLogin?.(email, password)` (optional: present when email sign-in is enabled); a failure throws and is also on `authController.authProviderError`. Once `authController.user` is set the admin replaces your screen by itself. |
+| Any slot | Its props, typed by name: `SlotComponentProps<"row.form">` from `@corabase/cms`. A part slot adds `OriginalComponent`, what your component stands in for. |
 
 ## Facts that save a trip to the source
 
@@ -134,8 +135,8 @@ Components you render anywhere under `<Corabase>` and a router.
   `row.id`.
 - **`where` and `orderBy`** are the same everywhere: `{ status: ["==",
   "paid"], total: [">", 100] }` and `["createdAt", "desc"]`.
-- **An `Entity` is the admin's own record**, handed only to a copy of one of
-  its parts (`Collection.Table`, a card). It is `{ id, path, values }`: fields
+- **An `AdminRow` is the admin's own record**, handed only to a copy of one of
+  its parts (`collection.table`, `collection.card`). It is `{ id, path, values }`: fields
   are on `entity.values`, and there dates are `Date` objects and a relation an
   `RowRelation`. `getDatePropertyTimezone(property)` names the zone the
   admin shows any date property in.
@@ -147,37 +148,44 @@ Components you render anywhere under `<Corabase>` and a router.
   `customizeTable` (the site-settings and per-user recipes declare both halves).
 - **A record keyed by its user:** `id={useAuthController().user?.uid}`.
 
-The override names are `Shell.AppBar`, `Shell.Drawer`, `HomePage`,
-`HomePage.CollectionCard`, `Auth.LoginView`, `Collection.View`,
-`Collection.Table`, `Collection.Card`, `Collection.EmptyState`,
-`Collection.Actions`, `Entity.Form`, `EditView.FormActions`, `Entity.SidePanel`
-and a few more: the full list is the type `OverridableComponentName`,
-exported by `@corabase/cms`. A collection can override any `Collection.*` or
-`Entity.*` part for itself alone with `admin.components`.
+The part slots — the places that hold one built-in part — are `shell.app-bar`,
+`shell.drawer`, `navigation.item`, `navigation.group`, `home.page`,
+`home.collection-card`, `studio.home`, `auth.login`, `collection.view`,
+`collection.table`, `collection.card`, `collection.empty-state`,
+`collection.action-bar`, `collection.filter-field`, `row.form`,
+`form.action-bar`, `row.detail`, `row.side-panel`, `row.preview` and
+`row.missing-reference`. Every slot name, with the props it hands, is the type
+`SlotRegistry`, exported by `@corabase/cms`. A collection puts a component in
+any slot drawn inside its views (`collection.*`, `row.*`, `form.*`, `field.*`,
+`kanban.*`) for itself alone with `slots` in its `customizeTable`.
 
 ## Copying a built-in part
 
 A copy of a built-in part compiles in your project once its relative imports
 point at `@corabase/cms` and `@corabase/app`: everything it imports is a public
-export. That holds for every part except three, and the three are deliberate.
+export. Put the copy in the part's slot. That holds for every part except
+four, and the four are deliberate.
 
-- **`Collection.View`** is the composition of every view mode — list, table,
+- **`collection.view`** is the composition of every view mode — list, table,
   cards, board, split — with inline editing, the popup field editor, the delete
   dialog and the view mode's URL state. What it imports is those modes'
-  internals. Replace one part of it instead (`Collection.Table`,
-  `Collection.Card`, `Collection.Actions`, `Collection.EmptyState`, which all
-  copy), add a view mode of your own with `collectionViews`, or wrap it with
-  `wrap: true`.
-- **`DetailView`** is the record view's composition: identity bar, tabs,
+  internals. Replace one part of it instead (`collection.table`,
+  `collection.card`, `collection.action-bar`, `collection.empty-state`, which
+  all copy), add a view mode of your own with `collectionViews`, or wrap it by
+  rendering the `OriginalComponent` it hands you.
+- **`row.detail`** is the record view's composition: identity bar, tabs,
   inspector and the split list's buttons, around tab ids that are URL values.
   Customize a record with `admin.rowViews`, `admin.rowActions`, the
-  `form.*` slots, or the `Entity.Form` and `EditView.FormActions` overrides,
-  which copy.
-- **`HomePage`** copies but for its drag-and-drop reordering of cards and
+  `form.*` slots, or the `row.form` and `form.action-bar` part slots, whose
+  parts copy.
+- **`home.page`** copies but for its drag-and-drop reordering of cards and
   groups, which has no API of its own to export. A home page of your own
   composes `NavigationGroup`, `NavigationCardBinding` and `FavouritesView` over
   `useNavigationStateController().topLevelNavigation`; to add to the stock one,
   use the `home.cards` slot.
+- **`studio.home`**, Studio's landing page, reads Studio's own admin client,
+  which `@corabase/studio` does not export. Its cards come from Studio's
+  tools: add one with `<CorabaseStudio devViews>` rather than copying the page.
 
 `pnpm report:override-copyability` in the Corabase repository lists what each
 part imports that is not public, and a test there fails when a part that copies

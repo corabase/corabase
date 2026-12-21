@@ -145,7 +145,7 @@ export function ColorPreview({ value }: FieldPreviewProps) {
 ## Custom Filters
 
 `Filter` replaces the filter control of one field. It wins over a
-collection-wide `Collection.FilterField` override and the built-in control for
+component in the `collection.filter-field` slot and the built-in control for
 the type. To only narrow the operators offered, use `filterOperators` instead.
 
 ## Next Steps

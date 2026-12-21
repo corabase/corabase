@@ -1,5 +1,5 @@
 ---
-sourceHash: a0edeb657a09b235
+sourceHash: 97201df89a5e28e8
 title: Disposition du formulaire
 sidebar_label: Disposition du formulaire
 description: "Organisez le formulaire d'un enregistrement : largeurs de champs sur une grille à quatre colonnes, sections titrées et repliables, rail de métadonnées et composant remplaçant le formulaire généré."
@@ -97,7 +97,7 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
 });
 ```
 
-Pour une modification plus ponctuelle, surchargez plutôt une partie du formulaire (`Entity.Form`, voir [Surcharges de composants](/docs/frontend/component-overrides/)), ou disposez vous-même certains champs avec `<RowForm>` et `<FormField>` dans votre propre page (voir [Panneaux](/docs/frontend/panels/)).
+Pour une modification plus ponctuelle, remplacez plutôt une partie du formulaire (le slot `row.form`, voir [Remplacer les éléments intégrés](/docs/frontend/component-overrides/)), ou disposez vous-même certains champs avec `<RowForm>` et `<FormField>` dans votre propre page (voir [Panneaux](/docs/frontend/panels/)).
 
 ## Autres options de formulaire
 

@@ -8,7 +8,7 @@ import { useCollectionRegistryController } from "../hooks/navigation/contexts/Co
 import { useNavigationStateController } from "../hooks/navigation/contexts/NavigationStateContext";
 import { useUrlController } from "../hooks/navigation/contexts/UrlContext";
 import { CircularProgressCenter, cls, Typography } from "@corabase/ui";
-import { useComponentOverride, CollectionScopeProvider } from "@corabase/app";
+import { useSlotComponent, CollectionScopeProvider } from "@corabase/app";
 import { CollectionsScopeContext, isRegistered } from "./CollectionsScopeContext";
 import { CollectionsProvider } from "./CollectionsProvider";
 import { collectionPropOf } from "./collection_prop";
@@ -256,7 +256,7 @@ function CollectionPanelInner({
     renderRowActions,
     className
 }: ScopedPanelProps & { mergedCollection: AdminCollection; overrides: Partial<AdminCollection> }) {
-    const ResolvedCollectionView = useComponentOverride("Collection.View", CollectionViewBinding);
+    const ResolvedCollectionView = useSlotComponent("collection.view", CollectionViewBinding);
     const toolbarNode = toolbarOf(toolbar);
     const rowActionsScope = useMemo(
         () => renderRowActions ? { path: path ?? mergedCollection.slug, render: renderRowActions } : null,

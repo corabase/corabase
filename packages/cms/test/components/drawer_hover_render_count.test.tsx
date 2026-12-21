@@ -79,8 +79,8 @@ jest.mock("@corabase/app", () => {
         useCollapsedGroups: () => collapsed,
         buildCollapsedDefaults: () => ({}),
         useNavigationGroupLabel: () => groupLabel,
-        useComponentOverride: (slot: string, fallback: unknown) =>
-            (overrideItem && slot === "Shell.DrawerNavigationItem") ? OverrideItem : fallback,
+        useSlotComponent: (slot: string, fallback: unknown) =>
+            (overrideItem && slot === "navigation.item") ? OverrideItem : fallback,
         IconForView: () => <svg/>,
         getIcon: () => undefined,
         LanguageToggle: () => null,
@@ -187,7 +187,7 @@ describe("hovering the collapsed drawer", () => {
         expect(screen.queryByRole("tooltip")).toBeNull();
     });
 
-    test("an app's own row (Shell.DrawerNavigationItem) is still told the drawer is open", () => {
+    test("an app's own row (navigation.item) is still told the drawer is open", () => {
         overrideItem = true;
         const { rerender } = render(<Shell drawerOpen={false} drawerHovered={false}/>);
         expect(overrideDrawerOpen.every(open => !open)).toBe(true);

@@ -1,5 +1,5 @@
 ---
-sourceHash: 89b08c00b7741dfb
+sourceHash: 29378c286d1bf77f
 title: Admin anpassen
 sidebar_label: Admin anpassen
 description: So passen Sie den Corabase-Admin an – Bausteine, Hooks und Orte, mit getesteten Rezepten für Singletons, benutzerspezifische Einstellungen, Massenaktionen, Kalenderansichten, Dashboards und eigene Login-Bildschirme.
@@ -9,7 +9,7 @@ Die Admin-Oberfläche ist aus Komponenten aufgebaut, die Sie selbst verwenden k�
 
 - **Bausteine**, die Sie rendern – die Tabelle einer Collection, das Formular eines einzelnen Datensatzes, das UI-Kit.
 - **Hooks** für Daten, den angemeldeten Benutzer, Toasts und Navigation.
-- **Orte (Places)** für Komponenten – eine Seite, ein Ansichtsmodus, ein Toolbar-Button, ein Datensatz-Tab, ein Feld, ein Slot neben einer integrierten Komponente oder ein Override, der eine solche ersetzt.
+- **Orte (Places)** für Komponenten – eine Seite, ein Ansichtsmodus, ein Toolbar-Button, ein Datensatz-Tab, ein Feld, ein Slot neben einer integrierten Komponente oder der Part-Slot, der eine solche enthält.
 
 Wenn ein Baustein nicht das tut, was Sie benötigen, kopieren Sie dessen Quellcode in Ihr Projekt und passen ihn an – siehe [Kopieren einer integrierten Komponente](#kopieren-einer-integrierten-komponente). Nichts davon erfordert, dass zuvor eine Konfigurationsoption existiert. Die tabelle-spezifischen Orte sind Optionen von [`customizeTable`](/docs/frontend/customize-table/).
 
@@ -90,7 +90,7 @@ Um nur einige der Felder anzuzeigen, übergeben Sie `fields={["siteName"]}`. Um 
 | Einen Tab auf einem Datensatz | `rowViews` in `customizeTable` – siehe [Entity Views](/docs/frontend/entity-views) |
 | Wie ein Feld bearbeitet oder angezeigt wird | `Field` / `Preview` für das Feld in `customizeTable` – siehe [Benutzerdefinierte Felder](/docs/frontend/custom-fields) |
 | Etwas neben einer integrierten Komponente | `<Corabase slots>` – siehe [Slots](/docs/frontend/slots) |
-| Einen Ersatz für eine integrierte Komponente | `<Corabase components>` – siehe [Komponenten-Overrides](/docs/frontend/component-overrides) |
+| Einen Ersatz für eine integrierte Komponente | deren Part-Slot in `<Corabase slots>` oder in den `slots` einer Tabelle – siehe [Integrierte Teile ersetzen](/docs/frontend/component-overrides) |
 
 ## Was jeder Ort an Ihre Komponente übergibt
 
@@ -100,8 +100,8 @@ Um nur einige der Felder anzuzeigen, übergeben Sie `fields={["siteName"]}`. Um 
 | Ein Ansichtsmodus-`Builder` | `CollectionCustomViewParams`: `collection`, `path`, `tableController` (dessen `rows` sind die Zeilen, die durch Suche und Filter der Toolbar ausgewählt wurden, wie vom Server gesendet; `loading`, `error`, …), `onRowClick(row)` zum Öffnen einer Zeile so, wie die Collection Zeilen öffnet, `selectionController`, `highlightedIds` (IDs als Strings), `emptyComponent`. |
 | `Actions` | `CollectionActionsProps`: `path`, `collection`, `selectionController` (`hasSelection`, `selection`, `isSelected(id)`, `clearSelection()`), `tableController` (`rows` und deren `ids`), `openNewDocument(defaults?)`, `context`. Wandeln Sie `selection` mit `const { rows, ids } = await resolveSelection({ selection, data: context.data, collection })` in Zeilen und deren IDs um – dies kann für „jede Zeile, die dem Filter entspricht“ stehen, nicht nur für die angehakten. |
 | `rowViews`-`Builder` | `RowCustomViewParams`: `collection`, der gespeicherte Datensatz (`row`) und dessen ID (`id`), beide abwesend während der Erstellung, seine ungespeicherten Werte (`modifiedValues`) und das Formular (`formContext`). |
-| `"Auth.LoginView"` | `{ authController }`. Anmelden mit `authController.emailPasswordLogin?.(email, password)` (optional: vorhanden, wenn die E-Mail-Anmeldung aktiviert ist); ein Fehler löst eine Exception aus und ist auch unter `authController.authProviderError` verfügbar. Sobald `authController.user` gesetzt ist, ersetzt der Admin den Bildschirm automatisch. |
-| Jeder andere Override | Die Props der Komponente, die ersetzt wird; mit `wrap: true` diese zusätzlich zu `OriginalComponent`. |
+| `auth.login` | `{ authController, logo, logoDark }` und `OriginalComponent`. Anmelden mit `authController.emailPasswordLogin?.(email, password)` (optional: vorhanden, wenn die E-Mail-Anmeldung aktiviert ist); ein Fehler löst eine Exception aus und ist auch unter `authController.authProviderError` verfügbar. Sobald `authController.user` gesetzt ist, ersetzt der Admin den Bildschirm automatisch. |
+| Jeder Slot | Seine Props, typisiert durch seinen Namen: `SlotComponentProps<"row.form">` aus `@corabase/cms`. Ein Part-Slot ergänzt `OriginalComponent`, die Komponente, an deren Stelle Ihre tritt. |
 
 ## Hooks
 
@@ -118,8 +118,9 @@ Um nur einige der Felder anzuzeigen, übergeben Sie `fields={["siteName"]}`. Um 
 
 ## Kopieren einer integrierten Komponente
 
-Wenn eine integrierte Komponente dem nahekommt, was Sie möchten, kopieren Sie deren Quellcode aus dem Repository `@corabase/cms` (oder `@corabase/app`) in Ihr Projekt, passen Sie die relativen Importe auf die Pakete an, ändern Sie sie und registrieren Sie sie unter ihrem Namen in `<Corabase components>`. Alles, was eine Komponente importiert, ist ein öffentlicher Export, sodass die Kopie kompiliert – für jede Komponente außer dreien, und diese drei sind bewusst so gewählt:
+Wenn eine integrierte Komponente dem nahekommt, was Sie möchten, kopieren Sie deren Quellcode aus dem Repository `@corabase/cms` (oder `@corabase/app`) in Ihr Projekt, passen Sie die relativen Importe auf die Pakete an, ändern Sie sie und legen Sie sie in den Slot der Komponente in `<Corabase slots>`. Alles, was eine Komponente importiert, ist ein öffentlicher Export, sodass die Kopie kompiliert – für jede Komponente außer vieren, und diese vier sind bewusst so gewählt:
 
-- **`Collection.View`** ist die Komposition aller Ansichtsmodi – Liste, Tabelle, Karten, Board, Split – mit Inline-Bearbeitung, dem Popup-Feld-Editor, dem Löschdialog und dem URL-Status des Ansichtsmodus. Was sie importiert, sind die Interna dieser Modi. Ersetzen Sie stattdessen einen Teil davon (`Collection.Table`, `Collection.Card`, `Collection.Actions`, `Collection.EmptyState`, die sich alle kopieren lassen), fügen Sie einen eigenen [Ansichtsmodus](/docs/frontend/view-modes) hinzu oder umschließen Sie sie mit `wrap: true`.
-- **`DetailView`** ist die Komposition der Datensatzansicht: Identitätsleiste, Tabs, Inspector und die Schaltflächen der geteilten Liste rund um Tab-IDs, die URL-Werte sind. Passen Sie einen Datensatz mit [Entity Views](/docs/frontend/entity-views), [Entity Actions](/docs/frontend/entity-actions), den `form.*`-[Slots](/docs/frontend/slots) oder den Overrides `Entity.Form` und `EditView.FormActions` an, die sich kopieren lassen.
-- **`HomePage`** lässt sich kopieren, mit Ausnahme der Drag-and-Drop-Neuordnung von Karten und Gruppen, für die es keine eigene zu exportierende API gibt. Eine eigene Startseite setzt sich aus `NavigationGroup`, `NavigationCardBinding` und `FavouritesView` über `useNavigationStateController().topLevelNavigation` zusammen; um die Standard-Startseite zu erweitern, verwenden Sie den `home.cards`-Slot.
+- **`collection.view`** ist die Komposition aller Ansichtsmodi – Liste, Tabelle, Karten, Board, Split – mit Inline-Bearbeitung, dem Popup-Feld-Editor, dem Löschdialog und dem URL-Status des Ansichtsmodus. Was sie importiert, sind die Interna dieser Modi. Ersetzen Sie stattdessen einen Teil davon (`collection.table`, `collection.card`, `collection.action-bar`, `collection.empty-state`, die sich alle kopieren lassen), fügen Sie einen eigenen [Ansichtsmodus](/docs/frontend/view-modes) hinzu oder umschließen Sie sie, indem Sie die `OriginalComponent` rendern, die Ihnen übergeben wird.
+- **`row.detail`** ist die Komposition der Datensatzansicht: Identitätsleiste, Tabs, Inspector und die Schaltflächen der geteilten Liste rund um Tab-IDs, die URL-Werte sind. Passen Sie einen Datensatz mit [Entity Views](/docs/frontend/entity-views), [Entity Actions](/docs/frontend/entity-actions), den `form.*`-[Slots](/docs/frontend/slots) oder den Part-Slots `row.form` und `form.action-bar` an, deren Komponenten sich kopieren lassen.
+- **`home.page`** lässt sich kopieren, mit Ausnahme der Drag-and-Drop-Neuordnung von Karten und Gruppen, für die es keine eigene zu exportierende API gibt. Eine eigene Startseite setzt sich aus `NavigationGroup`, `NavigationCardBinding` und `FavouritesView` über `useNavigationStateController().topLevelNavigation` zusammen; um die Standard-Startseite zu erweitern, verwenden Sie den `home.cards`-Slot.
+- **`studio.home`**, die Startseite von Studio, liest den eigenen Admin-Client von Studio, den `@corabase/studio` nicht exportiert. Ihre Karten stammen aus den Werkzeugen von Studio: Fügen Sie eines hinzu, anstatt die Seite zu kopieren.

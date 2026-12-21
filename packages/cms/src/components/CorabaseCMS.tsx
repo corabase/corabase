@@ -35,7 +35,6 @@ export function CorabaseCMS({
     externalCollections,
     tables,
     views,
-    homePage,
     rowViews,
     collectionViews,
     rowActions,
@@ -57,7 +56,6 @@ export function CorabaseCMS({
             externalCollections,
             tables,
             views,
-            homePage,
             rowViews,
             collectionViews,
             rowActions,
@@ -66,7 +64,7 @@ export function CorabaseCMS({
             basePath
         });
         return () => dispatch.unregisterAdmin();
-    }, [dispatch, tableCustomizations, uiConfig, externalCollections, tables, views, homePage, rowViews, collectionViews, rowActions, collectionEditor, navigationGroupMappings, basePath]);
+    }, [dispatch, tableCustomizations, uiConfig, externalCollections, tables, views, rowViews, collectionViews, rowActions, collectionEditor, navigationGroupMappings, basePath]);
 
     return null;
 }

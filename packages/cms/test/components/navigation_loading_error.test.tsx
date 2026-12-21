@@ -33,7 +33,7 @@ const mockNavigationState: { current: NavigationStateController } = {
 // providers do: the home page derives state from these in effects.
 jest.mock("@corabase/app", () => {
     const translation = { t: (key: string) => key };
-    const customization = { plugins: [], propertyConfigs: {}, rowActions: [], components: {}, resolvedSlots: [] };
+    const customization = { plugins: [], propertyConfigs: {}, rowActions: [], resolvedSlots: [] };
     const adminMode = { mode: "content" };
     const registry = {};
     const scroll = { containerRef: { current: null }, direction: "up" };
@@ -42,7 +42,7 @@ jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useTranslation: () => translation,
         useUserConfigurationPersistence: () => undefined,
-        useComponentOverride: (_name: string, Component: unknown) => Component,
+        useSlotComponent: (_name: string, Component: unknown) => Component,
         useNavigationBlocker: () => undefined,
         useCustomizationController: () => customization,
         useAdminModeController: () => adminMode,

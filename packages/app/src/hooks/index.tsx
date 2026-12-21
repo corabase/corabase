@@ -43,4 +43,4 @@ export * from "./useTableDescriptors";
 
 export * from "./useAnalyticsController";
 export * from "./useUserConfigurationPersistence";
-export * from "./useComponentOverride";
+export * from "./useSlotComponent";

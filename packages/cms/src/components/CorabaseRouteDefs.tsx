@@ -5,7 +5,7 @@ import {
     CorabaseRoutes,
     UserSettingsView,
     NotFoundPage,
-    useComponentOverride
+    useSlotComponent
 } from "@corabase/app";
 import { CircularProgressCenter } from "@corabase/ui";
 
@@ -64,8 +64,8 @@ export function CorabaseRouteDefs({ children, layout }: CorabaseRouteDefsProps) 
     const registry = useCorabaseRegistry();
     const navigationStateController = useNavigationStateController();
 
-    const ResolvedHomePage = useComponentOverride("HomePage", DefaultHomePage);
-    const cmsHomePage = registry.cmsConfig?.homePage ?? <Suspense fallback={<CircularProgressCenter/>}><ResolvedHomePage/></Suspense>;
+    const ResolvedHomePage = useSlotComponent("home.page", DefaultHomePage);
+    const cmsHomePage = <Suspense fallback={<CircularProgressCenter/>}><ResolvedHomePage/></Suspense>;
     const studioHomePage = registry.studioConfig?.homePage;
 
     const combinedViews = useMemo(() => [

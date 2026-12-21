@@ -32,7 +32,7 @@ export type CollectionAddButtonProps = {
  * toolbar scrolls, so the button is never scrolled out of reach.
  *
  * Inside a collection view — in a `toolbar` given to `CollectionPanel` — it
- * needs no props. A copy of `Collection.Actions` passes them.
+ * needs no props. A copy of `collection.action-bar` passes them.
  *
  * @group Collection components
  */

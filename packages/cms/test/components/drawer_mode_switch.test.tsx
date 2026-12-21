@@ -56,7 +56,7 @@ jest.mock("@corabase/app", () => {
         useCollapsedGroups: () => collapsed,
         buildCollapsedDefaults: () => ({}),
         useNavigationGroupLabel: () => (group: string) => group,
-        useComponentOverride: (_slot: string, fallback: unknown) => fallback,
+        useSlotComponent: (_slot: string, fallback: unknown) => fallback,
         IconForView: () => <svg/>,
         getIcon: () => undefined,
         LanguageToggle: () => null,

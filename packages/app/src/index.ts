@@ -24,7 +24,7 @@ export {
     useBuildModeController,
     useClipboard,
     useCollapsedGroups,
-    useComponentOverride,
+    useSlotComponent,
     useCorabaseClient,
     useCorabaseContext,
     useCorabaseRegistry,
@@ -179,7 +179,6 @@ export {
     DialogsProvider,
     EffectiveRoleControllerContext,
     EffectiveRoleControllerProvider,
-    GlobalComponentOverrideProvider,
     ModeControllerContext,
     ModeControllerProvider,
     RlsSimulationContext,
@@ -327,7 +326,7 @@ export type {
     ResolveFormLayoutParams
 } from "./collections";
 
-// What a copied override part imports. `Auth.LoginView` is copyable with
+// What a copied built-in part imports. `auth.login` is copyable with
 // package imports only (cms test/recipes/override_parts_are_copyable.test.ts),
 // so every helper its file imports is public.
 export {

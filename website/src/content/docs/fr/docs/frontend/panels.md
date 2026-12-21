@@ -1,5 +1,5 @@
 ---
-sourceHash: 72540a50b7e6811f
+sourceHash: 03954eef0f7fadcc
 title: Des panneaux dans votre propre page
 sidebar_label: Panneaux dans vos propres pages
 description: "Affichez une table, le formulaire d'un enregistrement, un enregistrement ou une valeur dans votre propre page : CollectionPanel, RowForm, RowDetail, FieldValue et CollectionsProvider, sans shell d'administration autour d'eux."
@@ -78,7 +78,7 @@ collection imbriquée par son chemin complet.
   pour aucune barre d'outils ; ou une barre composée de ses éléments : `CollectionToolbar` (avec `start` et `end`),
   `CollectionSearchBar`, `CollectionFiltersButton`, `CollectionViewModeToggle`
   et `CollectionAddButton`. Ils lisent le panneau dans lequel ils sont affichés, et lèvent une erreur
-  partout ailleurs. Les slots de plugins et la surcharge `Collection.Actions` résident dans la
+  partout ailleurs. Les slots de plugins et le slot d'élément `collection.action-bar` résident dans la
   barre d'outils par défaut.
 - `onRowClick` — appelé avec la ligne cliquée et son identifiant au lieu que le panneau ne
   l'ouvre, depuis une ligne, une carte, une carte kanban et l'action d'édition. La ligne correspond à
@@ -267,5 +267,5 @@ les tables servies par les descripteurs que vous transmettez, pour l'intégratio
   vos composants et les recettes élaborées à partir de ces panneaux.
 - [Hooks](/docs/hooks) : `useRows`, `useRow`, `useRowCount`, `useAggregate` et
   `useRowWrites`, les lignes lues par ces panneaux et `FieldValue`.
-- [Surcharges de composants](/docs/frontend/component-overrides) : remplacer la vue
+- [Remplacer les éléments intégrés](/docs/frontend/component-overrides) : remplacer la vue
   ou le formulaire affiché par un panneau.

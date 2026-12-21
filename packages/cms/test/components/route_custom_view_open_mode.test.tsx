@@ -31,7 +31,7 @@ jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useUserConfigurationPersistence: () => undefined,
         useCustomizationController: () => ({ collectionViews: [registered] }),
-        useComponentOverride: (_key: string, fallback: unknown) => fallback,
+        useSlotComponent: (_key: string, fallback: unknown) => fallback,
         useNavigationBlocker: () => ({ blocked: false }),
         useTranslation: () => ({ t: (key: string) => key })
     };

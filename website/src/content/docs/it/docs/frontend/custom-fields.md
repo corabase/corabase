@@ -1,5 +1,5 @@
 ---
-sourceHash: 27a3ef51e1859d6e
+sourceHash: 4a3f9a82b2e10091
 title: Campi personalizzati
 sidebar_label: Campi personalizzati
 description: Crea campi modulo personalizzati per la modifica delle entità con accesso completo al contesto del modulo, ai valori dell'entità e agli hook di Corabase.
@@ -146,7 +146,7 @@ export function ColorPreview({ value }: FieldPreviewProps) {
 ## Filtri personalizzati
 
 `Filter` sostituisce il controllo del filtro di un singolo campo. Ha la precedenza su un
-override `Collection.FilterField` a livello di collezione e sul controllo integrato per
+componente nello slot `collection.filter-field` e sul controllo integrato per
 quel tipo. Per limitare semplicemente gli operatori disponibili, usa invece `filterOperators`.
 
 ## Passaggi successivi

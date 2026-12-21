@@ -77,7 +77,6 @@ jest.mock("@corabase/app", () => {
         plugins: [],
         propertyConfigs: {},
         rowActions: [],
-        components: {},
         resolvedSlots: [{ slot: "collection.header.action", Component: HeaderProbe }]
     };
     const noSlots: unknown[] = [];

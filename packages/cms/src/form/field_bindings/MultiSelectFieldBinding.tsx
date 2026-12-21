@@ -1,4 +1,4 @@
-import type { FieldProps } from "../../types/fields";
+import type { FieldProps } from "@corabase/cms-types";
 import type { ArrayProperty, Property } from "@corabase/cms-types";
 import React, { useCallback } from "react";
 
@@ -69,7 +69,7 @@ export function MultiSelectFieldBinding({
                 onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    setValue((value ?? []).filter((v: string | number) => v !== enumKey));
+                    setValue((value ?? []).filter((v) => v !== enumKey));
                 }}
             >
                 <XIcon size={iconSize.smallest}/>
@@ -92,7 +92,7 @@ export function MultiSelectFieldBinding({
                 // so without this the name is whatever chips happen to be
                 // selected — and nothing at all on an empty field.
                 aria-label={property.name ?? propertyKey}
-                value={validValue ? value.map((v) => v?.toString()) : []}
+                value={validValue ? value.flatMap((v) => v === null || v === undefined ? [] : [String(v)]) : []}
                 disabled={disabled}
                 modalPopover={true}
                 label={hideLabel ? undefined : <LabelWithIcon

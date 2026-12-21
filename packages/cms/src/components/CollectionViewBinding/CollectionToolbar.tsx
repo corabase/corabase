@@ -109,7 +109,7 @@ export type CollectionToolbarProps = {
  * `toolbar` of a `CollectionPanel`.
  *
  * Without props: the view-mode switcher, selection, filters, sort and count
- * on the left; search, the `Collection.Actions` override with the
+ * on the left; search, the `collection.action-bar` part with the
  * `collection.toolbar` and `collection.actions` contributions, and the add
  * button on the right. With `start` or `end`: the same bar, holding only
  * those — compose them from `CollectionViewModeToggle`,

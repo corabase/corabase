@@ -1,5 +1,5 @@
 ---
-sourceHash: 2310e22a17713704
+sourceHash: 5a4b32063cf8ceec
 title: Corabase non supporta X
 sidebar_label: Estendere il server
 description: La scala di estensione lato server — dichiarazione, hook di tabella, funzione personalizzata, rotte personalizzate, server personalizzato, eject — con ciò che ciascun livello può e non può raggiungere.
@@ -12,7 +12,7 @@ provare le diverse soluzioni e — cosa ancora più utile — ciò che ciascun l
 raggiungere, in modo da fermarsi a salire la scala non appena trovi quello adatto al tuo scopo.
 
 Esiste una pagina corrispondente per il pannello di amministrazione:
-[Estendere Corabase](/docs/frontend/extending) tratta plugin, slot, override dei componenti
+[Estendere Corabase](/docs/frontend/extending) tratta plugin, slot
 e viste personalizzate. Questa pagina è dedicata al server.
 
 La regola codificata dalla scala: **ogni gradino costa qualcosa che quello inferiore

@@ -54,7 +54,7 @@ jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useUserConfigurationPersistence: () => undefined,
         useCustomizationController: () => ({ collectionViews: [] }),
-        useComponentOverride: (_key: string, fallback: unknown) => fallback,
+        useSlotComponent: (_key: string, fallback: unknown) => fallback,
         useNavigationBlocker: (shouldBlock: (args: BlockerArgs) => boolean) => {
             mockBlocker.shouldBlock = shouldBlock;
             return { state: "unblocked" };

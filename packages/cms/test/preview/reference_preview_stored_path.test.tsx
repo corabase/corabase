@@ -27,7 +27,7 @@ jest.mock("@corabase/app", () => ({
         return { entity: { id: "abc", path: props.path, values: { name: "Flu" } }, dataLoading: false };
     },
     useCustomizationController: () => ({}),
-    useComponentOverride: (_id: string, fallback: unknown) => fallback,
+    useSlotComponent: (_id: string, fallback: unknown) => fallback,
     useCollectionScope: () => scope,
     CollectionScopeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     ErrorView: ({ error }: { error: unknown }) => <div>{String(error)}</div>

@@ -128,8 +128,8 @@ export const ordersCms = customizeTable<typeof orders>("orders", {
 });
 ```
 
-For a smaller change, override one part of the form instead (`Entity.Form`, see
-[Component overrides](/docs/frontend/component-overrides/)), or lay out some
+For a smaller change, replace one part of the form instead (the `row.form` slot, see
+[Replacing Built-in Parts](/docs/frontend/component-overrides/)), or lay out some
 fields yourself with `<RowForm>` and `<FormField>` in a page of your own
 (see [Panels](/docs/frontend/panels/)).
 

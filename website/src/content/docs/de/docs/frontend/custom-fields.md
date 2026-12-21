@@ -1,5 +1,5 @@
 ---
-sourceHash: 27a3ef51e1859d6e
+sourceHash: 4a3f9a82b2e10091
 title: Benutzerdefinierte Felder
 sidebar_label: Benutzerdefinierte Felder
 description: Erstellen Sie benutzerdefinierte Formularfelder für die Entitätsbearbeitung mit vollem Zugriff auf den Formularkontext, Entitätswerte und Corabase-Hooks.
@@ -150,7 +150,7 @@ export function ColorPreview({ value }: FieldPreviewProps) {
 ## Benutzerdefinierte Filter
 
 `Filter` ersetzt das Filter-Steuerelement eines einzelnen Felds. Es hat Vorrang
-vor einem sammlungsweiten `Collection.FilterField`-Override sowie dem integrierten
+vor einer Komponente im Slot `collection.filter-field` sowie dem integrierten
 Steuerelement für diesen Typ. Um lediglich die angebotenen Operatoren einzuschränken,
 verwenden Sie stattdessen `filterOperators`.
 
