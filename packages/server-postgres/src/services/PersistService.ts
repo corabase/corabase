@@ -1,4 +1,4 @@
-import { eq, and, isNotNull, isNull, sql, SQL } from "drizzle-orm";
+import { eq, and, isNotNull, isNull, or, sql, SQL } from "drizzle-orm";
 import { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 // import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { FilterValues, JUNCTION_PIVOT_KEY, CorabaseApiError, type LogicalCondition, joinConditions } from "@corabase/types";
@@ -249,6 +249,24 @@ export class PersistService {
         if (!idCanAddressTable(id, table, idInfoArray)) return;
         const condition = rowIdentityCondition(table, idInfoArray, id, collectionPath);
         await this.db.select({ locked: sql`1` }).from(table).where(condition).for("no key update");
+    }
+
+    /**
+     * {@link lockRow} for the rows `ids` address in one table, in key order,
+     * so two callers locking the same rows wait for each other instead of
+     * deadlocking.
+     */
+    async lockRows(collectionPath: string, ids: readonly string[]): Promise<void> {
+        const runtime = requireTableAt(collectionPath, this.registry);
+        const table = pgTableOf(runtime, this.registry);
+        const idInfoArray = requirePrimaryKeys(runtime, this.registry);
+        const keyColumns = idInfoArray.map(info => table[info.fieldName as keyof typeof table] as AnyPgColumn);
+        const ordered = [...ids].sort();
+        for (let start = 0; start < ordered.length; start += BATCH_MAX_ROWS) {
+            const named = ordered.slice(start, start + BATCH_MAX_ROWS)
+                .map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath));
+            await this.db.select({ locked: sql`1` }).from(table).where(or(...named)).orderBy(...keyColumns).for("no key update");
+        }
     }
 
     /**

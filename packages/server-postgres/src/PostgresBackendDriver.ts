@@ -1521,9 +1521,16 @@ export class PostgresBackendDriver implements DataDriver {
         // INSERT's conflict branch below is the update, in one statement.
         const readsStoredRow = this.writeReadsStoredRow(runtime, path, hooks);
         if (upserting && runtime && readsStoredRow) {
-            const stored = await this.findUpsertTarget<M>(
+            let stored = await this.findUpsertTarget<M>(
                 path, runtime, values, id, onConflict
             );
+            // The rule's `where` is a compare-and-set, and the row is written
+            // by its id below: locked, then read again, so the row the rule is
+            // asked of is the one that is written.
+            if (stored && rule?.conflictWhere) {
+                await this.dataService.getPersistService().lockRow(this.storedRowPath(path), stored.id);
+                stored = await this.findUpsertTarget<M>(path, runtime, values, id, onConflict);
+            }
             // A stored row the rule keeps: nothing to update, nothing to run.
             if (stored && rule && (rule.ignoreDuplicates || (rule.conflictWhere
                 && !await this.dataService.getPersistService().rowMatches(this.storedRowPath(path), stored.id, rule.conflictWhere)))) {
@@ -2369,9 +2376,9 @@ export class PostgresBackendDriver implements DataDriver {
             });
             if (stored) return this.answerRowsWritten(stored, stored.map(() => stamped), resolved, path, hooks);
         }
-        const ids = await this.addressesMatching(resolved, path, filter, logical);
-        if (ids.length === 0) return [];
-        return this.updateMany<M>({ path, updates: ids.map(id => ({ id, values })) });
+        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids) => ids.length === 0
+            ? []
+            : driver.updateMany<M>({ path, updates: ids.map(id => ({ id, values })) }));
     }
 
     /**
@@ -2408,10 +2415,10 @@ export class PostgresBackendDriver implements DataDriver {
             }
             return deleted.length;
         }
-        const ids = await this.addressesMatching(resolved, path, filter, logical);
-        if (ids.length === 0) return 0;
-        await this.deleteMany<M>({ path, ids, hard });
-        return ids.length;
+        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids) => {
+            if (ids.length > 0) await driver.deleteMany<M>({ path, ids, hard });
+            return ids.length;
+        });
     }
 
     /**
@@ -2454,6 +2461,35 @@ export class PostgresBackendDriver implements DataDriver {
         const viewer = currentFieldViewer();
         if (viewer !== undefined) assertReadRequestReadable({ filter, logical }, { slug: table.slug }, viewer, this.registry);
         return table;
+    }
+
+    /**
+     * Run a filtered write that goes row by row over the rows its filter
+     * matches, in one transaction, with those rows locked.
+     *
+     * The rows are written by id, so the filter has to hold until they are:
+     * read, locked, and read again — a row another write moved out of the
+     * filter meanwhile is left alone, as `UPDATE … WHERE` would leave it.
+     * Only rows matching both times are written; one that came to match in
+     * between was never locked. A row the caller may read but not update is
+     * not locked (see `PersistService.lockRow`), and its write is refused.
+     */
+    private async onLockedMatches<T>(
+        table: RuntimeTable,
+        path: string,
+        filter: FilterValues<string> | undefined,
+        logical: LogicalCondition | undefined,
+        write: (driver: PostgresBackendDriver, ids: string[]) => Promise<T>
+    ): Promise<T> {
+        const run = async (driver: PostgresBackendDriver): Promise<T> => {
+            const matched = await driver.addressesMatching(table, path, filter, logical);
+            if (matched.length === 0) return write(driver, []);
+            await driver.dataService.getPersistService().lockRows(path, matched);
+            const still = new Set(await driver.addressesMatching(table, path, filter, logical));
+            return write(driver, matched.filter(id => still.has(id)));
+        };
+        // A caller's write is already in its transaction.
+        return "rollback" in this.db ? run(this) : this.inBatchTransaction(run);
     }
 
     /**
