@@ -462,6 +462,13 @@ function applyMap(property: MapProperty, field: AnyFieldCustomization, where: st
 }
 
 /**
+ * What each `dynamicProps` built below was written as. A layer applied later —
+ * a workspace's or a user's preferences — finds it here, so the form asks for
+ * it over the property as every layer left it.
+ */
+const writtenDynamicProps = new WeakMap<object, NonNullable<AnyFieldCustomization["dynamicProps"]>>();
+
+/**
  * One field's customization over its view-model property.
  *
  * @param property the property the table projected
@@ -478,11 +485,13 @@ function applyField(property: Property, field: AnyFieldCustomization, where: str
     if (field.metadata !== undefined) base.metadata = { ...base.metadata, ...field.metadata };
 
     const next = applyTyped(base, field, where);
-    if (field.dynamicProps !== undefined) {
+    const dynamicProps = field.dynamicProps
+        ?? (property.dynamicProps && writtenDynamicProps.get(property.dynamicProps));
+    if (dynamicProps !== undefined) {
         // What `dynamicProps` returns is a customization too: it is applied over
         // the customized property each time the form asks.
-        next.dynamicProps = (props: PropertyBuilderProps) => {
-            const delta = field.dynamicProps?.(props);
+        const resolve = (props: PropertyBuilderProps) => {
+            const delta = dynamicProps(props);
             if (!delta) return {};
             const { dynamicProps: _ignored, ...rest } = delta;
             void _ignored;
@@ -490,6 +499,8 @@ function applyField(property: Property, field: AnyFieldCustomization, where: str
             void _own;
             return applyField(settled, rest, where);
         };
+        writtenDynamicProps.set(resolve, dynamicProps);
+        next.dynamicProps = resolve;
     }
     return next;
 }

@@ -9,7 +9,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react";
-import type { AdminCollection, TableCustomizationOptions } from "@corabase/cms-types";
+import type { AdminCollection, AuthController, TableCustomizationOptions } from "@corabase/cms-types";
+import { resolveProperty } from "@corabase/cms-types";
 import type { TableDescriptor, UiTablePreferences } from "@corabase/types";
 import { col, defineTable } from "@corabase/types";
 import { compileTables } from "@corabase/common";
@@ -97,6 +98,23 @@ describe("the composition order", () => {
         const applied = applyUiPreferences(base, { fields: { status: { enumLabels: { draft: { label: "D", color: "#ff0000" } } } } });
         const status = applied.properties.status;
         expect(status.type === "string" && Array.isArray(status.enum) && status.enum[0]).toEqual(expect.not.objectContaining({ color: "#ff0000" }));
+    });
+});
+
+describe("a preference over what code declares for the same thing", () => {
+    it("keeps its label in a form whose field has dynamicProps, which still apply", () => {
+        const collection = compose({
+            code: { fields: { title: { dynamicProps: ({ values }) => values.status === "published" ? { readOnly: true } : undefined } } },
+            file: { fields: { title: { name: "File title", columnWidth: 320 } } },
+            workspace: { fields: { title: { name: "Headline" } } }
+        });
+        const authController: AuthController = { user: null, initialLoading: false, authLoading: false, signOut: async () => undefined, getAuthToken: async () => "", loginSkipped: false, extra: null, setExtra: () => undefined };
+        const inForm = (status: string) => resolveProperty({
+            property: collection.properties.title, propertyKey: "title", path: "posts", values: { status }, authController
+        });
+        expect(inForm("published")).toMatchObject({ name: "Headline", admin: { columnWidth: 320, readOnly: true } });
+        expect(inForm("draft")).toMatchObject({ name: "Headline" });
+        expect(inForm("draft")?.admin?.readOnly).toBeUndefined();
     });
 });
 
