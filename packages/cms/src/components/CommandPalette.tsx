@@ -44,6 +44,9 @@ export interface CommandPaletteItem {
     onSelect: () => void;
 }
 
+/** The groups, in the order the palette shows them. */
+const GROUP_ORDER: CommandPaletteItem["group"][] = ["collections", "navigation", "actions"];
+
 export interface CommandPaletteProps {
     /** Extra custom commands to include in the palette. */
     extraItems?: CommandPaletteItem[];
@@ -179,24 +182,24 @@ export function CommandPalette({ extraItems }: CommandPaletteProps = {}) {
 
     const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();
-        if (!q) return items;
-        return items.filter(
+        const matches = !q ? items : items.filter(
             (item) =>
                 item.label.toLowerCase().includes(q)
                 || (item.hint && item.hint.toLowerCase().includes(q))
                 || groupLabel(item.group).toLowerCase().includes(q)
         );
+        // In the order they are shown, which is the order the arrows walk.
+        return GROUP_ORDER.flatMap(group => matches.filter(item => item.group === group));
     }, [items, query, groupLabel]);
 
     const grouped = useMemo(() => {
-        const order: CommandPaletteItem["group"][] = ["collections", "navigation", "actions"];
         const map = new Map<CommandPaletteItem["group"], Array<{ item: CommandPaletteItem; flatIndex: number }>>();
         filtered.forEach((item, flatIndex) => {
             const list = map.get(item.group) ?? [];
             list.push({ item, flatIndex });
             map.set(item.group, list);
         });
-        return order
+        return GROUP_ORDER
             .filter((group) => (map.get(group)?.length ?? 0) > 0)
             .map((group) => ({ group, entries: map.get(group)! }));
     }, [filtered]);

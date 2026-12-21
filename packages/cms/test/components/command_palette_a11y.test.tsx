@@ -33,13 +33,18 @@ jest.mock("@corabase/app", () => {
     };
 });
 
+/** Views standing between the collections, for the test that adds them. */
+const interleavedViews: { type: string, slug: string, name: string, url: string }[] = [];
 jest.mock("../../src/hooks/navigation/contexts/NavigationStateContext", () => {
     const navigation = {
         topLevelNavigation: {
-            navigationEntries: [
-                { type: "collection", slug: "posts", name: "Posts", url: "/c/posts" },
-                { type: "collection", slug: "authors", name: "Authors", url: "/c/authors" }
-            ],
+            get navigationEntries() {
+                return [
+                    { type: "collection", slug: "posts", name: "Posts", url: "/c/posts" },
+                    ...interleavedViews,
+                    { type: "collection", slug: "authors", name: "Authors", url: "/c/authors" }
+                ];
+            },
             groups: []
         }
     };
@@ -120,5 +125,21 @@ describe("the command palette", () => {
             expect.stringContaining("«command_palette_switch_to_studio»"),
             expect.stringContaining("«command_palette_switch_to_dark»")
         ]);
+    });
+
+    it("walks its options with the arrows in the order they are shown", () => {
+        interleavedViews.push({ type: "view", slug: "reports", name: "Reports", url: "/reports" });
+        try {
+            const input = openPalette();
+            const options = within(screen.getByRole("listbox")).getAllByRole("option");
+            expect(options.map(option => option.textContent).slice(0, 3))
+                .toEqual([expect.stringContaining("Posts"), expect.stringContaining("Authors"), expect.stringContaining("Reports")]);
+            for (const option of options) {
+                expect(input.getAttribute("aria-activedescendant")).toBe(option.id);
+                fireEvent.keyDown(input, { key: "ArrowDown" });
+            }
+        } finally {
+            interleavedViews.length = 0;
+        }
     });
 });
