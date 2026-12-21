@@ -47,7 +47,7 @@ export function LastEditedByIndicator({
             const headers: Record<string, string> = { ...simulated };
             if (token) headers["Authorization"] = `Bearer ${token}`;
 
-            const url = `${apiBase}/data/${collection.slug}/${entityId}/history?limit=1&offset=0`;
+            const url = `${apiBase}/data/${collection.slug}/${encodeURIComponent(entityId)}/history?limit=1&offset=0`;
             const response = await fetch(url, { headers });
 
             if (response.ok) {

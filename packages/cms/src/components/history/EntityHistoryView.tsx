@@ -5,7 +5,7 @@ import { useRef, useEffect } from "react";
 import { cls, IconButton, Label, Tooltip, Typography } from "@corabase/ui";
 import { ErrorBoundary, HistoryIcon } from "@corabase/ui";
 import { EntityHistoryEntry } from "./EntityHistoryEntry";
-import { usePermissions, useSnackbarController, useTranslation } from "@corabase/app";
+import { ErrorView, usePermissions, useSnackbarController, useTranslation } from "@corabase/app";
 import { ConfirmationDialog } from "@corabase/app";
 import { useState } from "react";
 import { useHistory } from "../../hooks/useHistory";
@@ -38,6 +38,7 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
         entries,
         isLoading,
         hasMore,
+        error,
         loadMore,
         revert
     } = useHistory({
@@ -59,7 +60,9 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
         const currentContainer = containerRef.current;
         const currentLoadMore = loadMoreRef.current;
 
-        if (!currentContainer || !currentLoadMore || !hasMore || isLoading) return;
+        // A page that failed waits for Retry: asked again from here, it would
+        // be asked for as long as it fails.
+        if (!currentContainer || !currentLoadMore || !hasMore || isLoading || error) return;
 
         const observer = new IntersectionObserver(
             (observerEntries) => {
@@ -77,7 +80,7 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
         observer.observe(currentLoadMore);
 
         return () => observer.disconnect();
-    }, [hasMore, isLoading, entries.length, loadMore]);
+    }, [hasMore, isLoading, error, entries.length, loadMore]);
 
     if (!entity) {
         return <div className="flex items-center justify-center h-full">
@@ -144,7 +147,7 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
                 </div>
             )}
 
-            {!isLoading && entries.length === 0 && <>
+            {!isLoading && !error && entries.length === 0 && <>
                 <Label>
                     {t("history_empty") ?? "No history available"}
                 </Label>
@@ -180,6 +183,10 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
                     />
                 </div>
             ))}
+
+            {!isLoading && error && (
+                <ErrorView title={t("error_loading_data")} error={error} onRetry={loadMore}/>
+            )}
 
             {/* Load more sentinel */}
             {entries.length > 0 && (
