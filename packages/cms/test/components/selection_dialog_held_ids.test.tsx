@@ -176,4 +176,15 @@ describe("the multi-select picker, opened on a value", () => {
         await click("row one");
         expect(report.mock.calls.map(([, ids]) => ids)).toEqual([["1", "9", "2"], ["9", "2"]]);
     });
+
+    it("holds maxSelection for the checkbox as for the row, and still unticks", async () => {
+        const { reportedIds } = await openOn({ maxSelection: 1 });
+        await tick("one");
+        await tick("two");
+        await click("row two");
+        expect(reportedIds()).toEqual([["1"]]);
+        await tick("one");
+        await tick("two");
+        expect(reportedIds()).toEqual([["1"], [], ["2"]]);
+    });
 });

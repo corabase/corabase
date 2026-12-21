@@ -243,10 +243,13 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
     const rowSelectionController = useMemo(() => ({
         ...selectionController,
         toggleEntitySelection: (entity: Entity<M>, newSelectedState?: boolean) => {
+            const selected = selectionController.isEntitySelected(entity);
+            const adds = !selected && newSelectedState !== false;
+            if (adds && maxSelection && selectedEntities.length >= maxSelection) return;
             pickedRef.current = true;
             toggleEntitySelection(entity, newSelectedState);
         }
-    }), [selectionController, toggleEntitySelection]);
+    }), [selectionController, toggleEntitySelection, selectedEntities, maxSelection]);
 
     // By value: most call sites hand a new array on every render.
     const heldIds = useMemo(
