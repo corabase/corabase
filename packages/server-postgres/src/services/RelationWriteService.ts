@@ -1,5 +1,5 @@
-import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
-import { AnyPgColumn } from "drizzle-orm/pg-core";
+import { and, eq, inArray, not, or, sql, type SQL } from "drizzle-orm";
+import { AnyPgColumn, type PgTable } from "drizzle-orm/pg-core";
 import { JUNCTION_PIVOT_KEY, type ColumnDescriptor, type RelationDescriptor } from "@corabase/types";
 import { soleJoinCondition } from "@corabase/types";
 import type { RelationOfKind } from "@corabase/common";
@@ -8,7 +8,7 @@ import { DrizzleClient } from "../interfaces";
 import { DrizzleConditionBuilder } from "../utils/drizzle-conditions";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
-import { relationMisconfigured, parseIdValues } from "./collection-helpers";
+import { relationMisconfigured, parseIdValues, rowIdentityCondition } from "./collection-helpers";
 import {
     catalogueTableOf,
     columnKeyOf,
@@ -198,15 +198,93 @@ export class RelationWriteService {
     private async visibleTargets(
         owner: RuntimeTable,
         relation: RelationDescriptor,
-        parentId: string | number
+        parentId: string | number,
+        /** The target field the junction holds values of; its key when absent. */
+        joinField?: string
     ): Promise<VisibleTargets | undefined> {
         const condition = await this.reads.visibleTargetCondition(owner, relation, parentId);
         if (!condition) return undefined;
         const target = relationTarget(this.registry, relation);
         const table = catalogueTableOf(this.registry, target);
         const [idInfo] = keysOfTable(this.registry, target);
-        const idColumn = table[idInfo.fieldName as keyof typeof table] as AnyPgColumn;
+        const idColumn = table[(joinField ?? idInfo.fieldName) as keyof typeof table] as AnyPgColumn;
         return { table, idColumn, condition };
+    }
+
+    /**
+     * The rows of `target` that `ids` name, each by its whole key: the first
+     * column of a composite key is shared by rows nobody named.
+     */
+    private rowsNamed(target: RuntimeTable, targetTable: PgTable, ids: (string | number)[]): SQL {
+        const pks = keysOfTable(this.registry, target);
+        if (pks.length > 1) {
+            return sql`(${or(...ids.map(id => rowIdentityCondition(targetTable, pks, id, target.slug)))})`;
+        }
+        const idColumn = targetTable[pks[0].fieldName as keyof typeof targetTable] as AnyPgColumn;
+        return inArray(idColumn, ids.map(id => parseIdValues(id, pks)[pks[0].fieldName]));
+    }
+
+    /**
+     * Write a to-many `via`'s links: the junction holds, for each end, the
+     * column its chain joins on — one column of a composite key, or one that
+     * is no key at all — so that is the value written and compared.
+     */
+    private async writeViaMembership(
+        tx: DrizzleClient,
+        owner: RuntimeTable,
+        id: string | number,
+        target: RuntimeTable,
+        relation: RelationOfKind<"via">,
+        elements: RelationLinkElement[],
+        label: string
+    ): Promise<void> {
+        const binding = bindJoinPathJunction(
+            this.registry, relation.steps, owner.descriptor.table, target.descriptor.table, label
+        );
+        const [parentValue] = await this.joinedValues(tx, owner, binding.parentJoinColumn, [id], label);
+        const targetValues = await this.joinedValues(
+            tx, target, binding.targetJoinColumn, elements.map(element => element.id), label
+        );
+        const links = this.parsedLinks(target, elements, [], label)
+            .map((link, i) => ({ ...link, id: targetValues[i] }));
+        await applyJunctionMembership(
+            tx, binding, parentValue, links,
+            await this.visibleTargets(owner, relation, id, columnKeyOf(target, binding.targetJoinColumn))
+        );
+    }
+
+    /** The value of `column` in each row of `table` that `ids` name: read off the id when it is a key column. */
+    private async joinedValues(
+        tx: DrizzleClient,
+        table: RuntimeTable,
+        column: string,
+        ids: (string | number)[],
+        label: string
+    ): Promise<unknown[]> {
+        const field = columnKeyOf(table, column);
+        const pks = keysOfTable(this.registry, table);
+        if (pks.some(pk => pk.fieldName === field)) return ids.map(id => parseIdValues(id, pks)[field]);
+
+        const pgTable = catalogueTableOf(this.registry, table);
+        const values: unknown[] = [];
+        for (const id of ids) {
+            const [row]: Record<string, unknown>[] = await tx
+                .select()
+                .from(pgTable)
+                .where(rowIdentityCondition(pgTable, pks, id, table.slug))
+                .limit(1);
+            if (!row) throw ApiError.notFound(`No '${table.slug}' row '${id}' to link as '${label}'.`);
+            const value = row[field];
+            if (value === null || value === undefined) {
+                throw ApiError.badRequest(
+                    `Cannot write relation '${label}': '${table.slug}' row '${id}' has no value in '${field}', ` +
+                    "the column its `via` steps join on.",
+                    "RELATION_SOURCE_KEY_EMPTY"
+                );
+            }
+            values.push(value);
+        }
+        return values;
     }
 
     /** An id as the first key column of `table` holds it. */
@@ -259,19 +337,7 @@ export class RelationWriteService {
                 // One junction between the two ends. A longer chain was
                 // refused before the transaction began
                 // (`assertNoReadOnlyRelationValues`).
-                await applyJunctionMembership(
-                    tx,
-                    bindJoinPathJunction(
-                        this.registry,
-                        relation.steps,
-                        owner.descriptor.table,
-                        target.descriptor.table,
-                        label
-                    ),
-                    this.parsedId(owner, id),
-                    this.parsedLinks(target, elements, [], label),
-                    await this.visibleTargets(owner, relation, id)
-                );
+                await this.writeViaMembership(tx, owner, id, target, relation, elements, label);
             } else if (relation.kind === "manyToMany") {
                 await applyJunctionMembership(
                     tx,
@@ -338,11 +404,11 @@ export class RelationWriteService {
         const visible = await this.reads.visibleTargetCondition(owner, relation, id);
 
         if (targetEntityIds.length > 0) {
-            const parsedTargetIds = targetEntityIds.map(targetId => parseIdValues(targetId, targetPks)[targetIdInfo.fieldName]);
+            const named = this.rowsNamed(target, targetTable, targetEntityIds);
             await tx
                 .update(targetTable)
                 .set({ [fkField]: null })
-                .where(and(eq(fkCol, parentKeyValue), notInArray(targetIdCol as AnyPgColumn, parsedTargetIds), visible));
+                .where(and(eq(fkCol, parentKeyValue), not(named), visible));
 
             // Only the rows not already pointing here: rewriting a link that
             // is already in place is a statement and a change event for nothing.
@@ -350,7 +416,7 @@ export class RelationWriteService {
                 .update(targetTable)
                 .set({ [fkField]: parentKeyValue })
                 .where(and(
-                    inArray(targetIdCol as AnyPgColumn, parsedTargetIds),
+                    named,
                     sql`${fkCol} IS DISTINCT FROM ${parentKeyValue}`,
                     visible
                 ));
@@ -413,7 +479,6 @@ export class RelationWriteService {
 
                 const targetTable = catalogueTableOf(this.registry, target);
                 const targetPks = keysOfTable(this.registry, target);
-                const targetIdInfo = targetPks[0];
                 const fkField = columnKeyOf(target, relation.foreignKey);
                 const foreignKeyColumn = targetTable[fkField as keyof typeof targetTable] as AnyPgColumn;
                 if (!foreignKeyColumn) {
@@ -444,17 +509,16 @@ export class RelationWriteService {
                         .set({ [fkField]: null })
                         .where(and(eq(foreignKeyColumn, sourceKeyValue), visible));
                 } else {
-                    let parsedNewTargetId: unknown;
+                    let named: SQL;
                     try {
-                        parsedNewTargetId = parseIdValues(newValue as string | number, targetPks)[targetIdInfo.fieldName];
+                        named = rowIdentityCondition(targetTable, targetPks, newValue as string | number, target.slug);
                     } catch (error) {
                         throw ApiError.badRequest(
                             `Cannot link '${label}' to ${JSON.stringify(newValue)}: ` +
                             `${error instanceof Error ? error.message : String(error)}`
                         );
                     }
-                    const targetIdField = targetTable[targetIdInfo.fieldName as keyof typeof targetTable] as AnyPgColumn;
-                    const pointAt = [eq(targetIdField, parsedNewTargetId), ...(visible ? [visible] : [])];
+                    const pointAt = [named, ...(visible ? [visible] : [])];
                     const missing = `No '${target.slug}' row '${String(newValue)}' to link as '${label}'.`;
 
                     // Before anything is unlinked: a row that is not there for
@@ -521,21 +585,13 @@ export class RelationWriteService {
 
         const label = `${owner.slug}.${relation.name}`;
         try {
-            const binding = bindJoinPathJunction(this.registry, relation.steps, sourceTableName, targetTableName, label);
-
             const elements = Array.isArray(newValue)
                 ? relationLinkElements(newValue, relation.name, owner.slug)
                 : newValue === null || newValue === undefined
                     ? []
                     : relationLinkElements([newValue], relation.name, owner.slug);
 
-            await applyJunctionMembership(
-                tx,
-                binding,
-                this.parsedId(owner, sourceEntityId),
-                this.parsedLinks(target, elements, [], label),
-                await this.visibleTargets(owner, relation, sourceEntityId)
-            );
+            await this.writeViaMembership(tx, owner, sourceEntityId, target, relation, elements, label);
         } catch (error) {
             logger.error(`Failed to update inverse \`via\` relation '${relation.name}'`, { error: error });
             throw error;
@@ -566,8 +622,6 @@ export class RelationWriteService {
             const target = relationTarget(this.registry, relation);
             const targetTable = catalogueTableOf(this.registry, target);
             const targetPks = keysOfTable(this.registry, target);
-            const targetIdInfo = targetPks[0];
-            const targetIdCol = targetTable[targetIdInfo.fieldName as keyof typeof targetTable] as AnyPgColumn;
 
             const { targetFKColName: targetFKColumn, parentSourceColName: parentSourceColumn } =
                 this.resolveJoinPathWriteMapping(parent.descriptor.table, relation);
@@ -575,10 +629,7 @@ export class RelationWriteService {
             const parentSourceColName = columnKeyOf(parent, parentSourceColumn);
             const parentTable = catalogueTableOf(this.registry, parent);
             const parentPks = keysOfTable(this.registry, parent);
-            const parentIdInfo = parentPks[0];
-            const parsedParentId = parseIdValues(parentId, parentPks)[parentIdInfo.fieldName];
 
-            const parentIdCol = parentTable[parentIdInfo.fieldName as keyof typeof parentTable] as AnyPgColumn;
             const parentSourceCol = parentTable[parentSourceColName as keyof typeof parentTable] as AnyPgColumn;
             const targetFKCol = targetTable[targetFKColName as keyof typeof targetTable] as AnyPgColumn;
 
@@ -601,7 +652,7 @@ export class RelationWriteService {
             const parentRows = await tx
                 .select({ val: parentSourceCol })
                 .from(parentTable)
-                .where(eq(parentIdCol, parsedParentId))
+                .where(rowIdentityCondition(parentTable, parentPks, parentId, parent.slug))
                 .limit(1);
             if (parentRows.length === 0) continue;
             const parentFKValue = parentRows[0].val as string | number | null;
@@ -617,7 +668,7 @@ export class RelationWriteService {
                 continue;
             }
 
-            const parsedTargetId = parseIdValues(newTargetId, targetPks)[targetIdInfo.fieldName];
+            const named = rowIdentityCondition(targetTable, targetPks, newTargetId, target.slug);
 
             if (parentFKValue !== null && parentFKValue !== undefined) {
                 // Clear the link from whichever target row holds it now.
@@ -636,7 +687,7 @@ export class RelationWriteService {
             // Now set the FK on the target row
             await tx.update(targetTable)
                 .set({ [targetFKColName]: parentFKValue })
-                .where(and(eq(targetIdCol, parsedTargetId), visible));
+                .where(and(named, visible));
         }
     }
 

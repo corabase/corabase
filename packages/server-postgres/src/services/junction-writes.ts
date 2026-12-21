@@ -140,6 +140,15 @@ const tablePart = (spec: string | string[]): string | undefined => {
 };
 
 /**
+ * A `via` junction, with the SQL column of each end its links hold values of:
+ * the one the step names, which need not be that table's key.
+ */
+export interface JoinPathJunctionBinding extends JunctionBinding {
+    parentJoinColumn: string;
+    targetJoinColumn: string;
+}
+
+/**
  * The junction a `via` relation reaches through, from either end.
  *
  * A step is `{ table: T, on: { from, to } }` where `from` names a column on
@@ -153,7 +162,7 @@ export function bindJoinPathJunction(
     parentTableName: string,
     targetTableName: string,
     label: string
-): JunctionBinding {
+): JoinPathJunctionBinding {
     const junctionName = joinPath
         .map(step => step.table)
         .find(table => table !== parentTableName && table !== targetTableName);
@@ -169,6 +178,8 @@ export function bindJoinPathJunction(
 
     let parentColumnName: string | undefined;
     let targetColumnName: string | undefined;
+    let parentJoinColumn: string | undefined;
+    let targetJoinColumn: string | undefined;
     let previousTable = parentTableName;
 
     for (const step of joinPath) {
@@ -180,18 +191,22 @@ export function bindJoinPathJunction(
         // other side say which end of the relation this step reached.
         if (toTable === junctionName && fromTable === parentTableName) {
             parentColumnName = columnPart(on.to);
+            parentJoinColumn = columnPart(on.from);
         } else if (fromTable === junctionName && toTable === parentTableName) {
             parentColumnName = columnPart(on.from);
+            parentJoinColumn = columnPart(on.to);
         } else if (toTable === junctionName && fromTable === targetTableName) {
             targetColumnName = columnPart(on.to);
+            targetJoinColumn = columnPart(on.from);
         } else if (fromTable === junctionName && toTable === targetTableName) {
             targetColumnName = columnPart(on.from);
+            targetJoinColumn = columnPart(on.to);
         }
 
         previousTable = step.table;
     }
 
-    if (!parentColumnName || !targetColumnName) {
+    if (!parentColumnName || !targetColumnName || !parentJoinColumn || !targetJoinColumn) {
         throw misconfigured(
             label,
             `its \`via\` chain does not connect '${parentTableName}' and '${targetTableName}' through '${junctionName}'`
@@ -209,7 +224,9 @@ export function bindJoinPathJunction(
         label,
         // A `via` reaches through a table it did not declare, so there is no
         // `pivot` to read and nothing to write beyond the keys.
-        payload: []
+        payload: [],
+        parentJoinColumn,
+        targetJoinColumn
     };
 }
 
