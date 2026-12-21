@@ -295,7 +295,10 @@ function CollectionPanelInner({
             )}
             <RowActionsContext.Provider value={rowActionsScope}>
                 <ViewTitleReportContext.Provider value={titleReport}>
+                    {/* Another collection is another view: the rows ticked, the
+                        filter and the sort belong to the one they were made in. */}
                     <ResolvedCollectionView
+                        key={path ?? mergedCollection.slug}
                         {...mergedCollection}
                         collectionOverrides={overrides}
                         {...(highlightedIds !== undefined && { highlightedIds })}
