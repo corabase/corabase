@@ -126,6 +126,12 @@ describe("a preference over what code declares for the same thing", () => {
         expect(shown.properties.title.admin).toMatchObject({ hideFromCollection: false, disabled: false });
         expect(compose({ workspace: { kanban } }).properties.title.admin).toMatchObject({ hideFromCollection: true, disabled: true });
     });
+
+    it("sets the display slots it names and keeps the others", () => {
+        const image = () => "https://example.com/cover.png";
+        const collection = compose({ code: { display: { title: "title", image } }, workspace: { display: { title: "status" } } });
+        expect(collection.display).toEqual({ title: "status", image });
+    });
 });
 
 describe("the user's layer, last", () => {

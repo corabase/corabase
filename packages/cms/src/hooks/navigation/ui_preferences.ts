@@ -12,7 +12,8 @@
  *   dropped) rather than trusted;
  * - registered keys (`entityActions`, `entityViews`, `customViews`) are added
  *   beside what the code declares, not instead of it: code can hold objects a
- *   preference cannot, and a preference must not delete them.
+ *   preference cannot, and a preference must not delete them. A `display`
+ *   preference likewise sets the slots it names and keeps the others.
  */
 import type { AnyFieldCustomization, EnumLabel, TableCustomizationOptions, UserConfigurationPersistence, EnumValueConditions, PropertyConditions, ColorKey } from "@corabase/cms-types";
 import type { UiFieldPreferences, UiPreferences, UiTablePreferences } from "@corabase/types";
@@ -137,7 +138,7 @@ function keepCodeEntries(before: TableCollection, after: TableCollection, prefer
         Reflect.set(out, key, merged);
         if (out.admin) out.admin = { ...out.admin, [key]: merged };
     }
-    return out;
+    return preferences.display ? { ...out, display: { ...before.display, ...after.display } } : out;
 }
 
 /**
