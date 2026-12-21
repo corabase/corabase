@@ -27,6 +27,8 @@
 - **A sign-out, a profile update or an email change that answers late no longer touches the account that signed in meanwhile.** A slow `signOut()` or `revokeAllSessions()` ended the session that had just started, and `updateUser()` or `changeEmail()` wrote the first account's user onto the second one's session.
 - **A sign-in that is refused says as much as a refused read.** Errors from the auth calls now carry `retryAfterSeconds`, `requestId` and, when a proxy answered without one, the `code` for the status. A `200` that holds no session, such as an app's `index.html`, is a `CorabaseApiError` with `INVALID_JSON_RESPONSE` instead of a `TypeError`.
 - **A response cut off while it was being read is a `NETWORK_ERROR`.** It was taken for an empty body, so `create()` resolved to `{}` and the offline client treated the write as done.
+- **The first `listen()` after a sign-out works.** `signOut()` left the realtime client believing it was still connected, so a visitor's next subscription was written to a socket that was still opening, failed with "Failed to send message", and was never sent again.
+- **A realtime request does not outlive the account that made it.** One waiting to be sent when its account signed out was sent as whoever signed in next. It is now rejected with `CONNECTION_LOST`, and so is one already sent, at once instead of after 30 seconds.
 
 ### Security
 

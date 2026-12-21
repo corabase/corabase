@@ -661,6 +661,7 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
                 // should reconnect anonymously. It also drops what the socket
                 // cached, so none of it is replayed to whoever comes next.
                 ws.disconnect();
+                ws.refuseQueuedRequests();
             } else if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
                 // `USER_UPDATED` included: a guest that becomes an account
                 // keeps its uid and gets a token without the guest claim, and
@@ -675,9 +676,13 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
                     // account on open, and re-sends every live subscription and
                     // channel as it. Only when there was a socket, for the same
                     // reason as below.
+                    const switched = realtimeUid !== null;
                     realtimeUid = uid;
                     const hadSocket = ws.hasSocket;
                     ws.disconnect();
+                    // What was asked before anyone was known to be signed in
+                    // (a page load, the session still being restored) waits on.
+                    if (switched) ws.refuseQueuedRequests();
                     if (hadSocket) ws.ensureConnected();
                     return;
                 }
