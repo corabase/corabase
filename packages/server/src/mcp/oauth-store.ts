@@ -19,11 +19,12 @@
  * — one use, and a second use kills the family — be stated once.
  */
 import type { DataDriver } from "@corabase/types";
-import { isSQLAdmin } from "@corabase/types";
+import { isSQLAdmin, scopesBeyond } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
 import { logger } from "../utils/logger.js";
 import { createDdlBootstrapper, provisioningExec, type SqlExec } from "../boot/ddl-bootstrap.js";
 import { sha256Hex } from "../utils/portable-crypto.js";
+import { scopeList, upgradeStoredMcpScope } from "./oauth-metadata.js";
 
 const CLIENTS = "cora.oauth_clients";
 const CODES = "cora.oauth_authorization_codes";
@@ -185,7 +186,14 @@ export interface OAuthStore {
     revokeTokenForClient(token: string, clientId: string): Promise<boolean>;
 
     /**
-     * Remember that this person approved this client for this scope.
+     * Remember that this person approved this client for this scope, and end
+     * what it holds beyond that.
+     *
+     * One consent is kept per person and client, and it is what "connected
+     * apps" shows. A refresh token or a code from an earlier consent whose
+     * scope the new one does not cover would go on renewing what the person
+     * has just declined to give, listed as the narrower scope. One it does
+     * cover stays: the same client may run on several of their devices.
      *
      * Written, listed and revoked — but never *read* to skip the consent
      * screen, and that omission is deliberate. Skipping requires knowing who
@@ -664,6 +672,28 @@ export function createOAuthStore(
         },
 
         async recordConsent(uid, clientId, scope) {
+            const approved = scopeList(upgradeStoredMcpScope(scope));
+            const beyond = (rows: Array<Record<string, unknown>>) => rows
+                .map(row => String(row.scope))
+                .filter(held => scopesBeyond(scopeList(upgradeStoredMcpScope(held)), approved).length > 0);
+            // Codes before tokens, as in `revokeGrant`. Asked again until there
+            // is nothing wider: a refresh under way can store one more, under a
+            // scope of its own.
+            const codes = beyond(await exec(
+                `SELECT DISTINCT scope FROM ${CODES} WHERE uid = $1 AND client_id = $2`, [uid, clientId]
+            ));
+            if (codes.length > 0) {
+                await exec(`DELETE FROM ${CODES} WHERE uid = $1 AND client_id = $2 AND scope = ANY($3::text[])`, [uid, clientId, codes]);
+            }
+            for (;;) {
+                const tokens = beyond(await exec(
+                    `SELECT DISTINCT scope FROM ${REFRESH} WHERE uid = $1 AND client_id = $2 AND revoked_at IS NULL`,
+                    [uid, clientId]
+                ));
+                if (tokens.length === 0) break;
+                const ended = await revokeTokens("uid = $1 AND client_id = $2 AND scope = ANY($3::text[])", [uid, clientId, tokens]);
+                logger.info("[oauth] Ended an application's earlier, wider grant", { uid, clientId, ended });
+            }
             await exec(
                 `INSERT INTO ${CONSENTS} (uid, client_id, scope)
                  VALUES ($1, $2, $3)

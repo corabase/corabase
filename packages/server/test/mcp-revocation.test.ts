@@ -193,6 +193,19 @@ describe("disconnecting", () => {
     });
 });
 
+describe("approving an application again for less", () => {
+    it("ends what the earlier approval gave it", async () => {
+        const { app } = buildApp();
+        const wide = await connectedClient(app, { scope: "data:read data:write data:delete" });
+        const { code, verifier } = await authorize(app, { clientId: wide.clientId, scope: "data:read" });
+        const { body } = await redeem(app, wide.clientId, code, verifier);
+
+        const old = await refreshWith(app, wide.clientId, wide.refreshToken);
+        expect([old.status, (await old.json() as { scope?: string }).scope]).toEqual([400, undefined]);
+        expect((await refreshWith(app, wide.clientId, String(body.refresh_token))).status).toBe(200);
+    });
+});
+
 describe("a refresh under way when its grant is revoked", () => {
     // The endpoint spends the token, then stores the next one. Whatever kills
     // the grant in between used to miss the one still on its way, which then

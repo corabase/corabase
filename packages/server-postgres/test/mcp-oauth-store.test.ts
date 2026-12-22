@@ -466,6 +466,50 @@ describe("consent and grants", () => {
         expect(grants[0].scope).toBe("data:read data:write data:delete");
     });
 
+    describe("a second consent", () => {
+        const WIDE = "data:read data:write data:delete";
+        const hold = async (token: string, scope: string, over: Partial<typeof REFRESH_RECORD> = {}) =>
+            store.saveRefreshToken(token, { ...REFRESH_RECORD, family: `fam-${token}`, scope, ...over }, soon());
+        const lives = async (...tokens: string[]) => {
+            const live: string[] = [];
+            for (const token of tokens) if (await store.peekRefreshToken(token)) live.push(token);
+            return live;
+        };
+
+        it("ends the earlier grant's wider tokens and codes, and keeps what it covers", async () => {
+            await store.recordConsent("user-1", "mcp_abc", WIDE);
+            await hold("wide", WIDE);
+            await hold("legacy-wide", "mcp:read mcp:write");
+            await hold("same", "data:read");
+            await hold("legacy-same", "mcp:read");
+            await hold("narrower", "data:read:posts");
+            await hold("another-client", WIDE, { clientId: "mcp_two" });
+            await hold("another-person", WIDE, { uid: "user-2" });
+            await store.saveAuthorizationCode("wide-code", { ...CODE_RECORD, scope: WIDE }, soon());
+            await store.saveAuthorizationCode("this-code", CODE_RECORD, soon());
+
+            await store.recordConsent("user-1", "mcp_abc", "data:read");
+
+            expect(await lives("wide", "legacy-wide", "same", "legacy-same", "narrower", "another-client", "another-person"))
+                .toEqual(["same", "legacy-same", "narrower", "another-client", "another-person"]);
+            expect(await store.consumeAuthorizationCode("wide-code")).toBeNull();
+            expect(await store.consumeAuthorizationCode("this-code")).not.toBeNull();
+        });
+
+        it("ends nothing when it widens the grant", async () => {
+            await hold("narrow", "data:read");
+            await store.recordConsent("user-1", "mcp_abc", WIDE);
+            expect(await lives("narrow")).toEqual(["narrow"]);
+        });
+
+        it("ends a wider refresh under way", async () => {
+            await hold("wide", WIDE);
+            await store.consumeRefreshToken("wide");
+            await store.recordConsent("user-1", "mcp_abc", "data:read");
+            expect(await store.saveRefreshToken("next", { ...REFRESH_RECORD, scope: WIDE }, soon(), { refreshToken: "wide" })).toBe(false);
+        });
+    });
+
     it("counts only live refresh tokens", async () => {
         await store.recordConsent("user-1", "mcp_abc", "data:read");
         await store.saveRefreshToken("live", REFRESH_RECORD, soon());

@@ -16,7 +16,7 @@
  */
 import type { McpAppCompilerSource as McpRouteConfigAppCompiler } from "../../src/mcp/mcp-apps";
 import { Hono } from "hono";
-import type { AuthAdapter, DataDriver, TableDescriptor } from "@corabase/types";
+import { scopesBeyond, type AuthAdapter, type DataDriver, type TableDescriptor } from "@corabase/types";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { compileTables, type AnySchemaDef } from "@corabase/common";
 import { collectionsToTableDefs } from "@corabase/common/migrate";
@@ -121,6 +121,10 @@ export function memoryStore(): OAuthStore {
         },
 
         async recordConsent(uid, clientId, scope) {
+            const beyond = (record: { uid: string; clientId: string; scope: string }) => record.uid === uid && record.clientId === clientId
+                && scopesBeyond(record.scope.split(" "), scope.split(" ")).length > 0;
+            for (const [code, { record }] of codes) if (beyond(record)) codes.delete(code);
+            for (const entry of refresh.values()) if (beyond(entry.record)) entry.revoked = true;
             consents.set(`${uid}:${clientId}`, { scope, grantedAt: new Date().toISOString() });
         },
 

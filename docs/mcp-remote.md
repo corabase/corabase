@@ -273,6 +273,10 @@ hour — these are self-contained JWTs verified with no database round trip, whi
 is what makes `/mcp` cheap. The endpoint says so in its response rather than
 implying an instant cut-off.
 
+Approving an application again replaces what it held: refresh tokens and codes
+from an earlier consent end when their scope goes beyond the new one, so the
+scope the list shows is the most any of its tokens can do.
+
 There is no built-in UI for this. It is an API for the application to render.
 
 ## The tables
