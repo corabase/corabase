@@ -2428,6 +2428,7 @@ export interface CorabaseTranslations {
     studio_logs_denied_title?: string;
     studio_logs_denied_hint?: string;
     studio_logs_empty?: string;
+    studio_logs_only_noise?: string;
     studio_logs_new_entries_one?: string;
     studio_logs_new_entries?: string;
     studio_logs_copy_visible?: string;
