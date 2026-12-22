@@ -34,16 +34,20 @@ The first argument is one of:
   migration that does not run stops the command with its file and line, and
   nothing is written.
 - **A connection string**, as the `postgres` role. Use this when the database
-  has changes no migration holds.
+  has changes no migration holds. The connection is encrypted unless the URL says
+  `sslmode=disable` or names this machine. Supabase signs its own certificates,
+  so one is checked only with `sslmode=verify-full&sslrootcert=<file>`.
 
 The source is only read. A database gets one read-only transaction, which is
 rolled back.
 
 The second argument is the project's directory (`./corabase-app` by default). A
 new one is scaffolded first. In an existing Corabase project the new files are
-added; if one of them is already there with other contents, the command names it
-and writes nothing, unless you pass `--force`. An existing `.env` is never
-changed.
+added. The accounts, storage and resources files `cora init` wrote are replaced
+if nobody has edited them. If any other file is already there with other
+contents, the command names it and writes nothing, unless you pass `--force`,
+which keeps your version as `<file>.before-migration`. An existing `.env` is
+never changed.
 
 ## Options
 
@@ -51,8 +55,13 @@ changed.
 |---|---|
 | `--dry-run` | Prints the report and writes nothing |
 | `--json` | Prints the report as one JSON document |
-| `--force` | Replaces files the project already has. `backend/schema/index.ts` is merged, not replaced |
+| `--force` | Replaces files the project already has, keeping a copy of each. `backend/schema/index.ts` is merged, not replaced |
 | `--expose-schema <name>` | Lets requests reach this schema's tables too, under their policies. Repeat it for several |
+
+The command exits 0 when it wrote the project (or, with `--dry-run`, planned it),
+even when things are left for a person. A script reads `items` in `--json` and
+looks for an `outcome` of `needs-a-person` or `not-carried`. It exits 1 when
+nothing was written.
 
 ## What it writes
 
@@ -62,7 +71,8 @@ changed.
 | Policies | the table's `rls` |
 | `auth.users` | an accounts table: `cora.users`, or `cora.auth_users` when the source has a table called `users` |
 | Functions and triggers | `backend/sql/10-functions.sql` and `20-triggers.sql` |
-| Other indexes, multi-column foreign keys, defaults that call a function | `backend/sql/30-constraints.sql` |
+| Other indexes, `EXCLUDE` constraints, multi-column foreign keys, defaults that call a function | `backend/sql/30-constraints.sql` |
+| Turning the carried triggers off and on around loading the rows | `backend/sql/_before-rows.sql` and `_after-rows.sql` |
 | Buckets, and the policies on `storage.objects` | `backend/resources.ts` and `backend/storage.ts` |
 | What has to be ported by hand | `backend/sql/_drafts.sql`, commented out |
 | The report | `SUPABASE-MIGRATION.md` |
@@ -94,6 +104,13 @@ are left out of the table's rules.
 Administrators are new: Corabase's `admin` role reads and writes every table,
 the closed ones included. No imported account is given that role.
 
+A policy that uses `auth.email()` admits a caller only once their address is
+verified, and never a guest: anybody can register with an address that is not
+theirs. An imported account keeps the state it had.
+
+When the source does not say which schemas its API served, the command assumes
+`public` and the report says so.
+
 ## What needs a person
 
 - **Functions** that use Supabase's own schemas (`auth.users`, `net`, `vault`),
@@ -106,12 +123,22 @@ the closed ones included. No imported account is given that role.
 - **Views, scheduled jobs and edge functions.** They are listed, not converted.
 - **Storage policies** that test more than the bucket and a folder named after
   the caller. What they allowed is for administrators only.
+- **Private buckets with files under `public/`.** Corabase serves a key that
+  starts with `public/` to anyone, in every bucket. Move those files before you
+  copy them. The report counts them when it reads a live database.
+- **Accounts that are banned, deleted, guests or without an email**, which the
+  export in the report leaves out, and second factors, which are not imported.
+- **Bucket size and file type limits**, and foreign keys that are deferrable.
 
-A key found inside a function is removed from every file the command writes.
+Values that look like credentials are removed from every file and from the
+report: known key formats, and what follows a header, variable or URL parameter
+named after one (`Authorization`, `apikey`, `…_token`, `…_secret`). A credential
+that looks like an ordinary word can get past this, so read the report before you
+share it.
 
-These are listed as not carried: tables with no primary key, partitions, the
-second of two tables with one name in different schemas, and policies on
-`realtime.messages`.
+These are listed as not carried: tables with no primary key, partitions, a table
+called `index`, the second of two tables whose names differ only by schema or by
+case, and policies on `realtime.messages`.
 
 ## After it
 
@@ -124,6 +151,10 @@ cora db push
 
 Use `cora db push` the first time, not `cora db generate` and `cora db migrate`.
 A migration does not run `backend/sql`, and policies can call functions from it.
+
+Then follow "Next steps" in the report. It has the commands for the accounts and
+the rows, with every schema that has tables and with the carried triggers off
+while the rows load.
 
 Never point `DATABASE_URL` at the Supabase database: a push changes the database
 it is given.

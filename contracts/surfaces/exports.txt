@@ -1130,8 +1130,8 @@ interface SqlFile { hash, name, sql }
 interface SqlFilesPlan { apply, removed, unchanged }
 interface SqlFilesSession { query }
 interface SubscriptionAuthContext { claims, isAnonymous, roles, uid }
-interface SupabaseCatalogue { allPolicies, buckets, cronJobs, exposedSchemas, extensionObjects, extensionTables, extensions, functions, grants, realtimeTables, roleMembers, schemas, sequences, storagePolicies, triggers, types, users, views }
-interface SupabaseMigration { accounts, exposedSchemas, files, items }
+interface SupabaseCatalogue { accountExceptions, allPolicies, buckets, cronJobs, exposedSchemas, extensionObjects, extensionTables, extensions, foreignKeys, functions, grants, indexObjects, realtimeTables, roleMembers, schemas, sequences, storagePolicies, triggers, types, users, views }
+interface SupabaseMigration { accounts, exposedSchemas, files, items, rows }
 interface SupabaseMigrationOptions { exposedSchemas }
 interface TableRegistryInterface { addMutationListener, getTable, setGlobalHooks, setTableHooks }
 interface TargetCorabaseSchemas { cora, legacySchema }

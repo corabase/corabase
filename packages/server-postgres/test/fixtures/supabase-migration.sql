@@ -184,7 +184,7 @@ CREATE TABLE public.no_email (id uuid PRIMARY KEY);
 ALTER TABLE public.no_email ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "without one" ON public.no_email FOR SELECT USING ((SELECT auth.email()) IS NULL);
 CREATE ROLE staff NOLOGIN;
-GRANT staff TO authenticated;
+GRANT staff TO authenticated WITH INHERIT TRUE;
 CREATE TABLE public.shifts (id uuid PRIMARY KEY, owner uuid);
 ALTER TABLE public.shifts ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "staff" ON public.shifts TO staff USING (true);
