@@ -849,7 +849,8 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     const webhookMutationListener = {
         // Only the tables a webhook names: every other table keeps the
         // driver's fast write paths.
-        watches: (slug: string): boolean => activeWebhookDispatcher?.watchesTable(slug) ?? false,
+        watches: (slug: string): boolean =>
+            activeWebhookDispatcher?.watchesTable(slug, tableRegistry.get(slug)?.schema) ?? false,
         afterSave: async (props: Parameters<NonNullable<TableHooks["afterSave"]>>[0]) => {
             if (!activeWebhookDispatcher) return;
             const event = props.status === "existing" ? "UPDATE" : "INSERT";
@@ -858,7 +859,8 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 event,
                 String(props.id),
                 props.values,
-                props.previousValues
+                props.previousValues,
+                props.table.schema
             );
         },
         afterDelete: async (props: Parameters<NonNullable<TableHooks["afterDelete"]>>[0]) => {
@@ -867,7 +869,9 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 props.table.slug,
                 "DELETE",
                 String(props.id),
-                props.values
+                props.values,
+                undefined,
+                props.table.schema
             );
         }
     };
@@ -3204,7 +3208,8 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             const historyRoutes = createHistoryRoutes({
                 historyService: historyConfigResult.historyService,
                 tables: () => ({ descriptors: tableRegistry.list() }),
-                driver: defaultDriver
+                driver: defaultDriver,
+                authAdapter
             });
             dataRouter.route("/", historyRoutes);
         }

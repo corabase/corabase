@@ -114,6 +114,38 @@ events: ["INSERT"] })]);
             expect(results[0].success).toBe(true);
         });
 
+        it("matches every table and every event for a webhook on \"*\"", async () => {
+            const dispatcher = makeDispatcher();
+            dispatcher.setWebhooks([
+                makeWebhook({ id: "table", table: "*", events: ["INSERT"] }),
+                makeWebhook({ id: "event", table: "orders", events: ["*"] })
+            ]);
+            mockFetch.mockImplementation(async () => respond(200));
+            const reached = async (table: string, event: "INSERT" | "UPDATE" | "DELETE") =>
+                (await dispatcher.onEntityChange(table, event, "1", { id: "1" })).map(r => r.webhookId);
+
+            expect(dispatcher.watchesTable("anything")).toBe(true);
+            expect(await reached("orders", "INSERT")).toEqual(["table", "event"]);
+            expect(await reached("orders", "DELETE")).toEqual(["event"]);
+            expect(await reached("posts", "INSERT")).toEqual(["table"]);
+            expect(await reached("posts", "DELETE")).toEqual([]);
+        });
+
+        it("leaves Corabase's own tables out of \"*\", and sends them to a webhook that names one", async () => {
+            const dispatcher = makeDispatcher();
+            mockFetch.mockImplementation(async () => respond(200));
+            dispatcher.setWebhooks([makeWebhook({ id: "all", table: "*" })]);
+            expect(dispatcher.watchesTable("users", "cora")).toBe(false);
+            expect(await dispatcher.onEntityChange("users", "INSERT", "1", { id: "1" }, null, "cora")).toEqual([]);
+            // A table of the same name in the project's own schema is the project's.
+            expect(dispatcher.watchesTable("users", "public")).toBe(true);
+
+            dispatcher.setWebhooks([makeWebhook({ id: "all", table: "*" }), makeWebhook({ id: "named", table: "users" })]);
+            expect(dispatcher.watchesTable("users", "cora")).toBe(true);
+            const results = await dispatcher.onEntityChange("users", "INSERT", "1", { id: "1" }, null, "cora");
+            expect(results.map(r => r.webhookId)).toEqual(["named"]);
+        });
+
         it("does not match different table", async () => {
             const dispatcher = makeDispatcher();
             dispatcher.setWebhooks([makeWebhook({ table: "users" })]);

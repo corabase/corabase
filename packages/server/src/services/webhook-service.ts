@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "crypto";
+import { CORABASE_INTERNAL_SCHEMAS } from "@corabase/common";
 import { BlockedUrlError } from "./outbound-url-guard";
 import { createOutboundPost, type OutboundPost, type OutboundResponse } from "./outbound-post";
 import { logger } from "../utils/logger";
@@ -24,9 +25,26 @@ export interface WebhookConfig {
     url: string;
     secret?: string;
     headers?: Record<string, string>;
+    /** `INSERT`, `UPDATE`, `DELETE`, or `*` for all three. */
     events: string[];
+    /** The table's slug, or `*` for every table but Corabase's own — see {@link watches}. */
     table: string;
     enabled: boolean;
+}
+
+/**
+ * Whether `webhook` listens to the table `table`, stored in the Postgres schema
+ * `schema` when the caller knows it.
+ *
+ * `*` leaves out the tables in `cora` (and in the other schemas Corabase treats
+ * as internal): users, sessions, API keys. Somebody who asks for "all tables"
+ * means the project's own, and must not find out from their receiver's logs
+ * that every account's row went there too. A webhook that names such a table
+ * still gets it.
+ */
+function watches(webhook: WebhookConfig, table: string, schema?: string): boolean {
+    if (webhook.table === table) return true;
+    return webhook.table === "*" && !(schema !== undefined && CORABASE_INTERNAL_SCHEMAS.includes(schema));
 }
 
 export interface WebhookDeliveryResult {
@@ -172,9 +190,12 @@ export class WebhookDispatcher {
         this.webhooks = webhooks.filter(w => w.enabled);
     }
 
-    /** Whether any enabled webhook listens to the table `table` (by slug). */
-    watchesTable(table: string): boolean {
-        return this.webhooks.some(w => w.table === table);
+    /**
+     * Whether any enabled webhook listens to the table `table` (by slug). With
+     * its Postgres `schema`, a webhook on `*` does not count for Corabase's own.
+     */
+    watchesTable(table: string, schema?: string): boolean {
+        return this.webhooks.some(w => watches(w, table, schema));
     }
 
     /**
@@ -189,15 +210,19 @@ export class WebhookDispatcher {
      * as the slowest receiver takes to answer — up to ~36s across three
      * attempts. Use {@link enqueueEntityChange} there; this method is for a
      * custom function or a job that wants the results.
+     *
+     * `schema` is the table's Postgres schema: given one of Corabase's own, a
+     * webhook on `*` is left out.
      */
     async onEntityChange(
         table: string,
         event: "INSERT" | "UPDATE" | "DELETE",
         id: string,
         entity: Record<string, unknown> | null,
-        previousEntity?: Record<string, unknown> | null
+        previousEntity?: Record<string, unknown> | null,
+        schema?: string
     ): Promise<WebhookDeliveryResult[]> {
-        const jobs = this.buildDeliveries(table, event, entity, previousEntity);
+        const jobs = this.buildDeliveries(table, event, entity, previousEntity, schema);
 
         // One delivery per matching webhook, so nothing here has an order to
         // keep but the results', which `Promise.all` keeps.
@@ -229,15 +254,18 @@ export class WebhookDispatcher {
      * failures. With `jobQueue` set, the delivery becomes a row in
      * `cora.jobs` and survives the deploy and the pod being rescheduled — the
      * only gap left is a crash between the commit and that insert.
+     *
+     * `schema` is read as {@link onEntityChange} reads it.
      */
     enqueueEntityChange(
         table: string,
         event: "INSERT" | "UPDATE" | "DELETE",
         id: string,
         entity: Record<string, unknown> | null,
-        previousEntity?: Record<string, unknown> | null
+        previousEntity?: Record<string, unknown> | null,
+        schema?: string
     ): void {
-        const jobs = this.buildDeliveries(table, event, entity, previousEntity);
+        const jobs = this.buildDeliveries(table, event, entity, previousEntity, schema);
         if (jobs.length === 0) return;
 
         // After the commit, not on the write's transaction: a delivery is a
@@ -463,10 +491,11 @@ export class WebhookDispatcher {
         table: string,
         event: "INSERT" | "UPDATE" | "DELETE",
         entity: Record<string, unknown> | null,
-        previousEntity?: Record<string, unknown> | null
+        previousEntity: Record<string, unknown> | null | undefined,
+        schema: string | undefined
     ): QueuedDelivery[] {
         const matchingWebhooks = this.webhooks.filter(
-            w => w.table === table && w.events.includes(event)
+            w => watches(w, table, schema) && (w.events.includes(event) || w.events.includes("*"))
         );
 
         return matchingWebhooks.map(webhook => ({

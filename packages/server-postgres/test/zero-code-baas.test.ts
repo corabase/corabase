@@ -646,6 +646,68 @@ describe("Zero-code BaaS foundation (PGlite)", () => {
         }
     });
 
+    it("delivers a webhook on every table and every event, but cora's own tables only to a webhook that names one", async () => {
+        const hookDb = new PGlite();
+        await hookDb.waitReady;
+        await hookDb.exec(`
+            CREATE TABLE "public"."orders" ("id" text PRIMARY KEY, "total" int);
+            ALTER TABLE "public"."orders" ENABLE ROW LEVEL SECURITY;
+            CREATE POLICY "orders_all" ON "public"."orders" FOR ALL USING (true) WITH CHECK (true);
+        `);
+        const app = new Hono<HonoEnv>();
+        // The job queue holds the deliveries as rows, so nothing is sent.
+        const backend = await initializeCorabaseBackend({
+            app,
+            server: createServer(),
+            database: createPostgresAdapter({ connection: pgliteNodePg(hookDb), rls: { grants: "managed" } }),
+            auth: { allowRegistration: true, jwtSecret: "webhook-wildcard-test-jwt-secret-32ch!!" },
+            jobs: { enabled: true }
+        });
+        try {
+            const registered = await app.request("/api/auth/register", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: "founder@corabase.dev", password: "StrongPassword123!", displayName: "Founder" })
+            });
+            expect(registered.status).toBe(201);
+            const account = await registered.json() as { tokens: { accessToken: string }; user: { uid: string } };
+            const send = (method: string, path: string, body?: unknown) => app.request(path, {
+                method,
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.tokens.accessToken}` },
+                ...(body === undefined ? {} : { body: JSON.stringify(body) })
+            });
+            for (const [name, table, events] of [
+                ["everything", "*", ["*"]],
+                ["accounts", "users", ["*"]]
+            ] as const) {
+                const created = await send("POST", "/api/admin/webhooks", { name, table, events, url: "https://example.com/hook" });
+                expect(created.status).toBe(201);
+            }
+
+            expect((await send("POST", "/api/data/orders", { id: "o1", total: 1 })).status).toBe(201);
+            expect((await send("PATCH", "/api/data/orders/o1", { total: 2 })).status).toBe(200);
+            expect((await send("DELETE", "/api/data/orders/o1")).status).toBeLessThan(300);
+            expect((await send("PATCH", `/api/data/users/${account.user.uid}`, { displayName: "Renamed" })).status).toBe(200);
+            // The deliveries are queued after the commit, without holding the answer.
+            await new Promise(resolve => setTimeout(resolve, 100));
+
+            const { rows } = await hookDb.query<{ name: string; event: string; table: string }>(`
+                SELECT w.name, j.payload->>'event' AS event, j.payload->'payload'->>'table' AS "table"
+                  FROM cora.jobs j JOIN cora.webhooks w ON w.id::text = j.payload->>'webhookId'
+                 ORDER BY j.payload->'payload'->>'timestamp'`);
+            expect(rows).toEqual([
+                { name: "everything", event: "INSERT", table: "orders" },
+                { name: "everything", event: "UPDATE", table: "orders" },
+                { name: "everything", event: "DELETE", table: "orders" },
+                { name: "accounts", event: "UPDATE", table: "users" }
+            ]);
+        } finally {
+            await backend.shutdown(1_000);
+            _resetCorabaseMock();
+            await hookDb.close();
+        }
+    });
+
     it("executes multi-statement DDL atomically via PostgresBackendDriver.admin.executeSqlTransaction and rolls back on failure", async () => {
         const txDb = new PGlite();
         await txDb.waitReady;
