@@ -693,6 +693,7 @@ export const pt: CorabaseTranslations = {
 
     /** Editor image-bubble */
     alt_text: "Texto alternativo",
+    key_value_duplicate_key: "Já existe uma entrada com a chave \"{{key}}\"",
     markdown_source_only: "O editor visual não consegue mostrar todo este texto, por isso ele é editado como Markdown.",
     title: "Title",
 

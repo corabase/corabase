@@ -36,6 +36,7 @@ import { LocalChangesMenu } from "./components/LocalChangesMenu";
 import { useUndoableDiscard } from "./useUndoableDiscard";
 import { ownsKeystroke, registerKeyboardScope } from "./form_keyboard_scope";
 import { createFormUploadTracker, FormUploadsContext } from "./form_uploads";
+import { createFormPendingEdits, FormPendingEditsContext } from "./form_pending_edits";
 import { adminRowOfRow, idOfRow, rowOfAdminRow } from "@corabase/app";
 
 import {
@@ -340,10 +341,15 @@ export function AdminRowForm<M extends Record<string, unknown>>({
     // A Save waits for a file still uploading: its path reaches the values
     // only when the upload ends. See `form_uploads.ts`.
     const [uploadTracker] = useState(createFormUploadTracker);
+    // And for what a field has not written yet. See `form_pending_edits.ts`.
+    const [pendingEdits] = useState(createFormPendingEdits);
 
     const internalFormex = useCreateFormex<M>({
         initialValues: baseInitialValues as M,
-        beforeSubmit: uploadTracker.wait,
+        beforeSubmit: () => {
+            pendingEdits.commit();
+            return uploadTracker.wait();
+        },
         initialModifiedValues: initialModifiedValues as M | undefined,
         debugId: `AdminRowForm:${path}/${entityIdProp}`,
         initialTouched,
@@ -368,7 +374,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
      * the autosave runs it before each write.
      */
     async function validateForSave(values: M): Promise<Record<string, string>> {
-        const errors = { ...await validationErrorsFor(values), ...unshownRequiredErrors() };
+        const errors = { ...await validationErrorsFor(values), ...unshownRequiredErrors(), ...pendingEdits.errors() };
         if (status !== "existing" || !entity?.values || Object.keys(errors).length === 0) {
             setPredatingViolations({});
             return errors;
@@ -1135,6 +1141,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
     return (
         <Formex value={formex}>
             <FormUploadsContext.Provider value={uploadTracker}>
+            <FormPendingEditsContext.Provider value={pendingEdits}>
             <FormDomScopeContext.Provider value={domScope}>
             <FormFieldsContext.Provider value={fieldsContext}>
             <form
@@ -1217,6 +1224,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
             </form>
             </FormFieldsContext.Provider>
             </FormDomScopeContext.Provider>
+            </FormPendingEditsContext.Provider>
             </FormUploadsContext.Provider>
 
         </Formex>

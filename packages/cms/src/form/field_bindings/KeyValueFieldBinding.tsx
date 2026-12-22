@@ -1,6 +1,6 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { MapProperty } from "@corabase/cms-types";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { ArrayContainer } from "../../components/ArrayContainer";
 import { FieldHelperText } from "../components/FieldHelperText";
@@ -25,6 +25,7 @@ import {
 import { getIconForProperty } from "../../util/property_utils";
 import { useCustomizationController, useTranslation } from "@corabase/app";
 import { getIn } from "@corabase/forms";
+import { useFormPendingEdits } from "../form_pending_edits";
 import { getDefaultValueFortype, DataType, GeoPoint } from "@corabase/cms-types";
 
 type MapEditViewRowState = [number, {
@@ -63,6 +64,14 @@ export function KeyValueFieldBinding({
     const mapFormView = <MapEditView value={value ?? undefined}
                                      setValue={setValue}
                                      disabled={disabled}
+                                     propertyKey={propertyKey}
+                                     onPendingKeyChange={(pending) => {
+                                         // A key being typed is an edit, though
+                                         // no value holds it yet. Taken back, the
+                                         // form compares its values again.
+                                         if (pending) context.formex.setDirty(true);
+                                         else context.formex.setFieldValue(propertyKey, value);
+                                     }}
                                      initialValue={initialValues}
                                      fieldName={property.name ?? propertyKey}/>;
 
@@ -96,6 +105,10 @@ interface MapEditViewParams<T extends Record<string, unknown>> {
     value?: T;
     initialValue?: T;
     setValue: (value: (T | null)) => void;
+    /** The form's field these entries are in, however deep. */
+    propertyKey: string,
+    /** Called when a row starts to hold a key it has not written, and when that key is taken back. */
+    onPendingKeyChange: (pending: boolean) => void,
     fieldName?: string,
     disabled?: boolean
 }
@@ -104,6 +117,8 @@ function MapEditView<T extends Record<string, unknown>>({
                                                             value,
                                                             initialValue,
                                                             setValue,
+                                                            propertyKey,
+                                                            onPendingKeyChange,
                                                             fieldName,
                                                             disabled
                                                         }: MapEditViewParams<T>) {
@@ -167,22 +182,20 @@ function MapEditView<T extends Record<string, unknown>>({
                     type
                 }], index) => {
                     const entryValue = fieldKey ? value?.[fieldKey] : "";
+                    const isKeyTaken = (newKey: string) =>
+                        value?.[newKey] !== undefined
+                        || internalState.some(([rowId, row]) => rowId !== id && row.key === newKey);
                     const onFieldKeyChange = (newKey: string) => {
 
                         setInternalState(internalState.map((currentId) => {
                             if (currentId[0] === id) {
                                 return [id, {
-                                    key: newKey ?? "",
+                                    key: newKey,
                                     type: currentId[1].type
                                 }];
                             }
                             return currentId;
                         }));
-
-                        if (typeof value === "object" && newKey in value) {
-                            // if the key is already there, don't delete the previous value
-                            return;
-                        }
 
                         const newValue = { ...(value ?? {}) } as T;
                         if (typeof initialValue === "object" && fieldKey in initialValue) {
@@ -192,7 +205,7 @@ function MapEditView<T extends Record<string, unknown>>({
                         }
                         setValue({
                             ...newValue,
-                            [newKey ?? ""]: entryValue
+                            [newKey]: entryValue
                         });
                     };
                     return <MapKeyValueRow id={id}
@@ -211,6 +224,9 @@ function MapEditView<T extends Record<string, unknown>>({
                                                    ...newValue
                                                });
                                            }}
+                                           propertyKey={propertyKey}
+                                           isKeyTaken={isKeyTaken}
+                                           onPendingKeyChange={onPendingKeyChange}
                                            onFieldKeyChange={onFieldKeyChange}
                                            setValue={setValue}
                                            entryValue={entryValue}
@@ -246,6 +262,9 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                                                                id,
                                                                fieldKey,
                                                                value,
+                                                               propertyKey,
+                                                               isKeyTaken,
+                                                               onPendingKeyChange,
                                                                onFieldKeyChange,
                                                                onDeleteClick,
                                                                setValue,
@@ -257,6 +276,9 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
     id: number,
     fieldKey: string,
     value: T,
+    propertyKey: string,
+    isKeyTaken: (newKey: string) => boolean,
+    onPendingKeyChange: (pending: boolean) => void,
     onFieldKeyChange: (newKey: string) => void,
     onDeleteClick: () => void,
     setValue: (value: (T | null)) => void,
@@ -269,6 +291,54 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
     const { locale } = useCustomizationController();
     const { t } = useTranslation();
 
+    // The key as typed. It names the entry when the field is left, on Enter,
+    // or when the form is saved: under every prefix of it on the way there,
+    // the row became the stored entry with that key, and deleting or renaming
+    // the row did it to that entry.
+    const [typedKey, setTypedKey] = useState(fieldKey);
+    // The typed key once another entry was found to have it. Not said of one
+    // still being typed: `en` is on the way to `en-US`.
+    const [refusedKey, setRefusedKey] = useState<string | undefined>(undefined);
+    useEffect(() => {
+        setTypedKey(fieldKey);
+        setRefusedKey(undefined);
+    }, [fieldKey]);
+
+    const isPending = typedKey !== fieldKey;
+    const keyError = isPending && refusedKey === typedKey && isKeyTaken(typedKey)
+        ? t("key_value_duplicate_key", { key: typedKey })
+        : undefined;
+    // An unwritten key takes no value: there is nothing to put it under. One
+    // that can be written is, by the blur that moves the focus to the value.
+    const valueDisabled = disabled || !typedKey || (isPending && isKeyTaken(typedKey));
+
+    const commitKey = () => {
+        if (!isPending) return;
+        if (typedKey === "") {
+            // An entry keeps the key it has; the row's own button removes it.
+            setTypedKey(fieldKey);
+            onPendingKeyChange(false);
+            return;
+        }
+        if (isKeyTaken(typedKey)) {
+            setRefusedKey(typedKey);
+            return;
+        }
+        onFieldKeyChange(typedKey);
+    };
+
+    const pendingEdits = useFormPendingEdits();
+    const latestPending = { commit: commitKey, error: () => keyError };
+    const pendingRef = useRef(latestPending);
+    pendingRef.current = latestPending;
+    useEffect(() => {
+        if (!isPending) return undefined;
+        return pendingEdits?.register(propertyKey, {
+            commit: () => pendingRef.current.commit(),
+            error: () => pendingRef.current.error()
+        });
+    }, [isPending, pendingEdits, propertyKey]);
+
     function buildInput(entryValue: unknown, fieldKey: string, type: DataType) {
         if (type === "string" || type === "number") {
             return <TextField
@@ -278,7 +348,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                 value={entryValue as string | number | undefined}
                 type={type === "number" ? "number" : "text"}
                 size={"medium"}
-                disabled={disabled || !fieldKey}
+                disabled={valueDisabled}
                 onChange={(event) => {
                     if (type === "number") {
                         const numberValue = event.target.value ? parseFloat(event.target.value) : undefined;
@@ -309,7 +379,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
             return <DateTimeField value={entryValue as Date | null | undefined}
                                   size={"medium"}
                                   locale={locale}
-                                  disabled={disabled || !fieldKey}
+                                  disabled={valueDisabled}
                                   onChange={(date) => {
                                       setValue({
                                           ...value,
@@ -320,7 +390,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
             return <BooleanSwitchWithLabel value={entryValue as boolean | null}
                                            size={"medium"}
                                            position={"start"}
-                                           disabled={disabled || !fieldKey}
+                                           disabled={valueDisabled}
                                            onValueChange={(newValue) => {
                                                setValue({
                                                    ...value,
@@ -336,7 +406,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                                 droppableId={id.toString()}
                                 addLabel={fieldKey ? t("add_to_field", { fieldName: fieldKey }) : t("add")}
                                 size={"small"}
-                                disabled={disabled || !fieldKey}
+                                disabled={valueDisabled}
                                 canAddElements={true}
                                 onValueChange={(newValue) => {
                                     setValue({
@@ -352,7 +422,9 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                                         index={index}
                                         id={internalId}
                                         value={arrayValue[index]}
-                                        disabled={disabled || !fieldKey}
+                                        disabled={valueDisabled}
+                                        propertyKey={propertyKey}
+                                        onPendingKeyChange={onPendingKeyChange}
                                         setValue={(newValue) => {
                                             const newArrayValue: unknown[] = [...arrayValue];
                                             newArrayValue[index] = newValue;
@@ -368,6 +440,8 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
             return <div
                 className={cls(defaultBorderMixin, "ml-2 pl-2 border-l border-solid")}>
                 <MapEditView value={entryValue as Record<string, unknown> | undefined}
+                             propertyKey={propertyKey}
+                             onPendingKeyChange={onPendingKeyChange}
                              fieldName={fieldKey}
                              setValue={(updatedValue) => {
                                  setValue({
@@ -394,13 +468,24 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                         className="font-mono flex flex-row gap-1">
                 <div className="w-[300px] max-w-[30%]">
                     <TextField
-                        value={fieldKey}
+                        value={typedKey}
+                        error={keyError !== undefined}
                         aria-label={t("key")}
                         placeholder={"key"}
                         disabled={disabled || (entryValue !== undefined && entryValue !== null && entryValue !== "")}
                         size={"medium"}
                         onChange={(event) => {
-                            onFieldKeyChange(event.target.value);
+                            setTypedKey(event.target.value);
+                            const willBePending = event.target.value !== fieldKey;
+                            if (willBePending || isPending) onPendingKeyChange(willBePending);
+                        }}
+                        onBlur={commitKey}
+                        onKeyDown={(event) => {
+                            // Enter names the entry; pressed again it is the
+                            // form's own. Not the one that ends a composition.
+                            if (event.key !== "Enter" || event.nativeEvent.isComposing || !isPending) return;
+                            event.preventDefault();
+                            commitKey();
                         }}/>
                 </div>
 
@@ -435,6 +520,8 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                 </div>
             </Typography>
 
+            {keyError && <Typography variant="caption" color="error" component="div" role="alert">{keyError}</Typography>}
+
             {(type === "map" || type === "array") && buildInput(entryValue, fieldKey, type)}
 
         </>
@@ -446,11 +533,15 @@ function ArrayKeyValueRow<T>({
                                  id,
                                  index,
                                  value,
+                                 propertyKey,
+                                 onPendingKeyChange,
                                  setValue
                              }: {
     id: number,
     index: number,
     value: T,
+    propertyKey: string,
+    onPendingKeyChange: (pending: boolean) => void,
     setValue: (value: T | null) => void,
     disabled?: boolean,
 }) {
@@ -505,6 +596,8 @@ function ArrayKeyValueRow<T>({
             const mapValue = (entryValue && typeof entryValue === "object") ? (entryValue as Record<string, unknown>) : undefined;
             return <div className={cls(defaultBorderMixin, "ml-2 pl-2 border-l border-solid")}>
                 <MapEditView value={mapValue}
+                             propertyKey={propertyKey}
+                             onPendingKeyChange={onPendingKeyChange}
                              setValue={(updatedValue) => {
                                  setValue(updatedValue as T | null);
                              }}/>
