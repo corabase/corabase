@@ -1360,7 +1360,7 @@ ColumnBeforeSaveProps.id?: number | string
 ColumnBeforeSaveProps.path: string
 ColumnBeforeSaveProps.previousValue: T | undefined
 ColumnBeforeSaveProps.previousValues?: TableRow
-ColumnBeforeSaveProps.status: EntityStatus
+ColumnBeforeSaveProps.status: RowStatus
 ColumnBeforeSaveProps.table: TableDescriptor
 ColumnBeforeSaveProps.value: T
 ColumnBeforeSaveProps.values: TableRow
@@ -2432,19 +2432,6 @@ EmailVerificationTemplateFunction(verifyUrl: string, user: {…}): {…}
 EnqueueOptions.delayMs?: number
 EnqueueOptions.idempotencyKey?: string
 EnqueueOptions.maxAttempts?: number
-EntityHistoryEntry.action: "create" | "delete" | "update"
-EntityHistoryEntry.changed_fields: string[] | null
-EntityHistoryEntry.entity_id: string
-EntityHistoryEntry.format?: 1 | 2
-EntityHistoryEntry.id: string
-EntityHistoryEntry.previous_values: Record<string, unknown> | null
-EntityHistoryEntry.table_name: string
-EntityHistoryEntry.updated_at: string
-EntityHistoryEntry.updated_by: string | null
-EntityHistoryEntry.values: Record<string, unknown> | null
-EntityStatus | "copy"
-EntityStatus | "existing"
-EntityStatus | "new"
 EntryOfSlug = DB[{ [K in keyof DB]: DB[K] extends { Slug: S } ? K : never }[keyof DB]]
 EntryOfSlug<DB, S extends string>
 ExistsInPolicyExpression requires kind, table, where
@@ -2615,13 +2602,13 @@ HealthCheckResult.latencyMs: number
 HealthCheckResult.notices?: string[]
 HistoryConfig | { retention?: number }
 HistoryConfig | boolean
-HistoryService.fetchHistory().data: EntityHistoryEntry[]
+HistoryService.fetchHistory().data: RowHistoryEntry[]
 HistoryService.fetchHistory().total: number
 HistoryService.fetchHistory(options) requires limit, offset
 HistoryService.fetchHistory(options).limit: number
 HistoryService.fetchHistory(options).offset: number
 HistoryService.fetchHistory(tableName: string, id: string, options: {…}): Promise<{…}>
-HistoryService.fetchHistoryEntry(historyId: string): Promise<EntityHistoryEntry | null>
+HistoryService.fetchHistoryEntry(historyId: string): Promise<RowHistoryEntry | null>
 HistoryService.pruneExpired?(options?: {…}): Promise<number>
 HistoryService.pruneExpired(options).signal?: AbortSignal
 HistoryService.scanStoredValues?(pageSize?: number): AsyncIterable<unknown[], any, any>
@@ -3808,6 +3795,16 @@ RollupOptions | RollupOptionsBase & { count?: undefined; max: string; min?: unde
 RollupOptions | RollupOptionsBase & { count?: undefined; max?: undefined; min: string; sum?: undefined }
 RollupOptions | RollupOptionsBase & { count?: undefined; max?: undefined; min?: undefined; sum: string }
 RollupOptionsBase.where?: PolicyCondition
+RowHistoryEntry.action: "create" | "delete" | "update"
+RowHistoryEntry.changed_fields: string[] | null
+RowHistoryEntry.entity_id: string
+RowHistoryEntry.format?: 1 | 2
+RowHistoryEntry.id: string
+RowHistoryEntry.previous_values: Record<string, unknown> | null
+RowHistoryEntry.table_name: string
+RowHistoryEntry.updated_at: string
+RowHistoryEntry.updated_by: string | null
+RowHistoryEntry.values: Record<string, unknown> | null
 RowOf = T extends { Row: infer R extends Record<string, unknown> } ? R : Record<string, unknown>
 RowOf<T>
 RowOfColumns = Simplify<{ [K in keyof C as Exposed<C[K]> extends true ? K : never]: NotNull<C[K]> extends true ? DataOf<C[K]> : DataOf<C[K]> | null }>
@@ -3817,6 +3814,9 @@ RowOfTable<C, R>
 RowPrecondition requires check
 RowPrecondition.check(stored: Record<string, unknown> | undefined): Promise<void> | void
 RowPrecondition.lock?: boolean
+RowStatus | "copy"
+RowStatus | "existing"
+RowStatus | "new"
 RpcAccess | "authenticated"
 RpcAccess | "public"
 RpcArgs = D extends { readonly config: { readonly args?: infer A } } ? [NonNullable<A>] extends [RpcArgsShape] ? JsonObjectOf<NonNullable<A>> : Record<never, never> : Record<string, unknown>
@@ -3869,7 +3869,7 @@ SaveProps.path: string
 SaveProps.precondition?: RowPrecondition
 SaveProps.previousValues?: Partial<M>
 SaveProps.returning?: boolean
-SaveProps.status: EntityStatus
+SaveProps.status: RowStatus
 SaveProps.upsert?: boolean
 SaveProps.values: Partial<M>
 SaveProps<M extends Record<string, unknown> = Record<string, unknown>>
@@ -4409,7 +4409,7 @@ TableAfterSaveErrorProps.error: unknown
 TableAfterSaveErrorProps.id?: number | string
 TableAfterSaveErrorProps.path: string
 TableAfterSaveErrorProps.previousValues?: Partial<Row>
-TableAfterSaveErrorProps.status: EntityStatus
+TableAfterSaveErrorProps.status: RowStatus
 TableAfterSaveErrorProps.table: TableDescriptor
 TableAfterSaveErrorProps.values: Partial<Row>
 TableAfterSaveErrorProps<Row extends TableRow = TableRow, USER extends User = User>
@@ -4418,7 +4418,7 @@ TableAfterSaveProps.context: CorabaseCallContext<USER, unknown>
 TableAfterSaveProps.id: number | string
 TableAfterSaveProps.path: string
 TableAfterSaveProps.previousValues?: Partial<Row>
-TableAfterSaveProps.status: EntityStatus
+TableAfterSaveProps.status: RowStatus
 TableAfterSaveProps.table: TableDescriptor
 TableAfterSaveProps.values: Partial<Row>
 TableAfterSaveProps<Row extends TableRow = TableRow, USER extends User = User>
@@ -4434,7 +4434,7 @@ TableBeforeSaveProps.context: CorabaseCallContext<USER, unknown>
 TableBeforeSaveProps.id?: number | string
 TableBeforeSaveProps.path: string
 TableBeforeSaveProps.previousValues?: Partial<Row>
-TableBeforeSaveProps.status: EntityStatus
+TableBeforeSaveProps.status: RowStatus
 TableBeforeSaveProps.table: TableDescriptor
 TableBeforeSaveProps.values: Partial<Insert>
 TableBeforeSaveProps<Row extends TableRow = TableRow, Insert extends TableRow = Row, USER extends User = User>

@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { ApiError, logger } from "@corabase/server";
-import type { EntityHistoryEntry } from "@corabase/types";
+import type { RowHistoryEntry } from "@corabase/types";
 
 export type {
     RecordHistoryParams,
@@ -17,7 +17,7 @@ import { RECORD_HISTORY_FUNCTION, historyStampSql, type HistoryDb, type HistoryT
  * from the driver as a string. Kept as an alias because the name is used
  * throughout this package and in `PostgresBackendDriver`.
  */
-export type HistoryEntry = EntityHistoryEntry;
+export type HistoryEntry = RowHistoryEntry;
 
 const DEFAULT_RETENTION: HistoryRetentionConfig = {
     maxEntries: 200,
@@ -42,7 +42,7 @@ export class HistoryService {
     private readonly inTransaction: boolean;
 
     /**
-     * What new entries are stored as — see `EntityHistoryEntry.format`. `2`,
+     * What new entries are stored as — see `RowHistoryEntry.format`. `2`,
      * the previous values of the changed fields only, needs the table's
      * `format` column, so it is what `ensureHistoryTableExists` found; a
      * service built without saying stores whole rows, as it always did.

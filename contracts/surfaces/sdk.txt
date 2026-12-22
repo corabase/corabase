@@ -1379,9 +1379,6 @@ DownloadMetadata.token?: string
 DownloadMetadata.tokenExpiresIn?: number
 ElementOf = T extends readonly (infer E)[] ? E : T
 ElementOf<T>
-EntityStatus | "copy"
-EntityStatus | "existing"
-EntityStatus | "new"
 EntryOfSlug = DB[{ [K in keyof DB]: DB[K] extends { Slug: S } ? K : never }[keyof DB]]
 EntryOfSlug<DB, S extends string>
 ExistsInPolicyExpression.kind: "existsIn"
@@ -2030,6 +2027,9 @@ RowPrecondition.check(stored: Record<string, unknown> | undefined): Promise<void
 RowPrecondition.lock?: boolean
 RowSnapshotMeta.fromCache: boolean
 RowSnapshotMeta.hasPendingWrites: boolean
+RowStatus | "copy"
+RowStatus | "existing"
+RowStatus | "new"
 RpcCall<T = unknown, A extends Record<string, unknown> = Record<string, unknown>>(name: string, args?: A): Promise<T>
 SaveProps requires path, status, values
 SaveProps.id?: number | string
@@ -2038,7 +2038,7 @@ SaveProps.path: string
 SaveProps.precondition?: RowPrecondition
 SaveProps.previousValues?: Partial<M>
 SaveProps.returning?: boolean
-SaveProps.status: EntityStatus
+SaveProps.status: RowStatus
 SaveProps.upsert?: boolean
 SaveProps.values: Partial<M>
 SaveProps<M extends Record<string, unknown> = Record<string, unknown>>

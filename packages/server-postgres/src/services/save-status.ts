@@ -1,7 +1,7 @@
 import { ApiError } from "@corabase/server";
-import type { EntityStatus, SaveProps } from "@corabase/types";
+import type { RowStatus, SaveProps } from "@corabase/types";
 
-const STATUSES: ReadonlySet<unknown> = new Set<EntityStatus>(["new", "existing", "copy"]);
+const STATUSES: ReadonlySet<unknown> = new Set<RowStatus>(["new", "existing", "copy"]);
 
 /**
  * What a save is: its `status`, checked, or the one its shape means when it
@@ -18,7 +18,7 @@ const STATUSES: ReadonlySet<unknown> = new Set<EntityStatus>(["new", "existing",
  *   upsert states no such thing, since it may create the row.
  * - None, without an id: a create.
  */
-export function saveStatusOf(request: Pick<SaveProps, "id" | "upsert"> & { status?: unknown }): EntityStatus {
+export function saveStatusOf(request: Pick<SaveProps, "id" | "upsert"> & { status?: unknown }): RowStatus {
     const { status, id, upsert } = request;
     if (status === undefined || status === null) {
         return id !== undefined && id !== null && id !== "" && upsert !== true ? "existing" : "new";
@@ -31,6 +31,6 @@ export function saveStatusOf(request: Pick<SaveProps, "id" | "upsert"> & { statu
     return status;
 }
 
-function isEntityStatus(status: unknown): status is EntityStatus {
+function isEntityStatus(status: unknown): status is RowStatus {
     return STATUSES.has(status);
 }

@@ -21,7 +21,7 @@
 import {
     CorabaseApiError,
     type ColumnTransform,
-    type EntityStatus,
+    type RowStatus,
     type JsonShape,
     type CorabaseCallContext,
     type TableDescriptor,
@@ -400,7 +400,7 @@ export interface WriteHookCall {
     path: string;
     id: string | number | undefined;
     previousValues: TableRow | undefined;
-    status: EntityStatus;
+    status: RowStatus;
     context: CorabaseCallContext;
 }
 

@@ -1,7 +1,7 @@
 import type { CorabaseCallContext } from "../call_context";
 import type { GeneratedDatabase } from "../types/register";
 import type { User } from "../users";
-import type { EntityStatus } from "../types/entities";
+import type { RowStatus } from "../types/entities";
 import type { QueryNarrowing, ReadOperation, ReadQuery } from "../types/read_query";
 import type { TableDescriptor, TableHookFlags } from "./descriptor";
 
@@ -70,7 +70,7 @@ export interface TableBeforeSaveProps<
     /** The row as it was, on an update. */
     previousValues?: Partial<Row>;
     /** Whether the row is new, existing, or a copy. */
-    status: EntityStatus;
+    status: RowStatus;
 }
 
 /**
@@ -86,7 +86,7 @@ export interface TableAfterSaveProps<Row extends TableRow = TableRow, USER exten
     values: Partial<Row>;
     /** The row as it was, on an update. */
     previousValues?: Partial<Row>;
-    status: EntityStatus;
+    status: RowStatus;
 }
 
 /**
@@ -99,7 +99,7 @@ export interface TableAfterSaveErrorProps<Row extends TableRow = TableRow, USER 
     id?: string | number;
     values: Partial<Row>;
     previousValues?: Partial<Row>;
-    status: EntityStatus;
+    status: RowStatus;
     /** What the write failed with. */
     error: unknown;
 }
@@ -274,7 +274,7 @@ export interface ColumnBeforeSaveProps<T = unknown, USER extends User = User> ex
     /** The row's id. Absent on a create whose id the database generates. */
     id?: string | number;
     /** Whether the row is new, existing, or a copy. */
-    status: EntityStatus;
+    status: RowStatus;
 }
 
 /**

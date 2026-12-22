@@ -38,7 +38,7 @@ import {
     DeleteManyProps,
     DeleteWhereProps,
     LogicalCondition,
-    EntityStatus,
+    RowStatus,
     TableColumnInfo,
     TableDescriptor,
     TableForeignKeyInfo,
@@ -349,7 +349,7 @@ function assertKeyUnchanged(
  */
 function assertActingUserForStamps(
     table: TableDescriptor,
-    status: EntityStatus,
+    status: RowStatus,
     uid: string | undefined,
     path: string
 ): void {
@@ -414,7 +414,7 @@ function warnReplacedStamps(
     table: TableDescriptor,
     sent: Record<string, unknown>,
     stamped: Record<string, unknown>,
-    status: EntityStatus
+    status: RowStatus
 ): void {
     if (process.env.NODE_ENV === "production") return;
     for (const column of table.columns) {
@@ -1232,7 +1232,7 @@ export class PostgresBackendDriver implements DataDriver {
         table: RuntimeTable | undefined,
         path: string,
         values: Partial<M>,
-        status: EntityStatus,
+        status: RowStatus,
         previousValues: Record<string, unknown> | undefined
     ): Promise<Partial<M>> {
         const tenant = table ? tenantOf(table.descriptor) : undefined;
@@ -1527,7 +1527,7 @@ export class PostgresBackendDriver implements DataDriver {
     private stampWrite<M extends Record<string, unknown>>(
         runtime: RuntimeTable | undefined,
         values: Partial<M>,
-        status: EntityStatus,
+        status: RowStatus,
         path: string
     ): Partial<M> {
         const table = runtime?.descriptor;

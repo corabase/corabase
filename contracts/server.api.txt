@@ -883,7 +883,6 @@ interface DriverAggregateGroup { field, key, timeZone, transform }
 interface EmailSendOptions { headers, html, replyTo, subject, text, to }
 interface EmailSendResult { accepted, messageId, rejected }
 interface EmailService { isConfigured, send, verifyConnection }
-interface EntityHistoryEntry { action, changed_fields, entity_id, format, id, previous_values, table_name, updated_at, updated_by, values }
 interface ExistsInPolicyExpression { kind, table, where }
 interface FalsePolicyExpression { kind }
 interface FetchCollectionOptions { databaseId, filter, limit, offset, order, orderBy, searchString, startAfter }
@@ -999,6 +998,7 @@ interface RolesContainPolicyExpression { kind, roles }
 interface RolesOnlySecurityRule { access, check, condition, mode, name, operation, operations, ownerField, pgRoles, roles, using, withCheck }
 interface RolesOverlapPolicyExpression { kind, roles }
 interface RollupDescriptor { aggregate, field, relation, where }
+interface RowHistoryEntry { action, changed_fields, entity_id, format, id, previous_values, table_name, updated_at, updated_by, values }
 interface RowPrecondition { check, lock }
 interface RpcConfig { access, args, description, rateLimit, schema, write }
 interface RpcDef { brand, config, name }
@@ -1185,6 +1185,7 @@ type DatabaseOf
 type DefaultRls
 type DefaultValueFor
 type ElementOf
+type EntityHistoryEntry { action, changed_fields, entity_id, format, id, previous_values, table_name, updated_at, updated_by, values }
 type EntityStatus
 type FieldOperation
 type FieldOperationFor
@@ -1259,6 +1260,7 @@ type RollupAggregate
 type RollupOptions
 type RowOf
 type RowOfColumns
+type RowStatus
 type RpcAccess
 type RpcArgs
 type RpcArgsShape

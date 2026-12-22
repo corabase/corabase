@@ -1,5 +1,5 @@
 import { CorabaseApiError } from "../errors";
-import type { EntityStatus } from "../types/entities";
+import type { RowStatus } from "../types/entities";
 import type { FilterValues } from "../types/filter-operators";
 import type { OrderByTuple } from "../types/filter-operators";
 import type { CorabaseCallContext } from "../call_context";
@@ -269,7 +269,7 @@ export interface SaveProps<M extends Record<string, unknown> = Record<string, un
     values: Partial<M>;
     id?: string | number; // can be empty for new entities
     previousValues?: Partial<M>;
-    status: EntityStatus;
+    status: RowStatus;
     /**
      * Write the row with INSERT ... ON CONFLICT DO UPDATE on the primary key
      * instead of choosing between insert and update up front.

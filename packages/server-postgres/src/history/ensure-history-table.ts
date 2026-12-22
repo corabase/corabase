@@ -33,7 +33,7 @@ export interface HistoryTableState {
     inTransaction: boolean;
     /**
      * What new entries are stored as. `2` — an update keeps the previous values
-     * of its changed fields only (`EntityHistoryEntry.format`) — once the table
+     * of its changed fields only (`RowHistoryEntry.format`) — once the table
      * has its `format` column; `1`, the whole previous row, where the column
      * could not be added this boot.
      */

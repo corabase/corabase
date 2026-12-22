@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
 import { resolveListLimitParam } from "../api/rest/query-parser";
-import { DataDriver, scopeGrants, type AuthAdapter, type EntityHistoryEntry, type TableDescriptor } from "@corabase/types";
+import { DataDriver, scopeGrants, type AuthAdapter, type RowHistoryEntry, type TableDescriptor } from "@corabase/types";
 import { httpMethodToOperation } from "../auth/api-keys/http-operation";
 import { refuseSimulatedWrite } from "../auth/simulation-read-only";
 import { type FieldViewer, maskedColumns, restrictedKeys } from "@corabase/common";
@@ -53,11 +53,11 @@ import type { RestTables, ServedTable } from "../api/rest/served-table";
  * {@link restorableValues}'s question.
  */
 async function servedHistoryEntries(
-    entries: EntityHistoryEntry[],
+    entries: RowHistoryEntry[],
     table: TableDescriptor,
     viewer: FieldViewer,
     driver: DataDriver
-): Promise<EntityHistoryEntry[]> {
+): Promise<RowHistoryEntry[]> {
     if (entries.length === 0) return entries;
     if (!driver.serveStoredRows) {
         throw new ApiError(501, "HISTORY_UNSERVABLE",
@@ -100,7 +100,7 @@ async function servedHistoryEntries(
     }
 
     return plan.map(({ entry, at, previousKeys }) => {
-        const out: EntityHistoryEntry = { ...entry };
+        const out: RowHistoryEntry = { ...entry };
         if (Array.isArray(entry.changed_fields)) {
             out.changed_fields = entry.changed_fields.filter(field => readable(field));
         }
@@ -304,9 +304,9 @@ function isPlainValues(value: unknown): value is Record<string, unknown> {
  */
 export interface HistoryService {
     /** A row's entries, newest first, as stored (wire rows in `values` / `previous_values`). */
-    fetchHistory(tableName: string, id: string, options: { limit: number, offset: number }): Promise<{ data: EntityHistoryEntry[], total: number }>;
+    fetchHistory(tableName: string, id: string, options: { limit: number, offset: number }): Promise<{ data: RowHistoryEntry[], total: number }>;
     /** One entry by its id, of any row, or `null`. */
-    fetchHistoryEntry(historyId: string): Promise<EntityHistoryEntry | null>;
+    fetchHistoryEntry(historyId: string): Promise<RowHistoryEntry | null>;
     /**
      * Delete every entry past the retention period, of every row; resolves to
      * how many went. Run hourly by the backend — see `retention-sweep.ts`. A

@@ -408,6 +408,8 @@ export type {
     RolesOnlySecurityRule,
     RolesOverlapPolicyExpression,
     RoleSummary,
+    RowHistoryEntry,
+    RowStatus,
     SchemaAdmin,
     SchemaChange,
     SchemaChangeFile,
