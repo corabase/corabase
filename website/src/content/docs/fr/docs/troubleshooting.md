@@ -1,5 +1,5 @@
 ---
-sourceHash: ef9b45f3a7a6607f
+sourceHash: 9542a18ddc4f6cac
 slug: fr/docs/troubleshooting
 title: Dépannage
 description: Les erreurs qui empêchent un backend Corabase de démarrer ou de répondre — base de données inaccessible, mauvais identifiants, extension manquante, refus RLS, dérive de schéma, port occupé, fonction qui ne se charge pas — et à quoi ressemble chacune d'entre elles.
@@ -153,8 +153,6 @@ une page vide. Si une table apparaît vide pour un utilisateur connecté qui dev
 des lignes, c'est la politique qu'il faut examiner, pas la requête.
 
 ## `DATABASE_SCHEMA_STALE` — une table ou une colonne n'existe pas
-
-<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 ```
 DATABASE_SCHEMA_STALE — Schema drift: table "posts" does not exist.

@@ -1,5 +1,5 @@
 ---
-sourceHash: b3e15b183f434910
+sourceHash: 0b7c51d4c96719dc
 title: Codici di errore
 sidebar_label: Codici di errore
 description: Tutti i codici di errore che un backend Corabase può restituire, con il rispettivo stato HTTP, il loro significato e cosa fare al riguardo — oltre all'envelope di risposta, X-Request-ID e le regole per details.
@@ -36,8 +36,6 @@ L'envelope è pubblicato come JSON Schema: [`https://corabase.dev/schemas/error-
 
 ### `cause`
 
-<span class="since-badge" data-since="0.43">Da 0.43</span>
-
 Un SDK generato marca ogni richiesta con lo schema da cui è stato generato (`x-corabase-schema`). Quando quella marca è più vecchia dello schema del backend, un `400` che nomina un campo sconosciuto, o un `404` per una tabella spostata, è molto probabilmente una rinomina per cui il client non è mai stato rigenerato. Il backend lo dice accanto all'errore, che per il resto non cambia:
 
 ```json
@@ -58,8 +56,6 @@ Un SDK generato marca ogni richiesta con lo schema da cui è stato generato (`x-
 `CLIENT_SCHEMA_STALE` è oggi l'unica causa. La soluzione è sul client: `cora generate-sdk`, poi ricompila. Una causa non trasforma mai in rifiuto una richiesta che sarebbe riuscita e non compare mai su un `5xx`. Un chiamante può ignorare una causa di cui non conosce il codice.
 
 ### Quale SDK riceve quali codici
-
-<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 Un frontend in produzione mantiene l'SDK con cui è stato compilato mentre il backend sotto di esso viene aggiornato, quindi un backend risponde con un codice cambiato solo a un SDK che lo legge. L'SDK si identifica a ogni richiesta (`x-corabase-client: js/<version>`). Un SDK 0.43 o successivo riceve `DATABASE_SCHEMA_STALE` e `CLIENT_SCHEMA_STALE`; qualsiasi altro, compreso un chiamante che non invia `x-corabase-client`, riceve `SCHEMA_DRIFT` per entrambi, come sempre. Il codice che legge il codice direttamente, senza passare dall'SDK, dovrebbe accettarli tutti e tre.
 
@@ -228,8 +224,6 @@ l'ID ricevuto. Leggi l'header di risposta.
 | `WEAK_PASSWORD` | 400 | La password non soddisfa la [password policy](/docs/backend/auth-endpoints/#password-policy) (per impostazione predefinita almeno 8 caratteri con una lettera maiuscola, una minuscola e una cifra) — alla registrazione, durante un reset o modifica, o per la password scelta da un amministratore: `POST /api/admin/users`, creazione sulla tabella auth tramite la data API, `PUT /api/admin/users/:id` o `POST /api/admin/users/:id/reset-password`. | Scegli una password più sicura. Un amministratore che importa account può inviare `skipPasswordPolicy: true` in fase di creazione. |
 
 ## Dati, query e scritture
-
-<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 | Codice | Stato | Significato | Cosa fare |
 | --- | --- | --- | --- |

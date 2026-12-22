@@ -1,5 +1,5 @@
 ---
-sourceHash: 974b714bf9a8b472
+sourceHash: 29378c286d1bf77f
 title: Admin anpassen
 sidebar_label: Admin anpassen
 description: So passen Sie den Corabase-Admin an – Bausteine, Hooks und Orte, mit getesteten Rezepten für Singletons, benutzerspezifische Einstellungen, Massenaktionen, Kalenderansichten, Dashboards und eigene Login-Bildschirme.
@@ -80,8 +80,6 @@ Das gleiche Muster mit `id={user.uid}` (aus `useAuthController()`) ergibt eine S
 Um nur einige der Felder anzuzeigen, übergeben Sie `fields={["siteName"]}`. Um sie selbst anzuordnen, übergeben Sie `layout` mit `<FormField name="…"/>` in Ihrem eigenen JSX. In beiden Fällen validiert das Formular nur das, was es anzeigt – siehe [Panels auf einer eigenen Seite](/docs/frontend/panels).
 
 ## Orte
-
-<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 | Um Folgendes hinzuzufügen … | Platzieren Sie eine Komponente in |
 |---|---|

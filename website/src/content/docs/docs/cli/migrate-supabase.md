@@ -6,8 +6,6 @@ description: "cora migrate supabase turns a Supabase database or a supabase/migr
 
 ## Overview
 
-<span class="since-badge" data-since="0.43">Since 0.43</span>
-
 `cora migrate supabase` reads a Supabase project's schema and writes a Corabase
 project from it, with a report of what was converted, what needs a person and
 what could not be carried.

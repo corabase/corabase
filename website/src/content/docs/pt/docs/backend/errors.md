@@ -1,5 +1,5 @@
 ---
-sourceHash: b3e15b183f434910
+sourceHash: 0b7c51d4c96719dc
 title: Códigos de erro
 sidebar_label: Códigos de erro
 description: Todos os códigos de erro que um backend Corabase pode retornar, com seu status HTTP, o que significa e o que fazer a respeito — além do envelope de resposta, X-Request-ID e as regras de details.
@@ -36,8 +36,6 @@ O envelope é publicado como JSON Schema: [`https://corabase.dev/schemas/error-e
 
 ### `cause`
 
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
-
 Um SDK gerado marca cada requisição com o schema contra o qual foi gerado (`x-corabase-schema`). Quando essa marca é mais antiga que o schema do backend, um `400` que cita um campo desconhecido, ou um `404` para uma tabela que mudou, é muito provavelmente uma renomeação para a qual o cliente nunca foi regenerado. O backend diz isso ao lado do erro, que de resto não muda:
 
 ```json
@@ -58,8 +56,6 @@ Um SDK gerado marca cada requisição com o schema contra o qual foi gerado (`x-
 `CLIENT_SCHEMA_STALE` é hoje a única causa. A correção está no cliente: `cora generate-sdk`, depois recompile. Uma causa nunca transforma em recusa uma requisição que teria dado certo, e nunca aparece em um `5xx`. Um chamador pode ignorar uma causa cujo código não conhece.
 
 ### Qual SDK recebe quais códigos
-
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Um frontend implantado mantém o SDK com que foi compilado enquanto o backend abaixo dele é atualizado, então um backend responde com um código alterado apenas a um SDK que o lê. O SDK se identifica em cada requisição (`x-corabase-client: js/<version>`). Um SDK 0.43 ou posterior recebe `DATABASE_SCHEMA_STALE` e `CLIENT_SCHEMA_STALE`; qualquer outro, incluindo um chamador que não envia `x-corabase-client`, recebe `SCHEMA_DRIFT` para ambos, como sempre. Código que lê o código diretamente, sem passar pelo SDK, deve aceitar os três.
 
@@ -228,8 +224,6 @@ o ID recebido. Leia o cabeçalho da resposta.
 | `WEAK_PASSWORD` | 400 | A senha não atende à [política de senhas](/docs/backend/auth-endpoints/#password-policy) (por padrão 8+ caracteres com uma letra maiúscula, uma minúscula e um dígito) — no cadastro, em uma redefinição ou alteração, ou na definição de senha por um administrador: `POST /api/admin/users`, uma criação na tabela de autenticação via API de dados, `PUT /api/admin/users/:id` ou `POST /api/admin/users/:id/reset-password`. | Escolha uma senha mais forte. Um administrador importando contas pode enviar `skipPasswordPolicy: true` na criação. |
 
 ## Dados, consultas e gravações
-
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 | Código | Status | Significado | O que fazer |
 | --- | --- | --- | --- |

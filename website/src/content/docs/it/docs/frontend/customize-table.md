@@ -1,5 +1,5 @@
 ---
-sourceHash: 25e480dc083e21b4
+sourceHash: 70db82482767b74f
 title: customizeTable
 sidebar_label: customizeTable
 description: "customizeTable definisce come la collection di una tabella si differenzia da ciò che il CMS ricava: etichette, icona, viste, kanban, display slot, layout del form, azioni e opzioni per campo con componenti React importati per valore. Tutte le opzioni, con relativo tipo ed effetto."
@@ -269,8 +269,6 @@ Ogni sezione accetta:
 | `readVariant` | `"grid" \| "summary"` | Come viene visualizzata la sezione quando il record viene mostrato anziché modificato. |
 
 ### Azioni, viste e slot
-
-<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 | Opzione | Tipo | Effetto |
 |---|---|---|

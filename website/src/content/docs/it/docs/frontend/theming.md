@@ -1,5 +1,5 @@
 ---
-sourceHash: b723ee14a29a0303
+sourceHash: 38fe6d67f0ebd95c
 title: Theming e branding
 sidebar_label: Theming e branding
 description: Applica il tuo brand al pannello di amministrazione — colori, font, angoli, superfici, modalità chiara e scura, logo e schermata di accesso — sovrascrivendo una manciata di token CSS, senza dover riscrivere i componenti.
@@ -185,8 +185,6 @@ Il titolo e l'icona della scheda del browser provengono da `frontend/index.html`
 ```
 
 ## La schermata di accesso
-
-<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 La schermata di accesso predefinita eredita il colore del brand, i font, le superfici e il `logo` della shell senza richiedere codice aggiuntivo.
 

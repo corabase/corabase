@@ -1,5 +1,5 @@
 ---
-sourceHash: ef9b45f3a7a6607f
+sourceHash: 9542a18ddc4f6cac
 slug: it/docs/troubleshooting
 title: Risoluzione dei problemi
 description: Gli errori che impediscono a un backend Corabase di avviarsi o gestire le richieste — un database irraggiungibile, credenziali errate, un'estensione mancante, un rifiuto RLS, disallineamento dello schema, una porta occupata, una funzione che non si carica — e come si presenta ciascuno di essi.
@@ -153,8 +153,6 @@ pagina vuota. Se una tabella risulta vuota per un utente autenticato che dovrebb
 delle righe, il punto da verificare è la policy, non la query.
 
 ## `DATABASE_SCHEMA_STALE` — una tabella o una colonna non esiste
-
-<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 ```
 DATABASE_SCHEMA_STALE — Schema drift: table "posts" does not exist.

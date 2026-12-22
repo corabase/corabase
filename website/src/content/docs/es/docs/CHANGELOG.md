@@ -11,6 +11,8 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-22
+
 ### Breaking
 
 - **`STORAGE_REFERENCE_SCHEME` is no longer exported from `@corabase/client`.** It named `rebase-storage:`, the scheme storage references were written with before this release. References are now written as `corabase-storage:` (`CORABASE_STORAGE_REFERENCE_SCHEME`), and every reader still takes both, so text you stored keeps resolving. To test a value, use `isStorageReference`, which takes both schemes.

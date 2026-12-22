@@ -1,5 +1,5 @@
 ---
-sourceHash: b3e15b183f434910
+sourceHash: 0b7c51d4c96719dc
 title: Fehlercodes
 sidebar_label: Fehlercodes
 description: Jeder Fehlercode, den ein Corabase-Backend zurückgeben kann, samt HTTP-Status, Bedeutung und Maßnahme – plus Response-Envelope, X-Request-ID und Details-Regeln.
@@ -30,8 +30,6 @@ Der Envelope ist als JSON Schema veröffentlicht: [`https://corabase.dev/schemas
 
 ### `cause`
 
-<span class="since-badge" data-since="0.43">Seit 0.43</span>
-
 Ein generiertes SDK stempelt jede Anfrage mit dem Schema, gegen das es generiert wurde (`x-corabase-schema`). Ist dieser Stempel älter als das Schema des Backends, ist ein `400` zu einem unbekannten Feld oder ein `404` zu einer verschobenen Tabelle sehr wahrscheinlich eine Umbenennung, für die der Client nie neu generiert wurde. Das Backend sagt das neben dem Fehler, der sonst unverändert bleibt:
 
 ```json
@@ -52,8 +50,6 @@ Ein generiertes SDK stempelt jede Anfrage mit dem Schema, gegen das es generiert
 `CLIENT_SCHEMA_STALE` ist heute die einzige Ursache. Die Lösung liegt beim Client: `cora generate-sdk`, dann neu bauen. Eine Ursache macht nie eine Anfrage, die gelungen wäre, zu einer Ablehnung und erscheint nie bei einem `5xx`. Ein Aufrufer darf eine Ursache ignorieren, deren Code er nicht kennt.
 
 ### Welches SDK welche Codes erhält
-
-<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 Ein deploytes Frontend behält das SDK, mit dem es gebaut wurde, während das Backend darunter aktualisiert wird. Deshalb antwortet ein Backend mit einem geänderten Code nur einem SDK, das ihn liest. Das SDK nennt sich bei jeder Anfrage (`x-corabase-client: js/<version>`). Ein SDK ab 0.43 erhält `DATABASE_SCHEMA_STALE` und `CLIENT_SCHEMA_STALE`; alles Ältere, auch ein Aufrufer ohne `x-corabase-client`, erhält für beides `SCHEMA_DRIFT`, wie bisher. Code, der den Code direkt statt über das SDK liest, sollte alle drei akzeptieren.
 
@@ -204,8 +200,6 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 | `WEAK_PASSWORD` | 400 | Das Passwort entspricht nicht der [Passwortrichtlinie](/docs/backend/auth-endpoints/#password-policy) (standardmäßig mindestens 8 Zeichen mit Großbuchstabe, Kleinbuchstabe und Ziffer) – bei Registrierung, Reset, Änderung oder bei einem von einem Administrator gewählten Passwort: `POST /api/admin/users`, Erstellung in der Auth-Tabelle über die Daten-API, `PUT /api/admin/users/:id` oder `POST /api/admin/users/:id/reset-password`. | Wählen Sie ein sichereres Passwort. Ein Administrator, der Konten importiert, kann beim Erstellen `skipPasswordPolicy: true` übergeben. |
 
 ## Daten, Abfragen und Schreibvorgänge
-
-<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 | Code | Status | Bedeutung | Maßnahme |
 | --- | --- | --- | --- |

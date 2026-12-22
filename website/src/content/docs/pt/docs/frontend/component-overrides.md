@@ -1,13 +1,11 @@
 ---
-sourceHash: c09751b598f728a2
+sourceHash: 1fb14f157aa1824e
 title: Substituindo Partes Integradas
 sidebar_label: Substituindo Partes Integradas
 description: Coloque seu próprio componente em um slot de parte para substituir ou envolver uma parte integrada do admin, para toda a aplicação ou para uma tabela.
 ---
 
 ## Visão Geral
-
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Cada parte que o admin renderiza por conta própria — a barra de aplicativos, o drawer, a página inicial, a tela de login, a tabela de uma coleção, o formulário de uma linha — fica em um **slot de parte**. Você coloca um componente nele da mesma forma que em qualquer outro [slot](/docs/frontend/slots/): uma entrada `{ slot, Component }` em uma lista `slots`. O nome do slot tipa o que seu componente recebe.
 
@@ -23,8 +21,6 @@ Um slot de parte recebe componentes de toda a aplicação (`<Corabase slots>`, o
 ---
 
 ## Para toda a aplicação
-
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Passe as entradas para o provedor raiz `<Corabase>`, junto com quaisquer outros slots.
 
@@ -62,8 +58,6 @@ function App() {
 ---
 
 ## Para uma tabela
-
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Para alterar uma parte em apenas uma tabela, coloque a entrada em `slots` no seu `customizeTable`: o estado vazio (empty state), os cards ou o formulário de uma tabela específica. Cada `Component` é o próprio componente, importado por valor: o arquivo é executado apenas no navegador.
 
@@ -121,8 +115,6 @@ Dessa forma, uma tabela pode adicionar algo ao redor de uma parte que sua aplica
 
 ### Renderizados uma vez para a aplicação
 
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
-
 Estes vão em `<Corabase slots>` ou nos `slots` de um plugin.
 
 | Slot | A parte |
@@ -137,8 +129,6 @@ Estes vão em `<Corabase slots>` ou nos `slots` de um plugin.
 | `auth.login` | A tela exibida quando é necessário fazer login |
 
 ### Renderizados dentro de uma coleção
-
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Estes vão em `<Corabase slots>` (todas as tabelas) ou nos próprios `slots` de uma tabela.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: b723ee14a29a0303
+sourceHash: 38fe6d67f0ebd95c
 title: Theming y personalización de marca
 sidebar_label: Theming y personalización de marca
 description: Aplica tu marca en el panel de administración — color, fuentes, esquinas, superficies, modo claro y oscuro, logotipo y pantalla de inicio de sesión — sobrescribiendo un puñado de tokens de CSS, sin tener que reescribir componentes.
@@ -185,8 +185,6 @@ El título y el icono de la pestaña del navegador proceden de `frontend/index.h
 ```
 
 ## La pantalla de inicio de sesión
-
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 La pantalla de inicio de sesión integrada adopta el color de tu marca, las fuentes, las superficies y el `logo` del shell sin necesidad de código adicional.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 7ad9554d8a67caa4
+sourceHash: 956cc1625a398dfa
 title: Fazendo deploy do Corabase na Hetzner Cloud
 description: Faça o deploy de um projeto Corabase em um servidor Hetzner Cloud com seu próprio arquivo Docker Compose e Caddy para HTTPS, ou provisione-o com Terraform, para hospedagem baseada na UE.
 sidebar_label: Hetzner Cloud
@@ -113,7 +113,7 @@ ssh root@<server-ip> 'cd /opt/my-app && docker compose restart api'
 
 Copiar um diretório manualmente para a máquina funciona bem para um único servidor. Além disso, use uma das abordagens que não dependem desse processo:
 
-- **Gere uma imagem com ele integrado.** `FROM corabase/server:0.42.0`, depois `COPY --chown=node:node dist-bundle /bundle`, e faça o deploy alterando a tag.
+- **Gere uma imagem com ele integrado.** `FROM corabase/server:0.43.0`, depois `COPY --chown=node:node dist-bundle /bundle`, e faça o deploy alterando a tag.
 - **Disponibilize-o via HTTP.** Defina `CORABASE_BUNDLE_URL` e o runtime buscará e descompactará o bundle a cada inicialização. O módulo Terraform abaixo faz isso, e o Helm chart utiliza o mesmo mecanismo.
 
 ## Terraform
@@ -126,7 +126,7 @@ Até a 0.41 o módulo ficava em `//infra/terraform-hcloud-rebase`, então um `re
 
 ```hcl
 module "corabase" {
-  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.42.0"
+  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.43.0"
 
   domain          = "api.example.com"
   cors_origins    = ["https://app.example.com"]
@@ -134,7 +134,7 @@ module "corabase" {
   admin_email     = "you@example.com"
 
   bundle_url      = "https://storage.example.com/bundles/app-1.4.0.tar.gz"
-  runtime_version = "0.42.0" # required with bundle_url: `latest` is refused at plan
+  runtime_version = "0.43.0" # required with bundle_url: `latest` is refused at plan
 
   s3_bucket            = "example-uploads"
   s3_access_key_id     = var.s3_access_key_id

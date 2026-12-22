@@ -1,5 +1,5 @@
 ---
-sourceHash: b3e15b183f434910
+sourceHash: 0b7c51d4c96719dc
 title: Codes d'erreur
 sidebar_label: Codes d'erreur
 description: Chaque code d'erreur qu'un backend Corabase peut renvoyer, avec son statut HTTP, sa signification et la marche à suivre — ainsi que l'enveloppe de réponse, X-Request-ID et les règles applicables aux détails.
@@ -30,8 +30,6 @@ L'enveloppe est publiée sous forme de JSON Schema : [`https://corabase.dev/sche
 
 ### `cause`
 
-<span class="since-badge" data-since="0.43">Depuis 0.43</span>
-
 Un SDK généré marque chaque requête du schéma contre lequel il a été généré (`x-corabase-schema`). Quand cette marque est plus ancienne que le schéma du backend, un `400` nommant un champ inconnu, ou un `404` pour une table déplacée, est très probablement un renommage pour lequel le client n'a jamais été régénéré. Le backend le dit à côté de l'erreur, qui reste inchangée :
 
 ```json
@@ -52,8 +50,6 @@ Un SDK généré marque chaque requête du schéma contre lequel il a été gén
 `CLIENT_SCHEMA_STALE` est aujourd'hui la seule cause. La correction est côté client : `cora generate-sdk`, puis recompiler. Une cause ne transforme jamais en refus une requête qui aurait réussi, et n'apparaît jamais sur un `5xx`. Un appelant peut ignorer une cause dont il ne connaît pas le code.
 
 ### Quel SDK reçoit quels codes
-
-<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 Un frontend déployé garde le SDK avec lequel il a été compilé pendant que le backend sous lui est mis à jour : un backend ne répond donc un code modifié qu'à un SDK qui le lit. Le SDK s'identifie à chaque requête (`x-corabase-client: js/<version>`). Un SDK 0.43 ou ultérieur reçoit `DATABASE_SCHEMA_STALE` et `CLIENT_SCHEMA_STALE` ; tout autre, y compris un appelant qui n'envoie pas `x-corabase-client`, reçoit `SCHEMA_DRIFT` pour les deux, comme avant. Un code qui lit le code directement, sans passer par le SDK, devrait accepter les trois.
 
@@ -204,8 +200,6 @@ Envoyer votre propre identifiant permet à une trace de traverser un saut de ré
 | `WEAK_PASSWORD` | 400 | Le mot de passe ne respecte pas la [politique de mot de passe](/docs/backend/auth-endpoints/#password-policy) (par défaut 8+ caractères avec une majuscule, une minuscule et un chiffre) — lors de l'inscription, d'une réinitialisation ou d'un changement, ou pour le mot de passe choisi par un administrateur : `POST /api/admin/users`, création sur la table auth via l'API de données, `PUT /api/admin/users/:id` ou `POST /api/admin/users/:id/reset-password`. | Choisissez un mot de passe plus robuste. Un administrateur important des comptes peut transmettre `skipPasswordPolicy: true` lors d'une création. |
 
 ## Données, requêtes et écritures
-
-<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 | Code | Statut | Signification | Action |
 | --- | --- | --- | --- |

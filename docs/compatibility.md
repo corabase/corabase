@@ -326,8 +326,6 @@ judgement in `packages/server-postgres/src/auth/ensure-tables.ts`.
 
 ### 5 — `manifest.schemaVersion`
 
-<span class="since-badge" data-since="0.43">Since 0.43</span>
-
 A hash of the compiled table descriptors (`v2:…` since 0.31), emitted into the bundle manifest
 and echoed by a generated SDK in the `x-corabase-schema` header
 (`SCHEMA_VERSION_HEADER`). It exists so the platform can say "this app was built
@@ -379,8 +377,6 @@ change once, with the restamp (boot the schema owner, or `cora db push`), and
 every generated SDK reads as stale once.
 
 ### Who is calling
-
-<span class="since-badge" data-since="0.43">Since 0.43</span>
 
 Three more identifying signals, none of which gates anything on its own:
 

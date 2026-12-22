@@ -1,5 +1,5 @@
 ---
-sourceHash: e0b8be67ce89b8a4
+sourceHash: 8a988404fb908aed
 title: Déployer Corabase sur Microsoft Azure
 description: Déployez votre instance Corabase en toute sécurité sur Azure à l'aide d'Azure Database pour PostgreSQL et d'Azure Container Apps.
 sidebar_label: Azure
@@ -35,7 +35,7 @@ cora build
 Container Apps télécharge les images depuis un registre, intégrez donc le bundle dans une image dérivée. Trois lignes suffisent pour figer exactement ce qui s'exécute :
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.42.0
+FROM corabase/server:0.43.0
 COPY dist-bundle /bundle
 ```
 

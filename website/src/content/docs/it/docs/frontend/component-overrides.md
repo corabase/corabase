@@ -1,13 +1,11 @@
 ---
-sourceHash: c09751b598f728a2
+sourceHash: 1fb14f157aa1824e
 title: Sostituire le parti predefinite
 sidebar_label: Sostituire le parti predefinite
 description: Inserisci il tuo componente in uno slot di parte per sostituire o avvolgere una parte predefinita dell'admin, per l'intera app o per una sola tabella.
 ---
 
 ## Panoramica
-
-<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 Ogni parte che l'admin disegna da sé — la barra dell'app, il drawer, la home
 page, la schermata di accesso, la tabella di una collection, il form di una riga —
@@ -32,8 +30,6 @@ tabella (`slots` nel relativo `customizeTable`).
 ---
 
 ## Per l'intera app
-
-<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 Passa le voci al provider principale `<Corabase>`, accanto a eventuali altri slot.
 
@@ -71,8 +67,6 @@ function App() {
 ---
 
 ## Per una sola tabella
-
-<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 Per modificare una parte solo per una tabella, inserisci la voce in `slots` nel relativo
 `customizeTable`: lo stato vuoto (empty state), le schede o il form di una tabella specifica.
@@ -139,8 +133,6 @@ una singola tabella, ometti `OriginalComponent`.
 
 ### Disegnati una sola volta per l'app
 
-<span class="since-badge" data-since="0.43">Da 0.43</span>
-
 Questi vanno in `<Corabase slots>` o negli `slots` di un plugin.
 
 | Slot | La parte |
@@ -155,8 +147,6 @@ Questi vanno in `<Corabase slots>` o negli `slots` di un plugin.
 | `auth.login` | La schermata mostrata quando è necessario l'accesso |
 
 ### Disegnati all'interno di una collection
-
-<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 Questi vanno in `<Corabase slots>` (ogni tabella) o negli `slots` di una singola tabella.
 

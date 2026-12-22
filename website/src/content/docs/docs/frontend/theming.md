@@ -185,8 +185,6 @@ The browser tab's title and icon come from `frontend/index.html`:
 
 ## The sign-in screen
 
-<span class="since-badge" data-since="0.43">Since 0.43</span>
-
 The built-in sign-in screen picks up your brand colour, fonts, surfaces and the shell's `logo` with no extra code.
 
 To change its copy or add your own content, put a configured `LoginView` in the `auth.login` slot. The slot hands it the `authController`:

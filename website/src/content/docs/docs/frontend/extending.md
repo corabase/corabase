@@ -70,8 +70,6 @@ Slots are the places in the CMS chrome where a component goes. You register a Re
 
 ### Part slots
 
-<span class="since-badge" data-since="0.43">Since 0.43</span>
-
 **Scope:** app-wide, or one table for the parts drawn inside a collection.
 
 A part slot holds one built-in part. Your component stands in for it and is handed the part's props and `OriginalComponent`: render it to wrap the part, leave it out to replace it.

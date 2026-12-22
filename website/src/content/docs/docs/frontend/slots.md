@@ -33,8 +33,6 @@ Every slot in the table below is rendered. If you register a component for one a
 
 ### Via `customizeTable`, for one table
 
-<span class="since-badge" data-since="0.43">Since 0.43</span>
-
 A slot drawn inside a collection (`collection.*`, `row.*`, `form.*`,
 `field.*`, `kanban.*`) also takes components from one table's `slots`, on top
 of the app's:
@@ -142,8 +140,6 @@ filter sidebar for it to render into.
 | `kanban.add-column` | `KanbanAddColumnProps` | "Add column" in kanban view |
 
 ## Part slots
-
-<span class="since-badge" data-since="0.43">Since 0.43</span>
 
 A part slot holds one built-in part. Every contribution to it is handed the
 part's props and, as `OriginalComponent`, what it stands in for: render it to

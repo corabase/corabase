@@ -149,8 +149,6 @@ rows, the policy is the place to look, not the query.
 
 ## `DATABASE_SCHEMA_STALE` — a table or column does not exist
 
-<span class="since-badge" data-since="0.43">Since 0.43</span>
-
 ```
 DATABASE_SCHEMA_STALE — Schema drift: table "posts" does not exist.
 ```

@@ -1,5 +1,5 @@
 ---
-sourceHash: 67fea7de3bf572c0
+sourceHash: c38f564e9d371ec3
 slug: es/docs/compatibility
 title: Compatibilidad
 description: Lo que Corabase promete entre versiones y lo que no — los seis contratos versionados, cómo falla cada uno y qué puede seguir cambiando en una versión menor.
@@ -345,8 +345,6 @@ de este criterio en `packages/server-postgres/src/auth/ensure-tables.ts`.
 
 ### 5 — `manifest.schemaVersion`
 
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
-
 Un hash de los descriptores de tabla compilados (`v2:…` desde 0.31), emitido en el
 manifiesto del bundle y reflejado por un SDK generado en la cabecera `x-corabase-schema`
 (`SCHEMA_VERSION_HEADER`). Existe para que la plataforma pueda decir "esta aplicación
@@ -397,8 +395,6 @@ con `v1:` reporta el cambio una vez, con el reestampado (arrancar el propietario
 del esquema o `cora db push`), y cada SDK generado se detecta como desactualizado una vez.
 
 ### Quién está llamando
-
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Tres señales de identificación adicionales, ninguna de las cuales bloquea nada por sí sola:
 

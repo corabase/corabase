@@ -1,5 +1,5 @@
 ---
-sourceHash: 67fea7de3bf572c0
+sourceHash: c38f564e9d371ec3
 slug: it/docs/compatibility
 title: Compatibilità
 description: Ciò che Corabase garantisce tra le versioni e ciò che non garantisce — i sei contratti con versione, come fallisce ciascuno di essi e cosa potrebbe ancora cambiare in una minor.
@@ -335,8 +335,6 @@ per una colonna additiva e retrocompatibile; c'è un esempio pratico di tale val
 
 ### 5 — `manifest.schemaVersion`
 
-<span class="since-badge" data-since="0.43">Da 0.43</span>
-
 Un hash dei descrittori di tabella compilati (`v2:…` a partire dalla 0.31), emesso nel manifest del bundle
 e replicato da un SDK generato nell'header `x-corabase-schema`
 (`SCHEMA_VERSION_HEADER`). Esiste affinché la piattaforma possa segnalare "questa app è stata compilata
@@ -386,8 +384,6 @@ ogni database contrassegnato con `v1:` segnala la modifica una sola volta, con l
 (avviando il proprietario dello schema o tramite `cora db push`), e ogni SDK generato risulta obsoleto una sola volta.
 
 ### Chi sta chiamando
-
-<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 Altri tre segnali identificativi, nessuno dei quali funge da gate da solo:
 

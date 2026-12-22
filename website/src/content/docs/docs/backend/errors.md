@@ -42,8 +42,6 @@ and the OAuth routes that answer the shapes their RFCs define:
 
 ### `cause`
 
-<span class="since-badge" data-since="0.43">Since 0.43</span>
-
 A generated SDK stamps every request with the schema it was generated against
 (`x-corabase-schema`). When that stamp is older than the backend's schema, a
 `400` naming an unknown field, or a `404` for a table that moved, is very
@@ -71,8 +69,6 @@ have succeeded into a refusal, and never appears on a `5xx`. A caller may
 ignore a cause whose code it does not know.
 
 ### Which SDK gets which codes
-
-<span class="since-badge" data-since="0.43">Since 0.43</span>
 
 A deployed frontend keeps the SDK it was built with while the backend under it
 is upgraded, so a backend answers a changed code only to an SDK that reads it.
@@ -257,8 +253,6 @@ the ID you got. Read the response header.
 | `WEAK_PASSWORD` | 400 | The password does not meet the [password policy](/docs/backend/auth-endpoints/#password-policy) (by default 8+ characters with an upper-case letter, a lower-case letter and a digit) — on sign-up, a reset or change, and an administrator's chosen password: `POST /api/admin/users`, a create on the auth table through the data API, `PUT /api/admin/users/:id` or `POST /api/admin/users/:id/reset-password`. | Choose a stronger one. An administrator importing accounts may send `skipPasswordPolicy: true` on a create. |
 
 ## Data, queries and writes
-
-<span class="since-badge" data-since="0.43">Since 0.43</span>
 
 | Code | Status | Means | Do |
 | --- | --- | --- | --- |

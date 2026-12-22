@@ -1,5 +1,5 @@
 ---
-sourceHash: 974b714bf9a8b472
+sourceHash: 29378c286d1bf77f
 title: Personalizzazione dell'Admin
 sidebar_label: Personalizzazione dell'Admin
 description: Come personalizzare l'admin di Corabase — componenti di base, hook e punti di inserimento, con ricette testate per singleton, impostazioni per utente, azioni di massa, viste a calendario, dashboard e schermate di login personalizzate.
@@ -93,8 +93,6 @@ valida unicamente ciò che mostra — vedi
 [Pannelli in una pagina personalizzata](/docs/frontend/panels).
 
 ## Punti di inserimento
-
-<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 | Per aggiungere… | Posiziona un componente in |
 |---|---|

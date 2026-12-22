@@ -1,5 +1,5 @@
 ---
-sourceHash: b723ee14a29a0303
+sourceHash: 38fe6d67f0ebd95c
 title: Thèmes et image de marque
 sidebar_label: Thèmes et image de marque
 description: Appliquez votre image de marque à l'interface d'administration — couleur, polices, arrondis, surfaces, modes clair et sombre, logo et écran de connexion — en surchargeant simplement quelques tokens CSS, sans réécrire de composants.
@@ -185,8 +185,6 @@ Le titre et l'icône de l'onglet du navigateur proviennent de `frontend/index.ht
 ```
 
 ## L'écran de connexion
-
-<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 L'écran de connexion intégré hérite automatiquement de votre couleur de marque, de vos polices, de vos surfaces et du `logo` du shell sans code supplémentaire.
 

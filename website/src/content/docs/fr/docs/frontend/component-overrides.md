@@ -1,13 +1,11 @@
 ---
-sourceHash: c09751b598f728a2
+sourceHash: 1fb14f157aa1824e
 title: Remplacer les éléments intégrés
 sidebar_label: Remplacer les éléments intégrés
 description: Placez votre propre composant dans un slot d'élément pour remplacer ou envelopper un élément intégré de l'administration, pour toute l'application ou pour une seule table.
 ---
 
 ## Vue d'ensemble
-
-<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 Chaque élément que l'administration affiche d'elle-même — la barre d'application, le volet
 de navigation, la page d'accueil, l'écran de connexion, la table d'une collection, le
@@ -32,8 +30,6 @@ table (`slots` dans son `customizeTable`).
 ---
 
 ## Pour toute l'application
-
-<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 Transmettez les entrées au provider racine `<Corabase>`, à côté de vos autres slots.
 
@@ -71,8 +67,6 @@ function App() {
 ---
 
 ## Pour une seule table
-
-<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 Pour modifier un élément d'une seule table, placez l'entrée dans `slots` de son
 `customizeTable` : l'état vide (empty state), les cartes ou le formulaire d'une table en
@@ -139,8 +133,6 @@ l'application pour une table, omettez `OriginalComponent`.
 
 ### Affichés une seule fois pour l'application
 
-<span class="since-badge" data-since="0.43">Depuis 0.43</span>
-
 Ceux-ci se placent dans `<Corabase slots>` ou dans les `slots` d'un plugin.
 
 | Slot | L'élément |
@@ -155,8 +147,6 @@ Ceux-ci se placent dans `<Corabase slots>` ou dans les `slots` d'un plugin.
 | `auth.login` | L'écran affiché lorsqu'une connexion est requise |
 
 ### Affichés au sein d'une collection
-
-<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 Ceux-ci se placent dans `<Corabase slots>` (toutes les tables) ou dans les propres `slots` d'une table.
 

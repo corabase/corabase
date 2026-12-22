@@ -1,5 +1,5 @@
 ---
-sourceHash: b723ee14a29a0303
+sourceHash: 38fe6d67f0ebd95c
 title: Temas e Marca
 sidebar_label: Temas e Marca
 description: Aplique a sua marca no admin — cores, fontes, cantos, superfícies, modo claro e escuro, logotipo e tela de login — substituindo alguns tokens de CSS, sem precisar reescrever componentes.
@@ -185,8 +185,6 @@ O título e o ícone da aba do navegador vêm de `frontend/index.html`:
 ```
 
 ## A tela de login
-
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 A tela de login integrada herda a cor da sua marca, as fontes, as superfícies e o `logo` do shell sem a necessidade de código extra.
 

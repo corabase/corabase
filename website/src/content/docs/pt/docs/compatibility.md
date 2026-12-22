@@ -1,5 +1,5 @@
 ---
-sourceHash: 67fea7de3bf572c0
+sourceHash: c38f564e9d371ec3
 slug: pt/docs/compatibility
 title: Compatibilidade
 description: O que o Corabase promete entre versões e o que não promete — os seis contratos versionados, como cada um falha e o que ainda pode mudar em uma versão minor.
@@ -345,8 +345,6 @@ há um exemplo prático desse critério em
 
 ### 5 — `manifest.schemaVersion`
 
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
-
 Um hash dos descritores de tabelas compilados (`v2:…` desde a 0.31), emitido no
 manifesto do bundle e replicado por um SDK gerado no cabeçalho `x-corabase-schema`
 (`SCHEMA_VERSION_HEADER`). Ele existe para que a plataforma possa dizer "esta
@@ -401,8 +399,6 @@ owner ou executar `cora db push`), e todo SDK gerado é interpretado como
 desatualizado uma vez.
 
 ### Quem está chamando
-
-<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Mais três sinais de identificação, nenhum dos quais funciona como barreira (gate)
 por si só:

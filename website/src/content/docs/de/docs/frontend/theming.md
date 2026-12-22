@@ -1,5 +1,5 @@
 ---
-sourceHash: b723ee14a29a0303
+sourceHash: 38fe6d67f0ebd95c
 title: Theming & Branding
 sidebar_label: Theming & Branding
 description: Verleihen Sie dem Admin-Bereich Ihre Markenidentität – Farben, Schriftarten, Ecken, Oberflächen, Hell- und Dunkelmodus, Logo und Anmeldebildschirm –, indem Sie eine Handvoll CSS-Tokens überschreiben, anstatt Komponenten neu zu schreiben.
@@ -185,8 +185,6 @@ Titel und Icon des Browser-Tabs stammen aus `frontend/index.html`:
 ```
 
 ## Der Anmeldebildschirm
-
-<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 Der integrierte Anmeldebildschirm übernimmt Ihre Markenfarbe, Schriftarten, Oberflächen und das `logo` der Shell ohne zusätzlichen Code.
 
