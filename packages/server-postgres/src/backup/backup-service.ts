@@ -28,12 +28,14 @@ import {
     buildPsqlScriptArgs,
     cleanRestorePrelude,
     checkToolServerCompatibility,
+    connectionCanName,
     type DumpObjects,
     globalsFileForDump,
     joinStorageKey,
     parsePgToolMajor,
     parseBackupTimestamp,
     parseDumpObjects,
+    quoteIdentifier,
     serverVersionNumToMajor,
     VersionCompatibility
 } from "./pg-tools";
@@ -877,6 +879,15 @@ export async function findRestoreConflicts(connectionString: string, objects: Du
     }
 }
 
+/** Refuse a database the restore could create and then not connect to. */
+export function assertDatabaseName(dbName: string): void {
+    if (connectionCanName(dbName)) return;
+    throw new BackupToolError(
+        `Invalid database name: "${dbName}"`,
+        "A connection string would read it as another name. Use letters, digits, '-' and '_'."
+    );
+}
+
 /**
  * Create a database (if absent) by connecting to the maintenance
  * `postgres` database. Used by `restore --create-db`.
@@ -895,11 +906,8 @@ export async function ensureDatabaseExists(
         if (existing.rowCount && existing.rowCount > 0) {
             return false;
         }
-        // Identifier can't be parameterised; guard against injection.
-        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(dbName)) {
-            throw new BackupToolError(`Invalid database name: "${dbName}"`);
-        }
-        await client.query(`CREATE DATABASE "${dbName}"`);
+        assertDatabaseName(dbName);
+        await client.query(`CREATE DATABASE ${quoteIdentifier(dbName)}`);
         return true;
     } finally {
         await client.end();

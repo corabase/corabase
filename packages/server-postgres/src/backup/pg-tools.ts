@@ -50,6 +50,18 @@ export function withDatabaseName(connectionString: string, dbName: string): stri
 }
 
 /**
+ * Whether a connection string can name this database: pg reads the name back
+ * with `decodeURI`, so `a%20b` would connect to `a b`, and `a#b` to `a%23b`.
+ */
+export function connectionCanName(dbName: string): boolean {
+    try {
+        return decodeURI(new URL(withDatabaseName("postgresql://localhost/", dbName)).pathname) === `/${dbName}`;
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Parse the major version out of `pg_dump --version` / `pg_restore --version`
  * output, e.g. `"pg_dump (PostgreSQL) 16.2"` → `16`. Handles the pre-10
  * `9.6.x` scheme (returns `9`) and beta strings like `"17beta1"`.
@@ -416,7 +428,7 @@ export function parseDumpObjects(list: string): DumpObjects {
 }
 
 /** A Postgres identifier, double-quoted. */
-function quoteIdentifier(name: string): string {
+export function quoteIdentifier(name: string): string {
     return `"${name.replace(/"/g, "\"\"")}"`;
 }
 

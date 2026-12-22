@@ -32,6 +32,7 @@ import {
 } from "./pg-tools";
 import {
     applyGlobals,
+    assertDatabaseName,
     BackupToolError,
     CleanRestoreFailed,
     createDump,
@@ -734,6 +735,7 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
         if (args["--create-db"] && !targetDb) {
             throw new BackupToolError("--create-db requires a resolvable target database name (use --target-db).");
         }
+        if (args["--create-db"] && targetDb) assertDatabaseName(targetDb);
 
         // Destructive-action gate. Restores overwrite data; never run without
         // an explicit yes (interactive confirmation or --yes).
