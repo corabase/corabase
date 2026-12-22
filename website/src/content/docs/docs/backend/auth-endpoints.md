@@ -16,7 +16,8 @@ All auth endpoints are mounted at `/api/auth/`:
 | `POST` | `/api/auth/login` | Login with email/password |
 | `POST` | `/api/auth/refresh` | Refresh the access token |
 | `POST` | `/api/auth/<provider>` | OAuth sign-in (e.g., `/api/auth/google`, `/api/auth/linkedin`) |
-| `POST` | `/api/auth/link/<provider>` | Link an OAuth provider to the authenticated account. On a guest this is registration: it needs `allowRegistration`, takes the provider's address when the provider vouches for it, and answers with a session for the account the guest became |
+| `POST` | `/api/auth/link/<provider>` | Link an OAuth provider to the authenticated account. Needs the `linkProof` of `/start`, or, on an account without a password, a sign-in within the last 10 minutes; a guest needs neither. On a guest this is registration: it needs `allowRegistration`, takes the provider's address when the provider vouches for it, and answers with a session for the account the guest became |
+| `POST` | `/api/auth/link/<provider>/start` | `{ password? }`: checks who is asking before a link, and answers `{ linkProof, expiresAt }`. The proof is good for 10 minutes, for this account, session and provider. `403 REAUTHENTICATION_REQUIRED` says in `details.needs` what is missing |
 | `POST` | `/api/auth/logout` | Revoke refresh token |
 | `POST` | `/api/auth/forgot-password` | Send password reset email |
 | `POST` | `/api/auth/reset-password` | Reset password with token |
@@ -24,7 +25,7 @@ All auth endpoints are mounted at `/api/auth/`:
 | `POST` | `/api/auth/change-password` | Change the caller's own password (authenticated). Ends every other session and answers with a fresh one for the caller |
 | `GET` | `/api/auth/me` | The caller's own profile |
 | `PATCH` | `/api/auth/me` | Update the caller's own profile |
-| `POST` | `/api/auth/change-email` | `{ newEmail }`: move the caller's own account to another address. Mails a link to the new address and a notice to the old one; nothing changes until the link is followed. Needs `aal2` on an account with a second factor. `409 EMAIL_EXISTS` or `UNDELIVERABLE_ADDRESS`, `400 EMAIL_UNCHANGED`, `403 ANONYMOUS_USER` for a guest — see [Changing an email address](#changing-an-email-address) |
+| `POST` | `/api/auth/change-email` | `{ newEmail, password }`: move the caller's own account to another address. Mails a link to the new address and a notice to the old one; nothing changes until the link is followed. Needs the current password, or, on an account without one, a sign-in within the last 10 minutes (`403 REAUTHENTICATION_REQUIRED`), and `aal2` on an account with a second factor. `409 EMAIL_EXISTS` or `UNDELIVERABLE_ADDRESS`, `400 EMAIL_UNCHANGED`, `403 ANONYMOUS_USER` for a guest — see [Changing an email address](#changing-an-email-address) |
 | `POST` | `/api/auth/confirm-email-change` | `{ token }` from the link. No session needed. Moves the account onto the new address, verified; `400 INVALID_TOKEN` for a spent, replaced or expired link, `409 EMAIL_EXISTS` when the address was taken while it waited |
 | `GET` | `/api/auth/config` | What this backend offers a sign-in screen — `needsSetup`, `registrationEnabled`, `passwordReset`, `emailVerification`, `magicLink`, `anonymousLogin`, `adminPasswordReset`, `enabledProviders`, and `storage`, which says whether the backend serves file storage. Unauthenticated, and computed from the same predicates the routes enforce, so what the screen advertises cannot drift from what it can do |
 | `POST` | `/api/auth/send-verification` | Send the caller an email-verification link |
@@ -35,16 +36,16 @@ All auth endpoints are mounted at `/api/auth/`:
 | `POST` | `/api/auth/otp` | Email a six-digit sign-in code. Answers the same whether or not the address has an account |
 | `POST` | `/api/auth/otp/verify` | Exchange `{ email, code }` for a session |
 | `POST` | `/api/auth/anonymous` | Create an anonymous session (opt-in — `ALLOW_ANONYMOUS`) |
-| `POST` | `/api/auth/anonymous/link` | Attach real credentials to the anonymous account already signed in. Needs `allowAnonymous` and open registration both: `403 ANONYMOUS_AUTH_DISABLED` once anonymous sign-in is off, guests signed in before included, and `403 REGISTRATION_DISABLED` while registration is closed |
+| `POST` | `/api/auth/anonymous/link` | Attach real credentials to the anonymous account already signed in. Needs `allowAnonymous` and open registration both: `403 ANONYMOUS_AUTH_DISABLED` once anonymous sign-in is off, guests signed in before included, and `403 REGISTRATION_DISABLED` while registration is closed. With `requireEmailVerification` it answers `{ confirmationRequired: true }` and mails a link, and the guest becomes the account when the link is followed; an address that has an account gets the same answer |
 | `GET` | `/api/auth/sessions` | List the caller's active sessions, one per sign-in. The caller's own is marked `isCurrentSession` |
 | `DELETE` | `/api/auth/sessions` | Revoke every session, this one included — remote logout on every device |
-| `DELETE` | `/api/auth/sessions/:id` | Revoke one session: its refresh token, and the access token that device holds |
+| `DELETE` | `/api/auth/sessions/:id` | Revoke one session: its refresh token, and the access token that device holds. Also cancels an email change that waits for its link |
 | `GET` | `/api/auth/scopes` | Every [scope](/docs/backend/roles-and-scopes/) this backend knows, and the ones the caller holds |
 | `GET` | `/api/auth/keys` | The caller's own [personal API keys](/docs/backend/api-keys/#personal-keys) |
-| `POST` | `/api/auth/keys` | Create a personal key. `403 PERSONAL_KEYS_DISABLED` unless the users table sets `auth.personalKeys` |
+| `POST` | `/api/auth/keys` | Create a personal key. Needs a sign-in within the last 10 minutes or the current `password`, and `aal2` on an account with a second factor. `403 PERSONAL_KEYS_DISABLED` unless the users table sets `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | Revoke one of the caller's own keys |
 | `GET` | `/.well-known/jwks.json` | The public JWKS — mounted at the root, not under `basePath`, because that is where a verifier looks. Mounted whenever the backend mints its own tokens; an empty key set until [asymmetric signing](#asymmetric-tokens-and-jwks) is configured |
-| `POST` | `/api/auth/mfa/enroll` | Start TOTP enrolment (returns the secret and recovery codes) |
+| `POST` | `/api/auth/mfa/enroll` | Start TOTP enrolment (returns the secret and recovery codes). The first factor needs the current `password`, or, on an account without one, a sign-in within the last 10 minutes |
 | `POST` | `/api/auth/mfa/verify` | Confirm an enrolment with a code from the authenticator |
 | `GET` | `/api/auth/mfa/factors` | List the caller's enrolled factors |
 | `POST` | `/api/auth/mfa/challenge` | Open a challenge against a verified factor |
@@ -65,7 +66,7 @@ do. See [Roles and scopes](/docs/backend/roles-and-scopes/).
 | `POST` | `/api/admin/users` | Create a user. `invite: false` with no `password` creates it with no password and sends nothing |
 | `POST` | `/api/admin/users/import` | Import accounts from another system, keeping their ids. See [Importing accounts](#importing-accounts) |
 | `GET` | `/api/admin/users/:uid` | Read one user |
-| `PUT` | `/api/admin/users/:uid` | Update one user. `{ disabled: true }` switches the account off without deleting it: every sign-in and refresh is refused (`ACCOUNT_DISABLED`), its sessions end and every token it holds is refused; `false` switches it back on |
+| `PUT` | `/api/admin/users/:uid` | Update one user. `{ disabled: true }` switches the account off without deleting it: every sign-in and refresh is refused (`ACCOUNT_DISABLED`), its sessions end and every token it holds is refused; `false` switches it back on. A new `email` is unverified unless the request also sends `emailVerified: true`: invitations, reset links and codes mailed to the old address stop working, and provider sign-ins that address vouched for are detached. Sessions stay |
 | `DELETE` | `/api/admin/users/:uid` | Delete one user. Their sessions end, and every access token they hold is refused from that request on |
 | `POST` | `/api/admin/users/:uid/reset-password` | Reset a user's password without their current one. `cora auth reset-password` calls it, and writes to the database directly only when the backend cannot be reached; either way the account's sessions end |
 | `DELETE` | `/api/admin/users/:uid/mfa` | Remove a user's second factors and recovery codes, and end their sessions — for someone who lost both |
@@ -228,17 +229,28 @@ but there is no access token" — the login was fine, the token was one level do
 A signed-in user
 moves their own account to another address in two steps:
 
-1. `POST /api/auth/change-email { newEmail }` records the change and mails a
+1. `POST /api/auth/change-email { newEmail, password }` records the change and mails a
    link, `<frontend>/confirm-email-change?token=…`, to the new address, and a
    notice without a link to the current one. The link lives 24 hours, and a
-   new request replaces the last. `GET /api/auth/me` reports the waiting
-   address as `pendingEmail`.
+   new request replaces the last. `GET /api/auth/me` and `POST /api/auth/refresh`
+   report the waiting address as `pendingEmail`.
 2. `POST /api/auth/confirm-email-change { token }` moves the account: the new
    address becomes its address, verified. Every OAuth identity whose provider
    vouched for the old address is detached (`removedProviders` names them),
    because whoever controls the old address could otherwise still sign in
    through it, and any reset link mailed to the old address stops working.
    Sessions are kept.
+
+Step 1 needs the current password. A wrong one is `401 INVALID_CREDENTIALS`, and counts
+towards the limit of a password change: 10 attempts in 15 minutes for one account. An
+account without a password needs a sign-in within the last 10 minutes. Otherwise the
+answer is `403 REAUTHENTICATION_REQUIRED`, with `details.needs` `password` or
+`recent_sign_in`.
+
+A waiting change is cancelled when a session of the account is revoked, when its password
+changes or is reset, by "sign out everywhere", and when an administrator disables the
+account or resets its password or second factor. Signing out of the device in hand leaves
+it waiting.
 
 The new address is not reserved while the link waits: holding it would let any
 account keep a stranger from signing up with their own address. If another
@@ -283,8 +295,9 @@ code, or a recovery code). That last call is what mints the access and refresh
 tokens, at `aal2`; the level is stored on the session and carried across
 `POST /api/auth/refresh`.
 
-Enrolment is gated too. The first factor on an account may be enrolled from an
-ordinary session, but once one is verified, `enroll`, `verify` and `unenroll`
+Enrolment is gated too. The first factor on an account is enrolled from an
+ordinary session with the current password, or, without a password, within 10
+minutes of signing in. Once one is verified, `enroll`, `verify` and `unenroll`
 all require an `aal2` session — otherwise a stolen password could enrol a
 factor of its own, step up on it, and delete the real one.
 

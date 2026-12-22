@@ -26,7 +26,7 @@ removed one. The CMS asks for the password before verifying.
 
 ## Confirm-first registration
 
-`auth.requireEmailVerification: true` (or `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) changes two
+`auth.requireEmailVerification: true` (or `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) changes three
 things:
 
 - `POST /api/auth/register` signs nobody in. It answers `200 { confirmationRequired: true }`
@@ -37,6 +37,9 @@ things:
   and only once the password is right, so the answer tells nobody but the
   password's holder that the address is unconfirmed. It mails the link again, at
   most once a minute.
+- `POST /api/auth/anonymous/link`, where a guest becomes an account, answers as
+  `register` does and mails the link. The guest keeps its session and its rows, and
+  becomes the account when the link is followed. Asking again replaces the link.
 
 The registrant follows the link and enters their password
 (`POST /api/auth/verify-email { token, password }`), which verifies the address
@@ -51,18 +54,26 @@ not verify the address), the user signs in with their existing method and calls
 the explicit link endpoint:
 
 ```http
+POST /api/auth/link/google/start
+Authorization: Bearer <access token>
+
+{ "password": "..." }
+
 POST /api/auth/link/google
 Authorization: Bearer <access token>
 
-{ "idToken": "..." }
+{ "idToken": "...", "linkProof": "..." }
 ```
+
+The first call answers the `linkProof` the second one takes. An account without a
+password skips it, and must have signed in within the last 10 minutes.
 
 Linking while authenticated intentionally does **not** require a verified
 email, and does not require the emails to match at all — a user's Google
 address is often not their app address. The asymmetry is deliberate: on
 sign-in the provider's email is the only evidence tying the incoming identity
-to an account, whereas here the caller has already proven ownership by holding
-a valid session. It returns `409 IDENTITY_ALREADY_LINKED` if that provider
+to an account, whereas here the caller has already proven ownership with
+a session and the password. It returns `409 IDENTITY_ALREADY_LINKED` if that provider
 identity belongs to another user, and is idempotent if it is already linked to
 the caller.
 

@@ -11,12 +11,18 @@ from `aal1` to `aal2`.
 
 ```typescript
 const { factor, totp, recoveryCodes } = await client.auth.mfa.enroll({
-    friendlyName: "Phone"
+    friendlyName: "Phone",
+    password             // the account's current one, for its first factor
 });
 
 showQrCode(totp.uri);        // otpauth://… — what the authenticator scans
 if (recoveryCodes) showRecoveryCodes(recoveryCodes);
 ```
+
+The first factor needs the account's current password, or, on an account without one, a
+sign-in within the last 10 minutes. Otherwise the call is refused with
+`REAUTHENTICATION_REQUIRED` (403), and `details.needs` says which: `password` or
+`recent_sign_in`. Another factor needs an `aal2` session and no password.
 
 **Show the recovery codes once and never again.** Only their hashes are stored,
 so nothing can display them later. They come with the account's first factor.

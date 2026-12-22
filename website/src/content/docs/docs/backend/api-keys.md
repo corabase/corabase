@@ -204,14 +204,19 @@ Then a signed-in account manages its own keys:
 const { key } = await client.personalKeys.createKey({
     name: "My laptop",
     scopes: ["data:read", "functions:invoke:export"]
-});
+}, { password });
 console.log(key.key); // shown once
 
 const { keys } = await client.personalKeys.listKeys();
 await client.personalKeys.revokeKey(keys[0].id);
 ```
 
-The same over REST. `$ACCESS_TOKEN` is the account's own access token, from
+A key outlives the session it was made in, so making one needs a sign-in within the last
+10 minutes or the current password (`403 REAUTHENTICATION_REQUIRED` otherwise), and, on an
+account with a second factor, a session that used it. Signing in on a new device with a
+code from another one counts as a sign-in.
+
+The same over REST, where `password` goes in the body. `$ACCESS_TOKEN` is the account's own access token, from
 signing in:
 
 ```bash
@@ -228,7 +233,8 @@ because it runs as its owner's, and no `rate_limit`. Sending either is a
 What a personal key holds is its scopes, cut down to what its owner holds **now**.
 Remove a role from the owner and every key they made shrinks with it. Delete the
 account and its keys stop working. Turn `personalKeys` off and every personal key
-stops working too. And on an account whose address was not verified yet, the
+stops working too. A new password ends the account's sessions and not its keys: revoke
+those here. And on an account whose address was not verified yet, the
 first proof of the address (a magic link, an email code, a reset, a provider
 that vouches for it) revokes every key made before it: somebody else may have
 registered the address. See

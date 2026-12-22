@@ -90,7 +90,7 @@ const backend = await initializeCorabaseBackend({
 | `requireAuth` | `boolean` | `true` | Require a session for the data API |
 | `allowRegistration` | `boolean` | `false` | Open `POST /api/auth/register`. Outside production the first user on an empty table is admitted either way; in production the admin is named with `CORABASE_ADMIN_EMAIL` |
 | `disableSelfRegistration` | `boolean` | `false` | Kill switch: also closes the first-user bootstrap window that `allowRegistration: false` leaves open |
-| `allowAnonymous` | `boolean` | `false` | Enable `POST /api/auth/anonymous`. Deliberately not gated by `allowRegistration` — a public read-mostly app can want sessions without accounts. Turning a guest into an account (`POST /api/auth/anonymous/link`) is registration, and needs `allowRegistration` too — and `allowAnonymous` still on: switched off, it also refuses the guests already signed in, so none can become an account (`403 ANONYMOUS_AUTH_DISABLED`) |
+| `allowAnonymous` | `boolean` | `false` | Enable `POST /api/auth/anonymous`. Deliberately not gated by `allowRegistration` — a public read-mostly app can want sessions without accounts. Turning a guest into an account (`POST /api/auth/anonymous/link`) is registration, and needs `allowRegistration` too — and `allowAnonymous` still on: switched off, it also refuses the guests already signed in, so none can become an account (`403 ANONYMOUS_AUTH_DISABLED`). With `requireEmailVerification`, the guest becomes the account when it follows the mailed link |
 | `allowUserLookup` | `boolean` | `false` | Mount `POST /api/auth/find-user` for invite-by-email flows |
 | `captcha` | `CaptchaConfig` | — | Bot protection on the routes that send mail — see [Bot protection](#bot-protection) |
 | `defaultRole` | `string` | — | Role given to a newly registered user when none is specified. It may not be `admin`, or a declared role that holds an admin-plane scope: the boot refuses both |
@@ -100,7 +100,7 @@ const backend = await initializeCorabaseBackend({
 | `emailOtp` | `boolean` | `false` | Enable six-digit sign-in codes by email — see [One-time codes](#one-time-codes-by-email). Same email requirement |
 | `deviceLogin` | `{ verificationUrl: string }` | — | Let a terminal or another device without a browser sign in through one — see [Device sign-in](/docs/backend/device-sign-in/). Needs a SQL database |
 | `magicLinkCreatesUsers` | `boolean` | `false` | Passwordless sign-up: a magic-link or email-code request for an address with no account creates one (no password, unverified until the link or code is used), while `allowRegistration` is on. Runs `beforeUserCreate` and the default role. Off, those requests create nothing and answer an unknown address as they answer a known one. `AUTH_MAGIC_LINK_CREATES_USERS` |
-| `requireEmailVerification` | `boolean` | `false` | Refuse password sign-in until the address is verified, and register confirm-first — see [Email verification](/docs/backend/email-verification/). Needs `email`; the boot refuses it without |
+| `requireEmailVerification` | `boolean` | `false` | Refuse password sign-in until the address is verified, and register and upgrade guests confirm-first — see [Email verification](/docs/backend/email-verification/). Needs `email`; the boot refuses it without |
 | `cookieAuth` | `CookieAuthConfig \| false` | on | Deliver the refresh token as an `httpOnly` `Secure` `SameSite` cookie instead of in the JSON body; `false` answers it in the body — see below |
 | `providers` | `OAuthProvider[]` | `[]` | The canonical OAuth array; the named provider fields resolve into it |
 | `allowedRedirectUris` | `string[]` | — | Narrow which redirect URIs the OAuth routes accept |
@@ -204,6 +204,10 @@ are for. Add it to `routes` if you want it.
 as registration: it takes the `register` challenge and runs `beforeUserCreate`,
 as `/auth/register` does. Guest sign-in itself (`POST /auth/anonymous`) takes no
 challenge.
+
+A captcha that cannot work stops the boot: a provider without a secret, or a name in
+`routes` or `CAPTCHA_ROUTES` that is not one of `register`, `login`, `forgotPassword`,
+`magicLink` and `emailOtp`.
 
 #### It fails closed
 
@@ -491,7 +495,8 @@ unverified emails.
 
 Registering mails the new account a
 verification link, and following it keeps only what the person following it
-also proves. `requireEmailVerification` makes registration confirm-first. See
+also proves. `requireEmailVerification` makes registration, and a guest's
+upgrade, confirm-first. See
 [Email verification](/docs/backend/email-verification/).
 
 ## Auto-Created Tables

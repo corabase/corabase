@@ -22,8 +22,9 @@ auth: {
 approves or denies it:
 
 ```ts
+// password: what the person typed on this page. Leave it out right after a sign-in.
 const request = await client.auth.describeDeviceLogin(code);   // device name, IP, status
-await client.auth.approveDeviceLogin(request.userCode);        // or denyDeviceLogin
+await client.auth.approveDeviceLogin(request.userCode, { password });   // or denyDeviceLogin
 ```
 
 The device starts and polls:
@@ -54,7 +55,9 @@ for (;;) {
 
 What keeps it safe:
 
-- **Approving takes a live session**, and the device gets that account. Show
+- **Approving takes a live session**, and a sign-in within the last 10 minutes
+  or the current password (`403 REAUTHENTICATION_REQUIRED` otherwise). The
+  device gets that account. Show
   the code, the device's name and where it asked from on the page, and say to
   approve only a code the person's own device shows: the attack on this grant
   is a stranger sending someone a link to approve the stranger's device.
