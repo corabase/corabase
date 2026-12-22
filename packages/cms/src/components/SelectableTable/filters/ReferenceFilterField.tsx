@@ -49,6 +49,8 @@ const operationLabels = {
 const multipleSelectOperations = ["array-contains-any", "in", "not-in"];
 
 export function ReferenceFilterField({
+    name,
+    title,
     value,
     setValue,
     isArray,
@@ -191,6 +193,7 @@ export function ReferenceFilterField({
         <div className="flex w-full flex-row">
             <div className="w-[100px]">
                 <Select value={operation}
+                    aria-label={`${title ?? name}: ${t("filter_operator")}`}
                     size={"medium"}
                     fullWidth={true}
                     onValueChange={(value) => {

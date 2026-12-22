@@ -49,7 +49,7 @@ async function openBox(value: string) {
     const onSave = jest.fn();
     const onCancel = jest.fn();
     await act(async () => {
-        render(<div><FixedEditorOverlay displayValue={value} onSave={onSave} onCancel={onCancel}/></div>);
+        render(<div><FixedEditorOverlay column="title" displayValue={value} onSave={onSave} onCancel={onCancel}/></div>);
     });
     return { onSave, onCancel, box: screen.getByRole("textbox") };
 }

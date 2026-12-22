@@ -239,7 +239,7 @@ export function DbCronJobsPanel() {
                                         {j.kind === "sql" ? asString(j.config.sql) : `POST ${asString(j.config.url)}`}
                                     </TableCell>
                                     <TableCell>
-                                        <BooleanSwitch size="small" value={j.enabled} onValueChange={(v) => void handleToggle(j, v)} />
+                                        <BooleanSwitch size="small" aria-label={`${j.name}: ${t("studio_enabled")}`} value={j.enabled} onValueChange={(v) => void handleToggle(j, v)} />
                                     </TableCell>
                                     <TableCell className="text-right whitespace-nowrap">
                                         <IconButton size="small" aria-label={t("studio_cron_db_edit_aria", { name: j.name })} onClick={() => openEdit(j)}>

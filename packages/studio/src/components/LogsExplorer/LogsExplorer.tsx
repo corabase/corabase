@@ -225,6 +225,7 @@ export function LogsExplorer() {
                 defaultBorderMixin
             )}>
                 <Select
+                    aria-label={t("studio_logs_level")}
                     value={level}
                     onValueChange={setLevel}
                     size="small"
@@ -234,6 +235,7 @@ export function LogsExplorer() {
                     {LEVEL_FLOORS.map(floor => <SelectItem key={floor.value} value={floor.value}>{t(floor.label)}</SelectItem>)}
                 </Select>
                 <Select
+                    aria-label={t("studio_logs_source")}
                     value={source}
                     onValueChange={setSource}
                     size="small"

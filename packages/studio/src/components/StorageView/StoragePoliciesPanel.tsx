@@ -312,6 +312,7 @@ export function StoragePoliciesPanel() {
                                     <TableCell>
                                         <BooleanSwitch
                                             size="small"
+                                            aria-label={`${p.name}: ${t("studio_enabled")}`}
                                             value={p.enabled}
                                             onValueChange={(v) => void handleToggle(p, v)}
                                         />

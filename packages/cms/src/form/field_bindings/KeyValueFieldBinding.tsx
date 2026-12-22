@@ -387,6 +387,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                 }}/>;
         } else if (type === "date") {
             return <DateTimeField value={entryValue as Date | null | undefined}
+                                  aria-label={fieldKey ? `${t("value")}: ${fieldKey}` : t("value")}
                                   size={"medium"}
                                   locale={locale}
                                   disabled={valueDisabled}
@@ -398,6 +399,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                                   }}/>;
         } else if (type === "boolean") {
             return <BooleanSwitchWithLabel value={entryValue as boolean | null}
+                                           aria-label={fieldKey ? `${t("value")}: ${fieldKey}` : t("value")}
                                            size={"medium"}
                                            position={"start"}
                                            disabled={valueDisabled}
@@ -570,7 +572,7 @@ function ArrayKeyValueRow<T>({
     function buildInput(entryValue: unknown, type: DataType) {
         if (type === "string" || type === "number") {
             return <TextField value={entryValue as string | number | undefined}
-                              aria-label={`Value ${index + 1}`}
+                              aria-label={`${t("value")} ${index + 1}`}
                               type={type === "number" ? "number" : "text"}
                               size={"medium"}
                               disabled={disabled}
@@ -590,6 +592,7 @@ function ArrayKeyValueRow<T>({
                               }}/>;
         } else if (type === "date") {
             return <DateTimeField value={entryValue as Date | null | undefined}
+                                  aria-label={`${t("value")} ${index + 1}`}
                                   size={"medium"}
                                   locale={locale}
                                   disabled={disabled}
@@ -598,6 +601,7 @@ function ArrayKeyValueRow<T>({
                                   }}/>;
         } else if (type === "boolean") {
             return <BooleanSwitchWithLabel value={entryValue as boolean | null}
+                                           aria-label={`${t("value")} ${index + 1}`}
                                            size={"small"}
                                            position={"start"}
                                            disabled={disabled}

@@ -336,6 +336,7 @@ export interface CorabaseTranslations {
     see_console_details: string;
     drop_here_create_group: string;
     filter_for_null_values: string;
+    filter_operator?: string;
     value_updated_elsewhere: string;
     /** Banner over a form whose record someone else deleted while it was open */
     entity_deleted_elsewhere: string;
@@ -2405,11 +2406,13 @@ export interface CorabaseTranslations {
     studio_logs_transport_polling_title?: string;
     studio_logs_instance_title?: string;
     studio_logs_all_levels?: string;
+    studio_logs_level?: string;
     studio_logs_level_debug?: string;
     studio_logs_level_info?: string;
     studio_logs_level_warn?: string;
     studio_logs_level_error?: string;
     studio_logs_all_sources?: string;
+    studio_logs_source?: string;
     studio_logs_source_api?: string;
     studio_logs_source_auth?: string;
     studio_logs_source_storage?: string;
@@ -2682,6 +2685,7 @@ export interface CorabaseTranslations {
     select_row?: string;
     relation_open_record?: string;
     select?: string;
+    select_all?: string;
     studio_home_quick_start?: string;
     studio_home_quick_start_dev?: string;
     studio_home_quick_start_outside_dev?: string;

@@ -175,6 +175,7 @@ export function StringNumberFilterField({
         <div className="flex w-full">
             <div className={"w-[100px]"}>
                 <Select value={operation}
+                        aria-label={`${title ?? name}: ${t("filter_operator")}`}
                         size={"medium"}
                         fullWidth={true}
                         position={"item-aligned"}
@@ -220,6 +221,7 @@ export function StringNumberFilterField({
 
                 {enumValues && !multiple &&
                     <Select
+                        aria-label={title ?? name}
                         size={"medium"}
                         position={"item-aligned"}
                         fullWidth={true}
@@ -263,6 +265,7 @@ export function StringNumberFilterField({
 
                 {enumValues && multiple &&
                     <MultiSelect
+                        aria-label={title ?? name}
                         size={"medium"}
                         value={Array.isArray(internalValue) ? internalValue.map(e => String(e)) : []}
                         disabled={isNullOperation}

@@ -337,6 +337,7 @@ CREATE TRIGGER ${table.name}_before_update
                                             <TableCell>
                                                 <BooleanSwitch
                                                     size="small"
+                                                    aria-label={`${trigger.name}: ${t("studio_tables_trigger_enabled")}`}
                                                     value={trigger.enabled}
                                                     onValueChange={(enabled) => void confirm({
                                                         title: t(enabled ? "studio_tables_enable_trigger" : "studio_tables_disable_trigger", { name: trigger.name }),

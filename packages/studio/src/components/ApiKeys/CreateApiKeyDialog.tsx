@@ -175,6 +175,7 @@ function ScopeRow({ summary, choice, reach, options, draft, onToggle, onChoice, 
                                 <MultiSelect
                                     size="small"
                                     className="w-full"
+                                    aria-label={t("studio_api_keys_target_pick")}
                                     value={choice.targets}
                                     placeholder={t("studio_api_keys_target_pick")}
                                     onValueChange={(targets) => onChoice({ mode: "some", targets })}

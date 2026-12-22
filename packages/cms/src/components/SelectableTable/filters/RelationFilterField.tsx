@@ -2,6 +2,7 @@ import React, { useId, useMemo, useState } from "react";
 import { VirtualTableWhereFilterOp } from "@corabase/ui";
 import { Relation, RowRelation } from "@corabase/cms-types";
 import { Checkbox, Label, Select, SelectItem } from "@corabase/ui";
+import { useTranslation } from "@corabase/app";
 import { RelationSelector } from "../../RelationSelector";
 import { isNullFilterOperator, nullFilterOperatorFor, valueOperatorFor } from "./null_filter";
 
@@ -98,12 +99,13 @@ export function RelationFilterField({
     value,
     setValue,
     relation,
-    name: _name,
+    name,
     hidden: _hidden,
     setHidden: _setHidden,
     operators
 }: RelationFilterFieldProps) {
 
+    const { t } = useTranslation();
     const manyRelation = relationCardinality(relation) === "many";
 
     // The filters dialog renders every filterable property at once, and the
@@ -177,6 +179,7 @@ export function RelationFilterField({
             <div className="">
                 <Select
                     value={operation}
+                    aria-label={`${name}: ${t("filter_operator")}`}
                     fullWidth={true}
                     onValueChange={(newOp) => {
                         updateFilter(newOp as VirtualTableWhereFilterOp, internalValue);

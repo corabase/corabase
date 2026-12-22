@@ -248,6 +248,7 @@ function DefaultValuesField({
     } else if (property.type === "date") {
         return <DateTimeField
             mode={property.mode ?? "date"}
+            aria-label={ariaLabel}
             size={"medium"}
             value={defaultValue ?? undefined}
             onChange={(dateValue: Date | null) => {

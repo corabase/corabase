@@ -142,6 +142,7 @@ export function ImportCollectionAction<M extends Record<string, unknown>, USER e
                             importKey
                         }) => {
                             return <PropertyTreeSelect
+                                column={importKey}
                                 selectedPropertyKey={propertyKey ?? ""}
                                 properties={properties}
                                 propertiesAndLevel={propertiesAndLevel}
@@ -224,6 +225,7 @@ export function ImportCollectionAction<M extends Record<string, unknown>, USER e
 const internalIDValue = "__internal_id__";
 
 function PropertyTreeSelect({
+    column,
     selectedPropertyKey,
     properties,
     onPropertySelected,
@@ -231,6 +233,8 @@ function PropertyTreeSelect({
     propertiesAndLevel,
     isIdColumn
 }: {
+    /** The file's column this picks a property for. */
+    column: string;
     selectedPropertyKey: string | null;
     properties: Record<string, Property>;
     onPropertySelected: (propertyKey: string | null) => void;
@@ -288,7 +292,8 @@ function PropertyTreeSelect({
         </SelectItem>;
     }), [propertiesAndLevel]);
 
-    return <Select value={isIdColumn ? internalIDValue : (selectedPropertyKey ?? undefined)}
+    return <Select aria-label={column}
+        value={isIdColumn ? internalIDValue : (selectedPropertyKey ?? undefined)}
         fullWidth={true}
         onValueChange={onSelectValueChange}
         renderValue={renderValue}>

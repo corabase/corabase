@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { VirtualTableWhereFilterOp } from "@corabase/ui";
 import { DateTimeField, type DateTimeFieldMode, Select, SelectItem } from "@corabase/ui";
-import { useCustomizationController } from "@corabase/app";
+import { useCustomizationController, useTranslation } from "@corabase/app";
 
 interface DateTimeFilterFieldProps {
     name: string,
@@ -48,6 +48,7 @@ export function DateTimeFilterField({
 }: DateTimeFilterFieldProps) {
 
     const { locale } = useCustomizationController();
+    const { t } = useTranslation();
     let possibleOperations: (keyof typeof operationLabels)[] = isArray
         ? ["array-contains"]
         : ["==", "!=", ">", "<", ">=", "<=", "is-null", "is-not-null"];
@@ -109,6 +110,7 @@ export function DateTimeFilterField({
         <div className="flex w-full">
             <div className="w-[100px]">
                 <Select value={operation}
+                    aria-label={`${title ?? name}: ${t("filter_operator")}`}
                     size={"medium"}
                     fullWidth={true}
                     onValueChange={(value) => {
@@ -127,6 +129,7 @@ export function DateTimeFilterField({
 
                 <DateTimeField
                     mode={mode}
+                    aria-label={title ?? name}
                     size={"medium"}
                     locale={locale}
                     timezone={timezone}

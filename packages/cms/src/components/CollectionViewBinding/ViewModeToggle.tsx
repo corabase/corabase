@@ -207,6 +207,7 @@ export function ViewModeToggle({
                                 <span>{t("size_label")}</span>
                             </div>
                             <Select
+                                aria-label={t("size_label")}
                                 value={size}
                                 size="small"
                                 className="w-20"
@@ -230,6 +231,7 @@ export function ViewModeToggle({
                                 <span>{t("group_by")}</span>
                             </div>
                             <Select
+                                aria-label={t("group_by")}
                                 value={selectedKanbanProperty}
                                 size="small"
                                 className="w-32"

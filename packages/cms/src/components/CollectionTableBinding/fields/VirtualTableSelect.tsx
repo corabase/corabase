@@ -28,6 +28,7 @@ export function VirtualTableSelect(props: {
 }) {
 
     const {
+        name,
         enumValues,
         internalValue,
         disabled,
@@ -123,6 +124,7 @@ export function VirtualTableSelect(props: {
             </MultiSelect>
             : <Select
                 inputRef={ref}
+                aria-label={name}
                 // The cell draws the frame when it is selected; the control
                 // inside must not draw its own field box on top of it, or a
                 // selected enum cell shows two outlines. Same as the user select.

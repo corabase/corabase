@@ -332,6 +332,7 @@ export function WebhooksView() {
                                         <TableCell>
                                             <BooleanSwitch
                                                 size="small"
+                                                aria-label={`${w.name}: ${t("studio_enabled")}`}
                                                 value={w.enabled}
                                                 onValueChange={(v) => void handleToggleEnabled(w, v)}
                                             />

@@ -595,7 +595,7 @@ export function AccountAccessDialog({
                         ? <div className="flex justify-center p-4"><CircularProgress size="small"/></div>
                         : disabled !== null && (
                             <div className="flex items-center gap-3">
-                                <BooleanSwitch value={disabled} disabled={saving} onValueChange={(next) => void toggle(next)}/>
+                                <BooleanSwitch aria-label={t("account_disabled_label")} value={disabled} disabled={saving} onValueChange={(next) => void toggle(next)}/>
                                 <Typography variant="body1">{t("account_disabled_label")}</Typography>
                             </div>
                         )}

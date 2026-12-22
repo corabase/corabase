@@ -1405,6 +1405,7 @@ message: e instanceof Error ? e.message : String(e) });
                             <TableCell className="pl-4 pr-0 py-2 w-8">
                                 <Checkbox
                                     size="small"
+                                    aria-label={t("select_all")}
                                     checked={allItems.length > 0 && selectedPaths.size === allItems.length}
                                     indeterminate={selectedPaths.size > 0 && selectedPaths.size < allItems.length}
                                     onCheckedChange={handleSelectAll}
@@ -1428,7 +1429,7 @@ message: e instanceof Error ? e.message : String(e) });
                                         onDoubleClick={() => handleItemDoubleClick(folder)}
                                     >
                                         <TableCell className="pl-4 pr-0 py-2" onClick={(e) => e.stopPropagation()}>
-                                            <Checkbox size="small" checked={isChecked} onCheckedChange={() => toggleChecked(folder.fullPath)}/>
+                                            <Checkbox size="small" aria-label={t("select_row", { id: folder.name })} checked={isChecked} onCheckedChange={() => toggleChecked(folder.fullPath)}/>
                                         </TableCell>
                                         <TableCell className="px-2 py-2">
                                             <div className="flex items-center gap-2 min-w-0">
@@ -1465,7 +1466,7 @@ message: e instanceof Error ? e.message : String(e) });
                                         onDoubleClick={() => handleItemDoubleClick(file)}
                                     >
                                         <TableCell className="pl-4 pr-0 py-2" onClick={(e) => e.stopPropagation()}>
-                                            <Checkbox size="small" checked={isChecked} onCheckedChange={() => toggleChecked(file.fullPath)}/>
+                                            <Checkbox size="small" aria-label={t("select_row", { id: file.name })} checked={isChecked} onCheckedChange={() => toggleChecked(file.fullPath)}/>
                                         </TableCell>
                                         <TableCell className="px-2 py-2">
                                             <div className="flex items-center gap-2 min-w-0">
@@ -1699,6 +1700,7 @@ message: e instanceof Error ? e.message : String(e) });
                             size="small"
                             fullWidth
                             position="item-aligned"
+                            aria-label={t("studio_tool_storage")}
                             value={selectedSourceKey}
                             onValueChange={(value) => {
                                 if (value && value !== selectedSourceKey) handleSourceChange(value);

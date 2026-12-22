@@ -190,6 +190,7 @@ export function FormEnhanceAction({
                             onFocus={(event) => {
                                 event.stopPropagation();
                             }}
+                            aria-label={"Instructions"}
                             placeholder={"...or provide instructions"}
                             onKeyDown={(e) => {
                                 e.stopPropagation();

@@ -155,6 +155,7 @@ export const PolicyEditor = ({
                         <Typography variant="caption" className="text-primary dark:text-primary-light uppercase tracking-wider">{t("studio_policy_template")}</Typography>
                         <Select
                             size="small"
+                            aria-label={t("studio_policy_template")}
                             value={selectedPreset}
                             onValueChange={handlePresetChange}
                             position="item-aligned"
@@ -192,6 +193,7 @@ export const PolicyEditor = ({
                                 {t("studio_policy_behavior")} <code className="text-xs bg-hairline text-text-secondary dark:text-text-secondary-dark px-1 py-0.5 rounded ml-1">AS</code>
                             </Typography>
                             <Select
+                                aria-label={t("studio_policy_behavior")}
                                 value={behavior}
                                 onValueChange={(val) => setBehavior(val as "PERMISSIVE" | "RESTRICTIVE")}
                                 position="item-aligned"
@@ -240,6 +242,7 @@ export const PolicyEditor = ({
                         </Typography>
                         <MultiSelect
                             size="small"
+                            aria-label={t("studio_policy_target_roles")}
                             value={roles}
                             onValueChange={setRoles}
                             placeholder={t("studio_policy_roles_placeholder")}

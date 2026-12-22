@@ -350,6 +350,7 @@ export function DataTab({ table }: DataTabProps) {
                 <div className="h-full flex items-center justify-center">
                     <Checkbox
                         size="smallest"
+                        aria-label={t("select_row", { id: primaryKey.map(column => String(rowData[column])).join(", ") })}
                         checked={selected.has(key)}
                         onCheckedChange={(checked) => setSelected(prev => {
                             const next = new Set(prev);
@@ -387,6 +388,7 @@ export function DataTab({ table }: DataTabProps) {
         if (editingCell && editingCell.rowIndex === rowIndex && editingCell.column === column.key && catalogColumn) {
             return (
                 <FixedEditorOverlay
+                    column={column.key}
                     displayValue={editingCell.initialValue}
                     onSave={(text) => void saveCell(text, rowData, catalogColumn, rowIndex)}
                     onCancel={() => setEditingCell(null)}
@@ -550,6 +552,7 @@ export function DataTab({ table }: DataTabProps) {
                     {writable && (
                         <Checkbox
                             size="smallest"
+                            aria-label={t("select_all")}
                             checked={allSelected}
                             indeterminate={!allSelected && selectedRows.length > 0}
                             onCheckedChange={(checked) => setSelected(checked ? new Set(pageKeys) : new Set())}
@@ -562,6 +565,7 @@ export function DataTab({ table }: DataTabProps) {
                 <div className="flex items-center gap-1.5">
                     <Select
                         size="small"
+                        aria-label={t("studio_tables_page_size", { count: pageSize })}
                         value={String(pageSize)}
                         onValueChange={(value) => setPageSize(Number(value))}
                         renderValue={(value) => t("studio_tables_page_size", { count: Number(value) })}

@@ -1408,6 +1408,7 @@ id: String(ra.entityId) })}
         if (isEditing) {
             return (
                 <FixedEditorOverlay
+                    column={column.key}
                     displayValue={displayValue}
                     onSave={(val) => handleCellSave(val, rowData ?? {}, column.key, rowIndex)}
                     onCancel={() => setEditingCell(null)}
@@ -1760,6 +1761,7 @@ id: String(ra.entityId) })}
                                     <Typography variant="caption" className="text-xs text-text-secondary cursor-pointer select-none">{t("studio_sql_limit_1000")}</Typography>
                                     <div onClick={(e) => e.stopPropagation()}>
                                         <Checkbox
+                                            aria-label={t("studio_sql_limit_1000")}
                                             checked={autoLimit}
                                             onCheckedChange={setAutoLimit}
                                             size="smallest"
