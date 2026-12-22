@@ -3322,7 +3322,7 @@ data: u.data as AnyRow })),
         await this.loadRenumberedRows(ticket);
         this.patchStatus({ syncing: true });
         const touched = new Set<string>();
-        const queuedAtStart = this.queue.length;
+        const queuedAtStart = this.queue.map((op) => op.mutationId);
         let flushed = 0;
         // Creates a folded replay was refused or deferred for: from then on,
         // in this drain, they go one at a time — see `replayBatchSize`.
@@ -3346,7 +3346,10 @@ data: u.data as AnyRow })),
                 if (run.length > 1) {
                     const outcome = await this.replayRun(run, ticket);
                     if (outcome === "offline") break;
-                    if (outcome === "changed") continue;
+                    if (outcome === "changed") {
+                        this.afterQueueChange(false);
+                        continue;
+                    }
                     if (outcome === "unbatch") {
                         for (const member of run) unbatched.add(member.mutationId);
                         continue;
@@ -3363,7 +3366,10 @@ data: u.data as AnyRow })),
                     const claimed = await this.claim([head], ticket);
                     // Gone since it was read: cancelled out, or cleared, in
                     // another tab.
-                    if (!claimed) continue;
+                    if (!claimed) {
+                        this.afterQueueChange(false);
+                        continue;
+                    }
                     const [op] = claimed;
                     try {
                         await this.replay(op, ticket);
@@ -3455,7 +3461,10 @@ data: u.data as AnyRow })),
         // is done; nothing on screen is theirs any more.
         if (!this.isCurrent(ticket)) return { flushed, remaining: this.queue.length };
 
-        if (this.queue.length !== queuedAtStart) {
+        // By what left it, not by its length: a write queued meanwhile, here or
+        // in another tab, makes up for one that was sent.
+        const left = new Set(this.queue.map((op) => op.mutationId));
+        if (queuedAtStart.some((id) => !left.has(id))) {
             for (const slug of touched) {
                 this.notifyCollection(slug);
                 // The server has now seen these writes, and its page
@@ -4257,7 +4266,7 @@ data: u.data as AnyRow })),
             const scope = this.scope;
             const queue = await this.readQueue(`${scope}|`).catch(() => undefined);
             if (!queue || this.scope !== scope) return;
-            const resized = queue.length !== this.queue.length;
+            const resized = queue.length !== this.currentStatus.pending;
             this.queue = queue;
             if (resized) this.afterQueueChange(false);
         });

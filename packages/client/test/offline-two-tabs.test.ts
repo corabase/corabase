@@ -10,7 +10,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, it } from "@jest/globals";
-import { offlineWorld, type OfflineWorld } from "./support/offline-world";
+import { connectTabs, offlineWorld, type OfflineWorld } from "./support/offline-world";
 import type { Row } from "./support/offline-fake-server";
 import type { OfflineManager } from "../src/offline";
 import { IndexedDBOfflineStore, type PendingMutation, type QueueChange } from "../src/offline-store";
@@ -107,6 +107,7 @@ async function interleave(world: OfflineWorld, scenario: Scenario, at: number): 
     await a.offline.api.sync();
     await b.offline.api.sync();
     expect(await disk.listQueue("")).toEqual([]);
+    expect([at, a.offline.api.status().pending, b.offline.api.status().pending]).toEqual([at, 0, 0]);
     return reached;
 }
 
@@ -129,4 +130,45 @@ describe("a write made in one tab while another replays the row's queued write",
             expect(at).toBeGreaterThan(5);
         });
     }
+});
+
+describe("the number of writes a tab shows as pending", () => {
+    /** Two tabs, the first with a write queued that both know of. */
+    async function twoTabs() {
+        globalThis.indexedDB = new IDBFactory();
+        const world = offlineWorld();
+        world.rows("posts").set("1", { id: "1", title: "old" });
+        world.rows("posts").set("2", { id: "2", title: "old" });
+        const [a, b] = [0, 1].map(() => world.tab({ store: new IndexedDBOfflineStore(), crossTab: true, syncIntervalMs: 0 }));
+        open.push(a.offline, b.offline);
+        world.state.online = false;
+        await a.table("posts").create({ title: "new" }).catch(() => undefined);
+        await b.offline.api.pending();
+        world.state.online = true;
+        return { world, a, b };
+    }
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+    it("goes down when the other tab sends them while a write of its own joins the queue", async () => {
+        const disconnect = connectTabs();
+        try {
+            const { world, a, b } = await twoTabs();
+            const known = a.table("posts");
+            let joined: Promise<unknown> | undefined;
+            // The last thing of B's drain: a write it does not get to.
+            world.state.fault = (request) => {
+                if (request.op !== "create") return undefined;
+                world.state.online = false;
+                joined ??= known.update("1", { title: "later" });
+                return undefined;
+            };
+            world.state.answerGate = async () => { await joined; };
+            await b.offline.api.sync();
+            await settle();
+            expect(await b.offline.api.pending()).toHaveLength(1);
+            expect(a.offline.api.status().pending).toBe(1);
+        } finally {
+            disconnect();
+        }
+    });
 });
