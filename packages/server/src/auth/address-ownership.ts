@@ -201,14 +201,22 @@ async function removeMfa(
 
 /**
  * After an administrator moved an account to another address: void what was
- * mailed to the old one, and forget that it was proven.
+ * mailed to the old one, detach the provider sign-ins it vouched for, and
+ * forget that it was proven.
  *
  * The old address may never have been this person's (an invitation sent to a
  * typo), or may not be any more. A reset link or an invitation still in that
  * inbox would set the account's password, a magic link or an email code would
  * sign in to it, and the verification link would mark the *new* address
- * verified. A change of address the user had asked for goes too: the
- * administrator's answer is the one that stands.
+ * verified. A provider account made with that address goes on signing in here
+ * for whoever holds it, so it is detached, as a self-service change does. A
+ * change of address the user had asked for goes too: the administrator's
+ * answer is the one that stands. Sessions stay: they are the person's, not
+ * the address's.
+ *
+ * A repository that cannot detach an identity keeps it, with a warning. The
+ * self-service change refuses there and sends the person to an administrator,
+ * so this door has to answer.
  *
  * Nobody has proven the new address, so the account is unverified until
  * someone does, unless the administrator vouched for it in the same request
@@ -221,8 +229,9 @@ async function removeMfa(
 export async function leavePreviousAddress(
     authRepo: AuthRepository,
     uid: string,
-    { verified }: { verified: boolean }
+    { previousEmail, verified }: { previousEmail: string; verified: boolean }
 ): Promise<void> {
+    await detachVouchedIdentities(authRepo, uid, previousEmail);
     await authRepo.deleteAllPasswordResetTokensForUser(uid);
     await authRepo.deleteAllMagicLinkTokensForUser?.(uid);
     await cancelEmailChange(authRepo, uid);
@@ -234,6 +243,29 @@ export async function leavePreviousAddress(
     } else if (user.emailVerificationToken) {
         await authRepo.setVerificationToken(uid, null);
     }
+}
+
+/** Detach every identity whose provider vouched for `email`, where the repository can. */
+async function detachVouchedIdentities(authRepo: AuthRepository, uid: string, email: string): Promise<void> {
+    const vouched = (await authRepo.getUserIdentities(uid)).filter(identity => identityVouchesForAddress(identity, email));
+    if (vouched.length === 0) return;
+    const providers = vouched.map(identity => identity.provider);
+    if (typeof authRepo.unlinkUserIdentity !== "function") {
+        logger.warn("[Security Audit] An administrator changed an account's address, and this auth repository cannot detach the provider sign-ins the old address vouched for", {
+            eventType: "auth.email_change.identities_kept",
+            uid,
+            providers
+        });
+        return;
+    }
+    for (const identity of vouched) {
+        await authRepo.unlinkUserIdentity(uid, identity.provider, identity.providerId);
+    }
+    logger.info("[Security Audit] An administrator changed an account's address, which detached the provider sign-ins the old one vouched for", {
+        eventType: "auth.email_change.identities_detached",
+        uid,
+        providers
+    });
 }
 
 /** What a first proof of address took off the account. */

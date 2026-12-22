@@ -1302,6 +1302,12 @@ A role nobody declares (e.g. `editor`) holds no admin-plane scope but still mean
 | `/api/admin/api-keys` | `keys:read` (GET) / `keys:write` — never an API key |
 | SQL editor / branches over the socket | `database:read` (catalogue, list) / `database:write` (`EXECUTE_SQL`, create/delete branch) |
 
+An administrator who changes a user's email (either door: the route above or the
+users table through the data API) leaves the new address unverified unless they
+send `emailVerified: true` through the data API. Links mailed to the old address
+stop working, provider sign-ins the old address vouched for are detached, and
+the user's sessions stay.
+
 `GET /api/admin/roles` → `{ roles: RoleSummary[] }` (`admin`, the declared roles with source `"code"`, and the roles made at runtime); `client.admin.listRoles()`. Beside the declared roles, a project on built-in auth keeps roles made at runtime in `cora.roles` (Studio's Roles tool, or `POST/PUT/DELETE /api/admin/roles`, which need `users:write`). The rules: a declared role wins — it grants what the code says even where a row shares its name, and cannot be created, edited or replaced through `/api/admin/roles`; the caller must hold every scope the role lists, before and after the change (`403 ROLE_EXCEEDS_CALLER`; an admin holds every scope); a runtime role lists only scopes that exist and no data-plane scope, and a stored row's other scopes grant nothing (the boot says so). The old role-CRUD shape (`isAdmin`/`defaultPermissions`/`collectionPermissions`) no longer exists. A missing scope anywhere → `403 SCOPE_MISSING` with `details.requiredScope`.
 
 ---

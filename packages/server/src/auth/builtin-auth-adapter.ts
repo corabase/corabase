@@ -37,7 +37,7 @@ import { isBootstrapWindowOpen, isUserTableEmpty } from "./registration-policy";
 import { createResetPasswordRoute } from "./reset-password-admin";
 import { createAdminRolesRoute } from "./admin-roles-route";
 import { createAdminUsersRoute } from "./admin-users-route";
-import { prepareAdminUserValues, finalizeAdminUserCreation, authCollectionUserAdmin, isAnotherAddress, SKIP_PASSWORD_POLICY_FIELD } from "./admin-user-ops";
+import { prepareAdminUserValues, finalizeAdminUserCreation, authCollectionUserAdmin, addressLeftBy, SKIP_PASSWORD_POLICY_FIELD } from "./admin-user-ops";
 import type { AuthRepository, OAuthProvider } from "./interfaces";
 import type { AuthHooks, ResolvedAuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
@@ -597,15 +597,17 @@ function createUserManagementFromRepo(repo: AuthRepository, resolvedOps: Resolve
 
         async updateUser(id: string, data: Partial<AuthCreateUserData>): Promise<AuthUserData | null> {
             const updateData: Record<string, unknown> = {};
-            const moved = data.email !== undefined && await isAnotherAddress(repo, id, data.email);
+            const previousEmail = data.email === undefined ? undefined : await addressLeftBy(repo, id, data.email);
             if (data.email !== undefined) updateData.email = data.email;
-            if (moved) updateData.emailVerified = data.emailVerified ?? false;
+            if (previousEmail !== undefined) updateData.emailVerified = data.emailVerified ?? false;
             if (data.displayName !== undefined) updateData.displayName = data.displayName;
             if (data.photoUrl !== undefined) updateData.photoUrl = data.photoUrl;
             if (data.metadata !== undefined) updateData.metadata = data.metadata;
             const passwordHash = data.password ? await resolvedOps.hashPassword(data.password) : undefined;
             const user = await repo.updateUser(id, updateData);
-            if (user && moved) await leavePreviousAddress(repo, id, { verified: data.emailVerified === true });
+            if (user && previousEmail !== undefined) {
+                await leavePreviousAddress(repo, id, { previousEmail, verified: data.emailVerified === true });
+            }
             // A new password ends the account's sessions, whichever door set
             // it — so it goes through the same helper as every route does,
             // rather than riding along in `updateData`.

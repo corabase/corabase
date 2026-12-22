@@ -508,12 +508,12 @@ values: prepResult.values },
         }
 
         const updates: Record<string, unknown> = {};
-        let moved = false;
+        let previousEmail: string | undefined;
         if (email !== undefined) {
             const change = await normalizeUserEmailChange(authRepo, uid, email);
             updates.email = change.email;
-            moved = change.moved;
-            if (moved) updates.emailVerified = false;
+            previousEmail = change.previousEmail;
+            if (previousEmail !== undefined) updates.emailVerified = false;
         }
         if (displayName !== undefined) updates.displayName = displayName;
 
@@ -529,7 +529,7 @@ values: prepResult.values },
         if (Object.keys(updates).length > 0) {
             await authRepo.updateUser(uid, updates);
         }
-        if (moved) await leavePreviousAddress(authRepo, uid, { verified: false });
+        if (previousEmail !== undefined) await leavePreviousAddress(authRepo, uid, { previousEmail, verified: false });
         // Not folded into `updates`: an administrator setting someone's password
         // is a reset, and a reset ends that account's sessions. Writing the hash
         // through `updateUser` is how this route used to skip that.

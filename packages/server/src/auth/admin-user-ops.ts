@@ -409,25 +409,25 @@ export async function assertRoleChangesAllowed(
 }
 
 /**
- * Whether `email` is another address than the one the user has.
+ * The address the user has, when `email` is another one: the address a change
+ * to `email` leaves. Undefined when it is the same address.
  *
  * Read off the user's own row, not by looking the address up: the lookup finds
  * lower-case addresses only, so an account stored as `Ada@Corp.com` was not
  * found, and saving it unchanged counted as a move.
  */
-export async function isAnotherAddress(
+export async function addressLeftBy(
     authRepo: Pick<AuthRepository, "getUserById">,
     uid: string,
     email: string
-): Promise<boolean> {
+): Promise<string | undefined> {
     const current = await authRepo.getUserById(uid);
-    return !current || normalizeEmail(current.email) !== normalizeEmail(email);
+    return current && normalizeEmail(current.email) !== normalizeEmail(email) ? current.email : undefined;
 }
 
 /**
- * A user's new email, in the form sign-in looks it up by, and whether it is
- * another address than the one they have — or a 409 when another account holds
- * it.
+ * A user's new email, in the form sign-in looks it up by, and the address it
+ * replaces when it is another one — or a 409 when another account holds it.
  *
  * Sign-in, password reset and magic links all find the account by
  * `normalizeEmail(input)`. An address stored as typed is one those lookups
@@ -438,7 +438,7 @@ export async function normalizeUserEmailChange(
     authRepo: AuthRepository,
     uid: string,
     email: string
-): Promise<{ email: string; moved: boolean }> {
+): Promise<{ email: string; previousEmail: string | undefined }> {
     const normalized = normalizeEmail(email);
     // The same 409 `POST /users` and registration give. Both engines also map
     // the unique index behind it, which covers the race; the check is what
@@ -448,7 +448,7 @@ export async function normalizeUserEmailChange(
     if (holder && holder.id !== uid) {
         throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
     }
-    return { email: normalized, moved: !holder && await isAnotherAddress(authRepo, uid, normalized) };
+    return { email: normalized, previousEmail: holder ? undefined : await addressLeftBy(authRepo, uid, normalized) };
 }
 
 /**
@@ -474,10 +474,10 @@ export function authCollectionUserAdmin(ctx: {
     resolvedHooks: ResolvedAuthHooks;
 }): Required<Pick<AuthAdapter, "prepareUserUpdates" | "finalizeUserUpdates" | "prepareUserDeletions" | "finalizeUserDeletions">> {
     const { authRepo, resolvedHooks } = ctx;
-    // The prepared values that give their account another address, for
-    // `finalizeUserUpdates` to recognise once they are written: by then the
-    // address they replaced is gone.
-    const moving = new WeakSet<Record<string, unknown>>();
+    // The prepared values that give their account another address, each with
+    // the address it replaces, for `finalizeUserUpdates` once they are written:
+    // by then that address is gone from the row.
+    const moving = new WeakMap<Record<string, unknown>, string>();
     return {
         async prepareUserUpdates(updates) {
             for (const { values } of updates) {
@@ -493,12 +493,12 @@ export function authCollectionUserAdmin(ctx: {
                     prepared.push(values);
                     continue;
                 }
-                const { email, moved } = await normalizeUserEmailChange(authRepo, uid, values.email);
+                const { email, previousEmail } = await normalizeUserEmailChange(authRepo, uid, values.email);
                 const stored: Record<string, unknown> = { ...values, email };
-                if (moved) {
+                if (previousEmail !== undefined) {
                     // In the same write, so the row this answers with says so.
                     if (values.emailVerified === undefined && values.email_verified === undefined) stored.emailVerified = false;
-                    moving.add(stored);
+                    moving.set(stored, previousEmail);
                 }
                 prepared.push(stored);
             }
@@ -507,8 +507,10 @@ export function authCollectionUserAdmin(ctx: {
 
         async finalizeUserUpdates(updates) {
             for (const { uid, values } of updates) {
-                if (!moving.has(values)) continue;
+                const previousEmail = moving.get(values);
+                if (previousEmail === undefined) continue;
                 await leavePreviousAddress(authRepo, uid, {
+                    previousEmail,
                     verified: values.emailVerified === true || values.email_verified === true
                 });
             }
