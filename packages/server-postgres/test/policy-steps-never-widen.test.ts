@@ -10,6 +10,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { col, defineTable, type AnyTableDef, type SecurityRule } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
 
+import { ensureTablePolicies } from "../src/schema/ensure-policies";
 import { checkPolicyDrift, dropOrphanedPolicies, type Queryable } from "../src/security/policy-drift";
 import { policyStand, runAs } from "./helpers/policy-stand";
 
@@ -60,5 +61,44 @@ describe("`cora db push`, dropping what the rules before it left", () => {
         const { dropped } = await dropOrphanedPolicies(connection, await checkPolicyDrift(connection, now, { adminRoleAvailable: true }), now);
         expect(dropped).toHaveLength(2);
         expect(seen).toEqual([[]]);
+    }, 60_000);
+});
+
+describe("a start, when a table's policies cannot all be applied in one transaction", () => {
+    const LOCK = { attempts: 1, lockTimeoutMs: 500, backoffMs: () => 1 };
+    /** A rule whose policy Postgres refuses, so the table's one transaction rolls back. */
+    const REFUSED: SecurityRule = { operation: "delete", using: "not_there_yet({owner_id})" };
+    const gate = (using: string, name = "gate"): SecurityRule => ({ name, operation: "select", mode: "restrictive", using });
+    const within = (seen: unknown[][], old: unknown[], now: unknown[]) =>
+        seen.filter(rows => !rows.every(id => old.includes(id)) && !rows.every(id => now.includes(id)));
+
+    it.each([
+        ["a gate that says something else", [EVERYONE, gate("{org_id} = 'A'")], [EVERYONE, gate("{owner_id} = 'u1'")], [1, 3], [1, 2]],
+        ["two gates that change together",
+            [EVERYONE, gate("{org_id} = 'A'"), gate("true", "other")], [EVERYONE, gate("true"), gate("{owner_id} = 'u1'", "other")], [1, 3], [1, 2]],
+        ["a gate that lets go as a grant tightens", [EVERYONE, gate("{org_id} = 'A'")], [{ operation: "select", ownerField: "ownerId" }, gate("true")], [1, 3], [1, 2]]
+    ] satisfies [string, SecurityRule[], SecurityRule[], number[], number[]][])("shows nobody a row neither the old nor the new rules give: %s", async (_what, before, after, old, now) => {
+        const on = await served(before);
+        const { connection, seen } = watched(on);
+        const result = await ensureTablePolicies(connection, compileSchema(docs([...after, REFUSED])), undefined, LOCK);
+        expect(result.failures).toHaveLength(1);
+        expect(within(seen, old, now)).toEqual([]);
+        expect(seen[seen.length - 1]).toEqual(now);
+    }, 60_000);
+
+    it("puts nothing new beside a grant of the old rules it cannot drop", async () => {
+        const named = (using: string): SecurityRule => ({ name: "readers", operation: "select", using });
+        const on = await served([named("{org_id} = 'A'"), gate("{owner_id} = 'u1'")]);
+        const { connection, seen } = watched(on);
+        const held: Queryable = {
+            query: async (text, values) => {
+                if (/DROP POLICY IF EXISTS "readers"/.test(text)) throw Object.assign(new Error("must be owner of table docs"), { code: "42501" });
+                return connection.query(text, values);
+            }
+        };
+        const result = await ensureTablePolicies(held, compileSchema(docs([named("{owner_id} = 'u1'"), gate("true")])), undefined, LOCK);
+        expect(result.failures[0].kept).toEqual(["readers", "gate"]);
+        expect(within(seen, [1], [1, 2])).toEqual([]);
+        expect((await runAs(on, { uid: "u1", roles: ["user"] }, "SELECT id FROM docs")).map(row => row.id)).toEqual([1]);
     }, 60_000);
 });

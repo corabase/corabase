@@ -679,12 +679,13 @@ type AtomicOutcome =
  * applied again one statement at a time — so a rule that cannot be created (a
  * function a migration has not added yet) leaves the table in a deny-leaning
  * partial state rather than rolling back to the old, possibly looser,
- * policies. Deny-leaning holds for restrictive rules too: they are applied
- * first, and one that cannot be created is replaced by a restrictive policy
- * that passes nothing, never left out from under the grants. Then every grant
- * the table no longer declares goes, whatever becomes of the ones that replace
- * it; a table one cannot be removed from has the user role's privileges taken
- * back. Policies already as declared are not touched, so a rule that did not
+ * policies. First every grant the table no longer declares goes, and the old
+ * text of every one it edits, whatever becomes of the ones that replace them;
+ * a table one of the former cannot be removed from has the user role's privileges
+ * taken back. Then the restrictive policies change, all at once; one that cannot
+ * be created is replaced by a restrictive policy that passes nothing, never left
+ * out from under the grants. The new grants come last, so what is committed at
+ * any moment is within the old rules or within the new ones. Policies already as declared are not touched, so a rule that did not
  * change keeps serving through another's failure.
  *
  * ## Lock budget
@@ -945,6 +946,8 @@ async function applyEachStatement(
 ): Promise<void> {
     const { plan } = table;
     const run = (sql: string) => client.query(lock ? atomicBatch([sql], lock.lockTimeoutMs) : sql);
+    const together = (statements: readonly string[]) =>
+        client.query(lock ? atomicBatch(statements, lock.lockTimeoutMs) : asOneStatement(statements));
 
     // Enabling RLS is its own step, because its failure is the opposite of
     // every other failure here. Once RLS is on, anything that goes wrong
@@ -972,35 +975,17 @@ async function applyEachStatement(
     const created = new Set<string>();
     const pending = plan.policies.filter(policy => !current.has(toPostgresIdentifier(policy.name)));
 
-    // The restrictive gates go in before any grant, and a gate that cannot be
-    // created is replaced by one that passes nothing. A restrictive policy is
-    // ANDed over the permissive ones, so a missing gate is not a denial: the
-    // grants made beside it would answer alone, and a tenancy or admin-write
-    // gate that failed to apply let every grant through it.
-    for (const policy of pending.filter(p => p.restrictive)) {
-        try {
-            for (const statement of policy.statements) await run(statement);
-            created.add(toPostgresIdentifier(policy.name));
-        } catch (err) {
-            const gateError = `restrictive policy ${policy.name}: ${describeDriverError(err)}`;
-            try {
-                for (const statement of policy.denying ?? []) await run(statement);
-            } catch (denyErr) {
-                // Neither the gate nor its stand-in is in place, so the grants
-                // already on the table answer alone: closed the way a table RLS
-                // cannot be enabled on is.
-                await close(`${gateError}; its denying stand-in failed too: ${describeDriverError(denyErr)}`);
-                return;
-            }
-            errors.push(gateError);
-            failure.denying.push(policy.name);
-        }
-    }
-
-    // The grants the table no longer declares, before the ones it does: what
-    // follows may fail, and an old grant left beside a missing new one goes on
-    // admitting everyone the edit was to keep out.
-    const retiredGrants = table.orphans.filter(name => !table.live.get(name)?.restrictive);
+    // What is committed at each step is what requests meet, so the order keeps
+    // every one of them within the old rules or within the new ones: the old
+    // grants go first, then the gates change, then the new grants come.
+    //
+    // A grant left beside a missing new one would go on admitting everyone the
+    // edit was to keep out, so one the table no longer declares goes whatever
+    // follows, and so does the old text of one it still does. An old gate under
+    // a grant's name is no grant: it goes as that grant comes, below.
+    const isGrant = (name: string): boolean => table.live.get(name)?.restrictive === false;
+    const retiredGrants = table.orphans.filter(isGrant);
+    const edited = pending.filter(policy => !policy.restrictive && isGrant(toPostgresIdentifier(policy.name)));
     for (const name of retiredGrants) {
         try {
             await dropRetrying(() => run(dropPolicySql(plan, name)), lock);
@@ -1010,24 +995,67 @@ async function applyEachStatement(
             return;
         }
     }
+    for (const [at, policy] of edited.entries()) {
+        try {
+            await dropRetrying(() => run(dropPolicySql(plan, toPostgresIdentifier(policy.name))), lock);
+        } catch (err) {
+            // Nothing new is in place yet, and nothing goes in beside a grant
+            // of the old rules: what is left is theirs.
+            const kept = edited.slice(at).map(({ name }) => name);
+            result.failures.push({
+                ...failure,
+                error: `policy ${policy.name}: ${describeDriverError(err)}`,
+                missing: pending.filter(p => !p.restrictive && !kept.includes(p.name)).map(({ name }) => name),
+                kept: [...kept, ...pending.filter(p => p.restrictive && table.live.has(toPostgresIdentifier(p.name))).map(({ name }) => name)]
+            });
+            return;
+        }
+    }
+
+    // A restrictive policy is ANDed over the permissive ones, so a missing gate
+    // is not a denial: the grants beside it answer alone. All of them change in
+    // one transaction, or each is first replaced by one that passes nothing and
+    // stays so where the gate itself cannot be created.
+    const gates = pending.filter(policy => policy.restrictive);
+    if (gates.length > 0) {
+        try {
+            await together(gates.flatMap(policy => policy.statements));
+            for (const policy of gates) created.add(toPostgresIdentifier(policy.name));
+        } catch (err) {
+            try {
+                await together(gates.flatMap(policy => policy.denying ?? []));
+            } catch (denyErr) {
+                // Neither the gates nor their stand-ins are in place, so the
+                // grants already on the table answer alone: closed the way a
+                // table RLS cannot be enabled on is.
+                await close(`restrictive policy ${gates.map(({ name }) => name).join(", ")}: ${describeDriverError(err)}; ` +
+                    `its denying stand-in failed too: ${describeDriverError(denyErr)}`);
+                return;
+            }
+            for (const policy of gates) {
+                try {
+                    await together(policy.statements);
+                    created.add(toPostgresIdentifier(policy.name));
+                } catch (gateErr) {
+                    errors.push(`restrictive policy ${policy.name}: ${describeDriverError(gateErr)}`);
+                    failure.denying.push(policy.name);
+                }
+            }
+        }
+    }
 
     // One policy's failure is its own: the rest still land, the
     // administrators' among them.
     for (const policy of pending.filter(p => !p.restrictive)) {
         const name = toPostgresIdentifier(policy.name);
-        let ran = 0;
         try {
-            for (const statement of policy.statements) {
-                await run(statement);
-                ran++;
-            }
+            await together(policy.statements);
             created.add(name);
         } catch (err) {
             errors.push(`policy ${policy.name}: ${describeDriverError(err)}`);
-            // Refused at its DROP, the policy is as it was; refused at its
-            // CREATE, it is gone, unless another server has just made it.
-            const refusedAtDrop = ran < policy.statements.findIndex(isCreatePolicy);
-            const stands = (refusedAtDrop && table.live.has(name)) || extractPgError(err)?.code === DUPLICATE_OBJECT;
+            // Refused, it is not there, unless another server has just made it
+            // or its name is still an old gate's.
+            const stands = table.live.get(name)?.restrictive === true || extractPgError(err)?.code === DUPLICATE_OBJECT;
             (stands ? failure.kept : failure.missing).push(policy.name);
         }
     }
@@ -1036,7 +1064,7 @@ async function applyEachStatement(
     // A gate the table no longer declares narrows whatever is granted, so it
     // goes last, and only from a table that got everything it declares.
     if (errors.length === 0) {
-        for (const name of table.orphans.filter(orphan => !retiredGrants.includes(orphan))) {
+        for (const name of table.orphans.filter(name => !isGrant(name))) {
             try {
                 await run(dropPolicySql(plan, name));
                 result.orphansDropped++;
@@ -1068,6 +1096,10 @@ async function applyEachStatement(
             "the next boot applies them again");
     }
 }
+
+/** The statements as one, for a handle that takes no more: all of them commit, or none. */
+const asOneStatement = (statements: readonly string[]): string =>
+    `DO $cora_policies$ BEGIN\n${statements.map(sql => `EXECUTE ${quoteSqlLiteral(sql)};`).join("\n")}\nEND $cora_policies$`;
 
 /** `CREATE POLICY` of a name the table has: another server made it since our DROP. */
 const DUPLICATE_OBJECT = "42710";
