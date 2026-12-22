@@ -143,13 +143,18 @@ export class PostgresChannelBus implements ChannelBus {
             : DEFAULT_BATCH_WINDOW_MS;
     }
 
-    async start(handler: ChannelBusHandler): Promise<void> {
+    /**
+     * @param onReconnect Called when the LISTEN connection is back after a
+     *   drop. Frames published meanwhile were notified to nobody here.
+     */
+    async start(handler: ChannelBusHandler, onReconnect?: () => void): Promise<void> {
         this.stopped = false;
         this.listener = new PgNotifyListener({
             connectionString: this.connectionString,
             channel: CHANNEL_BUS_NOTIFY_CHANNEL,
             alsoChannels: [LEGACY_CHANNEL_BUS_NOTIFY_CHANNEL],
             logLabel: "[ChannelBus]",
+            onReconnect,
             onPayload: async (raw, channel) => {
                 // A copy of what this version also sent on the new channel.
                 if (channel === LEGACY_CHANNEL_BUS_NOTIFY_CHANNEL && isDualSentCopy(raw)) return;

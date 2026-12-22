@@ -591,6 +591,21 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     private channelSendQueues = new Map<string, Promise<void>>();
     /** The receiving half of the same ordering: retained bus frames per channel, one at a time. */
     private channelReceiveQueues = new Map<string, Promise<void>>();
+    /**
+     * How far each retained channel with members here has got, over the
+     * Postgres bus: the last sequence number handed to them, or — not
+     * `delivered` — where the channel stood when its first member joined.
+     * Numbers are dense and arrive in order there, so a jump is a message that
+     * was missed. See {@link replayMissed}.
+     */
+    private channelReached = new Map<string, { seq: number; delivered: boolean }>();
+    /**
+     * Presence changes delivered while {@link resendRoster} reads a channel's
+     * roster, which may have been read before them. `null`: the client left.
+     */
+    private presenceDuringRead = new Map<string, Map<string, Record<string, unknown> | null>>();
+    /** The latest {@link resyncChannels}; an older one still running stops. */
+    private channelResync?: symbol;
 
     /**
      * Cross-instance transport for channel frames and presence.
@@ -3076,8 +3091,10 @@ roles: ["anon"] };
     /** Join a broadcast channel */
     joinChannel(clientId: string, channel: string): void {
         if (!this.channels.has(channel)) {
-            this.channels.set(channel, new Set());
+            const members = new Set<string>();
+            this.channels.set(channel, members);
             this.announceChannel(channel);
+            void this.noteWhereChannelStands(channel, members);
         }
         this.channels.get(channel)!.add(clientId);
         this.indexClientChannel(this.channelsByClient, clientId, channel);
@@ -3154,6 +3171,7 @@ roles: ["anon"] };
     /** Drop a channel its last local member left, and what was kept per channel for it. */
     private forgetChannel(channel: string): void {
         this.channels.delete(channel);
+        this.channelReached.delete(channel);
         this.oversizedBroadcastWarned.delete(channel);
     }
 
@@ -3316,7 +3334,8 @@ roles: ["anon"] };
         }
 
         try {
-            await bus.start((frame) => this.handleBusFrame(frame));
+            const handler = (frame: ChannelBusFrame) => this.handleBusFrame(frame);
+            await (bus instanceof PostgresChannelBus ? bus.start(handler, () => this.resyncChannels()) : bus.start(handler));
         } catch (error) {
             logger.warn(
                 `⚠️ [ChannelBus] Could not start the "${bus.kind}" channel bus — channel broadcast and presence ` +
@@ -3476,13 +3495,123 @@ roles: ["anon"] };
 
         // In the order they arrived, per channel: a pointer is read back from
         // the history table, and the frame after it must not overtake it.
-        const previous = this.channelReceiveQueues.get(frame.channel) ?? Promise.resolve();
-        const next = previous.catch(() => { /* reported where it failed */ }).then(() => this.deliverBusFrame(frame));
-        this.channelReceiveQueues.set(frame.channel, next);
+        return this.queueReceive(frame.channel, () => this.bus instanceof PostgresChannelBus
+            ? this.deliverInSequence(frame, frame.seq)
+            : this.deliverBusFrame(frame));
+    }
+
+    /** Run `deliver` after what is already being delivered on a retained channel. */
+    private queueReceive(channel: string, deliver: () => Promise<void>): Promise<void> {
+        const previous = this.channelReceiveQueues.get(channel) ?? Promise.resolve();
+        const next = previous.catch(() => { /* reported where it failed */ }).then(deliver);
+        this.channelReceiveQueues.set(channel, next);
         void next.finally(() => {
-            if (this.channelReceiveQueues.get(frame.channel) === next) this.channelReceiveQueues.delete(frame.channel);
+            if (this.channelReceiveQueues.get(channel) === next) this.channelReceiveQueues.delete(channel);
         }).catch(() => { /* reported where it failed */ });
         return next;
+    }
+
+    /** Deliver a retained frame, after whatever was missed before it and unless a replay already did. */
+    private async deliverInSequence(frame: ChannelBusFrame, seq: number | undefined): Promise<void> {
+        const members = this.channels.get(frame.channel);
+        if (!members?.size || seq === undefined) return;
+
+        const before = this.channelReached.get(frame.channel);
+        if (before && seq > before.seq + 1) await this.replayMissed(frame.channel, members);
+        const reached = this.channelReached.get(frame.channel);
+        if (reached?.delivered && seq <= reached.seq) return;
+
+        await this.deliverBusFrame(frame);
+        if (this.channels.get(frame.channel) === members && (!reached || seq >= reached.seq)) {
+            this.channelReached.set(frame.channel, { seq, delivered: true });
+        }
+    }
+
+    /**
+     * Read back and deliver what a retained channel's members have not been
+     * sent, oldest first: exactly what they would have got live. What
+     * retention has dropped meanwhile stays missing, and the SDK sees that hole
+     * in the numbers.
+     */
+    private async replayMissed(channel: string, members: Set<string>): Promise<void> {
+        const page = 200;
+        for (;;) {
+            const reached = this.channelReached.get(channel);
+            if (!reached || !this.channelHistory) return;
+            const { messages } = await this.channelHistory.replay(channel, reached.seq, page);
+            // Everyone who was waiting for these has left.
+            if (this.channels.get(channel) !== members) return;
+            for (const { senderId, event, payload, seq } of messages) {
+                this.fanOutBroadcast(senderId ?? "", channel, event, payload, seq);
+                this.channelReached.set(channel, { seq, delivered: true });
+            }
+            if (messages.length < page) return;
+        }
+    }
+
+    /** Where a retained channel stands as its first member joins, so that a first message can be missed too. */
+    private async noteWhereChannelStands(channel: string, members: Set<string>): Promise<void> {
+        if (!(this.bus instanceof PostgresChannelBus) || !this.channelHistory?.retentionFor(channel)) return;
+        try {
+            const { latestSeq } = await this.channelHistory.replay(channel, Number.MAX_SAFE_INTEGER, 1);
+            if (this.channels.get(channel) !== members || this.channelReached.has(channel)) return;
+            this.channelReached.set(channel, { seq: latestSeq, delivered: false });
+        } catch (error) {
+            this.debugLog(`[ChannelHistory] Could not read where "${channel}" stands`, error);
+        }
+    }
+
+    /**
+     * Catch every channel up once the bus is listening again.
+     *
+     * Postgres keeps no notification for a connection that is not listening:
+     * the retained messages sent meanwhile were delivered to nobody here, and
+     * a client that left stayed in the roster of everyone here. One channel at
+     * a time, so an instance with many does not take the pool to itself.
+     */
+    private resyncChannels(): void {
+        // Which channels the others serve was missed as well: ask again, and
+        // publish everything until they have answered.
+        this.busPeers.clear();
+        this.introduceToBus();
+
+        const run = Symbol("channel resync");
+        this.channelResync = run;
+        void (async () => {
+            for (const [channel, members] of [...this.channels]) {
+                if (this.channelResync !== run) return;
+                try {
+                    if (this.channelHistory?.retentionFor(channel)) {
+                        await this.queueReceive(channel, () => this.replayMissed(channel, members));
+                    }
+                    await this.resendRoster(channel, members);
+                } catch (error) {
+                    logger.warn(`⚠️ [ChannelBus] Could not catch "${channel}" up after the bus reconnected`, { error });
+                }
+            }
+        })();
+    }
+
+    /** Send a channel's members here its whole roster. */
+    private async resendRoster(channel: string, members: Set<string>): Promise<void> {
+        if (!this.presenceStore || this.channels.get(channel) !== members) return;
+        const meanwhile = new Map<string, Record<string, unknown> | null>();
+        this.presenceDuringRead.set(channel, meanwhile);
+        let presences: Record<string, Record<string, unknown>>;
+        try {
+            presences = await this.presenceStore.roster(channel);
+        } finally {
+            if (this.presenceDuringRead.get(channel) === meanwhile) this.presenceDuringRead.delete(channel);
+        }
+        if (this.channels.get(channel) !== members) return;
+
+        // This instance's own clients may still be on their way to the table.
+        Object.assign(presences, this.localPresences(channel));
+        for (const [clientId, state] of meanwhile) {
+            if (state) presences[clientId] = state;
+            else delete presences[clientId];
+        }
+        for (const memberId of members) this.sendPresenceStateMessage(memberId, channel, presences);
     }
 
     private async deliverBusFrame(frame: ChannelBusFrame): Promise<void> {
@@ -3724,6 +3853,12 @@ lastSeen: Date.now() });
         const members = this.channels.get(channel);
         if (!members) return;
 
+        const meanwhile = this.presenceDuringRead.get(channel);
+        if (meanwhile) {
+            for (const [clientId, state] of Object.entries(joins)) meanwhile.set(clientId, state);
+            for (const clientId of Object.keys(leaves)) meanwhile.set(clientId, null);
+        }
+
         const message = JSON.stringify({
             type: "presence_diff",
             channel,
@@ -3771,6 +3906,9 @@ lastSeen: Date.now() });
     /** Whether a frame on `channel` may have a reader on another instance. */
     private hasRemoteMembers(channel: string): boolean {
         if (!this.bus.publishesOnDemand) return true;
+        // Not listening, it hears no peer: they are not gone, and they still
+        // hear what is published here.
+        if (this.bus instanceof PostgresChannelBus && !this.bus.status()?.connected) return true;
         const now = Date.now();
         if (now - this.busStartedAt < RealtimeService.BUS_WARMUP_MS) return true;
         for (const [sid, peer] of this.busPeers) {
@@ -3833,11 +3971,16 @@ lastSeen: Date.now() });
         }
     }
 
+    /** Ask the others what they serve, and publish everything until they have had time to say. */
+    private introduceToBus(): void {
+        this.busStartedAt = Date.now();
+        void this.publishFrame({ kind: "channels", sid: this.instanceId, channel: RealtimeService.BUS_PEERS_CHANNEL, hello: true });
+    }
+
     /** Start gossiping on a bus that publishes on demand. */
     private startBusGossip(): void {
         if (!this.bus.publishesOnDemand) return;
-        this.busStartedAt = Date.now();
-        void this.publishFrame({ kind: "channels", sid: this.instanceId, channel: RealtimeService.BUS_PEERS_CHANNEL, hello: true });
+        this.introduceToBus();
         this.busGossipInterval = setInterval(() => {
             if (this.busPeers.size) this.announceChannels();
         }, RealtimeService.BUS_GOSSIP_INTERVAL_MS);
@@ -3979,9 +4122,11 @@ lastSeen: Date.now() });
         this.presenceTrackers.clear();
         // Pending history writes hold the pool open; let them settle before the
         // caller closes it, but never let a rejected one break shutdown.
+        this.channelResync = undefined;
         await Promise.allSettled([...this.channelSendQueues.values(), ...this.channelReceiveQueues.values()]);
         this.channelSendQueues.clear();
         this.channelReceiveQueues.clear();
+        this.channelReached.clear();
         this.channelHistory?.clear();
         if (this.presenceInterval) {
             clearInterval(this.presenceInterval);
