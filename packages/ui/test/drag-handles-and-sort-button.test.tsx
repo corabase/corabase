@@ -48,7 +48,7 @@ const controls = (container: HTMLElement) => Array.from(container.querySelectorA
 describe.each([true, false])("a table header, columns reorderable: %s", (reorderable) => {
     test("the sort button of a sortable column is its only control", () => {
         const { container } = render(table({ reorderable }));
-        const sort = screen.getByRole("button", { name: /^Click to sort ascending/ });
+        const sort = screen.getByRole("button", { name: /^Name — Click to sort ascending/ });
         expect(controls(container)).toEqual([sort]);
         expect(container.querySelector("[aria-roledescription], [aria-disabled]")).toBeNull();
     });
@@ -56,9 +56,16 @@ describe.each([true, false])("a table header, columns reorderable: %s", (reorder
     test("the sort button sorts without the mouse having been over the column", () => {
         const sorts: (VirtualTableSortKey[] | undefined)[] = [];
         render(table({ reorderable, onSort: (sortBy) => sorts.push(sortBy) }));
-        fireEvent.click(screen.getByRole("button", { name: /^Click to sort ascending/ }));
+        fireEvent.click(screen.getByRole("button", { name: /^Name — Click to sort ascending/ }));
         expect(sorts).toEqual([[["name", "asc"]]]);
     });
+});
+
+test("each sort button says which column it sorts, and how it is sorted", () => {
+    const two = columns.map(column => ({ ...column, sortable: column.key !== "id" }));
+    render(<VirtualTable data={[]} columns={two} sortBy={[["note", "desc"]]} cellRenderer={() => null}/>);
+    expect(screen.getAllByRole("button").map(button => button.getAttribute("aria-label")?.split(". ")[0]))
+        .toEqual(["Name — Click to sort ascending", "Note — Sorted descending"]);
 });
 
 test("the sort button takes no room until it is hovered, focused or sorting", () => {

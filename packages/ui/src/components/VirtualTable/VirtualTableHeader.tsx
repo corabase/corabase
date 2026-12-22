@@ -184,7 +184,11 @@ export const VirtualTableHeader = React.memo<VirtualTableHeaderProps<Record<stri
                                         // case takes no modifier and nothing a
                                         // user knew before stops working.
                                         title={sortActionTitle(sort, sortPosition)}
-                                        aria-label={sortActionTitle(sort, sortPosition)}
+                                        // Read out of the header, one of
+                                        // several: it says whose it is.
+                                        aria-label={column.title
+                                            ? `${column.title} — ${sortActionTitle(sort, sortPosition)}`
+                                            : sortActionTitle(sort, sortPosition)}
                                         onClick={(event: React.MouseEvent) => {
                                             onColumnSort(column.key as Extract<keyof M, string>, event.shiftKey);
                                         }}
