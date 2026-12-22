@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import { describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { AdminCollection, AdminRow, FormexController } from "@corabase/cms-types";
 import { Vector } from "@corabase/cms-types";
@@ -62,7 +62,7 @@ function Live() {
     return null;
 }
 
-function open(embedding: Vector | null) {
+function open(embedding: Vector | null, opened: AdminCollection = collection, onValuesModified?: (modified: boolean) => void) {
     writes = [];
     const stored: AdminRow<Values> = { id: "1", path: "posts", values: { embedding } };
     render(<CorabaseI18nProvider locale="en">
@@ -71,7 +71,8 @@ function open(embedding: Vector | null) {
         <AdminRowForm<Values>
             path="posts"
             id="1"
-            collection={collection}
+            collection={opened}
+            onValuesModified={onValuesModified}
             row={rowOf(stored)}
             initialStatus="existing"
             afterFields={<Live/>}
@@ -168,5 +169,70 @@ describe("a vector edited as text", () => {
         await change("0.3, 0.4");
         await act(async () => { formex.undo(); });
         expect(input().value).toBe("0.1, 0.2");
+    });
+
+    it("lets go of text that is not a number on Discard", async () => {
+        const stored = new Vector([1, 2]);
+        open(stored);
+        await press("Edit values");
+        await change("1, -");
+        await save();
+        expect(writes).toEqual([]);
+        await act(async () => { formex.resetForm({ undoable: true }); });
+        expect(formex.dirty).toBe(false);
+        expect(screen.queryAllByText(/is not a number/)).toEqual([]);
+
+        await act(async () => { formex.setFieldValue("title", "New"); });
+        await save();
+        expect(writes).toEqual([{ title: "New" }]);
+        await press("Edit values");
+        expect(input().value).toBe("1, 2");
+    });
+
+    it("goes back to what was saved on Cancel, once it was saved while open", async () => {
+        open(new Vector([1, 2]));
+        await press("Edit values");
+        await change("3, 4");
+        await save();
+        expect(writes).toEqual([{ embedding: new Vector([3, 4]) }]);
+        await press("Cancel");
+        expect(numbers()).toEqual([3, 4]);
+        expect(formex.dirty).toBe(false);
+    });
+});
+
+describe("in a form that saves itself", () => {
+    const autoSaved = { ...collection, formAutoSave: true };
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => { jest.useRealTimers(); });
+    const wait = () => act(async () => { await jest.advanceTimersByTimeAsync(5000); });
+
+    it("text that is not a number yet is warned about before the form is left", async () => {
+        let modified = false;
+        open(new Vector([1, 2]), autoSaved, (value) => { modified = value; });
+        await press("Edit values");
+        await change("1, -");
+        expect(modified).toBe(true);
+        await act(async () => { formex.setFieldValue("title", "New"); });
+        await wait();
+        // The other field is saved, and the text stays, and stays warned about.
+        expect(writes).toEqual([{ title: "New" }]);
+        expect(input().value).toBe("1, -");
+        expect(modified).toBe(true);
+
+        await press("Cancel");
+        expect(modified).toBe(false);
+    });
+
+    it("goes back to what it was before the edit on Cancel, though the edit was saved", async () => {
+        open(new Vector([1, 2]), autoSaved);
+        await press("Edit values");
+        await change("3, 4");
+        await wait();
+        expect(writes).toEqual([{ embedding: new Vector([3, 4]) }]);
+        await press("Cancel");
+        // Undone, and saved as any other edit is.
+        expect(numbers()).toEqual([1, 2]);
+        expect(formex.dirty).toBe(true);
     });
 });

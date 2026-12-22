@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import React from "react";
+import React, { useState } from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { AdminCollection, AdminRow, FormexController } from "@corabase/cms-types";
@@ -44,6 +44,8 @@ jest.mock("@corabase/app", () => {
 import { AuthControllerContext, CorabaseI18nProvider, CustomizationControllerContext } from "@corabase/app";
 import { useFormex } from "@corabase/forms";
 import { AdminRowForm } from "../../src/form/EntityForm";
+import { FormField } from "../../src/form/FormField";
+import type { AdminRowFormProps } from "../../src/types/components/EntityFormProps";
 import { fakeAuthController, fakeCustomization } from "../helpers/fakes";
 import { rowOf, saving } from "../helpers/form_rows";
 
@@ -65,7 +67,7 @@ function Live() {
 }
 
 
-function open(attrs: Values, opened: AdminCollection = collection) {
+function open(attrs: unknown, opened: AdminCollection = collection, props: Partial<AdminRowFormProps<Values>> = {}) {
     writes = [];
     const stored: AdminRow<Values> = { id: "1", path: "posts", values: { attrs } };
     render(<CorabaseI18nProvider locale="en">
@@ -80,9 +82,10 @@ function open(attrs: Values, opened: AdminCollection = collection) {
             afterFields={<Live/>}
             onSubmit={saving(async (values: Values) => {
                 writes.push(values);
-                return { id: "1", path: "posts", values: { attrs: { ...attrs, ...values.attrs as Values } } };
+                return { id: "1", path: "posts", values: { ...stored.values, ...values } };
             })}
-            computedInitialValues={stored.values}/>
+            computedInitialValues={stored.values}
+            {...props}/>
         </CustomizationControllerContext.Provider>
         </AuthControllerContext.Provider>
     </CorabaseI18nProvider>);
@@ -227,6 +230,106 @@ describe("two keys held back at once", () => {
     });
 });
 
+describe("a refused key", () => {
+    async function refuse() {
+        open({ en: "Hello" });
+        await press(/add/i);
+        await typeKey("en");
+        await save();
+        expect(writes).toEqual([]);
+    }
+
+    it("is gone after Discard, and does not stop the next save", async () => {
+        await refuse();
+        await act(async () => { formex.resetForm({ undoable: true }); });
+        expect(keys().map(key => key.value)).toEqual(["en"]);
+        expect(screen.queryByText(/already an entry/)).toBeNull();
+        expect(formex.dirty).toBe(false);
+
+        await act(async () => { formex.setFieldValue("title", "New"); });
+        await save();
+        expect(writes).toEqual([{ title: "New" }]);
+    });
+
+    it("does not stop the next save once its row is removed", async () => {
+        await refuse();
+        await press("delete", true);
+        expect(formex.dirty).toBe(false);
+        await act(async () => { formex.setFieldValue("title", "New"); });
+        await save();
+        expect(writes).toEqual([{ title: "New" }]);
+    });
+
+    it("keeps the form edited when another field goes back to what it was", async () => {
+        await refuse();
+        await act(async () => { formex.setFieldValue("title", "New"); });
+        await act(async () => { formex.setFieldValue("title", undefined); });
+        expect(formex.dirty).toBe(true);
+    });
+});
+
+describe("a renamed entry whose key was refused", () => {
+    it("has its stored key again after Discard", async () => {
+        open({ en: "", fr: "Bonjour" });
+        await change(keys()[0], "fr");
+        await leave(keys()[0]);
+        await act(async () => { formex.resetForm({ undoable: true }); });
+        expect(keys().map(key => key.value)).toEqual(["en", "fr"]);
+        expect(screen.queryByText(/already an entry/)).toBeNull();
+    });
+});
+
+describe("a refused key in a list of maps", () => {
+    const listed: AdminCollection = {
+        ...collection,
+        properties: {
+            title: { type: "string", name: "Title" },
+            attrs: { type: "array", name: "Attrs", of: { type: "map", name: "Attr", keyValue: true } }
+        }
+    };
+
+    it("stops no save once its item has moved", async () => {
+        open([{ en: "Hello" }, { fr: "Bonjour" }], listed);
+        const removeItem = async (index: number) => {
+            await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: /Click for options/ })[index]); });
+            await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: /remove/i })); });
+        };
+        await press("Add to Attr", true);
+        await typeKey("fr");
+        await save();
+        expect(writes).toEqual([]);
+        expect(Object.keys(formex.errors)).toEqual(["attrs.1"]);
+
+        // An item that moves is a new field in its new place, which holds
+        // nothing back; what stopped the save is on screen, or gone.
+        await removeItem(0);
+        expect(keys().map(key => key.value)).toEqual(["fr"]);
+        await save();
+        expect(writes).toEqual([{ attrs: [{ fr: "Bonjour" }] }]);
+    });
+});
+
+describe("a refused key whose field is taken off the form", () => {
+    it("does not stop the next save", async () => {
+        let show: (shown: boolean) => void = () => undefined;
+        function Tab() {
+            const [shown, setShown] = useState(true);
+            show = setShown;
+            return shown ? <FormField name="attrs"/> : null;
+        }
+        open({ en: "Hello" }, collection, { layout: <><FormField name="title"/><Tab/></> });
+        await press(/add/i);
+        await typeKey("en");
+        await save();
+        expect(writes).toEqual([]);
+
+        await act(async () => { show(false); });
+        await act(async () => { formex.setFieldValue("title", "New"); });
+        await save();
+        expect(writes).toEqual([{ title: "New" }]);
+    });
+});
+
 describe("in a form that saves itself", () => {
     it("a key half typed does not hold up another field's save", async () => {
         jest.useFakeTimers();
@@ -238,6 +341,27 @@ describe("in a form that saves itself", () => {
             await act(async () => { await jest.advanceTimersByTimeAsync(5000); });
             expect(writes).toEqual([{ title: "New" }]);
             expect(lastKey().value).toBe("en");
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it("a refused key is warned about before the form is left, also after another field's autosave", async () => {
+        jest.useFakeTimers();
+        try {
+            let modified = false;
+            open({ en: "Hello" }, { ...collection, formAutoSave: true }, { onValuesModified: (value) => { modified = value; } });
+            await press(/add/i);
+            await typeKey("en");
+            expect(modified).toBe(true);
+            await act(async () => { formex.setFieldValue("title", "New"); });
+            await act(async () => { await jest.advanceTimersByTimeAsync(5000); });
+            expect(writes).toEqual([{ title: "New" }]);
+            expect(modified).toBe(true);
+
+            await change(lastKey(), "");
+            await leave(lastKey());
+            expect(modified).toBe(false);
         } finally {
             jest.useRealTimers();
         }

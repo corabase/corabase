@@ -19,7 +19,7 @@ import {
 import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { getIconForProperty } from "../../util/property_utils";
-import { useFormPendingEdits } from "../form_pending_edits";
+import { useFormPendingEdits, useFormSettled } from "../form_pending_edits";
 
 /** The entries of a vector typed as text. */
 function vectorEntries(text: string): string[] {
@@ -80,6 +80,10 @@ export function VectorFieldBinding({
 
     // What Cancel goes back to.
     const valueBeforeEdit = useRef(value);
+    // A Save made while the numbers are open ends the edit Cancel undoes: it
+    // goes back to what was saved, in the render that has it.
+    const [saves, setSaves] = useState(0);
+    useEffect(() => { valueBeforeEdit.current = value; }, [saves]);
 
     // The text once it was refused; not said of one still being typed.
     const [refusedText, setRefusedText] = useState<string | undefined>(undefined);
@@ -101,6 +105,14 @@ export function VectorFieldBinding({
             error: () => pendingRef.current.error()
         });
     }, [isInvalid, pendingEdits, propertyKey]);
+    useFormSettled((settled) => {
+        if (settled === "saved") {
+            setSaves(count => count + 1);
+            return;
+        }
+        setIsEditing(false);
+        setRefusedText(undefined);
+    });
 
     const startEditing = () => {
         valueBeforeEdit.current = value;

@@ -1,4 +1,4 @@
-import React, { useContext } from "react";
+import React, { useContext, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 
 /**
@@ -23,7 +23,18 @@ export interface PendingEdit {
 export interface FormPendingEdits {
     /** Hold back `edit` of the field at `fieldKey`; the returned function lets it go. */
     register(fieldKey: string, edit: PendingEdit): () => void;
+    /** Hear of every {@link FormSettled}; the returned function stops it. */
+    subscribe(listener: (settled: FormSettled) => void): () => void;
 }
+
+/**
+ * The form went back to its stored values (`discarded`), or the user's Save
+ * stored the ones it has (`saved`). What a field holds outside the values is
+ * left over from an edit that is over.
+ *
+ * Not said of an autosave: it lands while the user types.
+ */
+export type FormSettled = "discarded" | "saved";
 
 export const FormPendingEditsContext = React.createContext<FormPendingEdits | undefined>(undefined);
 
@@ -32,17 +43,42 @@ export function useFormPendingEdits(): FormPendingEdits | undefined {
     return useContext(FormPendingEditsContext);
 }
 
-export function createFormPendingEdits(): FormPendingEdits & {
+/** Call `listener` when the edit of the enclosing record form is over. See {@link FormSettled}. */
+export function useFormSettled(listener: (settled: FormSettled) => void): void {
+    const pendingEdits = useFormPendingEdits();
+    const listenerRef = useRef(listener);
+    listenerRef.current = listener;
+    useEffect(() => pendingEdits?.subscribe(settled => listenerRef.current(settled)), [pendingEdits]);
+}
+
+/** `onHeldChange`: whether any edit is held back, each time that changes. */
+export function createFormPendingEdits(onHeldChange?: (held: boolean) => void): FormPendingEdits & {
     /** Write every one that can be. */
     commit(): void;
     /** The refused ones, by field. */
     errors(): Record<string, string>;
+    /** Whether any is held back. */
+    isHolding(): boolean;
+    /** Tell the fields that the edit is over. */
+    settle(settled: FormSettled): void;
 } {
     const edits = new Map<PendingEdit, string>();
+    const listeners = new Set<(settled: FormSettled) => void>();
     return {
         register(fieldKey, edit) {
             edits.set(edit, fieldKey);
-            return () => { edits.delete(edit); };
+            if (edits.size === 1) onHeldChange?.(true);
+            return () => {
+                if (edits.delete(edit) && edits.size === 0) onHeldChange?.(false);
+            };
+        },
+        subscribe(listener) {
+            listeners.add(listener);
+            return () => { listeners.delete(listener); };
+        },
+        isHolding: () => edits.size > 0,
+        settle(settled) {
+            for (const listener of [...listeners]) listener(settled);
         },
         commit() {
             // Rendered one by one: the next is written over the values this

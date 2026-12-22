@@ -217,7 +217,9 @@ export function AdminRowForm<M extends Record<string, unknown>>({
         const typedSince = !equal(live.values, sent);
         const current = typedSince ? replayEdits(sent, savedValues, live.values).values : savedValues;
         lastSavedValues.current = savedValues as RowValues<M>;
+        resetAfterWrite.current = "autosave";
         live.resetForm({ values: savedValues, touched: live.touched });
+        resetAfterWrite.current = undefined;
         if (typedSince) live.setValues(current);
     };
 
@@ -296,11 +298,13 @@ export function AdminRowForm<M extends Record<string, unknown>>({
         return Promise.resolve(save(values))
             ?.then((savedEntity) => {
                 if (savedEntity) {
+                    resetAfterWrite.current = "save";
                     formexController.resetForm({
                         values: savedEntity.values || values,
                         submitCount: 0,
                         touched: {}
                     });
+                    resetAfterWrite.current = undefined;
                 }
             })
             .finally(() => {
@@ -347,7 +351,11 @@ export function AdminRowForm<M extends Record<string, unknown>>({
     // only when the upload ends. See `form_uploads.ts`.
     const [uploadTracker] = useState(createFormUploadTracker);
     // And for what a field has not written yet. See `form_pending_edits.ts`.
-    const [pendingEdits] = useState(createFormPendingEdits);
+    const [holdsBackEdit, setHoldsBackEdit] = useState(false);
+    const [pendingEdits] = useState(() => createFormPendingEdits(setHoldsBackEdit));
+    // Whose reset the one under way is. Any but the form's own after it wrote
+    // the values throws the edit away: the user's Discard, a revert.
+    const resetAfterWrite = useRef<"save" | "autosave" | undefined>(undefined);
 
     const internalFormex = useCreateFormex<M>({
         initialValues: baseInitialValues as M,
@@ -361,6 +369,10 @@ export function AdminRowForm<M extends Record<string, unknown>>({
         onSubmit,
         onReset: () => {
             setUnderlyingChanges({});
+            // A key still being typed outlives an autosave of another field.
+            if (resetAfterWrite.current !== "autosave") {
+                pendingEdits.settle(resetAfterWrite.current === "save" ? "saved" : "discarded");
+            }
             onResetProp?.();
             // The stored values — a reset returns the form to them, and by now
             // that is the baseline whether or not it was at mount.
@@ -669,8 +681,15 @@ export function AdminRowForm<M extends Record<string, unknown>>({
     // heading of its own.
 
     // A form that saves itself writes an edit within seconds: it is one to
-    // warn about once a save of it was refused, and until one lands.
-    const modified = formex.dirty && (!autoSave || saveFailed);
+    // warn about once a save of it was refused, and until one lands. So is
+    // one a field holds back, which no autosave writes.
+    const modified = formex.dirty && (!autoSave || saveFailed || holdsBackEdit);
+
+    // An edit a field holds back is one, whatever the values say: they went
+    // back to the stored ones, or an autosave of the rest of them landed.
+    useEffect(() => {
+        if (pendingEdits.isHolding() && !formex.dirty) formex.setDirty(true);
+    }, [formex.dirty, holdsBackEdit, pendingEdits]);
 
     useEffect(() => {
         onValuesModified?.(modified, formex.values);

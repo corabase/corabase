@@ -25,7 +25,7 @@ import {
 import { getIconForProperty } from "../../util/property_utils";
 import { useCustomizationController, useTranslation } from "@corabase/app";
 import { getIn } from "@corabase/forms";
-import { useFormPendingEdits } from "../form_pending_edits";
+import { useFormPendingEdits, useFormSettled } from "../form_pending_edits";
 import { getDefaultValueFortype, DataType, GeoPoint } from "@corabase/cms-types";
 
 type MapEditViewRowState = [number, {
@@ -149,6 +149,11 @@ function MapEditView<T extends Record<string, unknown>>({
         });
         setInternalState(newRowIds);
     }, [value]);
+
+    // A row without a name is an edit, and the form's values do not hold it.
+    useFormSettled((settled) => {
+        if (settled === "discarded") setInternalState(rows => rows.filter(([, { key }]) => key !== ""));
+    });
 
     const updatetype = (id: number, type: DataType) => {
         if (!id) {
@@ -338,6 +343,11 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
             error: () => pendingRef.current.error()
         });
     }, [isPending, pendingEdits, propertyKey]);
+    useFormSettled((settled) => {
+        if (settled !== "discarded") return;
+        setTypedKey(fieldKey);
+        setRefusedKey(undefined);
+    });
 
     function buildInput(entryValue: unknown, fieldKey: string, type: DataType) {
         if (type === "string" || type === "number") {
