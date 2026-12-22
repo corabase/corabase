@@ -876,6 +876,33 @@ describe("an idle worker", () => {
         }
     });
 
+    it("starts every delayed job when it is due, whatever looks come before it", async () => {
+        // An earlier look — the safety poll, another job — took the timer, and
+        // the due times behind it were forgotten until the poll after.
+        jest.useFakeTimers({ now: 0 });
+        const { store, wakes, claims } = countingStore({ notifies: true });
+        const ran: number[] = [];
+        const queue = createJobQueue(store, { tasks: { work: () => { ran.push(Date.now()); } } });
+        queue.start();
+        try {
+            await jest.advanceTimersByTimeAsync(25_000);
+            // Due just after the safety poll at 30 s, here and in another process.
+            await queue.enqueue("work", null, { delayMs: 10_000 });
+            await store.insert({ task: "work", payload: null, runAt: new Date(48_000), maxAttempts: 3 });
+            wakes.onWake?.(48_000);
+            await queue.enqueue("work", null, { delayMs: 15_000 });
+            await jest.advanceTimersByTimeAsync(60_000);
+            expect(ran).toEqual([35_000, 40_000, 48_000].map(due => due + DUE_GRACE_MS));
+
+            // Once they have run, only the safety poll is left.
+            const before = claims();
+            await jest.advanceTimersByTimeAsync(TEN_MINUTES);
+            expect(claims() - before).toBe(20);
+        } finally {
+            await queue.stop();
+        }
+    });
+
     it("polls with back-off when the database cannot notify it", async () => {
         jest.useFakeTimers();
         const { store, claims } = countingStore({ subscribeFails: true });

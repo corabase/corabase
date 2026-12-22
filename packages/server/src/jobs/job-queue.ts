@@ -71,6 +71,13 @@ export const DUE_GRACE_MS = 50;
 const RETENTION_SWEEP_INTERVAL_MS = 60 * 60_000;
 
 /**
+ * How many due times ahead a worker remembers, the earliest ones. A job due
+ * after more than this many others starts at the first look past its time
+ * instead, at most {@link IDLE_POLL_MAX_MS} late.
+ */
+const MAX_REMEMBERED_DUE_TIMES = 10_000;
+
+/**
  * Thrown by a handler for a failure no retry can change — a destination that
  * is refused, a receiver that redirects. The job is dead-lettered on this
  * attempt, with the message as its `last_error`, instead of spending its
@@ -145,6 +152,12 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
     /** Notifications from the database wake this worker — see `JobStore.subscribe`. */
     let listening = false;
     let unsubscribe: (() => Promise<void>) | null = null;
+    /**
+     * When the delayed jobs and retries this worker heard of come due (epoch
+     * ms, ascending, no duplicates). There is one timer and it holds the
+     * soonest look, so the ones behind it are kept here for the looks after.
+     */
+    const dueTimes: number[] = [];
     /** A wake arrived while a claim was in flight: claim again once it is done. */
     let rerun = false;
     let reapTimer: NodeJS.Timeout | null = null;
@@ -357,6 +370,26 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         timer.unref?.();
     }
 
+    /** Keep a look that is due later, in case an earlier one takes the timer. */
+    function rememberDue(due: number): void {
+        let low = 0;
+        let high = dueTimes.length;
+        while (low < high) {
+            const middle = (low + high) >> 1;
+            if (dueTimes[middle] < due) low = middle + 1;
+            else high = middle;
+        }
+        if (dueTimes[low] === due) return;
+        dueTimes.splice(low, 0, due);
+        if (dueTimes.length > MAX_REMEMBERED_DUE_TIMES) dueTimes.pop();
+    }
+
+    /** Look again in `idleMs`, or when the next job this worker knows of is due. */
+    function scheduleIdle(idleMs: number): void {
+        const next = dueTimes[0];
+        schedule(next === undefined ? idleMs : Math.min(idleMs, Math.max(0, next - Date.now())));
+    }
+
     /**
      * Work may be runnable at `runAtMs` (now, when absent): a job was enqueued
      * — here, or in another process that notified — or a retry or a reclaimed
@@ -367,6 +400,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         idleIntervalMs = pollIntervalMs;
         const now = Date.now();
         const delay = runAtMs === undefined || runAtMs <= now ? 0 : runAtMs + DUE_GRACE_MS - now;
+        if (delay > 0) rememberDue(now + delay);
         if (delay === 0 && active.size >= concurrency) {
             // Every slot is busy: the next one to free claims at once.
             backlog = true;
@@ -383,6 +417,10 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
             rerun = true;
             return;
         }
+        // This look finds every job due by now.
+        const now = Date.now();
+        const ahead = dueTimes.findIndex(due => due > now);
+        dueTimes.splice(0, ahead === -1 ? dueTimes.length : ahead);
         const work = claimAndStart().catch((error) => {
             logger.error("[jobs] Poll failed", { error });
             backlog = false;
@@ -401,10 +439,10 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
             return;
         }
         if (listening) {
-            schedule(idleCeilingMs);
+            scheduleIdle(idleCeilingMs);
             return;
         }
-        schedule(idleIntervalMs);
+        scheduleIdle(idleIntervalMs);
         idleIntervalMs = Math.min(idleIntervalMs * 2, idleCeilingMs);
     }
 
@@ -465,6 +503,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
                 timer = null;
                 timerDue = Infinity;
             }
+            dueTimes.length = 0;
             listening = false;
             const stopListening = unsubscribe;
             unsubscribe = null;
