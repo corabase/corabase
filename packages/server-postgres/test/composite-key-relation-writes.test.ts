@@ -5,6 +5,7 @@
  * row. Matched on the key's first column alone, linking `o:::1` re-pointed
  * every row of `o` — other parents' children included.
  */
+import { compileSchema } from "@corabase/common";
 import { col, defineTable, rel, type AnyTableDef } from "@corabase/types";
 import { ADMIN, pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
 
@@ -121,4 +122,19 @@ describe("linking a row with a composite key", () => {
         expect(await stand.rows("SELECT seat_person, tag_name FROM seat_labels ORDER BY 1, 2"))
             .toEqual([{ seat_person: 11, tag_name: "blue" }, { seat_person: 22, tag_name: "red" }]);
     });
+});
+
+// A junction names each end by one column, and its writes take the key's first.
+it.each(["source", "target"])("a many-to-many with a composite key at its %s is refused before anything can write it", (end) => {
+    const pairs: AnyTableDef = defineTable("pairs", {
+        columns: { a: col.integer().primaryKey(), b: col.integer().primaryKey() },
+        relations: end === "source" ? { singles: rel.manyToMany(() => singles) } : {},
+        rls: "admin-only"
+    });
+    const singles: AnyTableDef = defineTable("singles", {
+        columns: { id: id() },
+        relations: end === "target" ? { pairs: rel.manyToMany(() => pairs) } : {},
+        rls: "admin-only"
+    });
+    expect(() => compileSchema([pairs, singles])).toThrow(/A junction column is one column, and `pairs` is keyed on 2 columns together/);
 });
