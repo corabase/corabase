@@ -1815,6 +1815,7 @@ export const hi: CorabaseTranslations = {
     studio_users_role_description_placeholder: "सपोर्ट ऑपरेटर जो खाते प्रबंधित कर सकते हैं और लॉग देख सकते हैं",
     studio_users_builtin_scopes: "बिल्ट-इन स्कोप",
     studio_users_custom_scope_label: "कस्टम स्कोप जोड़ें (resource:action)",
+    studio_users_remove_scope_aria: "स्कोप {{scope}} हटाएँ",
     studio_users_default_role_label: "नए साइन-अप के लिए डिफ़ॉल्ट भूमिका",
     studio_users_assignable_label: "उपयोगकर्ताओं को असाइन की जा सकती है",
     studio_users_save_role: "भूमिका सहेजें",

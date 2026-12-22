@@ -1823,6 +1823,7 @@ export const en: CorabaseTranslations = {
     studio_users_role_description_placeholder: "Support operators who can manage accounts and inspect logs",
     studio_users_builtin_scopes: "Built-in Scopes",
     studio_users_custom_scope_label: "Add custom scope (resource:action)",
+    studio_users_remove_scope_aria: "Remove scope {{scope}}",
     studio_users_default_role_label: "Default role for new sign-ups",
     studio_users_assignable_label: "Assignable to users",
     studio_users_save_role: "Save Role",

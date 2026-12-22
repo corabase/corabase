@@ -1820,6 +1820,7 @@ export const pt: CorabaseTranslations = {
     studio_users_role_description_placeholder: "Operadores de suporte que podem gerir contas e consultar os logs",
     studio_users_builtin_scopes: "Âmbitos integrados",
     studio_users_custom_scope_label: "Adicionar âmbito personalizado (resource:action)",
+    studio_users_remove_scope_aria: "Remover o âmbito {{scope}}",
     studio_users_default_role_label: "Função predefinida para novos registos",
     studio_users_assignable_label: "Atribuível a utilizadores",
     studio_users_save_role: "Guardar função",

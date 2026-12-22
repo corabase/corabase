@@ -1815,6 +1815,7 @@ export const de: CorabaseTranslations = {
     studio_users_role_description_placeholder: "Support-Mitarbeiter, die Konten verwalten und Logs einsehen können",
     studio_users_builtin_scopes: "Integrierte Bereiche",
     studio_users_custom_scope_label: "Eigenen Bereich hinzufügen (resource:action)",
+    studio_users_remove_scope_aria: "Bereich {{scope}} entfernen",
     studio_users_default_role_label: "Standardrolle für neue Registrierungen",
     studio_users_assignable_label: "Benutzern zuweisbar",
     studio_users_save_role: "Rolle speichern",

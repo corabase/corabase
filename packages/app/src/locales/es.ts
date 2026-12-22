@@ -1823,6 +1823,7 @@ export const es: CorabaseTranslations = {
     studio_users_role_description_placeholder: "Operadores de soporte que pueden gestionar cuentas y consultar los logs",
     studio_users_builtin_scopes: "Alcances integrados",
     studio_users_custom_scope_label: "Añadir alcance personalizado (resource:action)",
+    studio_users_remove_scope_aria: "Quitar el alcance {{scope}}",
     studio_users_default_role_label: "Rol por defecto para los nuevos registros",
     studio_users_assignable_label: "Asignable a usuarios",
     studio_users_save_role: "Guardar rol",

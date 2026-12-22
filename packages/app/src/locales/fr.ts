@@ -1815,6 +1815,7 @@ export const fr: CorabaseTranslations = {
     studio_users_role_description_placeholder: "Opérateurs du support pouvant gérer les comptes et consulter les journaux",
     studio_users_builtin_scopes: "Portées intégrées",
     studio_users_custom_scope_label: "Ajouter une portée personnalisée (resource:action)",
+    studio_users_remove_scope_aria: "Retirer la portée {{scope}}",
     studio_users_default_role_label: "Rôle par défaut pour les nouvelles inscriptions",
     studio_users_assignable_label: "Attribuable aux utilisateurs",
     studio_users_save_role: "Enregistrer le rôle",

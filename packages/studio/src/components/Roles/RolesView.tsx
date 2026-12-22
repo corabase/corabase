@@ -346,8 +346,9 @@ export function RolesView() {
                     {customScopes.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
                             {customScopes.map((scope) => (
-                                <Chip key={scope} size="small" onClick={() => toggleScope(scope)}>
-                                    <span>{scope}</span>
+                                <Chip key={scope} size="small" className="relative" onClick={() => toggleScope(scope)}>
+                                    <span aria-hidden={true}>{scope}</span>
+                                    <span className="sr-only">{t("studio_users_remove_scope_aria", { scope })}</span>
                                     <XIcon size={12} className="opacity-60 hover:opacity-100" />
                                 </Chip>
                             ))}

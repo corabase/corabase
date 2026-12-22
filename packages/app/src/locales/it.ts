@@ -1815,6 +1815,7 @@ export const it: CorabaseTranslations = {
     studio_users_role_description_placeholder: "Operatori del supporto che possono gestire gli account e consultare i log",
     studio_users_builtin_scopes: "Ambiti integrati",
     studio_users_custom_scope_label: "Aggiungi ambito personalizzato (resource:action)",
+    studio_users_remove_scope_aria: "Rimuovi l'ambito {{scope}}",
     studio_users_default_role_label: "Ruolo predefinito per le nuove registrazioni",
     studio_users_assignable_label: "Assegnabile agli utenti",
     studio_users_save_role: "Salva ruolo",

@@ -2012,6 +2012,7 @@ export interface CorabaseTranslations {
     studio_users_role_description_placeholder?: string;
     studio_users_builtin_scopes?: string;
     studio_users_custom_scope_label?: string;
+    studio_users_remove_scope_aria?: string;
     studio_users_default_role_label?: string;
     studio_users_assignable_label?: string;
     studio_users_save_role?: string;

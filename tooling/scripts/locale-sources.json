@@ -2197,6 +2197,7 @@
     "studio_users_no_scopes": ["ae5b8724","52f89959","7849683f","0ee4ef3e","3734d51b","014fac31","474c1866"],
     "studio_users_platform_granted": ["e9bb02d8","d6338535","15e95edf","9d45475d","d75af861","cf9be3e1","58a08e35"],
     "studio_users_platform_granted_tooltip": ["745ca045","a6d3b755","28de0791","ca52dfdb","81cdbc37","1d9f42f6","5c929abb"],
+    "studio_users_remove_scope_aria": ["ae3f383a","b42602e0","ac625bb7","891a098c","af13f167","8a7b4f56","1b2276e0"],
     "studio_users_role_created": ["ef782cc1","99093d8e","c6ecac23","c90622e6","54d4004a","e07643f6","cd960150"],
     "studio_users_role_delete_failed": ["fe122c44","92e8c288","c0db3498","4187668f","c193ff06","729252ed","459b8f68"],
     "studio_users_role_deleted": ["cf978752","a1820986","839ff7df","3ffbee9d","25c5ccc2","d9d2d594","82f113c8"],
