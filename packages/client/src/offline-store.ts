@@ -545,6 +545,23 @@ export class IndexedDBOfflineStore implements OfflineStore, SharedQueue {
         this.dbPromise = undefined;
     }
 
+    /**
+     * `step`, and once more on a new connection when the one it was on is lost
+     * under it. WebKit loses it with its database process, which it stops
+     * while an app is in the background, and answers with an `UnknownError`.
+     */
+    private async onceMore<T>(step: () => Promise<T>): Promise<T> {
+        try {
+            return await step();
+        } catch (error) {
+            const lost = this.connection;
+            if (!isNamed(error, "UnknownError") || !lost) throw error;
+            lost.close();
+            this.forget(lost);
+            return step();
+        }
+    }
+
     private async store(db: IDBDatabase, name: string, mode: IDBTransactionMode): Promise<IDBObjectStore> {
         try {
             return db.transaction(name, mode).objectStore(name);
@@ -633,18 +650,32 @@ export class IndexedDBOfflineStore implements OfflineStore, SharedQueue {
         await requestToPromise(store.delete(key));
     }
 
-    async listQueue(prefix: string): Promise<PendingMutation[]> {
-        const db = await this.backend();
-        if (db instanceof MemoryOfflineStore) return db.listQueue(prefix);
-        const store = await this.store(db, QUEUE_STORE, "readonly");
-        // getAll on a key range returns values in key order, which is the
-        // FIFO guarantee this interface promises.
-        const entries = await requestToPromise(store.getAll(prefixRange(prefix)));
-        return entries as PendingMutation[];
+    listQueue(prefix: string): Promise<PendingMutation[]> {
+        return this.onceMore(async () => {
+            const db = await this.backend();
+            if (db instanceof MemoryOfflineStore) return db.listQueue(prefix);
+            const store = await this.store(db, QUEUE_STORE, "readonly");
+            // getAll on a key range returns values in key order, which is the
+            // FIFO guarantee this interface promises.
+            const entries = await requestToPromise(store.getAll(prefixRange(prefix)));
+            return entries as PendingMutation[];
+        });
     }
 
     /** One readwrite transaction, which IndexedDB runs apart from every other tab's. */
-    async changeQueue<T>(
+    changeQueue<T>(
+        prefix: string,
+        keys: readonly string[] | undefined,
+        decide: (entries: PendingMutation[]) => QueueChange<T>,
+        known?: (key: string) => PendingMutation | undefined
+    ): Promise<T> {
+        // Decided once: a change whose connection is lost may have been made
+        // all the same, and decided again on that it would add a second write.
+        let decided: QueueChange<T> | undefined;
+        return this.onceMore(() => this.changeQueueOnce(prefix, keys, (entries) => decided ??= decide(entries), known));
+    }
+
+    private async changeQueueOnce<T>(
         prefix: string,
         keys: readonly string[] | undefined,
         decide: (entries: PendingMutation[]) => QueueChange<T>,

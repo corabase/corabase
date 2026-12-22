@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { afterEach, describe, expect, it } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { IDBObjectStore as FakeObjectStore } from "fake-indexeddb";
 import { IndexedDBOfflineStore, type PendingMutation } from "../src/offline-store";
 
@@ -16,8 +16,42 @@ describe("the offline database is lost under an open page", () => {
 
     afterEach(erase);
 
-    const { put, add } = FakeObjectStore.prototype;
-    afterEach(() => { Object.assign(FakeObjectStore.prototype, { put }); });
+    /** The connection goes as `request` is made, as when WebKit's database process does. */
+    function lost<T extends IDBRequest>(request: T, transaction: IDBTransaction): T {
+        const error = new DOMException("Connection to Indexed Database server lost. Refresh the page to try again", "UnknownError");
+        for (const failed of [request, transaction]) Object.defineProperty(failed, "error", { get: () => error, set: () => undefined });
+        transaction.abort();
+        return request;
+    }
+    const { getAll, put, add } = FakeObjectStore.prototype;
+    afterEach(() => { Object.assign(FakeObjectStore.prototype, { getAll, put }); });
+    function loseConnectionReading(): void {
+        FakeObjectStore.prototype.getAll = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore["getAll"]>) {
+            FakeObjectStore.prototype.getAll = getAll;
+            return lost(this.getAll(...args), this.transaction);
+        };
+    }
+    function loseConnectionWriting(): void {
+        FakeObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>) {
+            FakeObjectStore.prototype.put = put;
+            return lost(this.put(...args), this.transaction);
+        };
+    }
+
+    it("a write to the queue is made again when the connection went under it, as it was decided", async () => {
+        const store = new IndexedDBOfflineStore();
+        await store.enqueue("s|m1", mutation(1));
+        for (const [lose, seq] of [[loseConnectionReading, 2], [loseConnectionWriting, 3]] as const) {
+            lose();
+            const decide = jest.fn((entries: PendingMutation[]) => ({ put: [{ key: `s|m${seq}`, mutation: mutation(seq) }], result: entries.length }));
+            expect(await store.changeQueue("s|", undefined, decide)).toBe(seq - 1);
+            expect(decide).toHaveBeenCalledTimes(1);
+        }
+        expect((await store.listQueue("s|")).map((op) => op.id)).toEqual(["p1", "p2", "p3"]);
+
+        loseConnectionReading();
+        expect(await store.listQueue("s|")).toHaveLength(3);
+    });
 
     it("a write there is no room for says so", async () => {
         const store = new IndexedDBOfflineStore();
