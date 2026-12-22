@@ -182,9 +182,9 @@ export interface OfflineConfig {
      * lost answer cannot duplicate (the server refuses the id the second time,
      * and the create is recognised as its own) and whose values need nothing
      * from the server first. Anything else — and any run the server refuses or
-     * defers for any reason but a lost connection — replays one write at a
-     * time exactly as with the default, so each write still stands or falls
-     * on its own.
+     * is too busy for — replays one write at a time exactly as with the
+     * default, so each write still stands or falls on its own. A run whose
+     * answer was lost, or does not say what became of it, is sent again whole.
      */
     replayBatchSize?: number;
 }
@@ -394,6 +394,17 @@ const isPageInstead = (error: unknown): boolean =>
 /** A success without what the method reads, so nothing says what became of the write. */
 const isUnexpectedAnswer = (error: unknown): boolean =>
     error instanceof CorabaseApiError && error.status !== undefined && error.status < 400 && error.code === "UNEXPECTED_RESPONSE";
+
+/**
+ * An answer that leaves open whether the request was carried out: a proxy that
+ * stopped waiting for it or lost the server half way, or the server still at
+ * work on an earlier sending of it.
+ */
+const isOutcomeUnknown = (error: unknown): boolean => {
+    if (isIdempotencyInProgressError(error) || isUnexpectedAnswer(error)) return true;
+    if (!(error instanceof CorabaseApiError) || error.status === undefined) return false;
+    return error.status === 408 || error.status === 502 || error.status === 504 || (error.status >= 500 && isForeignAnswer(error));
+};
 
 /** How long the server asked to be left alone, when it said. */
 const retryAfterMs = (error: unknown): number | undefined =>
@@ -846,6 +857,18 @@ const MISSING = "\u0000missing";
  * blocking the queue behind it indefinitely.
  */
 const IN_PROGRESS_MIN_RETRIES = 12;
+
+/**
+ * How many attempts a write gets at an answer like this one.
+ *
+ * A key the server is still holding gets more than a busy server does. The
+ * claim outlives the request that took it — the process was killed between the
+ * write and its answer — so it is refused until the claim's lease runs out,
+ * which is longer than the default five retries reach. Giving up on that
+ * schedule rolls back precisely the write the key exists to save.
+ */
+const attemptsAllowed = (error: unknown, maxRetries: number): number =>
+    isIdempotencyInProgressError(error) ? Math.max(maxRetries, IN_PROGRESS_MIN_RETRIES) : maxRetries;
 
 /** The scope of whatever is cached and queued while nobody is signed in. */
 const SIGNED_OUT_SCOPE = "anon";
@@ -3445,7 +3468,7 @@ data: u.data as AnyRow })),
                 const run = this.foldableRun(unbatched);
                 if (run.length > 1) {
                     const outcome = await this.replayRun(run, ticket);
-                    if (outcome === "offline") break;
+                    if (outcome === "later") break;
                     if (outcome === "changed") {
                         this.afterQueueChange(false);
                         continue;
@@ -3510,18 +3533,7 @@ data: u.data as AnyRow })),
                         // size, say), so it counts.
                         const deferred = isRetryableError(error) || isForeignAnswer(error) || isUnexpectedAnswer(error);
                         if (!(deferred && tooSoon)) op.attempts = (op.attempts ?? 0) + 1;
-                        // A key the server is still holding gets a longer
-                        // budget than a busy server does. The claim outlives
-                        // the request that took it — the process was killed
-                        // between the write and its answer — so it is refused
-                        // until the claim's lease runs out, which is longer
-                        // than the default five retries reach. Giving up on
-                        // that schedule rolls back precisely the write the key
-                        // exists to save.
-                        const limit = isIdempotencyInProgressError(error)
-                            ? Math.max(this.maxRetries, IN_PROGRESS_MIN_RETRIES)
-                            : this.maxRetries;
-                        if (deferred && (op.attempts ?? 0) < limit) {
+                        if (deferred && (op.attempts ?? 0) < attemptsAllowed(error, this.maxRetries)) {
                             // The server is busy, not unhappy. Keep the op — and
                             // its place in line, since later writes may depend on
                             // it — and come back after a backoff, or when the
@@ -3628,8 +3640,9 @@ data: u.data as AnyRow })),
      * Replay a {@link foldableRun} as one `createMany`.
      *
      * - `"done"`: every member is acknowledged, adopted and dropped.
-     * - `"offline"`: the connection failed; the members stay queued, as one
-     *   write would.
+     * - `"later"`: the connection failed, or what answered does not say
+     *   whether the request was carried out; the members stay queued, as one
+     *   write would, to be sent again as this same request.
      * - `"changed"`: nothing was sent, since another tab took a member out of
      *   the queue. What is left is another run.
      * - `"unbatch"`: anything else — a refusal, a busy server. Nothing was
@@ -3642,7 +3655,7 @@ data: u.data as AnyRow })),
      * same request under the same key, and is answered from the server's
      * record of it.
      */
-    private async replayRun(members: PendingMutation[], ticket: ScopeTicket): Promise<"done" | "offline" | "changed" | "unbatch"> {
+    private async replayRun(members: PendingMutation[], ticket: ScopeTicket): Promise<"done" | "later" | "changed" | "unbatch"> {
         const inner = this.innerFor(members[0].collection);
         const idempotencyKey = runKey(members);
         for (const member of members) this.inFlight.add(member.mutationId);
@@ -3660,9 +3673,28 @@ data: u.data as AnyRow })),
             try {
                 rows = await inner.createMany(run.map((member) => member.data as AnyRow), { idempotencyKey });
             } catch (error) {
-                if (!isNetworkError(error)) return "unbatch";
-                this.connectivity.markFailure();
-                return "offline";
+                if (isNetworkError(error)) {
+                    this.connectivity.markFailure();
+                    return "later";
+                }
+                // Alone, each would go under a key of its own, and on a table
+                // that numbers its rows be a second one next to what this
+                // request wrote. Counted on the first member, so that a batch
+                // too big for a proxy to wait for does go one by one at last.
+                if (!isOutcomeUnknown(error)) return "unbatch";
+                const [first] = run;
+                first.attempts = (first.attempts ?? 0) + 1;
+                if (first.attempts >= attemptsAllowed(error, this.maxRetries)) {
+                    // On its own it starts over.
+                    first.attempts = undefined;
+                    await this.saveOutcome(first, ticket);
+                    return "unbatch";
+                }
+                first.lastError = (error as Error).message;
+                await this.saveOutcome(first, ticket);
+                this.connectivity.deferRetry(retryAfterMs(error));
+                if (this.isCurrent(ticket)) this.patchStatus({ lastError: first.lastError });
+                return "later";
             }
             this.connectivity.markSuccess();
             for (let i = 0; i < run.length; i++) {

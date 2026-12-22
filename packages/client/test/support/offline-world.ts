@@ -4,7 +4,8 @@
  *
  * The server keeps answers under idempotency keys as the real one does: a key
  * seen again with the same request is answered from the record and applied
- * once, with another request it is a 422. A refused write frees its key.
+ * once, with another request it is a 422. A refused write frees its key. One
+ * that arrives while the first is still being worked on is a 409 of its own.
  */
 import { CorabaseApiError, type WriteOptions } from "@corabase/types";
 import { fakeTableClient } from "./fake-table";
@@ -27,9 +28,10 @@ type BulkOptions = { upsert?: boolean; onConflict?: readonly string[] } & WriteO
 
 /**
  * What goes wrong with a request: an error instead of an answer, or `"lost"` —
- * applied, but its answer never arrives.
+ * applied, but its answer never arrives — or `applied`: the same, with a proxy
+ * that gave up waiting answering in its place.
  */
-export type Fault = Error | "lost" | undefined;
+export type Fault = Error | "lost" | { applied: Error } | undefined;
 
 export interface WorldOptions {
     /** Ids are a serial the server assigns, whatever id a create carries. */
@@ -39,6 +41,7 @@ export interface WorldOptions {
 }
 
 export const refused = (message = "Unknown field") => new CorabaseApiError(message, { status: 400, code: "BAD_REQUEST" });
+export const inProgress = () => new CorabaseApiError("Still working on it", { status: 409, code: "IDEMPOTENCY_KEY_IN_PROGRESS" });
 export const busy = (status = 429) => new CorabaseApiError("Slow down", { status });
 
 export function offlineWorld(options: WorldOptions = {}) {
@@ -46,6 +49,7 @@ export function offlineWorld(options: WorldOptions = {}) {
     const requests: Request[] = [];
     const applied: Request[] = [];
     const answers = new Map<string, { request: string; answer: unknown }>();
+    const working = new Set<string>();
     const state = {
         online: true,
         fault: undefined as ((request: Request) => Fault) | undefined,
@@ -94,6 +98,16 @@ export function offlineWorld(options: WorldOptions = {}) {
         if (!state.online) throw networkError();
         const fault = state.fault?.(request);
         if (fault instanceof Error) throw fault;
+        const claim = write ? request.key : undefined;
+        if (claim !== undefined && working.has(claim)) throw inProgress();
+        if (claim !== undefined) working.add(claim);
+        try {
+            return await answerTo(request, apply, write, fault);
+        } finally {
+            if (claim !== undefined) working.delete(claim);
+        }
+    };
+    const answerTo = async <T>(request: Request, apply: () => T, write: boolean, fault: Exclude<Fault, Error>): Promise<T> => {
         await state.gate?.(request);
         const { key, ...identity } = request;
         const asked = JSON.stringify(identity);
@@ -104,8 +118,10 @@ export function offlineWorld(options: WorldOptions = {}) {
         const answer = stored ? stored.answer as T : apply();
         if (write && !stored) applied.push(request);
         if (write && key !== undefined && !stored) answers.set(key, { request: asked, answer: structuredClone(answer) });
+        if (key !== undefined) working.delete(key);
         await state.answerGate?.(request);
         if (fault === "lost") throw networkError();
+        if (fault) throw fault.applied;
         return structuredClone(answer);
     };
     /** A bulk write is one transaction: refused, it leaves nothing behind. */
