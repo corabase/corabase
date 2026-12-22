@@ -1,5 +1,5 @@
 ---
-sourceHash: 2431797374edff59
+sourceHash: 44b2b1a7107c1594
 title: Validation et conditions
 sidebar_label: Validation & conditions
 description: "Comment le formulaire du CMS affiche les règles d'une colonne — obligatoire, longueur, motif, limites, unicité — où ces règles sont vérifiées, et les champs conditionnels qui deviennent obligatoires, désactivés ou masqués à partir des valeurs de l'enregistrement lui-même."
@@ -44,7 +44,7 @@ la colonne avec `.notNull()` et `.validate({ … })`, et le CMS les lit.
 | text `min`, `max`, `length` | Nombre de caractères, bornes incluses. |
 | `matches`, `matchesMessage` | La valeur entière doit correspondre au motif ; le message constitue l'erreur. |
 | `email`, `url` | La valeur doit être une adresse e-mail, une URL. |
-| `trim`, `lowercase`, `uppercase` | La valeur est nettoyée de ses espaces ou convertie en minuscules/majuscules avant d'être enregistrée. |
+| `trim`, `lowercase`, `uppercase` | La valeur est nettoyée de ses espaces ou convertie en minuscules/majuscules avant d'être enregistrée. Seul le panneau le fait ; pour toutes les écritures, utilisez une [transformation `beforeSave`](/docs/collections/callbacks/#field-hooks-transform). |
 | number `min`, `max`, `moreThan`, `lessThan`, `positive`, `negative`, `integer` | Bornes et nombres entiers uniquement. Les colonnes integer et serial sont des nombres entiers, peu importe ce que stipule `.validate()`. |
 | date `min`, `max` | La date la plus ancienne et la plus récente acceptées. |
 | array `minItems`, `maxItems`, `uniqueItems` | Nombre d'éléments, et aucun élément en double. |

@@ -231,11 +231,16 @@ column. Calling `.validate()` twice merges the rules.
 | `length` | exact length | | | |
 | `matches`, `matchesFlags`, `matchesMessage` | a pattern (string or `RegExp`) and the error | | | |
 | `email`, `url` | the value is an address or a URL | | | |
-| `trim`, `lowercase`, `uppercase` | the value is normalized before it is stored | | | |
+| `trim`, `lowercase`, `uppercase` | normalized by the admin panel only (see below) | | | |
 | `lessThan`, `moreThan` | | exclusive bounds | | |
 | `positive`, `negative`, `integer` | | sign, whole number | | |
 | `minItems`, `maxItems`, `uniqueItems` | | | | item count, no duplicates |
 | `requiredMessage` | ✓ | ✓ | ✓ | ✓ |
+
+`trim`, `lowercase` and `uppercase` change the value someone types in the admin
+panel. The API does not apply them: a value sent through REST, the SDK or MCP is
+stored as it was sent. For a rule that must always hold, normalize the value in
+a [`beforeSave` transform](/docs/collections/callbacks/#field-hooks-transform).
 
 `requiredMessage` is the error a create gets when it leaves out a `.notNull()`
 column without a default. Every other column type (`uuid`, `enum`, `boolean`,

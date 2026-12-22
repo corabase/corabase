@@ -1,5 +1,5 @@
 ---
-sourceHash: 8b2c831696c64cf7
+sourceHash: 306a952726bf440f
 title: Columnas
 sidebar_label: Columnas
 description: "Cada constructor col.* y modificador: el tipo de Postgres que crea cada uno, el tipo que un cliente lee y escribe, y lo que la API impone: nulabilidad, valores por defecto, stamps, validación, conjuntos cerrados de valores, acceso y almacenamiento."
@@ -232,11 +232,16 @@ columna. Invocar `.validate()` dos veces fusiona las reglas.
 | `length` | longitud exacta | | | |
 | `matches`, `matchesFlags`, `matchesMessage` | un patrón (cadena o `RegExp`) y el error | | | |
 | `email`, `url` | el valor es una dirección o una URL | | | |
-| `trim`, `lowercase`, `uppercase` | el valor se normaliza antes de almacenarse | | | |
+| `trim`, `lowercase`, `uppercase` | solo lo normaliza el panel de administración (ver abajo) | | | |
 | `lessThan`, `moreThan` | | límites exclusivos | | |
 | `positive`, `negative`, `integer` | | signo, número entero | | |
 | `minItems`, `maxItems`, `uniqueItems` | | | | cantidad de elementos, sin duplicados |
 | `requiredMessage` | ✓ | ✓ | ✓ | ✓ |
+
+`trim`, `lowercase` y `uppercase` cambian el valor que alguien escribe en el panel de
+administración. La API no los aplica: un valor enviado por REST, el SDK o MCP se almacena
+tal como se envió. Para una regla que deba cumplirse siempre, normaliza el valor en una
+[transformación `beforeSave`](/docs/collections/callbacks/#field-hooks-transform).
 
 `requiredMessage` es el error que recibe una creación cuando omite una columna
 `.notNull()` sin un valor por defecto. Todos los demás tipos de columna (`uuid`, `enum`, `boolean`,

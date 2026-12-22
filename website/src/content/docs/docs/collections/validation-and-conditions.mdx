@@ -42,7 +42,7 @@ the column with `.notNull()` and `.validate({ … })`, and the CMS reads them.
 | text `min`, `max`, `length` | Character counts, inclusive. |
 | `matches`, `matchesMessage` | The whole value must match the pattern; the message is the error. |
 | `email`, `url` | The value must be an email, a URL. |
-| `trim`, `lowercase`, `uppercase` | The value is trimmed or case-folded before it is saved. |
+| `trim`, `lowercase`, `uppercase` | The value is trimmed or case-folded before it is saved. Only the panel does this; for every write, use a [`beforeSave` transform](/docs/collections/callbacks/#field-hooks-transform). |
 | number `min`, `max`, `moreThan`, `lessThan`, `positive`, `negative`, `integer` | Bounds, and whole numbers only. Integer and serial columns are whole numbers whatever `.validate()` says. |
 | date `min`, `max` | The earliest and latest accepted date. |
 | array `minItems`, `maxItems`, `uniqueItems` | How many items, and no item twice. |

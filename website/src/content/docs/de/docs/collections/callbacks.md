@@ -1,5 +1,5 @@
 ---
-sourceHash: 7978e3f9da74d63e
+sourceHash: 15ae72aa9b3c1f39
 title: Tabellen-Hooks
 sidebar_label: Tabellen-Hooks
 description: "Führen Sie mit Hooks serverseitigen Code bei jedem Schritt des Lebenszyklus einer Tabelle aus: Lesevorgänge einschränken, Felder maskieren, Schreibvorgänge validieren und vervollständigen, auf Speicher- und Löschvorgänge reagieren und einzelne Spalten transformieren."
@@ -241,7 +241,7 @@ export const contacts = defineTable("contacts", {
 });
 ```
 
-`.transform()` ist auch für Array-Elemente und für jedes Feld eines [JSON-Dokuments](/docs/schema/json/) verfügbar. Für das Kürzen von Leerzeichen und die Groß-/Kleinschreibung erfordern die [Validierungsregeln](/docs/schema/columns/#validation) `trim`, `lowercase` und `uppercase` keinen Code.
+`.transform()` ist auch für Array-Elemente und für jedes Feld eines [JSON-Dokuments](/docs/schema/json/) verfügbar. Die [Validierungsregeln](/docs/schema/columns/#validation) `trim`, `lowercase` und `uppercase` erfordern keinen Code, werden aber nur vom Admin-Panel angewendet; eine Transformation läuft bei jedem Schreibvorgang über die API.
 
 ## In andere Tabellen schreiben
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 2431797374edff59
+sourceHash: 44b2b1a7107c1594
 title: Validazione e condizioni
 sidebar_label: Validazione & condizioni
 description: "Come il modulo del CMS mostra le regole di una colonna — obbligatorio, lunghezza, pattern, limiti, univoco —, dove vengono verificate tali regole e i campi condizionali che diventano obbligatori, disabilitati o nascosti in base ai valori del record stesso."
@@ -39,7 +39,7 @@ Non esiste più un blocco `validation` nel frontend. Le regole vengono definite 
 | text `min`, `max`, `length` | Conteggio dei caratteri, estremi inclusi. |
 | `matches`, `matchesMessage` | L'intero valore deve corrispondere al pattern; il messaggio costituisce l'errore. |
 | `email`, `url` | Il valore deve essere un'email, un URL. |
-| `trim`, `lowercase`, `uppercase` | Il valore viene normalizzato rimuovendo gli spazi vuoti (trim) o convertito in minuscolo/maiuscolo prima del salvataggio. |
+| `trim`, `lowercase`, `uppercase` | Il valore viene normalizzato rimuovendo gli spazi vuoti (trim) o convertito in minuscolo/maiuscolo prima del salvataggio. Lo fa solo il pannello; per ogni scrittura, usa una [trasformazione `beforeSave`](/docs/collections/callbacks/#field-hooks-transform). |
 | number `min`, `max`, `moreThan`, `lessThan`, `positive`, `negative`, `integer` | Limiti e solo numeri interi. Le colonne di tipo integer e serial sono numeri interi indipendentemente da quanto specificato in `.validate()`. |
 | date `min`, `max` | La data minima e massima consentita. |
 | array `minItems`, `maxItems`, `uniqueItems` | Numero di elementi e nessun duplicato. |

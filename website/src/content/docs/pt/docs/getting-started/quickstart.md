@@ -1,5 +1,5 @@
 ---
-sourceHash: 4445716e79c594cf
+sourceHash: 63af3b3a779e8364
 title: Início rápido
 sidebar_label: Início rápido
 description: Crie um novo projeto Corabase e execute-o localmente em menos de 2 minutos.
@@ -171,8 +171,7 @@ O mesmo se aplica a uma coluna adicionada a uma tabela que você já possui: sal
 coluna estará lá.
 
 Para alterar a aparência da tabela no painel — um editor multilinha para
-`description`, um ícone, um grupo — adicione um arquivo em `frontend/src/cms/` e passe-o
-para `<CorabaseCMS tableCustomizations>` em `App.tsx`:
+`description`, um ícone, um grupo — adicione um arquivo em `frontend/src/cms/`:
 
 ```tsx title="frontend/src/cms/products.tsx"
 import { customizeTable } from "@corabase/cms";
@@ -184,6 +183,17 @@ export const productsCms = customizeTable<typeof products>("products", {
         description: { multiline: true },
     },
 });
+```
+
+Depois, adicione-o à lista que `<CorabaseCMS>` já tem em `frontend/src/App.tsx`:
+
+```tsx title="frontend/src/App.tsx"
+import { productsCms } from "./cms/products";
+
+<CorabaseCMS
+    tableCustomizations={[postsCms, authorsCms, tagsCms, usersCms, productsCms]}
+    uiConfig={uiConfig}
+/>
 ```
 
 Consulte [Personalizando uma tabela](/docs/frontend/customize-table/).

@@ -1,5 +1,5 @@
 ---
-sourceHash: 4445716e79c594cf
+sourceHash: 63af3b3a779e8364
 title: Démarrage rapide
 sidebar_label: Démarrage rapide
 description: Créez un nouveau projet Corabase et lancez-le localement en moins de 2 minutes.
@@ -171,8 +171,7 @@ Il en va de même pour une colonne ajoutée à une table existante : enregistrez
 colonne est disponible.
 
 Pour modifier l'apparence de la table dans le panneau — un éditeur multiligne pour
-`description`, une icône, un groupe — ajoutez un fichier dans `frontend/src/cms/` et passez-le
-à `<CorabaseCMS tableCustomizations>` dans `App.tsx` :
+`description`, une icône, un groupe — ajoutez un fichier dans `frontend/src/cms/` :
 
 ```tsx title="frontend/src/cms/products.tsx"
 import { customizeTable } from "@corabase/cms";
@@ -184,6 +183,17 @@ export const productsCms = customizeTable<typeof products>("products", {
         description: { multiline: true },
     },
 });
+```
+
+Ajoutez-le ensuite à la liste que `<CorabaseCMS>` a déjà dans `frontend/src/App.tsx` :
+
+```tsx title="frontend/src/App.tsx"
+import { productsCms } from "./cms/products";
+
+<CorabaseCMS
+    tableCustomizations={[postsCms, authorsCms, tagsCms, usersCms, productsCms]}
+    uiConfig={uiConfig}
+/>
 ```
 
 Voir [Personnaliser une table](/docs/frontend/customize-table/).

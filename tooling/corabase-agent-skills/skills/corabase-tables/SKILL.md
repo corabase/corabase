@@ -313,7 +313,7 @@ gets its value: a column the caller fills is a column the caller can lie about.
 | `length` | exact length | | | |
 | `matches`, `matchesFlags`, `matchesMessage` | a pattern and its error | | | |
 | `email`, `url` | address / URL | | | |
-| `trim`, `lowercase`, `uppercase` | normalized before storing | | | |
+| `trim`, `lowercase`, `uppercase` | normalized by the admin panel only; the API stores what it is sent | | | |
 | `lessThan`, `moreThan`, `positive`, `negative`, `integer` | | exclusive bounds, sign, whole | | |
 | `minItems`, `maxItems` | | | | item count |
 | `requiredMessage` | every type | | | |
@@ -646,8 +646,9 @@ export const contacts = defineTable("contacts", {
 });
 ```
 
-For trimming and case alone, the `trim` / `lowercase` / `uppercase`
-validation rules need no code.
+The `trim` / `lowercase` / `uppercase` validation rules need no code, but only
+the admin panel applies them: a value sent through the API is stored as sent.
+For a rule that must always hold, use `beforeSave` as above.
 
 ## The users table: `defineAuthTable`
 

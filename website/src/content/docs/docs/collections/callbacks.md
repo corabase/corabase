@@ -313,9 +313,10 @@ export const contacts = defineTable("contacts", {
 ```
 
 `.transform()` is also available on array items and on every field of a
-[JSON document](/docs/schema/json/). For trimming and case, the
-`trim`, `lowercase` and `uppercase` [validation rules](/docs/schema/columns/#validation)
-need no code.
+[JSON document](/docs/schema/json/). The `trim`, `lowercase` and
+`uppercase` [validation rules](/docs/schema/columns/#validation) need no
+code, but only the admin panel applies them; a transform runs on every write
+through the API.
 
 ## Writing to other tables
 

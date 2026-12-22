@@ -1,5 +1,5 @@
 ---
-sourceHash: 8b2c831696c64cf7
+sourceHash: 306a952726bf440f
 title: Colunas
 sidebar_label: Colunas
 description: "Cada construtor e modificador col.*: o tipo do Postgres que cada um cria, o tipo que um cliente lê e grava, e o que a API impõe — nulidade, padrões, carimbos, validação, conjuntos fechados de valores, acesso e armazenamento."
@@ -231,11 +231,16 @@ a coluna. Chamar `.validate()` duas vezes mescla as regras.
 | `length` | tamanho exato | | | |
 | `matches`, `matchesFlags`, `matchesMessage` | um padrão (string ou `RegExp`) e a mensagem de erro | | | |
 | `email`, `url` | o valor deve ser um endereço de e-mail ou uma URL | | | |
-| `trim`, `lowercase`, `uppercase` | o valor é normalizado antes de ser armazenado | | | |
+| `trim`, `lowercase`, `uppercase` | normalizado apenas pelo painel de administração (veja abaixo) | | | |
 | `lessThan`, `moreThan` | | limites exclusivos | | |
 | `positive`, `negative`, `integer` | | sinal, número inteiro | | |
 | `minItems`, `maxItems`, `uniqueItems` | | | | contagem de itens, sem duplicatas |
 | `requiredMessage` | ✓ | ✓ | ✓ | ✓ |
+
+`trim`, `lowercase` e `uppercase` alteram o valor que alguém digita no painel de
+administração. A API não os aplica: um valor enviado por REST, pelo SDK ou por MCP é
+armazenado como foi enviado. Para uma regra que precisa valer sempre, normalize o valor em uma
+[transformação `beforeSave`](/docs/collections/callbacks/#field-hooks-transform).
 
 `requiredMessage` é o erro que uma criação recebe ao omitir uma coluna `.notNull()`
 sem um padrão. Todos os outros tipos de coluna (`uuid`, `enum`, `boolean`,

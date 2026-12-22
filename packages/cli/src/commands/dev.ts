@@ -37,6 +37,7 @@ import { lastDevDatabaseNotice, recordLastDevDatabase } from "../dev-db/last-dev
 import { declaredAdditionalKeys } from "../dev-db/declared-databases";
 import path from "path";
 import fs from "fs";
+import { stripVTControlCharacters } from "util";
 import os from "os";
 import { createHash } from "crypto";
 import { StringDecoder } from "string_decoder";
@@ -1019,7 +1020,7 @@ function projectHasTables(projectRoot: string): boolean {
  * problem itself. A dev server that refuses to boot because codegen failed is
  * worse than one that boots and says so.
  */
-async function ensureGeneratedSchema(projectRoot: string): Promise<SchemaGeneration> {
+async function ensureGeneratedSchema(projectRoot: string, reported = new Set<string>()): Promise<SchemaGeneration> {
     if (!projectHasTables(projectRoot)) return "skipped";
     // Where the driver writes it: `src/schema.generated.ts` under the backend.
     const schemaFile = path.join(findBackendDir(projectRoot) ?? path.join(projectRoot, "backend"), "src", "schema.generated.ts");
@@ -1042,11 +1043,59 @@ async function ensureGeneratedSchema(projectRoot: string): Promise<SchemaGenerat
         }
         return "generated";
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.log(`  ${chalk.yellow("⚠")} ${chalk.gray(`Could not regenerate the database schema: ${message}`)}`);
-        console.log(`  ${chalk.gray(`Run ${chalk.cyan("cora schema generate")} to see why. Reads of the changed tables will fail until it succeeds.`)}`);
+        console.log(regenerationFailureLines({
+            what: "the database schema",
+            command: "cora schema generate",
+            output: failedRunOutput(error),
+            reported
+        }).join("\n"));
+        console.log(`  ${chalk.gray("Reads of the changed tables will fail until it succeeds.")}`);
         return "failed";
     }
+}
+
+/** What a failed child process printed, or the error's own message when it printed nothing. */
+function failedRunOutput(error: unknown): string {
+    const printed = (field: "all" | "stdout" | "stderr"): string => {
+        const value: unknown = typeof error === "object" && error !== null ? Reflect.get(error, field) : undefined;
+        return typeof value === "string" ? value.trim() : "";
+    };
+    return printed("all")
+        || [printed("stdout"), printed("stderr")].filter(Boolean).join("\n")
+        || (error instanceof Error ? error.message : String(error));
+}
+
+/**
+ * What dev prints when the schema or the SDK types could not be regenerated.
+ *
+ * A schema the tables do not add up to fails both, for one reason, and the
+ * usual one is a file saved a moment before its export. So the problems are
+ * listed alone, without the output around them, and only by the first of the
+ * two to report them: `reported` holds what one regeneration already said.
+ * Anything else shows the last lines printed, without the stack under them.
+ */
+export function regenerationFailureLines({ what, command, output, reported }: {
+    what: string;
+    command: string;
+    output: string;
+    reported: Set<string>;
+}): string[] {
+    const plain = stripVTControlCharacters(output);
+    const heading = `  ${chalk.yellow("⚠")} ${chalk.gray(`Could not regenerate ${what}`)}`;
+    const problems = /The schema cannot be used \(\d+ problems?\):\n((?:[ \t]*- .*(?:\n|$))+)/.exec(plain)?.[1]
+        .split("\n").map(line => line.trim()).filter(Boolean);
+    if (problems) {
+        const key = problems.join("\n");
+        if (reported.has(key)) return [`${heading}${chalk.gray(", for the same reason.")}`];
+        reported.add(key);
+        return [`${heading}${chalk.gray(":")}`, ...problems.map(line => chalk.gray(`    ${line}`))];
+    }
+    const cause = plain.split("\n").filter(line => line.trim() && !/^\s+at /.test(line)).slice(-6);
+    return [
+        `${heading}${chalk.gray(".")}`,
+        ...cause.map(line => chalk.gray(`    ${line.trim()}`)),
+        `  ${chalk.gray(`Run ${chalk.cyan(command)} to see why.`)}`
+    ];
 }
 
 /** What {@link ensureGeneratedSchema} did at startup. */
@@ -1093,7 +1142,7 @@ export function needsStaleSchemaPreflight(generation: SchemaGeneration): boolean
  * example names it. The first run is before the backend binds, so it is told
  * rather than left to read `.corabase/state.json`.
  */
-async function regenerateSdk(projectRoot: string, backendPort: number | null): Promise<SchemaGeneration> {
+async function regenerateSdk(projectRoot: string, backendPort: number | null, reported = new Set<string>()): Promise<SchemaGeneration> {
     if (!projectHasTables(projectRoot)) return "skipped";
     const entry = resolveCliEntry();
     const { execPath, prefixArgs } = resolveSpawn(entry);
@@ -1106,13 +1155,12 @@ async function regenerateSdk(projectRoot: string, backendPort: number | null): P
         });
         return "generated";
     } catch (error) {
-        const output = typeof error === "object" && error !== null && "all" in error && typeof error.all === "string"
-            ? error.all
-            : "";
-        const cause = output.split("\n").filter(line => line.trim() && !/^\s+at /.test(line)).slice(-6);
-        console.log(`  ${chalk.yellow("⚠")} ${chalk.gray("Could not regenerate the SDK types in generated/sdk.")}`);
-        if (cause.length > 0) console.log(chalk.gray(cause.map(line => `    ${line.trim()}`).join("\n")));
-        console.log(`  ${chalk.gray(`Run ${chalk.cyan("cora generate-sdk")} to see why.`)}`);
+        console.log(regenerationFailureLines({
+            what: "the SDK types in generated/sdk",
+            command: "cora generate-sdk",
+            output: failedRunOutput(error),
+            reported
+        }).join("\n"));
         return "failed";
     }
 }
@@ -1639,9 +1687,13 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
      * backend is told at boot, then each one it announces it bound.
      */
     let sdkBackendPort: number | null = startsBackend ? startPort : null;
-    const regenerateSdkFor = (port: number | null): Promise<SchemaGeneration> => {
+    const regenerateSdkFor = (port: number | null, reported?: Set<string>): Promise<SchemaGeneration> => {
         sdkBackendPort = port;
-        return regenerateSdk(projectRoot, port);
+        return regenerateSdk(projectRoot, port, reported);
+    };
+    const regenerateBoth = (port: number | null): Promise<[SchemaGeneration, SchemaGeneration]> => {
+        const reported = new Set<string>();
+        return Promise.all([ensureGeneratedSchema(projectRoot, reported), regenerateSdkFor(port, reported)]);
     };
     if (!frontendOnly) {
         // `--docker` names a container, not a connection string, and the
@@ -1657,7 +1709,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         ({ schemaGeneration, database: prepared } = await overlapDevStartup({
             // Side by side: they read the same tables and write different
             // files, so the SDK costs nothing on top of the schema.
-            generate: async () => (await Promise.all([ensureGeneratedSchema(projectRoot), regenerateSdkFor(sdkBackendPort)]))[0],
+            generate: async () => (await regenerateBoth(sdkBackendPort))[0],
             // Not under --database-url: the preflight decides from `.env`, and
             // may start the compose container it names, which is not the
             // database the flag points this run at.
@@ -2223,7 +2275,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
                         console.log(["", ...schemaChangedBox(changed)].join("\n"));
 
                         const schemaBefore = generatedSchemaStamp();
-                        const [schemaResult, sdkResult] = await Promise.all([ensureGeneratedSchema(projectRoot), regenerateSdkFor(resolvedBackendPort ?? startPort)]);
+                        const [schemaResult, sdkResult] = await regenerateBoth(resolvedBackendPort ?? startPort);
                         // The stock runtime imports the generated schema, so tsx
                         // already restarts when it is written; a second restart
                         // from the trigger is exactly what this avoids.

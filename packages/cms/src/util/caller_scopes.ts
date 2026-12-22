@@ -12,6 +12,14 @@ export function callerHoldsScope(authController: unknown, scope: string): boolea
 }
 
 /**
+ * Whether the server is known to refuse the caller for want of `scope`. A
+ * controller that does not report scopes leaves the answer to the server.
+ */
+export function callerMayLackScope(authController: unknown, scope: string): boolean {
+    return reportsScopes(authController) && !callerHoldsScope(authController, scope);
+}
+
+/**
  * Does the controller report the caller's scopes at all? `useCorabaseAuthController`
  * does (`undefined` until they are known). A controller without the field,
  * such as `useAuthSubscription` or a hand-written one, cannot say, and a gate

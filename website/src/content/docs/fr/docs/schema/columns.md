@@ -1,5 +1,5 @@
 ---
-sourceHash: 8b2c831696c64cf7
+sourceHash: 306a952726bf440f
 title: Colonnes
 sidebar_label: Colonnes
 description: "Chaque constructeur et modificateur col.* : le type Postgres créé, le type lu et écrit par un client, et ce que l'API applique — nullabilité, valeurs par défaut, stamps, validation, ensembles de valeurs fermés, accès et stockage."
@@ -178,11 +178,13 @@ Cela fonctionne sur `col.text()`, `col.varchar()`, `col.char()` et `col.uuid()`,
 | `length` | longueur exacte | | | |
 | `matches`, `matchesFlags`, `matchesMessage` | un motif (chaîne ou `RegExp`) et l'erreur | | | |
 | `email`, `url` | la valeur est une adresse e-mail ou une URL | | | |
-| `trim`, `lowercase`, `uppercase` | la valeur est normalisée avant d'être stockée | | | |
+| `trim`, `lowercase`, `uppercase` | normalisée par le panneau d'administration uniquement (voir ci-dessous) | | | |
 | `lessThan`, `moreThan` | | bornes exclusives | | |
 | `positive`, `negative`, `integer` | | signe, entier | | |
 | `minItems`, `maxItems`, `uniqueItems` | | | | nombre d'éléments, sans doublons |
 | `requiredMessage` | ✓ | ✓ | ✓ | ✓ |
+
+`trim`, `lowercase` et `uppercase` modifient la valeur saisie dans le panneau d'administration. L'API ne les applique pas : une valeur envoyée via REST, le SDK ou MCP est stockée telle quelle. Pour une règle qui doit toujours être respectée, normalisez la valeur dans une [transformation `beforeSave`](/docs/collections/callbacks/#field-hooks-transform).
 
 `requiredMessage` est le message d'erreur retourné lors d'une création si une colonne `.notNull()` sans valeur par défaut est omise. Tous les autres types de colonnes (`uuid`, `enum`, `boolean`, JSON, `vector`, `bytea`, `geopoint`) n'acceptent que `requiredMessage`.
 

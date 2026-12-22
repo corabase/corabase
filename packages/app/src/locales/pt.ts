@@ -316,7 +316,7 @@ export const pt: CorabaseTranslations = {
     group_name_exists_error: "Este nome de grupo já existe.",
 
     // ─── Search ───────────────────────────────────────────────────
-    search_collections: "Pesquisar coleções",
+    search_collections: "Pesquisar tabelas",
 
     // ─── Home page with no tables of its own ─────────────────────
     home_no_tables_title: "Ainda não há tabelas",

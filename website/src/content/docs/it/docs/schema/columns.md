@@ -1,5 +1,5 @@
 ---
-sourceHash: 8b2c831696c64cf7
+sourceHash: 306a952726bf440f
 title: Colonne
 sidebar_label: Colonne
 description: "Ogni builder e modificatore col.*: il tipo Postgres creato da ciascuno, il tipo letto e scritto da un client e ciò che l'API applica — nullabilità, valori predefiniti, timestamp, validazione, insiemi chiusi di valori, accesso e archiviazione."
@@ -232,11 +232,16 @@ nome della colonna. Chiamare `.validate()` due volte unisce le regole.
 | `length` | lunghezza esatta | | | |
 | `matches`, `matchesFlags`, `matchesMessage` | un pattern (stringa o `RegExp`) e l'errore | | | |
 | `email`, `url` | il valore è un indirizzo o un URL | | | |
-| `trim`, `lowercase`, `uppercase` | il valore viene normalizzato prima di essere salvato | | | |
+| `trim`, `lowercase`, `uppercase` | normalizzato solo dal pannello di amministrazione (vedi sotto) | | | |
 | `lessThan`, `moreThan` | | limiti esclusivi | | |
 | `positive`, `negative`, `integer` | | segno, numero intero | | |
 | `minItems`, `maxItems`, `uniqueItems` | | | | conteggio elementi, nessun duplicato |
 | `requiredMessage` | ✓ | ✓ | ✓ | ✓ |
+
+`trim`, `lowercase` e `uppercase` modificano il valore che qualcuno digita nel pannello di
+amministrazione. L'API non li applica: un valore inviato tramite REST, l'SDK o MCP viene salvato
+così com'è. Per una regola che deve valere sempre, normalizza il valore in una
+[trasformazione `beforeSave`](/docs/collections/callbacks/#field-hooks-transform).
 
 `requiredMessage` è l'errore restituito a un'operazione di creazione quando viene omessa una colonna
 `.notNull()` senza un valore predefinito. Ogni altro tipo di colonna (`uuid`, `enum`, `boolean`,

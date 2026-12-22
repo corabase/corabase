@@ -319,7 +319,7 @@ export const es: CorabaseTranslations = {
     group_name_exists_error: "Este nombre de grupo ya existe.",
 
     // ─── Search ───────────────────────────────────────────────────
-    search_collections: "Buscar colecciones",
+    search_collections: "Buscar tablas",
 
     // ─── Home page with no tables of its own ─────────────────────
     home_no_tables_title: "Todavía no hay tablas",

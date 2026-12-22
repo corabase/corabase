@@ -1,5 +1,5 @@
 ---
-sourceHash: 7978e3f9da74d63e
+sourceHash: 15ae72aa9b3c1f39
 title: Hooks de tabla
 sidebar_label: Hooks de tabla
 description: "Ejecute código del lado del servidor en cada paso del ciclo de vida de una tabla con hooks: restrinja lecturas, enmascare campos, valide y complete escrituras, reaccione a guardados y eliminaciones, y transforme columnas individuales."
@@ -241,7 +241,7 @@ export const contacts = defineTable("contacts", {
 });
 ```
 
-`.transform()` también está disponible en elementos de array y en cada campo de un [documento JSON](/docs/schema/json/). Para recortar espacios y cambiar mayúsculas/minúsculas, las [reglas de validación](/docs/schema/columns/#validation) `trim`, `lowercase` y `uppercase` no necesitan código.
+`.transform()` también está disponible en elementos de array y en cada campo de un [documento JSON](/docs/schema/json/). Las [reglas de validación](/docs/schema/columns/#validation) `trim`, `lowercase` y `uppercase` no necesitan código, pero solo las aplica el panel de administración; una transformación se ejecuta en cada escritura a través de la API.
 
 ## Escribir en otras tablas
 

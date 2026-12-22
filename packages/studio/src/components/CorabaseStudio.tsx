@@ -1,6 +1,7 @@
 import { Navigate } from "react-router";
 import React, { Suspense, useLayoutEffect, useMemo } from "react";
-import { useCorabaseEmbedHost, useCorabaseRegistryDispatch, useTranslation, type AppView, type CorabaseStudioConfig } from "@corabase/app";
+import { useAuthController, useCorabaseEmbedHost, useCorabaseRegistryDispatch, useTranslation, type AppView, type CorabaseStudioConfig } from "@corabase/app";
+import { scopeGrants } from "@corabase/types";
 import { CircularProgressCenter, lazyChunk } from "@corabase/ui";
 
 // Lazy-loaded studio tools — each fetched only when its route is visited.
@@ -31,6 +32,31 @@ const DEFAULT_HOME_PAGE = <StudioHomePage/>;
 
 
 /**
+ * The scope the server asks for what a tool opens with. A tool missing here
+ * runs on the caller's own data access (JavaScript, API, Storage), or draws
+ * what it can without one (the schema diagram).
+ */
+const TOOL_SCOPES: Readonly<Record<string, string>> = {
+    tables: "database:read",
+    sql: "database:write",
+    rls: "database:write",
+    branches: "database:read",
+    database: "database:read",
+    webhooks: "database:read",
+    backups: "backups:read",
+    cron: "cron:read",
+    logs: "logs:read",
+    roles: "users:read",
+    "api-keys": "keys:read"
+};
+
+/** The scopes an auth controller reports, or `undefined` while unknown and when it reports none. */
+function heldScopesOf(authController: object): string[] | undefined {
+    const held = "heldScopes" in authController ? authController.heldScopes : undefined;
+    return Array.isArray(held) ? held.filter((scope): scope is string => typeof scope === "string") : undefined;
+}
+
+/**
  * Studio: the developer tools, registered beside the admin.
  *
  * Not in an embedding (an MCP App view, `embed_host.ts` in `@corabase/app`):
@@ -56,6 +82,17 @@ function CorabaseStudioRegistration({ tools, homePage, devViews: extraViews }: C
     const { t, i18n } = useTranslation();
 
     const resolvedHomePage = homePage ?? DEFAULT_HOME_PAGE;
+
+    /**
+     * The tools whose first request the server refuses this user, as a value
+     * (see `toolsKey`). They leave the navigation and keep their route, so a
+     * link to one still opens on the server's reason. Empty until the scopes
+     * are known, and for an auth controller that does not report them.
+     */
+    const heldScopes = heldScopesOf(useAuthController());
+    const refusedToolsKey = heldScopes
+        ? Object.keys(TOOL_SCOPES).filter(slug => !scopeGrants(heldScopes, TOOL_SCOPES[slug])).join(",")
+        : "";
 
     /**
      * The tool list reduced to a value, so that re-rendering the host does not
@@ -214,14 +251,14 @@ icon: "KeyRound",
 description: t("studio_tool_api_keys_description"),
 view: suspense(<ApiKeysView/>) });
         }
-        // It is NOT registered here anymore.
-        return views;
+        const refused = refusedToolsKey.split(",");
+        return views.map(view => refused.includes(view.slug) ? { ...view, hideFromNavigation: true } : view);
         // Keyed by the tool list's *contents*; see `toolsKey`. `tools` itself is
         // read inside, and is exactly determined by the key.
         // The strings are now translated, so the active language is part of
         // what this list is.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [toolsKey, t, i18n.language]);
+    }, [toolsKey, refusedToolsKey, t, i18n.language]);
 
     /**
      * Your own tools, keyed the same way `tools` is and for the same reason:

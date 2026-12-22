@@ -26,6 +26,8 @@ Die Übersetzung steht noch aus. Der Inhalt unten ist auf Englisch.
 - **An exclusion constraint a write breaks (`23P01`) answers 409,** like a duplicate key, instead of 400. A trigger that raises that code keeps its own message.
 - **A push that drops a column says what to do if it was renamed.** A rename is planned as a drop and an add, and the drop takes the values. The refusal now prints the `UPDATE` that copies them first.
 - **Introspection lists the views it did not carry over,** and says that a CHECK stays enforced in the database it read, which it does.
+- **The panel offers what the caller may use.** Studio leaves out of its navigation the tools whose first request the server refuses the signed-in user (a user without admin scopes keeps JavaScript, API and Storage), Reset Password is offered with `users:write`, and Import to whoever may create a row in that table. The server refused all of them already. A hidden tool keeps its address, and a custom auth controller that does not report `heldScopes` still sees everything.
+- **The home page's search box says "Search tables",** like the heading above it.
 
 ### Fixed
 
@@ -56,6 +58,9 @@ Die Übersetzung steht noch aus. Der Inhalt unten ist auf Englisch.
 - **`cora dev` no longer says "Fix the error above" when there is none.** A slow first boot is reported as still starting. A lost managed database is no longer blamed on Docker or `.env`.
 - **A filter on a field called `search` or `q` points to `searchString`,** and the warning that file storage is off in production names `FORCE_LOCAL_STORAGE`.
 - **A scaffolded `.env` says it was generated,** not that it is a reference to leave alone, and the scaffold's comments name the CLI `cora`.
+- **`cora dev` reports a schema problem briefly, and once.** Saving a table file before exporting it from `index.ts` printed the generator's whole command line and the same problem twice.
+- **`trim`, `lowercase` and `uppercase` are documented as what they are:** applied by the admin panel, not by the API. The docs, the agent skill and the types said the value was normalized before it is stored; for a rule that must always hold, use a `beforeSave` transform.
+- **The record form's error notice no longer touches the first field.**
 
 ### Security
 

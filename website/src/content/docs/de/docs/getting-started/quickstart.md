@@ -1,5 +1,5 @@
 ---
-sourceHash: 4445716e79c594cf
+sourceHash: 63af3b3a779e8364
 title: Schnellstart
 sidebar_label: Schnellstart
 description: Erstelle ein neues Corabase-Projekt und führe es lokal in unter 2 Minuten aus.
@@ -171,8 +171,7 @@ Dasselbe gilt für eine Spalte, die du einer bestehenden Tabelle hinzufügst: sp
 Spalte ist da.
 
 Um das Erscheinungsbild der Tabelle im Panel anzupassen – ein mehrzeiliger Editor für
-`description`, ein Icon, eine Gruppe –, füge eine Datei zu `frontend/src/cms/` hinzu und übergebe sie
-an `<CorabaseCMS tableCustomizations>` in `App.tsx`:
+`description`, ein Icon, eine Gruppe –, füge eine Datei zu `frontend/src/cms/` hinzu:
 
 ```tsx title="frontend/src/cms/products.tsx"
 import { customizeTable } from "@corabase/cms";
@@ -184,6 +183,17 @@ export const productsCms = customizeTable<typeof products>("products", {
         description: { multiline: true },
     },
 });
+```
+
+Nimm sie dann in die Liste auf, die `<CorabaseCMS>` in `frontend/src/App.tsx` bereits hat:
+
+```tsx title="frontend/src/App.tsx"
+import { productsCms } from "./cms/products";
+
+<CorabaseCMS
+    tableCustomizations={[postsCms, authorsCms, tagsCms, usersCms, productsCms]}
+    uiConfig={uiConfig}
+/>
 ```
 
 Siehe [Anpassen einer Tabelle](/docs/frontend/customize-table/).

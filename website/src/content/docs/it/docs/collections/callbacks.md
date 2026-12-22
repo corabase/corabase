@@ -1,5 +1,5 @@
 ---
-sourceHash: 7978e3f9da74d63e
+sourceHash: 15ae72aa9b3c1f39
 title: Hook di tabella
 sidebar_label: Hook di tabella
 description: "Esegui codice lato server in ogni fase del ciclo di vita di una tabella con gli hook: restringi le letture, maschera campi, convalida e completa le scritture, reagisci a salvataggi ed eliminazioni e trasforma singole colonne."
@@ -315,9 +315,9 @@ export const contacts = defineTable("contacts", {
 ```
 
 `.transform()` è disponibile anche sugli elementi di un array e su ogni campo di un
-[documento JSON](/docs/schema/json/). Per il trimming e il formato del testo, le
-[regole di convalida](/docs/schema/columns/#validation) `trim`, `lowercase` e `uppercase`
-non richiedono codice.
+[documento JSON](/docs/schema/json/). Le [regole di convalida](/docs/schema/columns/#validation) `trim`,
+`lowercase` e `uppercase` non richiedono codice, ma le applica solo il pannello di
+amministrazione; una trasformazione viene eseguita a ogni scrittura tramite l'API.
 
 ## Scrittura su altre tabelle
 

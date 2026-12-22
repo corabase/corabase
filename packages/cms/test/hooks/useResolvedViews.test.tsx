@@ -79,4 +79,38 @@ describe("useResolvedViews", () => {
         expect(builder.mock.calls[0][0].user).toEqual(fakeUser("test-user"));
         expect(result.current.views?.map(v => v.slug)).toEqual(["my-view"]);
     });
+
+    // Studio hides a tool once the caller's scopes arrive, after the first
+    // registration: same slugs, so comparing those alone kept the tool in the rail.
+    it("takes up a view that is hidden, renamed or regrouped later", async () => {
+        const authController = fakeAuthController({ user: fakeUser("test-user") });
+        const view: AppView = { name: "SQL", slug: "sql", group: "Database", view: null! };
+        const { result, rerender } = renderHook(({ adminViews }: { adminViews: AppView[] }) => useResolvedViews({
+            authController,
+            adminViews,
+            data: mockData
+        }), { initialProps: { adminViews: [view] } });
+        await waitFor(() => expect(result.current.adminViews).toHaveLength(1));
+
+        for (const change of [{ hideFromNavigation: true }, { name: "Consola SQL" }, { group: "Datos" }]) {
+            rerender({ adminViews: [{ ...view, ...change }] });
+            await waitFor(() => expect(result.current.adminViews?.[0]).toMatchObject(change));
+        }
+    });
+
+    it("keeps the same views for a new array that says the same", async () => {
+        const authController = fakeAuthController({ user: fakeUser("test-user") });
+        const view: AppView = { name: "SQL", slug: "sql", view: null! };
+        const { result, rerender } = renderHook(({ adminViews }: { adminViews: AppView[] }) => useResolvedViews({
+            authController,
+            adminViews,
+            data: mockData
+        }), { initialProps: { adminViews: [view] } });
+        await waitFor(() => expect(result.current.adminViews).toHaveLength(1));
+        const before = result.current.adminViews;
+
+        rerender({ adminViews: [{ ...view }] });
+        await act(async () => { await Promise.resolve(); });
+        expect(result.current.adminViews).toBe(before);
+    });
 });

@@ -1051,17 +1051,17 @@ export function EntityForm<M extends Record<string, unknown>>({
                 {t("entity_does_not_exist")}
             </Alert>}
 
-            {hasFormErrors && <Alert color={"error"} size={"small"} outerClassName={"w-full mt-2"}>
+            {hasFormErrors && <Alert color={"error"} size={"small"} outerClassName={"w-full mt-2 mb-4"}>
                 {t("fix_errors_before_saving")}
             </Alert>}
 
             {unshownRequired.length > 0 &&
-                <Alert color={"error"} size={"small"} outerClassName={"w-full mt-2"}>
+                <Alert color={"error"} size={"small"} outerClassName={"w-full mt-2 mb-4"}>
                     {t("form_required_fields_not_shown", { fields: unshownRequired.map(f => f.label).join(", ") })}
                 </Alert>}
 
             {predatingViolationLines.length > 0 &&
-                <Alert color={"warning"} size={"small"} outerClassName={"w-full mt-2"}>
+                <Alert color={"warning"} size={"small"} outerClassName={"w-full mt-2 mb-4"}>
                     <Typography variant={"caption"} component={"div"}>
                         {t("form_predating_rule_violations")}
                     </Typography>

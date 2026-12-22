@@ -8,9 +8,10 @@
  * admin panel.
  */
 import { PassThrough } from "stream";
+import { stripVTControlCharacters } from "util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { schemaChangeSummary, schemaChangedBox, forEachOutputLine } from "./dev";
+import { forEachOutputLine, regenerationFailureLines, schemaChangedBox, schemaChangeSummary } from "./dev";
 
 function collect(idleFlushMs?: number) {
     const stream = new PassThrough();
@@ -115,4 +116,48 @@ describe("schemaChangedBox", () => {
             expect(lines.join("\n")).toContain(file.length > 31 ? file.slice(-20) : file);
         }
     );
+});
+
+/**
+ * A table file is saved before it is exported from the index, so for that
+ * moment both generators fail over one problem. dev printed the whole command
+ * line and the problem twice.
+ */
+describe("regenerationFailureLines", () => {
+    const problem = "- products: is a table defined in products.ts (export `products`) that index.ts does not export.";
+    const driver = `Error generating schema: The schema cannot be used (1 problem):\n  ${problem}\n`;
+    const sdk = [
+        "  \u001b[1mCorabase SDK Generator\u001b[22m",
+        "  Output:      /tmp/my-app/generated/sdk",
+        "  \u001b[31m✗\u001b[39m The schema cannot be used (1 problem):",
+        `  ${problem}`,
+        "    at loadTables (/tmp/my-app/node_modules/x.js:1:1)"
+    ].join("\n");
+    const lines = (what: string, output: string, reported: Set<string>) =>
+        regenerationFailureLines({ what, command: `cora ${what}`, output, reported }).map(line => stripVTControlCharacters(line));
+
+    it("lists a schema's problems alone, and once for both generators", () => {
+        const reported = new Set<string>();
+        expect(lines("the database schema", driver, reported)).toEqual([
+            "  ⚠ Could not regenerate the database schema:",
+            `    ${problem}`
+        ]);
+        expect(lines("the SDK types", sdk, reported)).toEqual([
+            "  ⚠ Could not regenerate the SDK types, for the same reason."
+        ]);
+    });
+
+    it("lists it again for the next save", () => {
+        expect(lines("the SDK types", sdk, new Set())).toContain(`    ${problem}`);
+    });
+
+    it("keeps the last lines of any other failure, and says how to see the rest", () => {
+        const output = "one\nError: no such module\n    at load (/x.js:1:1)\n";
+        expect(lines("the SDK types", output, new Set())).toEqual([
+            "  ⚠ Could not regenerate the SDK types.",
+            "    one",
+            "    Error: no such module",
+            "  Run cora the SDK types to see why."
+        ]);
+    });
 });

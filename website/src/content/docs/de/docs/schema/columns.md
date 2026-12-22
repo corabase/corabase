@@ -1,5 +1,5 @@
 ---
-sourceHash: 8b2c831696c64cf7
+sourceHash: 306a952726bf440f
 title: Spalten
 sidebar_label: Spalten
 description: "Jeder col.*-Builder und Modifikator: der Postgres-Typ, den jeder erzeugt, der Typ, den ein Client liest und schreibt, und was die API erzwingt – Nullable-Status, Standardwerte, Stamps, Validierung, geschlossene Wertemengen, Zugriff und Speicher."
@@ -178,11 +178,13 @@ Dies funktioniert auf `col.text()`, `col.varchar()`, `col.char()` und `col.uuid(
 | `length` | exakte Länge | | | |
 | `matches`, `matchesFlags`, `matchesMessage` | ein Muster (String oder `RegExp`) und die Fehlermeldung | | | |
 | `email`, `url` | der Wert ist eine E-Mail-Adresse oder eine URL | | | |
-| `trim`, `lowercase`, `uppercase` | der Wert wird normalisiert, bevor er gespeichert wird | | | |
+| `trim`, `lowercase`, `uppercase` | nur vom Admin-Panel normalisiert (siehe unten) | | | |
 | `lessThan`, `moreThan` | | exklusive Grenzen | | |
 | `positive`, `negative`, `integer` | | Vorzeichen, ganze Zahl | | |
 | `minItems`, `maxItems`, `uniqueItems` | | | | Anzahl der Elemente, keine Duplikate |
 | `requiredMessage` | ✓ | ✓ | ✓ | ✓ |
+
+`trim`, `lowercase` und `uppercase` ändern den Wert, den jemand im Admin-Panel eingibt. Die API wendet sie nicht an: Ein über REST, das SDK oder MCP gesendeter Wert wird so gespeichert, wie er gesendet wurde. Für eine Regel, die immer gelten muss, normalisiere den Wert in einer [`beforeSave`-Transformation](/docs/collections/callbacks/#field-hooks-transform).
 
 `requiredMessage` ist der Fehler, den ein Erstellungsvorgang erhält, wenn eine `.notNull()`-Spalte ohne Standardwert weggelassen wird. Jeder andere Spaltentyp (`uuid`, `enum`, `boolean`, JSON, `vector`, `bytea`, `geopoint`) akzeptiert ausschließlich `requiredMessage`.
 

@@ -311,7 +311,7 @@ export const hi: CorabaseTranslations = {
     group_name_exists_error: "यह समूह नाम पहले से मौजूद है।",
 
     // ─── Search ───────────────────────────────────────────────────
-    search_collections: "संग्रह खोजें",
+    search_collections: "टेबल खोजें",
 
     // ─── Home page with no tables of its own ─────────────────────
     home_no_tables_title: "अभी कोई टेबल नहीं",

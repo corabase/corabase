@@ -39,7 +39,7 @@ import {
 const DeleteEntityDialog = lazyChunk(() => import("../DeleteEntityDialog").then(m => ({ default: m.DeleteEntityDialog })));
 import { addRecentId } from "../CollectionViewBinding/utils";
 import { navigateToEntity } from "../../util/navigation_utils";
-import { callerHoldsScope } from "../../util/caller_scopes";
+import { callerHoldsScope, callerMayLackScope } from "../../util/caller_scopes";
 import { resolveDefaultSelectedView } from "@corabase/app";
 import { CreationResultDialog } from "../admin/CreationResultDialog";
 import { entityOfRow, useAdminUserRequest } from "@corabase/app";
@@ -422,7 +422,8 @@ export const resetPasswordAction: EntityAction = {
     key: "reset_password",
     collapsed: false,
     showActionsInListView: true,
-    isEnabled: ({ row }) => Boolean(row),
+    // `POST /admin/users/:uid/reset-password` asks for `users:write`.
+    isEnabled: ({ row, context }) => Boolean(row) && !callerMayLackScope(context?.authController, "users:write"),
     onClick({
         row,
         id,

@@ -1,5 +1,5 @@
 ---
-sourceHash: 2431797374edff59
+sourceHash: 44b2b1a7107c1594
 title: Validación y condiciones
 sidebar_label: Validación y condiciones
 description: "Cómo el formulario del CMS muestra las reglas de una columna (obligatorio, longitud, patrón, límites, único), dónde se comprueban esas reglas y los campos condicionales que pasan a ser obligatorios, deshabilitados u ocultos a partir de los propios valores del registro."
@@ -43,7 +43,7 @@ la columna con `.notNull()` y `.validate({ … })`, y el CMS las lee.
 | text `min`, `max`, `length` | Recuento de caracteres, inclusivo. |
 | `matches`, `matchesMessage` | Todo el valor debe coincidir con el patrón; el mensaje es el error. |
 | `email`, `url` | El valor debe ser un correo electrónico, una URL. |
-| `trim`, `lowercase`, `uppercase` | El valor se recorta o se convierte a minúsculas/mayúsculas antes de guardarse. |
+| `trim`, `lowercase`, `uppercase` | El valor se recorta o se convierte a minúsculas/mayúsculas antes de guardarse. Solo lo hace el panel; para todas las escrituras, usa una [transformación `beforeSave`](/docs/collections/callbacks/#field-hooks-transform). |
 | number `min`, `max`, `moreThan`, `lessThan`, `positive`, `negative`, `integer` | Límites, y solo números enteros. Las columnas integer y serial son números enteros independientemente de lo que indique `.validate()`. |
 | date `min`, `max` | La fecha más temprana y más tardía aceptada. |
 | array `minItems`, `maxItems`, `uniqueItems` | Cuántos elementos, y ningún elemento repetido. |

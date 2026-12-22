@@ -3,16 +3,19 @@ import type { AppView, AppViewsBuilder, CorabasePlugin } from "@corabase/cms-typ
 import { useMemo, useRef } from "react";
 
 /**
- * Compare two view arrays by their slug identity.
- * Returns true when the sets of slugs are identical (same order, same values).
+ * Compare two view arrays by what the navigation reads of them: the slugs, in
+ * order, and each view's name, group and whether it is hidden.
  * This avoids deepEqual on React elements, which have unstable internal refs.
  */
-function viewSlugsEqual(a: AppView[] | undefined, b: AppView[] | undefined): boolean {
+function viewsEqual(a: AppView[] | undefined, b: AppView[] | undefined): boolean {
     if (a === b) return true;
     if (!a || !b) return false;
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) {
-        if (a[i].slug !== b[i].slug) return false;
+        if (a[i].slug !== b[i].slug
+            || a[i].name !== b[i].name
+            || a[i].group !== b[i].group
+            || Boolean(a[i].hideFromNavigation) !== Boolean(b[i].hideFromNavigation)) return false;
     }
     return true;
 }
@@ -52,10 +55,10 @@ type ResolvedViewsData = {
 
 /**
  * Equality check for the combined views data.
- * Compares both views and adminViews by slug identity.
+ * Compares both views and adminViews; see {@link viewsEqual}.
  */
 function areResolvedViewsEqual(a: ResolvedViewsData, b: ResolvedViewsData): boolean {
-    return viewSlugsEqual(a.views, b.views) && viewSlugsEqual(a.adminViews, b.adminViews);
+    return viewsEqual(a.views, b.views) && viewsEqual(a.adminViews, b.adminViews);
 }
 
 /**

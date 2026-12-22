@@ -1,5 +1,5 @@
 ---
-sourceHash: 4445716e79c594cf
+sourceHash: 63af3b3a779e8364
 title: Guida rapida
 sidebar_label: Guida rapida
 description: Crea un nuovo progetto Corabase e avvialo localmente in meno di 2 minuti.
@@ -171,8 +171,7 @@ Lo stesso vale per una colonna aggiunta a una tabella già esistente: salva, e l
 colonna è lì.
 
 Per modificare l'aspetto della tabella nel pannello — un editor multiriga per
-`description`, un'icona, un gruppo — aggiungi un file in `frontend/src/cms/` e passalo
-a `<CorabaseCMS tableCustomizations>` in `App.tsx`:
+`description`, un'icona, un gruppo — aggiungi un file in `frontend/src/cms/`:
 
 ```tsx title="frontend/src/cms/products.tsx"
 import { customizeTable } from "@corabase/cms";
@@ -184,6 +183,17 @@ export const productsCms = customizeTable<typeof products>("products", {
         description: { multiline: true },
     },
 });
+```
+
+Poi aggiungilo all'elenco che `<CorabaseCMS>` ha già in `frontend/src/App.tsx`:
+
+```tsx title="frontend/src/App.tsx"
+import { productsCms } from "./cms/products";
+
+<CorabaseCMS
+    tableCustomizations={[postsCms, authorsCms, tagsCms, usersCms, productsCms]}
+    uiConfig={uiConfig}
+/>
 ```
 
 Consulta [Personalizzare una tabella](/docs/frontend/customize-table/).

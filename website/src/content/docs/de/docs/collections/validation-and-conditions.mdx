@@ -1,5 +1,5 @@
 ---
-sourceHash: 2431797374edff59
+sourceHash: 44b2b1a7107c1594
 title: Validierung und Bedingungen
 sidebar_label: Validierung & Bedingungen
 description: "Wie das CMS-Formular die Regeln einer Spalte anzeigt – erforderlich, Länge, Muster, Grenzen, eindeutig –, wo diese Regeln überprüft werden und bedingte Felder, die anhand der Werte des Datensatzes erforderlich, deaktiviert oder ausgeblendet werden."
@@ -45,7 +45,7 @@ sie aus.
 | text `min`, `max`, `length` | Zeichenanzahl, inklusive. |
 | `matches`, `matchesMessage` | Der gesamte Wert muss mit dem Muster übereinstimmen; die Meldung ist der Fehler. |
 | `email`, `url` | Der Wert muss eine E-Mail-Adresse bzw. eine URL sein. |
-| `trim`, `lowercase`, `uppercase` | Der Wert wird vor dem Speichern getrimmt oder in Klein-/Großschreibung umgewandelt. |
+| `trim`, `lowercase`, `uppercase` | Der Wert wird vor dem Speichern getrimmt oder in Klein-/Großschreibung umgewandelt. Das macht nur das Panel; für jeden Schreibvorgang verwende eine [`beforeSave`-Transformation](/docs/collections/callbacks/#field-hooks-transform). |
 | number `min`, `max`, `moreThan`, `lessThan`, `positive`, `negative`, `integer` | Grenzwerte und nur ganze Zahlen. Integer- und Serial-Spalten sind immer ganze Zahlen, unabhängig davon, was `.validate()` angibt. |
 | date `min`, `max` | Das früheste und späteste akzeptierte Datum. |
 | array `minItems`, `maxItems`, `uniqueItems` | Anzahl der Elemente und keine doppelten Elemente. |
