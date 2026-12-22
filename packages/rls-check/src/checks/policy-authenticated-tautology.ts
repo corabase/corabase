@@ -9,7 +9,7 @@ import {
     policyReachedBy,
     qi
 } from "./util";
-import { flaggedClauses, scopeToOwnerFix } from "./owner-scope";
+import { clauseExpr, flaggedClauses, scopeToOwnerFix, type Clause } from "./owner-scope";
 import { admitsSignedInCallers, callerIdOnlyClause, signedInRoleOnlyClause } from "./policy-anonymous-tautology";
 import { unconditionalReading } from "./policy-always-true";
 
@@ -74,8 +74,12 @@ export const policyAuthenticatedTautology: Check = {
             const usingMatch = callerIdOnlyClause(policy.using, snapshot);
             const checkMatch = callerIdOnlyClause(policy.withCheck, snapshot);
 
-            const clauses = flaggedClauses(policy, (e) => admitsSignedInCallers(e, snapshot));
+            const clauses = flaggedClauses(policy, (e) => admitsSignedInCallers(e, snapshot, policy));
             if (clauses.length === 0) continue;
+            if (!usingMatch?.guardsSentinel && !checkMatch?.guardsSentinel) {
+                findings.push(evaluatedFinding(snapshot, policy, clauses));
+                continue;
+            }
 
             const shape = (usingMatch?.guardsSentinel ? usingMatch.shape : checkMatch?.shape) ?? "the caller id";
             // `policy.registered()`: the same finding, one notch narrower —
@@ -135,6 +139,54 @@ export const policyAuthenticatedTautology: Check = {
 };
 
 /**
+ * The finding for a clause that comes out true for every signed-in caller
+ * without being written as either shape above: `auth.role() IN ('authenticated',
+ * 'service_role')`, `coalesce(auth.uid()::text, '') <> ''`.
+ */
+function evaluatedFinding(snapshot: DbSnapshot, policy: DbPolicy, clauses: Clause[]): Finding {
+    const { severity, gate } = unconditionalReading(snapshot, policy, clauses);
+    // The same split as the recognised shapes: a test of the role alone is
+    // `TO authenticated USING (true)`, a test of the id is this check's `high`.
+    const testsId = clauses.some((clause) => /\buid\s*\(|'sub'|claim\.sub'|'app\.u/i.test(clauseExpr(policy, clause) ?? ""));
+
+    return finding({
+        id: ID,
+        severity: gate || !testsId ? severity : "high",
+        confidence: "heuristic",
+        title:
+            `Policy "${policy.name}" on ${policy.schema}.${policy.table} admits every signed-in caller ` +
+            `to every row`,
+        target: { schema: policy.schema, table: policy.table, policy: policy.name },
+        detail:
+            `Read with the identity of any account that signs in, the ${listAnd(clauses)} expression of this ` +
+            `${policy.command} policy is true. It keeps signed-out callers out, compares nothing to a column, and so ` +
+            `every row satisfies it for every account.` +
+            (gate
+                ? ` The ${gate.name} also ${gate.verb} to this command, ANDed after it, so access may ` +
+                  `still be gated — verify that it covers the rows you expect.`
+                : ""),
+        impact:
+            "Any user with an account reaches every row this policy covers, including rows belonging " +
+            "to other users and other tenants. Where registration is open, \"any user with an account\" " +
+            "is anybody who fills in a form.",
+        fix: isCorabaseManagedPolicy(snapshot, policy)
+            ? managedPolicyFix(
+                policy,
+                "scope the rule to the row rather than to the existence of a session — an `ownerField`, or a " +
+                "`condition` naming the group whose members may share rows"
+            )
+            : scopeToOwnerFix(snapshot, policy, clauses, {
+                intro: "Scope the policy to the row, dropping the part every signed-in caller satisfies",
+                introWithoutColumn:
+                    "Scope the policy to the row, dropping the part every signed-in caller satisfies,\n" +
+                    "-- and name the column that holds its owner"
+            }) +
+            "-- If the table genuinely is readable by every account, keep this policy and\n" +
+            `-- skip the finding: rls-check --skip ${ID}`
+    });
+}
+
+/**
  * `auth.role() = 'authenticated'` and its spellings: every signed-in caller,
  * every row — graded exactly as `TO authenticated USING (true)` is.
  */
@@ -144,7 +196,7 @@ function roleOnlyFinding(
     usingRole: { shape: string } | null,
     checkRole: { shape: string } | null
 ): Finding {
-    const clauses = flaggedClauses(policy, (e) => admitsSignedInCallers(e, snapshot));
+    const clauses = flaggedClauses(policy, (e) => admitsSignedInCallers(e, snapshot, policy));
     const shape = (usingRole ?? checkRole)!.shape;
     const { severity, gate } = unconditionalReading(snapshot, policy, clauses);
 

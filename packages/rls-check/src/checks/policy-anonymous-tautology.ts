@@ -10,7 +10,10 @@ import {
     managedPolicyFix,
     policyReachedBy
 } from "./util";
-import { scopeToOwnerFix, type Clause } from "./owner-scope";
+import { everyRowFor, isOpenToAll } from "./callers";
+import { readsData } from "./evaluate";
+import { flaggedClauses, scopeToOwnerFix, type Clause } from "./owner-scope";
+import { unconditionalReading } from "./policy-always-true";
 
 const ID = "policy-anonymous-tautology";
 
@@ -60,6 +63,17 @@ export const policyAnonymousTautology: Check = {
             const clauses: Clause[] = [];
             const usingMatch = matchTautology(policy.using, snapshot);
             const checkMatch = matchTautology(policy.withCheck, snapshot);
+
+            const recognised = usingMatch || checkMatch
+                ? forCommand(platformReading(worstMatch(usingMatch, checkMatch)).severity, policy.command)
+                : null;
+            const evaluated = evaluatedFinding(snapshot, policy, usingMatch !== null, checkMatch !== null);
+            // One finding per policy: the worse of the two clauses decides.
+            if (evaluated && (!recognised || SEVERITIES.indexOf(evaluated.severity) >= SEVERITIES.indexOf(recognised))) {
+                findings.push(evaluated);
+                continue;
+            }
+
             if (usingMatch) clauses.push("USING");
             if (checkMatch) clauses.push("WITH CHECK");
             if (clauses.length === 0) continue;
@@ -121,7 +135,7 @@ export const policyAnonymousTautology: Check = {
                             "of an id — `access: \"authenticated\"` compiled to exactly this shape before 1.0, " +
                             "so a database pushed then still carries it"
                         )
-                        : scopeToOwnerFix(snapshot, policy, clauses, {
+                        : scopeToOwnerFix(snapshot, policy, flaggedClauses(policy, (e) => admitsSignedOutCallers(e, snapshot, policy)), {
                             intro: "Scope the policy to the row's owner rather than to the existence of an id",
                             introWithoutColumn:
                                 "Scope the policy to the row's owner rather than to the existence of an id,\n" +
@@ -403,7 +417,10 @@ function settingCall(name: string): CallShape {
     if (name === "request.jwt.claims") return CALLER_CLAIMS;
     const claim = /^request\.jwt\.claim\.(.+)$/.exec(name)?.[1];
     if (claim === undefined) return CALLER_SETTING;
-    if (claim === "sub") return CALLER_ID;
+    // Not NULL as `auth.uid()` is: that function drops the empty string, and the
+    // bare setting reads as one on every connection where it was ever set, a
+    // signed-in request before this one included.
+    if (claim === "sub") return { ...CALLER_ID, onSupabase: "unknown" };
     if (claim === "role") return CALLER_ROLE;
     if (ANON_KEY_CLAIMS.includes(claim)) {
         return {
@@ -414,7 +431,7 @@ function settingCall(name: string): CallShape {
             onCorabase: []
         };
     }
-    return { onSupabase: "null", noun: "claim", sentinels: CLEARING_SENTINELS, onCorabase: CLEARING_SENTINELS };
+    return { onSupabase: "unknown", noun: "claim", sentinels: CLEARING_SENTINELS, onCorabase: CLEARING_SENTINELS };
 }
 
 export interface TautologyMatch {
@@ -747,11 +764,85 @@ function literalList(inner: string): string[] | null {
 
 /**
  * Does this clause let a signed-out caller through to every row — what
- * `policy-anonymous-tautology` reports?
+ * `policy-anonymous-tautology` reports? A constant is `policy-always-true`'s.
  */
-export const admitsSignedOutCallers = (clause: string | null, snapshot: DbSnapshot): boolean =>
-    matchTautology(clause, snapshot) !== null;
+export const admitsSignedOutCallers = (clause: string | null, snapshot: DbSnapshot, policy: DbPolicy): boolean =>
+    matchTautology(clause, snapshot) !== null
+    || (!isOpenToAll(snapshot, policy, clause) && everyRowFor(snapshot, policy, clause)?.who === "signed-out");
 
-/** The same for every signed-in caller and no other: `policy-authenticated-tautology`. */
-export const admitsSignedInCallers = (clause: string | null, snapshot: DbSnapshot): boolean =>
-    signedInRoleOnlyClause(clause) !== null || callerIdOnlyClause(clause, snapshot)?.guardsSentinel === true;
+/**
+ * The same for every signed-in caller and no other: `policy-authenticated-tautology`.
+ *
+ * A clause that also looks at a row is left alone. `auth.role() = 'authenticated'
+ * OR is_public` does admit every signed-in caller to every row, and says so: it
+ * is how "members see everything, visitors the public rows" is written.
+ */
+export const admitsSignedInCallers = (clause: string | null, snapshot: DbSnapshot, policy: DbPolicy): boolean =>
+    signedInRoleOnlyClause(clause) !== null
+    || callerIdOnlyClause(clause, snapshot)?.guardsSentinel === true
+    || (clause !== null
+        && !readsData(clause)
+        && !isOpenToAll(snapshot, policy, clause)
+        && !admitsSignedOutCallers(clause, snapshot, policy)
+        && everyRowFor(snapshot, policy, clause)?.who === "signed-in");
+
+/**
+ * The finding for a clause that is true for a signed-out caller without being
+ * the null test this check is named after: `auth.uid() IS NULL OR …`, a guard
+ * with no null test beside it, `coalesce(…)`, a branch of an `OR`.
+ */
+function evaluatedFinding(
+    snapshot: DbSnapshot,
+    policy: DbPolicy,
+    usingMatched: boolean,
+    checkMatched: boolean
+): Finding | null {
+    const openTo = (clause: string | null, matched: boolean) =>
+        matched || isOpenToAll(snapshot, policy, clause) ? null : everyRowFor(snapshot, policy, clause);
+    const open = [openTo(policy.using, usingMatched), openTo(policy.withCheck, checkMatched)]
+        .flatMap((entry) => (entry?.who === "signed-out" ? [entry] : []));
+    const worst = open.find((entry) => entry.certain) ?? open[0];
+    if (!worst) return null;
+
+    const clauses = flaggedClauses(policy, (e) => admitsSignedOutCallers(e, snapshot, policy));
+    const { severity, gate } = unconditionalReading(snapshot, policy, clauses);
+    const caller = worst.role === "PUBLIC" ? "a signed-out caller" : `a signed-out caller arriving as ${worst.role}`;
+
+    return finding({
+        id: ID,
+        severity: worst.certain ? severity : "medium",
+        confidence: "heuristic",
+        title: `Policy "${policy.name}" on ${policy.schema}.${policy.table} is true for every signed-out caller`,
+        target: { schema: policy.schema, table: policy.table, policy: policy.name },
+        detail:
+            `Read with the identity ${caller} has, the ${listAnd(clauses)} expression of this ` +
+            `${policy.command} policy is true whatever the row holds. One part of it — a branch of an OR, a ` +
+            `comparison with a value nobody arrives with, a fallback for a missing id — admits them, and no ` +
+            `other part takes a row away.` +
+            (worst.certain
+                ? ""
+                : ` That is with a signed-out caller's id left NULL, which is the usual convention; this ` +
+                  `database does not say whether the layer in front of it follows it.`) +
+            (gate
+                ? ` The ${gate.name} also ${gate.verb} to this command, ANDed after it, so access may still ` +
+                  `be gated — verify that it covers the rows you expect.`
+                : ""),
+        impact:
+            `An unauthenticated caller reaches every row this policy covers, including rows belonging to ` +
+            `other users or tenants.`,
+        fix: isCorabaseManagedPolicy(snapshot, policy)
+            ? managedPolicyFix(
+                policy,
+                "drop the part of the rule that is true without a session, or scope it to the row's owner " +
+                "(an `ownerField`)"
+            )
+            : scopeToOwnerFix(snapshot, policy, clauses, {
+                intro:
+                    "Drop the part that is true for everyone and keep the rest; if a row is only its\n" +
+                    "-- owner's, this is the whole policy",
+                introWithoutColumn:
+                    "Drop the part that is true for everyone and keep the rest; if a row is only its\n" +
+                    "-- owner's, name the column that holds the owner"
+            }).trimEnd()
+    });
+}

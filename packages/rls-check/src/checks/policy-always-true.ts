@@ -1,7 +1,7 @@
 import type { Check, DbPolicy, DbSnapshot, Finding, Severity } from "../types";
 
 import { flaggedClauses, scopeToOwnerFix, type Clause } from "./owner-scope";
-import { isUnconditionalTrue } from "./sql";
+import { isOpenToAll, restrictsRole } from "./callers";
 import {
     COMMAND_PRIVILEGES,
     DML,
@@ -27,7 +27,7 @@ const ID = "policy-always-true";
  * A PERMISSIVE policy whose expression is a constant truth, targeted at a role
  * an untrusted caller reaches.
  *
- * Matching is structural rather than textual — see {@link isUnconditionalTrue}.
+ * Matching is structural rather than textual — see `isUnconditionalTrue`.
  * `USING (true)` is flagged; `USING (is_public = true)` is not, and a
  * substring-matching version of this check would flag both.
  *
@@ -50,7 +50,7 @@ export const policyAlwaysTrue: Check = {
             if (!snapshot.schemas.includes(policy.schema)) continue;
             if (!policy.permissive) continue;
 
-            const clauses = flaggedClauses(policy, isUnconditionalTrue);
+            const clauses = flaggedClauses(policy, (e) => isOpenToAll(snapshot, policy, e));
             if (clauses.length === 0) continue;
 
             const exposed = policyReachedBy(snapshot, policy);
@@ -280,9 +280,9 @@ function restrictiveGate(snapshot: DbSnapshot, policy: DbPolicy, clauses: string
     if (callers.length === 0) return null;
 
     const gates = new Set<string>();
-    for (const narrows of openSides(policy, clauses)) {
+    for (const narrows of openSides(snapshot, policy, clauses)) {
         for (const role of callers) {
-            const holding = candidates.filter((gate) => policyAppliesTo(snapshot, gate, role) && narrows(gate));
+            const holding = candidates.filter((gate) => policyAppliesTo(snapshot, gate, role) && narrows(gate, role));
             if (holding.length === 0) return null;
             holding.forEach((gate) => gates.add(gate.name));
         }
@@ -296,9 +296,14 @@ function restrictiveGate(snapshot: DbSnapshot, policy: DbPolicy, clauses: string
  * policy has no check). An UPDATE open on both sides needs only the first — the
  * rows a caller can touch are then the gate's to decide.
  */
-function openSides(policy: DbPolicy, clauses: string[]): ((gate: DbPolicy) => boolean)[] {
-    const narrowsRows = (gate: DbPolicy) => restricts(gate.using);
-    const narrowsNewRows = (gate: DbPolicy) => restricts(gate.withCheck ?? gate.using);
+function openSides(
+    snapshot: DbSnapshot,
+    policy: DbPolicy,
+    clauses: string[]
+): ((gate: DbPolicy, role: string) => boolean)[] {
+    const narrowsRows = (gate: DbPolicy, role: string) => restrictsRole(snapshot, gate, gate.using, role);
+    const narrowsNewRows = (gate: DbPolicy, role: string) =>
+        restrictsRole(snapshot, gate, gate.withCheck ?? gate.using, role);
     const usingOpen = clauses.includes("USING");
     const checkOpen = clauses.includes("WITH CHECK") || (usingOpen && policy.withCheck === null);
     const inserts = policy.command === "INSERT" || policy.command === "ALL";
@@ -308,6 +313,3 @@ function openSides(policy: DbPolicy, clauses: string[]): ((gate: DbPolicy) => bo
         ...(checkOpen && (inserts || !usingOpen) ? [narrowsNewRows] : [])
     ];
 }
-
-/** A clause that is absent or always true takes no row away from anyone. */
-const restricts = (expr: string | null): boolean => expr !== null && !isUnconditionalTrue(expr);

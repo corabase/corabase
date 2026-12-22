@@ -1,8 +1,7 @@
 import type { Check, DbPolicy, DbSnapshot, Finding, PolicyCommand } from "../types";
-import { DEFAULT_CORABASE_REQUEST_ROLE } from "../types";
 
 import { flaggedClauses, scopeToOwnerFix } from "./owner-scope";
-import { isUnconditionalTrue } from "./sql";
+import { isOpenToAll, requestRolesOf } from "./callers";
 import {
     ANONYMOUS_ROLES,
     WRITE_PRIVILEGES,
@@ -63,7 +62,7 @@ export const anonymousWriteAllowed: Check = {
             if (!snapshot.schemas.includes(policy.schema)) continue;
             if (!policy.permissive) continue;
 
-            const open = writesAcceptingAnyRow(policy);
+            const open = writesAcceptingAnyRow(snapshot, policy);
             const wanted = (COMMANDS_FOR[policy.command] ?? []).filter((p) => open.includes(p));
             if (wanted.length === 0) continue;
 
@@ -130,7 +129,7 @@ export const anonymousWriteAllowed: Check = {
                             `and if anonymous writes are never intended, say so there rather than by ` +
                             `revoking the grant, which boot re-makes`
                         )
-                        : scopeToOwnerFix(snapshot, policy, flaggedClauses(policy, isUnconditionalTrue), {
+                        : scopeToOwnerFix(snapshot, policy, flaggedClauses(policy, (e) => isOpenToAll(snapshot, policy, e)), {
                             intro: "Scope the write to the caller, or take the privilege away entirely",
                             introWithoutColumn:
                                 "Scope the write to the caller, naming the column that holds the row's owner,\n" +
@@ -146,14 +145,6 @@ export const anonymousWriteAllowed: Check = {
 
 const revokeFix = (revokes: string[]): string =>
     revokes.length > 0 ? `-- and if anonymous writes are never intended:\n${revokes.join("\n")}` : "";
-
-/**
- * The role(s) a Corabase app runs every request as, signed-in or not: what the
- * scan resolved (`--request-role`, the roles recorded in `cora.schema_meta`),
- * or `cora_user` for a snapshot that carries none.
- */
-const requestRolesOf = (snapshot: DbSnapshot): string[] =>
-    snapshot.requestRoles && snapshot.requestRoles.length > 0 ? snapshot.requestRoles : [DEFAULT_CORABASE_REQUEST_ROLE];
 
 interface AnonymousIdentity {
     role: string;
@@ -225,10 +216,9 @@ function anonymousIdentities(snapshot: DbSnapshot, policyRoles: string[]): Anony
  *     again — to accept the new one;
  *   - DELETE is decided by USING.
  */
-function writesAcceptingAnyRow(policy: DbPolicy): Privilege[] {
-    const using = policy.using != null && isUnconditionalTrue(policy.using);
-    const checkExpr = policy.withCheck ?? policy.using;
-    const check = checkExpr != null && isUnconditionalTrue(checkExpr);
+function writesAcceptingAnyRow(snapshot: DbSnapshot, policy: DbPolicy): Privilege[] {
+    const using = isOpenToAll(snapshot, policy, policy.using);
+    const check = isOpenToAll(snapshot, policy, policy.withCheck ?? policy.using);
 
     const out: Privilege[] = [];
     if (check) out.push("INSERT");

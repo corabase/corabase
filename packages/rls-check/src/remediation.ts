@@ -36,7 +36,7 @@ import { withMissingOk } from "./checks/current-setting-throws";
 import { admitsSignedOutCallers, admitsSignedInCallers } from "./checks/policy-anonymous-tautology";
 import { alterPolicySql, clauseExpr, flaggedClauses, ownerScope, type Clause, type OwnerScope, type Placeholder } from "./checks/owner-scope";
 import { pinSearchPathSql } from "./checks/security-definer-mutable-search-path";
-import { isUnconditionalTrue } from "./checks/sql";
+import { isOpenToAll } from "./checks/callers";
 import { policyAmbiguities, type Ambiguity } from "./checks/unqualified-column-in-subquery";
 import {
     ANONYMOUS_ROLES,
@@ -356,7 +356,7 @@ function dropAlternative(policy: DbPolicy | undefined): AlternativeFix[] {
 
 function policyAlwaysTrue(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
-    const clauses = policy ? flaggedClauses(policy, isUnconditionalTrue) : [];
+    const clauses = policy ? flaggedClauses(policy, (e) => isOpenToAll(snapshot, policy, e)) : [];
     return scopePolicyToOwner(snapshot, finding, clauses, {
         summary: `Replace the constant true in ${where(finding)} (${clauses.join(" and ")}) with a condition that limits each row to its owner.`,
         managedSummary:
@@ -373,7 +373,7 @@ function policyAlwaysTrue(snapshot: DbSnapshot, finding: Finding): Remediation {
 function policyAnonymousTautology(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
     const clauses = policy
-        ? flaggedClauses(policy, (e) => admitsSignedOutCallers(e, snapshot))
+        ? flaggedClauses(policy, (e) => admitsSignedOutCallers(e, snapshot, policy))
         : [];
     return scopePolicyToOwner(snapshot, finding, clauses, {
         summary:
@@ -400,7 +400,7 @@ function policyAnonymousTautology(snapshot: DbSnapshot, finding: Finding): Remed
 function policyAuthenticatedTautology(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
     const clauses = policy
-        ? flaggedClauses(policy, (e) => admitsSignedInCallers(e, snapshot))
+        ? flaggedClauses(policy, (e) => admitsSignedInCallers(e, snapshot, policy))
         : [];
     return scopePolicyToOwner(snapshot, finding, clauses, {
         summary:
@@ -419,7 +419,7 @@ function policyAuthenticatedTautology(snapshot: DbSnapshot, finding: Finding): R
 
 function anonymousWriteAllowed(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
-    const clauses = policy ? flaggedClauses(policy, isUnconditionalTrue) : [];
+    const clauses = policy ? flaggedClauses(policy, (e) => isOpenToAll(snapshot, policy, e)) : [];
 
     const alternatives: AlternativeFix[] = [];
     // `cora_user` is every request on Corabase, signed in or not: taking its
