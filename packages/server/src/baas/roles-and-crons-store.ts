@@ -18,9 +18,8 @@ import { getScopes, hasScope } from "../functions/context";
 import { scopeMissing } from "../functions/guards";
 import type { CronScheduler } from "../cron/cron-scheduler";
 import { validateCronExpression } from "../cron/cron-scheduler";
-import { hasInCauseChain } from "../boot/ddl-bootstrap";
 import { createOutboundPost, type OutboundResponse } from "../services/outbound-post";
-import { notifySchemaChanged } from "./catalog-ddl";
+import { isMissingTable, notifySchemaChanged } from "./catalog-ddl";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
@@ -81,8 +80,7 @@ export function createRolesStore(admin: SQLAdmin): RolesStore {
             }
             return roles;
         } catch (err) {
-            const code = isRecord(err) ? err.code : undefined;
-            if (code === "42P01" || code === "3F000") return [];
+            if (isMissingTable(err)) return [];
             throw err;
         }
     };
@@ -425,10 +423,6 @@ function discardBody(response: OutboundResponse): void {
 
 /** The id the scheduler, and the job's shared state, know a database job by. */
 const schedulerIdOf = (name: string): string => `${DB_CRON_ID_PREFIX}${name}`;
-
-/** Whether a statement failed because a table it names is not there. */
-const isMissingTable = (err: unknown): boolean =>
-    hasInCauseChain(err, e => e.code === "42P01" || e.code === "3F000");
 
 /** A job's row, and the pause or resume the job list left over it, if any. */
 interface CronJobRow {

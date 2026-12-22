@@ -100,7 +100,9 @@ function rpcFailure(def: AnyRpcDef, failure: DatabaseFailure): ApiError | undefi
             ...(failure.hint ? { hint: failure.hint } : {})
         }, status < 500);
     }
-    if (failure.code === "25006") {
+    // Declared a write and still refused: the database is read-only, which the
+    // error handler says.
+    if (failure.code === "25006" && def.config.write !== true) {
         return new ApiError(500, "RPC_READ_ONLY",
             `${def.name} tried to write, and an RPC runs in a read-only transaction unless it is declared ` +
             "`write: true` in its `defineRpc`.", { rpc: def.name });

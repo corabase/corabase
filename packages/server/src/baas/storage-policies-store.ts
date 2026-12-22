@@ -14,7 +14,7 @@ import {
     StoragePatternError,
     type CompiledStoragePattern
 } from "../storage/path-pattern";
-import { notifySchemaChanged } from "./catalog-ddl";
+import { isMissingTable, notifySchemaChanged } from "./catalog-ddl";
 
 const ALL_OPERATIONS: readonly StorageOperation[] = ["read", "write", "delete", "list"];
 
@@ -226,8 +226,7 @@ export function createStoragePoliciesStore(
             }
             return policies;
         } catch (err) {
-            const code = isRecord(err) ? err.code : undefined;
-            if (code === "42P01" || code === "3F000") return [];
+            if (isMissingTable(err)) return [];
             throw err;
         }
     };

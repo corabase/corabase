@@ -181,6 +181,16 @@ describe("the RPC router", () => {
         expect((await res.json()).error).toMatchObject({ code: "RPC_READ_ONLY", message: expect.stringContaining("write: true") });
     });
 
+    it("does not tell an RPC declared write: true to declare it", async () => {
+        const writes = defineRpc("get_public_proposal", { ...getPublicProposal.config, write: true });
+        const { post } = harness([writes], (call) => {
+            if (call.query.includes("pg_proc")) return [catalogueRow()];
+            throw Object.assign(new Error("Failed query"), { cause: Object.assign(new Error("cannot execute INSERT in a read-only transaction"), { code: "25006" }) });
+        });
+        const res = await post("get_public_proposal", { token: "x" });
+        expect((await res.json()).error).toMatchObject({ code: "READ_ONLY_TRANSACTION", message: expect.stringMatching(/^The database/) });
+    });
+
     it("answers a bad value for the function's type with 400", async () => {
         const { post } = harness([getPublicProposal], (call) => {
             if (call.query.includes("pg_proc")) return [catalogueRow({ parameters: [{ name: "token", type: "uuid", mode: "i" }] })];

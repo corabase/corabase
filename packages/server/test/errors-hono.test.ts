@@ -194,7 +194,7 @@ describe("Error Handler (Hono)", () => {
         function createDbApp(err: Error) {
             const app = new Hono<HonoEnv>();
             app.onError(errorHandler);
-            app.get("/boom", () => { throw err; });
+            app.all("/boom", () => { throw err; });
             return app;
         }
 
@@ -296,6 +296,15 @@ describe("Error Handler (Hono)", () => {
             expect(body.error.details?.dbCode).toBe("25006");
             // The 4xx arm must not echo the driver's own "Failed query: …" text.
             expect(body.error.message).not.toContain("Failed query");
+        });
+
+        it("blames the database, not a callback, when it refuses a request that writes (25006)", async () => {
+            const app = createDbApp(nestedDbError({ code: "25006", message: "cannot execute INSERT in a read-only transaction" }));
+            const res = await app.request("/boom", { method: "POST" });
+            expect(res.status).toBe(409);
+            const body: ErrorBody = await res.json();
+            expect(body.error.code).toBe("READ_ONLY_TRANSACTION");
+            expect(body.error.message).toMatch(/^The database this server is connected to accepts no writes/);
         });
 
         it("does not treat non-SQLSTATE codes as database errors", async () => {

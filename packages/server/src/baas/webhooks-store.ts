@@ -4,7 +4,7 @@ import type { SQLAdmin } from "@corabase/types";
 import { ApiError, errorHandler } from "../api/errors";
 import type { HonoEnv } from "../api/types";
 import type { WebhookConfig, WebhookDispatcher } from "../services/webhook-service";
-import { notifySchemaChanged } from "./catalog-ddl";
+import { isMissingTable, notifySchemaChanged } from "./catalog-ddl";
 
 const EVENT_ALIASES: Record<string, string> = {
     create: "INSERT",
@@ -160,8 +160,7 @@ export function createWebhooksStore(
             }
             return items;
         } catch (err) {
-            const code = isRecord(err) ? err.code : undefined;
-            if (code === "42P01" || code === "3F000") return [];
+            if (isMissingTable(err)) return [];
             throw err;
         }
     };

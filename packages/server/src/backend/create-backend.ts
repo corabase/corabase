@@ -131,6 +131,7 @@ import {
     type RolesStore,
     type CronJobsStore
 } from "../baas";
+import { missingBaasCatalogTables } from "../baas/catalog-ddl";
 import { dbAdminRoutes } from "../baas/db-admin-routes";
 import { isCorabaseOwnTable, LEGACY_WEBHOOK_DELIVERY_TASK, WebhookDispatcher, WEBHOOK_DELIVERY_TASK, type QueuedWebhookDelivery } from "../services/webhook-service";
 import { loadOpenApiGenerator, mountOpenApiDocs, type OpenApiDocsAudience, type OpenApiGenerator } from "../init/docs";
@@ -1495,6 +1496,13 @@ async function buildCorabaseBackend(
         }
     } else if (defaultSqlAdmin) {
         baasCatalogReady = true;
+        // `cora db push` does not create them, so a database only it has
+        // touched has none.
+        const missing = await missingBaasCatalogTables(defaultSqlAdmin).catch((): string[] => []);
+        if (missing.length > 0) {
+            logger.warn(`[baas] ${missing.join(", ")} ${missing.length === 1 ? "does" : "do"} not exist, and this backend changes nothing in its database: ` +
+                "what is configured there reads as empty, and saving it fails, until a provisioning run creates them.");
+        }
     }
 
     // ─── API Key Store Bootstrap ──────────────────────────────────────────

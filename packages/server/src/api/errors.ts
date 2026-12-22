@@ -125,13 +125,27 @@ const SQLSTATE_RE = /^[0-9A-Z]{5}$/;
  * only" })`, so a write attempted anywhere under it — including from a
  * `context.data` call inside an `afterRead` callback — is refused by Postgres
  * rather than by us. The callback name is in the message because that is the
- * file the reader has to open, and nothing else on a read path can raise this.
+ * file the reader has to open.
  */
-const READ_ONLY_TRANSACTION_MESSAGE =
+const READ_ONLY_CALLBACK_MESSAGE =
     "An `afterRead` callback tried to write. Request-scoped reads run in a READ ONLY " +
     "transaction, so neither the callback nor anything it calls (context.data included) " +
     "may write. Move the write outside the read: enqueue a background job, or use " +
     "`corabase.dataAsAdmin` from a job or a custom function.";
+
+/** The other way to 25006: a database that takes no write from anyone. */
+const READ_ONLY_DATABASE_MESSAGE =
+    "The database this server is connected to accepts no writes: it is a replica, or `default_transaction_read_only` " +
+    "is on for the database or the role. Point `DATABASE_URL` at the primary.";
+
+/**
+ * Both, the likelier first. Postgres words the two alike, and a request that
+ * reads is where a callback is to blame; one that writes was refused by the
+ * database.
+ */
+const readOnlyMessage = (method: string): string => ["GET", "HEAD"].includes(method)
+    ? `${READ_ONLY_CALLBACK_MESSAGE} If none does: ${READ_ONLY_DATABASE_MESSAGE}`
+    : `${READ_ONLY_DATABASE_MESSAGE} If it is the primary and takes writes: ${READ_ONLY_CALLBACK_MESSAGE}`;
 
 /**
  * Walk the cause chain for the underlying database error, identified by a
@@ -837,7 +851,11 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
         code = DATABASE_SCHEMA_STALE;
         const issue = dbError.code === "42703" ? "column" : "table";
         const identifier = dbError.table || dbError.column || extractMissingIdentifier(dbError.message) || "unknown";
-        logMessage = `Schema drift: ${issue} "${identifier}" does not exist in the database. ${schemaDriftRemedy().short}`;
+        // Not the app's schema: no push creates the tables a boot does.
+        const remedy = issue === "table" && identifier.startsWith("cora.")
+            ? "It is one of Corabase's own tables: a server that starts with provisioning on (no CORABASE_PROVISION=false) creates it."
+            : schemaDriftRemedy().short;
+        logMessage = `Schema drift: ${issue} "${identifier}" does not exist in the database. ${remedy}`;
     } else if (dbError) {
         const parts = [`[PG ${dbError.code}] ${dbError.message}`];
         if (dbError.detail) parts.push(`Detail: ${dbError.detail}`);
@@ -857,15 +875,14 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
             );
         }
         // 25006 read_only_sql_transaction. A request-scoped read opens its
-        // transaction `READ ONLY`, so the only way to reach this is user code on
-        // a read path attempting a write — which means an `afterRead` callback,
-        // or something it called. Left in the generic branch it was a 500
-        // "Internal Server Error", indistinguishable from the database being
-        // down; it is the caller's own code, and it is not a server failure.
+        // transaction `READ ONLY`, so user code on a read path attempting a
+        // write reaches this: an `afterRead` callback, or something it called.
+        // So does every write to a read-only database. Left in the generic
+        // branch it was a 500 "Internal Server Error", which names neither.
         if (dbError.code === "25006") {
             code = "READ_ONLY_TRANSACTION";
             statusCode = 409;
-            parts.push(READ_ONLY_TRANSACTION_MESSAGE);
+            parts.push(readOnlyMessage(c.req.method));
         }
         // SQLSTATE class 22 — data exception. The caller sent a value the
         // column's type cannot hold: `?id=eq.abc` on an integer key,
@@ -965,7 +982,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     if (code === "READ_ONLY_TRANSACTION") {
         // Ahead of the generic 4xx arm below, which would echo the raw driver
         // message ("Failed query: insert into …") back to the caller.
-        clientMessage = READ_ONLY_TRANSACTION_MESSAGE;
+        clientMessage = readOnlyMessage(c.req.method);
     } else if (code === "INVALID_FILTER_VALUE") {
         // Also ahead of the 4xx arm: `error.message` here is the driver's
         // "Failed query: select … / params: …", which is both unhelpful and the

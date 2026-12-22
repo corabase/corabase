@@ -8,6 +8,7 @@ import {
     type TenantSource
 } from "@corabase/types";
 import type { QueryableClient } from "./introspect-db-queries";
+import { extractPgError } from "../utils/pg-error-utils";
 
 /**
  * Row shape of `cora.table_meta`: BaaS-level metadata stored in PostgreSQL
@@ -152,7 +153,7 @@ export async function readTableMetaOverlays(
         }
     } catch (err) {
         // 42P01 (undefined_table) or 3F000 (invalid_schema_name) — table_meta not created yet.
-        const code = isRecord(err) ? err.code : undefined;
+        const code = extractPgError(err)?.code;
         if (code !== "42P01" && code !== "3F000") {
             throw err;
         }
