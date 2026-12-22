@@ -36,7 +36,7 @@ const backend = await initializeCorabaseBackend({
 });
 ```
 
-Local storage keeps each object's metadata beside it, as `<key>.metadata.json`, so a key whose last segment ends in `.metadata.json` is refused with `400 INVALID_STORAGE_KEY` on every route. S3 and GCS keep metadata on the object and store any key. On a case-insensitive file system (macOS and Windows by default) `Avatar.png` and `avatar.png` are one local file but two objects on S3, GCS or a Linux disk, so the server warns at boot when the storage folder is on one.
+Local storage keeps each object's metadata beside it, as `<key>.metadata.json`, so a key whose last segment ends in `.metadata.json` is refused with `400 INVALID_STORAGE_KEY` on every route. So is a key with a file or folder name over 241 bytes, or one that needs a folder where a file already is, or the reverse. A folder is not an object: delete its files, and it goes with the last one. S3 and GCS keep metadata on the object and store any key. On a case-insensitive file system (macOS and Windows by default) `Avatar.png` and `avatar.png` are one local file but two objects on S3, GCS or a Linux disk, so the server warns at boot when the storage folder is on one.
 
 ### S3 Storage
 
@@ -203,7 +203,7 @@ GET /api/storage/file/products/laptop.jpg?width=300&format=webp
 
 ### Supported Parameters
 
-- `width`, `height`: Resize bounds, `1`–`4096` (the image is never enlarged).
+- `width`, `height`: Resize bounds, `1`–`4096` (the image is never enlarged). They count the photo as it is seen: a camera's EXIF orientation is applied first.
 - `quality`: `1`–`100`.
 - `format`: Converts the image format. Supported formats: `webp`, `jpeg`, `png`, `avif`.
 - `fit`: `cover`, `contain`, `fill`, `inside` or `outside`.
@@ -215,6 +215,9 @@ neither said so.
 The admin panel's thumbnails of stored images use this endpoint: a table or card
 preview asks for a webp rendition about twice its rendered size (96–800px)
 rather than the original. SVG and GIF files are always shown as they are.
+A stored file that is damaged, empty, not an image or over 50 megapixels answers
+`415 UNSUPPORTED_MEDIA_TYPE`.
+
 `sharp` is optional:
 without it a transform request gets the original, and the backend warns once to
 `pnpm add sharp` in `backend/`.
@@ -426,11 +429,17 @@ export const media = bucket("media", { orphanSweep: true }); // a week, daily at
 Each declared sweep is a cron job, `storage-orphan-sweep-<bucket>`
 (`storage-orphan-sweep-default` for the default bucket). It runs the scan behind
 `cora storage orphans --delete`. That scan reads every row of every
-table and every history entry, and it keeps:
+table, the ones the backend does not serve and Corabase's own included, and every
+history entry, and it keeps:
 
-- a file that anything still names;
+- a file that anything still names, also inside JSON, Markdown, a list or a URL;
 - a file newer than `olderThanHours` (at least 24, a week by default);
-- every file, for that run, when a table can't be read.
+- every file, for that run, when a table can't be read. The run names the table.
+
+It cannot see what is outside this database. A device that is offline may hold a write
+that names a new file, so keep `olderThanHours` above the time a device can stay away. If
+another app or a database branch uses the same bucket, do not turn the sweep on: its
+files look unused from here.
 
 It then checks each file again right before deleting it. Set `schedule` to a
 cron expression (UTC) to change when it runs. Being a cron job, it runs on one

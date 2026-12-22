@@ -105,9 +105,12 @@ them, from the CMS, `client.storage.putObject`, a resumable upload, the
 Studio's storage browser or `curl`, whether or not it names the column, on the
 column's own bucket. Placeholders match whatever the CMS would fill in:
 `{id}`, `{rand}`, `{file}` and the like stand for one path segment, `{path}`
-for any number. A `public: true` column's path is under `public/`.
+for any number, and `{propertyKey}` for the column's own key. A `public: true` column's path is under `public/`.
 
-- Several columns sharing one path: a file one of them accepts is accepted.
+- Several columns sharing one path: a file one of them accepts is accepted. A column
+  with no limits accepts any file in its path, unless another column's path names that
+  folder more exactly.
+- When a key fits two paths, the one that spells out more of it decides.
 - An upload that also names its column, as the CMS's uploads do, is held to
   that column too. Naming a looser column does not unlock a stricter one's path.
 - A `storage.path` function in `customizeTable` cannot be read by the server,
