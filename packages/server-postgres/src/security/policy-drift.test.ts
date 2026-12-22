@@ -323,6 +323,41 @@ describe("checkPolicyDrift", () => {
         }
     });
 
+    it("says to change the rule when the rule itself is the tautology: a push writes it again", async () => {
+        const declared: LegacyCollectionConfig = {
+            ...collection("posts"),
+            securityRules: [{ operation: "select", using: "auth.uid() IS NOT NULL" }]
+        };
+        const tables = compileSet([declared]);
+        const expected = parseExpectedPolicies(generatePostgresPoliciesDdl(tables));
+        const live = expected.map((p) => liveRow(p, p.roles.includes("public") && p.command === "SELECT"
+            ? { qual: "(( SELECT cora.uid() AS uid) IS NOT NULL)" }
+            : {}));
+
+        const drift = await checkPolicyDrift(dbWith(live), tables);
+
+        expect(drift.insecure.length).toBeGreaterThan(0);
+        for (const { reason } of drift.insecure) {
+            expect(reason).toContain("policy.authenticated()");
+            expect(reason).toContain("`rls`");
+            expect(reason).not.toContain("re-run");
+        }
+    });
+
+    it("does not promise that a push tightens a policy no table describes", async () => {
+        const tables = compileSet([collection("posts")]);
+        const expected = parseExpectedPolicies(generatePostgresPoliciesDdl(tables));
+        const live = [...expected.map((p) => liveRow(p)), liveRow({ ...expected[0], name: "written by hand", command: "SELECT" }, {
+            qual: "(cora.uid() IS NOT NULL)"
+        })];
+
+        const drift = await checkPolicyDrift(dbWith(live), tables);
+
+        expect(drift.insecure).toHaveLength(1);
+        expect(drift.insecure[0].reason).toContain("no table describes it");
+        expect(drift.insecure[0].reason).not.toContain("re-run");
+    });
+
     it("also flags the tautology in a WITH CHECK clause", async () => {
         const cols = [collection("posts")];
         const expected = parseExpectedPolicies(generatePostgresPoliciesDdl(compileSet(cols)));

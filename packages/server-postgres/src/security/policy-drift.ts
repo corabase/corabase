@@ -332,9 +332,9 @@ async function readTablesWithRlsOff(
 function isPermissiveAuthTautology(clause: string | null | undefined): boolean {
     if (!clause) return false;
     const flat = clause.toLowerCase().replace(/\s+/g, " ");
-    // The call bare, or wrapped as an initPlan, which Postgres stores as
-    // `( SELECT cora.uid() AS uid)`.
-    if (!/\b(?:cora|rebase|auth)\.uid\s*\(\s*\)(?:\s+as\s+\w+\s*\))?\s*is not null/.test(flat)) return false;
+    // The call bare, or wrapped as an initPlan: `(SELECT cora.uid())` as the
+    // compiler writes it, `( SELECT cora.uid() AS uid)` as Postgres stores it.
+    if (!/\b(?:cora|rebase|auth)\.uid\s*\(\s*\)(?:(?:\s+as\s+\w+)?\s*\))?\s*is not null/.test(flat)) return false;
     return !EXCLUDES_ANONYMOUS.some((guard) => guard.test(flat));
 }
 
@@ -478,24 +478,6 @@ export async function checkPolicyDrift(
     ).values()];
     drift.rlsDisabled = await readTablesWithRlsOff(client, rlsCheckedTables);
 
-    // Scan every live policy for the permissive tautology. This is deliberately
-    // independent of the name-keyed diff below: a database pushed before the
-    // `authenticated()` fix matches its expected policy on name, roles, command
-    // and clause presence, so nothing else here would flag it.
-    for (const p of live) {
-        const clause = isPermissiveAuthTautology(p.qual)
-            ? "USING"
-            : isPermissiveAuthTautology(p.withCheck) ? "WITH CHECK" : null;
-        if (clause) {
-            drift.insecure.push({
-                policy: p,
-                reason: `${clause} is \`${RLS_UID_SQL} IS NOT NULL\`, which is true for anonymous ` +
-                    `visitors too — this grants access to signed-out requests. It predates the ` +
-                    `\`policy.authenticated()\` fix; re-run \`cora db push\` to tighten it.`
-            });
-        }
-    }
-
     for (const [key, want] of expectedByKey) {
         const got = liveByKey.get(key);
         if (!got) {
@@ -547,7 +529,39 @@ export async function checkPolicyDrift(
     }
     drift.orphaned = await withStamps(client, drift.orphaned);
 
+    // Scan every live policy for the permissive tautology. This is deliberately
+    // independent of the name-keyed diff above: a database pushed before the
+    // `authenticated()` fix matches its expected policy on name, roles, command
+    // and clause presence, so nothing else here would flag it.
+    const declaredSql = new Map(planTablePolicies(compiledTables).flatMap(plan => plan.policies.map(policy =>
+        [`${plan.schema}.${plan.table}.${toPostgresIdentifier(policy.name)}`, policy.statements.join("\n")] as const)));
+    const droppedByPush = new Set(drift.orphaned.filter(isWrittenByCorabase).map(keyOf));
+    for (const p of live) {
+        const clause = isPermissiveAuthTautology(p.qual)
+            ? "USING"
+            : isPermissiveAuthTautology(p.withCheck) ? "WITH CHECK" : null;
+        if (!clause) continue;
+        drift.insecure.push({
+            policy: p,
+            reason: `${clause} is \`${RLS_UID_SQL} IS NOT NULL\`, which is true for anonymous ` +
+                "visitors too — this grants access to signed-out requests. " +
+                tautologyRemedy(declaredSql.get(keyOf(p)), droppedByPush.has(keyOf(p)))
+        });
+    }
+
     return drift;
+}
+
+/** What takes a live `uid() IS NOT NULL` away: a push only when the rule no longer says it. */
+function tautologyRemedy(declared: string | undefined, droppedByPush: boolean): string {
+    if (isPermissiveAuthTautology(declared)) {
+        return "The rule in the table's `rls` says so itself, and a push writes it again: change the rule to " +
+            "`condition: policy.authenticated()`, then run `cora db push`.";
+    }
+    if (declared !== undefined) return "It predates the `policy.authenticated()` fix; re-run `cora db push` to tighten it.";
+    return droppedByPush
+        ? "Its rule was changed or removed since, and the next `cora db push` drops it."
+        : "A push leaves it, since no table describes it: change it where it was written, or drop it by hand.";
 }
 
 /**
