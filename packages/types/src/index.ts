@@ -624,6 +624,7 @@ export type {
     FindAllParams,
     FindParams,
     FindResult,
+    UncountedFindResult,
     FunctionInvokeOptions,
     FunctionsAPI,
     HistoryConfig,

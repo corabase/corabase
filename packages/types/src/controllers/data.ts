@@ -581,6 +581,20 @@ export interface FindResult<M extends Record<string, unknown> = Record<string, u
 }
 
 /**
+ * What `find({ count: "none" })` answers: a {@link FindResult} whose `meta` has
+ * no `total`, because nothing was counted. `hasMore` and `nextCursor` say
+ * whether there is another page.
+ *
+ * @group Data
+ */
+export interface UncountedFindResult<M extends Record<string, unknown> = Record<string, unknown>> {
+    /** Flat rows matching the query, as in {@link FindResult.data}. */
+    data: (M & QueryComputedFields)[];
+    /** Pagination metadata, without the count that was not made. */
+    meta: Omit<PaginationMeta, "total">;
+}
+
+/**
  * Values a query attaches to a row that are not columns of it.
  *
  * Both are absent unless the query asked for the thing that produces them, so
@@ -1412,6 +1426,7 @@ export interface RestoreOptions<M extends Record<string, unknown> = Record<strin
  */
 export interface TrashClient<M extends Record<string, unknown> = Record<string, unknown>, Inc = IncludeSpec> {
     /** The trashed rows matching `params` — `GET /data/<slug>?deleted=only`. */
+    find(params: FindParams<M, Inc> & { count: "none" }): Promise<UncountedFindResult<M>>;
     find(params?: FindParams<M, Inc>): Promise<FindResult<M>>;
     /** How many trashed rows match `params` — `GET /data/<slug>/count?deleted=only`. */
     count(params?: FindParams<M, Inc>): Promise<number>;
@@ -1461,7 +1476,11 @@ export interface SDKTableClient<
      * So `data` is not a wrapper the SDK sometimes adds and sometimes forgets —
      * it is where the pagination metadata lives, and it is present exactly when
      * there is some.
+     *
+     * Asked not to count (`count: "none"`), `find()` answers without
+     * `meta.total`.
      */
+    find(params: FindParams<M, Inc> & { count: "none" }): Promise<UncountedFindResult<M>>;
     find(params?: FindParams<M, Inc>): Promise<FindResult<M>>;
 
     /**

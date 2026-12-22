@@ -163,6 +163,7 @@ type StorageSource
 type TableClient
 type TableDescriptor
 type TrashClient
+type UncountedFindResult
 type UpdateApiKeyRequest
 type UpdateOf
 type UpdateValues
@@ -1948,7 +1949,10 @@ SDKTableClient.deleteMany(ids: (number | string)[], options?: WriteOptions): Pro
 SDKTableClient.deleteWhere(query: FilteredWriteParams<M>, options?: WriteOptions): Promise<number>
 SDKTableClient.distinct(enabled?: boolean): SDKQueryBuilderInterface<M, Inc>
 SDKTableClient.fields(...columns: Extract<keyof M, string>[]): SDKQueryBuilderInterface<M, Inc>
+SDKTableClient.find(params: FindParams@types/controllers/data<M, Inc> & {…}): Promise<UncountedFindResult<M>>
 SDKTableClient.find(params?: FindParams@types/controllers/data<M, Inc>): Promise<FindResult<M>>
+SDKTableClient.find(params) requires count
+SDKTableClient.find(params).count: "none"
 SDKTableClient.findAll(params?: FindAllParams<M, Inc>): Promise<M[]>
 SDKTableClient.findById(id: number | string, options?: ByIdReadOptions<Inc>): Promise<M | undefined>
 SDKTableClient.get(id: number | string): Promise<M>
@@ -2130,7 +2134,10 @@ TableClient.deleteMany(ids: (number | string)[], options?: WriteOptions): Promis
 TableClient.deleteWhere(query: FilteredWriteParams<M>, options?: WriteOptions): Promise<number>
 TableClient.distinct(enabled?: boolean): SDKQueryBuilderInterface<M, Inc>
 TableClient.fields(...columns: Extract<keyof M, string>[]): SDKQueryBuilderInterface<M, Inc>
+TableClient.find(params: FindParams@types/controllers/data<M, Inc> & {…}): Promise<UncountedFindResult<M>>
 TableClient.find(params?: FindParams@types/controllers/data<M, Inc>): Promise<FindResult<M>>
+TableClient.find(params) requires count
+TableClient.find(params).count: "none"
 TableClient.findAll(params?: FindAllParams<M, Inc>): Promise<M[]>
 TableClient.findById(id: number | string, options?: ByIdReadOptions<Inc>): Promise<M | undefined>
 TableClient.get(id: number | string): Promise<M>
@@ -2228,7 +2235,10 @@ TenantMembershipSource.membership.userField: string
 TenantSource | TenantClaimSource
 TenantSource | TenantMembershipSource
 TrashClient.count(params?: FindParams@types/controllers/data<M, Inc>): Promise<number>
+TrashClient.find(params: FindParams@types/controllers/data<M, Inc> & {…}): Promise<UncountedFindResult<M>>
 TrashClient.find(params?: FindParams@types/controllers/data<M, Inc>): Promise<FindResult<M>>
+TrashClient.find(params) requires count
+TrashClient.find(params).count: "none"
 TrashClient.purge(id: number | string, options?: WriteOptions): Promise<void>
 TrashClient.purgeMany(ids: (number | string)[], options?: WriteOptions): Promise<void>
 TrashClient.restore(id: number | string, options?: RestoreOptions<M>): Promise<M>
@@ -2243,6 +2253,9 @@ TypedDataLayer.table<S extends string>(slug: S): TableClient<RowOf<DBEntry<DB, S
 TypedDataLayer<DB>
 TypedSlugTable.table<S extends SlugOf<DB>>(slug: S): SDKTableClient<RowOf<EntryOfSlug<DB, S>>, InsertOf<EntryOfSlug<DB, S>>, UpdateOf<EntryOfSlug<DB, S>>, IncludeOf<EntryOfSlug<DB, S>, DB>>
 TypedSlugTable<DB>
+UncountedFindResult.data: (M & QueryComputedFields)[]
+UncountedFindResult.meta: Omit<PaginationMeta, "total">
+UncountedFindResult<M extends Record<string, unknown> = Record<string, unknown>>
 UpdateApiKeyRequest.expires_at?: string | null
 UpdateApiKeyRequest.name?: string
 UpdateApiKeyRequest.rate_limit?: number | null

@@ -2185,6 +2185,7 @@ DataDriver.listenCollection?<M extends Record<string, unknown> = Record<string, 
 DataDriver.listenOne?<M extends Record<string, unknown> = Record<string, unknown>>(props: ListenOneProps<M>): () => void
 DataDriver.needsInitTextSearch?: boolean
 DataDriver.readTogether?<T>(work: (driver: DataDriver) => Promise<T>): Promise<T>
+DataDriver.recordingOutcome?(keptBy: DataDriver, record: (result: unknown) => OutcomeStatement[]): DataDriver | undefined
 DataDriver.refreshView?(path: string, options?: {…}): Promise<void>
 DataDriver.refreshView(options).concurrently?: boolean
 DataDriver.restFetchService?: RestFetchService
@@ -3080,6 +3081,9 @@ OtherTablesScanned.unscanned: {…}[]
 OtherTablesScanned.unscanned[] requires reason, table
 OtherTablesScanned.unscanned[].reason: string
 OtherTablesScanned.unscanned[].table: string
+OutcomeStatement requires params, sql
+OutcomeStatement.params: unknown[]
+OutcomeStatement.sql: string
 OuterFieldPolicyOperand requires kind, name
 OuterFieldPolicyOperand.kind: "outerField"
 OuterFieldPolicyOperand.name: string
@@ -3882,7 +3886,10 @@ SDKTableClient.deleteMany(ids: (number | string)[], options?: WriteOptions): Pro
 SDKTableClient.deleteWhere(query: FilteredWriteParams<M>, options?: WriteOptions): Promise<number>
 SDKTableClient.distinct(enabled?: boolean): SDKQueryBuilderInterface<M, Inc>
 SDKTableClient.fields(...columns: Extract<keyof M, string>[]): SDKQueryBuilderInterface<M, Inc>
+SDKTableClient.find(params: FindParams<M, Inc> & {…}): Promise<UncountedFindResult<M>>
 SDKTableClient.find(params?: FindParams<M, Inc>): Promise<FindResult<M>>
+SDKTableClient.find(params) requires count
+SDKTableClient.find(params).count: "none"
 SDKTableClient.findAll(params?: FindAllParams<M, Inc>): Promise<M[]>
 SDKTableClient.findById(id: number | string, options?: ByIdReadOptions<Inc>): Promise<M | undefined>
 SDKTableClient.get(id: number | string): Promise<M>
@@ -4535,7 +4542,10 @@ TransformNode.transform?: ColumnTransform<unknown, User>
 TransformNode.variants?: Record<string, TransformNode>
 TrashClient requires count, find, purge, purgeMany, restore, restoreMany
 TrashClient.count(params?: FindParams<M, Inc>): Promise<number>
+TrashClient.find(params: FindParams<M, Inc> & {…}): Promise<UncountedFindResult<M>>
 TrashClient.find(params?: FindParams<M, Inc>): Promise<FindResult<M>>
+TrashClient.find(params) requires count
+TrashClient.find(params).count: "none"
 TrashClient.purge(id: number | string, options?: WriteOptions): Promise<void>
 TrashClient.purgeMany(ids: (number | string)[], options?: WriteOptions): Promise<void>
 TrashClient.restore(id: number | string, options?: RestoreOptions<M>): Promise<M>
@@ -4643,6 +4653,10 @@ Unbox = B extends SpellingBox<infer T> ? T : never
 Unbox<B>
 Unconstrained = R[N] extends { readonly constraint: false } ? true : false
 Unconstrained<R, N extends keyof R>
+UncountedFindResult requires data, meta
+UncountedFindResult.data: (M & QueryComputedFields)[]
+UncountedFindResult.meta: Omit<PaginationMeta, "total">
+UncountedFindResult<M extends Record<string, unknown> = Record<string, unknown>>
 UnionToIntersection = (U extends unknown ? (value: U) => void : never) extends (value: infer I) => void ? I : never
 UnionToIntersection<U>
 UnmappedTable requires notes, policies, rlsEnabled, schema, table

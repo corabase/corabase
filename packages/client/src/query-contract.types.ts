@@ -23,7 +23,7 @@
  * generated SDK — where `M` is a concrete row type — the documented call was a
  * compile error. Nothing in this repo noticed; a downstream application did.
  */
-import type { AggregateParams, FindParams, FindResult, LogicalCondition, SDKTableClient, SDKQueryBuilderInterface, UpdateValues, WhereFilterOp } from "@corabase/types";
+import type { AggregateParams, FindParams, FindResult, LogicalCondition, SDKTableClient, SDKQueryBuilderInterface, UncountedFindResult, UpdateValues, WhereFilterOp } from "@corabase/types";
 import { and, cond, not, or } from "@corabase/common";
 
 /**
@@ -387,3 +387,13 @@ export const updateUntyped: UpdateValues<Partial<Record<string, unknown>>> = { a
  * `AggregateParams` invariant, and this line stopped compiling.
  */
 export const typedClientWidens = (posts: SDKTableClient<ContractRow>): SDKTableClient => posts;
+
+/** Asked not to count, `find` answers without a `total`; asked nothing, or not known what, with one. */
+export const uncounted = (posts: SDKTableClient<ContractRow>): Promise<UncountedFindResult<ContractRow>> => posts.find({ count: "none", where: { status: ["==", "draft"] } });
+export const uncountedTotal = async (posts: SDKTableClient<ContractRow>) =>
+    // @ts-expect-error - nothing was counted
+    (await posts.find({ count: "none" })).meta.total;
+export const counted = async (posts: SDKTableClient<ContractRow>, params: FindParams<ContractRow>): Promise<number[]> =>
+    [(await posts.find()).meta.total, (await posts.find(params)).meta.total, (await posts.find({ count: "exact" })).meta.total];
+/** The general signature stays the last one, which is what `Parameters` reads. */
+export const findTakes: Parameters<SDKTableClient<ContractRow>["find"]> = [];

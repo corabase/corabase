@@ -60,7 +60,7 @@ export type { CorabaseErrorCode } from "@corabase/types";
 // Query + table types (annotate SDK results; construct via the fluent API).
 export type { CorabaseClientConfig, RealtimeClientOptions, FindParams } from "./transport";
 export type { TableClient, RestoreOptions, TrashClient } from "./table";
-export type { FindResult, SDKTableClient, SDKQueryBuilderInterface, PaginationMeta } from "@corabase/types";
+export type { FindResult, UncountedFindResult, SDKTableClient, SDKQueryBuilderInterface, PaginationMeta } from "@corabase/types";
 
 // Pagination: `iterate()` / `findAll()` parameter types and the error a walk
 // throws instead of quietly returning a truncated answer.
