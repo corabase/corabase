@@ -1,5 +1,5 @@
 ---
-sourceHash: e658ebda47d3942e
+sourceHash: 9821c17375b5e1fd
 title: Paginazione
 sidebar_label: Paginazione
 description: Impagina una tabella con limit/offset, numeri di pagina o un cursore keyset — e quando ciascuno smette di essere corretto.
@@ -63,13 +63,14 @@ rifiuta tale elenco con `cursor-missing` invece di fermarsi. Un ordinamento per
 [aggregato su una relazione](/docs/sdk/relations/) pagina invece tramite cursore.
 
 Il cursore è **opaco**. Codifica le chiavi di ordinamento *e* i relativi valori dell'ultima riga,
-quindi può solo continuare l'elenco da cui proviene: mantieni `orderBy` identico tra le pagine,
+esclusi quelli modificati da un hook `afterRead` (che vengono letti dalla riga), quindi può solo continuare l'elenco da cui proviene: mantieni `orderBy` identico tra le pagine,
 altrimenti la richiesta verrà rifiutata con `CURSOR_ORDER_MISMATCH` invece di effettuare il
 posizionamento secondo un ordine non richiesto. Una richiesta che non specifica alcun `orderBy`
 adotta quello del cursore, consentendoti di reinviarlo direttamente senza dover ridefinire l'ordinamento.
 
 Non analizzarlo e non crearne uno: la codifica è soggetta a modifiche, e
-qualsiasi altra cosa è `INVALID_CURSOR`.
+qualsiasi altra cosa è `INVALID_CURSOR`. Lo è anche un cursore la cui riga è stata eliminata,
+quando se ne deve leggere un valore di ordinamento.
 
 Dalla natura di un cursore derivano quattro conseguenze:
 

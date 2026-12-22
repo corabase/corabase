@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b0d6aa3d90b15ff
+sourceHash: 78bcb2979400d1ff
 title: Hooks de tabla
 sidebar_label: Hooks de tabla
 description: "Ejecute código del lado del servidor en cada paso del ciclo de vida de una tabla con hooks: restrinja lecturas, enmascare campos, valide y complete escrituras, reaccione a guardados y eliminaciones, y transforme columnas individuales."
@@ -171,7 +171,7 @@ El trabajo que sale de la base de datos — un correo electrónico, un webhook �
 
 Se ejecuta en cada fila que sale del servidor — la respuesta de una lectura, la respuesta de una escritura, un frame de tiempo real, un resultado de MCP — y devuelve la fila a servir. `values` es la fila tal como se almacenó, después de que el [acceso a campos](/docs/collections/field-access/) haya eliminado lo que el emisor de la llamada no puede leer.
 
-Da forma a lo que recibe el emisor de la llamada y nada más: `afterSave`, los hooks de eliminación y el [historial](/docs/backend/history/) obtienen la fila tal como se almacenó, por lo que un valor enmascarado aquí nunca es lo que registra una auditoría o lo que escribe una reversión. El historial también *sirve* sus entradas a través de `afterRead`, de modo que una instantánea muestra el valor enmascarado al igual que la fila.
+Da forma a lo que recibe el emisor de la llamada y nada más: `afterSave`, los hooks de eliminación y el [historial](/docs/backend/history/) obtienen la fila anterior a él, por lo que un valor enmascarado aquí nunca es lo que registra una auditoría o lo que escribe una reversión. Los hooks también reciben `values` limitado por el acceso a campos del emisor de la llamada; el historial registra lo que contiene la columna. El historial también *sirve* sus entradas a través de `afterRead`, de modo que una instantánea muestra el valor enmascarado al igual que la fila.
 
 Las filas incrustadas en la respuesta de otra tabla — un `include`, los valores de una referencia de relación, las filas que un frame de tiempo real transporta para una relación — se enmascaran a un nivel de profundidad con el `afterRead` de la tabla de **destino**. El orden es global, luego tabla, luego `.transform({ afterRead })` de columna. Un servicio de tiempo real sin un controlador para ejecutar los hooks rechazará los frames para una tabla que los tenga, en lugar de enviarlos sin enmascarar.
 

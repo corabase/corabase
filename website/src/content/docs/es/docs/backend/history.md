@@ -1,5 +1,5 @@
 ---
-sourceHash: 239d88428649dd18
+sourceHash: 2347005ef0057d66
 title: Historial de entidades
 sidebar_label: Historial de entidades
 description: Rastrea cada cambio en tus entidades con un registro de auditoría completo — quién cambió qué, cuándo y la entidad completa antes y después.
@@ -194,7 +194,9 @@ campo que un `afterRead` calculaba (antes de 0.24, un guardado registraba la fil
 Una reversión escribe las columnas de la fila y omite esas claves, volviendo una relación
 propietaria como su clave foránea, y lista lo omitido en
 `meta.dropped_fields`. Un valor que un `afterRead` antiguo enmascaró (`********`) tiene una
-columna, por lo que se vuelve a escribir tal como fue registrado.
+columna, por lo que se vuelve a escribir tal como fue registrado. Lo mismo ocurre con una
+entrada de la versión 0.42 o anterior cuyo autor recibe una columna enmascarada
+(`.access({ mask })`): contiene la máscara. Mira el valor antes de revertir a una de ellas.
 
 ## Configuración de retención
 

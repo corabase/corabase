@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b0d6aa3d90b15ff
+sourceHash: 78bcb2979400d1ff
 title: Tabellen-Hooks
 sidebar_label: Tabellen-Hooks
 description: "Führen Sie mit Hooks serverseitigen Code bei jedem Schritt des Lebenszyklus einer Tabelle aus: Lesevorgänge einschränken, Felder maskieren, Schreibvorgänge validieren und vervollständigen, auf Speicher- und Löschvorgänge reagieren und einzelne Spalten transformieren."
@@ -171,7 +171,7 @@ Aktionen, die über die Datenbank hinausgehen – eine E-Mail, ein Webhook –, 
 
 Wird für jede Zeile ausgeführt, die den Server verlässt – die Antwort eines Lesevorgangs, die Antwort eines Schreibvorgangs, ein Realtime-Frame, ein MCP-Ergebnis – und gibt die auszuliefernde Zeile zurück. `values` ist die Zeile im gespeicherten Zustand, nachdem der [Feldzugriff](/docs/collections/field-access/) entfernt hat, was der Aufrufer nicht lesen darf.
 
-Er bestimmt ausschließlich, was ein Aufrufer empfängt: `afterSave`, die Lösch-Hooks und die [Historie](/docs/backend/history/) erhalten die Zeile so, wie sie gespeichert ist. Ein hier maskierter Wert ist also niemals das, was ein Audit erfasst oder ein Revert zurückschreibt. Die Historie *liefert* ihre Einträge ebenfalls über `afterRead` aus, sodass ein Snapshot den Wert genauso maskiert anzeigt wie die Zeile.
+Er bestimmt ausschließlich, was ein Aufrufer empfängt: `afterSave`, die Lösch-Hooks und die [Historie](/docs/backend/history/) erhalten die Zeile davor. Ein hier maskierter Wert ist also niemals das, was ein Audit erfasst oder ein Revert zurückschreibt. Auch die Hooks erhalten `values` eingeschränkt durch den Feldzugriff des Aufrufers; die Historie zeichnet auf, was die Spalte enthält. Die Historie *liefert* ihre Einträge ebenfalls über `afterRead` aus, sodass ein Snapshot den Wert genauso maskiert anzeigt wie die Zeile.
 
 Zeilen, die in die Antwort einer anderen Tabelle eingebettet sind – ein `include`, Werte einer Relations-Referenz, die Zeilen, die ein Realtime-Frame für eine Relation mitführt –, werden eine Ebene tief mit dem `afterRead` der **Ziel**tabelle maskiert. Die Reihenfolge ist: global, dann Tabelle, dann Spalten-`.transform({ afterRead })`. Ein Realtime-Dienst ohne Treiber zur Ausführung der Hooks weist Frames für eine Tabelle ab, die über Hooks verfügt, anstatt sie unmaskiert zu senden.
 

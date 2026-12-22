@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b3f7fa3a37aefc9
+sourceHash: 2a72da40e97193dc
 title: Interrogare le relazioni
 sidebar_label: Relazioni
 description: "Includi entità correlate in una query e leggi una tabella figlia tramite il genitore con gli accessor di relazione dell'SDK."
@@ -378,6 +378,7 @@ dall'ID a sua disposizione.
 
 Entrambe compilano in una sottoquery eseguita come utente lettore, quindi una riga correlata nascosta dalle
 tue policy non soddisfa un filtro e non contribuisce a un'aggregazione.
+Lo stesso vale per una riga nascosta dal `beforeQuery` della tabella di destinazione, o che si trova nel suo cestino.
 
 Un'avvertenza, valida solo per la direzione **negativa**: "nessuna riga correlata corrisponde" e "nessuna
 riga correlata *visibile a questo lettore* corrisponde" sono la stessa frase. Una tabella di destinazione

@@ -1,5 +1,5 @@
 ---
-sourceHash: be1d6acc25d54de3
+sourceHash: 34763b766a26fd50
 title: API REST
 sidebar_label: API REST
 description: Points de terminaison d'API REST générés automatiquement pour chaque table, avec filtrage, tri, pagination et inclusion des relations.
@@ -153,13 +153,13 @@ GET /api/data/orders?orderBy=createdAt:desc&limit=100
 GET /api/data/orders?orderBy=createdAt:desc&limit=100&after=eyJrIjpbWyJjcmVhdGVkX2F0Iiw…
 ```
 
-Le curseur est **opaque** — il encode les clés de tri *ainsi que* les valeurs de la dernière ligne pour ces clés — d'où trois règles, chacune renvoyant une erreur 400 plutôt qu'une mauvaise page :
+Le curseur est **opaque** — il encode les clés de tri *ainsi que* les valeurs de la dernière ligne pour ces clés, sauf celles qu'un hook `afterRead` a modifiées — d'où trois règles, chacune renvoyant une erreur 400 plutôt qu'une mauvaise page :
 
 | Situation | Code |
 |-----------|------|
 | `after` avec `offset` ou `page` | `CURSOR_WITH_OFFSET` — les deux définissent le début de la page |
 | `after` avec un `orderBy` différent de celui avec lequel il a été émis | `CURSOR_ORDER_MISMATCH` |
-| Un curseur non émis par cette API | `INVALID_CURSOR` |
+| Un curseur non émis par cette API, ou dont la ligne n'existe plus alors qu'une valeur de tri doit y être lue | `INVALID_CURSOR` |
 
 Une requête qui ne spécifie aucun `orderBy` **adopte celui du curseur**, donc renvoyer `meta.nextCursor` sans redéfinir le tri fonctionne.
 

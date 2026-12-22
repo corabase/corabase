@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Breaking
+
+- **`DatabaseOf<typeof schema>` names a derived foreign key as the server does.** A relation `author_two` was typed `author_twoId` where the server serves `authorTwoId`. A name the server changes in a way a type cannot follow (`children`, `media`, `data`, `people`, `campus`, `URLRef`) has no typed key any more, instead of one the server refuses, so code that spells it stops compiling: give the relation a `localKey`, or declare the column.
+
 ### Added
 
 - **The runtime can fetch a bundle as two layers.** With `CORABASE_BUNDLE_DEPS_URL` set beside `CORABASE_BUNDLE_URL`, the server downloads the bundle's dependency layer and the rest of the bundle side by side and unpacks both into one tree, with the same retries and refusals as a single archive. The dependency layer is a gzipped tar of `node_modules` with no end-of-archive marker, so the two layers served one after the other are also one archive, which every earlier runtime unpacks. Unset, nothing changes.
@@ -40,7 +44,6 @@
 - **The panel shows a `time` column's value.** Every one read as empty, and duplicating a record lost it.
 - **The panel's date fields show dates inside lists.** A date in an array column, in a map inside a list or in a list's typed blocks reached its field as text and was blank. Saving such a document sends the dates nobody changed as they were stored.
 - **An update with `ifMatch` through the panel's data layer is refused when its data source cannot check it.** The version was ignored and the write saved. `search(term, { explain: true })` keeps `explain` there, and in server functions, too.
-- **`DatabaseOf<typeof schema>` names a derived foreign key as the server does.** A relation `author_two` was typed `author_twoId` where the server serves `authorTwoId`. A name the server changes in a way a type cannot follow (`campus`, `media`, `children`, `URLRef`) has no typed key any more, instead of one the server refuses, so code that spells it stops compiling: give the relation a `localKey`, or declare the column.
 - **The migration from collections keeps the custom "required" message on references and on booleans, geopoints and maps inside a document.** It was dropped without a note.
 - **A picker keeps the values it could not read.** Opening the picker of a relation, reference or filter that held records not loaded yet, deleted or not visible to you, and picking another one, dropped them. They stay until you remove them. `useSelectionDialog` and `ReferenceWidget` report such a row with its key columns only. A second pick made before the caller hands the first one back is kept.
 - **A relation selector keeps what it holds while its records load, and says when its list fails to load.** A pick made before the held records were read replaced them, and a failed load looked like an empty list.

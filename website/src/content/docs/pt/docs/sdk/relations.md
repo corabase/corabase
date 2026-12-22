@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b3f7fa3a37aefc9
+sourceHash: 2a72da40e97193dc
 title: Consultando relações
 sidebar_label: Relações
 description: "Inclua entidades relacionadas em uma consulta e leia uma tabela filha por meio de seu pai com os acessadores de relação do SDK."
@@ -378,6 +378,7 @@ do id que ele possui.
 
 Ambos compilam para uma subconsulta executada com a identidade do leitor, portanto uma linha relacionada que suas
 políticas ocultam não corresponde a um filtro e não contribui para um agregado.
+O mesmo vale para uma linha que o `beforeQuery` da tabela de destino oculta, ou que está na lixeira dela.
 
 Uma ressalva, apenas na direção **negativa**: "nenhuma linha relacionada corresponde" e "nenhuma
 linha relacionada *que este leitor possa ver* corresponde" são a mesma sentença. Uma tabela de destino

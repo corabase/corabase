@@ -1,5 +1,5 @@
 ---
-sourceHash: 239d88428649dd18
+sourceHash: 2347005ef0057d66
 title: Cronologia entità
 sidebar_label: Cronologia entità
 description: "Traccia ogni modifica apportata alle tue entità con un audit trail completo: chi ha modificato cosa, quando e l'entità completa prima e dopo."
@@ -194,7 +194,9 @@ la mostrava `afterRead`) o una relazione memorizzata come vista del pannello di 
 Un revert scrive le colonne della riga ed esclude tali chiavi, ripristinando una relazione di
 appartenenza come relativa chiave esterna, ed elenca ciò che è stato escluso in
 `meta.dropped_fields`. Un valore mascherato da un vecchio `afterRead` (`********`) dispone di
-una colonna, pertanto viene riscritto esattamente come era stato registrato.
+una colonna, pertanto viene riscritto esattamente come era stato registrato. Lo stesso vale
+per una voce della versione 0.42 o precedente il cui autore riceve una colonna mascherata
+(`.access({ mask })`): contiene la maschera. Controlla il valore prima di ripristinarne una.
 
 ## Configurazione della retention
 
