@@ -177,3 +177,26 @@ describe("a time-of-day property", () => {
         expect(screen.queryByText(/1970|1969/)).toBeNull();
     });
 });
+
+/**
+ * `mode` defaults to `date_time`, and the previews show a date without one
+ * with its time. The picker offered a day: touching it threw the time away.
+ */
+describe("a date whose property declares no mode", () => {
+    it.each<[string, DateProperty]>([
+        ["no column type", { type: "date", name: "Due", timezone: "UTC" }],
+        ["a timestamp column", { type: "date", name: "Due", timezone: "UTC", columnType: "timestamp" }]
+    ])("keeps its time when edited, with %s", (_name, property) => {
+        const setValue = jest.fn<(value: Date | null) => void>();
+        renderField(property, new Date("2026-03-15T14:30:00.000Z"), setValue);
+        expect(input().value).toBe("2026-03-15T14:30");
+
+        fireEvent.change(input(), { target: { value: "2026-03-16T14:30" } });
+        expect(setValue).toHaveBeenLastCalledWith(new Date("2026-03-16T14:30:00.000Z"));
+    });
+
+    it("is still a day in a day column", () => {
+        renderField({ type: "date", name: "Due", columnType: "date" }, startOfThe15th);
+        expect(input().value).toBe("2026-03-15");
+    });
+});
