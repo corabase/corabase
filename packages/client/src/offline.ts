@@ -990,9 +990,8 @@ export class OfflineManager {
                     return await this.readQueue(`${SIGNED_OUT_SCOPE}|`);
                 }
                 await this.ensureQueueLoaded();
-                // Deep-copied: these are live queue entries (tail coalescing
-                // mutates them in place), and a caller must not be able to
-                // edit what will be replayed. Through the codec, which a bare
+                // Deep-copied: these are live queue entries, and a caller must
+                // not be able to edit what will be replayed. Through the codec, which a bare
                 // structured clone would flatten every class instance past.
                 return this.queue.map((m) => hydrateMutation(structuredClone(dehydrateMutation(m))));
             },
@@ -3783,6 +3782,10 @@ data: u.data as AnyRow })),
             else named.add(String(value));
         };
         note([this.targetsOf(op), op.data, op.updates?.map((u) => u.data)]);
+        // Not the rows it creates itself. A replay cut short while they were
+        // being renumbered has to be this same request again: with other ids in
+        // it, its key was refused, and rows that had been saved were undone.
+        for (const id of mintedIdsOf(op)) named.delete(String(id));
         let current = op;
         for (const id of named) {
             for (const moved of this.renumberedRows.get(id) ?? []) current = renumbered(current, moved) ?? current;

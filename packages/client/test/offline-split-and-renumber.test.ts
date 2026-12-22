@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from "@jest/globals";
 import { offlineWorld, refused, type OfflineWorld, type Request, type WorldOptions } from "./support/offline-world";
 import type { OfflineConfig, OfflineManager } from "../src/offline";
-import { MemoryOfflineStore, type PendingMutation } from "../src/offline-store";
+import { MemoryOfflineStore, type OfflineCacheEntry, type PendingMutation } from "../src/offline-store";
 
 const open: OfflineManager[] = [];
 afterEach(() => { for (const offline of open.splice(0)) offline.dispose(); });
@@ -149,5 +149,37 @@ describe("rows created together offline, which the server numbers itself", () =>
         const ada = [...world.rows("authors").values()].find((row) => row.name === "Ada");
         expect(ada?.id).toBe(1);
         expect(world.rows("posts").get("901")).toEqual({ id: 901, title: "first", author_id: ada?.id });
+    });
+
+    it("are sent as the same batch again when the tab closed while taking the server's ids", async () => {
+        class ClosesAfterOne extends MemoryOfflineStore {
+            closed = false;
+            closes = true;
+            override async setCache(key: string, entry: OfflineCacheEntry) {
+                if (this.closed) return new Promise<never>(() => {});
+                await super.setCache(key, entry);
+                if (this.closes && key.includes("|alias|")) this.closed = true;
+            }
+        }
+        const store = new ClosesAfterOne();
+        const first = setup(options, { store });
+        first.world.rows("authors").set("900", { id: 900, name: "first" });
+        await first.authors.find();
+        await offline(first.world, () => first.authors.createMany([{ name: "Ada" }, { name: "Bob" }]));
+        void first.offline.api.sync();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(store.closed).toBe(true);
+        first.offline.dispose();
+        store.closed = store.closes = false;
+
+        const errors: Error[] = [];
+        const next = first.world.tab({ store, syncIntervalMs: 0, onSyncError: (error) => { errors.push(error); } });
+        open.push(next.offline);
+        await next.table("authors").find();
+        await next.offline.api.sync();
+        expect(errors).toEqual([]);
+        expect([...first.world.rows("authors").values()].map((row) => row.name)).toEqual(["first", "Ada", "Bob"]);
+        expect((await next.table("authors").find()).data).toHaveLength(3);
+        expect(next.offline.api.status().pending).toBe(0);
     });
 });
