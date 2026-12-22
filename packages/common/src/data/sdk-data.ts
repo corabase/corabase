@@ -463,7 +463,7 @@ data: u.data as Partial<M> }))
         ) => new SdkQueryBuilder<M>(client).orderBy(column, direction, nulls),
         limit: (count: number) => new SdkQueryBuilder<M>(client).limit(count),
         offset: (count: number) => new SdkQueryBuilder<M>(client).offset(count),
-        search: (searchString: string) => new SdkQueryBuilder<M>(client).search(searchString),
+        search: (searchString: string, options?: { explain?: boolean }) => new SdkQueryBuilder<M>(client).search(searchString, options),
         vectorSearch: (
             property: string,
             vector: number[],
