@@ -450,7 +450,17 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
                 backlog = false;
                 break;
             }
-            const claimed = await store.claim(limit, workerId, open.map(({ task }) => task));
+            let claimed: JobRecord[];
+            try {
+                claimed = await store.claim(limit, workerId, open.map(({ task }) => task));
+            } catch (error) {
+                // The jobs already taken are this worker's: nobody else runs
+                // them, and each has spent an attempt.
+                if (jobs.length === 0) throw error;
+                logger.error("[jobs] Poll failed", { error });
+                backlog = false;
+                break;
+            }
             jobs.push(...claimed);
             for (const { task } of claimed) taking.set(task, (taking.get(task) ?? 0) + 1);
             backlog = claimed.length >= limit;
@@ -719,6 +729,8 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         isRunning(): boolean {
             return running;
         },
+
+        joinsWrite: () => store.joinsWrite?.() === true,
 
         async enqueue<P = unknown>(task: string, payload?: P, enqueueOptions: EnqueueOptions = {}): Promise<string | null> {
             const runAt = new Date(Date.now() + (enqueueOptions.delayMs ?? 0));
