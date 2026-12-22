@@ -15,37 +15,20 @@ import {
     CORABASE_ANON,
     CORABASE_SQL,
     CORABASE_USER,
+    notesSql,
     openPglite,
+    reach,
     snapshotOf,
     SUPABASE_ANON,
     SUPABASE_SQL,
     SUPABASE_USER,
-    type Caller,
-    type Pglite
+    VERBS,
+    type Pglite,
+    type Verb
 } from "../test/helpers/pglite";
 import { runChecks } from "./index";
 import { remediationFor } from "./remediation";
 import type { Finding } from "./types";
-
-type Verb = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
-const VERBS: Verb[] = ["SELECT", "INSERT", "UPDATE", "DELETE"];
-const OTHER_USER = "11111111-2222-4333-8444-555555555555";
-const STATEMENT: Record<Verb, string> = {
-    SELECT: "SELECT 1 FROM notes",
-    INSERT: `INSERT INTO notes (id, user_id) VALUES (2, '${OTHER_USER}')`,
-    UPDATE: "UPDATE notes SET body = 'changed'",
-    DELETE: "DELETE FROM notes"
-};
-
-/** The commands `caller` gets through on a row that belongs to someone else. */
-async function reach(db: Pglite, caller: Caller): Promise<Verb[]> {
-    const out: Verb[] = [];
-    for (const verb of VERBS) {
-        const result = await as(db, caller, STATEMENT[verb]);
-        if ("rows" in result && (verb === "SELECT" ? result.rows.length : result.affected) > 0) out.push(verb);
-    }
-    return out;
-}
 
 /** The clauses to write for a command, with `expr` in each one it takes. */
 const clausesFor = (command: Verb | "ALL", expr: string): string[] => {
@@ -67,13 +50,7 @@ describe.each([
     });
     afterAll(() => db.close());
 
-    const recreate = (policySql: string, ownerType = "uuid") => db.exec(`
-        DROP TABLE IF EXISTS notes;
-        CREATE TABLE notes (id int PRIMARY KEY, user_id ${ownerType}, body text);
-        INSERT INTO notes VALUES (1, '${OTHER_USER}');
-        ALTER TABLE notes ENABLE ROW LEVEL SECURITY;
-        ${policySql}
-        GRANT SELECT, INSERT, UPDATE, DELETE ON notes TO ${roles.join(", ")};`);
+    const recreate = (policySql: string, ownerType?: string) => db.exec(notesSql(policySql, roles, ownerType));
 
     /** Each finding's two texts, applied to a fresh copy, must run, clear it and close the policy. */
     async function expectFixesToClose(policySql: string, ownerType?: string): Promise<Finding[]> {

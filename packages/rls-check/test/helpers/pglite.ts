@@ -145,3 +145,33 @@ CREATE FUNCTION cora.is_anonymous() RETURNS boolean LANGUAGE sql STABLE PARALLEL
 $$;
 GRANT USAGE ON SCHEMA public, cora TO cora_user;
 `;
+
+export type Verb = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
+export const VERBS: Verb[] = ["SELECT", "INSERT", "UPDATE", "DELETE"];
+export const OTHER_USER = "11111111-2222-4333-8444-555555555555";
+
+const STATEMENT: Record<Verb, string> = {
+    SELECT: "SELECT 1 FROM notes",
+    INSERT: `INSERT INTO notes (id, user_id) VALUES (2, '${OTHER_USER}')`,
+    UPDATE: "UPDATE notes SET body = 'changed'",
+    DELETE: "DELETE FROM notes"
+};
+
+/** `notes`, holding one row that belongs to {@link OTHER_USER}, under the given policies. */
+export const notesSql = (policySql: string, roles: string[], ownerType = "uuid"): string => `
+    DROP TABLE IF EXISTS notes;
+    CREATE TABLE notes (id int PRIMARY KEY, user_id ${ownerType}, body text, is_public boolean NOT NULL DEFAULT false);
+    INSERT INTO notes VALUES (1, '${OTHER_USER}');
+    ALTER TABLE notes ENABLE ROW LEVEL SECURITY;
+    ${policySql}
+    GRANT SELECT, INSERT, UPDATE, DELETE ON notes TO ${roles.join(", ")};`;
+
+/** The commands `caller` gets through on a row of `notes` that belongs to someone else. */
+export async function reach(db: Pglite, caller: Caller): Promise<Verb[]> {
+    const out: Verb[] = [];
+    for (const verb of VERBS) {
+        const result = await as(db, caller, STATEMENT[verb]);
+        if ("rows" in result && (verb === "SELECT" ? result.rows.length : result.affected) > 0) out.push(verb);
+    }
+    return out;
+}

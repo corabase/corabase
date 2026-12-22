@@ -210,7 +210,7 @@ export function unconditionalReading(
     policy: DbPolicy,
     clauses: string[]
 ): { severity: Severity; gate: { name: string; verb: string } | null; checkOnly: boolean } {
-    const gates = restrictiveGate(snapshot, policy);
+    const gates = restrictiveGate(snapshot, policy, clauses);
     const gate = gates && gates.length === 1
         ? { name: `RESTRICTIVE policy "${gates[0]}"`, verb: "applies" }
         : gates
@@ -267,14 +267,47 @@ function callersOf(snapshot: DbSnapshot, policy: DbPolicy): string[] {
  * row, and the default `--fail-on high` passed it. So a gate now has to apply
  * to every command the permissive policy covers (`ALL` needs `ALL`), and the
  * restrictive policies together have to apply to every caller it lets in.
+ *
+ * And it has to restrict something: `AS RESTRICTIVE USING (true)` is ANDed like
+ * any other and takes no row away, so beside a permissive `USING (true)` it left
+ * the table open and lowered the finding to medium all the same.
  */
-function restrictiveGate(snapshot: DbSnapshot, policy: DbPolicy): string[] | null {
-    const gates = policiesFor(snapshot, policy.schema, policy.table).filter(
+function restrictiveGate(snapshot: DbSnapshot, policy: DbPolicy, clauses: string[]): string[] | null {
+    const candidates = policiesFor(snapshot, policy.schema, policy.table).filter(
         (p) => !p.permissive && (p.command === "ALL" || p.command === policy.command)
     );
     const callers = callersOf(snapshot, policy);
     if (callers.length === 0) return null;
-    const covering = gates.filter((gate) => callers.some((role) => policyAppliesTo(snapshot, gate, role)));
-    const covered = callers.every((role) => covering.some((gate) => policyAppliesTo(snapshot, gate, role)));
-    return covered ? covering.map((gate) => gate.name) : null;
+
+    const gates = new Set<string>();
+    for (const narrows of openSides(policy, clauses)) {
+        for (const role of callers) {
+            const holding = candidates.filter((gate) => policyAppliesTo(snapshot, gate, role) && narrows(gate));
+            if (holding.length === 0) return null;
+            holding.forEach((gate) => gates.add(gate.name));
+        }
+    }
+    return [...gates];
 }
+
+/**
+ * What a gate must narrow for each thing `policy` leaves open: the rows it
+ * reaches (USING), and the new rows it accepts (WITH CHECK, or USING where a
+ * policy has no check). An UPDATE open on both sides needs only the first — the
+ * rows a caller can touch are then the gate's to decide.
+ */
+function openSides(policy: DbPolicy, clauses: string[]): ((gate: DbPolicy) => boolean)[] {
+    const narrowsRows = (gate: DbPolicy) => restricts(gate.using);
+    const narrowsNewRows = (gate: DbPolicy) => restricts(gate.withCheck ?? gate.using);
+    const usingOpen = clauses.includes("USING");
+    const checkOpen = clauses.includes("WITH CHECK") || (usingOpen && policy.withCheck === null);
+    const inserts = policy.command === "INSERT" || policy.command === "ALL";
+
+    return [
+        ...(usingOpen ? [narrowsRows] : []),
+        ...(checkOpen && (inserts || !usingOpen) ? [narrowsNewRows] : [])
+    ];
+}
+
+/** A clause that is absent or always true takes no row away from anyone. */
+const restricts = (expr: string | null): boolean => expr !== null && !isUnconditionalTrue(expr);
