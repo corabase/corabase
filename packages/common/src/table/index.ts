@@ -37,6 +37,7 @@ export * from "./field-operations";
 export * from "./field-operation-bounds";
 // Listed, not `export *`: `sameValueKey` is `firstDuplicate`'s own helper.
 export { firstDuplicate, textMaxLength, validationPattern } from "./validation";
+export { normalizeText, normalizeWriteValues } from "./normalize-values";
 export * from "./query-names";
 export * from "./junction";
 export * from "./storage";

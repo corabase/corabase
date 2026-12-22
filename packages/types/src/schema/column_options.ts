@@ -200,11 +200,16 @@ export interface StringValidation extends BaseValidation {
     email?: boolean;
     /** The value must be a URL. */
     url?: boolean;
-    /** Lower-case the value before it is stored. */
+    /** Lower-case the value before it is stored. Applied where {@link trim} is. */
     lowercase?: boolean;
-    /** Upper-case the value before it is stored. */
+    /** Upper-case the value before it is stored. Applied where {@link trim} is. */
     uppercase?: boolean;
-    /** Trim surrounding whitespace before the value is stored. */
+    /**
+     * Trim surrounding whitespace before the value is stored: on every write
+     * through the API, the SDK or `corabase.data`, before the other rules
+     * judge the value and before any hook runs. What a hook or a
+     * `.transform()` returns is stored as returned, and raw SQL as sent.
+     */
     trim?: boolean;
 }
 

@@ -647,7 +647,10 @@ export const contacts = defineTable("contacts", {
 ```
 
 For trimming and case alone, the `trim` / `lowercase` / `uppercase`
-validation rules need no code.
+validation rules need no code: the server applies them to every write (REST,
+SDK, `corabase.data`, the CMS) before the other rules judge the value and
+before any hook runs. What a hook or a transform returns is stored as returned.
+Rows already stored are not rewritten.
 
 ## The users table: `defineAuthTable`
 

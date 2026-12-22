@@ -52,7 +52,7 @@ import {
 import { sql as drizzleSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, DatabaseError, Pool, type PoolClient } from "pg";
-import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys } from "@corabase/common";
+import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys } from "@corabase/common";
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { deriveRowAddress, getPrimaryKeys, parseIdValues, tableKeys } from "./services/collection-helpers";
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments } from "./services/nested-path";
@@ -1450,7 +1450,24 @@ export class PostgresBackendDriver implements DataDriver {
         // A frame per write, so a hook whose `context.data` write runs that
         // hook again is refused at a bounded depth instead of looping inside
         // the request's transaction. See `write-depth.ts`.
-        return inWriteFrame(props.path, "save", frame => this.saveInFrame(props, frame, undefined, rule));
+        const written = { ...props, values: this.normalizeWrite(this.tableAt(props.path), props.values, props.status) };
+        return inWriteFrame(props.path, "save", frame => this.saveInFrame(written, frame, undefined, rule));
+    }
+
+    /**
+     * The values with their columns' `trim`, `lowercase` and `uppercase`
+     * applied: the first thing done to every write, so the hooks, an upsert's
+     * conflict target and the statement all see the value that is stored. What
+     * a hook or a `.transform()` returns after it is the application's own, and
+     * is stored as returned.
+     */
+    private normalizeWrite<V extends Record<string, unknown>>(
+        table: RuntimeTable | undefined,
+        values: V,
+        status: SaveProps["status"]
+    ): V {
+        if (!table || !values) return values;
+        return normalizeWriteValues(table.descriptor, values, { keepKeys: status === "existing" });
     }
 
     /**
@@ -1702,7 +1719,7 @@ export class PostgresBackendDriver implements DataDriver {
         if ((status === "new" || status === "copy") && !upsert && isPresentKey(id) && runtime) {
             updatedValues = {
                 ...updatedValues,
-                ...parseIdValues(id, keysOfTable(runtime, this.registry))
+                ...this.normalizeWrite(runtime, parseIdValues(id, keysOfTable(runtime, this.registry)), status)
             } as Partial<M>;
             writeId = undefined;
         }
@@ -2132,7 +2149,8 @@ export class PostgresBackendDriver implements DataDriver {
         // conflict-update must leave alone.
         const runtimeTable = resolved;
         const softDeleteField = resolveSoftDelete(runtimeTable)?.field;
-        const prepared = rows.map(values => {
+        const prepared = rows.map(sent => {
+            const values = this.normalizeWrite(resolved, sent, "new");
             const withDefaults = applyCreateDefaults(runtimeTable.descriptor, values as Record<string, unknown>) as Partial<M>;
             const stamped = this.stampWrite(resolved, withDefaults, "new", path) as Record<string, unknown>;
             const insertOnlyKeys = upsert
@@ -2172,7 +2190,8 @@ export class PostgresBackendDriver implements DataDriver {
         const prepared = updates.map(({ id, values }) => {
             assertUpdateDoesNotSoftDelete(resolved, values as Record<string, unknown>, path);
             assertKeyUnchanged(resolved, this.registry, String(id), values as Record<string, unknown>, path);
-            return { id, values: this.stampWrite(resolved, values, "existing", path) as Record<string, unknown> };
+            const normalized = this.normalizeWrite(resolved, values, "existing");
+            return { id, values: this.stampWrite(resolved, normalized, "existing", path) as Record<string, unknown> };
         });
         const stored = await this.dataService.getPersistService().updateRows(path, prepared);
         if (!stored) return undefined;
@@ -2363,7 +2382,8 @@ export class PostgresBackendDriver implements DataDriver {
         }
         const hooks = this.hooksAt(path);
         if (!this.writeReadsStoredRow(resolved, path, hooks)) {
-            const stamped = this.stampWrite(resolved, values, "existing", path) as Record<string, unknown>;
+            const normalized = this.normalizeWrite(resolved, values, "existing");
+            const stamped = this.stampWrite(resolved, normalized, "existing", path) as Record<string, unknown>;
             const stored = await this.dataService.getPersistService().updateWhere(path, filter, logical, stamped, {
                 commitsTransaction: this.lastWriteCommits(resolved, hooks)
             });
