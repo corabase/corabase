@@ -32,6 +32,14 @@ describe("positional parameters in raw SQL", () => {
         expect(params(text)).toEqual([1, 2]);
     });
 
+    it.each([
+        ["after a comment a carriage return ends", "DELETE FROM t WHERE a = $2 --\r AND id = $1", "DELETE FROM t WHERE a = $1 --\r AND id = $2"],
+        ["after a string that goes on over a line break", "DELETE FROM t WHERE a = $2 AND b = E'x'\n'\\'' AND id = $1", "DELETE FROM t WHERE a = $1 AND b = E'x'\n'\\'' AND id = $2"],
+        ["after a second dollar quote's tag", "SELECT $2, $é$ ' $é$, $1", "SELECT $1, $é$ ' $é$, $2"]
+    ])("gives each $n its own value %s", (_label, text, sql) => {
+        expect(render(text, ["one", "two"])).toMatchObject({ sql, params: ["two", "one"] });
+    });
+
     it("leaves text without params as written", () => {
         expect(render("SELECT '$1'", [])).toMatchObject({ sql: "SELECT '$1'", params: [] });
     });
