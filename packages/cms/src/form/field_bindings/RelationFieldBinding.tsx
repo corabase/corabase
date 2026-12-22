@@ -2,8 +2,9 @@ import { useEntitySelectionDialog } from "../../hooks/useSelectionDialog";
 import type { FieldProps } from "@corabase/cms-types";
 import type { RelationProperty } from "@corabase/cms-types";
 import { getDataSourceCapabilities } from "@corabase/types";
-import React, { useCallback, useContext } from "react";
+import React, { useCallback, useContext, useId } from "react";
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { FormDensityContext } from "../FormFieldsContext";
 import { EntityPreviewContainer } from "../../components/EntityPreviewBinding";
@@ -74,6 +75,8 @@ function RelationSelectorBinding({
     relation,
     manyRelation
 }: FieldProps<RelationProperty> & { relation: Relation; manyRelation: boolean }) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
     const isInspector = useContext(FormDensityContext) === "inspector";
     const normalizedSingle = (!manyRelation && value && !Array.isArray(value)) ? normalizeToRowRelation(value) : null;
     const singleValue = normalizedSingle ?? null;
@@ -94,6 +97,8 @@ function RelationSelectorBinding({
                 className={"h-8 text-text-secondary dark:text-text-secondary-dark ml-3.5"}/>}
 
             <RelationSelector
+                aria-label={property.name ?? propertyKey}
+                aria-describedby={describedBy}
                 relation={relation}
                 value={manyRelation ? multipleValue : singleValue}
                 onValueChange={(newVal) => {
@@ -110,7 +115,8 @@ function RelationSelectorBinding({
                 inspector={isInspector}
             />
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}
@@ -133,6 +139,8 @@ function SingleRelationFieldBinding({
     setValue,
     relation
 }: FieldProps<RelationProperty> & { relation: Relation | undefined }) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
     const { t } = useTranslation();
     const normalizedValue = value && !Array.isArray(value) ? normalizeToRowRelation(value) : null;
     const validValue = !!normalizedValue;
@@ -176,7 +184,7 @@ function SingleRelationFieldBinding({
             {!collection && <ErrorView
                 error={"The specified collection does not exist. Check console"}/>}
 
-            {collection && <>
+            {collection && <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
 
                 {usedRelation && <RelationPreview
                     disabled={!usedRelation}
@@ -201,9 +209,10 @@ function SingleRelationFieldBinding({
                         {t("edit_name", { name: property.name ?? propertyKey }).toUpperCase()}
                     </EntityPreviewContainer>
                 </div>}
-            </>}
+            </FieldGroup>}
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}

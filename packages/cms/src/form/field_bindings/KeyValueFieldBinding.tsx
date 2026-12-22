@@ -1,9 +1,10 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { MapProperty } from "@corabase/cms-types";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useId } from "react";
 
 import { ArrayContainer } from "../../components/ArrayContainer";
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import {
     BooleanSwitchWithLabel,
@@ -52,6 +53,8 @@ export function KeyValueFieldBinding({
                                          autoFocus,
                                          context
                                      }: FieldProps<MapProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     const expanded = (property.admin?.expanded === undefined ? true : property.admin?.expanded) || autoFocus;
 
@@ -85,13 +88,16 @@ export function KeyValueFieldBinding({
     return (
         <>
 
-            {!minimalistView && <ExpandablePanel initiallyExpanded={expanded}
-                                                 title={title}
-                                                 innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2"}>{mapFormView}</ExpandablePanel>}
+            <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
+                {!minimalistView && <ExpandablePanel initiallyExpanded={expanded}
+                                                     title={title}
+                                                     innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2"}>{mapFormView}</ExpandablePanel>}
 
-            {minimalistView && mapFormView}
+                {minimalistView && mapFormView}
+            </FieldGroup>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                              showError={showError}
                              error={error}
                              disabled={disabled}
@@ -309,6 +315,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
         setRefusedKey(undefined);
     }, [fieldKey]);
 
+    const keyErrorId = useId();
     const isPending = typedKey !== fieldKey;
     const keyError = isPending && refusedKey === typedKey && isKeyTaken(typedKey)
         ? t("key_value_duplicate_key", { key: typedKey })
@@ -483,6 +490,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                     <TextField
                         value={typedKey}
                         error={keyError !== undefined}
+                        aria-describedby={keyError ? keyErrorId : undefined}
                         aria-label={t("key")}
                         placeholder={"key"}
                         disabled={disabled || (entryValue !== undefined && entryValue !== null && entryValue !== "")}
@@ -534,7 +542,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                 </div>
             </Typography>
 
-            {keyError && <Typography variant="caption" color="error" component="div" role="alert">{keyError}</Typography>}
+            {keyError && <Typography id={keyErrorId} variant="caption" color="error" component="div" role="alert">{keyError}</Typography>}
 
             {(type === "map" || type === "array") && buildInput(entryValue, fieldKey, type)}
 

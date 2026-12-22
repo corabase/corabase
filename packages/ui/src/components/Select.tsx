@@ -162,6 +162,8 @@ export type SelectProps<T extends SelectValue = string> = {
      * on the screen.
      */
     "aria-label"?: string;
+    /** The id of the text that describes the control — the error under it, a hint. */
+    "aria-describedby"?: string;
 };
 
 export const Select = forwardRef<HTMLDivElement, SelectProps>(({
@@ -194,6 +196,7 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(({
     dataType = "string",
     portalContainer: manualContainer, // Rename to avoid confusion
     "aria-label": ariaLabel,
+    "aria-describedby": ariaDescribedBy,
     ...props
 }, ref) => {
 
@@ -396,6 +399,7 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(({
                     aria-label={ariaLabel ?? (labelInside ? undefined : (typeof label === "string" ? label : (typeof renderValue === "string" ? renderValue : "Select an option")))}
                     aria-labelledby={!ariaLabel && labelInside ? labelId : undefined}
                     aria-invalid={error || undefined}
+                    aria-describedby={ariaDescribedBy}
                     className={cls(
                         "h-full",
                         // With the label inside, the value starts where the

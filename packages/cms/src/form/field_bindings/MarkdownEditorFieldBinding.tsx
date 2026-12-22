@@ -1,6 +1,7 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState, useId } from "react";
 import { resourceKeyOf, storageReference } from "@corabase/types";
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { useAuthController, useStorageSource, useTranslation } from "@corabase/app";
 import { useStorageSources } from "@corabase/app";
@@ -91,6 +92,8 @@ export function MarkdownEditorFieldBinding({
     context,
     customProps
 }: FieldProps<StringProperty, MarkdownEditorFieldProps>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
     const { t } = useTranslation();
 
     const authController = useAuthController();
@@ -272,24 +275,27 @@ export function MarkdownEditorFieldBinding({
                 and started lower than the field beside it.
                 Bottom-right, not top: the editor puts its own mode toggle at
                 `top-2 right-2` and the two would sit on each other. */}
-            <div
-                className={cls("relative rounded-md", fieldBackgroundMixin, disabled ? fieldBackgroundDisabledMixin : fieldBackgroundHoverMixin)}>
-                {property.admin?.clearable && !disabled && (
-                    <IconButton aria-label={t("clear")}
-                        size="small"
-                        className="absolute bottom-1 right-1 z-10"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                            setValue(null);
-                        }}
-                    >
-                        <XIcon/>
-                    </IconButton>
-                )}
-                {editor}
-            </div>
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
+                <div
+                    className={cls("relative rounded-md", fieldBackgroundMixin, disabled ? fieldBackgroundDisabledMixin : fieldBackgroundHoverMixin)}>
+                    {property.admin?.clearable && !disabled && (
+                        <IconButton aria-label={t("clear")}
+                            size="small"
+                            className="absolute bottom-1 right-1 z-10"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                e.preventDefault();
+                                setValue(null);
+                            }}
+                        >
+                            <XIcon/>
+                        </IconButton>
+                    )}
+                    {editor}
+                </div>
+            </FieldGroup>
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 property={property}/>

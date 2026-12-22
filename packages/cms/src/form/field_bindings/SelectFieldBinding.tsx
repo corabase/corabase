@@ -1,7 +1,7 @@
 import { useTranslation } from "@corabase/app";
 import type { FieldProps } from "@corabase/cms-types";
 import type { NumberProperty, StringProperty } from "@corabase/cms-types";
-import React, { useCallback, useContext } from "react";
+import React, { useCallback, useContext, useId } from "react";
 
 import { FieldHelperText } from "../components/FieldHelperText";
 import { InspectorClearButton } from "../components/InspectorClearButton";
@@ -34,6 +34,8 @@ export function SelectFieldBinding({
     hideLabel,
     size = "large"
 }: FieldProps<StringProperty | NumberProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
     const { t } = useTranslation();
     const isInspector = useContext(FormDensityContext) === "inspector";
 
@@ -67,6 +69,7 @@ export function SelectFieldBinding({
             // trigger is named here, where the property is, rather than
             // from the label's text, which would read the icon's title too.
             aria-label={property.name ?? propertyKey}
+            aria-describedby={describedBy}
             disabled={disabled}
             error={Boolean(showError && error)}
             size={size}
@@ -130,7 +133,8 @@ export function SelectFieldBinding({
                 </div>
                 : select}
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}

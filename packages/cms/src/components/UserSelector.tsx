@@ -195,6 +195,10 @@ export interface UserSelectorProps {
     triggerContent?: React.ReactNode;
     /** See `RelationSelector`'s `anchorRef`. */
     anchorRef?: React.RefObject<HTMLElement | null>;
+    /** Names the field; its trigger is announced as this and what it holds. */
+    "aria-label"?: string;
+    /** The id of the text that describes the field: the error under it. */
+    "aria-describedby"?: string;
 }
 
 export const UserSelector = React.forwardRef<
@@ -219,7 +223,9 @@ export const UserSelector = React.forwardRef<
             open: openProp,
             onOpenChange,
             triggerContent,
-            anchorRef
+            anchorRef,
+            "aria-label": ariaLabel,
+            "aria-describedby": ariaDescribedBy
         },
         ref
     ) => {
@@ -273,7 +279,9 @@ export const UserSelector = React.forwardRef<
         const localTriggerRef = useRef<HTMLElement | null>(null);
         // The field's box: the trigger and, beside it, the clear button.
         const boxRef = useRef<HTMLDivElement | null>(null);
-        const shownId = `${React.useId()}-shown`;
+        const fieldId = React.useId();
+        const triggerId = `${fieldId}-trigger`;
+        const shownId = `${fieldId}-shown`;
 
         const handleButtonRef = useCallback((node: HTMLElement | null) => {
             localTriggerRef.current = node;
@@ -479,7 +487,10 @@ export const UserSelector = React.forwardRef<
                                     aria-expanded={isPopoverOpen}
                                     // Named by what the field shows, as the
                                     // text inside a button would name it.
-                                    aria-labelledby={shownId}
+                                    id={triggerId}
+                                    aria-label={ariaLabel}
+                                    aria-labelledby={ariaLabel ? `${triggerId} ${shownId}` : shownId}
+                                    aria-describedby={ariaDescribedBy}
                                     data-user-selector-trigger
                                     disabled={disabled}
                                     onClick={toggleOpen}

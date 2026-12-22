@@ -57,6 +57,8 @@ export type DateTimeFieldProps = {
      * form draws the label itself and passes `label={undefined}`.
      */
     "aria-label"?: string;
+    /** The id of the text that describes the control — the error under it, a hint. */
+    "aria-describedby"?: string;
 };
 
 /** The parts `<input type="date">` / `"datetime-local"` values are built from. */
@@ -145,7 +147,8 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
     inputRef: inputRefProp,
     timezone,
     locale,
-    "aria-label": ariaLabel
+    "aria-label": ariaLabel,
+    "aria-describedby": ariaDescribedBy
 }) => {
     const inputRef = useRef<HTMLInputElement>(null);
     const labels = useUiLabels();
@@ -366,6 +369,7 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
                     type={mode === "date_time" ? "datetime-local" : mode === "time" ? "time" : "date"}
                     lang={locale}
                     aria-invalid={error || undefined}
+                    aria-describedby={ariaDescribedBy}
                     value={isTyping ? internalValue : displayValue}
                     onChange={handleInputChange}
                     onFocus={handleFocus}

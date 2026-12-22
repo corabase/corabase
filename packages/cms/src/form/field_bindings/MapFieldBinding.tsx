@@ -1,6 +1,6 @@
 import type { FieldProps, PropertyFieldBindingProps } from "../../types/fields";
 import type { MapProperty } from "@corabase/cms-types";
-import React from "react";
+import React, { useId } from "react";
 ;
 import { useTranslation } from "@corabase/app";
 
@@ -8,6 +8,7 @@ import { ErrorBoundary } from "@corabase/ui";
 import { getIconForProperty } from "../../util/property_utils";
 import { isDisabled, isHidden, isReadOnly } from "@corabase/app";
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { PropertyFieldBinding } from "../PropertyFieldBinding";
 import { cls, ExpandablePanel } from "@corabase/ui";
@@ -34,6 +35,8 @@ export function MapFieldBinding({
     context,
     onPropertyChange
 }: FieldProps<MapProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error && !partOfArray ? errorId : undefined;
 
     const expanded = property.admin?.expanded === undefined ? true : property.admin?.expanded;
     const minimalistView = minimalistViewProp || property.admin?.minimalistView;
@@ -90,26 +93,29 @@ export function MapFieldBinding({
     return (
         <ErrorBoundary>
 
-            {!minimalistView && <ExpandablePanel initiallyExpanded={expanded}
-                onExpandedChange={(expanded: boolean) => {
-                    onPropertyChange?.({
-                        admin: { ...property.admin,
-expanded }
-                    });
-                }}
-                innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2 bg-surface-card"}
-                title={<LabelWithIcon
-                    propertyKey={propertyKey}
-                    icon={getIconForProperty(property, "small")}
-                    required={property.validation?.required}
-                    title={property.name ?? (partOfArray ? arrayItemTitle(propertyKey) : propertyKey)}
-                    className={"text-text-secondary dark:text-text-secondary-dark"}/>}>
-                {mapFormView}
-            </ExpandablePanel>}
+            <FieldGroup name={property.name ?? (partOfArray ? arrayItemTitle(propertyKey) : propertyKey)} describedBy={describedBy}>
+                {!minimalistView && <ExpandablePanel initiallyExpanded={expanded}
+                    onExpandedChange={(expanded: boolean) => {
+                        onPropertyChange?.({
+                            admin: { ...property.admin,
+    expanded }
+                        });
+                    }}
+                    innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2 bg-surface-card"}
+                    title={<LabelWithIcon
+                        propertyKey={propertyKey}
+                        icon={getIconForProperty(property, "small")}
+                        required={property.validation?.required}
+                        title={property.name ?? (partOfArray ? arrayItemTitle(propertyKey) : propertyKey)}
+                        className={"text-text-secondary dark:text-text-secondary-dark"}/>}>
+                    {mapFormView}
+                </ExpandablePanel>}
 
-            {minimalistView && mapFormView}
+                {minimalistView && mapFormView}
+            </FieldGroup>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError ?? false}
                 error={error && !partOfArray ? error : undefined}
                 disabled={disabled}

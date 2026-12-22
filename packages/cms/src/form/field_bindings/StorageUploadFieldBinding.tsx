@@ -1,6 +1,6 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { ArrayProperty, StringProperty } from "@corabase/cms-types";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useState, useId } from "react";
 
 import { StorageConfig } from "@corabase/cms-types";
 import type { PreviewSize } from "../../types/components/PropertyPreviewProps";
@@ -70,6 +70,8 @@ export function StorageUploadFieldBinding({
                                               isSubmitting,
                                               disabled: disabledProp
                                           }: FieldProps<StringProperty | ArrayProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     const authController = useAuthController();
 
@@ -112,6 +114,8 @@ export function StorageUploadFieldBinding({
 
             <StorageSourceContext.Provider value={resolvedStorageSource}>
                 <StorageUpload
+                    aria-label={property.name ?? propertyKey}
+                    aria-describedby={describedBy}
                     value={internalValue}
                     name={propertyKey}
                     disabled={disabled}
@@ -126,7 +130,8 @@ export function StorageUploadFieldBinding({
                     multipleFilesSupported={multipleFilesSupported}/>
             </StorageSourceContext.Provider>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                              showError={showError}
                              error={error}
                              disabled={disabled}
@@ -245,6 +250,8 @@ function FileDropComponent({
                                onFileUploadComplete,
                                name,
                                helpText,
+                               ariaLabel,
+                               ariaDescribedBy,
                                isDndItemDragging
                            }: {
     storage: StorageConfig,
@@ -260,6 +267,8 @@ function FileDropComponent({
     onFileUploadComplete: (uploadedPath: string, entry: StorageFieldItem, fileMetadata?: Record<string, unknown>) => Promise<void>,
     name: string,
     helpText: string,
+    ariaLabel?: string,
+    ariaDescribedBy?: string,
     isDndItemDragging?: boolean
 }) {
 
@@ -313,6 +322,12 @@ function FileDropComponent({
     return (
         <div
             {...getRootProps()}
+            // Pressing it opens the file picker. With files in it, it holds
+            // their own buttons, which a button cannot.
+            role={internalValue.length > 0 ? "group" : "button"}
+            aria-label={ariaLabel}
+            aria-describedby={ariaDescribedBy}
+            aria-disabled={disabled || undefined}
             className={cls(
                 fieldBackgroundMixin,
                 disabled ? fieldBackgroundDisabledMixin : fieldBackgroundHoverMixin,
@@ -392,9 +407,15 @@ export interface StorageUploadProps {
     onFilesAdded: (acceptedFiles: File[]) => Promise<void>; // Updated from useStorageUploadController
     storagePathBuilder: (file: File) => string;
     onFileUploadComplete: (uploadedPath: string, entry: StorageFieldItem, fileMetadata?: Record<string, unknown>) => Promise<void>;
+    /** Names the drop zone, which takes the focus. */
+    "aria-label"?: string;
+    /** The id of the text that describes it: the error under the field. */
+    "aria-describedby"?: string;
 }
 
 export function StorageUpload({
+                                  "aria-label": ariaLabel,
+                                  "aria-describedby": ariaDescribedBy,
                                   property,
                                   name,
                                   value, // This is internalValue from useStorageUploadController
@@ -504,6 +525,8 @@ export function StorageUpload({
         onFileUploadComplete,
         name,
         helpText,
+        ariaLabel,
+        ariaDescribedBy,
         isDndItemDragging // Pass this down
     };
 

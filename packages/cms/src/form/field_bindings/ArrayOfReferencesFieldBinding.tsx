@@ -1,10 +1,11 @@
 import { useEntitySelectionDialog } from "../../hooks/useSelectionDialog";
 
 import type { FieldProps } from "@corabase/cms-types";
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useId } from "react";
 import { RowReference, AdminRow } from "@corabase/cms-types";
 import { ReferencePreview } from "../../preview";
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { ArrayContainer, ArrayEntryParams } from "../../components/ArrayContainer";
 import { getIconForProperty } from "../../util/property_utils";
@@ -38,6 +39,8 @@ export function ArrayOfReferencesFieldBinding({
     setValue,
     setFieldValue
 }: ArrayOfReferencesFieldProps) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
     // The stored entries, each a reference; a position that holds something
     // else is a broken entry, kept in place so the list's indices still match.
     const references = useMemo(
@@ -151,18 +154,21 @@ export function ArrayOfReferencesFieldBinding({
     return (
         <>
 
-            {!minimalistView &&
-                <ExpandablePanel
-                    titleClassName={fieldBackgroundMixin}
-                    innerClassName={cls("px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2", fieldBackgroundMixin)}
-                    initiallyExpanded={expanded}
-                    title={title}>
-                    {body}
-                </ExpandablePanel>}
+            <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
+                {!minimalistView &&
+                    <ExpandablePanel
+                        titleClassName={fieldBackgroundMixin}
+                        innerClassName={cls("px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2", fieldBackgroundMixin)}
+                        initiallyExpanded={expanded}
+                        title={title}>
+                        {body}
+                    </ExpandablePanel>}
 
-            {minimalistView && body}
+                {minimalistView && body}
+            </FieldGroup>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}

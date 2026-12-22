@@ -1,6 +1,6 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { ArrayProperty, Property } from "@corabase/cms-types";
-import React, { useCallback } from "react";
+import React, { useCallback, useId } from "react";
 
 ;
 import { FieldHelperText } from "../components/FieldHelperText";
@@ -30,6 +30,8 @@ export function MultiSelectFieldBinding({
     size = "large",
     autoFocus
 }: FieldProps<ArrayProperty, unknown, Record<string, unknown>>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     const of = property.of;
     if (!of) {
@@ -92,6 +94,8 @@ export function MultiSelectFieldBinding({
                 // so without this the name is whatever chips happen to be
                 // selected — and nothing at all on an empty field.
                 aria-label={property.name ?? propertyKey}
+                aria-describedby={describedBy}
+                error={describedBy !== undefined}
                 value={validValue ? value.flatMap((v) => v === null || v === undefined ? [] : [String(v)]) : []}
                 disabled={disabled}
                 modalPopover={true}
@@ -116,7 +120,8 @@ export function MultiSelectFieldBinding({
                     </MultiSelectItem>))}
             </MultiSelect>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}

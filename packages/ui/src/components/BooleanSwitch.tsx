@@ -46,6 +46,8 @@ export type BooleanSwitchProps = {
     "aria-label"?: string;
     /** The id of the element whose text names the switch. */
     "aria-labelledby"?: string;
+    /** The id of the text that describes the control — the error under it, a hint. */
+    "aria-describedby"?: string;
     id?: string;
 } & ({
     allowIndeterminate: true;

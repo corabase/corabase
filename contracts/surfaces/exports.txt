@@ -1127,7 +1127,7 @@ type ContainerProps { children, className, maxWidth, style }
 type ControlSize
 type CorabaseThemeContrast
 type DateTimeFieldMode
-type DateTimeFieldProps { aria-label, className, clearable, disabled, error, inputClassName, inputRef, invisible, label, locale, mode, onChange, pickerButton, size, style, timezone, value }
+type DateTimeFieldProps { aria-describedby, aria-label, className, clearable, disabled, error, inputClassName, inputRef, invisible, label, locale, mode, onChange, pickerButton, size, style, timezone, value }
 type DialogContentProps
 type DialogProps { aria-describedby, children, className, containerClassName, disableInitialFocus, dismissOnBackdrop, fullHeight, fullScreen, fullWidth, initialFocus, maxWidth, modal, onCloseAutoFocus, onEscapeKeyDown, onInteractOutside, onOpenAutoFocus, onOpenChange, onPointerDownOutside, open, portalContainer, scrollable }
 type FileUploadProps { accept, disabled, maxFiles, maxSize, onFilesAdded, onFilesRejected, preventDropOnDocument, size, title, uploadDescription }
@@ -1160,7 +1160,7 @@ type PopoverSide
 type ResizablePanelsProps { animateLayout, className, dividerAriaLabel, firstPanel, minPanelSizePx, onPanelSizeChange, orientation, panelSizePercent, secondPanel, showFirstPanel, showSecondPanel, stacked }
 type SelectGroupProps { children, className, label }
 type SelectItemProps { children, className, disabled, textValue, value }
-type SelectProps { aria-label, chevron, children, className, dataType, disabled, endAdornment, error, fullWidth, id, inputClassName, inputRef, invisible, label, labelPlacement, name, onChange, onOpenChange, onValueChange, open, padding, placeholder, portalContainer, position, renderValue, size, triggerContent, value, viewportClassName }
+type SelectProps { aria-describedby, aria-label, chevron, children, className, dataType, disabled, endAdornment, error, fullWidth, id, inputClassName, inputRef, invisible, label, labelPlacement, name, onChange, onOpenChange, onValueChange, open, padding, placeholder, portalContainer, position, renderValue, size, triggerContent, value, viewportClassName }
 type SelectValue
 type SeriesColor
 type SkeletonProps { className, height, width }

@@ -1,12 +1,13 @@
 import { useEntitySelectionDialog } from "../../hooks/useSelectionDialog";
 
 import type { FieldProps } from "@corabase/cms-types";
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useId } from "react";
 
 import { RowReference, AdminRow } from "@corabase/cms-types";
 import { ErrorView } from "@corabase/app";
 import { ReadOnlyFieldBinding } from "./ReadOnlyFieldBinding";
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { EntityPreviewContainer } from "../../components/EntityPreviewBinding";
 import { ReferencePreview } from "../../preview";
@@ -50,6 +51,8 @@ function ReferenceFieldBindingInternal({
     hideLabel,
     size = "medium"
 }: FieldProps<ReferenceProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
     if (!property.path) {
         throw new Error("Property path is required for ReferenceFieldBinding");
     }
@@ -103,7 +106,7 @@ function ReferenceFieldBindingInternal({
             {!collection && <ErrorView
                 error={"The specified collection does not exist. Check console"}/>}
 
-            {collection && <>
+            {collection && <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
 
                 {refValue && <ReferencePreview
                     disabled={!property.path}
@@ -128,9 +131,10 @@ function ReferenceFieldBindingInternal({
                         {t("edit_name", { name: property.name ?? propertyKey }).toUpperCase()}
                     </EntityPreviewContainer>
                 </div>}
-            </>}
+            </FieldGroup>}
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}

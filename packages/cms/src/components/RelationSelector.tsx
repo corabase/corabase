@@ -168,6 +168,10 @@ export interface RelationSelectorProps {
      * single relations, and wrapping `Chip variant="dot"` pills for multi-relations.
      */
     inspector?: boolean;
+    /** Names the field; its trigger is announced as this and what it holds. */
+    "aria-label"?: string;
+    /** The id of the text that describes the field: the error under it. */
+    "aria-describedby"?: string;
 }
 
 export const RelationSelector = React.forwardRef<
@@ -199,7 +203,9 @@ export const RelationSelector = React.forwardRef<
             open: openProp,
             onOpenChange,
             triggerContent,
-            anchorRef
+            anchorRef,
+            "aria-label": ariaLabel,
+            "aria-describedby": ariaDescribedBy
         },
         ref
     ) => {
@@ -822,9 +828,13 @@ relation } as RelationItem;
                                     aria-expanded={isPopoverOpen}
                                     // Named by what the field shows, as the
                                     // text inside a button would name it.
-                                    aria-labelledby={showsItems
-                                        ? selectedItems.map((_, index) => itemId(index)).join(" ")
-                                        : `${fieldId}-empty`}
+                                    id={`${fieldId}-trigger`}
+                                    aria-label={ariaLabel}
+                                    aria-labelledby={[
+                                        ...(ariaLabel ? [`${fieldId}-trigger`] : []),
+                                        ...(showsItems ? selectedItems.map((_, index) => itemId(index)) : [`${fieldId}-empty`])
+                                    ].join(" ")}
+                                    aria-describedby={ariaDescribedBy}
                                     data-relation-selector-trigger
                                     disabled={disabled}
                                     onClick={toggleOpen}

@@ -89,6 +89,8 @@ interface MultiSelectProps<T extends MultiSelectValue = string> {
      * property's type icon.
      */
     "aria-label"?: string;
+    /** The id of the text that describes the control — the error under it, a hint. */
+    "aria-describedby"?: string;
 }
 
 /**
@@ -144,7 +146,8 @@ export const MultiSelect = React.forwardRef<
             open,
             onOpenChange,
             portalContainer,
-            "aria-label": ariaLabel
+            "aria-label": ariaLabel,
+            "aria-describedby": ariaDescribedBy
         },
         ref
     ) => {
@@ -343,6 +346,7 @@ export const MultiSelect = React.forwardRef<
             type: "button" as const,
             disabled,
             "aria-invalid": error || undefined,
+            "aria-describedby": ariaDescribedBy,
             "aria-label": ariaLabel ?? (typeof label === "string" ? label : undefined),
             onClick: handleTogglePopover
         };

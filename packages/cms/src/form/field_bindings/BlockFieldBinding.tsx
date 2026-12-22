@@ -1,10 +1,11 @@
 import type { FieldProps, FormContext, PropertyFieldBindingProps } from "../../types/fields";
 import type { ArrayProperty, Property } from "@corabase/cms-types";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState, useId } from "react";
 
 import { FormexController, getIn, useFormexGetter, useFormexSelector } from "@corabase/forms";
 
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { PropertyFieldBinding } from "../PropertyFieldBinding";
 import { EnumValuesChip } from "../../preview";
@@ -40,6 +41,8 @@ export function BlockFieldBinding({
                                       context,
                                       disabled
                                   }: FieldProps<ArrayProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     const minimalistView = minimalistViewProp || property.admin?.minimalistView;
     const { t } = useTranslation();
@@ -100,17 +103,20 @@ export function BlockFieldBinding({
 
         <>
 
-            {!minimalistView &&
-                <ExpandablePanel
-                    innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2"}
-                    initiallyExpanded={expanded}
-                    title={title}>
-                    {body}
-                </ExpandablePanel>}
+            <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
+                {!minimalistView &&
+                    <ExpandablePanel
+                        innerClassName={"px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2"}
+                        initiallyExpanded={expanded}
+                        title={title}>
+                        {body}
+                    </ExpandablePanel>}
 
-            {minimalistView && body}
+                {minimalistView && body}
+            </FieldGroup>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                              showError={showError}
                              error={error}
                              disabled={disabled}

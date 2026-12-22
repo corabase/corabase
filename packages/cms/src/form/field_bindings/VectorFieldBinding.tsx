@@ -2,7 +2,7 @@ import { useTranslation } from "@corabase/app";
 import type { FieldProps } from "@corabase/cms-types";
 import type { VectorProperty } from "@corabase/cms-types";
 import { Vector } from "@corabase/cms-types";
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useId } from "react";
 import {
     Button,
     CheckIcon,
@@ -17,6 +17,7 @@ import {
     Typography
 } from "@corabase/ui";
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { getIconForProperty } from "../../util/property_utils";
 import { useFormPendingEdits, useFormSettled } from "../form_pending_edits";
@@ -89,6 +90,8 @@ export function VectorFieldBinding({
     const [refusedText, setRefusedText] = useState<string | undefined>(undefined);
     const invalidEntry = isEditing ? notANumber(textValue) : undefined;
     const isInvalid = invalidEntry !== undefined;
+    const errorId = useId();
+    const textErrorId = useId();
     const textError = isInvalid && refusedText === textValue
         ? t("vector_not_a_number", { text: invalidEntry })
         : undefined;
@@ -171,97 +174,101 @@ export function VectorFieldBinding({
                 {label}
             </div>}
 
-            <div className="w-full">
-                {!isEditing ? (
-                    /* Compact Preview Card */
-                    <div className={cls("flex flex-col gap-3 p-4 rounded-xl border bg-surface-field transition-all duration-200", defaultBorderMixin)}>
-                        <div className="flex items-center justify-between flex-wrap gap-2">
-                            <div className="flex items-center gap-2.5">
-                                {/* Status Dot */}
-                                <div className={`w-2.5 h-2.5 rounded-full ${isPopulated ? "bg-emerald-500 animate-pulse" : "bg-surface-300 dark:bg-surface-600"}`} />
-                                <span className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
-                                    {isPopulated ? `${arrayValue.length} Dimensions` : "Empty Vector"}
-                                </span>
-                                {isPopulated && (
-                                    <span className="text-xs text-text-secondary dark:text-text-secondary-dark px-2 py-0.5 rounded-full bg-surface-raised font-medium">
-                                        Embedding
+            <FieldGroup name={property.name ?? propertyKey} describedBy={showError && error ? errorId : undefined}>
+                <div className="w-full">
+                    {!isEditing ? (
+                        /* Compact Preview Card */
+                        <div className={cls("flex flex-col gap-3 p-4 rounded-xl border bg-surface-field transition-all duration-200", defaultBorderMixin)}>
+                            <div className="flex items-center justify-between flex-wrap gap-2">
+                                <div className="flex items-center gap-2.5">
+                                    {/* Status Dot */}
+                                    <div className={`w-2.5 h-2.5 rounded-full ${isPopulated ? "bg-emerald-500 animate-pulse" : "bg-surface-300 dark:bg-surface-600"}`} />
+                                    <span className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+                                        {isPopulated ? `${arrayValue.length} Dimensions` : "Empty Vector"}
                                     </span>
-                                )}
+                                    {isPopulated && (
+                                        <span className="text-xs text-text-secondary dark:text-text-secondary-dark px-2 py-0.5 rounded-full bg-surface-raised font-medium">
+                                            Embedding
+                                        </span>
+                                    )}
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                    {isPopulated && (
+                                        <Button
+                                            variant="text"
+                                            size="small"
+                                            onClick={() => setShowValues(!showValues)}
+                                            startIcon={showValues ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
+                                        >
+                                            {showValues ? "Hide values" : "Show values"}
+                                        </Button>
+                                    )}
+                                    {!disabled && (
+                                        <Button
+                                            variant="outlined"
+                                            size="small"
+                                            onClick={startEditing}
+                                            startIcon={<PencilIcon size={14} />}
+                                        >
+                                            {isPopulated ? "Edit values" : "Add values"}
+                                        </Button>
+                                    )}
+                                    {isPopulated && !disabled && (
+                                        <IconButton aria-label={t("clear")} size="small" onClick={handleClearClick} className="text-text-secondary hover:text-red-500">
+                                            <Trash2Icon size={14} />
+                                        </IconButton>
+                                    )}
+                                </div>
                             </div>
 
-                            <div className="flex items-center gap-2">
-                                {isPopulated && (
-                                    <Button
-                                        variant="text"
-                                        size="small"
-                                        onClick={() => setShowValues(!showValues)}
-                                        startIcon={showValues ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
-                                    >
-                                        {showValues ? "Hide values" : "Show values"}
-                                    </Button>
-                                )}
-                                {!disabled && (
-                                    <Button
-                                        variant="outlined"
-                                        size="small"
-                                        onClick={startEditing}
-                                        startIcon={<PencilIcon size={14} />}
-                                    >
-                                        {isPopulated ? "Edit values" : "Add values"}
-                                    </Button>
-                                )}
-                                {isPopulated && !disabled && (
-                                    <IconButton aria-label={t("clear")} size="small" onClick={handleClearClick} className="text-text-secondary hover:text-red-500">
-                                        <Trash2Icon size={14} />
-                                    </IconButton>
-                                )}
+                            {/* Collapsible scrollable numbers list */}
+                            {showValues && isPopulated && (
+                                <div className="mt-1 p-3 rounded-lg bg-surface-well border border-hairline max-h-36 overflow-y-auto font-mono text-xs leading-relaxed text-text-secondary dark:text-text-secondary-dark break-all selection:bg-primary/20">
+                                    {arrayValue.join(", ")}
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        /* Editing View: Text Input */
+                        <div className={cls("flex flex-col gap-2 p-4 rounded-xl border bg-surface-field", defaultBorderMixin)}>
+                            <TextField
+                                size={size}
+                                aria-label={`${property.name ?? propertyKey} vector values`}
+                                value={textValue}
+                                onChange={onChange}
+                                autoFocus={true}
+                                placeholder={`e.g., 0.15, -0.42, 0.88 (Requires ${property.dimensions} dimensions)`}
+                                disabled={disabled}
+                                aria-describedby={textError ? textErrorId : (showError && error ? errorId : undefined)}
+                                error={textError !== undefined || (showError ? !!error : undefined)}
+                                inputClassName={error ? "text-red-500 dark:text-red-600 font-mono text-xs" : "font-mono text-xs"}
+                            />
+                            {textError && <Typography id={textErrorId} variant="caption" color="error" component="div" role="alert">{textError}</Typography>}
+                            <div className="flex justify-end gap-2 mt-2">
+                                <Button
+                                    variant="outlined"
+                                    size="small"
+                                    onClick={cancelEditing}
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    variant="filled"
+                                    size="small"
+                                    onClick={finishEditing}
+                                    startIcon={<CheckIcon size={14} />}
+                                >
+                                    Done
+                                </Button>
                             </div>
                         </div>
-
-                        {/* Collapsible scrollable numbers list */}
-                        {showValues && isPopulated && (
-                            <div className="mt-1 p-3 rounded-lg bg-surface-well border border-hairline max-h-36 overflow-y-auto font-mono text-xs leading-relaxed text-text-secondary dark:text-text-secondary-dark break-all selection:bg-primary/20">
-                                {arrayValue.join(", ")}
-                            </div>
-                        )}
-                    </div>
-                ) : (
-                    /* Editing View: Text Input */
-                    <div className={cls("flex flex-col gap-2 p-4 rounded-xl border bg-surface-field", defaultBorderMixin)}>
-                        <TextField
-                            size={size}
-                            aria-label={`${property.name ?? propertyKey} vector values`}
-                            value={textValue}
-                            onChange={onChange}
-                            autoFocus={true}
-                            placeholder={`e.g., 0.15, -0.42, 0.88 (Requires ${property.dimensions} dimensions)`}
-                            disabled={disabled}
-                            error={textError !== undefined || (showError ? !!error : undefined)}
-                            inputClassName={error ? "text-red-500 dark:text-red-600 font-mono text-xs" : "font-mono text-xs"}
-                        />
-                        {textError && <Typography variant="caption" color="error" component="div" role="alert">{textError}</Typography>}
-                        <div className="flex justify-end gap-2 mt-2">
-                            <Button
-                                variant="outlined"
-                                size="small"
-                                onClick={cancelEditing}
-                            >
-                                Cancel
-                            </Button>
-                            <Button
-                                variant="filled"
-                                size="small"
-                                onClick={finishEditing}
-                                startIcon={<CheckIcon size={14} />}
-                            >
-                                Done
-                            </Button>
-                        </div>
-                    </div>
-                )}
-            </div>
+                    )}
+                </div>
+            </FieldGroup>
 
             <FieldHelperText
+                id={errorId}
                 includeDescription={includeDescription}
                 showError={showError}
                 error={error}

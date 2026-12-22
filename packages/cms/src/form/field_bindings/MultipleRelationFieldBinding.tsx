@@ -2,8 +2,9 @@ import { useEntitySelectionDialog } from "../../hooks/useSelectionDialog";
 import type { FieldProps } from "@corabase/cms-types";
 import type { RelationProperty } from "@corabase/cms-types";
 import { getDataSourceCapabilities } from "@corabase/types";
-import React, { useCallback } from "react";
+import React, { useCallback, useId } from "react";
 import { FieldHelperText } from "../components/FieldHelperText";
+import { FieldGroup } from "../components/FieldGroup";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { ArrayContainer, ArrayEntryParams } from "../../components/ArrayContainer";
 import { getIconForProperty } from "../../util/property_utils";
@@ -34,6 +35,8 @@ export function MultipleRelationFieldBinding({
     setFieldValue,
     context
 }: FieldProps<RelationProperty>) {
+    const errorId = useId();
+    const describedBy = showError && error ? errorId : undefined;
 
     const value = Array.isArray(valueProp) ? valueProp : [];
     const { t } = useTranslation();
@@ -153,14 +156,17 @@ export function MultipleRelationFieldBinding({
     return (
         <>
 
-            <ExpandablePanel
-                titleClassName={fieldBackgroundMixin}
-                innerClassName={cls("px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2", fieldBackgroundMixin)}
-                title={title}>
-                {body}
-            </ExpandablePanel>
+            <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
+                <ExpandablePanel
+                    titleClassName={fieldBackgroundMixin}
+                    innerClassName={cls("px-2 md:px-4 pb-2 md:pb-4 pt-1 md:pt-2", fieldBackgroundMixin)}
+                    title={title}>
+                    {body}
+                </ExpandablePanel>
+            </FieldGroup>
 
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                includeDescription={includeDescription}
                 showError={showError}
                 error={error}
                 disabled={disabled}
