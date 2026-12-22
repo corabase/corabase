@@ -23,7 +23,7 @@ import {
 } from "@corabase/server/functions";
 import { STAGE_SCOPE } from "../config/access";
 import type { ReviewConfig } from "../config/types";
-import { createReviewService, type ReviewCaller } from "./service";
+import { createReviewService, type ReviewCaller, type RowReader } from "./service";
 import { createStagedChangeStore, isStagedChangeId, type SqlExecutor } from "./store";
 
 const DEFAULT_PAGE = 50;
@@ -38,12 +38,24 @@ export interface ReviewFunctionOptions {
      * or in a test.
      */
     sql?: SqlExecutor;
+    /**
+     * How the server reads the rows changes are compared with. Defaults to
+     * `corabase.dataAsAdmin` of the backend serving the request.
+     */
+    rows?: RowReader;
 }
 
 type ReviewContext = Context<HonoEnv>;
 
 /** The owner connection of the backend serving the request. */
 export const backendSql: SqlExecutor = (query, params) => corabase.sql(query, params ? { params } : undefined);
+
+/** The rows of the backend serving the request, read as its service identity. */
+export const backendRows: RowReader = {
+    one: (slug, id, include) => corabase.dataAsAdmin.table(slug).findById(id, { include }),
+    many: async (slug, primaryKey, ids, include) =>
+        (await corabase.dataAsAdmin.table(slug).find({ where: { [primaryKey]: ["in", ids] }, limit: ids.length, include })).data
+};
 
 /** A body as an object, or a 400. */
 async function jsonBody(c: ReviewContext): Promise<Record<string, unknown>> {
@@ -85,7 +97,8 @@ function callerOf(c: ReviewContext): ReviewCaller {
         ids: apiKey ? [user.uid, apiKey.id] : [user.uid],
         automated: apiKey !== undefined,
         driver: requireDriver(c),
-        tables: c.get("services")?.tables()
+        tables: c.get("services")?.tables(),
+        provision: c.get("services")?.provision
     };
 }
 
@@ -116,7 +129,7 @@ function callerOf(c: ReviewContext): ReviewCaller {
  * @group Review
  */
 export function reviewFunction(config: ReviewConfig, options: ReviewFunctionOptions = {}): Hono<HonoEnv> {
-    const service = createReviewService(config, createStagedChangeStore(options.sql ?? backendSql));
+    const service = createReviewService(config, createStagedChangeStore(options.sql ?? backendSql), options.rows ?? backendRows);
 
     return defineFunction((app) => {
         app.post("/changes", async (c) => {

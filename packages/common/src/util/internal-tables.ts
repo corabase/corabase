@@ -143,7 +143,9 @@ export const AUTH_USERS_TABLE = { schema: "cora", table: "users" } as const;
  * Corabase's tables the request roles are kept off in the `cora` schema only,
  * besides {@link CORABASE_INTERNAL_TABLES}: the auth user table, and the
  * stores of the OAuth server in front of `/mcp` — client secrets, live
- * authorization codes, refresh tokens, consents, pending confirmations.
+ * authorization codes, refresh tokens, consents, pending confirmations — and
+ * the review plugin's queue, which holds other callers' proposals and the rows
+ * they were made against.
  *
  * Named by schema because a project's own `public.users` is its data. The
  * MCP store revokes its tables when it creates them, but only on a boot with
@@ -157,7 +159,8 @@ export const CORA_SCHEMA_WITHHELD_TABLES: readonly string[] = [
     "oauth_authorization_codes",
     "oauth_refresh_tokens",
     "oauth_consents",
-    "mcp_confirmations"
+    "mcp_confirmations",
+    "staged_changes"
 ];
 
 /**

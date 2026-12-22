@@ -91,6 +91,8 @@ export interface McpToolContext {
      */
     tables: readonly TableDescriptor[];
     caller: McpCaller;
+    /** `false` on a backend that may not change its database's schema (`provision: false`). */
+    provision?: boolean;
     /**
      * The deployment's auth adapter. The auth table's rows are the users, so
      * the write tools hand a write to one to it, as REST and `/admin/users`

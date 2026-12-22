@@ -40,7 +40,9 @@ const [orders, invoices, projects, sites, members, users] = compileTables([
             name: col.text()
         },
         tenant: { field: "org", from: { membership: { table: "members", userField: "user", tenantField: "org" } } },
-        rls: "admin-only"
+        rls: [{ name: "projects_staff",
+operations: ["select", "insert", "update", "delete"],
+roles: ["agent", "ops"] }]
     }),
     defineTable("sites", {
         columns: {
@@ -86,12 +88,13 @@ function memoryStore(): { sql: SqlExecutor; rows: Map<string, Record<string, unk
                 operation: params[1],
                 target_record_id: params[2],
                 before_data: params[3],
-                proposed_data: params[4],
+                baseline_data: params[4],
+                proposed_data: params[5],
                 status: "pending",
-                actor_type: params[5],
-                actor_id: params[6],
-                actor_label: params[7],
-                reason: params[8],
+                actor_type: params[6],
+                actor_id: params[7],
+                actor_label: params[8],
+                reason: params[9],
                 reviewed_by: null,
                 reviewed_at: null,
                 review_note: null,
@@ -99,6 +102,9 @@ function memoryStore(): { sql: SqlExecutor; rows: Map<string, Record<string, unk
             };
             rows.set(id, row);
             return [{ ...row }];
+        }
+        if (text.includes("WHERE actor_id = $1 AND status = 'pending'")) {
+            return [{ total: [...rows.values()].filter(row => row.actor_id === params[0] && row.status === "pending").length }];
         }
         if (text.startsWith("SELECT") && text.includes("WHERE id = ANY")) {
             const ids = params[0];
@@ -153,10 +159,11 @@ rows };
  * `duringBatch` is a write that lands after the pre-check and before the batch.
  */
 function fakeDriver(
-    table: Map<string, Record<string, unknown>>,
+    table: { get(id: string): Record<string, unknown> | undefined; values(): Iterable<Record<string, unknown>> },
     writes: BatchWriteProps[],
     duringBatch?: () => void,
-    memberships: Record<string, unknown>[] = []
+    memberships: Record<string, unknown>[] = [],
+    afterBatch?: () => void
 ): DataDriver {
     const driver: DataDriver = {
         key: "fake",
@@ -191,10 +198,19 @@ function fakeDriver(
                 }
             }
             writes.push({ operations: props.operations });
+            afterBatch?.();
             return props.operations.map(() => null);
         }
     };
     return driver;
+}
+
+/** An invoice as the Postgres driver hands it to these roles. */
+function readInvoice(row: Record<string, unknown>, roles: string[]): Record<string, unknown> {
+    if (roles.includes("finance") || roles.includes("admin")) return row;
+    const { margin: _hidden, ...rest } = row;
+    return "iban" in rest ? { ...rest,
+iban: `****${String(rest.iban).slice(-4)}` } : rest;
 }
 
 /** What the functions router puts on a request, as much of it as the review function reads. */
@@ -221,6 +237,8 @@ describe("reviewFunction", () => {
     let writes: BatchWriteProps[];
     /** A write that lands between the approval's pre-check and its batch, when a test sets one. */
     let duringBatch: (() => void) | undefined;
+    /** What happens once the batch is committed, before its answer arrives. */
+    let afterBatch: (() => void) | undefined;
     /** The callers whose row-level security hides every row. */
     let hiddenFrom: Set<string>;
     let memberships: Record<string, unknown>[];
@@ -253,6 +271,7 @@ roles: ["admin"] };
     function appFor(review: ReviewConfig = config, tables: TableDescriptor[] = [orders, invoices, projects, sites, members, users]) {
         const app = new Hono<TestEnv>();
         let caller: Caller = agent;
+        const invoiceReads = "invoices" in review.collections;
         app.onError((error) => {
             const status = "statusCode" in error && typeof error.statusCode === "number" ? error.statusCode : 500;
             const code = "code" in error && typeof error.code === "string" ? error.code : "INTERNAL";
@@ -269,11 +288,23 @@ roles: caller.roles });
             if (caller.apiKey) c.set("apiKey", caller.apiKey);
             c.set("services", { tables: () => tables });
             // What the caller's own row-level security hands them, when a test narrows it.
-            const reads = hiddenFrom.has(caller.uid) ? new Map<string, Record<string, unknown>>() : table;
-            c.set("driver", fakeDriver(reads, writes, duringBatch, memberships));
+            // Column rules apply to it, as the Postgres driver applies them.
+            const { uid, roles } = caller;
+            const reads = {
+                get: (id: string) => {
+                    const row = hiddenFrom.has(uid) ? undefined : table.get(id);
+                    return row && (invoiceReads ? readInvoice(row, roles) : row);
+                },
+                values: () => hiddenFrom.has(uid) ? [] : [...table.values()].map(row => invoiceReads ? readInvoice(row, roles) : row)
+            };
+            c.set("driver", fakeDriver(reads, writes, duringBatch, memberships, () => afterBatch?.()));
             await next();
         });
-        app.route("/", reviewFunction(review, { sql: store.sql }));
+        app.route("/", reviewFunction(review, { sql: store.sql,
+rows: {
+            one: async (_slug, id) => table.get(id),
+            many: async (_slug, _key, ids) => ids.map(id => table.get(id)).filter(row => row !== undefined)
+        } }));
         return {
             as(next: Caller) {
                 caller = next;
@@ -307,6 +338,7 @@ total: json.meta.total };
         store = memoryStore();
         writes = [];
         duringBatch = undefined;
+        afterBatch = undefined;
         hiddenFrom = new Set();
         memberships = [];
         table = new Map([[ROW, { id: ROW,
@@ -664,7 +696,8 @@ roles: ["finance"] }).call(`/changes/${staged.data!.id}/approve`, {})).status).t
         it("keeps a masked column out of the snapshot, so a reviewer who reads it can still approve", async () => {
             table = new Map([[ROW, { id: ROW,
 total: 1,
-iban: "****1234" }]]);
+iban: "DE001234",
+margin: 7 }]]);
             const app = appFor(reviewing("invoices"));
             const staged = await app.as(agent).call("/changes", { collection: "invoices",
 operation: "update",
@@ -672,11 +705,6 @@ recordId: ROW,
 data: { total: 2 } });
             expect(staged.data!.before_data).toEqual({ id: ROW,
 total: 1 });
-            // The reviewer's read is the value itself, not the mask.
-            table.set(ROW, { id: ROW,
-total: 1,
-iban: "DE001234",
-margin: 7 });
             expect((await app.as({ uid: "finance-user",
 roles: ["finance"] }).call(`/changes/${staged.data!.id}/approve`, {})).status).toBe(200);
         });
@@ -769,6 +797,20 @@ roles: ["ops"] };
             expect((await api.as(rival).list()).total).toBe(0);
             expect(await api.as(rival).call(`/changes/${staged.data!.id}/approve`, {})).toMatchObject({ status: 404 });
         });
+    });
+
+    // Not fixed: docs/plans/REVIEW-APPROVAL-CRASH-WINDOW.md says what it takes.
+    it.failing("applies an insert once when the answer to its commit is lost", async () => {
+        const app = appFor();
+        const staged = await propose(app, agent, { operation: "insert",
+data: { total: 12 } });
+        afterBatch = () => {
+            afterBatch = undefined;
+            throw new Error("Connection terminated unexpectedly");
+        };
+        expect((await app.as(ops).call(`/changes/${staged.data!.id}/approve`, {})).status).toBe(500);
+        await app.as(ops).call(`/changes/${staged.data!.id}/approve`, {});
+        expect(writes).toHaveLength(1);
     });
 
     it("applies a change approved twice at once a single time", async () => {

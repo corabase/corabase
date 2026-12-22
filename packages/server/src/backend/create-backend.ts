@@ -1672,7 +1672,8 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         rateLimitStore: sharedRateLimitStore,
         clientAddress: requestClientAddress,
         apiKeyStore,
-        tables: () => tableRegistry.list()
+        tables: () => tableRegistry.list(),
+        provision: !provision.off
     };
     /**
      * Every route group's first middleware: this backend's services on the
@@ -2058,6 +2059,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             // serializer `GET /schema/tables` serves; the registry, so a
             // schema change after boot reaches the next call.
             getTables: () => tableRegistry.list(),
+            provision: !provision.off,
             // How the views and describe_table present the tables: the
             // workspace's UI preferences and the caller's own, read as
             // `/api/admin/ui-config` reads them. A key is not a person, and

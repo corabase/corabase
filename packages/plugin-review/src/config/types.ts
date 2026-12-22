@@ -147,7 +147,9 @@ export interface ReviewConfig {
      * Let a caller approve a change they proposed themselves (the same user
      * id, or the same API key). Off by default: such an approval answers
      * `403 SELF_APPROVAL`, so every applied change was seen by a second
-     * principal. Rejecting, which withdraws a proposal, is always allowed.
+     * principal. A reviewer may reject their own proposal either way. Someone
+     * who only proposes cannot withdraw one: deciding, either way, takes a
+     * reviewer role.
      *
      * A personal API key acts as its owner, so a change proposed with a
      * personal key is recorded under the key's id, and its owner signed in to
@@ -156,6 +158,14 @@ export interface ReviewConfig {
      * @default false
      */
     allowSelfApproval?: boolean;
+    /**
+     * How many changes one proposer (a key, a person, an assistant) may have
+     * waiting at a time. The next one answers `429 TOO_MANY_PENDING` until some
+     * are decided, so a runaway agent cannot bury the queue.
+     *
+     * @default 200
+     */
+    maxPendingPerProposer?: number;
 }
 
 /** The write a staged change proposes. @group Review */

@@ -45,13 +45,20 @@ const reviewPlugin = useReviewPlugin(review);
   and generated columns, `access.write`, column validation, field operations),
   with the proposer's roles when it is proposed and the reviewer's when it is
   approved. An update or delete is applied only while its row still holds what
-  the proposer saw; otherwise the approval answers `409 STALE_CHANGE` and the
+  the proposer saw, the links of each relation it sets included; otherwise the approval answers `409 STALE_CHANGE` and the
   change stays pending, flagged in the queue with the columns that moved. The
   auth table cannot be staged.
 - **Who sees it:** a reviewer who can read the row, through their own row-level
-  security. An insert into a table with a tenant is seen by its proposer's
-  tenant. A change that sets a column the reviewer may not read answers
-  `403 CHANGE_NOT_FULLY_VISIBLE`.
+  security. An insert is seen by those whose rules would show them the
+  proposed row, and by administrators alone when that takes the database to
+  decide. In a table with a tenant it is seen by its proposer's tenant. A
+  change that sets a column the reviewer may not read, or replaces links they
+  cannot see, answers `403 CHANGE_NOT_FULLY_VISIBLE`.
+- **How many wait:** 200 changes for each proposer, then `429 TOO_MANY_PENDING`
+  (`maxPendingPerProposer`).
+- **Where they wait:** `cora.staged_changes`, created on first use. With
+  `CORABASE_PROVISION=false` it is not created: a missing table answers
+  `503 REVIEW_STORE_MISSING`.
 - **Over MCP:** `mcp: { extraTools: reviewTools(review) }` adds `propose_change`
   and `list_proposed_changes` to `/mcp`, for a connection holding `data:stage`.
 - **Who decides:** a signed-in person. A decision made with an API key answers

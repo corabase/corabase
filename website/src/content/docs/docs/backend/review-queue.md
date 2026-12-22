@@ -73,6 +73,31 @@ The file name is the function's name, so its routes answer under `/api/functions
 
 `cora.staged_changes` is created on first use. The end-user database role holds nothing on it, so proposals are read and decided through the plugin alone.
 
+A backend with [`CORABASE_PROVISION=false`](/docs/getting-started/configuration) creates nothing, and answers `503 REVIEW_STORE_MISSING` until the table is there. Create it as the role that owns the `cora` schema, and let the backend's role select, insert and update it:
+
+```sql
+CREATE TABLE cora.staged_changes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    collection_slug TEXT NOT NULL,
+    operation TEXT NOT NULL CHECK (operation IN ('insert', 'update', 'delete')),
+    target_record_id TEXT,
+    before_data JSONB,
+    baseline_data JSONB,
+    proposed_data JSONB,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    actor_type TEXT NOT NULL DEFAULT 'api_key',
+    actor_id TEXT,
+    actor_label TEXT,
+    reason TEXT,
+    reviewed_by TEXT,
+    reviewed_at TIMESTAMPTZ,
+    review_note TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_staged_changes_lookup ON cora.staged_changes (collection_slug, status, created_at DESC);
+REVOKE ALL ON cora.staged_changes FROM cora_user;
+```
+
 ### Give the agent a key that can only propose
 
 `data:stage` lets a credential propose changes and nothing else. REST, bulk, batch, realtime and MCP writes need `data:write` or `data:delete`, so a key without them is refused at each with `403 SCOPE_MISSING`. Narrow it to a table the way every data scope is narrowed. `ADMIN_TOKEN` is an administrator's access token:
@@ -84,6 +109,8 @@ curl -X POST "$CORABASE_URL/api/admin/api-keys" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
   -d '{ "name": "outreach-agent", "scopes": ["data:read:orders", "data:stage:orders"], "roles": ["agent"] }'
 ```
+
+The key can also read its tables' schema (their columns, types and relations), which it needs to propose. Rows take `data:read`.
 
 The agent proposes with the key it was given:
 
@@ -115,24 +142,34 @@ Both need `data:stage`. The endpoint then offers that scope on its consent page,
 
 ### What is checked, and when
 
-A proposal is held to the rules a REST write is held to: private, read-only and generated columns, `access.write`, column validation and field operations. It is judged with the proposer's roles when it is made and with the reviewer's when it is approved.
+A proposal is held to the rules a REST write is held to: private, read-only and generated columns, `access.write`, column validation and field operations. It is judged with the proposer's roles when it is made and with the reviewer's when it is approved. A `$ref`, which names an earlier operation of a batch, is refused.
+
+An insert may name its row's id in `recordId`, in `data`, or in both. The row is written with that id. Two different ids answer `400 RECORD_ID_MISMATCH`.
 
 An approval is a write by the reviewer. It runs under their row-level security, and the table's hooks run with the reviewer as the caller. A reviewer who may not write the row cannot approve the change, and it stays pending.
 
 | Answer | When |
 |---|---|
-| `409 STALE_CHANGE` | The row no longer holds what the proposer saw. The queue marks such a change with the columns that moved, and it can only be rejected |
+| `409 STALE_CHANGE` | The row no longer holds what the proposer saw. Every column is compared, and the links of each relation the change sets, as the server reads them. The queue marks such a change with what moved, and it can only be rejected |
 | `409 ALREADY_DECIDED` | The change was already decided. Two approvals at once apply it once |
 | `403 HUMAN_REVIEW_REQUIRED` | An API key tried to decide. Opt in with `allowApiKeyDecisions: true` |
 | `403 SELF_APPROVAL` | The caller proposed the change. Opt in with `allowSelfApproval: true` |
-| `403 CHANGE_NOT_FULLY_VISIBLE` | The change sets a column the reviewer may not read |
+| `403 CHANGE_NOT_FULLY_VISIBLE` | The change sets a column the reviewer may not read, or replaces links to rows they cannot read |
+| `429 TOO_MANY_PENDING` | The proposer already has 200 changes waiting. Set another limit with `maxPendingPerProposer` |
 | `404` | The reviewer may not read the row the change is about |
 
 Reviewers see what their own row-level security lets them read. On a table with a [tenant](/docs/collections/tenancy), a proposal belongs to its proposer's tenant, and only that tenant's reviewers and administrators see it. A change whose row has since been deleted is shown to administrators.
 
+A proposed insert has no row to read yet, so the table's `rls` is judged on the values it proposes. An insert is shown to administrators alone when that cannot be decided: a rule in raw SQL, a rule that looks in another table, a rule on a column the proposal leaves out, or policies kept outside Corabase.
+
+A reviewer may reject their own proposal. Someone who only proposes cannot withdraw one.
+
 A column a hook or a default stamps, such as "created by", holds the reviewer, because they made the write. The proposer is kept on the change in `cora.staged_changes`.
 
-If the server stops between marking a change approved and writing the row, the change stays approved and the row is unchanged. A change is never applied twice.
+Two failures leave the queue and the row disagreeing:
+
+- If the server stops between marking a change approved and writing the row, the change stays approved and the row is unchanged.
+- If the database connection drops while the write commits, the change returns to the queue although the row was written. An update or a delete is then flagged as out of date. An insert that names no `recordId` is not, so look for the row before approving it again.
 
 ## State field: add the policy
 

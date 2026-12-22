@@ -18,7 +18,7 @@ import { mcpCallerDriver, McpToolError, type McpToolContext, type McpToolDefinit
 import { ApiError } from "@corabase/server/functions";
 import { STAGE_SCOPE } from "../config/access";
 import type { ReviewConfig, StagedChange } from "../config/types";
-import { backendSql, type ReviewFunctionOptions } from "./function";
+import { backendRows, backendSql, type ReviewFunctionOptions } from "./function";
 import { createReviewService, type ReviewCaller } from "./service";
 import { createStagedChangeStore } from "./store";
 
@@ -44,7 +44,8 @@ async function callerOf(ctx: McpToolContext): Promise<ReviewCaller> {
         ids: [key ? key.id : `mcp:${caller.clientId}:${caller.uid}`],
         automated: true,
         driver: await mcpCallerDriver(ctx),
-        tables: ctx.tables
+        tables: ctx.tables,
+        provision: ctx.provision
     };
 }
 
@@ -79,7 +80,7 @@ function described(change: StagedChange): Record<string, unknown> {
  * @group Review
  */
 export function reviewTools(config: ReviewConfig, options: ReviewFunctionOptions = {}): McpToolDefinition[] {
-    const service = createReviewService(config, createStagedChangeStore(options.sql ?? backendSql));
+    const service = createReviewService(config, createStagedChangeStore(options.sql ?? backendSql), options.rows ?? backendRows);
     const tables = Object.entries(config.collections).filter(([, review]) => review.mode === "staged-table").map(([slug]) => slug);
     return [
         {
