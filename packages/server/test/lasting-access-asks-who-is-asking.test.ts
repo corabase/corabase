@@ -122,6 +122,16 @@ describe("enrolling the first second factor", () => {
         expect((await w.enroll(tokens.accessToken)).status).toBe(201);
     });
 
+    // A clock ahead of this one, or a start read in the wrong zone.
+    it("takes no session that says it begins hours from now for a recent one", async () => {
+        const w = await world();
+        const { user, tokens } = await w.google();
+        w.age(user.uid, -5 * 60);
+        expect((await w.enroll(tokens.accessToken)).json.error).toMatchObject(NEEDS_SIGN_IN);
+        w.age(user.uid, -2);
+        expect((await w.enroll(tokens.accessToken)).status).toBe(201);
+    });
+
     it("no longer turns an old session into a recent one", async () => {
         const w = await world();
         const { user, tokens } = await w.google();

@@ -117,7 +117,9 @@ function reauthenticationRequired(message: string, details: ReauthenticationDeta
  *
  * Read off the stored session, whose start a refresh carries over unchanged;
  * the access token's own `iat` moves with every refresh. A session that says
- * nothing about its start is not recent.
+ * nothing about its start is not recent. Nor is one that says it starts later
+ * than another server's clock could be ahead of this one's: it would count
+ * until then, and ten minutes more.
  */
 async function signedInRecently(
     authRepo: Pick<AuthRepository, "listRefreshTokensForUser">,
@@ -128,7 +130,7 @@ async function signedInRecently(
     if (!sid) return false;
     const row = (await authRepo.listRefreshTokensForUser(uid)).find(token => token.sessionId === sid);
     if (!row?.sessionStartedAt || (row.method === "device" && !deviceSignInCounts)) return false;
-    return Date.now() - row.sessionStartedAt.getTime() <= RECENT_SIGN_IN_MS;
+    return Math.abs(Date.now() - row.sessionStartedAt.getTime()) <= RECENT_SIGN_IN_MS;
 }
 
 /** The proof the routes of one backend ask for. */
