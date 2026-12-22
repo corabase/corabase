@@ -1,6 +1,6 @@
 import { AggregateParams, type FilterCondition, FindParams as TypesFindParams, impersonationHeaders, type IncludeSpec, type LogicalCondition, CorabaseApiError, CLIENT_VERSION_HEADER, SCHEMA_VERSION_HEADER } from "@corabase/types";
 import { CLIENT_IDENTIFIER } from "./version";
-import { type IncludeNode, IncludeSpecError, normalizeInclude, RESERVED_QUERY_KEYS, resolveFindWindow, serializeFilter, serializeInclude, serializeLogicalCondition, serializeOrderBy } from "@corabase/common";
+import { type IncludeNode, IncludeSpecError, normalizeInclude, RESERVED_QUERY_KEYS, resolveFindWindow, serializeFilter, serializeInclude, serializeLogicalCondition, serializeOrderBy, toVectorSearchParams } from "@corabase/common";
 
 // The canonical client error now lives in `@corabase/types` so every package
 // (client, auth, …) throws one type. Re-exported here to preserve the historical
@@ -358,8 +358,8 @@ function findParamPairs(params?: FindParams, deleted?: SoftDeletedRows): [string
     // The server keys vector search off `vector_search` naming the property and
     // `vector` carrying the embedding as a JSON array; both must be present or
     // it ignores the pair entirely.
-    if (params.vectorSearch) {
-        const vs = params.vectorSearch;
+    const vs = toVectorSearchParams(params.vectorSearch);
+    if (vs) {
         pairs.push(["vector_search", vs.property]);
         pairs.push(["vector", JSON.stringify(vs.vector)]);
         if (vs.distance) pairs.push(["vector_distance", vs.distance]);

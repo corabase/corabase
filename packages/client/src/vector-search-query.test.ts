@@ -19,6 +19,12 @@ describe("vector search serialization", () => {
         expect(q.get("vector")).toBe("[0.1,-0.2,0.3]");
     });
 
+    it("sends `column` and `ip` under the names every server knows", () => {
+        const q = params({ vectorSearch: { column: "embedding", vector: [1], distance: "ip" } });
+        expect(q.get("vector_search")).toBe("embedding");
+        expect(q.get("vector_distance")).toBe("inner_product");
+    });
+
     it("omits distance and threshold when not asked for, so the server's defaults stand", () => {
         const q = params({ vectorSearch: { property: "embedding", vector: [1] } });
         expect(q.has("vector_distance")).toBe(false);

@@ -1365,7 +1365,7 @@ ColumnDef.transform?: ColumnTransform<unknown, User>
 ColumnDef.type: ColumnType
 ColumnDef.unique: boolean
 ColumnDef.validate?: ColumnValidation
-ColumnDef.vectorIndex?: VectorIndexOptions | false
+ColumnDef.vectorIndex?: VectorIndexDefinition | false
 ColumnDefault | { expression: string; kind: "sql" }
 ColumnDefault | { kind: "database" }
 ColumnDefault | { kind: "identity" }
@@ -1400,7 +1400,7 @@ ColumnDescriptor.transforms.beforeSave?: true
 ColumnDescriptor.type: ColumnType
 ColumnDescriptor.unique?: true
 ColumnDescriptor.validate?: ColumnValidation
-ColumnDescriptor.vectorIndex?: VectorIndexOptions | false
+ColumnDescriptor.vectorIndex?: VectorIndexDefinition | false
 ColumnElementDescriptor.oneOf?: readonly (number | string)[]
 ColumnElementDescriptor.semantic?: "user"
 ColumnElementDescriptor.storage?: ColumnStorage
@@ -2448,7 +2448,7 @@ FindAllParams.orderBy?: OrderBySpec<FieldPath<M> | "_score">
 FindAllParams.pageSize?: number
 FindAllParams.searchExplain?: boolean
 FindAllParams.searchString?: string
-FindAllParams.vectorSearch?: VectorSearchParams
+FindAllParams.vectorSearch?: VectorSearch
 FindAllParams.where?: WhereFor<M>
 FindAllParams<M extends Record<string, unknown> = Record<string, unknown>, Inc = IncludeSpec>
 FindParams.after?: string
@@ -2463,7 +2463,7 @@ FindParams.orderBy?: OrderBySpec<FieldPath<M> | "_score">
 FindParams.page?: number
 FindParams.searchExplain?: boolean
 FindParams.searchString?: string
-FindParams.vectorSearch?: VectorSearchParams
+FindParams.vectorSearch?: VectorSearch
 FindParams.where?: WhereFor<M>
 FindParams<M extends Record<string, unknown> = Record<string, unknown>, Inc = IncludeSpec>
 FindResult requires data, meta
@@ -2685,7 +2685,7 @@ IterateParams.orderBy?: OrderBySpec<FieldPath<M> | "_score">
 IterateParams.pageSize?: number
 IterateParams.searchExplain?: boolean
 IterateParams.searchString?: string
-IterateParams.vectorSearch?: VectorSearchParams
+IterateParams.vectorSearch?: VectorSearch
 IterateParams.where?: WhereFor<M>
 IterateParams<M extends Record<string, unknown> = Record<string, unknown>, Inc = IncludeSpec>
 JobContext.attempt: number
@@ -3862,7 +3862,7 @@ SDKQueryBuilderInterface.offset(count: number): SDKQueryBuilderInterface<M, Inc>
 SDKQueryBuilderInterface.orderBy(column: FieldPath<M> | RelationAggregateSort | "_score", direction?: "asc" | "desc", nulls?: NullsPlacement): SDKQueryBuilderInterface<M, Inc>
 SDKQueryBuilderInterface.search(options).explain?: boolean
 SDKQueryBuilderInterface.search(searchString: string, options?: {…}): SDKQueryBuilderInterface<M, Inc>
-SDKQueryBuilderInterface.vectorSearch(options).distance?: "cosine" | "inner_product" | "l2"
+SDKQueryBuilderInterface.vectorSearch(options).distance?: VectorDistanceName
 SDKQueryBuilderInterface.vectorSearch(options).threshold?: number
 SDKQueryBuilderInterface.vectorSearch(property: Extract<keyof M, string>, vector: number[], options?: {…}): SDKQueryBuilderInterface<M, Inc>
 SDKQueryBuilderInterface.where(column: NonColumnFieldPath, operator: WhereFilterOp, value: unknown): SDKQueryBuilderInterface<M, Inc>
@@ -3922,7 +3922,7 @@ SDKTableClient.upsert(data: I, options: UpsertOptions<M> & {…}): Promise<M | u
 SDKTableClient.upsert(data: I, options?: UpsertOptions<M>): Promise<M>
 SDKTableClient.upsert(options) requires returning
 SDKTableClient.upsert(options).returning: false
-SDKTableClient.vectorSearch(options).distance?: "cosine" | "inner_product" | "l2"
+SDKTableClient.vectorSearch(options).distance?: VectorDistanceName
 SDKTableClient.vectorSearch(options).threshold?: number
 SDKTableClient.vectorSearch(property: Extract<keyof M, string>, vector: number[], options?: {…}): SDKQueryBuilderInterface<M, Inc>
 SDKTableClient.where(column: NonColumnFieldPath, operator: WhereFilterOp, value: unknown): SDKQueryBuilderInterface<M, Inc>
@@ -4794,14 +4794,23 @@ ValidationFor<K extends BuilderKind>
 VectorConfig requires dimensions
 VectorConfig.dimensions: number
 VectorConfig.index?: VectorIndexOptions | false
+VectorDistanceName | "inner_product"
+VectorDistanceName | VectorMetric
+VectorIndexDefinition.efConstruction?: number
+VectorIndexDefinition.lists?: number
+VectorIndexDefinition.m?: number
+VectorIndexDefinition.method?: "hnsw" | "ivfflat"
+VectorIndexDefinition.metric?: VectorMetric | readonly VectorMetric[]
 VectorIndexOptions.efConstruction?: number
 VectorIndexOptions.lists?: number
 VectorIndexOptions.m?: number
 VectorIndexOptions.method?: "hnsw" | "ivfflat"
-VectorIndexOptions.metric?: VectorMetric | readonly VectorMetric[]
+VectorIndexOptions.metric?: VectorDistanceName | readonly VectorDistanceName[]
 VectorMetric | "cosine"
 VectorMetric | "ip"
 VectorMetric | "l2"
+VectorSearch | { distance?: VectorDistanceName; threshold?: number; vector: number[] } & { column: string; property?: undefined }
+VectorSearch | { distance?: VectorDistanceName; threshold?: number; vector: number[] } & { column?: undefined; property: string }
 VectorSearchParams requires property, vector
 VectorSearchParams.distance?: "cosine" | "inner_product" | "l2"
 VectorSearchParams.property: string

@@ -8,6 +8,7 @@ import {
     PageWalkOptions,
     RelationAggregateSort,
     SDKTableClient,
+    type VectorDistanceName,
     SDKQueryBuilderInterface,
     WhereFilterOp,
     WhereValueFor,
@@ -187,10 +188,10 @@ export class SDKQueryBuilder<M extends Record<string, unknown> = Record<string, 
     vectorSearch(
         property: string,
         vector: number[],
-        options?: { distance?: "cosine" | "l2" | "inner_product"; threshold?: number }
+        options?: { distance?: VectorDistanceName; threshold?: number }
     ): this {
         this.params.vectorSearch = {
-            property,
+            column: property,
             vector,
             ...(options?.distance !== undefined && { distance: options.distance }),
             ...(options?.threshold !== undefined && { threshold: options.threshold })

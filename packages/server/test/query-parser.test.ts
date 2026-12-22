@@ -638,6 +638,8 @@ vector: "nope" })).toThrow(/`vector` format/);
             vector_distance: "l2"
         });
         expect(result.vectorSearch).toMatchObject({ property: "embedding", distance: "inner_product" });
+        expect(parseQueryOptions({ vectorSearch: "embedding", vector: "[0.1]", vectorDistance: "ip" }).vectorSearch)
+            .toMatchObject({ distance: "inner_product" });
         expect(() => parseQueryOptions({ vectorSearch: "embedding", vector: "[0.1]", vectorDistance: "manhattan" }))
             .toThrow(/`vectorDistance`: manhattan/);
         expect(() => parseQueryOptions({ vectorSearch: "embedding", vector: "[0.1]", vectorThreshold: "high" }))

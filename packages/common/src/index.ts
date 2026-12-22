@@ -262,6 +262,7 @@ export {
 export {
     MAX_LOGICAL_NESTING_DEPTH
 } from "./data/filter-dialect";
+export { toVectorSearchParams } from "./data/vector-search";
 export {
     normalizeDriverOrderBy,
     normalizeOrderBy,

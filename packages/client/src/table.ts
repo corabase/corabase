@@ -41,10 +41,11 @@ import {
     type RelationAggregateSort,
     type RestoreOptions,
     type TrashClient,
-    CorabaseClientError
+    CorabaseClientError,
+    type VectorDistanceName
 } from "@corabase/types";
 import { isTableNotServed } from "./errors";
-import { collectAllPages, etagOf, joinDataPath, normalizeOrderBy, paginateFind, resolveFindWindow, withETag } from "@corabase/common";
+import { collectAllPages, etagOf, joinDataPath, normalizeOrderBy, paginateFind, resolveFindWindow, toVectorSearchParams, withETag } from "@corabase/common";
 
 import { SDKQueryBuilder } from "./sdk_query_builder";
 
@@ -1003,7 +1004,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
         vectorSearch(
             property: string,
             vector: number[],
-            options?: { distance?: "cosine" | "l2" | "inner_product"; threshold?: number }
+            options?: { distance?: VectorDistanceName; threshold?: number }
         ) {
             return new SDKQueryBuilder<M>(client).vectorSearch(property, vector, options);
         },
@@ -1126,7 +1127,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
                     // both omitted this one, so the guard could not fire and
                     // `.vectorSearch(…).listen()` returned an ordinary
                     // `id DESC` listing with no `_distance` and no error.
-                    vectorSearch: params?.vectorSearch
+                    vectorSearch: toVectorSearchParams(params?.vectorSearch)
                 },
                 (incomingRows: Record<string, unknown>[], frameMeta?: CollectionUpdateMeta) => {
                     const currentUpdateId = ++lastUpdateId;

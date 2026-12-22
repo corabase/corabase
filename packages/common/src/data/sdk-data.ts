@@ -34,7 +34,8 @@ import {
     type UpdateValues,
     type UpsertOptions,
     type WhereFor,
-    type WriteOptions
+    type WriteOptions,
+    type VectorDistanceName
 } from "@corabase/types";
 import { toSnakeCase } from "@corabase/utils";
 import { mergeIncludeSpecs } from "./include-spec";
@@ -161,10 +162,10 @@ class SdkQueryBuilder<M extends Record<string, unknown> = Record<string, unknown
     vectorSearch(
         property: string,
         vector: number[],
-        options?: { distance?: "cosine" | "l2" | "inner_product"; threshold?: number }
+        options?: { distance?: VectorDistanceName; threshold?: number }
     ): this {
         this.params.vectorSearch = {
-            property,
+            column: property,
             vector,
             ...(options?.distance !== undefined && { distance: options.distance }),
             ...(options?.threshold !== undefined && { threshold: options.threshold })
@@ -471,7 +472,7 @@ data: u.data as Partial<M> }))
         vectorSearch: (
             property: string,
             vector: number[],
-            options?: { distance?: "cosine" | "l2" | "inner_product"; threshold?: number }
+            options?: { distance?: VectorDistanceName; threshold?: number }
         ) => new SdkQueryBuilder<M>(client).vectorSearch(property, vector, options),
         include: (...relations: (string | IncludeSpec)[]) => new SdkQueryBuilder<M>(client).include(...relations),
         fields: (...columns: (FieldPath<M> | string)[]) => new SdkQueryBuilder<M>(client).fields(...columns),

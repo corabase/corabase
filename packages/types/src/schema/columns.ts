@@ -12,7 +12,10 @@ import type {
     StorageOptions,
     StringValidation,
     ValidationInput,
-    VectorIndexOptions
+    VectorDistanceName,
+    VectorIndexDefinition,
+    VectorIndexOptions,
+    VectorMetric
 } from "./column_options";
 import { normalizeColumnAccess, normalizeStorage, normalizeValidation } from "./column_options";
 import type { ColumnTransform } from "./hooks";
@@ -183,7 +186,7 @@ export interface ColumnDef {
      * user's id).
      */
     semantic?: "geopoint" | "user";
-    vectorIndex?: VectorIndexOptions | false;
+    vectorIndex?: VectorIndexDefinition | false;
     /** The shape of a `json`/`jsonb` document. */
     json?: JsonShapeDef;
     /** For an array column: the definition of each item. */
@@ -1001,6 +1004,14 @@ function time(first?: string | TimeConfig, second?: TimeConfig): ColumnBuilder<s
     return new ColumnBuilder<string, "time">(namedDef({ kind: "time" }, name, "time"));
 }
 
+/** The index's metrics under the names a descriptor has: `inner_product` is `ip` there. */
+function vectorIndexDefinition(index: VectorIndexOptions): VectorIndexDefinition {
+    const { metric } = index;
+    const named = (name: VectorDistanceName): VectorMetric => name === "inner_product" ? "ip" : name;
+    if (metric === undefined) return { ...index, metric };
+    return { ...index, metric: typeof metric === "string" ? named(metric) : metric.map(named) };
+}
+
 function vector(config: VectorConfig): ColumnBuilder<number[], "vector">;
 function vector(name: string, config: VectorConfig): ColumnBuilder<number[], "vector">;
 function vector(this: Refusal["vectorPositional"], dimensions: number, ...rest: unknown[]): never;
@@ -1015,7 +1026,7 @@ function vector(this: unknown, first: unknown, second?: unknown): ColumnBuilder<
     }
     const def = namedDef({ kind: "vector", dimensions }, name, "vector");
     if (index === false) def.vectorIndex = false;
-    else if (typeof index === "object" && index !== null) def.vectorIndex = { ...index };
+    else if (typeof index === "object" && index !== null) def.vectorIndex = vectorIndexDefinition(index);
     else if (index !== undefined) throw new Error("`col.vector({ index })` takes index options or `false`.");
     return new ColumnBuilder<number[], "vector">(def);
 }

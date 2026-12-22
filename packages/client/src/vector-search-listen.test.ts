@@ -27,7 +27,7 @@ const listenRequestBlock = (file: string, marker: string) => {
 describe("a subscription request carries every field the server refuses on", () => {
     it("the client's listenCollection forwards vectorSearch", () => {
         const block = listenRequestBlock("./table.ts", "ws.listenCollection(");
-        expect(block).toContain("vectorSearch: params?.vectorSearch");
+        expect(block).toMatch(/vectorSearch: .*params\?\.vectorSearch/);
     });
 
     it("forwards it beside the fields it already forwarded", () => {

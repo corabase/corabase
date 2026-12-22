@@ -1,4 +1,4 @@
-import type { VectorSearchParams } from "./data_driver";
+import type { VectorDistanceName } from "../schema/column_options";
 import type { ComputedSortField, SearchMatch } from "../types/search";
 import { WhereFilterOp, FieldPath, NonColumnFieldPath, FilterValues, NullsPlacement, OrderBySpec, OrderByTuple, RelationAggregateSort } from "../types/filter-operators";
 
@@ -490,7 +490,7 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * Supplying the query vector is the caller's job: Corabase stores and
      * searches embeddings, it does not compute them.
      */
-    vectorSearch?: VectorSearchParams;
+    vectorSearch?: VectorSearch;
 
     /**
      * Ask each returned row to explain itself: which declared search fields
@@ -528,6 +528,28 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
 // =============================================================================
 // SDK-facing types — flat rows, no Entity wrapper
 // =============================================================================
+
+/**
+ * A nearest-neighbour search, as {@link FindParams.vectorSearch} takes it.
+ *
+ * @group Data
+ */
+export type VectorSearch = {
+    /** The vector to compare with; as long as the column has dimensions. */
+    vector: number[];
+    /** The distance to order by, `"cosine"` unless said otherwise. */
+    distance?: VectorDistanceName;
+    /** Only rows closer than this. */
+    threshold?: number;
+} & ({
+    /** The `col.vector()` column to compare against. */
+    column: string;
+    property?: undefined;
+} | {
+    /** @deprecated Use `column`. */
+    property: string;
+    column?: undefined;
+});
 
 /**
  * Pagination metadata returned with table queries.
@@ -992,7 +1014,7 @@ export interface SDKQueryBuilderInterface<M extends Record<string, unknown> = Re
     vectorSearch(
         property: Extract<keyof M, string>,
         vector: number[],
-        options?: { distance?: "cosine" | "l2" | "inner_product"; threshold?: number }
+        options?: { distance?: VectorDistanceName; threshold?: number }
     ): this;
     /**
      * Load relations — names, dotted paths (`"comments.author"`), or the
@@ -1938,7 +1960,7 @@ export interface SDKTableClient<
     vectorSearch(
         property: Extract<keyof M, string>,
         vector: number[],
-        options?: { distance?: "cosine" | "l2" | "inner_product"; threshold?: number }
+        options?: { distance?: VectorDistanceName; threshold?: number }
     ): SDKQueryBuilderInterface<M, Inc>;
     include(...relations: IncludeArgOf<Inc>[]): SDKQueryBuilderInterface<M, Inc>;
     /** {@link SDKQueryBuilderInterface.fields} */
