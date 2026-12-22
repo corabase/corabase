@@ -1,0 +1,35 @@
+import "fake-indexeddb/auto";
+import { afterEach, describe, expect, it } from "@jest/globals";
+import { IDBObjectStore as FakeObjectStore } from "fake-indexeddb";
+import { IndexedDBOfflineStore, type PendingMutation } from "../src/offline-store";
+
+const mutation = (seq: number): PendingMutation =>
+    ({ mutationId: `m${seq}`, collection: "posts", type: "create", id: `p${seq}`, data: { id: `p${seq}` }, queuedAt: 1 });
+
+/** What a browser does to a database under an open page, WebKit above all. */
+describe("the offline database is lost under an open page", () => {
+    const erase = () => new Promise<void>((resolve, reject) => {
+        const request = indexedDB.deleteDatabase("rebase-offline");
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+    });
+
+    afterEach(erase);
+
+    const { put, add } = FakeObjectStore.prototype;
+    afterEach(() => { Object.assign(FakeObjectStore.prototype, { put }); });
+
+    it("a write there is no room for says so", async () => {
+        const store = new IndexedDBOfflineStore();
+        await store.enqueue("s|m1", mutation(1));
+        // Out of room, as any request that fails: the name is on the request, and
+        // on the transaction only once it is over.
+        FakeObjectStore.prototype.put = function (this: IDBObjectStore) {
+            return add.call(this, mutation(1), "s|m1");
+        };
+        const full = { name: "ConstraintError" };
+        const entry = { value: 1, cachedAt: 1 };
+        await expect(store.changeQueue("s|", undefined, () => ({ put: [{ key: "s|m2", mutation: mutation(2) }], result: undefined }))).rejects.toMatchObject(full);
+        await expect(store.setCacheMany([{ key: "a", entry }, { key: "b", entry }])).rejects.toMatchObject(full);
+    });
+});

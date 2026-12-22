@@ -435,7 +435,9 @@ function isNamed(error: unknown, name: string): boolean {
 function transactionDone(tx: IDBTransaction): Promise<void> {
     return new Promise((resolve, reject) => {
         tx.oncomplete = () => resolve();
-        tx.onabort = tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
+        // Not its `error` event: the transaction has no error to tell before it
+        // is over, so an app was never told that it is out of room.
+        tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
     });
 }
 
