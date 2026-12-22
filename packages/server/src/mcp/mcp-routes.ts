@@ -40,7 +40,8 @@ import type { AuthAdapter, DataDriver, TableDescriptor } from "@corabase/types";
 import { scopeGrantsAny } from "@corabase/types";
 import { untrustedEnvelope } from "@corabase/common";
 import type { HonoEnv } from "../api/types.js";
-import { declaredErrorAnswer } from "../api/errors.js";
+import { describeDataException } from "../api/data-exception.js";
+import { declaredErrorAnswer, extractDbError, isDataException } from "../api/errors.js";
 import { logger } from "../utils/logger.js";
 import { processJwtService, type JwtService } from "../auth/jwt.js";
 import { createDataRateLimiter, type DataRateLimitConfig } from "../auth/rate-limiter.js";
@@ -963,7 +964,11 @@ error });
             const declared = declaredErrorAnswer(error);
             const refusal = error instanceof McpToolError
                 ? error.message
-                : declared && declared.status < 500 ? declared.message : undefined;
+                : declared && declared.status < 500 ? declared.message
+                    // A value the column's type cannot hold (SQLSTATE class
+                    // 22): REST's INVALID_FILTER_VALUE, in REST's words. Told
+                    // it was a server fault, the model sent the same value again.
+                    : isDataException(error) ? describeDataException(extractDbError(error)) : undefined;
             // What reaches the fallback is never a refusal — the driver
             // declares those (a policy that hides a row, a write RLS refuses)
             // and they pass above with their own text. It is a fault: a bug,

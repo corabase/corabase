@@ -1,6 +1,7 @@
 import type { SubscriptionAuthContext } from "./services/realtimeService";
 import { BranchingUnsupportedError } from "./services/BranchService";
 import { saveStatusOf } from "./services/save-status";
+import { invalidValueRefusal } from "./utils/pg-error-utils";
 import { SQL_RESULT_BYTE_BUDGET, SqlResultTooLargeError } from "./services/sql-script";
 import { effectiveSqlRole, sqlRoleRanAs } from "./PostgresBackendDriver";
 import { assertReadRequestReadable } from "./services/read-field-access";
@@ -2321,8 +2322,11 @@ code: "BRANCHING_UNSUPPORTED" } }
                 // admin panel as "An unexpected error occurred".
                 // The database unreachable is said as that, the answer the
                 // HTTP doors give, rather than as a server fault.
+                // So is a value the column's type cannot hold, which REST
+                // answers 400 INVALID_FILTER_VALUE.
                 const answer = declaredErrorAnswer(error)
-                    ?? (isDatabaseUnreachable(error) ? declaredErrorAnswer(ApiError.databaseUnavailable()) : undefined);
+                    ?? (isDatabaseUnreachable(error) ? declaredErrorAnswer(ApiError.databaseUnavailable()) : undefined)
+                    ?? declaredErrorAnswer(invalidValueRefusal(error));
                 if (answer) {
                     const line = `[WebSocket Server] Refused: ${answer.code} ${answer.message}`;
                     if (answer.expected) logger.debug(line);
