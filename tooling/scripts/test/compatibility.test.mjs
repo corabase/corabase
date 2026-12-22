@@ -42,7 +42,7 @@ test("a new route under no path of the table is a finding", () => {
 });
 
 test("a path of the table that no route falls to is a finding", () => {
-    const findings = checkCompatibility(edited("docs/compatibility.md", "| `/api/rpc/*` | Frozen | |", "| `/api/rpc/*` | Frozen | |\n| `/api/gone` | Frozen | |"));
+    const findings = checkCompatibility(edited("docs/compatibility.md", "`/api/rpc/*` | Frozen", "`/api/rpc/*`, `/api/gone` | Frozen"));
     assert.equal(findings.length, 1);
     assert.match(findings[0], /\/api\/gone/);
 });

@@ -202,6 +202,7 @@ export default defineConfig({
                             ]
                         },
                         { label: "Compatibility", slug: "docs/compatibility" },
+                        { label: "Compatibility gates", slug: "docs/compatibility-gates" },
                         // Published, mirrored from the repo root on every
                         // `generate-all`, linked from the upgrade guide — and
                         // reachable only by typing the URL until now.

@@ -99,7 +99,10 @@ export function checkCompatibility(read) {
     // Routes.
     const routes = [...new Set(baselineSection(read("contracts/surfaces/http.txt"), "routes").map(line => line.split(" ")[1]))];
     if (routes.length === 0) throw new Error("contracts/surfaces/http.txt has no routes, so nothing is compared.");
-    const patterns = tableUnder(page, ROUTES).map(([where, promise]) => ({ pattern: codeSpans(where)[0], promise }));
+    const patterns = tableUnder(page, ROUTES).flatMap(([where, promise]) => codeSpans(where).map(pattern => ({
+        pattern,
+        promise
+    })));
     for (const { pattern, promise } of patterns) {
         if (promise !== "Frozen" && promise !== "Outside") {
             findings.push(`${pattern} is "${promise}" in the route table: write Frozen or Outside.`);

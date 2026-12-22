@@ -320,9 +320,10 @@ and Corabase Cloud reads them to decide what may run where.
 If your change touches the bundle format, the bundle↔runtime contract, the auth
 schema version, or the schema version hash, read
 **[docs/compatibility.md](docs/compatibility.md)** first. It says what each one
-promises, which direction it is compatible in, what a bump costs, and which gate
-will catch you. One of them invalidates every bundle ever built, so it is worth
-the five minutes.
+promises, which direction it is compatible in and what a bump costs. One of them
+invalidates every bundle ever built, so it is worth the five minutes.
+[docs/compatibility-gates.md](docs/compatibility-gates.md) says which gate will
+catch you, and the steps for changing a contract.
 
 ## Submitting a Pull Request
 
