@@ -236,6 +236,9 @@ const MOUNTS = new Map([
     ["packages/server/src/functions/define-function.ts#app", null],
     // The same, wrapped to declare the function's own `timeoutMs`.
     ["packages/server/src/functions/define-function.ts#declared", null],
+    // A project's app handed over in one of this copy of hono, to be mounted by
+    // `function-routes.ts`: it takes the app's routes and registers none.
+    ["packages/server/src/functions/hono-like.ts#own", null],
     ["packages/server/src/functions/proxy.ts#router", null],
     // `deprecatedAlias`'s forwarder, and the adapter's optional extra
     // router: both re-serve routes that are already counted where they are
@@ -274,6 +277,24 @@ const NOT_A_ROUTER = new Set(["c", "ctx", "context"]);
  * message.
  */
 const COMPUTED = /(?<!["'`])\b((?:this\.)?[A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|options|head|all)\(\s*(`(?!\/)[^`]*`|[A-Za-z_$][\w$.]*)\s*,/g;
+
+/** A path kept in a constant: `const NESTED = "/:parent/…";`. */
+const PATH_CONSTANT = /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*("\/[^"\n]*")\s*;/g;
+
+/**
+ * The source with each such constant written out where a route is registered at
+ * it, so the scan reads those routes like any other. A name the file declares
+ * twice is left as it is, and stays a path the scan cannot read.
+ *
+ * @param {string} source
+ */
+function withConstantPaths(source) {
+    const literals = new Map([...source.matchAll(PATH_CONSTANT)].map(m => [m[1], m[2]])
+        .filter(([name]) => source.match(new RegExp(`\\b(?:const|let|var)\\s+${name.replace(/\$/g, "\\$")}(?![\\w$])`, "g"))?.length === 1));
+    if (literals.size === 0) return source;
+    return source.replace(COMPUTED, (written, receiver, method, name) =>
+        literals.has(name) ? `${receiver}.${method}(${literals.get(name)},` : written);
+}
 
 /** What a router is called where MOUNTS does not map it: a `Map` or a store has a `get` too. */
 const ROUTER_NAME = /^(?:this\.)?(?:app|hono|\w*[rR]outer|\w*Group)$/;
@@ -381,8 +402,8 @@ const DATA_FAMILY = {
     prefix: "/api/data/:slug",
     /** `` this.router.get(`${basePath}/count`, … `` or `this.router.get(basePath, …`, capturing method and tail. */
     pattern: /this\.router\.(get|post|put|patch|delete)\(\s*(?:`\$\{basePath\}([^`]*)`|basePath\s*,)/g,
-    /** A nested registration, up to the next one: its method, its path and its handler. */
-    nested: /this\.router\.(get|post|put|patch|delete)\(\s*"(\/[^"]*\{\.\+\})"([\s\S]*?)(?=this\.router\.|$)/g,
+    /** A nested registration, up to the next one: its method, its path (where {@link asWritten} ends it in `*`) and its handler. */
+    nested: /this\.router\.(get|post|put|patch|delete)\(\s*"(\/[^"]*\})"([\s\S]*?)(?=this\.router\.|$)/g,
     operation: /parsed\.id === "([a-z]+)"/g
 };
 
@@ -470,8 +491,15 @@ function pathResolves(documented, mounted) {
 const methodMatches = (documented, mounted) =>
     mounted === "ALL" || documented === "ALL" || mounted === documented || (documented === "HEAD" && mounted === "GET");
 
-/** Hono's `:rest{.+}`, which spans segments, is the rest of the path: `*`, as the index writes it. */
-const asWritten = (route) => route.replace(/:\w+\{\.[*+]\}$/, "*");
+/**
+ * Hono's `:rest{.+}`, which spans segments, is the rest of the path: `*`, as the
+ * index writes it. Asked of the pattern itself, since `.+` is one spelling of
+ * several (`(?:.|\n)+` takes line breaks too).
+ *
+ * @param {string} route
+ */
+export const asWritten = (route) => route.replace(/:\w+\{([^/]*)\}$/, (parameter, pattern) =>
+    new RegExp(`^(?:${pattern})$`).test("a/b") ? "*" : parameter);
 
 /**
  * The routes the server registers, read statically: `{method, path}` for each,
@@ -496,7 +524,7 @@ export function collectRoutes(root = DEFAULT_ROOT) {
         .sort();
     // Without its comments: an example in one (`app.get("/x", …)`) is no route.
     /** @type {Map<string, string>} */
-    const sources = new Map(modules.map(file => [file, stripCommentsLexically(readFileSync(path.join(root, file), "utf8"))]));
+    const sources = new Map(modules.map(file => [file, withConstantPaths(stripCommentsLexically(readFileSync(path.join(root, file), "utf8")))]));
     /** @type {Map<string, string[]>} receivers declared per file */
     const receivers = new Map();
     for (const [file, source] of sources) {
@@ -610,6 +638,7 @@ export function collectRoutes(root = DEFAULT_ROOT) {
         add(m[1], DATA_FAMILY.prefix + (m[2] ?? ""));
     }
     for (const m of dataSource.matchAll(DATA_FAMILY.nested)) {
+        if (!asWritten(m[2]).endsWith("/*")) continue;
         for (const operation of new Set([...m[3].matchAll(DATA_FAMILY.operation)].map(o => o[1]))) {
             add(m[1], `/api/data${asWritten(m[2])}/${operation}`);
         }

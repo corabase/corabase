@@ -130,10 +130,11 @@ lines: nonEmpty("http", "errors", errors) }
 const legacy = (name: string) => /^(x-rebase-|__rb_|rebase_|rebase$|REBASE_)/.test(name) ? `${name} (legacy)` : name;
 
 /**
- * `x-` headers that belong to someone else: a proxy's, or a vendor API this
- * code calls. Every other `x-` literal is one Corabase sends or reads.
+ * `x-` headers that belong to someone else: a proxy's, a vendor API this code
+ * calls, or a browser's own (`x-dns-prefetch-control`, a `<meta http-equiv>` in
+ * a saved app's frame). Every other `x-` literal is one Corabase sends or reads.
  */
-const FOREIGN_HEADER = /^x-(forwarded-|real-ip$|amz-|github-)/;
+const FOREIGN_HEADER = /^x-(forwarded-|real-ip$|amz-|github-|dns-prefetch-control$)/;
 
 function collectWire(): Section[] {
     const headers = new Set<string>();

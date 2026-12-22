@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { collectRoutes } from "./docs-verify/check-endpoint-index.mjs";
+import { asWritten, collectRoutes } from "./docs-verify/check-endpoint-index.mjs";
 
 /**
  * @typedef {{ method: string, path: string, handler?: boolean }} Route
@@ -26,10 +26,10 @@ import { collectRoutes } from "./docs-verify/check-endpoint-index.mjs";
  */
 
 /** A path with its parameter names dropped: what a router matches on. @param {string} route */
-const shape = route => route.replace(/:\w+\{\.[*+]\}$/, "*").replace(/:\w+(?:\{[^}]*\})?/g, ":");
+const shape = route => asWritten(route).replace(/:\w+(?:\{[^}]*\})?/g, ":");
 
 /** `all("/*")`: the answer of a surface that is off, or of a name nobody declared. @param {Route} route */
-const isFallback = route => route.method === "ALL" && /(?:\/\*|\{\.[*+]\})$/.test(route.path);
+const isFallback = route => route.method === "ALL" && asWritten(route.path).endsWith("/*");
 
 /**
  * @param {Route[]} scanned

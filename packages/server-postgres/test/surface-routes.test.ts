@@ -47,7 +47,7 @@ const SLUGS = [...TABLES, shelf].map(table => table.name).concat("users").join("
 /** The names this project chose, as the parameters they are to every project. */
 function asDeclared(route: string): { method?: string; path: string } {
     if (/^\/api\/functions\/greet(\/|$)/.test(route)) return { method: "ALL", path: "/api/functions/:name/*" };
-    return { path: route.replace(new RegExp(`^(/api/data)/(?:${SLUGS})(?=/|$)`), "$1/:slug").replace(/^(\/api\/auth(?:\/link)?)\/google$/, "$1/:provider") };
+    return { path: route.replace(new RegExp(`^(/api/data)/(?:${SLUGS})(?=/|$)`), "$1/:slug").replace(/^(\/api\/auth(?:\/link)?)\/google(?=\/|$)/, "$1/:provider") };
 }
 
 const routesOf = (app: Hono<HonoEnv>): Route[] => inspectRoutes(app).map(({ method, path: at, isMiddleware }) =>

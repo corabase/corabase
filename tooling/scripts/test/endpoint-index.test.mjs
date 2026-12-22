@@ -131,6 +131,38 @@ test("route scan: a table's own paths, nested ones and the operations they end i
     assert.deepEqual(unread, []);
 });
 
+test("route scan: a path kept in a constant is read where it is used, whatever its last part matches", () => {
+    const generator = extra => ({
+        "api/rest/api-generator.ts": `
+            this.router = new Hono();
+            this.router.get(basePath, handler);
+            const NESTED = "/:parent/:parentId/:rest{(?:.|\\\\n|\\\\r)+}";
+            this.router.post(NESTED, async (c, next) => {
+                if (parsed.id === "query") return this.listRows(c);
+            });
+            this.router.patch(NESTED, handler);
+            this.router.get("/_two/:id{[0-9]+}", handler);
+            ${extra}
+        `
+    });
+    const { routes, unread } = scan(generator(""));
+    assert.deepEqual(routes, [
+        "GET /api/data/:slug",
+        "GET /api/data/_two/:id{[0-9]+}",
+        "PATCH /api/data/:parent/:parentId/*",
+        "POST /api/data/:parent/:parentId/*",
+        "POST /api/data/:parent/:parentId/*/query"
+    ]);
+    assert.deepEqual(unread, []);
+
+    // A new one is seen as a new one.
+    assert.ok(scan(generator("this.router.put(NESTED, handler);")).routes.includes("PUT /api/data/:parent/:parentId/*"));
+    // One name with two values is no path the scan can know.
+    const twice = scan(generator("{ const NESTED = \"/elsewhere\"; this.router.put(NESTED, handler); }"));
+    assert.equal(twice.unread.length, 3);
+    assert.match(twice.unread[2], /registers `this\.router\.put\(NESTED, …\)`/);
+});
+
 test("route scan: a surface served again at its old path is listed there too", () => {
     const { routes } = scan({
         "cron/cron-routes.ts": "const router = new Hono();\nrouter.get(\"/\", handler);\nrouter.post(\"/:id/trigger\", handler);\n",
@@ -170,12 +202,13 @@ test("live routes: parameter names do not matter, a missing route does, either w
         { method: "ALL", path: "/api/*", handler: false },
         { method: "ALL", path: "/api/data/:slug{.*}", handler: true },
         { method: "GET", path: "/api/data/:table/:key", handler: true },
-        { method: "POST", path: "/api/data/:parent/:parentId/:rest{.+}", handler: true },
+        { method: "POST", path: "/api/data/:parent/:parentId/:rest{(?:.|\\n|\\r)+}", handler: true },
+        { method: "ALL", path: "/api/rpc/:name{(?:.|\\n)*}", handler: true },
         { method: "POST", path: "/api/new", handler: true },
         { method: "ALL", path: "/api/any", handler: true }
     ];
     const difference = compareRoutes(scanned, live);
     assert.deepEqual(difference, { unscanned: ["ALL /api/any", "POST /api/new"], unserved: ["GET /api/gone"] });
     assert.match(describeDifference(difference), /does not see[\s\S]*\+ POST \/api\/new[\s\S]*does not register:\n {4}- GET \/api\/gone/);
-    assert.equal(describeDifference(compareRoutes(scanned.slice(0, 3), live.slice(0, 4))), "");
+    assert.equal(describeDifference(compareRoutes(scanned.slice(0, 3), live.slice(0, 5))), "");
 });
