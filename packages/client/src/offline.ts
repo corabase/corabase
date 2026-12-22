@@ -15,6 +15,7 @@ import {
 } from "./offline-connectivity";
 import {
     IndexedDBOfflineStore,
+    keepQueue,
     MemoryOfflineStore,
     OfflineCacheRecord,
     OfflineStore,
@@ -1171,6 +1172,9 @@ export class OfflineManager {
         });
         this.currentStatus.online = this.connectivity.isOnline();
 
+        keepQueue(this.store, () => this.disposed ? [] : this.queue.map((op) => ({
+            key: `${this.scope}|${op.mutationId}`, mutation: dehydrateMutation(op)
+        })));
         // Other tabs share the same IndexedDB. Without this they would each
         // hold a stale copy of the row database and quietly diverge — one tab
         // showing an edit the other never learns about. A memory store is not

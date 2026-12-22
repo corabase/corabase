@@ -441,6 +441,20 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
     });
 }
 
+/** What a page holds of the queue in memory, for {@link keepQueue}. */
+type HeldQueue = () => { key: string; mutation: PendingMutation }[];
+const heldQueues = new WeakMap<IndexedDBOfflineStore, HeldQueue>();
+
+/**
+ * Put `held` back whenever the database is found to be gone under an open page:
+ * site data cleared, evicted to make room, or WebKit's database process gone,
+ * which takes a private window's data with it. The writes queued before were
+ * otherwise taken for sent by another tab, and forgotten without a word.
+ */
+export function keepQueue(store: OfflineStore, held: HeldQueue): void {
+    if (store instanceof IndexedDBOfflineStore) heldQueues.set(store, held);
+}
+
 /**
  * IndexedDB-backed store — the browser default, so cached rows and queued
  * writes survive a reload or a browser restart. Everything lives in one
@@ -452,6 +466,8 @@ export class IndexedDBOfflineStore implements OfflineStore, SharedQueue {
     private dbPromise?: Promise<IDBDatabase>;
     /** The connection {@link dbPromise} opened, once it has. */
     private connection?: IDBDatabase;
+    /** Has this page had the database open? It is not new then, however empty. */
+    private opened = false;
     /**
      * Where everything goes once the database turns out to belong to a newer
      * version of the SDK — see {@link backend}.
@@ -507,6 +523,10 @@ export class IndexedDBOfflineStore implements OfflineStore, SharedQueue {
                     }
                     if (!db.objectStoreNames.contains(CACHE_STORE)) db.createObjectStore(CACHE_STORE);
                     if (!db.objectStoreNames.contains(QUEUE_STORE)) db.createObjectStore(QUEUE_STORE);
+                    if (event.oldVersion === 0 && this.opened) {
+                        const queue = request.transaction?.objectStore(QUEUE_STORE);
+                        for (const { key, mutation } of heldQueues.get(this)?.() ?? []) queue?.put(mutation, key);
+                    }
                 };
                 request.onsuccess = () => {
                     const db = request.result;
@@ -520,6 +540,7 @@ export class IndexedDBOfflineStore implements OfflineStore, SharedQueue {
                     // under it failed. The next call opens it again.
                     db.onclose = () => this.forget(db);
                     this.connection = db;
+                    this.opened = true;
                     resolve(db);
                 };
                 // Reset so a transient failure (private browsing quota, a

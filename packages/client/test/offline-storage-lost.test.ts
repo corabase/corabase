@@ -2,6 +2,8 @@ import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { IDBObjectStore as FakeObjectStore } from "fake-indexeddb";
 import { IndexedDBOfflineStore, type PendingMutation } from "../src/offline-store";
+import { restoreNavigator } from "./support/offline-fake-server";
+import { offlineWorld } from "./support/offline-world";
 
 const mutation = (seq: number): PendingMutation =>
     ({ mutationId: `m${seq}`, collection: "posts", type: "create", id: `p${seq}`, data: { id: `p${seq}` }, queuedAt: 1 });
@@ -14,7 +16,32 @@ describe("the offline database is lost under an open page", () => {
         request.onerror = () => reject(request.error);
     });
 
-    afterEach(erase);
+    afterEach(async () => {
+        restoreNavigator();
+        await erase();
+    });
+
+    /** Site data cleared, evicted for its room, or a private window's database process gone. */
+    it("a queued write the page still shows as pending is sent", async () => {
+        const world = offlineWorld();
+        const { offline, table } = world.tab({ store: new IndexedDBOfflineStore(), crossTab: false, syncIntervalMs: 0 });
+        await table("posts").find();
+        world.state.online = false;
+        await table("posts").create({ title: "before" });
+        await erase();
+        await table("posts").create({ title: "after" });
+        expect((await offline.api.pending()).map((op) => op.data)).toMatchObject([{ title: "before" }, { title: "after" }]);
+
+        await erase();
+        world.state.online = true;
+        expect(await offline.sync()).toEqual({ flushed: 2, remaining: 0 });
+        expect([...world.rows("posts").values()].map((row) => row.title)).toEqual(["before", "after"]);
+
+        // Sent is sent: it does not come back.
+        await erase();
+        expect(await offline.sync()).toEqual({ flushed: 0, remaining: 0 });
+        offline.dispose();
+    });
 
     /** The connection goes as `request` is made, as when WebKit's database process does. */
     function lost<T extends IDBRequest>(request: T, transaction: IDBTransaction): T {
