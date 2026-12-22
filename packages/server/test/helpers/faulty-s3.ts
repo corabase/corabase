@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import http from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 
@@ -24,12 +25,17 @@ export interface FaultyS3 {
     pace: number;
     /** Milliseconds a request waits for its answer once its body is in. */
     answerAfter: number;
+    /** Milliseconds joining the parts of an upload takes, during which nothing is said. */
+    joinFor: number;
     close(): Promise<void>;
 }
+
+const md5 = (bytes: Buffer): string => crypto.createHash("md5").update(bytes).digest("hex");
 
 export async function faultyS3(): Promise<FaultyS3> {
     const running = new Set<http.IncomingMessage>();
     const sockets = new Set<Socket>();
+    const etags = new Map<string, string>();
     let uploads = 0;
 
     const server = http.createServer((req, res) => {
@@ -63,11 +69,20 @@ export async function faultyS3(): Promise<FaultyS3> {
                 res.end(`<InitiateMultipartUploadResult><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`);
             } else if (uploadId && req.method === "PUT") {
                 (store.pending.get(uploadId) ?? [])[Number(url.searchParams.get("partNumber")) - 1] = body;
-                res.setHeader("etag", "\"part\"");
+                res.setHeader("etag", `"${md5(body)}"`);
                 res.end();
             } else if (uploadId && req.method === "POST") {
-                store.objects.set(key, Buffer.concat(store.pending.get(uploadId) ?? []));
-                store.pending.delete(uploadId);
+                const parts = store.pending.get(uploadId);
+                if (!parts) {
+                    res.writeHead(404, { "content-type": "application/xml" });
+                    res.end("<Error><Code>NoSuchUpload</Code><Message>none</Message></Error>");
+                    return;
+                }
+                if (store.joinFor > 0) await new Promise(resolve => setTimeout(resolve, store.joinFor));
+                if (store.pending.delete(uploadId)) {
+                    store.objects.set(key, Buffer.concat(parts));
+                    etags.set(key, `"${md5(Buffer.concat(parts.map(part => crypto.createHash("md5").update(part).digest())))}-${parts.length}"`);
+                }
                 res.end("<CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>");
             } else if (req.method === "DELETE") {
                 if (uploadId) store.pending.delete(uploadId);
@@ -93,7 +108,7 @@ export async function faultyS3(): Promise<FaultyS3> {
         res.writeHead(200, {
             "content-type": key.endsWith(".png") ? "image/png" : "application/octet-stream",
             "content-length": object.length,
-            etag: "\"x\"",
+            etag: etags.get(key) ?? "\"x\"",
             "last-modified": new Date(0).toUTCString()
         });
         if (req.method === "HEAD") {
@@ -127,6 +142,7 @@ export async function faultyS3(): Promise<FaultyS3> {
         requests: [],
         pace: 0,
         answerAfter: 0,
+        joinFor: 0,
         open: () => running.size,
         close: async () => {
             for (const socket of sockets) socket.destroy();

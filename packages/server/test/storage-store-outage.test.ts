@@ -127,6 +127,16 @@ function fetchPath(where: string): { left: Promise<unknown>; stop: () => void } 
 }
 
 describe("a store that is only slow", () => {
+    it("stores a large upload whose parts the provider joins without a word", async () => {
+        STORE_LIMITS.idleMs = 300;
+        s3.joinFor = 400;
+        const bytes = 9 * 1024 * 1024;
+
+        const answer = await upload("film.mp4", bytes);
+
+        expect([answer.status, s3.objects.get("film.mp4")?.length]).toEqual([201, bytes]);
+    });
+
     it("downloads for longer than the idle limit while bytes keep coming", async () => {
         STORE_LIMITS.idleMs = 300;
         s3.objects.set("film", Buffer.alloc(1024 * 1024, 7));

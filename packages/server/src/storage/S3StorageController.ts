@@ -2,6 +2,7 @@
  * S3-compatible storage controller (works with AWS S3 and MinIO)
  */
 
+import { createHash } from "node:crypto";
 import type { S3Client as S3ClientType, } from "@aws-sdk/client-s3";
 import {
     DEFAULT_MAX_FILE_SIZE,
@@ -240,7 +241,10 @@ export class S3StorageController implements StorageController {
                 parts.push({ ETag, PartNumber });
                 PartNumber++;
             }
-            await client.send(new s3.CompleteMultipartUploadCommand({ Bucket, Key, UploadId, MultipartUpload: { Parts: parts } }), forRequest());
+            await client.send(new s3.CompleteMultipartUploadCommand({ Bucket, Key, UploadId, MultipartUpload: { Parts: parts } }), forRequest())
+                .catch(async (error: unknown) => {
+                    if (s3ErrorFacts(error).name !== "NoSuchUpload" || !(await this.wasJoined(Bucket, Key, parts))) throw error;
+                });
         } catch (error: unknown) {
             // Whoever asked may be gone, which is no reason to leave the
             // parts behind; and a store that is down must not hold this up.
@@ -250,6 +254,23 @@ export class S3StorageController implements StorageController {
             ).catch(() => undefined);
             throw error instanceof ObjectTooLargeError ? error : misconfiguredOr(error, Bucket);
         }
+    }
+
+    /**
+     * Whether the object at `key` is these parts. Joining a large upload can
+     * take a store longer than {@link STORE_LIMITS}`.idleMs` without a word: the
+     * SDK then asks again, and hears that there is no such upload because the
+     * first request had finished it.
+     */
+    private async wasJoined(bucket: string, key: string, parts: readonly { ETag?: string }[]): Promise<boolean> {
+        const digests = parts.map(part => /^"?([0-9a-f]{32})"?$/i.exec(part.ETag ?? "")?.[1]);
+        // Encrypted parts have an ETag that says nothing of what is in them.
+        if (digests.some(digest => digest === undefined)) return false;
+        const joined = createHash("md5").update(digests.join(""), "hex").digest("hex");
+        const s3 = await loadS3();
+        const client = await this.getClient();
+        const stored = await client.send(new s3.HeadObjectCommand({ Bucket: bucket, Key: key }), forRequest()).catch(() => undefined);
+        return stored?.ETag?.replace(/"/g, "").toLowerCase() === `${joined}-${parts.length}`;
     }
 
     /**
