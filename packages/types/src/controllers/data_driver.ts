@@ -745,8 +745,14 @@ export interface DataDriver {
     delete<M extends Record<string, unknown> = Record<string, unknown>>(props: DeleteProps<M>): Promise<void>;
 
     /**
-     * Delete all entities from a collection.
-     * @param path Collection path
+     * Empty the table a path ends in: one statement, for the rows the driver's
+     * role may delete. The table's hooks do not run, its soft delete is not
+     * applied, no history is recorded, and a path through a relation
+     * (`authors/1/posts`) empties the whole related table.
+     *
+     * @deprecated Use {@link deleteWhere} with a filter every row matches —
+     * `deleteWhere({ path, filter: { id: ["is-not-null", null] } })` — which
+     * does all of that. Will be removed in a future release.
      */
     deleteAll?(path: string): Promise<void>;
 

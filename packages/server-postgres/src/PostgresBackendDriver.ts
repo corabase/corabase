@@ -55,7 +55,7 @@ import {
 import { sql as drizzleSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, DatabaseError, Pool, type PoolClient } from "pg";
-import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, joinDataPath, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys } from "@corabase/common";
+import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, joinDataPath, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys, warnDeprecated } from "@corabase/common";
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { deriveRowAddress, getPrimaryKeys, parseIdValues, tableKeys } from "./services/collection-helpers";
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments, type NestedPathHop } from "./services/nested-path";
@@ -3378,7 +3378,13 @@ export class PostgresBackendDriver implements DataDriver {
         await this.realtimeService.notifyUpdate(path, "*", null);
     }
 
+    /** @deprecated Use {@link deleteWhere}, which runs the hooks, the soft delete and the history this skips. Will be removed in a future release. */
     async deleteAll(path: string): Promise<void> {
+        warnDeprecated(
+            "server-postgres.deleteAll",
+            "`deleteAll` is deprecated; use `deleteWhere` with a filter every row matches, as in `deleteWhere({ path, filter: { id: [\"is-not-null\", null] } })`. " +
+            "It runs the table's hooks and soft delete and records history, which `deleteAll` does not."
+        );
         this.assertWritable(path);
         await this.dataService.deleteAll(path);
         // Notify real-time subscribers of bulk change
@@ -4549,6 +4555,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         return this.withTransaction((delegate) => delegate.delete(props), { loneWrite: true });
     }
 
+    /** @deprecated Use {@link deleteWhere}, which runs the hooks, the soft delete and the history this skips. Will be removed in a future release. */
     async deleteAll(path: string): Promise<void> {
         return this.withTransaction((delegate) => delegate.deleteAll(path));
     }
