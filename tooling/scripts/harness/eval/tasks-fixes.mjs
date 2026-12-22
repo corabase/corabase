@@ -33,7 +33,6 @@ const SERVER = "packages/server";
 const CLIENT = "packages/client";
 const COMMON = "packages/common";
 const CLI = "packages/cli";
-const MCP = "packages/mcp";
 const CMS = "packages/cms";
 const APP = "packages/app";
 const UI = "packages/ui";
@@ -190,10 +189,6 @@ export const FIXES = [
             "organisation's id. And `rolesOverlap([])` produces SQL that Postgres refuses, because it cannot tell the type of the empty array; write it as `ARRAY[]::text[]`, for `rolesContain([])` too. Decimals lose digits as the id does. " +
             "Comments should stay in the rule, and a rule that is fine today should come out as it does now.",
         jest(COMMON, "test/ddl-raw-policy-sql.test.ts")),
-    fix("record-switch-stale", "7cbfc0e8c0", "admin", "medium", "selection",
-        "We embed a record form and switch it from one record to the next by changing its `entityId`. For a moment after the switch, `useFetch` returns the previous record under the new id, so the form shows the wrong values, and with a slow connection someone edited them. It should show the new " +
-            "record's cached copy if there is one, and otherwise be loading.",
-        jest(APP, "test/hooks/useFetch.record-switch.test.tsx")),
     fix("cron-day-fields", "b4e072de6d", "server", "hard", "test",
         "A job scheduled with `0 9 1 * 1` should run at 9:00 on the first of the month and on every Monday, as it does in cron. Here it ran only when the first was a Monday. Keep in mind that cron treats a day field that starts with `*` differently. " +
             "While looking into it we saw that schedules with typos, such as `5abc * * * *`, `*/5x * * * *`, `1.5 * * * *` or `5-1 * * * *`, are accepted; they should be reported as invalid.",
@@ -209,9 +204,6 @@ export const FIXES = [
     fix("nameless-file-in-folder", "b5afbc6547", "server", "easy", "train",
         "With our files on S3, every folder created in the storage browser contains a file with no name and a size of 0. Google Cloud Storage shows the same; local storage does not.",
         jest(SERVER, "test/storage-controller-contract.test.ts")),
-    fix("local-gate-query-host", "a4efffbbf0", "cli", "medium", "train",
-        "The MCP server only lets an agent push or migrate a database on this machine. With `postgres://u:p@localhost/app?host=db.prod.example.com` in the environment it let one push to production. The check must hold for wherever the connection would really go.",
-        vitest(MCP, "test/index.test.ts")),
     fix("draft-after-save", "3e96258017", "admin", "hard", "train",
         "Type into a new record and press Cmd+S right away. It is saved, but the next new record opens with \"Unsaved local changes\", containing the record I just created; applying them makes a duplicate. If I wait a second before saving it does not happen. " +
             "Discarding right after typing leaves the same kind of draft, and so does closing: what was typed last before closing should be in the draft at once, not some time later. The same when saving: the draft is brought up to date before the save goes out, in case it fails.",

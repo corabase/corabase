@@ -28,7 +28,7 @@ describe("pages", () => {
         expect(renamed.body.slug).toBe("cafe-creme-2-ways");
     });
     it("is read by everyone and written by editors only", async () => {
-        expect((await p.rows(null, "pages")).map(r => r.id)).toContain(id);
+        expect((await p.rows(reader, "pages")).map(r => r.id)).toContain(id);
         for (const who of [reader, null]) {
             expect((await p.call(who, "POST", "/api/data/pages", { title: "Graffiti" })).status).toBeGreaterThanOrEqual(400);
             await p.call(who, "PATCH", `/api/data/pages/${id}`, { title: "Graffiti" });

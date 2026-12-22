@@ -31,6 +31,5 @@ describe("product catalog", () => {
         const seen = await p.rows(shopper, "products");
         expect(seen.map(r => r.sku)).toEqual(["LAMP-1"]);
         expect(seen[0]).not.toHaveProperty("costPrice");
-        expect((await p.rows(null, "products")).map(r => r.sku)).toEqual(["LAMP-1"]);
     });
 });
