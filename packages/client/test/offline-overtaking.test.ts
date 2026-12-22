@@ -170,6 +170,46 @@ describe("an upsert only the server can place, whose answer was lost", () => {
     });
 });
 
+describe("a row the server has made and this device does not know it by yet", () => {
+    it("is not written to ahead of what is queued for it", async () => {
+        const { world, posts, offline: manager } = setup(BY_HAND, { serialIds: true });
+        world.rows("posts").clear();
+        world.rows("posts").set("900", { id: 900, title: "other" });
+        await posts.find();
+        await offline(world, async () => {
+            const { id } = await posts.create({ title: "older" });
+            await posts.updateMany([{ id: id as number, data: { title: "old" } }]);
+        });
+        // Created, and shown by a read before the answer to the create arrives.
+        let edited: Promise<unknown> | undefined;
+        world.state.answerGate = async (request) => {
+            if (request.op !== "create") return;
+            world.state.answerGate = undefined;
+            const seen = (await posts.find()).data.find((row) => row.id === 1);
+            expect(seen).toMatchObject({ title: "older" });
+            edited = posts.update(1, { title: "newer" });
+            await edited;
+        };
+        await manager.api.sync();
+        await manager.api.sync();
+        expect(edited).toBeDefined();
+        expect(world.rows("posts").get("1")).toMatchObject({ title: "newer" });
+        expect(manager.api.status().pending).toBe(0);
+    });
+
+    it("nor is any that a queued upsert may turn out to be for", async () => {
+        const { world, posts, offline: manager } = setup();
+        world.rows("posts").set("1", { id: "1", slug: "a", title: "old" });
+        await posts.find();
+        world.state.fault = (request) => request.op === "upsert" ? networkError() : undefined;
+        await posts.upsert({ slug: "a", title: "older" }, { onConflict: ["slug"] });
+        world.state.fault = undefined;
+        await posts.update("1", { title: "newer" });
+        await manager.api.sync();
+        expect(world.rows("posts").get("1")).toMatchObject({ title: "newer" });
+    });
+});
+
 describe("a write made while an earlier one to the row is on the wire", () => {
     const doors: Door[] = [...onTheRow, ["deleteMany", (posts) => posts.deleteMany(["1"])], ["delete", (posts) => posts.delete("1")]];
     for (const [name, write] of doors) {

@@ -1225,10 +1225,20 @@ export class OfflineManager {
      * one to any of its rows, or the create of a row its `values` name. Sent
      * now, it would be overwritten when that one replays, or refused over a
      * row the server has not heard of.
+     *
+     * Which rows an earlier write is for is not always known. An upsert by a
+     * natural key, queued because its answer was lost, may be for any of the
+     * table's; and a create that has been sent may have made the row this one
+     * is for, seen in a read under the server's id while what is queued for it
+     * still goes by the temporary one.
      */
     private isBehindQueue(slug: string, rows: readonly (string | number)[] | "any", values?: unknown): boolean {
         if (this.queue.length === 0) return false;
         if (rows === "any" ? this.hasPendingIn(slug) : rows.some((id) => this.hasPending(slug, id))) return true;
+        if (rows.length > 0 && this.queue.some((op, i) => op.collection === slug && op.sent !== undefined
+            && (op.sent.onConflict !== undefined
+                || mintedIdsOf(op).some((id) => typeof id === "number"
+                    && this.queue.slice(i + 1).some((later) => this.touches(later, slug, String(id))))))) return true;
         return this.queue.some((op) => mintedIdsOf(op).some((id) => replaceMintedId(values, id, "").changed));
     }
 
