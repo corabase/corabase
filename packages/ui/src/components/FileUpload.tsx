@@ -55,7 +55,8 @@ export function FileUpload({
         accept,
         noDragEventsBubbling: true,
         maxSize,
-        onDrop: onFilesAdded,
+        // Not `onDrop`, which also runs, with no files, when all were rejected.
+        onDropAccepted: onFilesAdded,
         onDropRejected: onFilesRejected,
         disabled,
         maxFiles,
