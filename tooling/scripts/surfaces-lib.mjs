@@ -485,6 +485,12 @@ warn: ci && !fail };
 }
 
 /**
+ * A generated table of the names packages used to export, `CORABASE_SCHEMA`
+ * among them. It is data `cora upgrade` looks names up in, and reads nothing.
+ */
+const EXPORT_NAMES_TABLE = "packages/cli/src/codemod/removed-exports.generated.ts";
+
+/**
  * Every environment variable the shipped code reads: {@link envNames} over each
  * package's `src` and the runtime image's entrypoint (`infra/docker`).
  *
@@ -500,6 +506,7 @@ export function codeEnvNames(root) {
     ];
     for (const file of files) {
         const text = fs.readFileSync(file, "utf8");
+        if (path.relative(root, file) === EXPORT_NAMES_TABLE && !/\benv\b/.test(text)) continue;
         const envSchemaModule = /(^|\/)env\.ts$/.test(file) && text.includes("z.object(");
         for (const name of envNames(text, { envSchemaModule })) names.add(name);
     }
