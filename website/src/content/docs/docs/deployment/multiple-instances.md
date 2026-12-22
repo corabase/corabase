@@ -28,7 +28,7 @@ some clients never see, or a page that shows different logs on every refresh.
 | --- | --- | --- |
 | Signing secrets | Generated per process in development | `JWT_SECRET` and `CORABASE_SERVICE_KEY`, set explicitly and **identical** everywhere |
 | Rate-limit counters | In memory | `CORABASE_RATE_LIMIT_STORE=sql` |
-| Client address behind a proxy | `TRUSTED_PROXY_HOPS=0` | The number of proxies in front, the same everywhere |
+| Client address behind a proxy | `TRUSTED_PROXY_HOPS=0`, or `rateLimit.trustedProxyHops` in a server you write | The number of proxies in front, the same everywhere |
 | Table subscriptions | Shared through the database when CDC is on | `REALTIME_CDC=auto` (the default) |
 | Broadcast channels and presence | In memory | `REALTIME_CHANNEL_BUS=postgres` |
 | Uploaded files, `STORAGE_TYPE=local` | The instance's own disk | S3 or GCS, or one shared volume on the parent of `STORAGE_PATH` |

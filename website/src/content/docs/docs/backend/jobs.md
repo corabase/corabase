@@ -60,7 +60,8 @@ An idle worker does not poll every two seconds. Each enqueue sends a
 `NOTIFY` on the `cora_jobs` channel when it commits, and a worker holding a
 `LISTEN` on it claims at once — a job enqueued by another process (the `api`
 role, another replica) starts within milliseconds, and a delayed one when it
-comes due. Behind that it looks every 30 seconds anyway. A job this process
+comes due: when a worker starts and when it goes idle, it asks the database when the
+next stored job is due. Behind that it looks every 30 seconds anyway. A job this process
 enqueues, a retry it scheduled and a job it reclaimed wake it without a
 notification.
 

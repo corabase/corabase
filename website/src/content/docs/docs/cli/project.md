@@ -18,7 +18,7 @@ These commands talk to a running app over its own API, so row-level security, fi
 | `--session` | Send the person session `cora auth login` stored for that server |
 | `--anon` | Send nothing: what a visitor gets |
 
-Nothing else is guessed: with no `CORABASE_BASE_URL` and no running `cora dev`, a command refuses rather than send the service key to whatever listens on a port. The running `cora dev` is the one whose process is alive, at the port its backend announced (`.corabase/dev.json`, else the backend's own `.corabase/state.json`); `.corabase-dev-url` is for your scripts, and a killed run leaves it behind, so no command reads it. Every command takes `--json` (and is JSON whenever stdout is not a terminal, as `cora cloud` is) and `--yes`, which answers the confirmation that every destructive one asks; with no terminal it refuses with `confirmation_required` instead of prompting.
+Nothing else is guessed: with no `CORABASE_BASE_URL` and no running `cora dev`, a command refuses rather than send the service key to whatever listens on a port. The running `cora dev` is the one whose process is alive, at the port its backend announced (`.corabase/dev.json`, else the backend's own `.corabase/state.json`); `.corabase-dev-url` is for your scripts, and a killed run leaves it behind, so no command reads it. Every command takes `--json` and `--yes`, which answers the confirmation that every destructive one asks; with no terminal it refuses with `confirmation_required` instead of prompting.
 
 `cora api-keys`, `cora storage orphans|move` and `cora schema reconcile` take the same flags.
 
@@ -33,7 +33,7 @@ cora api /api/admin/rls-audit --project acme
 cora api PATCH data/posts/42 --input change.json --include
 ```
 
-A path without a leading `/` is under `/api`. `-f key=value` is a string field and `-F` a typed one (`true`, `false`, `null`, numbers, JSON, `@file`); fields are the query string of a GET, HEAD or DELETE and a JSON body otherwise. Unlike `gh api`, a field alone never makes the request a POST: a write names its method or carries `--input`. The answer is printed as it came — JSON pretty-printed — and a non-2xx answer is printed and exits 1. An `Authorization` header is refused; the target flags choose the credential.
+A path without a leading `/` is under `/api`. `-f key=value` is a string field and `-F` a typed one (`true`, `false`, `null`, numbers, JSON, `@file`); their long names are `--raw-field` and `--field`. Fields are the query string of a GET, HEAD or DELETE and a JSON body otherwise. Unlike `gh api`, a field alone never makes the request a POST: a write names its method or carries `--input`. The answer is printed as it came — JSON pretty-printed — and a non-2xx answer is printed and exits 1. An `Authorization` header is refused; the target flags choose the credential.
 
 ## `cora data`
 

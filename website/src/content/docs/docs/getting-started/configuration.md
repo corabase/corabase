@@ -167,7 +167,7 @@ answers.
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | Confirm-first registration: no password sign-in until the address is verified. Needs email; the boot refuses it without. | `false` |
 | `CAPTCHA_PROVIDER` | Turn on captcha verification on the auth routes: `turnstile` or `hcaptcha`. Unset means no captcha. | — |
 | `CAPTCHA_SECRET` | The provider's secret, used server-side to verify the token the browser sends. Required once `CAPTCHA_PROVIDER` is set. | — |
-| `CAPTCHA_ROUTES` | Comma-separated auth routes to protect (for example `register,login`). Unset protects the provider's default set. | — |
+| `CAPTCHA_ROUTES` | Comma-separated auth routes to protect, from `register`, `login`, `forgotPassword`, `magicLink` and `emailOtp`. Unset protects all of them but `login`. Another name stops the boot. | — |
 
 ### Storage
 
@@ -284,7 +284,7 @@ image. A project that has ejected owns these decisions in its own code instead.
 | `CORABASE_FUNCTIONS_MAX_TIMEOUT_MS` | The longest timeout a function may declare for itself with `defineFunction(…, { timeoutMs })`, in ms; one that asks for more gets this. A positive number; anything else reads as unset. | `300000` |
 | `CORABASE_EXIT_ON_UNHANDLED_REJECTION` | `true` makes an unhandled promise rejection terminate the process instead of logging it. On under an orchestrator that will restart you; off where a restart is worse than a leak. | `false` |
 | `CORABASE_CRON_ALWAYS_ON` | Silences the boot warning on a platform the runtime detects as scale-to-zero, where a timer that fires in an idle instance fires in no instance. It changes nothing else: set it when you keep at least one instance running. | — |
-| `TRUSTED_PROXY_HOPS` | How many proxies sit in front of this server, so the rate limiter can read the real client address out of `X-Forwarded-For`. Fail-safe default `0`: with no proxy, trusting the header would let any caller forge an identity. | `0` |
+| `TRUSTED_PROXY_HOPS` | How many proxies sit in front of this server, so the rate limiter can read the real client address out of `X-Forwarded-For`. Fail-safe default `0`: with no proxy, trusting the header would let any caller forge an identity. In a server you write, `rateLimit.trustedProxyHops` is the same setting. | `0` |
 
 :::note[Boot provisioning is additive, and is not a migration tool]
 The boot pass runs unattended with nobody reading a diff, so it will never drop

@@ -18,6 +18,6 @@ export default defineFunction((app) => {
 });
 ```
 
-Counts live where the backend keeps its own: per process by default, shared across replicas with `CORABASE_RATE_LIMIT_STORE=sql` (see [Configuration](/docs/getting-started/configuration/) and [Running multiple instances](/docs/deployment/multiple-instances/)). A `Map` in module scope only ever counts per process. The default key, `clientAddress(c)`, follows `TRUSTED_PROXY_HOPS`, never a header the caller wrote.
+Counts live where the backend keeps its own: per process by default, shared across replicas with `CORABASE_RATE_LIMIT_STORE=sql` (see [Configuration](/docs/getting-started/configuration/) and [Running multiple instances](/docs/deployment/multiple-instances/)). A `Map` in module scope only ever counts per process. The default key, `clientAddress(c)`, follows `TRUSTED_PROXY_HOPS`, or `rateLimit.trustedProxyHops` in a server you write, never a header the caller wrote. An IPv6 caller is counted by their network (the first 64 bits), since one person holds all of it.
 
 For the rest of what a function can do, see [Custom Functions](/docs/backend/custom-functions/).

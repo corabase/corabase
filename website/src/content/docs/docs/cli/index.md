@@ -119,8 +119,7 @@ and about 2.4 MB to the bundle.
 
 ### `cora upgrade`
 
-Move every `@corabase/*` package the project pins to one release, then
-install with the package manager its lockfile names. `cora upgrade` takes the
+Move every `@corabase/*` package the project pins to one release, then install with the package manager its lockfile names. `cora upgrade` takes the
 latest; `--to 0.21.0` an exact version, with no registry lookup; `--to canary` a
 dist-tag. Each pin in `dependencies`, `devDependencies` and
 `optionalDependencies`, in every `package.json` under the project, keeps its `^`
@@ -131,12 +130,12 @@ Overrides in `pnpm-workspace.yaml` and `package.json` move too, but a `link:` or
 `--drop-local-overrides` removes it. `--dry-run` writes nothing, `--no-install`
 skips the install, and `--json` prints one document.
 
-A project on a prerelease, such as a canary, stays on its channel unless `latest`
-is newer. A dist-tag that would move a pin backwards is refused
+A project on a prerelease, such as a canary, stays on its channel unless `latest` is newer. A dist-tag that would move a pin backwards is refused
 (`downgrade_refused` under `--json`) unless you pass `--allow-downgrade`; an exact
 `--to` is applied, and flagged as a downgrade. A `--dry-run` of an upgrade the
 real run would refuse shows what would move and exits 0, and under `--json` its
 document carries the refusal as `wouldRefuse` (`{ code, message, hint }`).
+It also renames in your source what the release removed. The result starts with `✓` when nothing is left and with `⚠` when something is, and its last lines then list each place as `file:line` with what to write; the exit code is 0 in both cases. Under `--json` these are `removedNames` and `nameLeftovers`.
 Once installed, it also refreshes the project's [agent skills](/docs/ai/skills/#updating-the-skills) from the new CLI (`skills` in the `--json` document). Other commands end with a line on stderr when a newer release is out; [`CORABASE_NO_UPDATE_CHECK=1`](/docs/getting-started/configuration/) hides it.
 
 ### `cora start`
