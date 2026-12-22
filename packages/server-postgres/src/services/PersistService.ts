@@ -796,7 +796,7 @@ export class PersistService {
                         // The caller's condition on the stored row, beside the
                         // scope: `ON CONFLICT DO UPDATE … WHERE`.
                         const condition = options.conflictWhere
-                            ? this.fetchService.buildFilterConditions(options.conflictWhere, table, effectiveCollectionPath)
+                            ? await this.fetchService.buildFilterConditions(options.conflictWhere, table, effectiveCollectionPath)
                             : [];
                         const setWhere = condition.length > 0 ? and(...(writable ? [writable] : []), ...condition) : writable;
                         // The whole row, when it can stand in for the read back
@@ -1020,7 +1020,7 @@ export class PersistService {
         const writable = trashColumn ? (scope ? and(scope, isNull(trashColumn)) : isNull(trashColumn)) : scope;
         const conditional = Boolean(options?.ignoreDuplicates || options?.conflictWhere);
         const condition = upsert && options?.conflictWhere
-            ? this.fetchService.buildFilterConditions(options.conflictWhere, table, collectionPath)
+            ? await this.fetchService.buildFilterConditions(options.conflictWhere, table, collectionPath)
             : [];
         const setWhere = condition.length > 0 ? and(...(writable ? [writable] : []), ...condition) : writable;
         // The last statement may carry the COMMIT unless a row it leaves out
@@ -1270,7 +1270,7 @@ export class PersistService {
         const bounds = fieldOpKeys.length > 0
             ? compileFieldOpBounds(table, fieldOps, runtime, { collectionPath })
             : [];
-        const conditions = this.fetchService.buildWriteConditions(filter, logical, table, collectionPath);
+        const conditions = await this.fetchService.buildWriteConditions(filter, logical, table, collectionPath);
         if (conditions.length === 0) throw filterRequired(collectionPath);
         try {
             const statement = this.db.update(table)
@@ -1305,7 +1305,7 @@ export class PersistService {
         const keyColumns: Record<string, AnyPgColumn> = Object.fromEntries(
             requirePrimaryKeys(runtime, this.registry).map(info => [info.fieldName, table[info.fieldName as keyof typeof table] as AnyPgColumn])
         );
-        const conditions = this.fetchService.buildWriteConditions(filter, logical, table, collectionPath);
+        const conditions = await this.fetchService.buildWriteConditions(filter, logical, table, collectionPath);
         if (conditions.length === 0) throw filterRequired(collectionPath);
         try {
             const statement = this.db.delete(table).where(and(...conditions)).returning(keyColumns);
@@ -1325,7 +1325,7 @@ export class PersistService {
         const table = pgTableOf(runtime, this.registry);
         const condition = rowIdentityCondition(table, requirePrimaryKeys(runtime, this.registry), id, collectionPath);
         const [row] = await this.db.select({ one: sql`1` }).from(table)
-            .where(and(condition, ...this.fetchService.buildFilterConditions(filter, table, collectionPath))).limit(1);
+            .where(and(condition, ...await this.fetchService.buildFilterConditions(filter, table, collectionPath))).limit(1);
         return row !== undefined;
     }
 

@@ -417,6 +417,7 @@ export class RelationService {
     ): Promise<SQL | undefined> {
         const target = relationTarget(this.registry, relation);
         const targetTable = catalogueTableOf(this.registry, target);
+        const [key] = keysOfTable(this.registry, target);
         return beforeQueryCondition(
             { registry: this.registry, callContext: this.callContext },
             target,
@@ -432,7 +433,12 @@ export class RelationService {
                     }
                 }
             },
-            { owner: target, registry: this.registry }
+            {
+                owner: target,
+                registry: this.registry,
+                // A hook's filter may go through a relation of its own.
+                sourceIdColumn: key ? targetTable[key.fieldName as keyof typeof targetTable] as AnyPgColumn | undefined : undefined
+            }
         );
     }
 

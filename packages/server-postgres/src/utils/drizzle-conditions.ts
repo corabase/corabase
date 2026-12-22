@@ -39,6 +39,7 @@ import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import { ConditionBuilderStatic } from "../interfaces";
 import { ApiError, logger } from "@corabase/server";
 import { columnAtKey, columnNamed, getColumnMeta } from "../services/collection-helpers";
+import { softDeleteCondition } from "../services/soft-delete";
 import { columnOfTable, pointsBack, type PointsBackRelation } from "../services/relation-tables";
 import type { RuntimeTable } from "../model/runtime-table";
 
@@ -323,6 +324,48 @@ export interface FilterCompilationOptions {
      * subquery. See {@link DrizzleConditionBuilder.buildRelationFilterCondition}.
      */
     sourceIdColumn?: AnyPgColumn;
+    /**
+     * By relation name, the condition on the target that says which of its rows
+     * an `include` of the relation serves (`RelationService.visibleTargetCondition`):
+     * a subquery through the relation reaches those and no others. It takes an
+     * asynchronous `beforeQuery` to know, so it is resolved before the compile.
+     *
+     * A relation with no entry is narrowed by the target's soft delete alone,
+     * which is what a `beforeQuery` hook's own filter gets: it is the server's
+     * rule, and running the target's hook for it would let two hooks that
+     * filter through each other's tables call each other for ever.
+     */
+    relatedRows?: ReadonlyMap<string, SQL>;
+}
+
+/**
+ * The relation a filter key goes through to another table, or `undefined` for
+ * a key that reads this row alone — an owning relation's own key included.
+ */
+export function relationOfFilterKey(owner: RuntimeTable, field: string): RelationDescriptor | undefined {
+    const relation = owner.relations.get(field);
+    if (relation) return relation.kind === "belongsTo" ? undefined : relation;
+    const path = parseRelationFieldPath(field);
+    return path ? owner.relations.get(path.relationKey) : undefined;
+}
+
+/** The condition on a relation's target rows — see {@link FilterCompilationOptions.relatedRows}. */
+function reachableRows(
+    relation: RelationDescriptor,
+    target: RuntimeTable | undefined,
+    targetTable: PgTable,
+    relatedRows: ReadonlyMap<string, SQL> | undefined
+): SQL | undefined {
+    return relatedRows?.get(relation.name) ?? softDeleteCondition(target, targetTable);
+}
+
+/**
+ * A relation's target as a subquery scans it: the table, or the rows of it
+ * `visible` leaves. The condition is written on the table's own columns, so it
+ * is applied inside, where they still name it.
+ */
+function scanOf(targetTable: PgTable, visible: SQL | undefined): SQL {
+    return visible ? sql`(SELECT * FROM ${targetTable} WHERE ${visible})` : sql`${targetTable}`;
 }
 
 /**
@@ -356,6 +399,7 @@ type FilterTarget =
         /** Bound here so the compile step cannot be reached without them. */
         registry: PostgresTableRegistry;
         sourceIdColumn: AnyPgColumn;
+        relatedRows?: ReadonlyMap<string, SQL>;
     }
     | {
         /**
@@ -377,6 +421,8 @@ type FilterTarget =
         targetTable: PgTable<any>;
         /** The column on {@link targetTable} the predicate compares. */
         targetColumn: AnyPgColumn;
+        /** The rows of it the subquery may reach — see {@link FilterCompilationOptions.relatedRows}. */
+        visible?: SQL;
     };
 
 /**
@@ -882,7 +928,7 @@ export class DrizzleConditionBuilder {
                         "that relation has nothing to correlate against."
                     );
                 }
-                return { kind: "relation", relation, registry, sourceIdColumn: correlationColumn };
+                return { kind: "relation", relation, registry, sourceIdColumn: correlationColumn, relatedRows: options.relatedRows };
             }
 
             // `applications.status` — a column of the related row rather than
@@ -891,7 +937,7 @@ export class DrizzleConditionBuilder {
             const relationField = parseRelationFieldPath(field);
             if (relationField && registry && owner && sourceIdColumn) {
                 const target = this.resolveRelationFieldTarget(
-                    table, relationField, owner, registry, sourceIdColumn, field, collectionPath
+                    table, relationField, owner, registry, sourceIdColumn, field, collectionPath, options.relatedRows
                 );
                 if (target) return target;
             }
@@ -971,7 +1017,8 @@ export class DrizzleConditionBuilder {
         registry: PostgresTableRegistry,
         sourceIdColumn: AnyPgColumn,
         field: string,
-        collectionPath: string
+        collectionPath: string,
+        relatedRows: ReadonlyMap<string, SQL> | undefined
     ): FilterTarget | undefined {
         const relation = owner.relations.get(path.relationKey);
         if (!relation) return undefined;
@@ -1034,7 +1081,8 @@ export class DrizzleConditionBuilder {
             registry,
             sourceIdColumn: correlationColumn,
             targetTable,
-            targetColumn
+            targetColumn,
+            visible: reachableRows(relation, target, targetTable, relatedRows)
         };
     }
 
@@ -1137,7 +1185,7 @@ export class DrizzleConditionBuilder {
             return this.buildRelationFieldCondition(target, op, value, field, collectionPath);
         }
         return this.buildRelationFilterCondition(
-            target.relation, op, value, target.sourceIdColumn, target.registry, field, collectionPath
+            target.relation, op, value, target.sourceIdColumn, target.registry, field, collectionPath, target.relatedRows
         );
     }
 
@@ -1303,21 +1351,34 @@ export class DrizzleConditionBuilder {
         sourceIdColumn: AnyPgColumn,
         registry: PostgresTableRegistry,
         field: string,
-        collectionPath: string
+        collectionPath: string,
+        relatedRows?: ReadonlyMap<string, SQL>
     ): SQL {
         const alias = "__rel_filter";
         const ref = (column: AnyPgColumn) =>
             sql`${sql.identifier(alias)}.${sql.identifier(column.name)}`;
 
-        let scanTable: PgTable<any>;
+        let scanTable: SQL;
         let correlation: SQL;
         let comparedColumn: AnyPgColumn;
 
         if (relation.kind === "manyToMany") {
             const { junctionTable, sourceCol, targetCol } = junctionColumns(relation, registry);
-            scanTable = junctionTable;
+            scanTable = sql`${junctionTable}`;
             correlation = sql`${ref(sourceCol)} = ${sourceIdColumn}`;
             comparedColumn = targetCol;
+            // The junction holds the compared id, so the target is read only
+            // when some of its rows are out of reach.
+            const target = targetOf(relation, registry);
+            const targetTable = target && registry.getPgTable(target.descriptor.table);
+            const visible = targetTable && reachableRows(relation, target, targetTable, relatedRows);
+            if (visible) {
+                const targetKey = this.primaryKeyColumn(targetTable);
+                if (!targetKey) {
+                    throw new Error(`No primary key or "id" column in the target table of relation '${relation.name}'.`);
+                }
+                correlation = sql`${correlation} AND ${ref(targetCol)} IN (SELECT ${targetKey} FROM ${targetTable} WHERE ${visible})`;
+            }
         } else {
             const target = targetOf(relation, registry);
             const targetTable = target && registry.getPgTable(target.descriptor.table);
@@ -1343,7 +1404,7 @@ export class DrizzleConditionBuilder {
                     `so a filter on it has nothing to match against.`
                 );
             }
-            scanTable = targetTable;
+            scanTable = scanOf(targetTable, reachableRows(relation, target, targetTable, relatedRows));
             correlation = sql`${ref(fkColumn)} = ${sourceIdColumn}`;
             comparedColumn = targetIdColumn;
         }
@@ -1503,6 +1564,7 @@ export class DrizzleConditionBuilder {
     ): SQL {
         const alias = "__rel_field";
         const { relation, targetTable, targetColumn } = target;
+        const scan = scanOf(targetTable, target.visible);
         const ref = sql`${sql.identifier(alias)}.${sql.identifier(targetColumn.name)}`;
 
         const { predicate, negate } = this.buildRelationColumnPredicate(
@@ -1526,7 +1588,7 @@ export class DrizzleConditionBuilder {
                 );
             }
             const junctionAlias = "__rel_field_junction";
-            from = sql`${targetTable} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
             correlation = sql`${sql.identifier(junctionAlias)}.${sql.identifier(sourceCol.name)} = ${target.sourceIdColumn}`;
         } else if (relation.kind === "belongsTo") {
             const targetKey = this.primaryKeyColumn(targetTable);
@@ -1536,7 +1598,7 @@ export class DrizzleConditionBuilder {
                     `so '${field}' has nothing to correlate against.`
                 );
             }
-            from = sql`${targetTable} AS ${sql.identifier(alias)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)}`;
             correlation = sql`${sql.identifier(alias)}.${sql.identifier(targetKey.name)} = ${target.sourceIdColumn}`;
         } else {
             const foreignKey = relationColumn(targetTable, targetOf(relation, target.registry), relation.foreignKey);
@@ -1546,7 +1608,7 @@ export class DrizzleConditionBuilder {
                     `relation '${relation.name}'.`
                 );
             }
-            from = sql`${targetTable} AS ${sql.identifier(alias)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)}`;
             correlation = sql`${sql.identifier(alias)}.${sql.identifier(foreignKey.name)} = ${target.sourceIdColumn}`;
         }
 
@@ -1720,7 +1782,8 @@ export class DrizzleConditionBuilder {
         registry: PostgresTableRegistry,
         sourceIdColumn: AnyPgColumn,
         collectionPath: string,
-        correlateTo?: unknown
+        correlateTo?: unknown,
+        relatedRows?: ReadonlyMap<string, SQL>
     ): SQL {
         // A relation the API does not have is not a relation there, for this
         // caller — the same answer, byte for byte, as one never declared.
@@ -1754,6 +1817,7 @@ export class DrizzleConditionBuilder {
         }
 
         const alias = "__rel_agg";
+        const scan = scanOf(targetTable, reachableRows(relation, target, targetTable, relatedRows));
         // `count` with no field counts the related rows themselves. Every other
         // function needs something to aggregate, and a key that named no column
         // never got this far — `parseRelationAggregateSort` refuses it.
@@ -1805,7 +1869,7 @@ export class DrizzleConditionBuilder {
                 );
             }
             const junctionAlias = "__rel_agg_junction";
-            from = sql`${targetTable} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
             correlation = sql`${sql.identifier(junctionAlias)}.${sql.identifier(sourceCol.name)} = ${source}`;
         } else if (relation.kind === "belongsTo") {
             const targetKey = this.primaryKeyColumn(targetTable);
@@ -1816,7 +1880,7 @@ export class DrizzleConditionBuilder {
                     "so there is nothing to aggregate against."
                 );
             }
-            from = sql`${targetTable} AS ${sql.identifier(alias)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)}`;
             // A to-one reaches one row, so the aggregate is that row's value.
             // Pinning by a literal cursor id means looking the key up on the
             // cursor row rather than reading it off the outer one.
@@ -1849,7 +1913,7 @@ export class DrizzleConditionBuilder {
                 : relation.sourceKey
                     ? sql`(SELECT ${sql.identifier(sourceKeyColumn.name)} FROM ${table} WHERE ${sourceIdColumn} = ${correlateTo})`
                     : sql`${correlateTo}`;
-            from = sql`${targetTable} AS ${sql.identifier(alias)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)}`;
             correlation = sql`${sql.identifier(alias)}.${sql.identifier(foreignKey.name)} = ${pinned}`;
         }
 
