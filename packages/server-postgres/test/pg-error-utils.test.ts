@@ -332,6 +332,18 @@ describe("pg-error-utils", () => {
             expect(result.message).toContain("connection refused");
         });
 
+        it("keeps a cause's message to the log in production", () => {
+            const nodeEnv = process.env.NODE_ENV;
+            process.env.NODE_ENV = "production";
+            try {
+                const failed = new Error("fetch failed", { cause: new Error("connect ECONNREFUSED 10.0.0.4:8080") });
+                expect(sanitizeErrorForClient(failed, "clients").message)
+                    .toBe("Could not load data for \"clients\". Check server logs for details.");
+            } finally {
+                process.env.NODE_ENV = nodeEnv;
+            }
+        });
+
         // A subscription failure is sanitized on the same path as a query
         // failure, so a deliberate 400 (e.g. UNKNOWN_FILTER_FIELD) used to be
         // flattened into "Check server logs" and logged as a database error.

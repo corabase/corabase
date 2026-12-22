@@ -422,6 +422,12 @@ describe("openSqlCursor", () => {
             .rejects.toMatchObject({ code: "SQL_ERROR", message: expect.stringMatching(/permission denied/) });
     });
 
+    it("does not call a session the database ended the query's fault", async () => {
+        const error = await driver.openSqlCursor("SELECT pg_terminate_backend(pg_backend_pid())").catch((thrown: unknown) => thrown);
+        expect(error).toBeInstanceOf(Error);
+        expect(error).not.toMatchObject({ code: "SQL_ERROR" });
+    });
+
     it("runs every read under the session's statement_timeout", async () => {
         const timed = new pg.Pool({ connectionString: container.connectionString, max: 1, statement_timeout: 300 });
         try {

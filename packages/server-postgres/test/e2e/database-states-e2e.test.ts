@@ -11,6 +11,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createServer } from "node:http";
 import pg from "pg";
+import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 
@@ -39,6 +40,29 @@ const loggedCollection: LegacyCollectionConfig = {
         afterRead: async ({ row, context }) => {
             await context.data.notes.create({ title: "read" });
             return row;
+        }
+    }
+};
+
+/** SQL of the application's own, set once there is a database. */
+let runSql: (title: string) => Promise<unknown>;
+
+/** Writes a note from the hook its title names, through the data API or with SQL of its own. */
+const hookedCollection: LegacyCollectionConfig = {
+    name: "Hooked",
+    slug: "hooked",
+    table: "hooked",
+    properties,
+    callbacks: {
+        beforeSave: async ({ values, context }) => {
+            const [hook, state] = String(values.title).split(" ");
+            if (hook === "before") await context.data.notes.create({ title: state });
+            return values;
+        },
+        afterSave: async ({ values, context }) => {
+            const [hook, state] = String(values.title).split(" ");
+            if (hook === "after") await context.data.notes.create({ title: state });
+            if (hook === "sql") await runSql(state);
         }
     }
 };
@@ -75,10 +99,11 @@ describe("a database that is up and cannot take the write", () => {
         admin = new pg.Client({ connectionString: container.connectionString });
         await admin.connect();
         connection = createPostgresDatabaseConnection({ connectionString: container.connectionString, poolConfig: { max: 4 }, env: {} });
+        runSql = title => connection.db.execute(sql`INSERT INTO notes (title) VALUES (${title})`);
         backend = await initializeCorabaseBackend({
             app,
             server: createServer(),
-            ...tablesFrom([notesCollection, loggedCollection]),
+            ...tablesFrom([notesCollection, loggedCollection, hookedCollection]),
             database: createPostgresAdapter({ connection: connection.db, connectionString: container.connectionString }),
             auth: { jwtSecret: JWT_SECRET, serviceKey: SERVICE_KEY, allowRegistration: true }
         });
@@ -134,6 +159,17 @@ describe("a database that is up and cannot take the write", () => {
         const answer = await send("POST", "/api/data/notes", { title: sqlState });
         expect(answer).toMatchObject({ status: 503, code, retry: true });
         expect(answer.message).not.toMatch(/base\/1\/2|insert into/i);
+    });
+
+    it.each(["before", "after", "sql"])("a write a hook makes (%s) and the database cannot take answers the same, not as the hook's refusal", async (hook) => {
+        const states = [["57014", 503, "DATABASE_STATEMENT_TIMEOUT"], ["57P01", 503, "DATABASE_UNAVAILABLE"], ["40P01", 500, undefined]] as const;
+        for (const [sqlState, status, code] of states) {
+            const answer = await send("POST", "/api/data/hooked", { title: `${hook} ${sqlState}` });
+            expect(answer).toMatchObject({ status, ...(code && { code }) });
+            expect(answer.code).not.toBe("CALLBACK_REJECTED");
+            expect(answer.message).not.toMatch(/base\/1\/2|insert into|params/i);
+        }
+        expect((await admin.query("SELECT 1 FROM hooked")).rowCount).toBe(0);
     });
 
     it("/health says the disk was full for a while after a write was refused for it", async () => {

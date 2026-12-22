@@ -654,8 +654,9 @@ export function sanitizeErrorForClient(
             : undefined
     });
 
-    // Try to get the deepest cause message
-    const causeMessage = extractCauseMessage(error);
+    // The deepest cause's message, while building. It is nobody's words to a
+    // caller: a host that refused, a path, a library's internals.
+    const causeMessage = process.env.NODE_ENV === "production" ? null : extractCauseMessage(error);
     if (causeMessage) {
         return { message: `Database error in "${context}": ${causeMessage}` };
     }

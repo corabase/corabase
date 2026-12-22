@@ -39,6 +39,38 @@ describe("toCallbackError", () => {
         expect(toCallbackError(apiError, "beforeSave", "posts")).toBe(apiError);
     });
 
+    describe("a failure the hook ran into, not one it raised", () => {
+        const wrapped = (message: string, cause: unknown) => new Error(message, { cause });
+        const coded = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
+        const query = (cause: unknown) => Object.assign(
+            wrapped("Failed query: insert into \"audit\" values ($1)\nparams: ada@example.com", cause),
+            { query: "insert into \"audit\" values ($1)" }
+        );
+
+        it.each([
+            ["the database's own error", coded("deadlock detected", { code: "40P01" })],
+            ["a failed query of the hook's", query(coded("duplicate key value", { code: "23505" }))],
+            ["a nested write the driver put into words", wrapped("Database error in \"notes\" [57014]", query(coded("canceling statement", { code: "57014" })))],
+            ["a connection lost under a query", query(new Error("Connection terminated unexpectedly"))],
+            ["no connection free in time", new Error("timeout exceeded when trying to connect")],
+            ["the database refusing connections", query(coded("connect ECONNREFUSED 10.0.0.3:5432", { code: "ECONNREFUSED", syscall: "connect" }))],
+            ["a broken pipe, whose code has a SQLSTATE's shape", coded("write EPIPE", { code: "EPIPE", syscall: "write" })],
+            ["every address of a host refusing", wrapped("fetch failed", coded("", { code: "ECONNREFUSED", errors: [coded("a", { code: "ECONNREFUSED", syscall: "connect" })] }))],
+            ["an outage in the author's words", wrapped("Could not check the stock", query(coded("terminating connection", { code: "57P01" })))]
+        ])("passes through %s", (_name, thrown) => {
+            expect(toCallbackError(thrown, "afterSave", "orders")).toBe(thrown);
+        });
+
+        it("keeps a rule's own words for a value the database refused", () => {
+            const thrown = wrapped("That name is taken", query(coded("duplicate key value", { code: "23505" })));
+            expect(toCallbackError(thrown, "beforeSave", "teams")).toMatchObject({ status: 400, code: CALLBACK_REJECTED, message: "That name is taken" });
+        });
+
+        it("does not take an application's own code for one", () => {
+            expect(toCallbackError(coded("Too early", { code: "EARLY" }), "beforeSave", "teams")).toMatchObject({ status: 400, message: "Too early" });
+        });
+    });
+
     it("handles a thrown string, and a thrown non-error", () => {
         expect((toCallbackError("just a string", "beforeSave", "p") as CorabaseApiError).message)
             .toBe("just a string");

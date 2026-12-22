@@ -70,7 +70,7 @@ import { storedRowOf, stripUnreadable } from "./services/row-pipeline";
 import { saveStatusOf } from "./services/save-status";
 import { refusalOf } from "./utils/refusal-of";
 import { HistoryService } from "./history/HistoryService";
-import { ApiError, logger, resolveBatchRefs } from "@corabase/server";
+import { ApiError, isDatabaseUnreachable, logger, resolveBatchRefs } from "@corabase/server";
 import { inCurrentSchema, JUNCTION_PIVOT_KEY } from "@corabase/types";
 import { extractPgError, isRoleSwitchingPermissionError, isRowLevelSecurityDenial, noteTransactionAccess, reachedDatabase } from "./utils/pg-error-utils";
 import { rowsOfResult, withInstantsAsRfc3339 } from "./utils/result-rows";
@@ -3722,7 +3722,7 @@ export class PostgresBackendDriver implements DataDriver {
                 batchRows: options?.batchSize
             });
         } catch (error: unknown) {
-            if (error instanceof DatabaseError || error instanceof RoleSwitchUnavailableError) {
+            if ((error instanceof DatabaseError && !isDatabaseUnreachable(error)) || error instanceof RoleSwitchUnavailableError) {
                 throw new ApiError(400, "SQL_ERROR", error.message);
             }
             throw error;
