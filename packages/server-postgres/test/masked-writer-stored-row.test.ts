@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
 import { Hono } from "hono";
-import { col, defineTable, type BatchWriteProps, type User } from "@corabase/types";
+import { col, defineTable, type BatchWriteProps, type SaveManyProps, type User } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
 import { createHistoryRoutes, type HonoEnv } from "@corabase/server";
 
@@ -203,5 +203,37 @@ describe("a batch `$ref` to a value the caller is served masked", () => {
         await (await driver.withAuth(PLAIN)).batchWrite!(copyIban("a.name"));
         expect((await db.query<Row>("SELECT name FROM accounts ORDER BY id")).rows.map(row => row.name))
             .toEqual(["ada", "first", "ES9977", "first", "first"]);
+    });
+});
+
+describe("an upsert's `where` on a column the caller may not read", () => {
+    const upsertWhere = (field: string, value: unknown, count: number): SaveManyProps<Row> => ({
+        path: "accounts",
+        rows: Array.from({ length: count }, (_, i) => ({ id: i + 1, name: "guess" })),
+        upsert: true,
+        conflictWhere: { [field]: [">=", value] }
+    });
+
+    // Which rows it updated would answer a guess at the hidden value.
+    it.each([
+        ["one row", "balance", 1, "FIELD_NOT_READABLE"],
+        ["several rows", "balance", 2, "FIELD_NOT_READABLE"],
+        ["one row, masked", "iban", 1, "FIELD_NOT_READABLE"]
+    ])("is refused for %s", async (_, field, count, code) => {
+        const plain = await driver.withAuth(PLAIN);
+        await expect(plain.saveMany!(upsertWhere(field, field === "iban" ? "ES00" : 50, count))).rejects.toMatchObject({ code });
+        expect((await db.query<Row>("SELECT name FROM accounts")).rows).toEqual([{ name: "ada" }]);
+    });
+
+    it("does not say a private column is there", async () => {
+        const plain = await driver.withAuth(PLAIN);
+        await expect(plain.saveMany!(upsertWhere("pin", "0", 1))).rejects.toMatchObject({ statusCode: 400 });
+    });
+
+    it("applies for a caller who reads it, and on a column everyone reads", async () => {
+        await (await driver.withAuth(ADMIN)).saveMany!(upsertWhere("balance", 50, 1));
+        expect((await db.query<Row>("SELECT name FROM accounts")).rows).toEqual([{ name: "guess" }]);
+        await (await driver.withAuth(PLAIN)).saveMany!({ ...upsertWhere("name", "a", 1), rows: [{ id: 1, name: "again" }] });
+        expect((await db.query<Row>("SELECT name FROM accounts")).rows).toEqual([{ name: "again" }]);
     });
 });

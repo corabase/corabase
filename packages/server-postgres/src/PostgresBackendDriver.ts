@@ -2114,6 +2114,13 @@ export class PostgresBackendDriver implements DataDriver {
                 "INVALID_CONFLICT_RULE"
             );
         }
+        // Which rows a `where` updates answers what it asks, so it may only ask
+        // of what the caller may read, as a filtered update's may.
+        const viewer = currentFieldViewer();
+        if (conflictWhere && viewer !== undefined) {
+            const table = this.tableAt(path);
+            if (table) assertReadRequestReadable({ filter: conflictWhere }, { slug: table.slug }, viewer, this.registry);
+        }
         const rule: ConflictRule | undefined = conflictWhere || ignoreDuplicates ? { conflictWhere, ignoreDuplicates } : undefined;
         const commitsWithLastWrite = this._commitsWithLastWrite;
         // Together first, in a transaction of its own; a batch the database
