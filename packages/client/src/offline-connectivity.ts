@@ -40,9 +40,8 @@ export function isNetworkError(error: unknown): boolean {
 /**
  * Statuses that mean "not now" rather than "not ever": a queued write that
  * gets one of these is worth replaying, while a 400 or a 403 never will be.
- * 500 is deliberately absent — an unhandled server error is far more often a
- * bug the same payload will hit again than a blip, and retrying it forever
- * jams every write behind it.
+ * 500 is deliberately absent: it may be a bug this payload will hit every
+ * time, so the queue first finds out whether the server answers anything else.
  */
 const RETRYABLE_STATUSES = new Set([408, 425, 429, 502, 503, 504]);
 

@@ -441,6 +441,9 @@ function verdictOn(error: unknown, signedOut: boolean): Verdict {
         return error.status >= 400 && error.status < 500 && error.status !== 404 ? "stopped" : "unavailable";
     }
     if (error.status === 401) return "signIn";
+    // A database that takes no write from anyone, for as long as a failover
+    // lasts. A 409 like a duplicate's, and nothing to do with this write.
+    if (error.code === "READ_ONLY_TRANSACTION") return "unavailable";
     if (isRetryableError(error)) return "unavailable";
     return error.status >= 500 ? "failing" : "refused";
 }

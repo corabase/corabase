@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { CorabaseApiError } from "@corabase/types";
 import { MemoryOfflineStore } from "../src/offline-store";
 import { busy, inProgress, offlineWorld } from "./support/offline-world";
 
@@ -47,6 +48,26 @@ describe("a queued write while the server is unavailable", () => {
         await jest.advanceTimersByTimeAsync(60 * 60_000);
         expect(world.requests.length).toBeGreaterThan(45);
         expect(world.requests.length).toBeLessThan(80);
+        offline.dispose();
+    });
+
+    it("is kept while the database takes no write from anyone, as during a failover", async () => {
+        const world = offlineWorld();
+        const told: Error[] = [];
+        const { offline, table } = world.tab({ syncIntervalMs: 0, onSyncError: (error) => told.push(error) });
+        world.rows("posts").set("p1", { id: "p1", title: "old" });
+        await table("posts").find();
+        world.state.online = false;
+        await table("posts").create({ title: "typed" });
+        await table("posts").update("p1", { title: "edited" });
+        world.state.online = true;
+        world.state.fault = ({ op }) => op.startsWith("find")
+            ? undefined
+            : new CorabaseApiError("accepts no writes", { status: 409, code: "READ_ONLY_TRANSACTION" });
+        for (let i = 0; i < 12; i++) await offline.sync();
+        expect(told).toEqual([]);
+        world.state.fault = undefined;
+        expect(await offline.sync()).toEqual({ flushed: 2, remaining: 0 });
         offline.dispose();
     });
 
