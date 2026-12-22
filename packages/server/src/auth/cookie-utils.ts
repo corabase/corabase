@@ -344,7 +344,12 @@ export async function presentedRefreshToken(
     // Not one in the spelling a question leaves behind: with the note of it
     // gone, nobody knows any more whose that was.
     const older = plain.filter(value => /^[0-9a-f]{80}$/.test(value) && !isMarkedRefreshToken(value));
-    if (older.length === 0 || c.req.query(TRIAL_PARAM) !== undefined) return otherwise;
+    if (older.length === 0) return otherwise;
+    if (c.req.query(TRIAL_PARAM) !== undefined) {
+        // Back with neither cookie of the question: it was a proxy that followed
+        // the redirect, with the browser's first headers. A browser keeps both.
+        return !trial && plain.length === 1 ? { token: plain[0] } : otherwise;
+    }
     askWhoSetIt(c, config, trialName, older);
     return { redirect: `?${TRIAL_PARAM}=set` };
 }

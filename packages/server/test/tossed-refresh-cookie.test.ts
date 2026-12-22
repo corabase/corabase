@@ -212,6 +212,18 @@ describe("a session of before the upgrade", () => {
         for (let i = 0; i < 2; i++) expect(await program.load()).toMatchObject(VICTIM);
     });
 
+    it("goes on behind a proxy that follows the redirect itself, and keeps no cookies", async () => {
+        const w = await world();
+        const token = await w.older(w.victim.user.uid);
+        const send = (url: string) => w.app.request(url, {
+            method: "POST", headers: { host: HOST, "content-type": "application/json", origin: `https://${HOST}`, cookie: `${LEGACY}=${token}` }, body: "{}"
+        });
+        const asked = await send(`https://${HOST}/auth/refresh`);
+        expect(asked.status).toBe(307);
+        const res = await send(new URL(asked.headers.get("location") ?? "", `https://${HOST}/auth/refresh`).href);
+        expect(await res.json()).toMatchObject({ user: { email: "victim@corp.com" } });
+    });
+
     it("goes on for a browser on http://localhost that keeps no __Host- cookie", async () => {
         const w = await world();
         const browser = w.browser();
