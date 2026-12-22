@@ -4,7 +4,7 @@ import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
 import type { TableDescriptor } from "@corabase/types";
 import { keyAddressInfoOf } from "@corabase/common";
-import { ApiError } from "@corabase/server";
+import { ApiError, logger } from "@corabase/server";
 
 // Row identity is derived on both sides of the wire — the driver parses an
 // incoming address into key columns, the admin derives one from a served row —
@@ -131,13 +131,15 @@ function columnFieldName(table: PgTable, column: AnyPgColumn): string {
 /**
  * The runtime table a data path addresses (`registry.tableAt`): a root by
  * slug or SQL name, or the target of a walk through relations. Throws, naming
- * the path and every table this driver serves, when the root names none.
+ * the path, when the root names none.
  */
 export function requireTableAt(path: string, registry: PostgresTableRegistry): RuntimeTable {
     const table = registry.tableAt(path);
     if (!table) {
-        const served = registry.tables().map(candidate => candidate.slug).join(", ");
-        throw new Error(`Table not found: ${path}. Served tables: [${served}]`);
+        // To the log and not in the error, whose text the socket hands its
+        // caller outside production.
+        logger.warn(`Table not found: ${path}. Served tables: [${registry.tables().map(candidate => candidate.slug).join(", ")}]`);
+        throw new Error(`Table not found: ${path}.`);
     }
     return table;
 }
