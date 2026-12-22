@@ -3664,6 +3664,8 @@ data: u.data as AnyRow })),
     }
 
     private async replay(op: PendingMutation, ticket: ScopeTicket): Promise<void> {
+        // Whatever kind of write it is, before the first thing it sends.
+        this.assertStillTheirs(ticket);
         const inner = this.innerFor(op.collection);
         if (op.type === "create") {
             // The queued row already carries its (client-generated) id.
@@ -3763,7 +3765,6 @@ data: u.data as AnyRow })),
             // replay whose first attempt committed and lost its answer wrote
             // the queued values again — over whatever a colleague had written
             // since.
-            this.assertStillTheirs(ticket);
             const row = await inner.update(op.id!, op.data as AnyRow, {
                 idempotencyKey: op.sent?.idempotencyKey ?? op.mutationId,
                 ...(op.ifMatch ? { ifMatch: op.ifMatch } : {})
@@ -3913,7 +3914,6 @@ data: u.data as AnyRow })),
         asQueued: (idempotencyKey: string) => Promise<T>,
         asSent: (sent: NonNullable<PendingMutation["sent"]>) => Promise<T>
     ): Promise<T> {
-        this.assertStillTheirs(ticket);
         try {
             return await asQueued(op.sent?.idempotencyKey ?? op.mutationId);
         } catch (error) {
