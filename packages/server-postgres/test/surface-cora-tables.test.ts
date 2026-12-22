@@ -32,9 +32,10 @@ jest.mock("@corabase/server/functions", () => jest.requireActual("../../server/s
 /** The stores that make their table the first time somebody uses them, used. */
 async function useEveryStore({ db, driver }: SurfaceStand): Promise<void> {
     const exec: SqlExec = async (text, options) => (await db.query<Record<string, unknown>>(text, options?.params)).rows;
+    const nobody = { uid: "nobody", roles: [] };
     await provisionFirstUseTables(driver);
-    await createSqlSnippetStore(exec).list("nobody");
-    await createSavedAppStore(exec).list({ uid: "nobody", roles: [] });
+    await createSqlSnippetStore(exec).list(nobody);
+    await createSavedAppStore(exec).list(nobody);
     await createStagedChangeStore((text, params) => exec(text, { params })).ensureTable();
     const connection = pgliteNodePg(db);
     await new ChannelPresenceStore(connection, "surface").ensureTables();
