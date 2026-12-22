@@ -1,5 +1,5 @@
 ---
-sourceHash: 3bab8b4a39f27d62
+sourceHash: b3774273592950a6
 title: Inscrições em Tempo Real
 sidebar_label: Tempo Real
 description: Inscreva-se em alterações de dados em tempo real com o SDK tipado do Corabase usando listeners em tempo real baseados em WebSocket.
@@ -319,6 +319,8 @@ await channel.join();                             // socket opens here
 ```
 
 Isso é importante para aplicativos com tráfego relevante de usuários deslogados — páginas de marketing, visualizações públicas somente leitura, ferramentas anônimas por padrão —, que anteriormente pagavam o custo de uma conexão em cada carregamento de página simplesmente para ter tempo real disponível.
+
+Uma inscrição em uma tabela precisa de um usuário autenticado (um login anônimo é suficiente). Um visitante sem sessão é recusado com `Authentication required`, mesmo em uma tabela cujas linhas o `find()` também retorna para ele. Os canais não precisam disso.
 
 Dois comportamentos relacionados:
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b3f7fa3a37aefc9
+sourceHash: 3191935cae6aa070
 title: Consultando relações
 sidebar_label: Relações
 description: "Inclua entidades relacionadas em uma consulta e leia uma tabela filha por meio de seu pai com os acessadores de relação do SDK."
@@ -231,7 +231,13 @@ e em `.include(...)`, de modo que `posts.include("authr")` é um erro de compila
 de um 400 `UNKNOWN_RELATION`. As linhas retornadas por uma leitura ainda tipam cada relação
 como opcional; `RowWith<A, I>` é essa linha com cada relação incluída tornada
 **obrigatória**, para tipar o que você lê — assim, após solicitar o autor,
-um `RowWith<"posts", ["author"]>` não precisa de `?.` em `row.author.name`.
+um `RowWith<"posts", ["author"]>` não precisa de `?.` em `row.author.name`. A leitura
+em si não retorna esse tipo, então informe-o onde você usa as linhas:
+
+```typescript no-verify
+const { data } = await client.data.posts.find({ include: ["author"] });
+const posts = data as RowWith<"posts", ["author"]>[];
+```
 
 Sem um `Database` gerado, o `include` permanece como um simples `string[]` ou árvore: um
 tipo de linha escrito manualmente não possui relações para serem validadas, e o 400

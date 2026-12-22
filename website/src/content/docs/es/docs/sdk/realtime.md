@@ -1,5 +1,5 @@
 ---
-sourceHash: 3bab8b4a39f27d62
+sourceHash: b3774273592950a6
 title: Suscripciones en tiempo real
 sidebar_label: Tiempo real
 description: Suscríbase a los cambios de datos en vivo con el SDK tipado de Corabase mediante listeners en tiempo real basados en WebSocket.
@@ -265,6 +265,8 @@ await channel.join();                             // socket opens here
 ```
 
 Esto es importante para aplicaciones con un tráfico significativo de usuarios no autenticados — páginas de marketing, vistas públicas de solo lectura, herramientas anónimas por defecto — que anteriormente asumían el coste de una conexión en cada carga de página simplemente para tener el tiempo real disponible.
+
+Una suscripción a una tabla necesita un usuario autenticado (basta con un inicio de sesión anónimo). A un visitante sin sesión se le rechaza con `Authentication required`, incluso en una tabla cuyas filas `find()` también le devuelve. Los canales no lo necesitan.
 
 Dos comportamientos relacionados:
 

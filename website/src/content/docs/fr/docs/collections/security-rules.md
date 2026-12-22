@@ -1,5 +1,5 @@
 ---
-sourceHash: e35e6e614f4d81cc
+sourceHash: f375f9814bc2c40a
 title: Sécurité au niveau des lignes
 sidebar_label: Sécurité au niveau des lignes
 description: "Chaque table déclare sa posture rls — admin-only, inherit ou une liste de règles — et Corabase la compile en politiques de sécurité au niveau des lignes Postgres. Formes de règles, conditions raccourcies, defaultRls et verrouillage par défaut."
@@ -311,7 +311,7 @@ Cela compile en une sous-requête `EXISTS` corrélée.
 |---|---|
 | `policy.field(name)` | une colonne de la ligne en cours de vérification, ou à l'intérieur de `existsIn` de l'autre table |
 | `policy.outerField(name)` | à l'intérieur de `existsIn`, une colonne de la ligne en cours de vérification |
-| `policy.literal(value)` | une chaîne, un nombre, un booléen ou `null` |
+| `policy.literal(value)` | une chaîne, un nombre, un booléen ou `null` ; `"eq"` et `"neq"` avec `null` compilent en `IS NULL` et `IS NOT NULL` |
 | `policy.authUid()` | `cora.uid()` |
 | `policy.authRoles()` | les rôles de l'appelant sous forme de tableau |
 | `policy.authClaim(name)` | une revendication personnalisée (custom claim) sur le jeton de session, convertie vers le type de la colonne avec laquelle elle est comparée |
@@ -377,6 +377,8 @@ Comme les politiques de chaque table contiennent désormais une sous-requête, u
 Une requête sans aucune session se voit attribuer un identifiant sentinelle, de
 sorte que `cora.uid()` n'est jamais `NULL` lors d'une requête, et
 `policy.authenticated()` (tout comme `access: "authenticated"`) l'exclut.
+Comparer `policy.authUid()` ou `policy.authRoles()` à `null` reviendrait donc à
+autoriser tout le monde ou aucun client, et cette comparaison est refusée.
 
 Un **invité** est différent : `POST /auth/anonymous` crée une vraie ligne
 d'utilisateur avec une vraie session, de sorte qu'un invité passe avec succès

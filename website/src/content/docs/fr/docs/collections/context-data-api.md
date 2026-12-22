@@ -1,5 +1,5 @@
 ---
-sourceHash: 38ea048faba67af4
+sourceHash: 01f61888e06fe309
 title: L'API context.data
 sidebar_label: API context.data
 description: Lisez et écrivez dans d'autres tables depuis un hook de table avec context.data — ses méthodes, les privilèges avec lesquels il s'exécute, la sémantique des transactions et la connexion maintenue par un hook.
@@ -112,6 +112,7 @@ afterSave: async ({ context }) => {
 
 - Une écriture administrateur avec une clé étrangère référençant cette ligne (un champ `audit_logs.article_id` faisant référence à `articles`) échouera lors de la vérification de contrainte de clé, et l'écriture de l'appelant échouera avec elle.
 - Une écriture administrateur sur la ligne en cours de sauvegarde, ou sur toute ligne verrouillée par cette écriture, attend le verrou de l'écriture pendant que l'écriture attend le hook. Postgres ne peut pas détecter cela comme un interblocage (deadlock), la requête reste donc suspendue jusqu'à l'expiration de `statement_timeout` (30 secondes par défaut), puis échoue.
+- Sur la base de données de développement managée, qui ne dispose que d'une seule connexion, il n'y en a pas de seconde à utiliser : l'appel attend 10 secondes et l'écriture est refusée avec `timeout exceeded when trying to connect`. Pour exécuter un tel hook en développement, lancez `cora dev --docker` ou définissez une `DATABASE_URL`.
 
 Pour un enregistrement qui doit faire référence à la ligne, écrivez-le avec `context.data`, qui s'exécute au sein de la transaction de l'écriture, ou mettez en file d'attente un [job](/docs/backend/jobs) : un job mis en file d'attente depuis le hook est validé (commit) avec l'écriture, et son gestionnaire s'exécute après le commit.
 :::

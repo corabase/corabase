@@ -1,5 +1,5 @@
 ---
-sourceHash: e128fd1f081baa92
+sourceHash: 0f46bc05e32841d1
 title: Autorizzazione dello storage
 sidebar_label: Autorizzazione dello storage
 description: Decidi chi può leggere, scrivere, eliminare o elencare ciascun oggetto dello storage con storagePolicies e l'hook storageAuthorize, e quali scope di storage sono necessari per una chiave API.
@@ -50,7 +50,8 @@ fa fallire l'avvio anziché il primo caricamento.
 
 ### Sotto forma di dati: `STORAGE_POLICIES`
 
-Il runtime gestito non può leggere un predicato dal tuo codice, e un progetto sul
+Il runtime gestito non legge `storagePolicies` dal tuo codice (di
+`backend/storage.ts` esegue `storageAuthorize`, più sotto), e un progetto sul
 backend predefinito di Corabase Cloud non ha codice da leggere. Pertanto le stesse regole possono essere impostate
 come JSON nella variabile di ambiente `STORAGE_POLICIES`, con i due predicati
 scritti da quasi ogni app specificati per nome anziché tramite codice:

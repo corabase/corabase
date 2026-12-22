@@ -1,5 +1,5 @@
 ---
-sourceHash: 52407f0e8683b639
+sourceHash: 101720369a2eb9eb
 title: Ansichtsmodi
 sidebar_label: Ansichtsmodi
 description: "Zeigen Sie die Zeilen einer Tabelle als Liste, Tabellenblatt, Karten oder Kanban-Board an; wählen Sie, was Titel, Bild, Status und Datum jedes Datensatzes befüllt; und legen Sie Standardsortierung, Filter und 1-Klick-Filter-Presets fest."
@@ -8,9 +8,9 @@ description: "Zeigen Sie die Zeilen einer Tabelle als Liste, Tabellenblatt, Kart
 Jede Collection kann über den Umschalter in ihrer Toolbar auf vier Arten angezeigt werden:
 
 - **Table**: ein virtualisiertes Tabellenblatt mit Inline-Bearbeitung, Sortierung, Filterung
-  und Mehrfachauswahl. Dort wird eine Collection standardmäßig geöffnet, sofern nicht anders angegeben.
+  und Mehrfachauswahl.
 - **List**: eine Zeile pro Datensatz, mit dessen Bild, Titel, Untertitel, Status und
-  Datum.
+  Datum. Dort wird eine Collection standardmäßig geöffnet, sofern nicht anders angegeben.
 - **Cards**: ein Karten-Grid für bildlastige Inhalte.
 - **Kanban**: ein Board, gruppiert nach einer Spalte mit einer geschlossenen Menge von Werten.
 
@@ -80,8 +80,8 @@ export const tasksCms = customizeTable<typeof tasks>("tasks", {
 ## Kanban
 
 `kanban.columnField` benennt die Spalte, nach der das Board gruppiert. Sie muss
-eine geschlossene Menge von Strings enthalten, ein `col.enum([...])` oder eine
-Textspalte mit `.oneOf([...])`; alles andere ist ein Typfehler. Die Spalten werden
+eine geschlossene Menge von Strings enthalten, ein `col.enum([...])` oder ein
+`col.text({ enum: [...] })`; alles andere ist ein Typfehler. Die Spalten werden
 in der eigenen Reihenfolge der Spalte oder in `enumOrder` dargestellt, mit den
 Bezeichnungen und Farben von `enumLabels`. Das Ziehen einer Karte in eine andere
 Spalte schreibt `columnField`.

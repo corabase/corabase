@@ -1,5 +1,5 @@
 ---
-sourceHash: 431cd9a2937304db
+sourceHash: fcb639c5f7849192
 title: Ambiente e configurazione
 sidebar_label: Configurazione
 description: Tutte le variabili d'ambiente e le opzioni di configurazione per i progetti Corabase.
@@ -388,7 +388,7 @@ Letto dal comando `cora`, non dal server. Nessun parametro in questa sezione ha 
 | `CORABASE_ATLAS_DEV_URL` | Il database vuoto su cui `cora db push`, `db generate` e `db migrate` calcolano le differenze di schema, in alternativa al database `<db>_dev_diff` creato accanto a `DATABASE_URL`. Corabase non crea né elimina il database indicato qui, e ne rifiuta uno coincidente con `DATABASE_URL`. Sul database di sviluppo gestito, la CLI lo imposta su un'istanza temporanea PGlite in-memory dedicata, e ne avvia una allo stesso modo ovunque `CREATE DATABASE` venga rifiutato, quindi la variabile non va impostata. Da impostare per pianificare sulla stessa versione di Postgres della produzione (PGlite è PostgreSQL 18). | `<db>_dev_diff` |
 | `CORABASE_ATLAS_DEV_DATABASE_ON_REQUEST` | Impostato a `1` dalla CLI per il driver del database che avvia per `db push`, `db generate` e `db migrate`, per indicare che risponde, tramite il canale IPC del processo, alla richiesta di quell'istanza PGlite temporanea. Senza quel canale, l'impostazione manuale non ha effetto: un driver eseguito senza il processo padre `cora` si ferma prima di Atlas e indica le alternative. | — |
 | `CORABASE_DEV_NO_DB` | `cora dev` non avvia alcun database e non esegue il provisioning — richiede un database fornito manualmente. Equivale a `--no-db`. | — |
-| `CORABASE_FRONTEND_PORT` | Fissa la porta del server dev frontend, che altrimenti `cora dev` ricava dal percorso del progetto. | — |
+| `CORABASE_FRONTEND_PORT` | Fissa la porta del server dev frontend, che altrimenti `cora dev` ricava dal percorso del progetto. Letta dall'ambiente della shell, non da `.env`. | — |
 | `CORABASE_DEV_READY_TIMEOUT_MS` | Tempo di attesa di `cora dev` per la risposta del backend prima di segnalare che non si è avviato. `0` disabilita la segnalazione. | `30000` |
 | `DATABASE_PASSWORD` | La password che `cora dev --docker` inserisce nella stringa di connessione ricavata da `docker-compose.yml`. | — |
 | `DO_NOT_TRACK` | Convenzione comune tra vari strumenti. Se impostata su qualsiasi valore diverso da `0`, la CLI non invia dati di telemetria. | — |

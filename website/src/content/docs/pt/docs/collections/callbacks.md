@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b0d6aa3d90b15ff
+sourceHash: 7978e3f9da74d63e
 title: Hooks de tabela
 sidebar_label: Hooks de tabela
 description: "Execute código no servidor em cada etapa do ciclo de vida de uma tabela com hooks: restrinja leituras, mascare campos, valide e complete gravações, reaja a salvamentos e exclusões e transforme colunas individuais."
@@ -55,7 +55,7 @@ e os hooks de exclusão recebem a linha como `values`. O guia de atualização d
 versão lista as renomeações.
 :::
 
-## Os sete hooks
+## Os hooks
 
 | Hook | Quando executa | Retorna |
 |---|---|---|
@@ -63,9 +63,15 @@ versão lista as renomeações.
 | `afterRead` | em cada linha que sai do servidor | a linha a ser servida |
 | `beforeSave` | antes de uma criação ou atualização, dentro de sua transação | os valores a serem gravados; lance um erro (throw) para recusar |
 | `afterSave` | após a gravação, antes do commit | nada; lance um erro para reverter a gravação |
+| `afterCommit` | após o commit da transação da gravação | nada; um erro lançado é registrado no log e a gravação permanece |
 | `afterSaveError` | após uma gravação falhar e ser revertida | nada |
 | `beforeDelete` | antes de uma exclusão, dentro de sua transação | `false` ou lance um erro para recusar |
 | `afterDelete` | após a exclusão, antes do commit | nada; lance um erro para reverter a exclusão |
+
+`afterCommit` é o lugar para uma notificação: ele nunca é executado para uma gravação
+que sofreu rollback. Ele não oferece garantias (best effort), portanto o trabalho que
+precisa acontecer deve ficar em um [job](/docs/backend/jobs/) enfileirado a partir de
+`afterSave`, cujo commit ocorre junto com o da gravação.
 
 Todo hook pode ser `async`. Todo hook recebe:
 
@@ -139,6 +145,10 @@ Executa antes de uma linha ser gravada e retorna os valores a serem gravados.
 `previousValues` é a linha como ela era, em uma atualização; `status` é `"new"`,
 `"existing"` ou `"copy"`; `id` está ausente em uma criação cuja chave é gerada pelo
 banco de dados.
+
+`values` tem as chaves que o chamador enviou. Uma chave estrangeira pode ser gravada
+pelo nome da sua coluna (`authorId`) ou da sua relação (`author`), e o hook vê a que foi
+usada; portanto, um hook que lê ou define um vínculo deve verificar as duas.
 
 Ele é executado dentro da transação da gravação, portanto, mantém uma conexão do
 pool aberta durante todo o tempo de sua execução. Consulte [Um hook retém uma conexão](/docs/collections/context-data-api/#a-hook-holds-a-connection).

@@ -1,5 +1,5 @@
 ---
-sourceHash: 556313d86c92d39c
+sourceHash: d0a0db95b988d6f3
 title: Référence de la CLI Corabase
 sidebar_label: CLI
 description: cora, la CLI Corabase — commandes pour l'initialisation de projet, la génération de schéma, les migrations de base de données et la génération de SDK.
@@ -109,7 +109,7 @@ cora start
 Lit `PORT` et le reste de `.env`, contrairement à `cora dev`, dans le `NODE_ENV` défini. Un `.env` échafaudé indique `development`, de sorte que le premier compte à s'inscrire devient toujours l'administrateur, et `cora start` l'indique en haut ; définissez `NODE_ENV=production` pour un serveur de production. `cora start --bundle ./dist-bundle` exécute un bundle situé ailleurs.
 
 `cora start` ne démarre aucune base de données, et le fichier `.env` de l'échafaudage ne contient aucun `DATABASE_URL` ; par conséquent, une exécution locale sur la base de données utilisée par `cora dev` se fait via `DATABASE_URL="$(cora db url)" cora start`.
-Sans cela, il affiche cette ligne avant de démarrer.
+Sans cela, il affiche cette ligne avant de démarrer. Avec `NODE_ENV=production` sur votre propre machine, définissez également `ALLOW_LOCALHOST_IN_PRODUCTION=true`, `FRONTEND_URL` et, pour conserver les fichiers sur disque, `FORCE_LOCAL_STORAGE=true`.
 
 ### `cora apps list`
 

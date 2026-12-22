@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b3f7fa3a37aefc9
+sourceHash: 3191935cae6aa070
 title: Consultar relaciones
 sidebar_label: Relaciones
 description: "Incluye entidades relacionadas en una consulta y lee una tabla secundaria a través de su principal con los accesores de relaciones del SDK."
@@ -231,7 +231,13 @@ como en `.include(...)`, por lo que `posts.include("authr")` es un error de comp
 de un 400 `UNKNOWN_RELATION`. Las filas que devuelve una lectura aún tipan cada relación
 como opcional; `RowWith<A, I>` es esa fila con cada relación incluida convertida en
 **obligatoria**, para anotar lo que lees; de modo que después de solicitar el autor,
-un `RowWith<"posts", ["author"]>` no necesita `?.` en `row.author.name`.
+un `RowWith<"posts", ["author"]>` no necesita `?.` en `row.author.name`. La lectura
+en sí no devuelve ese tipo, así que indícalo donde uses las filas:
+
+```typescript no-verify
+const { data } = await client.data.posts.find({ include: ["author"] });
+const posts = data as RowWith<"posts", ["author"]>[];
+```
 
 Sin un tipo `Database` generado, `include` sigue siendo un simple `string[]` o árbol: un
 tipo de fila escrito a mano no contiene relaciones contra las cuales verificar, y el

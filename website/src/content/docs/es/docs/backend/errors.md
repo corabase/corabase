@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: f9e817d272a2b985
 title: Códigos de error
 sidebar_label: Códigos de error
 description: Todos los códigos de error que un backend de Corabase puede devolver, con su estado HTTP, qué significan y qué hacer al respecto — además del envelope de respuesta, X-Request-ID y las reglas de details.
@@ -247,7 +247,7 @@ Enviar el suyo propio es la forma en que una traza sobrevive a un salto: una pas
 | `VIEW_NOT_READABLE` | 403 | Un llamante sin ninguno de los roles de `view.roles` intentó leer una vista materializada o solicitar su actualización. Las vistas materializadas carecen de seguridad a nivel de fila (RLS), por lo que se entregan íntegras exclusivamente a dichos roles. | Léala con uno de los roles autorizados o declare el rol del llamante en `view.roles`. |
 | `TENANT_IMMUTABLE` | 400 | La escritura trasladaría una fila de un tenant a otro. Una fila no puede cambiar de tenant. `details.violations` indica el campo. Un trigger aplica la misma regla a nivel de base de datos, por lo que el SQL ejecutado como el llamante fallará con el error de Postgres `42501` y un mensaje iniciado por `TENANT_IMMUTABLE`. | Cree la fila en el nuevo tenant y elimine la existente, o ejecute la escritura con un rol listado en `tenant.bypassRoles`. |
 | `TENANT_MISMATCH` | 400 | La escritura especifica un tenant al cual este llamante no pertenece; la base de datos también la rechazaría. | Escriba en un tenant al que pertenezca el llamante, o autentíquese con una identidad que pertenezca a él. |
-| `TENANT_REQUIRED` | 400 | La tabla está vinculada a tenants y no es posible deducir el tenant correspondiente: la solicitud no lo especifica o el llamante pertenece a varios. | Envíe el campo del tenant explícitamente o autentíquese con un usuario asociado exactamente a un tenant. |
+| `TENANT_REQUIRED` | 400 | La tabla está vinculada a tenants y no es posible deducir el tenant correspondiente: la solicitud no lo especifica, o el llamante pertenece a varios o tiene un rol de omisión (bypass role). | Envíe el campo del tenant explícitamente o autentíquese con un usuario asociado exactamente a un tenant. |
 | `TRANSACTION_ABORTED` | 500 | Una sentencia falló dentro de la transacción de escritura y un hook capturó el error. Postgres ya había abortado la transacción, por lo que toda la escritura fue revertida y nada quedó guardado. Solo las creaciones, actualizaciones o eliminaciones mediante `context.data` rechazadas por la base de datos se revierten individualmente y pueden capturarse con seguridad. | Permita que el fallo lance la excepción o realice comprobaciones previas antes de ejecutar la sentencia. Consulte [Semántica de transacciones](/docs/collections/context-data-api/#transaction-semantics). |
 | `UNKNOWN_FIELD` | 400 | `?fields=` incluye un campo inexistente en la tabla. | Revise la ortografía; el mensaje enumera los campos válidos. |
 | `UNKNOWN_AGGREGATE_FIELD` | 400 | Una función de agregado o `groupBy` nombra un campo que la tabla no posee. | Revise la ortografía; el mensaje enumera los campos válidos. |
@@ -267,7 +267,7 @@ Enviar el suyo propio es la forma en que una traza sobrevive a un salto: una pas
 | `VALIDATION_INVALID_VALUE` | 400 | Un valor es incompatible con el tipo de su columna. | Consulte el mensaje; indica la columna en cuestión. |
 | `VALIDATION_UNKNOWN_FIELDS` | 400 | El cuerpo nombra un campo inexistente en la tabla — incluye pasar un `id` en tablas cuya clave primaria es otra columna. | Revise la ortografía; el mensaje ("Table 'x' has no column 'f'. Known columns: …") enumera las columnas válidas. |
 | `VECTOR_CURSOR_UNSUPPORTED` | 400 | Se combinó un cursor (`after` / `startAfter`) con una búsqueda vectorial. Las filas se ordenan según una distancia computada en cada consulta que no puede actuar como clave de cursor, por lo que las listas vectoriales no devuelven `nextCursor`. | Pagine las filas más cercanas mediante `limit`/`offset`. |
-| `WRITE_DENIED` | 403 | Una regla de seguridad o política de RLS rechazó la escritura. | Revise las políticas `rls` de la tabla. |
+| `WRITE_DENIED` | 403 | Una regla de seguridad o política de RLS rechazó la escritura. | Revise las políticas `rls` de la tabla. En una creación, una regla `select` también debe admitir la fila nueva: el servidor la vuelve a leer al insertarla. |
 
 ## `PG_<SQLSTATE>` — una restricción rechazada por la base de datos
 
@@ -284,6 +284,7 @@ Cualquier otra causa —caída de conexión, columna inexistente, problemas de p
 | `PG_23502` | 400 | Una columna marcada como `NOT NULL` se envió vacía. | Envíe el valor del campo o asigne un valor predeterminado a la columna. |
 | `PG_23503` | 400 / 409 | Al guardar, una clave foránea apunta a una fila inexistente (400). Al borrar, existen filas dependientes que referencian a esta (409; las claves con `RESTRICT` lanzan `PG_23001`, también 409). | Cree primero la fila de destino o corrija el ID; para eliminaciones, elimine o redirija primero las filas que la referencian. |
 | `PG_23505` | 409 | Se violó una restricción de unicidad. El mensaje indica el nombre de la restricción. | Utilice un valor diferente o actualice la fila existente. |
+| `PG_23P01` | 409 | Una restricción de exclusión detectó que la fila entra en conflicto con otra existente: dos reservas de una misma sala que se solapan. Un trigger que lanza este código responde con su propio mensaje. | Envíe un valor que no entre en conflicto o modifique la fila existente. |
 
 ## Almacenamiento
 

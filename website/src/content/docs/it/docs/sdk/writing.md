@@ -1,5 +1,5 @@
 ---
-sourceHash: 018a1eda6e24111d
+sourceHash: 65959180f8c61f18
 title: Scrittura dei dati
 sidebar_label: Scrittura dei dati
 description: create, upsert, update e delete con l'SDK — operazioni sui campi, scritture condizionali, chiavi di idempotenza, scritture batch e scrittura tra tabelle in un'unica transazione.
@@ -58,8 +58,8 @@ al di fuori dell'ambito `beforeQuery` del chiamante genera un errore 404.
 delle scritture per cui si ricorre all'upsert: se basata su un ID seriale si tratterebbe di un semplice
 inserimento, poiché il chiamante non conosce l'ID — di conseguenza un'importazione rieseguibile
 duplicherebbe ogni riga alla seconda esecuzione. Indica invece la chiave naturale. Essa deve
-garantire l'univocità su cui il database può fare riscontro — `validation: { unique:
-true }` sulla proprietà, o le colonne di un [indice](/docs/backend/indexes/) `unique: true` —
+garantire l'univocità su cui il database può fare riscontro — `.unique()`
+sulla colonna, o le colonne di un [indice](/docs/backend/indexes/) `unique: true` —
 e qualsiasi altra cosa restituirà un errore 400 che elenca le destinazioni valide esistenti,
 anziché un errore sollevato dall'interno di una transazione.
 

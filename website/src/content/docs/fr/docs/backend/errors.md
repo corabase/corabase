@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: f9e817d272a2b985
 title: Codes d'erreur
 sidebar_label: Codes d'erreur
 description: Chaque code d'erreur qu'un backend Corabase peut renvoyer, avec son statut HTTP, sa signification et la marche à suivre — ainsi que l'enveloppe de réponse, X-Request-ID et les règles applicables aux détails.
@@ -247,7 +247,7 @@ Envoyer votre propre identifiant permet à une trace de traverser un saut de ré
 | `VIEW_NOT_READABLE` | 403 | Un appelant ne détenant aucun des rôles `view.roles` d'une vue matérialisée l'a lue, ou a demandé son actualisation. Une vue matérialisée n'a pas de sécurité RLS, elle est donc servie intégralement et réservée exclusivement à ces rôles. | Lisez-la avec l'un de ces rôles, ou déclarez le rôle de l'appelant dans `view.roles`. |
 | `TENANT_IMMUTABLE` | 400 | Une écriture déplacerait une ligne d'un tenant à un autre. Une ligne ne peut pas changer de tenant. `details.violations` nomme le champ. Un déclencheur applique la même règle en base de données, ainsi le SQL exécuté au nom de l'appelant échoue avec l'erreur Postgres `42501` et un message débutant par `TENANT_IMMUTABLE`. | Créez la ligne dans l'autre tenant et supprimez la première, ou effectuez l'écriture avec un rôle listé dans `tenant.bypassRoles`. |
 | `TENANT_MISMATCH` | 400 | L'écriture spécifie un tenant auquel cet appelant n'appartient pas ; la base de données la refuserait également. | Écrivez dans un tenant auquel appartient l'appelant, ou authentifiez-vous en tant que membre de celui-ci. |
-| `TENANT_REQUIRED` | 400 | La table est cloisonnée par tenant et le tenant ne peut pas être déduit : la requête n'en contient aucun, ou l'appelant appartient à plusieurs d'entre eux. | Transmettez explicitement le champ du tenant, ou authentifiez-vous en tant qu'appelant n'appartenant qu'à un seul. |
+| `TENANT_REQUIRED` | 400 | La table est cloisonnée par tenant et le tenant ne peut pas être déduit : la requête n'en contient aucun, ou l'appelant appartient à plusieurs d'entre eux ou possède un rôle de contournement. | Transmettez explicitement le champ du tenant, ou authentifiez-vous en tant qu'appelant n'appartenant qu'à un seul. |
 | `TRANSACTION_ABORTED` | 500 | Une instruction a échoué au sein de la transaction d'écriture et un hook a intercepté l'erreur. Postgres avait déjà annulé la transaction, l'écriture a donc été annulée (rollback) et rien n'a été enregistré. Seule une création, mise à jour ou suppression via `context.data` refusée par la base est annulée isolément et peut être interceptée en toute sécurité. | Laissez l'erreur se propager, ou vérifiez vos conditions avant d'exécuter l'instruction. Voir [Sémantique des transactions](/docs/collections/context-data-api/#transaction-semantics). |
 | `UNKNOWN_FIELD` | 400 | `?fields=` nomme un champ absent de la table. | Vérifiez l'orthographe ; le message énumère les champs valides. |
 | `UNKNOWN_AGGREGATE_FIELD` | 400 | Un agrégat ou `groupBy` nomme un champ absent de la table. | Vérifiez l'orthographe ; le message énumère les champs valides. |
@@ -267,7 +267,7 @@ Envoyer votre propre identifiant permet à une trace de traverser un saut de ré
 | `VALIDATION_INVALID_VALUE` | 400 | Une valeur ne correspond pas au type de sa colonne. | Consultez le message d'erreur ; il indique la colonne en cause. |
 | `VALIDATION_UNKNOWN_FIELDS` | 400 | Le corps contient un champ inexistant dans la table — y compris un argument `id` sur une table dont la clé primaire repose sur autre chose. | Vérifiez l'orthographe ; le message ("Table 'x' has no column 'f'. Known columns: …") énumère les colonnes existantes. |
 | `VECTOR_CURSOR_UNSUPPORTED` | 400 | Un curseur (`after` / `startAfter`) a été combiné avec une recherche vectorielle. Les lignes sont triées selon une distance calculée à chaque requête, incompatible avec le fonctionnement d'un curseur ; un listing vectoriel ne renvoie donc pas de `nextCursor`. | Paginez les résultats les plus proches à l'aide de `limit`/`offset`. |
-| `WRITE_DENIED` | 403 | Une règle de sécurité ou une politique RLS a refusé l'écriture. | Vérifiez la configuration `rls` de la table. |
+| `WRITE_DENIED` | 403 | Une règle de sécurité ou une politique RLS a refusé l'écriture. | Vérifiez la configuration `rls` de la table. Lors d'une création, une règle `select` doit elle aussi autoriser la nouvelle ligne : le serveur la relit au moment où il l'insère. |
 
 ## `PG_<SQLSTATE>` — une contrainte refusée par la base de données
 
@@ -284,6 +284,7 @@ Tout le reste — une connexion interrompue, une colonne manquante, un problème
 | `PG_23502` | 400 | Une colonne `NOT NULL` a été laissée vide. | Transmettez le champ, ou définissez une valeur par défaut sur la colonne. |
 | `PG_23503` | 400 / 409 | À l'enregistrement, une clé étrangère pointe vers une ligne inexistante (400). À la suppression, d'autres lignes font encore référence à celle-ci (409 ; une clé `RESTRICT` lève `PG_23001`, également 409). | Créez d'abord la ligne cible, ou corrigez l'identifiant ; pour une suppression, supprimez ou redirigez d'abord les lignes qui y font référence. |
 | `PG_23505` | 409 | Violation d'une contrainte d'unicité. Le message indique la contrainte en cause. | Utilisez une valeur différente, ou mettez à jour la ligne existante. |
+| `PG_23P01` | 409 | Une contrainte d'exclusion a détecté un conflit entre la ligne et une ligne existante : par exemple, deux réservations d'une même salle qui se chevauchent. Un déclencheur qui lève ce code répond avec son propre message. | Envoyez une valeur qui n'entre pas en conflit, ou modifiez la ligne existante. |
 
 ## Stockage
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b0d6aa3d90b15ff
+sourceHash: 7978e3f9da74d63e
 title: Hook di tabella
 sidebar_label: Hook di tabella
 description: "Esegui codice lato server in ogni fase del ciclo di vita di una tabella con gli hook: restringi le letture, maschera campi, convalida e completa le scritture, reagisci a salvataggi ed eliminazioni e trasforma singole colonne."
@@ -54,7 +54,7 @@ e gli hook di eliminazione ricevono la riga come `values`. La guida all'aggiorna
 versione elenca le ridenominazioni.
 :::
 
-## I sette hook
+## Gli hook
 
 | Hook | Esecuzione | Valore restituito |
 |---|---|---|
@@ -62,9 +62,15 @@ versione elenca le ridenominazioni.
 | `afterRead` | su ogni riga che lascia il server | la riga da servire |
 | `beforeSave` | prima di una creazione o di un aggiornamento, all'interno della relativa transazione | i valori da scrivere; lancia un errore per rifiutare |
 | `afterSave` | dopo la scrittura, prima del commit | niente; lancia un errore per eseguire il rollback della scrittura |
+| `afterCommit` | dopo il commit della transazione di scrittura | niente; un errore lanciato viene registrato nel log e la scrittura resta valida |
 | `afterSaveError` | dopo che una scrittura è fallita ed è stato eseguito il rollback | niente |
 | `beforeDelete` | prima di un'eliminazione, all'interno della relativa transazione | `false` o lancia un errore per rifiutare |
 | `afterDelete` | dopo l'eliminazione, prima del commit | niente; lancia un errore per eseguire il rollback dell'eliminazione |
+
+`afterCommit` è il posto giusto per una notifica: non viene mai eseguito per una scrittura
+che ha subito un rollback. Non offre garanzie (best effort), quindi il lavoro che deve
+essere svolto in ogni caso va in un [job](/docs/backend/jobs/) accodato da `afterSave`, che
+esegue il commit insieme alla scrittura.
 
 Ogni hook può essere `async`. Ogni hook riceve:
 
@@ -133,6 +139,10 @@ Viene eseguito prima della scrittura di una riga e restituisce i valori da scriv
 tutti i valori in fase di creazione e quelli modificati in fase di aggiornamento; `previousValues` è
 la riga così com'era, in fase di aggiornamento; `status` è `"new"`, `"existing"` o `"copy"`;
 `id` è assente in una creazione la cui chiave viene generata dal database.
+
+`values` ha le chiavi inviate dal chiamante. Una chiave esterna può essere scritta con il
+nome della sua colonna (`authorId`) o della sua relazione (`author`), e l'hook vede quella
+che è stata usata, quindi un hook che legge o imposta un collegamento deve controllarle entrambe.
 
 Viene eseguito all'interno della transazione di scrittura, quindi trattiene una connessione del pool per
 tutta la durata della sua esecuzione. Consulta [Un hook trattiene una connessione](/docs/collections/context-data-api/#a-hook-holds-a-connection).

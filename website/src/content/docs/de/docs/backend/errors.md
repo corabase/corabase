@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: f9e817d272a2b985
 title: Fehlercodes
 sidebar_label: Fehlercodes
 description: Jeder Fehlercode, den ein Corabase-Backend zurückgeben kann, samt HTTP-Status, Bedeutung und Maßnahme – plus Response-Envelope, X-Request-ID und Details-Regeln.
@@ -247,7 +247,7 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 | `VIEW_NOT_READABLE` | 403 | Ein Aufrufer, der keine der Rollen aus `view.roles` eines Materialized Views besitzt, hat diesen gelesen oder versucht, ihn zu aktualisieren. Ein Materialized View besitzt keine Row-Level Security, daher wird er nur vollständig und ausschließlich diesen Rollen bereitgestellt. | Lesen Sie ihn mit einer der berechtigten Rollen oder deklarieren Sie die Rolle des Aufrufers in `view.roles`. |
 | `TENANT_IMMUTABLE` | 400 | Ein Schreibvorgang würde eine Zeile von einem Mandanten zu einem anderen verschieben. Eine Zeile kann ihren Mandanten nicht wechseln. `details.violations` nennt das Feld. Ein Trigger setzt dieselbe Regel in der Datenbank durch, sodass als Aufrufer ausgeführtes SQL mit Postgres-Fehler `42501` und einer Meldung fehlschlägt, die mit `TENANT_IMMUTABLE` beginnt. | Erstellen Sie die Zeile im anderen Mandanten und löschen Sie die bisherige, oder schreiben Sie mit einer Rolle aus `tenant.bypassRoles`. |
 | `TENANT_MISMATCH` | 400 | Der Schreibvorgang nennt einen Mandanten, zu dem dieser Aufrufer nicht gehört; die Datenbank würde dies ebenfalls ablehnen. | Schreiben Sie in einen Mandanten, dem der Aufrufer angehört, oder authentifizieren Sie sich als passender Mandant. |
-| `TENANT_REQUIRED` | 400 | Die Tabelle ist mandantenbezogen und der Mandant kann nicht abgeleitet werden: Die Anfrage enthält keinen oder der Aufrufer gehört mehreren an. | Übergeben Sie das Mandantenfeld explizit oder authentifizieren Sie sich als Aufrufer, der genau einem Mandanten angehört. |
+| `TENANT_REQUIRED` | 400 | Die Tabelle ist mandantenbezogen und der Mandant kann nicht abgeleitet werden: Die Anfrage enthält keinen, oder der Aufrufer gehört mehreren an oder besitzt eine Bypass-Rolle. | Übergeben Sie das Mandantenfeld explizit oder authentifizieren Sie sich als Aufrufer, der genau einem Mandanten angehört. |
 | `TRANSACTION_ABORTED` | 500 | Eine Anweisung in der Transaktion des Schreibvorgangs ist fehlgeschlagen und ein Hook hat den Fehler abgefangen. Postgres hatte die Transaktion bereits abgebrochen, daher wurde der Schreibvorgang zurückgerollt und nichts gespeichert. Nur ein Erstellen, Aktualisieren oder Löschen per `context.data`, das die Datenbank abgelehnt hat, wird isoliert rückgängig gemacht und kann sicher abgefangen werden. | Lassen Sie den Fehler nach oben durchschlagen (`throw`) oder prüfen Sie die Bedingungen vor Ausführung der Anweisung. Siehe [Transaktionssemantik](/docs/collections/context-data-api/#transaction-semantics). |
 | `UNKNOWN_FIELD` | 400 | `?fields=` benennt ein Feld, das die Tabelle nicht besitzt. | Überprüfen Sie die Schreibweise; die Meldung listet die gültigen Felder auf. |
 | `UNKNOWN_AGGREGATE_FIELD` | 400 | Ein Aggregat oder `groupBy` benennt ein Feld, das die Tabelle nicht besitzt. | Überprüfen Sie die Schreibweise; die Meldung listet die gültigen Felder auf. |
@@ -267,7 +267,7 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 | `VALIDATION_INVALID_VALUE` | 400 | Ein Wert passt nicht zu seinem Spaltentyp. | Siehe Meldung; sie benennt die Spalte. |
 | `VALIDATION_UNKNOWN_FIELDS` | 400 | Der Body benennt ein Feld, das die Tabelle nicht besitzt – einschließlich eines `id`-Arguments bei einer Tabelle, deren Primärschlüssel anders definiert ist. | Überprüfen Sie die Schreibweise; die Meldung ("Table 'x' has no column 'f'. Known columns: …") listet die Spalten auf. |
 | `VECTOR_CURSOR_UNSUPPORTED` | 400 | Ein Cursor (`after` / `startAfter`) wurde mit einer Vektorsuche kombiniert. Zeilen werden nach einer pro Abfrage berechneten Distanz sortiert, die nicht als Cursor-Schlüssel dienen kann; daher enthält ein Vektor-Ergebnis kein `nextCursor`. | Paginieren Sie die ähnlichsten Zeilen mit `limit`/`offset`. |
-| `WRITE_DENIED` | 403 | Eine Sicherheitsregel oder Row-Level-Security-Policy hat den Schreibvorgang verweigert. | Überprüfen Sie die `rls`-Regeln der Tabelle. |
+| `WRITE_DENIED` | 403 | Eine Sicherheitsregel oder Row-Level-Security-Policy hat den Schreibvorgang verweigert. | Überprüfen Sie die `rls`-Regeln der Tabelle. Bei einer Erstellung muss auch eine `select`-Regel die neue Zeile zulassen: Der Server liest sie beim Einfügen zurück. |
 
 ## `PG_<SQLSTATE>` — ein von der Datenbank abgelehnter Constraint
 
@@ -284,6 +284,7 @@ Alles andere – ein Verbindungsabbruch, eine fehlende Spalte, ein Berechtigungs
 | `PG_23502` | 400 | Eine `NOT NULL`-Spalte wurde leer gelassen. | Senden Sie das Feld oder versehen Sie die Spalte mit einem Standardwert. |
 | `PG_23503` | 400 / 409 | Beim Speichern verweist ein Fremdschlüssel auf eine Zeile, die nicht existiert (400). Beim Löschen verweisen andere Zeilen noch auf diese (409; ein `RESTRICT`-Schlüssel löst `PG_23001` aus, ebenfalls 409). | Erstellen Sie zuerst die Zielzeile oder korrigieren Sie die ID; entfernen Sie beim Löschen zuerst die referenzierenden Zeilen oder passen Sie deren Verweise an. |
 | `PG_23505` | 409 | Ein Unique-Constraint wurde verletzt. Die Meldung nennt den Constraint. | Verwenden Sie einen anderen Wert oder aktualisieren Sie die bestehende Zeile. |
+| `PG_23P01` | 409 | Ein Exclusion-Constraint hat einen Konflikt der Zeile mit einer bestehenden festgestellt, etwa zwei sich überschneidende Buchungen desselben Raums. Ein Trigger, der diesen Code auslöst, antwortet mit seiner eigenen Meldung. | Senden Sie einen Wert, der keinen Konflikt verursacht, oder ändern Sie die bestehende Zeile. |
 
 ## Storage
 

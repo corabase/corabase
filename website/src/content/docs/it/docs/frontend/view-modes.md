@@ -1,5 +1,5 @@
 ---
-sourceHash: 52407f0e8683b639
+sourceHash: 101720369a2eb9eb
 title: Modalità di visualizzazione
 sidebar_label: Modalità di visualizzazione
 description: "Mostra le righe di una tabella come elenco, foglio di calcolo, schede o bacheca kanban; scegli cosa inserire nel titolo, nell'immagine, nello stato e nella data di ogni record; imposta l'ordinamento predefinito, i filtri e i preset di filtri con un clic."
@@ -8,9 +8,9 @@ description: "Mostra le righe di una tabella come elenco, foglio di calcolo, sch
 Ogni raccolta può essere mostrata in quattro modi, tramite il selettore nella sua barra degli strumenti:
 
 - **Table**: un foglio di calcolo virtualizzato con modifica in linea, ordinamento, filtri
-  e selezione multipla. Dove una raccolta si apre a meno che non sia specificato diversamente.
+  e selezione multipla.
 - **List**: una riga per record, con immagine, titolo, sottotitolo, stato e
-  data.
+  data. Dove una raccolta si apre a meno che non sia specificato diversamente.
 - **Cards**: una griglia di schede, per contenuti ricchi di immagini.
 - **Kanban**: una bacheca raggruppata per una colonna con un insieme chiuso di valori.
 
@@ -80,8 +80,8 @@ export const tasksCms = customizeTable<typeof tasks>("tasks", {
 ## Kanban
 
 `kanban.columnField` specifica la colonna in base alla quale la bacheca esegue il raggruppamento. Deve contenere
-un insieme chiuso di stringhe, un `col.enum([...])` o una colonna di testo con
-`.oneOf([...])`; qualsiasi altra cosa genera un errore di tipo. Le colonne vengono disegnate
+un insieme chiuso di stringhe, un `col.enum([...])` o un
+`col.text({ enum: [...] })`; qualsiasi altra cosa genera un errore di tipo. Le colonne vengono disegnate
 nell'ordine proprio della colonna o in `enumOrder`, con le etichette e i colori di
 `enumLabels`. Il trascinamento di una scheda in un'altra colonna scrive `columnField`.
 

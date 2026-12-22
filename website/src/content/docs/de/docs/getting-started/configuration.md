@@ -1,5 +1,5 @@
 ---
-sourceHash: 431cd9a2937304db
+sourceHash: fcb639c5f7849192
 title: Umgebung & Konfiguration
 sidebar_label: Konfiguration
 description: Alle Umgebungsvariablen und Konfigurationsoptionen für Corabase-Projekte.
@@ -391,7 +391,7 @@ Wird von `cora` gelesen, nicht vom Server. Nichts hiervon wirkt sich auf ein Dep
 | `CORABASE_ATLAS_DEV_URL` | Die leere Datenbank, gegen die `cora db push`, `db generate` und `db migrate` planen, anstelle der `<db>_dev_diff`, die sie neben `DATABASE_URL` erstellen. Corabase erstellt oder löscht hier angegebene Datenbanken nicht und lehnt eine Datenbank ab, die mit `DATABASE_URL` identisch ist. Auf der verwalteten Entwicklungsdatenbank setzt die CLI diesen Wert auf ein eigenes flüchtiges In-Memory-PGlite, und sie startet ein solches ebenso überall dort, wo `CREATE DATABASE` verweigert wird, sodass die Variable nicht gesetzt werden muss. Setzen Sie sie, um gegen dieselbe Postgres-Version wie in der Produktion zu planen (PGlite ist PostgreSQL 18). | `<db>_dev_diff` |
 | `CORABASE_ATLAS_DEV_DATABASE_ON_REQUEST` | Wird von der CLI auf `1` gesetzt für den Datenbanktreiber, den sie für `db push`, `db generate` und `db migrate` startet, um anzuzeigen, dass sie seine Anfrage nach diesem flüchtigen PGlite über den IPC-Kanal des Prozesses beantwortet. Ohne diesen Kanal bewirkt es nichts, den Wert selbst zu setzen: Ein Treiber, der ohne den Elternprozess `cora` läuft, bricht vor Atlas ab und nennt die Auswege. | — |
 | `CORABASE_DEV_NO_DB` | `cora dev` startet keine Datenbank und provisioniert nichts — Sie bringen Ihre eigene mit. Identisch mit `--no-db`. | — |
-| `CORABASE_FRONTEND_PORT` | Legt den Port des Frontend-Dev-Servers fest, den `cora dev` sonst aus dem Pfad des Projekts ableitet. | — |
+| `CORABASE_FRONTEND_PORT` | Legt den Port des Frontend-Dev-Servers fest, den `cora dev` sonst aus dem Pfad des Projekts ableitet. Wird aus der Shell-Umgebung gelesen, nicht aus `.env`. | — |
 | `CORABASE_DEV_READY_TIMEOUT_MS` | Wie lange `cora dev` darauf wartet, dass sich das Backend meldet, bevor gemeldet wird, dass es nicht gestartet ist. `0` deaktiviert den Bericht. | `30000` |
 | `DATABASE_PASSWORD` | Das Passwort, das `cora dev --docker` in die aus `docker-compose.yml` abgeleitete Verbindungszeichenfolge einfügt. | — |
 | `DO_NOT_TRACK` | Die werkzeugübergreifende Konvention. Auf einen beliebigen Wert außer `0` gesetzt, sendet die CLI keine Telemetrie. | — |

@@ -1,5 +1,5 @@
 ---
-sourceHash: e35e6e614f4d81cc
+sourceHash: f375f9814bc2c40a
 title: Row-level security
 sidebar_label: Row-level security
 description: "Ogni tabella dichiara la propria postura rls — admin-only, inherit o un elenco di regole — e Corabase la compila in policy di row-level security di Postgres. Formati delle regole, condizioni sintetiche, defaultRls e cosa fallisce in sicurezza."
@@ -221,7 +221,7 @@ All'interno di `existsIn`, `policy.field()` fa riferimento a una colonna dell'al
 |---|---|
 | `policy.field(name)` | una colonna della riga in fase di verifica o, all'interno di `existsIn`, dell'altra tabella |
 | `policy.outerField(name)` | all'interno di `existsIn`, una colonna della riga in fase di verifica |
-| `policy.literal(value)` | una stringa, numero, booleano o `null` |
+| `policy.literal(value)` | una stringa, numero, booleano o `null`; `"eq"` e `"neq"` con `null` vengono compilati in `IS NULL` e `IS NOT NULL` |
 | `policy.authUid()` | `cora.uid()` |
 | `policy.authRoles()` | i ruoli del chiamante sotto forma di array |
 | `policy.authClaim(name)` | un custom claim sul token di sessione, convertito nel tipo della colonna con cui viene confrontato |
@@ -269,7 +269,7 @@ Poiché le policy di ogni tabella contengono ora una sottoquery, una regola non 
 
 ## `authenticated()` e `registered()`
 
-A una richiesta completamente priva di sessione viene assegnato un id sentinella, pertanto `cora.uid()` non è mai `NULL` durante una richiesta, e `policy.authenticated()` (così come `access: "authenticated"`) la esclude.
+A una richiesta completamente priva di sessione viene assegnato un id sentinella, pertanto `cora.uid()` non è mai `NULL` durante una richiesta, e `policy.authenticated()` (così come `access: "authenticated"`) la esclude. Confrontare `policy.authUid()` o `policy.authRoles()` con `null` ammetterebbe quindi tutti oppure nessun client, e viene rifiutato.
 
 Un utente **guest** è differente: `POST /auth/anonymous` crea una vera riga utente con una sessione reale, quindi un guest supera ogni controllo basato sull'id. `policy.registered()` (e `access: "registered"`) corrisponde ad `authenticated()` combinato con "non un guest". Usalo ovunque una regola riguardi un'azione di cui l'utente possa essere ritenuto responsabile — scrivere una recensione, entrare in un'organizzazione, effettuare pagamenti — e `authenticated()` dove un guest è ammesso: un carrello prima del checkout, una bozza prima della registrazione.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 52407f0e8683b639
+sourceHash: 101720369a2eb9eb
 title: Modos de Visualização
 sidebar_label: Modos de Visualização
 description: "Mostre as linhas de uma tabela como lista, planilha, cards ou quadro kanban; escolha o que preenche o título, imagem, status e data de cada registro; e defina a ordenação padrão, filtros e predefinições de filtro com um clique."
@@ -8,9 +8,9 @@ description: "Mostre as linhas de uma tabela como lista, planilha, cards ou quad
 Cada coleção pode ser exibida de quatro maneiras, a partir do seletor em sua barra de ferramentas:
 
 - **Table**: uma planilha virtualizada com edição inline, ordenação, filtragem
-  e seleção múltipla. Onde uma coleção é aberta por padrão, a menos que configurado de outra forma.
+  e seleção múltipla.
 - **List**: uma linha por registro, com sua imagem, título, subtítulo, status e
-  data.
+  data. Onde uma coleção é aberta por padrão, a menos que configurado de outra forma.
 - **Cards**: uma grade de cards, ideal para conteúdo rico em imagens.
 - **Kanban**: um quadro agrupado por uma coluna com um conjunto fechado de valores.
 
@@ -80,8 +80,8 @@ export const tasksCms = customizeTable<typeof tasks>("tasks", {
 ## Kanban
 
 `kanban.columnField` indica a coluna pela qual o quadro é agrupado. Ela deve conter
-um conjunto fechado de strings, um `col.enum([...])` ou uma coluna de texto com
-`.oneOf([...])`; qualquer outra coisa resulta em erro de tipo. As colunas são renderizadas na
+um conjunto fechado de strings, um `col.enum([...])` ou um
+`col.text({ enum: [...] })`; qualquer outra coisa resulta em erro de tipo. As colunas são renderizadas na
 ordem própria da coluna ou em `enumOrder`, com os rótulos e cores de
 `enumLabels`. Arrastar um card para outra coluna atualiza o `columnField`.
 

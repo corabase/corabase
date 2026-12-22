@@ -1,5 +1,5 @@
 ---
-sourceHash: a49096e677886d0a
+sourceHash: 21c1738ed56c02a5
 title: Exécution sur une base de données existante ou partagée
 sidebar_label: Base de données existante ou partagée
 description: Exécutez Corabase sur une base de données PostgreSQL dont il n'est pas propriétaire — un cluster partagé avec d'autres applications, un second projet Corabase, Supabase ou une base de données verrouillée par un DBA — avec les paramètres rls, cora doctor --database et cora db request-role migrate.
@@ -78,6 +78,18 @@ bloquant est détecté, ce qui permet de l'intégrer dans un pipeline de
 déploiement. Elle vérifie la base de données par rapport aux paramètres
 visibles : les variables `CORABASE_RLS_*`, puis les rôles de requête enregistrés
 dans la base de données lors d'un démarrage du serveur.
+
+Les déclencheurs déjà présents dans la base de données s'exécutent sous le rôle qui a
+effectué l'écriture, conformément au fonctionnement de Postgres. Pour une requête
+API, il s'agit du rôle de requête : un déclencheur qui met à jour une autre table est
+donc soumis aux politiques de cette table. Si aucune n'autorise l'appelant, il ne
+modifie aucune ligne et ne lève aucune erreur. Un déclencheur qui tient à jour un
+total, un compteur ou une table d'audit doit s'exécuter en tant que son
+propriétaire :
+
+```sql
+ALTER FUNCTION bump_total() SECURITY DEFINER SET search_path = public;
+```
 
 `npx @corabase/rls-check` audite les politiques elles-mêmes, sur n'importe quel
 Postgres. Sur une base de données Corabase, il lit le rôle de requête de la même

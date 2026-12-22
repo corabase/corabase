@@ -1,5 +1,5 @@
 ---
-sourceHash: 38ea048faba67af4
+sourceHash: 01f61888e06fe309
 title: Die context.data-API
 sidebar_label: context.data-API
 description: Lesen und schreiben Sie andere Tabellen aus einem Tabellen-Hook heraus mit context.data – seine Methoden, die Berechtigungen, mit denen er ausgeführt wird, Transaktionssemantiken und die Verbindung, die ein Hook hält.
@@ -111,6 +111,7 @@ afterSave: async ({ context }) => {
 
 - Ein Admin-Schreibvorgang mit einem Fremdschlüssel zurück zu dieser Zeile (ein `audit_logs.article_id`, das auf `articles` verweist) schlägt bei der Schlüsselprüfung fehl, und der Schreibvorgang des Aufrufers schlägt mit fehl.
 - Ein Admin-Schreibvorgang auf die gerade gespeicherte Zeile oder auf eine andere Zeile, die dieser Schreibvorgang gesperrt hat, wartet auf die Sperre des Schreibvorgangs, während der Schreibvorgang auf den Hook wartet. Postgres kann dies nicht als Deadlock erkennen, sodass die Anfrage bis zum `statement_timeout` (standardmäßig 30 Sekunden) hängt und dann fehlschlägt.
+- Auf der verwalteten Entwicklungsdatenbank, die nur eine einzige Verbindung hat, gibt es keine zweite, die belegt werden könnte: Der Aufruf wartet 10 Sekunden, und der Schreibvorgang wird mit `timeout exceeded when trying to connect` abgelehnt. Um einen solchen Hook in der Entwicklung auszuführen, starten Sie `cora dev --docker` oder setzen Sie eine `DATABASE_URL`.
 
 Schreiben Sie einen Datensatz, der auf diese Zeile verweisen muss, mit `context.data`, das die Transaktion des Schreibvorgangs nutzt, oder reihen Sie einen [Job](/docs/backend/jobs) in die Warteschlange ein: Ein aus dem Hook eingereihter Job wird zusammen mit dem Schreibvorgang committet, und sein Handler wird nach dem Commit ausgeführt.
 :::

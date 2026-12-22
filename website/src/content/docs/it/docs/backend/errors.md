@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: f9e817d272a2b985
 title: Codici di errore
 sidebar_label: Codici di errore
 description: Tutti i codici di errore che un backend Corabase può restituire, con il rispettivo stato HTTP, il loro significato e cosa fare al riguardo — oltre all'envelope di risposta, X-Request-ID e le regole per details.
@@ -271,7 +271,7 @@ l'ID ricevuto. Leggi l'header di risposta.
 | `VIEW_NOT_READABLE` | 403 | Un chiamante privo di qualsiasi ruolo specificato in `view.roles` ha tentato di leggere una vista materializzata o di richiederne il refresh. Le viste materializzate non hanno row-level security, quindi vengono servite integralmente e unicamente a quei ruoli. | Esegui la lettura con uno dei ruoli ammessi, o dichiara il ruolo del chiamante in `view.roles`. |
 | `TENANT_IMMUTABLE` | 400 | Una scrittura sposterebbe una riga da un tenant all'altro. Una riga non può cambiare tenant. `details.violations` indica il campo. Un trigger applica la stessa regola nel database, quindi l'SQL eseguito con l'identità del chiamante fallisce con l'errore Postgres `42501` e un messaggio che inizia con `TENANT_IMMUTABLE`. | Crea la riga nell'altro tenant ed elimina quella attuale, o esegui la scrittura con un ruolo incluso in `tenant.bypassRoles`. |
 | `TENANT_MISMATCH` | 400 | La scrittura specifica un tenant a cui questo chiamante non appartiene; anche il database la rifiuterebbe. | Scrivi all'interno di un tenant di cui fai parte, o autenticati come chiamante associato a quel tenant. |
-| `TENANT_REQUIRED` | 400 | La tabella è isolata per tenant e il tenant non può essere dedotto: la richiesta non ne contiene alcuno o il chiamante appartiene a più tenant. | Invia il campo tenant in modo esplicito, oppure autenticati come chiamante appartenente a un solo tenant. |
+| `TENANT_REQUIRED` | 400 | La tabella è isolata per tenant e il tenant non può essere dedotto: la richiesta non ne contiene alcuno, oppure il chiamante appartiene a più tenant o ha un ruolo di bypass. | Invia il campo tenant in modo esplicito, oppure autenticati come chiamante appartenente a un solo tenant. |
 | `TRANSACTION_ABORTED` | 500 | Un'istruzione nella transazione di scrittura è fallita e un hook ha intercettato l'errore. Postgres aveva già interrotto la transazione, quindi la scrittura è stata annullata e nessun dato è stato salvato. Solo le operazioni di creazione, aggiornamento o eliminazione tramite `context.data` rifiutate dal database vengono annullate singolarmente e possono essere intercettate in sicurezza. | Lascia propagare l'errore o esegui verifiche preventive prima di eseguire l'istruzione. Consulta [Semantica delle transazioni](/docs/collections/context-data-api/#transaction-semantics). |
 | `UNKNOWN_FIELD` | 400 | `?fields=` specifica un campo che la tabella non possiede. | Controlla il nome; il messaggio elenca i campi validi. |
 | `UNKNOWN_AGGREGATE_FIELD` | 400 | Un'aggregazione o un `groupBy` specifica un campo che la tabella non possiede. | Controlla il nome; il messaggio elenca i campi validi. |
@@ -291,7 +291,7 @@ l'ID ricevuto. Leggi l'header di risposta.
 | `VALIDATION_INVALID_VALUE` | 400 | Un valore non è compatibile con il tipo della sua colonna. | Consulta il messaggio; indica la colonna interessata. |
 | `VALIDATION_UNKNOWN_FIELDS` | 400 | Il body contiene un campo che la tabella non possiede — incluso un argomento `id` su una tabella con una chiave primaria differente. | Controlla il nome; il messaggio ("Table 'x' has no column 'f'. Known columns: …") elenca le colonne valide. |
 | `VECTOR_CURSOR_UNSUPPORTED` | 400 | Un cursore (`after` / `startAfter`) è stato combinato con una ricerca vettoriale. Le righe sono ordinate in base a una distanza calcolata per ogni query, che non può fungere da cursore; un elenco vettoriale non restituisce pertanto un `nextCursor`. | Pagina le righe più vicine usando `limit`/`offset`. |
-| `WRITE_DENIED` | 403 | Una regola di sicurezza o una policy di row-level security ha rifiutato la scrittura. | Controlla le configurazioni `rls` della tabella. |
+| `WRITE_DENIED` | 403 | Una regola di sicurezza o una policy di row-level security ha rifiutato la scrittura. | Controlla le configurazioni `rls` della tabella. In una creazione, anche una regola `select` deve ammettere la nuova riga: il server la rilegge mentre la inserisce. |
 
 ## `PG_<SQLSTATE>` — un vincolo rifiutato dal database
 
@@ -316,6 +316,7 @@ il messaggio indica il vincolo violato.
 | `PG_23502` | 400 | Una colonna `NOT NULL` è stata lasciata vuota. | Invia il campo o imposta un valore predefinito sulla colonna. |
 | `PG_23503` | 400 / 409 | In fase di salvataggio, una foreign key punta a una riga non esistente (400). In fase di cancellazione, altre righe dipendono ancora da questa (409; un vincolo `RESTRICT` genera `PG_23001`, anch'esso 409). | Crea prima la riga di destinazione o correggi l'ID; per una cancellazione, rimuovi o riassocia prima le righe dipendenti. |
 | `PG_23505` | 409 | Violazione di un vincolo di unicità. Il messaggio indica il vincolo. | Usa un valore diverso o aggiorna la riga esistente. |
+| `PG_23P01` | 409 | Un vincolo di esclusione ha rilevato un conflitto tra la riga e una già esistente: due prenotazioni della stessa sala che si sovrappongono. Un trigger che solleva questo codice risponde con il proprio messaggio. | Invia un valore che non sia in conflitto o modifica la riga esistente. |
 
 ## Storage
 

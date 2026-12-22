@@ -1,5 +1,5 @@
 ---
-sourceHash: e39c733be20a146f
+sourceHash: fb22e75ec66bbb93
 title: Tenancy
 sidebar_label: Tenancy
 description: Limita ogni riga di una tabella a un sito, a un'organizzazione o a un workspace con una sola dichiarazione di tenant, applicata tramite la row-level security di Postgres.
@@ -108,6 +108,38 @@ si applica al suo interno. Boot rifiuta una configurazione in cui ciò non avvie
 la regola da aggiungere. Boot rifiuta inoltre una tabella di appartenenza che non esiste, è priva di una
 delle colonne indicate, oppure non è memorizzata nello stesso database Postgres.
 
+## Registrare un nuovo tenant
+
+Un utente che crea un sito non ne è ancora membro, e una creazione deve superare due
+regole: la regola `insert` e una regola `select` che ammetta la nuova riga, perché il
+server rilegge la riga mentre la inserisce. Una regola `select` che richiede
+un'appartenenza la rifiuta con `403 WRITE_DENIED`. Crea il sito e la sua prima appartenenza
+in un unico [batch](/docs/sdk/writing/#writing-across-tables), che scrive entrambi o nessuno
+dei due, da una [funzione personalizzata](/docs/backend/custom-functions/) eseguita come
+server per conto dell'utente che l'ha chiamata:
+
+```ts
+// backend/functions/sites.ts
+import { defineFunction, getUser, requireAuth } from "@corabase/server/functions";
+
+export default defineFunction((app, { corabase }) => {
+    // POST /api/functions/sites { "name": "…" }
+    app.post("/", requireAuth, async (c) => {
+        const user = getUser(c);
+        const { name } = await c.req.json();
+        if (!user || typeof name !== "string" || !name.trim()) return c.json({ error: "A name is required" }, 400);
+
+        const { data: [site] } = await corabase.dataAsAdmin.batch([
+            { op: "create", table: "sites", values: { name }, ref: "site" },
+            { op: "create", table: "siteMembers", values: { userId: user.uid, siteId: { $ref: "site.id" } } },
+        ]);
+        return c.json(site, 201);
+    });
+});
+```
+
+La tabella `sites` non ha quindi bisogno di alcuna regola `insert` per gli utenti.
+
 ## A chi non si applica
 
 `bypassRoles` elenca i ruoli che possono leggere e scrivere su ogni tenant. Il valore
@@ -125,7 +157,7 @@ Ogni rifiuto è un errore `400` che indica il campo, prima ancora di interrogare
 
 | Codice | Quando |
 |---|---|
-| `TENANT_REQUIRED` | Una creazione ha lasciato il campo vuoto e il chiamante non ha alcun tenant, oppure appartiene a più tenant. Invia il tenant nella scrittura |
+| `TENANT_REQUIRED` | Una creazione ha omesso il campo e il chiamante non ha alcun tenant, appartiene a più tenant oppure ha un ruolo di bypass. Invia il tenant nella scrittura |
 | `TENANT_MISMATCH` | La scrittura indica un tenant a cui il chiamante non appartiene |
 | `TENANT_IMMUTABLE` | Un aggiornamento sposterebbe la riga in un altro tenant. Creala nell'altro tenant ed elimina questa, oppure esegui l'operazione con un ruolo in `bypassRoles` |
 
@@ -146,6 +178,45 @@ spostamento (`42501`). Un chiamante con un ruolo di bypass è esente da tutti e 
 
 ## Cosa non copre
 
+- **Riferimenti tra tenant.** Postgres verifica una chiave esterna senza considerare la
+  row-level security, quindi un post del sito A può essere salvato con il `categoryId` di una
+  categoria del sito B. La riga della categoria resta illeggibile, ma il collegamento viene
+  memorizzato, e il rifiuto di un id che non esiste rivela al chiamante quali id esistono.
+  Richiedi lo stesso tenant con una regola restrittiva per ciascuna chiave di questo tipo:
+
+  ```ts
+  import { defineTable, col } from "@corabase/server/schema";
+  import { policy } from "@corabase/types";
+
+  export const posts = defineTable("posts", {
+      columns: {
+          id:         col.uuid().primaryKey().defaultRandom(),
+          siteId:     col.uuid().notNull(),
+          categoryId: col.uuid().notNull(),
+      },
+      tenant: { field: "siteId", from: { claim: "site_id" } },
+      rls: [
+          { operation: "all", access: "authenticated" },
+          {
+              operations: ["insert", "update"],
+              mode: "restrictive",
+              condition: policy.true(),
+              check: policy.existsIn({
+                  table: "categories",
+                  where: policy.and(
+                      policy.compare(policy.field("id"), "eq", policy.outerField("categoryId")),
+                      policy.compare(policy.field("siteId"), "eq", policy.outerField("siteId"))
+                  ),
+              }),
+          },
+      ],
+  });
+  ```
+
+  Per una chiave che può essere vuota, racchiudi il controllo in `policy.or(…)` con
+  `policy.compare(policy.field("categoryId"), "eq", policy.literal(null))`. Un collegamento
+  molti-a-molti è coperto dichiarando la sua tabella di giunzione come tabella con le stesse
+  regole.
 - **File.** Gli upload non sono righe. Limitali in base al percorso con
   l'[autorizzazione dello storage](/docs/backend/storage-authorization/), ad esempio una
   cartella per sito.

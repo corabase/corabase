@@ -1,5 +1,5 @@
 ---
-sourceHash: 018a1eda6e24111d
+sourceHash: 65959180f8c61f18
 title: Escritura de datos
 sidebar_label: Escritura de datos
 description: create, upsert, update y delete con el SDK — operaciones de campo, escrituras condicionales, claves de idempotencia, escrituras por lotes y escritura entre tablas en una sola transacción.
@@ -60,7 +60,7 @@ para la mayoría de las escrituras en las que se recurre a un upsert: indexada e
 se comporta como una inserción simple porque quien llama no conoce el id; por lo tanto, una
 importación ejecutable varias veces duplicaría cada fila en la segunda ejecución. Indique la
 clave natural en su lugar. Debe contar con una garantía de unicidad que la base de datos pueda
-cotejar (`validation: { unique: true }` en la propiedad, o las columnas de un
+cotejar (`.unique()` en la columna, o las columnas de un
 [índice](/docs/backend/indexes/) `unique: true`). Cualquier otra cosa devolverá un 400
 listando los objetivos válidos existentes, en lugar de un error lanzado desde el interior de
 una transacción.

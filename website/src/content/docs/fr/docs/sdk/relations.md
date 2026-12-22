@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b3f7fa3a37aefc9
+sourceHash: 3191935cae6aa070
 title: Interroger les relations
 sidebar_label: Relations
 description: "Inclure des entités liées dans une requête et lire une table enfant via son parent grâce aux accesseurs de relations du SDK."
@@ -192,7 +192,12 @@ const ok: IncludeFor<"posts"> = { comments: { limit: 5, include: { author: true 
 const typo: IncludeFor<"posts"> = { comments: { include: { authr: true } } };
 ```
 
-`IncludeFor<A>` contraint les clés d'un include aux relations qui existent, à chaque niveau — et un client typé vérifie `include` de la même manière, dans `find({ include })` et dans `.include(...)`, de sorte que `posts.include("authr")` soit une erreur de compilation plutôt qu'une erreur 400 `UNKNOWN_RELATION`. Les lignes renvoyées par une lecture typent toujours chaque relation comme facultative ; `RowWith<A, I>` est cette ligne avec chaque relation incluse rendue **obligatoire**, pour annoter ce que vous lisez — ainsi, après avoir demandé l'auteur, un `RowWith<"posts", ["author"]>` ne nécessite aucun `?.` sur `row.author.name`.
+`IncludeFor<A>` contraint les clés d'un include aux relations qui existent, à chaque niveau — et un client typé vérifie `include` de la même manière, dans `find({ include })` et dans `.include(...)`, de sorte que `posts.include("authr")` soit une erreur de compilation plutôt qu'une erreur 400 `UNKNOWN_RELATION`. Les lignes renvoyées par une lecture typent toujours chaque relation comme facultative ; `RowWith<A, I>` est cette ligne avec chaque relation incluse rendue **obligatoire**, pour annoter ce que vous lisez — ainsi, après avoir demandé l'auteur, un `RowWith<"posts", ["author"]>` ne nécessite aucun `?.` sur `row.author.name`. La lecture elle-même ne renvoie pas ce type : indiquez-le donc à l'endroit où vous utilisez les lignes :
+
+```typescript no-verify
+const { data } = await client.data.posts.find({ include: ["author"] });
+const posts = data as RowWith<"posts", ["author"]>[];
+```
 
 Sans type `Database` généré, `include` reste un simple `string[]` ou un arbre : un type de ligne écrit à la main ne contient aucune relation par rapport à laquelle effectuer la vérification, et l'erreur 400 du serveur sert alors de filet de sécurité.
 

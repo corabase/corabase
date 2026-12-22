@@ -1,5 +1,5 @@
 ---
-sourceHash: 018a1eda6e24111d
+sourceHash: 65959180f8c61f18
 title: Gravação de dados
 sidebar_label: Gravação de dados
 description: create, upsert, update e delete com o SDK — operações de campo, gravações condicionais, chaves de idempotência, gravações em lote e gravação entre tabelas em uma única transação.
@@ -59,8 +59,8 @@ O padrão de `onConflict` é a chave primária, que é o alvo incorreto para a m
 das gravações para as quais um upsert é utilizado: com base em um id serial que é uma
 inserção simples, porque quem chama não sabe o id — portanto, uma importação reexecutável
 duplicaria cada linha na segunda execução. Em vez disso, informe a chave natural. Ela deve
-conter uma garantia de unicidade com a qual o banco de dados possa fazer correspondência — `validation: { unique:
-true }` na propriedade, ou as colunas de um [índice](/docs/backend/indexes/)
+conter uma garantia de unicidade com a qual o banco de dados possa fazer correspondência — `.unique()`
+na coluna, ou as colunas de um [índice](/docs/backend/indexes/)
 `unique: true` — e qualquer outra coisa resultará em um erro 400 listando os alvos
 que realmente existem, em vez de um erro gerado de dentro de uma transação.
 

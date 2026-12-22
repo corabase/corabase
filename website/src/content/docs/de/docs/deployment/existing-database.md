@@ -1,5 +1,5 @@
 ---
-sourceHash: a49096e677886d0a
+sourceHash: 21c1738ed56c02a5
 title: Betrieb auf einer bestehenden oder geteilten Datenbank
 sidebar_label: Bestehende oder geteilte Datenbank
 description: Führen Sie Corabase auf einer PostgreSQL-Datenbank aus, die es nicht selbst besitzt – ein mit anderen Apps geteilter Cluster, ein zweites Corabase-Projekt, Supabase oder eine von einem DBA abgesicherte Datenbank – mit den rls-Einstellungen, cora doctor --database und cora db request-role migrate.
@@ -68,6 +68,17 @@ sich mit Exit-Code 1, wenn ein Befund ein Fehler ist, sodass er als Deployment-G
 werden kann. Er prüft die Datenbank gegen die Einstellungen, die er sehen kann: die
 `CORABASE_RLS_*`-Variablen und anschließend die Request-Rollen, die ein Serverstart in der
 Datenbank aufgezeichnet hat.
+
+Trigger, die in der Datenbank bereits vorhanden sind, laufen unter der Rolle, die den
+Schreibvorgang ausgeführt hat, so wie Postgres sie ausführt. Bei einer API-Anfrage ist das die
+Request-Rolle. Ein Trigger, der eine andere Tabelle aktualisiert, unterliegt daher den Policies
+dieser Tabelle: Wenn keine davon den Aufrufer zulässt, ändert er keine Zeilen und löst keinen
+Fehler aus. Ein Trigger, der eine Summe, einen Zähler oder eine Audit-Tabelle pflegt, muss als
+sein Eigentümer ausgeführt werden:
+
+```sql
+ALTER FUNCTION bump_total() SECURITY DEFINER SET search_path = public;
+```
 
 `npx @corabase/rls-check` prüft die Policies selbst auf jeder beliebigen Postgres-Instanz.
 Auf einer Corabase-Datenbank liest es die Request-Rolle auf dieselbe Weise; geben Sie sie mit
