@@ -38,7 +38,16 @@ import { logger, getAccessModel, decideImpersonation, isDatabaseUnreachable, DAT
  */
 export interface SocketRealtimeService {
     addClient(clientId: string, ws: WebSocket): void;
-    rescopeClient(clientId: string, authContext: SubscriptionAuthContext): Promise<void>;
+    /**
+     * Re-judge what a socket holds open as the identity it has now. `refuse`
+     * is given when that identity's credential narrows it, and says which of
+     * the frames that opened them it may no longer send.
+     */
+    rescopeClient(
+        clientId: string,
+        authContext: SubscriptionAuthContext,
+        refuse?: (type: string, payload: Record<string, unknown>) => { code?: string; message: string } | undefined
+    ): Promise<void>;
     handleClientMessage(clientId: string, message: WebSocketMessage, authContext?: SubscriptionAuthContext): Promise<void> | void;
     /**
      * What the client opted into when it opened the socket (see
@@ -915,6 +924,92 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
         };
     }
 
+    /**
+     * A narrowed session's scopes, held against every table a data frame
+     * reaches through a relation: an `include`, a filter path or a
+     * relation-aggregate sort on a read, a relation key in a SAVE's values.
+     * The rule REST applies, from the same functions. Silent when the path
+     * names no served table: the driver answers that.
+     */
+    const assertFrameRelationScopes = (
+        held: readonly string[],
+        frameType: string,
+        // The frame's JSON as the client sent it, read defensively.
+        frame: (Partial<Pick<FetchCollectionProps, "path" | "filter" | "logical" | "orderBy" | "include">> & { values?: unknown; name?: unknown }) | undefined
+    ): void => {
+        if (typeof frame !== "object" || frame === null || typeof frame.path !== "string") return;
+        const registry = driver.registry;
+        if (!registry) return;
+        let table: TableDescriptor | undefined;
+        try {
+            table = registry.tableAt(frame.path)?.descriptor;
+        } catch {
+            // A malformed nested path: the driver refuses it with its own message.
+            return;
+        }
+        if (!table) return;
+        const lookup = registry.relatedTables();
+        if (frameType === "SAVE") {
+            const values = frame.values;
+            if (typeof values === "object" && values !== null && !Array.isArray(values)) {
+                assertRelationWriteScopes(held, { ...values }, table, lookup);
+            }
+            return;
+        }
+        if (frameType === "CHECK_UNIQUE_FIELD") {
+            if (typeof frame.name === "string") assertRelationReadScopes(held, { where: { [frame.name]: true } }, table, lookup);
+            return;
+        }
+        assertRelationReadScopes(held, {
+            where: typeof frame.filter === "object" && frame.filter !== null ? frame.filter : undefined,
+            logical: frame.logical,
+            orderBy: frame.orderBy,
+            include: frame.include
+        }, table, lookup);
+    };
+
+    /**
+     * What a narrowed session's scopes refuse of a frame: the data scope for
+     * the collection it addresses, and channels, which no scope covers. A
+     * table it reaches through a relation is refused by a thrown `ApiError`.
+     */
+    function frameScopeRefusal(user: WsUserIdentity | undefined, type: string, payload: unknown): { code: string; message: string } | undefined {
+        const held = user?.scopes;
+        if (!held) return undefined;
+        const dataScope = DATA_VERB_SCOPES.get(type);
+        if (dataScope) {
+            const collection = frameCollection(type, payload);
+            if (!scopeGrants(held, dataScope, collection)) {
+                const wanted = collection ? `${dataScope}:${collection}` : dataScope;
+                return { code: "SCOPE_MISSING", message: `This API key does not hold the "${wanted}" scope` };
+            }
+            if (typeof payload === "object" && payload !== null) assertFrameRelationScopes(held, type, payload);
+        } else if (CHANNEL_MESSAGE_TYPES.has(type)) {
+            return { code: "SCOPE_MISSING", message: "An API key cannot use channels" };
+        }
+        return undefined;
+    }
+
+    /**
+     * Re-judge what a socket holds open as the session it has now: its
+     * identity, and — for a credential that narrows it — its scopes, by the
+     * check the frame that opened each one passed. A key's scopes decide
+     * nothing about who it reads as, so a change to them alone left every
+     * subscription it had opened running.
+     */
+    function rescopeHeld(clientId: string, session: ClientSession): Promise<void> {
+        const user = session.user;
+        if (!user?.scopes) return realtimeService.rescopeClient(clientId, sessionAuthContext(session));
+        return realtimeService.rescopeClient(clientId, sessionAuthContext(session), (type, payload) => {
+            try {
+                return frameScopeRefusal(user, type, payload);
+            } catch (error) {
+                if (error instanceof ApiError) return error;
+                throw error;
+            }
+        });
+    }
+
     /** Stop honouring the session at the instant its token expires. */
     function scheduleExpiry(clientId: string, token: string): void {
         const session = clientSessions.get(clientId);
@@ -1013,7 +1108,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
         }
         if (identityFingerprint(outcome.user) !== identityFingerprint(session.user)) {
             session.user = outcome.user;
-            await realtimeService.rescopeClient(clientId, sessionAuthContext(session));
+            await rescopeHeld(clientId, session);
         }
         return "live";
     }
@@ -1428,7 +1523,7 @@ fetchAllowanceAt: Date.now() });
                             // refresh, a demotion, another account — is read
                             // as the identity it has now, before it is told
                             // the sign-in took.
-                            await realtimeService.rescopeClient(clientId, sessionAuthContext(session));
+                            await rescopeHeld(clientId, session);
                         }
                         wsDebug(`[WS] replying AUTH_SUCCESS for requestId ${requestId}`);
                         ws.send(JSON.stringify({
@@ -1498,65 +1593,11 @@ roles: verifiedUser.roles }
                         return;
                     }
                 }
-                /**
-                 * A narrowed session's scopes, held against every table a data
-                 * frame reaches through a relation: an `include`, a filter
-                 * path or a relation-aggregate sort on a read, a relation key
-                 * in a SAVE's values. The rule REST applies, from the same
-                 * functions. Silent when the path names no served table: the
-                 * driver answers that.
-                 */
-                const assertFrameRelationScopes = (
-                    held: readonly string[],
-                    frameType: string,
-                    // The frame's JSON as the client sent it, read defensively.
-                    frame: (Partial<Pick<FetchCollectionProps, "path" | "filter" | "logical" | "orderBy" | "include">> & { values?: unknown; name?: unknown }) | undefined
-                ): void => {
-                    if (typeof frame !== "object" || frame === null || typeof frame.path !== "string") return;
-                    const registry = driver.registry;
-                    if (!registry) return;
-                    let table: TableDescriptor | undefined;
-                    try {
-                        table = registry.tableAt(frame.path)?.descriptor;
-                    } catch {
-                        // A malformed nested path: the driver refuses it with its own message.
-                        return;
-                    }
-                    if (!table) return;
-                    const lookup = registry.relatedTables();
-                    if (frameType === "SAVE") {
-                        const values = frame.values;
-                        if (typeof values === "object" && values !== null && !Array.isArray(values)) {
-                            assertRelationWriteScopes(held, { ...values }, table, lookup);
-                        }
-                        return;
-                    }
-                    if (frameType === "CHECK_UNIQUE_FIELD") {
-                        if (typeof frame.name === "string") assertRelationReadScopes(held, { where: { [frame.name]: true } }, table, lookup);
-                        return;
-                    }
-                    assertRelationReadScopes(held, {
-                        where: typeof frame.filter === "object" && frame.filter !== null ? frame.filter : undefined,
-                        logical: frame.logical,
-                        orderBy: frame.orderBy,
-                        include: frame.include
-                    }, table, lookup);
-                };
-                const narrowedScopes = clientSessions.get(clientId)?.user?.scopes;
-                if (narrowedScopes) {
-                    const dataScope = DATA_VERB_SCOPES.get(type);
-                    if (dataScope) {
-                        const collection = frameCollection(type, payload);
-                        if (!scopeGrants(narrowedScopes, dataScope, collection)) {
-                            const wanted = collection ? `${dataScope}:${collection}` : dataScope;
-                            sendError("ERROR", "SCOPE_MISSING", `This API key does not hold the "${wanted}" scope`);
-                            return;
-                        }
-                        assertFrameRelationScopes(narrowedScopes, type, payload);
-                    } else if (CHANNEL_MESSAGE_TYPES.has(type)) {
-                        sendError("ERROR", "SCOPE_MISSING", "An API key cannot use channels");
-                        return;
-                    }
+                const judgedAs = clientSessions.get(clientId)?.user;
+                const refusedScope = frameScopeRefusal(judgedAs, type, payload);
+                if (refusedScope) {
+                    sendError("ERROR", refusedScope.code, refusedScope.message);
+                    return;
                 }
 
                 // A data frame is a data-API request by another door, and
@@ -1728,7 +1769,10 @@ roles: verifiedUser.roles }
                     }
                     const table = driver.registry?.tableAt(request.path)?.descriptor;
                     const onConflict = table
-                        ? resolveConflictTarget(request.onConflict, table, { where: "`onConflict`" })
+                        ? resolveConflictTarget(request.onConflict, table, {
+                            where: "`onConflict`",
+                            viewer: { roles: clientSessions.get(clientId)?.user?.roles ?? ["anon"] }
+                        })
                         : undefined;
                     return { upsert: true, ...(onConflict && { onConflict }) };
                 };
@@ -2305,13 +2349,35 @@ colors: true }));
                         // Attach auth context from the WS session so RLS-aware
                         // refetches read as the same principal the request
                         // frames do.
-                        const authContext = sessionAuthContext(clientSessions.get(clientId));
+                        //
+                        // The identity may have changed while the frame waited
+                        // on the rate limiter: what it opens is judged as the
+                        // one it is opened under, or a sweep that ran in
+                        // between would have ended everything but this.
+                        const session = clientSessions.get(clientId);
+                        const openedAs = session?.user;
+                        if (openedAs !== judgedAs) {
+                            // Ended: the socket was told, and is closing.
+                            if (judgedAs && !openedAs) return;
+                            const refused = frameScopeRefusal(openedAs, type, payload);
+                            if (refused) {
+                                sendError("ERROR", refused.code, refused.message);
+                                return;
+                            }
+                        }
+                        const authContext = sessionAuthContext(session);
                         // Let RealtimeService handle these messages
                         await realtimeService.handleClientMessage(clientId, {
                             type,
                             payload,
                             subscriptionId: payload?.subscriptionId
                         }, authContext);
+                        // A channel authorizer can answer after the identity it
+                        // was asked about changed, and join a channel the
+                        // re-judging of that change never saw.
+                        if (session?.user && session.user !== openedAs && CHANNEL_MESSAGE_TYPES.has(type)) {
+                            await rescopeHeld(clientId, session);
+                        }
                         break;
                     }
 

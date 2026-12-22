@@ -1647,9 +1647,11 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             // Early validation: ensure the requested collection exists in the registry
             const served = this.registry.tableAt(request.path);
             if (!served) {
+                // The tables there are go to the log only: the caller may be
+                // anonymous, and no other door tells them.
                 const registered = this.registry.tables().map(table => table.slug).join(", ");
-                const msg = `Table not found: '${request.path}'. Registered: [${registered}]`;
-                logger.error(`[RealtimeService] ${msg}`);
+                const msg = `Table not found: '${request.path}'.`;
+                logger.error(`[RealtimeService] ${msg} Registered: [${registered}]`);
                 this.sendError(clientId, msg, subscriptionId, undefined, undefined, "TABLE_NOT_FOUND");
                 return;
             }
@@ -1824,9 +1826,11 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             // Early validation: ensure the requested collection exists in the registry
             const served = this.registry.tableAt(request.path);
             if (!served) {
+                // The tables there are go to the log only: the caller may be
+                // anonymous, and no other door tells them.
                 const registered = this.registry.tables().map(table => table.slug).join(", ");
-                const msg = `Table not found: '${request.path}'. Registered: [${registered}]`;
-                logger.error(`[RealtimeService] ${msg}`);
+                const msg = `Table not found: '${request.path}'.`;
+                logger.error(`[RealtimeService] ${msg} Registered: [${registered}]`);
                 this.sendError(clientId, msg, subscriptionId, undefined, undefined, "TABLE_NOT_FOUND");
                 return;
             }
@@ -1942,8 +1946,18 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * field the new roles may not read is ended with the refusal a new
      * subscription would get. Channel memberships are put to the authorizer
      * again, when one is installed, and left when it refuses.
+     *
+     * `refuse` is the scope check of a credential that narrows its session: a
+     * subscription or channel whose opening frame it would refuse now is ended
+     * with that refusal. All of them before anything here waits, so no row is
+     * delivered on one after its scope was seen to be gone.
      */
-    async rescopeClient(clientId: string, authContext: SubscriptionAuthContext): Promise<void> {
+    async rescopeClient(
+        clientId: string,
+        authContext: SubscriptionAuthContext,
+        refuse?: (type: string, payload: Record<string, unknown>) => { code?: string; message: string } | undefined
+    ): Promise<void> {
+        if (refuse) this.endRefusedByScope(clientId, refuse);
         const principal = canonicalJson(principalOf(authContext));
         for (const key of [...(this.subscriptionsByClient.get(clientId) ?? [])]) {
             const subscription = this._subscriptions.get(key);
@@ -2017,6 +2031,29 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 this.leaveChannel(clientId, channel);
                 this.denyChannelAction(clientId, channel, "join", "refused by the channel authorizer for the identity this socket signed in as");
             }
+        }
+    }
+
+    /** End each subscription and channel membership of `clientId` whose opening frame `refuse` turns away. */
+    private endRefusedByScope(
+        clientId: string,
+        refuse: (type: string, payload: Record<string, unknown>) => { code?: string; message: string } | undefined
+    ): void {
+        for (const key of [...(this.subscriptionsByClient.get(clientId) ?? [])]) {
+            const subscription = this._subscriptions.get(key);
+            if (!subscription) continue;
+            const refused = subscription.type === "collection"
+                ? refuse("subscribe_collection", { ...subscription.collectionRequest, path: subscription.path })
+                : refuse("subscribe_one", { path: subscription.path, include: subscription.include });
+            if (!refused) continue;
+            this.dropSubscription(key);
+            this.sendError(clientId, refused.message, subscription.subscriptionId, refused.code);
+        }
+        for (const channel of [...(this.channelsByClient.get(clientId) ?? [])]) {
+            const refused = refuse("join_channel", { channel });
+            if (!refused) continue;
+            this.leaveChannel(clientId, channel);
+            this.sendError(clientId, refused.message, undefined, refused.code, channel);
         }
     }
 

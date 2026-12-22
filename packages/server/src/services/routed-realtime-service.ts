@@ -27,8 +27,15 @@ export interface WsRealtimeService extends RealtimeProvider {
      * to the service, and every sign-in on a multi-source project answered
      * INTERNAL_ERROR. `routed-realtime-service-forwarding.test.ts` reads this
      * interface and the socket's calls so it cannot happen twice.
+     *
+     * `refuse` is a narrowed credential's scope check: which of the frames
+     * that opened what the socket holds it may no longer send.
      */
-    rescopeClient(clientId: string, authContext: unknown): Promise<void>;
+    rescopeClient(
+        clientId: string,
+        authContext: unknown,
+        refuse?: (type: string, payload: Record<string, unknown>) => { code?: string; message: string } | undefined
+    ): Promise<void>;
     /**
      * What the client opted into when it opened the socket (`?corabase_caps=`, or the old `?rebase_caps=`).
      * Optional: a provider that sends nothing depending on one ignores them.
@@ -180,8 +187,10 @@ export function createRoutedRealtimeService(opts: RoutedRealtimeOptions): WsReal
         // Every source: each holds its own share of the socket's
         // subscriptions, and channel memberships live on one of them.
         // A provider that keeps nothing per identity has nothing to re-scope.
-        async rescopeClient(clientId, authContext) {
-            await Promise.all(all().map((p) => p.rescopeClient?.(clientId, authContext)));
+        // Forwarded whole: a dropped `refuse` would leave a narrowed key its
+        // subscriptions on every source.
+        async rescopeClient(...args) {
+            await Promise.all(all().map((p) => p.rescopeClient?.(...args)));
         },
 
         async handleClientMessage(clientId, message, authContext) {
