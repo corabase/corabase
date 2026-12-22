@@ -33,13 +33,13 @@
  * written here are held to it by the test instead.
  */
 import { withMissingOk } from "./checks/current-setting-throws";
-import { callerIdOnlyClause, signedInRoleOnlyClause } from "./checks/policy-anonymous-tautology";
+import { admitsSignedOutCallers, admitsSignedInCallers } from "./checks/policy-anonymous-tautology";
+import { alterPolicySql, clauseExpr, flaggedClauses, ownerScope, type Clause, type OwnerScope, type Placeholder } from "./checks/owner-scope";
 import { pinSearchPathSql } from "./checks/security-definer-mutable-search-path";
 import { isUnconditionalTrue } from "./checks/sql";
 import { policyAmbiguities, type Ambiguity } from "./checks/unqualified-column-in-subquery";
 import {
     ANONYMOUS_ROLES,
-    callerIdCall,
     callerIdCallFor,
     DML,
     effectivePrivileges,
@@ -48,7 +48,6 @@ import {
     isCorabaseDatabase,
     isPublicRole,
     isCorabaseManagedPolicy,
-    OWNER_COLUMNS,
     policiesFor,
     qi,
     qrel,
@@ -82,13 +81,7 @@ import type { DbPolicy, DbRelation, DbSnapshot, Finding, PolicyCommand } from ".
  */
 export type RemediationApply = "sql" | "corabase-config" | "manual";
 
-/** A token in `sql` or in the Corabase rules that must be replaced before use. */
-export interface Placeholder {
-    /** Exactly as it appears in the text, e.g. `<owner_column>`. */
-    token: string;
-    /** What to put there, and how to find it out. */
-    meaning: string;
-}
+export type { Placeholder };
 
 /** Another valid fix, for when the intent behind the object is ambiguous. */
 export interface AlternativeFix {
@@ -242,28 +235,6 @@ function rawRuleNote(snapshot: DbSnapshot, ...exprs: (string | null)[]): string 
 // Shared SQL pieces
 // ---------------------------------------------------------------------------
 
-type Clause = "USING" | "WITH CHECK";
-
-const clauseExpr = (policy: DbPolicy, clause: Clause): string | null =>
-    clause === "USING" ? policy.using : policy.withCheck;
-
-/** The clauses of `policy` whose expression `test` flags. */
-function flaggedClauses(policy: DbPolicy, test: (expr: string) => boolean): Clause[] {
-    return (["USING", "WITH CHECK"] as const).filter((clause) => {
-        const expr = clauseExpr(policy, clause);
-        return expr !== null && test(expr);
-    });
-}
-
-function alterPolicySql(policy: DbPolicy, replace: Partial<Record<Clause, string>>): string {
-    const lines = [`ALTER POLICY ${qi(policy.name)} ON ${qrel(policy.schema, policy.table)}`];
-    for (const clause of ["USING", "WITH CHECK"] as const) {
-        const expr = replace[clause];
-        if (expr !== undefined) lines.push(`    ${clause} (${expr})`);
-    }
-    return `${lines.join("\n")};`;
-}
-
 /** A policy name the table does not already use. */
 function freshPolicyName(snapshot: DbSnapshot, schema: string, table: string, base: string): string {
     const taken = new Set(policiesFor(snapshot, schema, table).map((p) => p.name));
@@ -272,57 +243,7 @@ function freshPolicyName(snapshot: DbSnapshot, schema: string, table: string, ba
     return name;
 }
 
-const OWNER_PLACEHOLDER = "<owner_column>";
 const APP_ROLE_PLACEHOLDER = "<app_role>";
-
-/** Types `auth.uid()`'s uuid can be compared with once cast to text. */
-const TEXT_TYPE = /^(text|citext|character varying|varchar)\b/;
-
-interface OwnerScope {
-    /** The predicate, e.g. `"user_id" = auth.uid()`. */
-    sql: string;
-    /** The column, or the placeholder, for `ownerField`. */
-    ownerField: string;
-    placeholders: Placeholder[];
-}
-
-/**
- * "This row belongs to the caller", spelled for this table and this platform.
- *
- * The column is one that looks like the owner's id *and* compares with the
- * caller id without an error: `auth.uid()` is a uuid, so a uuid column
- * compares directly, a text column through `::text`, and an integer
- * `account_id` not at all — that table gets a placeholder rather than a
- * statement that fails with "operator does not exist". Corabase's `cora.uid()`
- * is text, and its own compiler casts the column, so this does too.
- */
-function ownerScope(snapshot: DbSnapshot, rel: DbRelation | undefined, policy?: DbPolicy): OwnerScope {
-    const uid = policy ? callerIdCallFor(snapshot, policy) : callerIdCall(snapshot);
-    const corabase = uid !== "auth.uid()";
-
-    for (const name of OWNER_COLUMNS) {
-        const column = rel?.columns.find((c) => c.name === name);
-        if (!column) continue;
-        if (corabase) return { sql: `${qi(name)}::text = ${uid}`, ownerField: name, placeholders: [] };
-        if (column.type === "uuid") return { sql: `${qi(name)} = ${uid}`, ownerField: name, placeholders: [] };
-        if (TEXT_TYPE.test(column.type)) return { sql: `${qi(name)} = ${uid}::text`, ownerField: name, placeholders: [] };
-    }
-
-    const where = rel ? `${rel.schema}.${rel.name}` : "the table";
-    return {
-        sql: corabase ? `${OWNER_PLACEHOLDER}::text = ${uid}` : `${OWNER_PLACEHOLDER} = ${uid}`,
-        ownerField: OWNER_PLACEHOLDER,
-        placeholders: [{
-            token: OWNER_PLACEHOLDER,
-            meaning:
-                `The column of ${where} that holds the id of the user who owns the row, as a quoted identifier ` +
-                `(e.g. "user_id"); in the Corabase rule, its property name. ` +
-                (corabase
-                    ? `The SQL already casts it to text to compare with ${uid}.`
-                    : `${uid} returns uuid: for a text column write "<column>" = ${uid}::text instead.`)
-        }]
-    };
-}
 
 /**
  * `auth.uid()` exists on Supabase. Elsewhere it is this tool's best guess at
@@ -452,10 +373,7 @@ function policyAlwaysTrue(snapshot: DbSnapshot, finding: Finding): Remediation {
 function policyAnonymousTautology(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
     const clauses = policy
-        ? flaggedClauses(policy, (e) => {
-            const match = callerIdOnlyClause(e, snapshot);
-            return match !== null && !match.guardsSentinel;
-        })
+        ? flaggedClauses(policy, (e) => admitsSignedOutCallers(e, snapshot))
         : [];
     return scopePolicyToOwner(snapshot, finding, clauses, {
         summary:
@@ -482,7 +400,7 @@ function policyAnonymousTautology(snapshot: DbSnapshot, finding: Finding): Remed
 function policyAuthenticatedTautology(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
     const clauses = policy
-        ? flaggedClauses(policy, (e) => signedInRoleOnlyClause(e) !== null || callerIdOnlyClause(e, snapshot)?.guardsSentinel === true)
+        ? flaggedClauses(policy, (e) => admitsSignedInCallers(e, snapshot))
         : [];
     return scopePolicyToOwner(snapshot, finding, clauses, {
         summary:

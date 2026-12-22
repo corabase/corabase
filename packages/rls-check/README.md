@@ -66,7 +66,7 @@ CRITICAL  ·  3 findings
       Fix
           -- Replace the constant with the scoping you intended, e.g.:
           ALTER POLICY "anyone can write" ON "public"."contact_messages"
-              WITH CHECK (user_id = auth.uid());
+              WITH CHECK ("user_id" = auth.uid());
           -- or, if unconditional access really is intended, drop the policy and say so
           -- with an explicit grant instead:
           -- DROP POLICY "anyone can write" ON "public"."contact_messages";
@@ -87,7 +87,7 @@ CRITICAL  ·  3 findings
           -- Enabling RLS with no policies denies every row to everyone but the owner,
           -- so add the policy you intend in the same migration, for example:
           -- CREATE POLICY "profiles_owner_select" ON "public"."profiles"
-          --     FOR SELECT TO "anon" USING (user_id = auth.uid());
+          --     FOR SELECT TO "anon" USING ("user_id" = auth.uid());
       Docs    https://corabase.dev/docs/rls-check#rls-disabled
 
   [critical] view-bypasses-rls  public.user_stats
@@ -124,7 +124,7 @@ HIGH  ·  1 finding
       Fix
           -- Scope the write to the caller, or take the privilege away entirely:
           ALTER POLICY "anyone can write" ON "public"."contact_messages"
-              WITH CHECK (user_id = auth.uid());
+              WITH CHECK ("user_id" = auth.uid());
           -- and if anonymous writes are never intended:
           REVOKE INSERT ON "public"."contact_messages" FROM "anon";
       Docs    https://corabase.dev/docs/rls-check#anonymous-write-allowed
@@ -300,7 +300,7 @@ A stock Corabase scaffold reports three `policy-always-true` criticals on its fi
       },
       "detail": "Row-level security is not enabled on this table, so Postgres applies no per-row filter at all — policies, if any exist, are never consulted. anon holds DELETE, INSERT, SELECT and UPDATE on it.",
       "impact": "If this table is reachable over an API that connects as anon, a caller can read every row and delete, insert and update any row, with no tenant or owner scoping.",
-      "fix": "ALTER TABLE \"public\".\"profiles\" ENABLE ROW LEVEL SECURITY;\n-- Enabling RLS with no policies denies every row to everyone but the owner,\n-- so add the policy you intend in the same migration, for example:\n-- CREATE POLICY \"profiles_owner_select\" ON \"public\".\"profiles\"\n--     FOR SELECT TO \"anon\" USING (user_id = auth.uid());",
+      "fix": "ALTER TABLE \"public\".\"profiles\" ENABLE ROW LEVEL SECURITY;\n-- Enabling RLS with no policies denies every row to everyone but the owner,\n-- so add the policy you intend in the same migration, for example:\n-- CREATE POLICY \"profiles_owner_select\" ON \"public\".\"profiles\"\n--     FOR SELECT TO \"anon\" USING ("user_id" = auth.uid());",
       "docs": "https://corabase.dev/docs/rls-check#rls-disabled"
     }
   ],

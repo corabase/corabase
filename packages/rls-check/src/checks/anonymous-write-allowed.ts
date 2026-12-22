@@ -1,10 +1,10 @@
 import type { Check, DbPolicy, DbSnapshot, Finding, PolicyCommand } from "../types";
 import { DEFAULT_CORABASE_REQUEST_ROLE } from "../types";
 
+import { flaggedClauses, scopeToOwnerFix } from "./owner-scope";
 import { isUnconditionalTrue } from "./sql";
 import {
     ANONYMOUS_ROLES,
-    callerIdCallFor,
     WRITE_PRIVILEGES,
     effectivePrivileges,
     finding,
@@ -13,8 +13,6 @@ import {
     isCorabaseManagedPolicy,
     listAnd,
     managedPolicyFix,
-    qi,
-    qrel,
     revokesReaching,
     rolesUsableBy,
     sameRole,
@@ -75,6 +73,9 @@ export const anonymousWriteAllowed: Check = {
             // Which write privileges those identities genuinely hold on the table.
             const granted = new Set<Privilege>();
             const grantedTo: string[] = [];
+            // Not the Corabase request role: every request runs as it, signed in
+            // too, so revoking from it ends all writes rather than anonymous ones.
+            const revocable: string[] = [];
             let certain = false;
             for (const { role, conditional } of identities) {
                 const held = effectivePrivileges(snapshot, policy.schema, policy.table, role);
@@ -82,11 +83,12 @@ export const anonymousWriteAllowed: Check = {
                 if (hit.length === 0) continue;
                 hit.forEach((p) => granted.add(p));
                 grantedTo.push(isPublicRole(role) ? "PUBLIC" : role);
-                if (!conditional) certain = true;
+                if (conditional) continue;
+                certain = true;
+                revocable.push(role);
             }
             if (granted.size === 0) continue;
 
-            const uidCall = callerIdCallFor(snapshot, policy);
             const commands = WRITE_PRIVILEGES.filter((p) => granted.has(p));
             const verbs = commands.map((c) => c.toLowerCase());
 
@@ -128,11 +130,12 @@ export const anonymousWriteAllowed: Check = {
                             `and if anonymous writes are never intended, say so there rather than by ` +
                             `revoking the grant, which boot re-makes`
                         )
-                        : `-- Scope the write to the caller, or take the privilege away entirely:\n` +
-                        `ALTER POLICY ${qi(policy.name)} ON ${qrel(policy.schema, policy.table)}\n` +
-                        `    WITH CHECK (user_id = ${uidCall});\n` +
-                        `-- and if anonymous writes are never intended:\n` +
-                        revokesReaching(snapshot, policy.schema, policy.table, grantedTo, commands).join("\n")
+                        : scopeToOwnerFix(snapshot, policy, flaggedClauses(policy, isUnconditionalTrue), {
+                            intro: "Scope the write to the caller, or take the privilege away entirely",
+                            introWithoutColumn:
+                                "Scope the write to the caller, naming the column that holds the row's owner,\n" +
+                                "-- or take the privilege away entirely"
+                        }) + revokeFix(revokesReaching(snapshot, policy.schema, policy.table, revocable, commands))
                 })
             );
         }
@@ -140,6 +143,9 @@ export const anonymousWriteAllowed: Check = {
         return findings;
     }
 };
+
+const revokeFix = (revokes: string[]): string =>
+    revokes.length > 0 ? `-- and if anonymous writes are never intended:\n${revokes.join("\n")}` : "";
 
 /**
  * The role(s) a Corabase app runs every request as, signed-in or not: what the

@@ -13,7 +13,7 @@ import type { DbSnapshot } from "../../src/types";
 
 export interface Pglite {
     exec(sql: string): Promise<unknown>;
-    query<T>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
+    query<T>(sql: string, params?: unknown[]): Promise<{ rows: T[]; affectedRows?: number }>;
     close(): Promise<void>;
 }
 
@@ -82,14 +82,15 @@ export const CORABASE_USER: Caller = {
 };
 
 /** Run `sql` as `caller` in a transaction that is rolled back; the error's message when it fails. */
-export async function as<T>(db: Pglite, caller: Caller, sql: string): Promise<{ rows: T[] } | { error: string }> {
+export async function as<T>(db: Pglite, caller: Caller, sql: string): Promise<{ rows: T[]; affected: number } | { error: string }> {
     await db.exec("BEGIN");
     try {
         for (const [name, value] of Object.entries(caller.settings)) {
             await db.query("SELECT set_config($1, $2, true)", [name, value]);
         }
         await db.exec(`SET LOCAL ROLE ${caller.role}`);
-        return { rows: (await db.query<T>(sql)).rows };
+        const { rows, affectedRows } = await db.query<T>(sql);
+        return { rows, affected: affectedRows ?? 0 };
     } catch (error) {
         return { error: error instanceof Error ? error.message : String(error) };
     } finally {

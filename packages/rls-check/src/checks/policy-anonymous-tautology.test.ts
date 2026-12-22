@@ -362,10 +362,12 @@ describe("policy-anonymous-tautology", () => {
 });
 
 describe("policy-anonymous-tautology: the printed fix", () => {
-    const on = (columns: string[], platform: ReturnType<typeof snapshot>["platform"] = "supabase") =>
+    // An owner column is a uuid: `auth.uid()` returns one, and a text column
+    // compares with it only through a cast.
+    const on = (names: string[], platform: ReturnType<typeof snapshot>["platform"] = "supabase") =>
         policyAnonymousTautology.run(snapshot({
             platform,
-            relations: [table("public", "orders", { columns })],
+            relations: [table("public", "orders", { columns: names.map((name) => ({ name, type: "uuid" })) })],
             policies: [policy("public", "orders", "orders_read", { using: "(auth.uid() IS NOT NULL)", roles: ["authenticated"] })]
         }))[0];
 

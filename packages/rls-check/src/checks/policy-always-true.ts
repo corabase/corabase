@@ -1,8 +1,8 @@
 import type { Check, DbPolicy, DbSnapshot, Finding, Severity } from "../types";
 
+import { flaggedClauses, scopeToOwnerFix, type Clause } from "./owner-scope";
 import { isUnconditionalTrue } from "./sql";
 import {
-    callerIdCallFor,
     COMMAND_PRIVILEGES,
     DML,
     finding,
@@ -50,15 +50,12 @@ export const policyAlwaysTrue: Check = {
             if (!snapshot.schemas.includes(policy.schema)) continue;
             if (!policy.permissive) continue;
 
-            const clauses: string[] = [];
-            if (isUnconditionalTrue(policy.using)) clauses.push("USING");
-            if (isUnconditionalTrue(policy.withCheck)) clauses.push("WITH CHECK");
+            const clauses = flaggedClauses(policy, isUnconditionalTrue);
             if (clauses.length === 0) continue;
 
-            const uidCall = callerIdCallFor(snapshot, policy);
             const exposed = policyReachedBy(snapshot, policy);
             if (exposed.length === 0) {
-                const latent = latentFinding(snapshot, policy, clauses, uidCall);
+                const latent = latentFinding(snapshot, policy, clauses);
                 if (latent) findings.push(latent);
                 continue;
             }
@@ -120,9 +117,12 @@ export const policyAlwaysTrue: Check = {
                             `replace the rule that grants unconditional ${policy.command === "SELECT" ? "reads" : "access"} ` +
                             `with one that scopes the rows — \`ownerField\`, \`roles\`, or a \`condition\``
                         )
-                        : `-- Replace the constant with the scoping you intended, e.g.:\n` +
-                        `ALTER POLICY ${qi(policy.name)} ON ${qrel(policy.schema, policy.table)}\n` +
-                        `    ${clauses.includes("USING") ? `USING (user_id = ${uidCall})` : `WITH CHECK (user_id = ${uidCall})`};\n` +
+                        : scopeToOwnerFix(snapshot, policy, clauses, {
+                            intro: "Replace the constant with the scoping you intended, e.g.",
+                            introWithoutColumn:
+                                "Replace the constant with the scoping you intended, naming the column\n" +
+                                "-- that holds the row's owner"
+                        }) +
                         `-- or, if unconditional access really is intended, drop the policy and say so\n` +
                         `-- with an explicit grant instead:\n` +
                         `-- DROP POLICY ${qi(policy.name)} ON ${qrel(policy.schema, policy.table)};`
@@ -147,8 +147,7 @@ export const policyAlwaysTrue: Check = {
 function latentFinding(
     snapshot: DbSnapshot,
     policy: DbPolicy,
-    clauses: string[],
-    uidCall: string
+    clauses: Clause[]
 ): Finding | undefined {
     const named = policyTargetsExposedRole(snapshot, policy);
     if (named.length === 0) return undefined;
@@ -186,9 +185,12 @@ function latentFinding(
                 `replace the rule that grants unconditional ${policy.command === "SELECT" ? "reads" : "access"} ` +
                 `with one that scopes the rows — \`ownerField\`, \`roles\`, or a \`condition\``
             )
-            : `-- Scope it before anything grants access, e.g.:\n` +
-            `ALTER POLICY ${qi(policy.name)} ON ${qrel(policy.schema, policy.table)}\n` +
-            `    ${clauses.includes("USING") ? `USING (user_id = ${uidCall})` : `WITH CHECK (user_id = ${uidCall})`};\n` +
+            : scopeToOwnerFix(snapshot, policy, clauses, {
+                intro: "Scope it before anything grants access, e.g.",
+                introWithoutColumn:
+                    "Scope it before anything grants access, naming the column that holds the\n" +
+                    "-- row's owner"
+            }) +
             `-- or drop it if nothing should reach the table this way:\n` +
             `-- DROP POLICY ${qi(policy.name)} ON ${qrel(policy.schema, policy.table)};`
     });

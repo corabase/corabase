@@ -263,6 +263,9 @@ export function rowsPhrase(rel: DbRelation | undefined): string {
 const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const UNPRINTABLE_ALL = new RegExp(UNPRINTABLE.source, "g");
 
+/** Column names that usually hold the id of the row's owner, most likely first. */
+export const OWNER_COLUMNS = ["user_id", "owner_id", "created_by", "author_id", "account_id"];
+
 /**
  * A quoted identifier that is one printable token wherever a fix puts it.
  *
@@ -272,18 +275,6 @@ const UNPRINTABLE_ALL = new RegExp(UNPRINTABLE.source, "g");
  * break in it is written as a Unicode-escape identifier (`U&"a\000Ab"`), which
  * names the same object and has no line break to escape a comment with.
  */
-/** Column names that usually hold the id of the row's owner, most likely first. */
-export const OWNER_COLUMNS = ["user_id", "owner_id", "created_by", "author_id", "account_id"];
-
-/**
- * The column a printed fix should scope rows by, when the table has one that
- * looks like the owner's id. Fixes named `user_id` on every table, and a table
- * without one rejected the pasted SQL.
- */
-export function ownerColumnOf(rel: DbRelation | undefined): string | undefined {
-    return OWNER_COLUMNS.find((name) => rel?.columns.some((c) => c.name === name));
-}
-
 export function qi(ident: string): string {
     const doubled = ident.replace(/"/g, '""');
     if (!UNPRINTABLE.test(ident)) return `"${doubled}"`;
