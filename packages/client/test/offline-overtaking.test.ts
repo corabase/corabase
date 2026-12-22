@@ -72,6 +72,24 @@ describe("a write to a row with an earlier write still queued", () => {
         });
     }
 
+    it("is noticed when another tab queued it under the id the row had before the server numbered it", async () => {
+        const store = new MemoryOfflineStore();
+        const { world, table, offline: first } = setup({ ...BY_HAND, store, crossTab: true }, { serialIds: true });
+        const other = world.tab({ ...BY_HAND, store, crossTab: true });
+        open.push(other.offline);
+        const { id } = await offline(world, () => table("notes").create({ title: "typed" }));
+        await first.api.sync();
+        const [saved] = [...world.rows("notes").values()];
+        // A form opened before that still has the row's first id.
+        await offline(world, () => table("notes").update(String(id), { title: "older" }));
+
+        await other.table("notes").update(saved.id as number, { title: "newer" });
+        await other.offline.api.sync();
+        await first.api.sync();
+        expect(world.rows("notes").get(String(saved.id))).toMatchObject({ title: "newer" });
+        expect(await first.api.pending()).toEqual([]);
+    });
+
     it("is noticed when another tab queued it", async () => {
         const store = new MemoryOfflineStore();
         const { world, posts, offline: manager } = setup({ ...BY_HAND, store, crossTab: true });

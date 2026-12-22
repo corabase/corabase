@@ -1406,6 +1406,9 @@ export class OfflineManager {
         if (!this.sendsWrites(ticket)) return;
         await this.ensureQueueLoaded();
         await (this.shared ? this.reloadQueue() : this.queueTurn);
+        // Another tab may have had rows numbered that the queue still names by
+        // their temporary ids.
+        if (this.shared && this.queue.length > 0) await this.loadRenumberedRows(ticket);
     }
 
     /**
@@ -1423,6 +1426,10 @@ export class OfflineManager {
     private isBehindQueue(slug: string, rows: readonly (string | number)[] | "any", values?: unknown): boolean {
         if (this.queue.length === 0) return false;
         if (rows === "any" ? this.hasPendingIn(slug) : rows.some((id) => this.hasPending(slug, id))) return true;
+        // Queued under the id its row had before the server numbered it, and
+        // sent under the number.
+        if (rows !== "any" && this.renumberedRows.size > 0
+            && this.queue.some((op) => rows.some((id) => this.touches(this.withServerIds(op), slug, String(id))))) return true;
         // A UUID is kept by a server that takes one, so it is in doubt only
         // where rows turn out to be numbered: the table was empty here when it
         // was minted.
