@@ -55,6 +55,7 @@ export async function identityWorld(overrides: Partial<BuiltinAuthAdapterConfig>
         store,
         mails,
         adapter,
+        app,
         call,
         asAdmin: (method: string, path: string, body?: unknown) => call(method, path, body, adminToken),
         /** The token in the last link to `screen` mailed to `to`. */

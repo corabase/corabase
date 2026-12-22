@@ -41,6 +41,7 @@ import { scopeGrantsAny } from "@corabase/types";
 import { untrustedEnvelope } from "@corabase/common";
 import type { HonoEnv } from "../api/types.js";
 import { describeDataException } from "../api/data-exception.js";
+import { receiveBody } from "../api/receive-body.js";
 import { declaredErrorAnswer, extractDbError, isDataException } from "../api/errors.js";
 import { logger } from "../utils/logger.js";
 import { processJwtService, type JwtService } from "../auth/jwt.js";
@@ -630,6 +631,7 @@ export function createMcpRoutes(config: McpRoutesConfig): Hono<HonoEnv> {
      * addresses: one busy session would spend everyone's allowance.
      */
     const authenticated = createMiddleware<McpCallerEnv>(async (c, next) => {
+        await receiveBody(c);
         const caller = config.authenticate ? await authenticateWith(config.authenticate, c) : await authenticate(c);
         if (caller instanceof Response) return caller;
         c.set("mcpCaller", caller);

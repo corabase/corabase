@@ -31,6 +31,7 @@ import { applySimulation } from "./simulation";
 import { extractBearerToken } from "./bearer-token";
 import { logger } from "../utils/logger";
 import { ApiError } from "../api/errors";
+import { receiveBody } from "../api/receive-body";
 import { refuse } from "./middleware";
 
 export interface AdapterAuthMiddlewareOptions {
@@ -150,6 +151,7 @@ export function createAdapterCallerResolution(adapter: AuthAdapter): {
 } {
     const resolve = (required: boolean): MiddlewareHandler<HonoEnv> => async (c, next) => {
         if (c.get("user")) return next();
+        await receiveBody(c);
         const verdict = await verifyWithAdapter(adapter, c);
         if ("refused" in verdict) return refuse(c, verdict.refused);
         if (verdict.user) {

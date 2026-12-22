@@ -4,6 +4,7 @@ import { ANONYMOUS_USER_ID, DataDriver, isPublicStorageKey } from "@corabase/typ
 import { jwtOf, processJwtService, AccessTokenPayload, type DownloadTokenPayload, type JwtService } from "./jwt";
 import type { HonoEnv } from "../api/types";
 import { ApiError, isDatabaseUnreachable } from "../api/errors";
+import { receiveBody } from "../api/receive-body";
 import { refuse } from "../api/refuse";
 import { installCallerVerifier, type CallerVerifier } from "../functions/caller-verifier";
 import { requireAuth, requireAdmin } from "../functions/guards";
@@ -223,6 +224,8 @@ roles: ["admin"] } as AccessTokenPayload);
         }
 
         if (resolveRoles || revocationRepo) {
+            // What is read about the account below holds for the whole request.
+            await receiveBody(c);
             try {
                 // The same judgement the data plane makes: revoked, or an
                 // account that no longer exists. An admin route is the last

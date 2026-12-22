@@ -216,6 +216,7 @@ import { createApiKeyPreAuth, createFunctionScopeGuard, createTusScopeGuard, res
 import type { KeyTargets } from "../auth/api-keys/key-grant";
 import { createPlatformTokenPreAuth, platformTokensFromEnv } from "../auth/platform-token";
 import { createRequireAuth } from "../auth/middleware";
+import { bodyFirst } from "../api/receive-body";
 import { getScopes } from "../functions/context";
 import { accessModelFromAuthTable, keyOwnerResolverFor, requireScope, requireScopeByMethod, type AccessControl, type KeyOwnerResolver } from "../auth/access";
 import { createScopeRoutes } from "../auth/scope-routes";
@@ -2312,6 +2313,7 @@ async function buildCorabaseBackend(
         // This backend's keys and roles judge the caller, wherever the gate is
         // mounted — the docs route sits outside every group.
         provideServices,
+        bodyFirst,
         ...(apiKeyPreAuth ? [apiKeyPreAuth] : []),
         platformTokenPreAuth,
         callerResolution?.require ?? createRequireAuth({ serviceKey: internalServiceKey, ...adminGateIdentity }),
@@ -3221,6 +3223,8 @@ async function buildCorabaseBackend(
             defaultDriver,
             keyForCollectionPath
         });
+
+        dataRouter.use("/*", bodyFirst);
 
         // Use adapter middleware when an AuthAdapter is available,
         // falling back to the built-in JWT middleware otherwise.
