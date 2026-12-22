@@ -156,6 +156,18 @@ describe("a refresh cookie tossed by a sibling host", () => {
         expect(await browser.load()).toMatchObject(NOBODY);
     });
 
+    it("is not taken for the visitor's own after the answer to the question was lost", async () => {
+        const w = await world();
+        const browser = w.browser();
+        browser.toss(LEGACY, await w.older(w.mallory.user.uid), "/");
+        browser.answeredBy = url => url.includes("?") ? async () => {} : undefined;
+        await browser.load();
+        browser.answeredBy = () => undefined;
+        // Long enough ago that the note of the question is gone.
+        browser.jar = browser.jar.filter(cookie => cookie.name === LEGACY);
+        for (let i = 0; i < 3; i++) expect(await browser.load()).toMatchObject(NOBODY);
+    });
+
     it("is not taken for the visitor's own under a respelling, twice over", async () => {
         const w = await world();
         const browser = w.browser();
@@ -258,8 +270,8 @@ describe("an older server beside this one", () => {
         expect(res.status).toBe(307);
         for (const line of res.headers.getSetCookie()) browser.receive(line);
         expect(decodeURIComponent(browser.jar.find(k => k.name === LEGACY)?.value ?? "")).toBe(token);
-        // The answer lost, and the page loaded again much later.
-        browser.jar = browser.jar.filter(cookie => cookie.name === LEGACY);
+        // The answer lost, and the page loaded again hours later.
+        expect(Number(/_trial=[^;]*;.*Max-Age=(\d+)/.exec(res.headers.getSetCookie().join("\n"))?.[1])).toBeGreaterThan(3600);
         expect(await browser.load()).toMatchObject(VICTIM);
     });
 

@@ -273,8 +273,11 @@ function cookieValues(c: Context<HonoEnv>, name: string): string[] {
 /** What a refresh needs to know of a token's row: its session, and whether it still opens it. */
 export interface PresentedToken { sessionId?: string; usable: boolean }
 
-/** How long a browser has to come back from {@link askWhoSetIt}. */
-const TRIAL_SECONDS = 60;
+/**
+ * How long a browser has to come back from {@link askWhoSetIt}. At once, as a
+ * rule; a laptop closed in that moment comes back the next morning.
+ */
+const TRIAL_SECONDS = 24 * 60 * 60;
 
 /** On the address a browser is sent back to, so that it is asked once. */
 const TRIAL_PARAM = "cookie";
@@ -338,10 +341,9 @@ export async function presentedRefreshToken(
         writePlainCookie(c, config, "", 0);
         return otherwise;
     }
-    const older = plain.filter(value => {
-        const token = decodeCookieValue(value);
-        return token !== undefined && /^[0-9a-f]{80}$/.test(token) && !isMarkedRefreshToken(token);
-    });
+    // Not one in the spelling a question leaves behind: with the note of it
+    // gone, nobody knows any more whose that was.
+    const older = plain.filter(value => /^[0-9a-f]{80}$/.test(value) && !isMarkedRefreshToken(value));
     if (older.length === 0 || c.req.query(TRIAL_PARAM) !== undefined) return otherwise;
     askWhoSetIt(c, config, trialName, older);
     return { redirect: `?${TRIAL_PARAM}=set` };
@@ -363,9 +365,8 @@ function isLocalHttp(origin: string): boolean {
  * token spelled differently, which a server of an older release still reads.
  */
 function askWhoSetIt(c: Context<HonoEnv>, config: CookieAuthConfig, trialName: string, sent: string[]): void {
-    const last = sent[sent.length - 1];
-    const token = decodeURIComponent(last);
-    const respelled = last === token ? `%${token.charCodeAt(0).toString(16)}${token.slice(1)}` : token;
+    const token = sent[sent.length - 1];
+    const respelled = `%${token.charCodeAt(0).toString(16)}${token.slice(1)}`;
     writeHostCookie(c, config, trialName, [respelled, ...sent].join("!"), TRIAL_SECONDS);
     writePlainCookie(c, config, respelled, Math.floor(Math.min(jwtOf(c).getRefreshTokenTtlMs(), MAX_COOKIE_AGE_MS) / 1000));
 }
