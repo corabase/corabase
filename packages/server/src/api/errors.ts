@@ -367,6 +367,49 @@ export const DATABASE_UNAVAILABLE_MESSAGE =
     "The database could not be reached, so this request was not served. " +
     "Retry shortly; if it keeps happening, the server's database is down or unreachable from it.";
 
+/** What a caller is told when the connection was lost with a write under way that may have been stored. */
+const WRITE_OUTCOME_UNKNOWN_MESSAGE =
+    "The connection to the database was lost while this write was being committed, so it is not known whether " +
+    "it was stored. If it was sent with an `Idempotency-Key`, send it again with the same key: it is done once. " +
+    "Otherwise check before sending it again.";
+
+/** A statement that stores nothing by itself: a read, or one that opens a transaction. */
+const STORES_NOTHING = /^\s*(?:select|values|table|show|set|begin|start|savepoint|release)\b|^\s*with\b(?![\s\S]*\b(?:insert|update|delete|merge)\b)/i;
+
+/**
+ * SQLSTATEs that say the statement did not run: the database refused the
+ * connection (`08001`, `08004`, `57P03`), or ended the session during it (`57P01`).
+ */
+const SESSION_NOT_WRITING = new Set(["08001", "08004", "57P01", "57P03"]);
+
+/**
+ * Was the connection lost while a statement that commits by itself was running?
+ *
+ * Asked once {@link isDatabaseUnreachable} has said yes. A transaction of the
+ * driver's reports its own outcome; what reaches here undeclared is a
+ * statement sent on its own, as a sign-up's are, and a statement on its own
+ * commits when it ends: with its answer lost, it may have. Not when it never
+ * left (the connection could not be opened, or was already gone), and not when
+ * the database said it ended the session under it. A `ROLLBACK` that failed is
+ * a transaction whose `COMMIT` may have gone out.
+ */
+function mayHaveCommitted(error: unknown, method: string): boolean {
+    if (["GET", "HEAD", "OPTIONS"].includes(method) || typeof error !== "object" || error === null) return false;
+    const query: unknown = Reflect.get(error, "query");
+    if (typeof query !== "string") return mayHaveCommitted(Reflect.get(error, "cause"), method);
+    if (STORES_NOTHING.test(query)) return false;
+    if (/^\s*rollback\s*;?\s*$/i.test(query)) return true;
+    for (let cause: unknown = error, depth = 0; typeof cause === "object" && cause !== null && depth < 8; depth++) {
+        if (Reflect.get(cause, "syscall") === "connect" || Reflect.get(cause, "syscall") === "getaddrinfo") return false;
+        if (Array.isArray(Reflect.get(cause, "errors"))) return false;
+        const code: unknown = Reflect.get(cause, "code");
+        if (typeof code === "string" && SESSION_NOT_WRITING.has(code)) return false;
+        if (Reflect.get(cause, "message") === "Client has encountered a connection error and is not queryable") return false;
+        cause = Reflect.get(cause, "cause");
+    }
+    return closedDatabaseName(error) === null;
+}
+
 /** Seconds a client is asked to wait before retrying a request the database could not be reached for. */
 const DATABASE_RETRY_AFTER_SECONDS = 5;
 
@@ -378,7 +421,8 @@ function warnDatabaseUnreachable(detail: string): void {
     if (now - lastUnreachableWarningAt < POOL_WARNING_INTERVAL_MS) return;
     lastUnreachableWarningAt = now;
     logger.error(
-        `❌ The database is unreachable (${detail}), so requests that need it are answered 503 DATABASE_UNAVAILABLE. ` +
+        `❌ The database is unreachable (${detail}), so requests that need it are answered 503 DATABASE_UNAVAILABLE, ` +
+        "or 504 WRITE_OUTCOME_UNKNOWN for a write it was lost under. " +
         "Check that it is running and that this server can reach it; requests recover on their own once it is back. " +
         "Not repeated for a minute."
     );
@@ -714,7 +758,15 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
         // routine outcome (see ApiError.expected), which would otherwise put a
         // warning in the log for every anonymous page view.
         handOffToRequestLog(c, answer.code, answer.message, answer.expected);
-        if (answer.code === "DATABASE_UNAVAILABLE") c.header("Retry-After", String(DATABASE_RETRY_AFTER_SECONDS));
+        if (answer.code === "DATABASE_UNAVAILABLE" || answer.code === "WRITE_OUTCOME_UNKNOWN") {
+            c.header("Retry-After", String(DATABASE_RETRY_AFTER_SECONDS));
+            // Raised by the driver over the failure itself, which is what the
+            // operator needs: counted and said as the undeclared one is below.
+            if (isDatabaseUnreachable(error.cause)) {
+                noteDbConnectionError("unreachable");
+                warnDatabaseUnreachable(describeConnectionFailure(error.cause));
+            }
+        }
         if (!requestWillBeLogged(c)) {
             const line = `[API] ${c.req.method} ${c.req.path} → ${answer.status} ${answer.code}: ${answer.message}` +
                 (reqId ? ` [${reqId}]` : "");
@@ -798,6 +850,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     // Ahead of every SQLSTATE arm below: `57P01` is a SQLSTATE too, and it
     // says the connection is gone, not that the statement was wrong.
     const unreachable = !poolFailure && isDatabaseUnreachable(error);
+    const outcomeUnknown = unreachable && mayHaveCommitted(error, c.req.method);
     // A socket failure that is not the database's is another service's: a
     // `fetch()`, an S3 call. It answered `500` with the errno as the code
     // (`ECONNREFUSED`), or `INTERNAL_ERROR` — a server fault, for a service it
@@ -824,13 +877,15 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
         warnPoolFailure(poolFailure);
         c.header("Retry-After", String(POOL_RETRY_AFTER_SECONDS));
     } else if (unreachable) {
-        code = "DATABASE_UNAVAILABLE";
-        statusCode = 503;
+        code = outcomeUnknown ? "WRITE_OUTCOME_UNKNOWN" : "DATABASE_UNAVAILABLE";
+        statusCode = outcomeUnknown ? 504 : 503;
         const closedDatabase = closedDatabaseName(error);
         const reason = describeConnectionFailure(error);
         logMessage = closedDatabase !== null
             ? `Database "${closedDatabase}" is closed to new connections.`
-            : `The database could not be reached: ${reason}.`;
+            : outcomeUnknown
+                ? `The connection to the database was lost during a write, which may have been stored: ${reason}.`
+                : `The database could not be reached: ${reason}.`;
         if (!warnIfDatabaseClosed(error)) warnDatabaseUnreachable(reason);
         c.header("Retry-After", String(DATABASE_RETRY_AFTER_SECONDS));
     } else if (upstream) {
@@ -1004,7 +1059,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     } else if (poolFailure) {
         clientMessage = "The database is busy: no connection was free in time. Retry shortly.";
     } else if (unreachable) {
-        clientMessage = DATABASE_UNAVAILABLE_MESSAGE;
+        clientMessage = outcomeUnknown ? WRITE_OUTCOME_UNKNOWN_MESSAGE : DATABASE_UNAVAILABLE_MESSAGE;
     } else if (upstream) {
         clientMessage = UPSTREAM_UNAVAILABLE_MESSAGE;
     } else if (code === "DB_PERMISSION_DENIED") {

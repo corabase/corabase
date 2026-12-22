@@ -105,7 +105,7 @@ describe.each([
         process.off("uncaughtException", onFatal);
     }, 60_000);
 
-    it("keeps serving: each write is stored or answered 503, and the next one succeeds", async () => {
+    it("keeps serving: each write is stored, or answered with what is known of it, and the next one succeeds", async () => {
         const answers: { title: string; status: number; code: unknown }[] = [];
         let writing = true;
         const writers = Array.from({ length: 8 }, async (_, writer) => {
@@ -125,12 +125,14 @@ describe.each([
         expect(fatal).toEqual([]);
         const refused = answers.filter(answer => answer.status !== 201);
         expect(refused.length).toBeGreaterThan(0);
-        expect(refused.filter(answer => answer.status !== 503)).toEqual([]);
+        expect(refused.filter(answer => answer.status !== 503 && answer.code !== "WRITE_OUTCOME_UNKNOWN")).toEqual([]);
 
         expect((await write("after")).status).toBe(201);
         const { rows } = await admin.query<{ title: string }>("SELECT title FROM notes");
         const stored = new Set(rows.map(row => row.title));
         expect(answers.filter(answer => answer.status === 201 && !stored.has(answer.title))).toEqual([]);
+        // A 503 says the request was not served.
+        expect(answers.filter(answer => answer.status === 503 && stored.has(answer.title))).toEqual([]);
     }, 60_000);
 
     it("adds no listener per request", async () => {
@@ -186,7 +188,7 @@ describe("a transaction holds a connection the database drops", () => {
     type Work = (tx: { execute: (query: SQL) => PromiseLike<unknown> }) => Promise<void>;
     /** With what each says of a statement the database ended: drizzle's own reports its ROLLBACK instead. */
     const holds: [string, (pool: pg.Pool, work: Work) => Promise<void>, object][] = [
-        ["a request's transaction", (pool, work) => runPipelinedTransaction(drizzle(pool), pool, [], undefined, work), { cause: { code: "57P01" } }],
+        ["a request's transaction", (pool, work) => runPipelinedTransaction(drizzle(pool), pool, [], undefined, work), { code: "DATABASE_UNAVAILABLE", cause: { cause: { code: "57P01" } } }],
         ["db.transaction", (pool, work) => drizzle(pool).transaction(work), { message: expect.stringContaining("rollback") }]
     ];
 

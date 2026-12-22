@@ -44,7 +44,7 @@ import { canonicalValue } from "./realtime-prefilter";
 import { filterNamesTrash, resolveSoftDelete, rowInTrashError, softDeleteColumn, withSoftDelete } from "./soft-delete";
 import { visibleParents } from "./parent-visibility";
 import { canReadRelation } from "./row-pipeline";
-import { commitWithNextStatement } from "../pipelined-transaction";
+import { commitWithNextStatement, inTransaction } from "../pipelined-transaction";
 
 /** How {@link PersistService.save} writes a row that may already be stored. */
 export interface PersistSaveOptions {
@@ -133,7 +133,7 @@ const BATCH_MAX_PARAMS = 30_000;
 function inOwnTransactionUnlessUndoneWhole<T>(db: DrizzleClient, write: (tx: DrizzleClient) => Promise<T>): Promise<T> {
     // `rollback` is what a transaction handle has and the pool does not.
     if ("rollback" in db && writeIsUndoneWhole()) return write(db);
-    return db.transaction(tx => write(tx));
+    return inTransaction(db, write);
 }
 
 /** What a filtered write matches rows on. */
@@ -208,7 +208,7 @@ export class PersistService {
         const hop = await this.assertLinkEditable(collectionPath, targetId);
         // In a transaction of its own — a savepoint inside a write — like every
         // write here; see `delete`.
-        await this.db.transaction(tx => this.relationWrites.updateRelationPivot(tx, hop, targetId, pivot));
+        await inTransaction(this.db, tx => this.relationWrites.updateRelationPivot(tx, hop, targetId, pivot));
     }
 
     /** Refuse an edit of a link's own columns where there is no link, or none this caller may be told of. */

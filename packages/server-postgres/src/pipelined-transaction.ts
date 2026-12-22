@@ -47,6 +47,8 @@ import { prepareValue } from "pg/lib/utils.js";
 import { NodePgDatabase, NodePgSession, NodePgTransaction } from "drizzle-orm/node-postgres";
 import { PgDialect, type PgTransactionConfig } from "drizzle-orm/pg-core";
 import type { ExtractTablesWithRelations, RelationalSchemaConfig, TablesRelationalConfig } from "drizzle-orm";
+import type { DrizzleClient } from "./interfaces";
+import { connectionLossOf, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
 
 /** A statement and its values, as the extended protocol sends it. */
 export interface PipelineStatement {
@@ -93,6 +95,10 @@ export class PipelinedQuery implements Submittable {
     private ahead: number;
     /** Whether the result's statement has completed: what follows it is not the result. */
     private answered = false;
+    /** Whether the result's statement completed, whatever became of what was sent behind it. */
+    get resultCompleted(): boolean {
+        return this.answered;
+    }
     private fields: FieldDef[] = [];
     private parsers: RowParser[] = [];
     private readonly rows: unknown[] = [];
@@ -214,18 +220,25 @@ export class PipelinedQuery implements Submittable {
     }
 }
 
-/** Send `lead`, `last` and `trail` in one round trip; the result is `last`'s. */
+/**
+ * Send `lead`, `last` and `trail` in one round trip; the result is `last`'s.
+ * `onFailure` is told of a batch that failed before its promise rejects.
+ */
 export function runPipelined(
     client: PoolClient,
     lead: readonly PipelineStatement[],
     last: ClientQueryConfig,
-    trail: readonly PipelineStatement[] = []
+    trail: readonly PipelineStatement[] = [],
+    onFailure?: (error: Error, batch: PipelinedQuery) => void
 ): Promise<QueryResult> {
     return new Promise((resolve, reject) => {
-        client.query(new PipelinedQuery(lead, last, (error, result) => {
-            if (error) reject(error);
-            else if (result) resolve(result);
-        }, trail));
+        const batch: PipelinedQuery = new PipelinedQuery(lead, last, (error, result) => {
+            if (error) {
+                onFailure?.(error, batch);
+                reject(error);
+            } else if (result) resolve(result);
+        }, trail);
+        client.query(batch);
     });
 }
 
@@ -302,6 +315,20 @@ class TransactionOpening {
     private begun = false;
     /** Whether the next statement sent carries the `COMMIT` behind it. See {@link commitWithNext}. */
     private commitsWithNext = false;
+    /** Whether the connection was lost under the transaction. */
+    private lost = false;
+    /** Set when it was lost with the `COMMIT` sent and unanswered: the transaction may have committed. */
+    private unknown = false;
+
+    /** Whether the `COMMIT` was sent and its answer lost, so nobody can say what became of the transaction. */
+    get outcomeUnknown(): boolean {
+        return this.unknown;
+    }
+
+    /** Whether the connection was lost before the `COMMIT` was sent, which undid the transaction. */
+    get undoneByLoss(): boolean {
+        return this.lost && !this.unknown;
+    }
 
     constructor(
         private readonly client: PoolClient,
@@ -340,7 +367,10 @@ class TransactionOpening {
             this.pending.push({ text: statement.text });
             return settledWithoutSending(statement.text);
         }
-        return this.send(statement, pipelinable);
+        return this.send(statement, pipelinable).catch((error: unknown) => {
+            if (connectionLossOf(error)) this.lost = true;
+            throw error;
+        });
     }
 
     /**
@@ -361,7 +391,13 @@ class TransactionOpening {
         if (lead.length > 0) this.begun = true;
         if (this.commitsWithNext && pipelinable) {
             this.commitsWithNext = false;
-            return runPipelined(this.client, lead, statement, [COMMIT]).then(result => {
+            return runPipelined(this.client, lead, statement, [COMMIT], (error, batch) => {
+                // Ended by the database during the statement, the transaction
+                // is undone; the database's answer to the statement means it
+                // had gone on to the `COMMIT`.
+                const loss = connectionLossOf(error);
+                this.unknown = loss === "silent" || (loss === "ended" && batch.resultCompleted);
+            }).then(result => {
                 // Committed: what is sent from here on is a transaction of
                 // its own, opened as this one was.
                 this.state = "fresh";
@@ -378,7 +414,16 @@ class TransactionOpening {
     async commit(): Promise<void> {
         this.commitsWithNext = false;
         // Nothing reached the server: there is nothing to commit.
-        if (this.state === "open" && this.begun) await this.send({ text: "commit" });
+        if (this.state === "open" && this.begun) {
+            try {
+                await this.send({ text: "commit" });
+            } catch (error) {
+                const loss = connectionLossOf(error);
+                this.lost = loss !== undefined;
+                this.unknown ||= loss === "silent" || loss === "ended";
+                throw error;
+            }
+        }
         this.pending = [];
     }
 
@@ -447,6 +492,10 @@ export function pipelineTarget(db: unknown): { db: NodePgDatabase<Record<string,
  * comment). `work` gets a drizzle transaction like the one
  * `db.transaction()` hands out: savepoints nest inside it, and it commits
  * when `work` resolves and rolls back when it throws.
+ *
+ * A write whose connection is lost fails with what is known of it: `503
+ * DATABASE_UNAVAILABLE` when it was undone, `504 WRITE_OUTCOME_UNKNOWN` when
+ * its `COMMIT` had been sent. See `lost-connection.ts`.
  */
 export async function runPipelinedTransaction<T, TSchema extends Record<string, unknown>>(
     db: NodePgDatabase<TSchema>,
@@ -478,12 +527,34 @@ export async function runPipelinedTransaction<T, TSchema extends Record<string, 
         } catch (error) {
             // What failed is what the caller is told, not that the connection
             // it took down could not be asked to roll back.
-            await transaction.rollback().catch(() => { broken = true; });
+            if (transaction.outcomeUnknown) broken = true;
+            else await transaction.rollback().catch(() => { broken = true; });
             throw error;
         }
         await transaction.commit();
         return result;
+    } catch (error) {
+        if (transaction.outcomeUnknown) {
+            broken = true;
+            throw writeOutcomeUnknown(error);
+        }
+        if (config?.accessMode !== "read only" && transaction.undoneByLoss && connectionLossOf(error)) throw writeNotServed(error);
+        throw error;
     } finally {
         client.release(broken);
     }
+}
+
+/**
+ * `db.transaction(work)`, on a pg pool through {@link runPipelinedTransaction},
+ * so a lost connection is reported for what it did to the write: drizzle's own
+ * transaction reports the `ROLLBACK` it could not send, whether or not the
+ * `COMMIT` had gone out before it. Any other handle — PGlite, a transaction
+ * already open, where this is a savepoint — runs drizzle's.
+ */
+export function inTransaction<T>(db: DrizzleClient, work: (tx: DrizzleClient) => Promise<T>): Promise<T> {
+    const target = pipelineTarget(db);
+    return target
+        ? runPipelinedTransaction(target.db, target.pool, [], undefined, work)
+        : db.transaction(tx => work(tx));
 }

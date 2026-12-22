@@ -92,7 +92,8 @@ import { onOwnSession, openSqlCursorOnPool, readWithinBudget, refuseOversizedRow
 import { PgNotifyListener } from "./services/pg-notify-listener";
 import { diffDatabaseBranch, mergeDatabaseBranch } from "./branching/branch-diff";
 import { isPooledPool, pooledTransactionSettings, transactionSettingsConfig, transactionSettingsStatements } from "./connection";
-import { commitWithNextStatement, pipelineTarget, runPipelinedTransaction } from "./pipelined-transaction";
+import { commitWithNextStatement, inTransaction, pipelineTarget, runPipelinedTransaction } from "./pipelined-transaction";
+import { connectionLossOf, writeOutcomeUnknown } from "./lost-connection";
 import { assertTableWritable, assertViewReadable } from "./services/view-access";
 import { isReplicaFallbackError, type ReadRouter } from "./read-routing";
 import { poolStatsOf, sampleDatabaseHealth } from "./database-health";
@@ -2218,7 +2219,7 @@ export class PostgresBackendDriver implements DataDriver {
         const scope = new WriteTransactionScope();
         scope.setSettledContext(this.buildCallContext());
         return announcingCommit(scope, ownNotifications ? pending : [], this.realtimeService, () =>
-            runInWriteScope(scope, () => this.db.transaction(async (tx) => {
+            runInWriteScope(scope, () => inTransaction(this.db, async (tx) => {
                 const txDriver = this.bindToTransaction(tx);
                 txDriver._deferNotifications = true;
                 txDriver._pendingNotifications = pending;
@@ -3572,13 +3573,17 @@ export class PostgresBackendDriver implements DataDriver {
         const pool = "$client" in this.db ? this.db.$client : undefined;
         if (pool instanceof Pool) {
             const client = await pool.connect();
+            let committing = false;
             try {
                 await client.query("BEGIN");
                 for (const stmt of statements) {
                     await client.query(stmt);
                 }
+                committing = true;
                 await client.query("COMMIT");
             } catch (err) {
+                const loss = connectionLossOf(err);
+                if (committing && loss && loss !== "unsent") throw writeOutcomeUnknown(err);
                 await client.query("ROLLBACK").catch(() => undefined);
                 throw err;
             } finally {
@@ -4388,7 +4393,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         // viewer when it returns.
         const transaction = () => withFieldViewer({ roles: this.user?.roles ?? [] }, async () =>
             await runInWriteScope(writeScope, () => {
-                const inTransaction = async (tx: DrizzleClient): Promise<T> => {
+                const runWork = async (tx: DrizzleClient): Promise<T> => {
                 if (!this.user?.uid) {
                     logger.warn("[DataDriver] User ID (uid) is missing for authenticated delegate. Using 'anonymous'. User object", { detail: this.user });
                 }
@@ -4456,7 +4461,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                     : undefined;
                 if (pipelined) {
                     const opening = authContextStatement(auth, this.delegate.rlsRequest ?? this.delegate.rlsUserRole, transactionSettingsConfig(pooledSettings));
-                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [opening], config, inTransaction);
+                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [opening], config, runWork);
                 }
                 return db.transaction(async (tx) => {
                     const transactionSettings = transactionSettingsStatements(pooledSettings);
@@ -4464,7 +4469,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                         await tx.execute(drizzleSql.raw(transactionSettings.join("; ")));
                     }
                     await applyAuthContext(tx, auth, this.delegate.rlsRequest ?? this.delegate.rlsUserRole);
-                    return inTransaction(tx);
+                    return runWork(tx);
                 }, config);
             }));
         return announcingCommit(writeScope, pendingNotifications, this.delegate.realtimeService, transaction);

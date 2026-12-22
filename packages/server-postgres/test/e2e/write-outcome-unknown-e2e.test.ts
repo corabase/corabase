@@ -1,0 +1,147 @@
+/**
+ * E2E: the connection lost while a write commits is an answer of its own.
+ *
+ * `503 DATABASE_UNAVAILABLE` says the request was not served, and invites the
+ * caller to send it again. Said of a write whose COMMIT had reached Postgres,
+ * it was untrue, and the second attempt stored a second row.
+ *
+ * Requires Docker.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createServer } from "node:http";
+import pg from "pg";
+import { Hono } from "hono";
+import type { LegacyCollectionConfig } from "@corabase/common/migrate";
+
+import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
+import { startLostAnswerRelay, type LostAnswerRelay } from "./lost-answer-relay.js";
+import { createPostgresAdapter } from "../../src/PostgresAdapter.js";
+import { createPostgresDatabaseConnection } from "../../src/connection.js";
+import { initializeCorabaseBackend, _resetCorabaseMock } from "../../../server/src/index.js";
+import type { HonoEnv } from "../../../server/src/api/types.js";
+import { tablesFrom } from "../helpers/tables.js";
+
+const JWT_SECRET = "outcome-unknown-e2e-secret-that-is-long-enough-0123456789";
+const SERVICE_KEY = "outcome-unknown-e2e-service-key-0123456789abcdef";
+const COMMIT = /commit\0/i;
+
+const notesCollection: LegacyCollectionConfig = {
+    name: "Notes",
+    slug: "notes",
+    table: "notes",
+    properties: {
+        id: { name: "ID", type: "string", isId: "uuid" },
+        title: { name: "Title", type: "string" }
+    }
+};
+
+describe("a write whose connection is lost while it commits", () => {
+    let container: PgContainer;
+    let admin: pg.Client;
+    let relay: LostAnswerRelay;
+    let connection: ReturnType<typeof createPostgresDatabaseConnection>;
+    let backend: Awaited<ReturnType<typeof initializeCorabaseBackend>>;
+    const app = new Hono<HonoEnv>();
+    const originalNodeEnv = process.env.NODE_ENV;
+
+    interface Answer { status: number; code?: string; message?: string; retryAfter: string | null }
+
+    async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = { Authorization: `Bearer ${SERVICE_KEY}` }): Promise<Answer> {
+        const response = await app.request(path, {
+            method,
+            headers: { "Content-Type": "application/json", ...headers },
+            ...(body !== undefined && { body: JSON.stringify(body) })
+        });
+        const text = await response.text();
+        const parsed: { error?: { code?: string; message?: string } } = text ? JSON.parse(text) : {};
+        return { status: response.status, code: parsed.error?.code, message: parsed.error?.message, retryAfter: response.headers.get("Retry-After") };
+    }
+
+    async function titled(title: string): Promise<number> {
+        const { rows } = await admin.query<{ n: number }>("SELECT count(*)::int AS n FROM notes WHERE title = $1", [title]);
+        return rows[0].n;
+    }
+
+    beforeAll(async () => {
+        process.env.NODE_ENV = "test";
+        container = await startPgContainer();
+        admin = new pg.Client({ connectionString: container.connectionString });
+        await admin.connect();
+        relay = await startLostAnswerRelay(container.connectionString);
+        connection = createPostgresDatabaseConnection({ connectionString: relay.url, poolConfig: { max: 4 }, env: {} });
+        backend = await initializeCorabaseBackend({
+            app,
+            server: createServer(),
+            ...tablesFrom([notesCollection]),
+            database: createPostgresAdapter({ connection: connection.db, connectionString: relay.url }),
+            auth: { jwtSecret: JWT_SECRET, serviceKey: SERVICE_KEY, allowRegistration: true }
+        });
+        expect((await send("POST", "/api/data/notes", { title: "before" })).status).toBe(201);
+    }, 180_000);
+
+    afterAll(async () => {
+        await backend?.shutdown(1_000).catch(() => {});
+        _resetCorabaseMock();
+        process.env.NODE_ENV = originalNodeEnv;
+        await connection?.pool.end().catch(() => {});
+        await relay?.close();
+        await admin?.end().catch(() => {});
+        if (container) await stopPgContainer(container.containerName);
+    }, 60_000);
+
+    const unknown = {
+        status: 504,
+        code: "WRITE_OUTCOME_UNKNOWN",
+        message: expect.stringMatching(/not known whether it was stored/),
+        retryAfter: "5"
+    };
+
+    it("a create, its COMMIT sent with the statement", async () => {
+        relay.loseAnswerTo(COMMIT);
+        expect(await send("POST", "/api/data/notes", { title: "one" })).toEqual(unknown);
+        expect(await titled("one")).toBe(1);
+    });
+
+    it("the same when the COMMIT never arrived: the server cannot tell the two apart", async () => {
+        relay.loseAnswerTo(COMMIT, { deliver: false });
+        expect(await send("POST", "/api/data/notes", { title: "undelivered" })).toEqual(unknown);
+        expect(await titled("undelivered")).toBe(0);
+    });
+
+    it("a bulk create, its COMMIT a statement of its own", async () => {
+        relay.loseAnswerTo(COMMIT);
+        expect(await send("POST", "/api/data/notes/bulk", { rows: [{ title: "bulk" }, { title: "bulk" }] })).toEqual(unknown);
+        expect(await titled("bulk")).toBe(2);
+    });
+
+    it("a batch", async () => {
+        relay.loseAnswerTo(COMMIT);
+        expect(await send("POST", "/api/data/_batch", { operations: [
+            { op: "create", table: "notes", values: { title: "batch" } },
+            { op: "create", table: "notes", values: { title: "batch" } }
+        ] })).toEqual(unknown);
+        expect(await titled("batch")).toBe(2);
+    });
+
+    it("lost before the COMMIT was sent: nothing was stored, and the answer is the retryable 503", async () => {
+        relay.loseAnswerTo(/insert into/i);
+        expect(await send("POST", "/api/data/notes/bulk", { rows: [{ title: "early" }, { title: "early" }] }))
+            .toMatchObject({ status: 503, code: "DATABASE_UNAVAILABLE", retryAfter: "5" });
+        expect(await titled("early")).toBe(0);
+    });
+
+    it("lost while reading: the 503 it always was", async () => {
+        relay.loseAnswerTo(/select/i);
+        expect(await send("GET", "/api/data/notes")).toMatchObject({ status: 503, code: "DATABASE_UNAVAILABLE" });
+    });
+
+    it.each([
+        ["its account's COMMIT", "ada@example.com", COMMIT],
+        ["its session, a statement that commits by itself", "bob@example.com", /insert into "cora"\."refresh_tokens"/i]
+    ])("a sign-up, on %s", async (_name, email, pattern) => {
+        relay.loseAnswerTo(pattern);
+        expect(await send("POST", "/api/auth/register", { email, password: "Correct-Horse-9" }, {})).toEqual(unknown);
+        const { rows } = await admin.query("SELECT 1 FROM cora.users WHERE email = $1", [email]);
+        expect(rows).toHaveLength(1);
+    });
+});

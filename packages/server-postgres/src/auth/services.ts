@@ -108,6 +108,7 @@ function getColumn(table: CorabasePgTable | undefined, ...keys: string[]): Corab
  */
 import { normalizeEmail } from "@corabase/common";
 import type { PgSqlDatabase } from "../interfaces";
+import { inTransaction } from "../pipelined-transaction";
 export { normalizeEmail };
 
 /**
@@ -159,7 +160,7 @@ export class UserService implements UserRepository {
      * NULL via NULLIF, so '' is the server context.
      */
     private async withServerContext<T>(fn: (db: PgSqlDatabase) => Promise<T>): Promise<T> {
-        return await this.db.transaction(async (tx) => {
+        return await inTransaction(this.db, async (tx) => {
             await tx.execute(sql`
                 SELECT set_config('app.uid', '', true),
                        set_config('app.user_id', '', true),
@@ -1086,7 +1087,7 @@ export class RefreshTokenService {
             await this.db.insert(this.refreshTokensTable).values(values);
             return true;
         }
-        return await this.db.transaction(async (tx) => {
+        return await inTransaction(this.db, async (tx) => {
             // Share-locked until the insert commits. A sign-out that got to
             // the row first has revoked or deleted it by the time this lock is
             // granted, so the read finds nothing; one that comes after waits
@@ -1199,7 +1200,7 @@ export class RefreshTokenService {
     async revokeSession(sessionId: string): Promise<void> {
         if (!this.has("sessionId")) return;
         const inSession = eq(this.col("sessionId"), sessionId);
-        await this.db.transaction(async (tx) => {
+        await inTransaction(this.db, async (tx) => {
             await tx
                 .select({ id: this.refreshTokensTable.id })
                 .from(this.refreshTokensTable)

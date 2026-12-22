@@ -108,6 +108,43 @@ describe("the error handler, with the database unreachable", () => {
         jest.restoreAllMocks();
     });
 
+    it("answers 504 WRITE_OUTCOME_UNKNOWN when a statement that commits by itself may have run, and only then", async () => {
+        jest.spyOn(logger, "error").mockImplementation(() => undefined);
+        jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+        const under = (query: string, cause: unknown) =>
+            Object.assign(new Error(`Failed query: ${query}\nparams: `), { query, params: [], cause });
+        const cut = new Error("Connection terminated unexpectedly");
+        const insert = "insert into \"cora\".\"users\" (\"email\") values ($1)";
+        const cases: [string, unknown, string][] = [
+            ["POST", under(insert, cut), "WRITE_OUTCOME_UNKNOWN"],
+            ["POST", under("with made as (insert into t values (1) returning id) select id from made", cut), "WRITE_OUTCOME_UNKNOWN"],
+            ["POST", under("rollback", new Error("Client has encountered a connection error and is not queryable")), "WRITE_OUTCOME_UNKNOWN"],
+            // Never sent, or known not to have run.
+            ["POST", under(insert, refused()), "DATABASE_UNAVAILABLE"],
+            ["POST", under(insert, refusedEverywhere()), "DATABASE_UNAVAILABLE"],
+            ["POST", under(insert, new Error("Client has encountered a connection error and is not queryable")), "DATABASE_UNAVAILABLE"],
+            ["POST", under(insert, pgError("57P01", "terminating connection due to administrator command")), "DATABASE_UNAVAILABLE"],
+            // Stores nothing.
+            ["POST", under("select 1", cut), "DATABASE_UNAVAILABLE"],
+            ["POST", under("with kept as (select 1) select * from kept", cut), "DATABASE_UNAVAILABLE"],
+            ["GET", under(insert, cut), "DATABASE_UNAVAILABLE"]
+        ];
+        for (const [method, error, code] of cases) {
+            const app = new Hono<HonoEnv>();
+            app.onError(errorHandler);
+            app.all("/x", () => {
+                throw error;
+            });
+            const res = await app.request("/x", { method });
+            const body = await res.json() as { error: { code: string; message: string } };
+            expect([error, body.error.code]).toEqual([error, code]);
+            expect(res.status).toBe(code === "WRITE_OUTCOME_UNKNOWN" ? 504 : 503);
+            expect(res.headers.get("Retry-After")).toBe("5");
+            expect(body.error.message).not.toMatch(/insert into|Failed query/);
+        }
+        jest.restoreAllMocks();
+    });
+
     it("says ApiError.databaseUnavailable() the same way", async () => {
         const res = await appThrowing(ApiError.databaseUnavailable()).request("/x");
         expect(res.status).toBe(503);
