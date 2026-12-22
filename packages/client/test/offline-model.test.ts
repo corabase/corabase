@@ -20,14 +20,16 @@ import type { OfflineManager } from "../src/offline";
 import { IndexedDBOfflineStore, MemoryOfflineStore, type OfflineStore, type PendingMutation } from "../src/offline-store";
 
 const SEEDS = 80;
-const NAMED: [seed: number, what: string][] = [
+const NAMED: [seed: number, what: string, options?: PlayOptions][] = [
     [5, "a write made in one tab while the other sends the row's queued one"],
     [2, "a write made online ahead of a queued one"],
     [56, "good edits discarded with a refused one, and a batch's references left behind"],
     [32, "an upsert by a natural key whose answer was lost"],
     [147, "writes left from an earlier visit, on a page that only reads"],
     [698, "a row edited under its new id with edits queued under the old one"],
-    [2216, "a refusal nobody was told of, because the tab closed first"]
+    [2216, "a refusal nobody was told of, because the tab closed first"],
+    [1370, "a write by a row's number ahead of one queued under its first id", { people: true }],
+    [1466, "an edit by number of the row a failing create may have made", { people: true, days: true }]
 ];
 const STEPS = 30;
 const START = 1_800_000_000_000;
@@ -52,10 +54,34 @@ interface Write {
     kind: Kind;
     tab: number;
     rows: { id: Id | undefined; data?: Row }[];
+    by: Person;
     settled: boolean;
     refusal?: Error;
+    /** Sent, and in doubt when the server forgot its keys: it may be there twice, or be refused for being there. */
+    unsure?: boolean;
+    /** Values set, or an upsert by primary key, waiting then: sent again it changes nothing. */
+    repeatable?: boolean;
     /** Refused in one request with another write, over what that one contains. */
     alongside?: boolean;
+}
+
+/** Statuses that say nothing about a write, so none of them may be the end of a queued one. */
+const NOT_A_REFUSAL = new Set([0, 401, 408, 425, 429, 500, 502, 503, 504]);
+const crashed = () => new CorabaseApiError("Internal server error", { status: 500, code: "INTERNAL_ERROR" });
+const signInNeeded = () => new CorabaseApiError("Sign in", { status: 401, code: "UNAUTHORIZED" });
+
+/** Who can be at the browser. Nobody signed in is one of them, with a queue like theirs. */
+const PEOPLE = ["ann", "bob", undefined] as const;
+type Person = typeof PEOPLE[number];
+
+interface PlayOptions {
+    tabCount?: number;
+    /** Proxies give up on queued writes the server applied. */
+    proxies?: boolean;
+    /** People sign in and out, tokens are refused, and the server fails over a write now and then. */
+    people?: boolean;
+    /** Now and then every tab is closed for a day, and the server forgets its keys. */
+    days?: boolean;
 }
 
 /** A closed tab: whatever it was doing, it does no more of it. */
@@ -121,7 +147,8 @@ class TabLocks {
 const marksIn = (value: unknown): number[] =>
     [...JSON.stringify(value ?? null).matchAll(/"w(\d+)"/g)].map((match) => Number(match[1]));
 
-async function play(seed: number, opened: OfflineManager[], { tabCount = 2, proxies = false } = {}): Promise<void> {
+async function play(seed: number, opened: OfflineManager[], options: PlayOptions = {}): Promise<void> {
+    const { tabCount = 2, proxies = false, people = false, days = false } = options;
     const random = generator(seed);
     const below = (n: number) => Math.floor(random() * n);
     const pick = <T>(from: readonly T[]): T => from[below(from.length)];
@@ -143,7 +170,31 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
     world.state.gate = () => wait(below(40));
     world.state.answerGate = () => wait(below(40));
     let trouble = 0;
+    /** The session the browser holds, which its tabs share. */
+    let session: Person = people ? pick(PEOPLE) : undefined;
+    /** Who the request going out now is sent as. */
+    let asking: Person;
+    /** Whose token the server refuses, until they sign in again. */
+    const lockedOut = new Set<Person>();
+    /**
+     * Rows made online that name another by a temporary id the app still held
+     * after that row was numbered, which the docs leave to the app.
+     */
+    const heldTooLong = new Set<unknown>();
+    /** Anything sent, or reported, to somebody else than who made it. */
+    const crossed: string[] = [];
     world.state.fault = (request) => {
+        const madeBy = marksIn(request.data).map((seq) => writes[seq - 1]?.by);
+        const row = request.op.startsWith("delete") && [request.id].flat().map((id) => world.rows("posts").get(String(id))).find(Boolean);
+        if (row && people) madeBy.push(row.owner as Person);
+        const fromQueue = queued.has(String(request.key));
+        // A call made online as somebody signs in may go out as them; one that
+        // was queued signed out may not.
+        if (madeBy.some((person) => person !== asking && (fromQueue || person !== undefined))) crossed.push(`${request.op} ${JSON.stringify(request.data ?? request.id)} as ${asking}`);
+        if ((days || people) && !fromQueue) {
+            for (const row of [request.data].flat() as (Row | undefined)[]) if (isTemporary(row?.parent)) heldTooLong.add(row?.uid);
+        }
+        if (lockedOut.has(asking)) return signInNeeded();
         if (JSON.stringify(request.data ?? null).includes("\"bad\"")) return refused();
         if (!chance(trouble)) return undefined;
         // Applied, with an answer that does not say so. Only for what is sent
@@ -151,7 +202,7 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
         const given = proxies && request.key !== undefined && queued.has(request.key)
             ? [{ applied: busy(502) }, { applied: busy(504) }]
             : [];
-        return pick([busy(429), busy(503), networkError(), "lost" as const, ...given]);
+        return pick([busy(429), busy(503), networkError(), "lost" as const, ...given, ...(people ? [crashed(), crashed()] : [])]);
     };
 
     /** The keys of every write that was ever in the queue. */
@@ -169,14 +220,16 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
     const locks = new TabLocks();
     Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
     const writes: Write[] = [];
-    const reportRefused = (error: Error, mutation: PendingMutation, tab: number) => {
+    const reportRefused = (error: Error, mutation: PendingMutation, tab: number, reader: Person) => {
         const marks = marksIn(mutation.data ?? mutation.updates);
         // A delete carries no mark: it is told by its rows.
         const ids = mutation.ids ?? [mutation.id];
         const found = marks.length > 0
             ? writes.filter((write) => marks.includes(write.seq))
             : writes.filter((write) => write.kind.startsWith("delete") && write.tab === tab && ids.some((id) => write.rows.some((row) => row.id === id)));
+        if (NOT_A_REFUSAL.has(Number((error as { status?: number }).status))) crossed.push(`given up on over ${error.message}`);
         for (const write of found) {
+            if (write.by !== reader) crossed.push(`${write.seq} by ${write.by} reported to ${reader}`);
             write.refusal ??= error;
             write.alongside = found.some((other) => other.rows.some((row) => row.data?.bad));
         }
@@ -188,11 +241,19 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
             crossTab: true,
             replayBatchSize,
             maxRetries: 10_000,
-            onSyncError: (error, mutation) => { if (life.open) reportRefused(error, mutation, index); }
+            onSyncError: (error, mutation) => { if (life.open) reportRefused(error, mutation, index, user); }
         });
         opened.push(offline);
+        let user = session;
+        const become = (person: Person) => {
+            user = person;
+            offline.setScope(person);
+            offline.credentialsChanged();
+        };
         const sync = offline.sync.bind(offline);
         offline.sync = () => {
+            // Nothing runs in a closed page, so it takes no lock either.
+            if (!life.open) return never();
             locks.asking = life;
             try {
                 return sync();
@@ -200,10 +261,12 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
                 locks.asking = undefined;
             }
         };
+        if (people) offline.setScope(user);
         const inner = world.client("posts");
         const alive = <A extends unknown[], T>(call: (...args: A) => Promise<T>) => async (...args: A): Promise<T> => {
             if (!life.open) return never();
             try {
+                asking = user;
                 const answer = await call(...args);
                 return life.open ? answer : never();
             } catch (error) {
@@ -213,8 +276,17 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
         };
         const posts = offline.wrap<Row>("posts", {
             ...inner,
-            find: alive(inner.find),
-            findById: alive(inner.findById),
+            // Row-level security: everybody sees their own.
+            find: alive(async (...args: Parameters<typeof inner.find>) => {
+                const reader = user;
+                const page = await inner.find(...args);
+                return people ? { ...page, data: page.data.filter((row) => row.owner === reader) } : page;
+            }),
+            findById: alive(async (...args: Parameters<typeof inner.findById>) => {
+                const reader = user;
+                const row = await inner.findById(...args);
+                return people && row?.owner !== reader ? undefined : row;
+            }),
             create: alive(inner.create),
             createMany: alive(inner.createMany),
             upsert: alive(inner.upsert),
@@ -223,7 +295,7 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
             delete: alive(inner.delete),
             deleteMany: alive(inner.deleteMany)
         });
-        return { offline, posts, life };
+        return { offline, posts, life, become, who: () => user };
     };
     const tabs = Array.from({ length: tabCount }, (_, index) => openTab(index));
 
@@ -244,20 +316,25 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
 
     let made = 0;
     const make = async (index: number): Promise<Promise<void> | undefined> => {
-        const { posts } = tabs[index];
+        const { posts, who } = tabs[index];
+        const by = who();
+        const own = people ? { owner: by } : {};
+        const mine = (name: string) => people ? `${name}-${by ?? "nobody"}` : name;
         // Nothing cached yet and no server to ask: a table with no rows known.
         const known: Row[] = await posts.find().then(({ data }) => data, () => []);
         known.forEach(learn);
+        if (who() !== by) return undefined;
         const ids = known.map((row) => row.id as Id);
         const seq = ++made;
         const kind = pick<Kind>(["create", "createMany", "upsert", "upsertBySlug", "update", "update", "update", "updateMany", "delete", "deleteMany"]);
         const fresh = (n: number): Row => ({
             ...values(seq),
             uid: `u${seq}-${n}`,
+            ...own,
             ...(ids.length > 0 && chance(0.3) ? { parent: pick(ids) } : {})
         });
         const some = () => [...new Set([pick(ids), pick(ids)])];
-        const named = () => pick(["r1", "r2", "r3", "r4"]);
+        const named = () => mine(pick(["r1", "r2", "r3", "r4"]));
         let rows: Write["rows"];
         let send: () => Promise<unknown>;
         if (kind === "create") {
@@ -266,7 +343,7 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
             rows = [{ id, data }];
             send = () => posts.create(data, id);
         } else if (kind === "createMany") {
-            const batch = [0, 1].map((n) => ({ ...fresh(n), ...(!serialIds && chance(0.5) ? { id: `r${1 + n + 2 * below(2)}` } : {}) }) as Row);
+            const batch = [0, 1].map((n) => ({ ...fresh(n), ...(!serialIds && chance(0.5) ? { id: mine(`r${1 + n + 2 * below(2)}`) } : {}) }) as Row);
             rows = batch.map((data) => ({ id: data.id as Id | undefined, data }));
             send = () => posts.createMany(batch);
         } else if (kind === "upsert") {
@@ -276,8 +353,8 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
             send = () => posts.upsert(data);
         } else if (kind === "upsertBySlug") {
             // One row per slug at most, so its name can be the slug's.
-            const slug = pick(["s1", "s2"]);
-            const data = { ...values(seq), slug, uid: slug };
+            const slug = mine(pick(["s1", "s2"]));
+            const data = { ...values(seq), slug, uid: slug, ...own };
             rows = [{ id: undefined, data }];
             send = () => posts.upsert(data, { onConflict: ["slug"] });
         } else {
@@ -293,8 +370,8 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
         // between them for anything to keep.
         const touched = rows.map((row) => row.id).filter((id) => id !== undefined);
         if (busyElsewhere(index, kind === "upsertBySlug" || touched.length < rows.length ? "any" : touched)) return undefined;
-        const write: Write = { seq, kind, tab: index, rows, settled: false };
-        writes.push(write);
+        const write: Write = { seq, kind, tab: index, rows, by, settled: false };
+        writes[seq - 1] = write;
         return send().then((answer) => {
             write.settled = true;
             for (const row of Array.isArray(answer) ? answer as Row[] : [answer as Row | undefined]) learn(row);
@@ -304,8 +381,46 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
         });
     };
 
+    const signIn = async (person: Person) => {
+        lockedOut.delete(person);
+        session = person;
+        // The other tabs hear of it a little later.
+        for (const tab of tabs) {
+            tab.become(person);
+            await jest.advanceTimersByTimeAsync(below(20));
+        }
+    };
+    const closeForADay = async () => {
+        for (const tab of tabs) {
+            tab.offline.dispose();
+            tab.life.open = false;
+            locks.close(tab.life);
+        }
+        for (const op of await disk.listQueue("")) {
+            for (const seq of marksIn([op.data, op.updates])) {
+                if (op.type.startsWith("update") || (op.upsert && !op.sent)) writes[seq - 1].repeatable = true;
+                else if (op.type === "createMany" || op.sent) writes[seq - 1].unsure = true;
+            }
+        }
+        world.forgetKeys();
+        jest.setSystemTime(Date.now() + 25 * 60 * 60_000);
+        for (let index = 0; index < tabs.length; index++) {
+            tabs[index] = openTab(index);
+            void tabs[index].posts.find().catch(() => undefined);
+        }
+    };
+
     // ── The run ──
     for (let step = 0; step < STEPS; step++) {
+        if (people && chance(0.12)) {
+            if (chance(0.3)) lockedOut.add(session);
+            else await signIn(pick(PEOPLE));
+            continue;
+        }
+        if (days && chance(0.08) && writes.every((write) => write?.settled ?? true)) {
+            await closeForADay();
+            continue;
+        }
         const index = below(tabCount);
         const tab = tabs[index];
         const roll = random();
@@ -339,10 +454,16 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
     world.state.online = true;
     trouble = 0;
     const waiting = async () => writes.some((write) => !write.settled) || (await disk.listQueue("")).length > 0;
-    for (let i = 0; i < 90 && await waiting(); i++) await jest.advanceTimersByTimeAsync(10_000);
+    for (const person of people ? PEOPLE : [undefined]) {
+        if (people) await signIn(person);
+        // With what they were not told of yet.
+        const theirs = async () => (await Promise.all(["", "~refused|"].map((area) => disk.listQueue(`${area}${person ?? "anon"}|`)))).flat().length > 0;
+        for (let i = 0; i < 90 && (people ? await theirs() : await waiting()); i++) await jest.advanceTimersByTimeAsync(10_000);
+    }
     // Long enough for a tab that last found the server gone to try it again.
     await jest.advanceTimersByTimeAsync(90_000);
     const left = await disk.listQueue("");
+    expect(crossed).toEqual([]);
     expect({ left, unsettled: writes.filter((write) => !write.settled) }).toEqual({ left: [], unsettled: [] });
 
     // ── The same writes, with no network in the way ──
@@ -353,12 +474,17 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
     const broken = new Set<string>();
     /** Rows whose create was refused, for the writes that name them. */
     const neverMade = new Set<string>();
-    for (const write of writes) {
+    /** Rows of writes in doubt when their key was forgotten: there twice, or saved and called refused. */
+    const unsure = new Set<string>();
+    for (const write of writes.filter(Boolean)) {
         const targets = write.rows.map(({ id, data }) => id === undefined ? String(data?.uid) : keyOf(id));
+        if (write.unsure && !write.kind.startsWith("update")) targets.forEach((key) => unsure.add(key));
         if (write.refusal) {
             const creates = write.kind === "create" || write.kind === "createMany";
             const { code } = write.refusal as { code?: string };
-            const fair = write.alongside || write.rows.some((row) => row.data?.bad)
+            const fair = write.alongside || targets.some((key) => unsure.has(key))
+                || write.rows.some(({ data }) => data?.parent !== undefined && unsure.has(keyOf(data.parent as Id)))
+                || (people && [401, 500].includes(Number((write.refusal as { status?: number }).status))) || write.rows.some((row) => row.data?.bad)
                 || code === "OFFLINE_UPSERT_UNSUPPORTED"
                 || targets.some((key) => broken.has(key))
                 || write.rows.some(({ data }) => data?.parent !== undefined && neverMade.has(keyOf(data.parent as Id)))
@@ -382,23 +508,24 @@ async function play(seed: number, opened: OfflineManager[], { tabCount = 2, prox
         });
     }
     const byKey = (rows: Iterable<Row>) => Object.fromEntries([...rows]
-        .map(({ id, parent: _, ...row }) => [String(id).startsWith("r") ? id : row.uid, row]));
-    const expected = Object.fromEntries([...table].map(([key, { id: _, parent: __, ...row }]) => [key, row]));
+        .map(({ id, parent: _, ...row }): [string, Row] => [String(String(id).startsWith("r") ? id : row.uid), row])
+        .filter(([key]) => !unsure.has(key)));
+    const expected = Object.fromEntries([...table].filter(([key]) => !unsure.has(key)).map(([key, { id: _, parent: __, ...row }]) => [key, row]));
     expect(byKey(world.rows("posts").values())).toEqual(expected);
-    expect(doubtful).toEqual([]);
+    expect(doubtful.filter((line) => ![...unsure].some((key) => line.includes(key)))).toEqual([]);
     // A reference to a row that was numbered later goes by its number.
     for (const row of world.rows("posts").values()) {
-        if (isTemporary(row.parent) && table.has(keyOf(row.parent as Id))) throw new Error(`${String(row.uid)} still names ${String(row.parent)}`);
+        if (isTemporary(row.parent) && !heldTooLong.has(row.uid) && table.has(keyOf(row.parent as Id))) throw new Error(`${String(row.uid)} still names ${String(row.parent)}`);
     }
     const times = new Map<number, number>();
     for (const request of world.applied) for (const mark of new Set(marksIn(request.data))) times.set(mark, (times.get(mark) ?? 0) + 1);
-    expect([...times].filter(([, n]) => n > 1)).toEqual([]);
+    expect([...times].filter(([seq, n]) => n > 1 && !writes[seq - 1].unsure && !writes[seq - 1].repeatable)).toEqual([]);
 
     for (const tab of tabs) {
         const reading = tab.posts.find();
         await jest.advanceTimersByTimeAsync(1_000);
         const shown = (await reading).data;
-        expect(byKey(shown)).toEqual(byKey(world.rows("posts").values()));
+        expect(byKey(shown)).toEqual(byKey([...world.rows("posts").values()].filter((row) => !people || row.owner === session)));
         expect(tab.offline.api.status()).toMatchObject({ pending: 0, online: true });
     }
 }
@@ -416,7 +543,7 @@ describe("two tabs writing through a bad connection", () => {
         jest.useRealTimers();
     });
 
-    const run = async (seed: number, options?: Parameters<typeof play>[2]) => {
+    const run = async (seed: number, options?: PlayOptions) => {
         const opened: OfflineManager[] = [];
         try {
             await play(seed, opened, options);
@@ -436,7 +563,15 @@ describe("two tabs writing through a bad connection", () => {
         for (let seed = 1; seed <= 40; seed++) await run(seed, { tabCount: 3, proxies: true });
     }, 60_000);
 
+    it("nor do people who sign in and out, with tokens refused and a server that fails (40 runs)", async () => {
+        for (let seed = 1; seed <= 40; seed++) await run(seed, { people: true });
+    }, 60_000);
+
+    it("nor do tabs closed for longer than the server keeps its keys (40 runs)", async () => {
+        for (let seed = 1; seed <= 40; seed++) await run(seed, { people: seed % 2 === 0, days: true });
+    }, 60_000);
+
     // Each failed on the engine as it was before the fix it is named for. A
     // seed stands for that run only while `play` draws as it does now.
-    it.each(NAMED)("seed %i: %s", (seed) => run(seed));
+    it.each(NAMED)("seed %i: %s", (seed, _what, options) => run(seed, options));
 });
