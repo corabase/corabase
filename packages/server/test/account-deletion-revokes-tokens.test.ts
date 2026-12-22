@@ -144,11 +144,11 @@ describe("judgeAccessToken", () => {
  * The guard for the class: a door that honours an access token asks
  * `judgeAccessToken`, which knows a deleted account when it sees one. The
  * watermark read on its own does not — the mark lives on the row — so its only
- * callers are the MCP paths that pair it with `currentRoles`, which does: the
- * OAuth refresh, and `/mcp` itself on every access token it is handed.
+ * caller is `/mcp`, which pairs it with `currentRoles`, which does. The OAuth
+ * routes ask the judge about every session token they are handed.
  */
 describe("who reads the revocation watermark on its own", () => {
-    it("is only the MCP grant paths, which ask whether the account exists beside it", async () => {
+    it("is only `/mcp`, which asks whether the account exists beside it", async () => {
         const { readdirSync, readFileSync, statSync } = await import("node:fs");
         const { join, relative } = await import("node:path");
         const root = join(__dirname, "../src");
@@ -164,7 +164,7 @@ describe("who reads the revocation watermark on its own", () => {
             }
         };
         walk(root);
-        expect(callers.sort()).toEqual(["mcp/mcp-routes.ts", "mcp/oauth-routes.ts"]);
+        expect(callers.sort()).toEqual(["mcp/mcp-routes.ts"]);
     });
 });
 
