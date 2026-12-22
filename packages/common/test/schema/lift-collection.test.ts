@@ -540,8 +540,7 @@ describe("a custom message for a missing value", () => {
     const required = { required: true, requiredMessage: "Say which" };
 
     it("is kept on a reference and on every kind of field inside a document", () => {
-        const { columns, notes } = liftOne({
-            owner: { type: "reference", path: "nowhere", databaseDefault: true, validation: required },
+        const properties: LegacyPostgresCollectionConfig["properties"] = {
             doc: {
                 type: "map",
                 properties: {
@@ -550,11 +549,13 @@ describe("a custom message for a missing value", () => {
                     inner: { type: "map", properties: { a: { type: "string" } }, validation: required }
                 }
             }
-        });
+        };
+        Reflect.set(properties, "owner", { type: "reference", path: "nowhere", databaseDefault: true, validation: required });
+        const { columns, notes } = liftOne(properties);
         expect(columns.owner.validate).toEqual({ requiredMessage: "Say which" });
         const doc = columns.doc.json;
         if (doc?.kind !== "object") throw new Error("the document has no shape");
-        for (const key of ["flag", "place", "inner"]) expect(doc.fields[key].validate).toEqual({ requiredMessage: "Say which" });
+        for (const key of ["flag", "place", "inner"]) expect(doc.fields[key]).toHaveProperty("validate", { requiredMessage: "Say which" });
         expect(notes).toContainEqual(expect.objectContaining({ key: "owner", field: "databaseDefault" }));
     });
 });
