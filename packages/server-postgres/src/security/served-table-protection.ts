@@ -37,8 +37,10 @@
  *
  * A missing **permissive** policy only narrows access (Postgres ORs the
  * permissive policies), so the table is served and the boot log warns, naming
- * the policy. A policy the schema does not declare cannot be judged here — it
- * may be the database's own business — and is `cora doctor`'s to report.
+ * the policy. A policy Corabase wrote for a rule the schema no longer has is
+ * named too, the table served. Any other the schema does not declare cannot be
+ * judged here — it may be the database's own business — and is `cora doctor`'s
+ * to report.
  *
  * Withheld is what introspection does with a table that has RLS off: not
  * served, the statements that protect it in the log. A request for it is
@@ -50,10 +52,12 @@ import { getTableConfig } from "drizzle-orm/pg-core";
 import type { CompiledTable, TableDescriptor } from "@corabase/types";
 import { DEFAULT_DATA_SOURCE_KEY, declaredDatabaseRls } from "@corabase/types";
 import { viaJoinTableNames } from "@corabase/common";
+import { toPostgresIdentifier } from "@corabase/utils";
 import { logger } from "@corabase/server";
 import { planTablePolicies, quoteSqlLiteral } from "../schema/generate-postgres-ddl-logic";
 import { planSchema } from "../schema/plan/plan-schema";
 import { schemaOfTable } from "../schema/catalogue-schema";
+import { isPolicyStamp, isWrittenByCorabase } from "./policy-drift";
 import type { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
 import type { RawSqlRunner } from "./rls-enforcement";
@@ -106,6 +110,19 @@ export interface ServedTableProtection {
      * database's `rls: { required: false }`): what the boot names, not withholds.
      */
     servedUnprotected: UnprotectedServedTable[];
+    /**
+     * Policies Corabase wrote for a rule these tables no longer have, still in
+     * the database. A provisioning boot has dropped them by now; one that
+     * changes nothing serves whatever they grant, and names them.
+     */
+    superseded: SupersededPolicies[];
+}
+
+/** One table's {@link ServedTableProtection.superseded} policies. */
+export interface SupersededPolicies {
+    /** `schema.table`. */
+    qualified: string;
+    policies: string[];
 }
 
 /**
@@ -156,7 +173,7 @@ export async function findServedTableProtection(
     options: ServedTableProtectionOptions = {}
 ): Promise<ServedTableProtection> {
     const served = tables.filter(table => table.descriptor.kind === "table");
-    if (served.length === 0) return { unprotected: [], narrowed: [], servedUnprotected: [] };
+    if (served.length === 0) return { unprotected: [], narrowed: [], servedUnprotected: [], superseded: [] };
     // The tables whose declaration does not require the database to protect
     // them: served whatever the catalogue says, and named.
     const optedOut = new Set(served.filter(({ descriptor }) => !rlsRequiredFor(descriptor)).map(({ descriptor }) => descriptor.slug));
@@ -224,7 +241,8 @@ export async function findServedTableProtection(
     }
     const rows = await run(
         `SELECT w.slug, n.nspname AS schema, c.relname AS name, c.relrowsecurity AS rls,
-                (SELECT coalesce(jsonb_agg(jsonb_build_object('name', p.polname::text, 'permissive', p.polpermissive)), '[]'::jsonb)
+                (SELECT coalesce(jsonb_agg(jsonb_build_object('name', p.polname::text, 'permissive', p.polpermissive,
+                                                       'comment', obj_description(p.oid, 'pg_policy'))), '[]'::jsonb)
                    FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
            FROM jsonb_to_recordset(${quoteSqlLiteral(JSON.stringify(wanted))}::jsonb) AS w(slug text, schema text, name text)
            JOIN pg_namespace n ON n.nspname = w.schema
@@ -232,6 +250,11 @@ export async function findServedTableProtection(
     );
     const unprotected: UnprotectedServedTable[] = [];
     const narrowed: NarrowedServedTable[] = [];
+    const superseded: SupersededPolicies[] = [];
+    // With the admin companions, whether or not this server would write them:
+    // one it finds is a boot's, not a leftover.
+    const made = new Map(planTablePolicies(served, { ...options, adminRequestRoleAvailable: true })
+        .map(plan => [plan.qualified, new Set(plan.policies.map(policy => toPostgresIdentifier(policy.name)))]));
     for (const row of rows) {
         const qualified = `${String(row.schema)}.${String(row.name)}`;
         const plan = plans.get(qualified);
@@ -251,8 +274,11 @@ export async function findServedTableProtection(
             continue;
         }
         if (declared.length === 0) continue;
+        const left = [...existing].filter(([name, { comment }]) => made.get(qualified)?.has(name) === false
+            && isWrittenByCorabase({ name, table: String(row.name), stamped: isPolicyStamp(comment) })).map(([name]) => name);
+        if (left.length > 0) superseded.push({ qualified, policies: left.sort() });
         const present = declared.filter(policy => existing.has(policy.name));
-        const restrictiveMissing = declared.filter(policy => policy.restrictive && existing.get(policy.name) !== false);
+        const restrictiveMissing = declared.filter(policy => policy.restrictive && existing.get(policy.name)?.permissive !== false);
         const permissiveMissing = declared.filter(policy => !policy.restrictive && !existing.has(policy.name));
         if (present.length === 0 || restrictiveMissing.length > 0) {
             const missing = present.length === 0 ? declared : restrictiveMissing;
@@ -296,7 +322,8 @@ export async function findServedTableProtection(
         narrowed: narrowed.filter(table => table.slug !== "" && !optedOut.has(table.slug)),
         // What the rule would have withheld, for the boot to name.
         servedUnprotected: withViaOwners(unprotected, withJunctionOwners(unprotected, owners), viaSteps, tableOf)
-            .filter(table => optedOut.has(table.slug))
+            .filter(table => optedOut.has(table.slug)),
+        superseded
     };
 }
 
@@ -370,14 +397,17 @@ function withJunctionOwners(found: readonly UnprotectedServedTable[], owners: Re
     return out;
 }
 
-/** The policies the catalogue read found on a table: name → permissive. */
-function existingPolicies(value: unknown): Map<string, boolean> {
-    const out = new Map<string, boolean>();
+/** The policies the catalogue read found on a table, by name. */
+function existingPolicies(value: unknown): Map<string, { permissive: boolean; comment: string | null }> {
+    const out = new Map<string, { permissive: boolean; comment: string | null }>();
     const list: unknown = typeof value === "string" ? JSON.parse(value) : value;
     if (!Array.isArray(list)) return out;
     for (const entry of list) {
         if (typeof entry !== "object" || entry === null || !("name" in entry) || typeof entry.name !== "string") continue;
-        out.set(entry.name, !("permissive" in entry) || entry.permissive !== false);
+        out.set(entry.name, {
+            permissive: !("permissive" in entry) || entry.permissive !== false,
+            comment: "comment" in entry && typeof entry.comment === "string" ? entry.comment : null
+        });
     }
     return out;
 }
@@ -476,6 +506,15 @@ export function warnServedUnprotectedTables(found: readonly UnprotectedServedTab
         `${slugs.join(", ")}. Their declaration says so (\`rls: "unmanaged"\`, \`rlsRequired: false\`, or their database's ` +
         "`rls: { required: false }`): who reads and writes their rows is the app's to enforce (hooks, scopes, who may sign in)."
     );
+}
+
+/** The warning a boot gives for one table's {@link ServedTableProtection.superseded} policies. */
+export function describeSuperseded(found: SupersededPolicies): string {
+    const one = found.policies.length === 1;
+    return `🔐 [rls] ${found.policies.map(name => `"${name}"`).join(", ")} on "${found.qualified}" ${one ? "is" : "are"} still in force, and no rule ` +
+        `of this server's schema makes ${one ? "it" : "them"} any more: ${one ? "it goes" : "they go"} on deciding who reaches the rows beside the declared ` +
+        "policies. This boot changes nothing in the database. Run `cora db migrate` or `cora db push`, which drop " +
+        `${one ? "it" : "them"}, as part of your change process.`;
 }
 
 /**
