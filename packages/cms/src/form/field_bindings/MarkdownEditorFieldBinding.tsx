@@ -122,6 +122,9 @@ export function MarkdownEditorFieldBinding({
     const entityId = context.id;
     const path = context.path;
 
+    // Moves when the value is replaced by anything but this editor, and not with
+    // every reset of the form: an autosave's own reset leaves the value as it is,
+    // and re-reading it then drops what was typed since the editor last reported.
     const [fieldVersion, setFieldVersion] = useState(0);
     const internalValue = useRef<string | null>(value);
 
@@ -220,7 +223,7 @@ export function MarkdownEditorFieldBinding({
         <RichTextEditor
         content={value ?? undefined}
         onMarkdownContentChange={onContentChange}
-        version={context.formex.version + fieldVersion}
+        version={fieldVersion}
         highlight={highlight}
         disabled={disabled}
         handleImageUpload={async (file: File) => {

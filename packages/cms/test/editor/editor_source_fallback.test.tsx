@@ -38,6 +38,7 @@ jest.mock("@corabase/app", () => {
 
 import { RichTextEditor } from "../../src/editor";
 import { MarkdownEditorFieldBinding } from "../../src/form/field_bindings/MarkdownEditorFieldBinding";
+import { useCreateFormex, type FormexController } from "@corabase/forms";
 import { fakeFormContext } from "../helpers/fakes";
 
 /** Nothing uses its link definition, so no document holds it. */
@@ -160,5 +161,69 @@ describe("the markdown field on a text the visual editor cannot hold in full", (
         expect(formValue).toBe(partly);
         await type("Intro\n\nText");
         expect(formValue).toBe("Intro\n\nText");
+    });
+});
+
+describe("the markdown field while its form saves by itself", () => {
+    let form: FormexController<{ body: string | null }>;
+
+    function Host({ body }: { body: string }) {
+        const [initialValues] = useState<{ body: string | null }>({ body });
+        const formex = useCreateFormex<{ body: string | null }>({ initialValues });
+        form = formex;
+        return <MarkdownEditorFieldBinding
+            property={{ type: "string", admin: { markdown: true } }}
+            propertyKey="body"
+            value={formex.values.body}
+            setValue={(next: string | null) => formex.setFieldValue("body", next)}
+            setFieldValue={() => undefined}
+            context={{ ...fakeFormContext({}, { id: "1", path: "posts" }), formex }}
+            includeDescription={false}
+            showError={false}
+            isSubmitting={false}
+            disabled={false}
+            minimalistView={true}
+            hideLabel={true}
+            partOfArray={false}
+            autoFocus={false}
+            underlyingValueHasChanged={false}/>;
+    }
+
+    /** What an autosave does once the server has answered: the form's values are the saved ones. */
+    const autosaved = async () => {
+        await act(async () => { form.resetForm({ values: form.values, touched: form.touched }); });
+        await settle();
+    };
+
+    it("stays in the source being typed when the visual editor could hold it by now", async () => {
+        render(<Host body={partly}/>);
+        await settle();
+        await type(whole);
+        await autosaved();
+        expect(source()?.value).toBe(whole);
+    });
+
+    it("keeps what was typed while the save was on its way", async () => {
+        render(<Host body={partly}/>);
+        await settle();
+        await type(`${partly}\n\nOne`);
+        await act(async () => { fireEvent.change(source()!, { target: { value: `${partly}\n\nOne two` } }); });
+        await autosaved();
+        expect(source()?.value).toBe(`${partly}\n\nOne two`);
+        expect(form.values.body).toBe(`${partly}\n\nOne two`);
+    });
+
+    it("goes back to the stored text on Discard", async () => {
+        render(<Host body={partly}/>);
+        await settle();
+        await type(whole);
+        await act(async () => { form.resetForm({ undoable: true }); });
+        await settle();
+        expect(source()?.value).toBe(partly);
+        await act(async () => { form.undo(); });
+        await settle();
+        expect(form.values.body).toBe(whole);
+        // The visual editor can hold this one.
+        expect(source()).toBeNull();
     });
 });
