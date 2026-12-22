@@ -138,6 +138,13 @@ export interface AuthHooks {
      * `POST /auth/anonymous/link`, with the email and password hash it is
      * getting; the guest itself was created with `isAnonymous: true`.
      *
+     * With `requireEmailVerification`, registration and a guest's upgrade call
+     * it before they look the address up, so also for an address that turns
+     * out to have an account, where no account follows: called only for a
+     * free one, its refusal would say which addresses are taken. Judge and
+     * shape the data here, and do what belongs to a created account in
+     * {@link afterUserCreate}.
+     *
      * Return modified data to alter what gets stored, or throw an error
      * to reject the creation entirely.
      *

@@ -558,8 +558,10 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
         }
 
         if (config.requireEmailVerification) {
+            // The floor starts after the app's hook, as on `/register`.
+            const judgedAt = ops.beforeUserCreate ? Date.now() : startedAt;
             await requestUpgrade(user, linkData);
-            return answerConfirmFirst(c, startedAt);
+            return answerConfirmFirst(c, judgedAt);
         }
 
         // Update user: set email, password, remove anonymous flag. The hash is

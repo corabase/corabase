@@ -715,20 +715,14 @@ refreshToken };
             throw ApiError.badRequest(passwordValidation.errors.join(". "), "WEAK_PASSWORD");
         }
 
-        // Check if email already exists. Confirm-first, an existing account
-        // that never confirmed gets its link again — the registrant whose
-        // first mail went missing — and its password is not touched: whoever
-        // follows the link proves which password they know.
-        const existingUser = await authRepo.getUserByEmail(email);
-        if (existingUser) {
-            if (config.requireEmailVerification) {
-                if (!existingUser.emailVerified) sendVerificationMailInBackground(existingUser);
-                return answerConfirmFirst(c, startedAt);
-            }
+        if (!config.requireEmailVerification && await authRepo.getUserByEmail(email)) {
             throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
         }
 
-        // Create user
+        // Confirm-first, everything that can refuse or take its time runs
+        // before the address is looked up: the app's hook answers for an
+        // address with an account as for one without, so its refusal does not
+        // say which, and the floor on the answer starts after it.
         const passwordHash = await ops.hashPassword(password);
         let createData: import("./interfaces").CreateUserData = {
             email: normalizeEmail(email),
@@ -737,6 +731,18 @@ refreshToken };
         };
         if (ops.beforeUserCreate) {
             createData = await ops.beforeUserCreate(createData);
+        }
+        const judgedAt = ops.beforeUserCreate ? Date.now() : startedAt;
+        if (config.requireEmailVerification) {
+            // An existing account that never confirmed gets its link again —
+            // the registrant whose first mail went missing — and its password
+            // is not touched: whoever follows the link proves which password
+            // they know.
+            const existingUser = await authRepo.getUserByEmail(normalizeEmail(createData.email));
+            if (existingUser) {
+                if (!existingUser.emailVerified) sendVerificationMailInBackground(existingUser);
+                return answerConfirmFirst(c, judgedAt);
+            }
         }
         const user = await authRepo.createUser(createData);
 
@@ -789,14 +795,12 @@ refreshToken };
         if (config.requireEmailVerification && !bootstrapAdmin) {
             // Confirm-first: no session until the address is proven.
             sendVerificationMailInBackground(user);
-            if (ops.afterUserCreate) {
-                try {
-                    await ops.afterUserCreate(user);
-                } catch (err) {
-                    logger.error("[AuthHooks] afterUserCreate error", { error: err instanceof Error ? err.message : err });
-                }
-            }
-            return answerConfirmFirst(c, startedAt);
+            // Not awaited: only an address without an account gets here, and
+            // the time the hook takes would say so.
+            Promise.resolve().then(() => ops.afterUserCreate?.(user)).catch((err: unknown) => {
+                logger.error("[AuthHooks] afterUserCreate error", { error: err instanceof Error ? err.message : err });
+            });
+            return answerConfirmFirst(c, judgedAt);
         }
 
         const { roleIds, accessToken, refreshToken } = await createSessionAndTokens(
