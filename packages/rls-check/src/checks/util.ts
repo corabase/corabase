@@ -90,8 +90,10 @@ export function roleNamed(snapshot: DbSnapshot, name: string): DbRole | undefine
 // ---------------------------------------------------------------------------
 
 /**
- * Every role whose grants `role` actually receives: itself, PUBLIC, and the
- * transitive closure of its memberships.
+ * Every role whose grants and policies `role` actually receives: itself, PUBLIC,
+ * and the transitive closure of the memberships it inherits. A `NOINHERIT`
+ * membership gives it neither until it switches role, which an API request does
+ * not do — and a RESTRICTIVE policy on such a group does not hold it back.
  *
  * Skipping the closure is the specific way this class of tool produces false
  * *negatives* on the databases that were configured most carefully — a shop
@@ -101,7 +103,7 @@ export function roleNamed(snapshot: DbSnapshot, name: string): DbRole | undefine
 export function rolesUsableBy(snapshot: DbSnapshot, role: string): Set<string> {
     const out = new Set<string>(["public", role.toLowerCase()]);
     const def = roleNamed(snapshot, role);
-    for (const m of def?.memberOf ?? []) out.add(m.toLowerCase());
+    for (const m of def?.inherits ?? def?.memberOf ?? []) out.add(m.toLowerCase());
     return out;
 }
 
@@ -169,13 +171,12 @@ export function policyTargetsExposedRole(snapshot: DbSnapshot, policy: DbPolicy)
             hits.push("PUBLIC");
             continue;
         }
-        // A policy TO `app_reader` applies to `anon` when anon inherits it.
+        // A policy TO `app_reader` applies to `anon` when anon inherits it, and to
+        // every other exposed role that does: the first one found may be the
+        // one holding no grant.
         for (const exposed of snapshot.exposedRoles) {
             if (isPublicRole(exposed)) continue;
-            if (rolesUsableBy(snapshot, exposed).has(target.toLowerCase())) {
-                hits.push(exposed);
-                break;
-            }
+            if (rolesUsableBy(snapshot, exposed).has(target.toLowerCase())) hits.push(exposed);
         }
     }
     return [...new Set(hits)];
