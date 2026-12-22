@@ -3,7 +3,7 @@ import { normalizeEmail } from "@corabase/common";
 import { ApiError, errorHandler } from "../api/errors";
 import { randomBytes, randomUUID } from "crypto";
 import { generateSecureToken, hashToken } from "./admin-user-ops";
-import type { AuthRepository, OAuthProvider, OAuthProviderProfile, CreateUserData } from "./interfaces";
+import type { AuthRepository, OAuthProvider, OAuthProviderProfile, CreateUserData, UserData } from "./interfaces";
 import { generateRefreshToken, hashRefreshToken, processJwtService, type JwtService } from "./jwt";
 import { extractBearerToken } from "./bearer-token";
 import type { AuthHooks } from "./auth-hooks";
@@ -959,6 +959,24 @@ displayName: user.displayName });
     }
 
     /**
+     * Take the provider's name and photo where the account has none.
+     *
+     * Whatever is stored is kept. Nothing records whether the person typed it
+     * or an earlier sign-in copied it, and a name they chose is worth more
+     * than the provider's newer one. Only the empty fields are written, so a
+     * profile saved while this sign-in runs is not put back.
+     */
+    async function fillEmptyProfile(user: UserData, profile: OAuthProviderProfile): Promise<UserData> {
+        const missing = {
+            ...(!user.displayName && profile.displayName ? { displayName: profile.displayName } : {}),
+            ...(!user.photoUrl && profile.photoUrl ? { photoUrl: profile.photoUrl } : {})
+        };
+        if (Object.keys(missing).length === 0) return user;
+        await authRepo.updateUser(user.id, missing);
+        return { ...user, ...missing };
+    }
+
+    /**
      * Dynamically mount OAuth provider routes
      */
     if (config.oauthProviders && config.oauthProviders.length > 0) {
@@ -1013,11 +1031,7 @@ displayName: user.displayName });
                         // Link Provider to existing account
                         await authRepo.linkUserIdentity(user.id, provider.id, externalUser.providerId, identityProfileData(externalUser));
 
-                        // Optional: Update profile info from external provider if empty
-                        await authRepo.updateUser(user.id, {
-                            displayName: user.displayName || externalUser.displayName || undefined,
-                            photoUrl: user.photoUrl || externalUser.photoUrl || undefined
-                        });
+                        user = await fillEmptyProfile(user, externalUser);
                     } else {
                         // Creating an account through an OAuth button is still
                         // registration, and used to be the one account-creating
@@ -1102,11 +1116,7 @@ displayName: user.displayName });
 displayName: user.displayName });
                     }
                 } else {
-                    // Update profile info from external provider
-                    await authRepo.updateUser(user.id, {
-                        displayName: externalUser.displayName || user.displayName || undefined,
-                        photoUrl: externalUser.photoUrl || user.photoUrl || undefined
-                    });
+                    user = await fillEmptyProfile(user, externalUser);
                 }
 
                 const { roleIds, accessToken, refreshToken } = await createSessionAndTokens(

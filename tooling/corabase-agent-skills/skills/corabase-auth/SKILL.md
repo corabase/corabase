@@ -299,6 +299,10 @@ session keeps all of them. Accounts created with
 `POST /api/admin/users` are stored verified. A custom auth repository without
 `unlinkUserIdentity` refuses such a proof with `409 UNVERIFIED_IDENTITIES`.
 
+A sign-in through a provider fills the account's `displayName` and `photoURL`
+only where they are empty. It never overwrites a stored one, so a name or photo
+the person chose stays, and a later change at the provider is not copied.
+
 > **IMPORTANT FOR AGENTS:** A second account is **never** silently created for
 > an email that already exists. If asked "does signing in with Google create a
 > duplicate user?", the answer is no — it either links (the provider verified

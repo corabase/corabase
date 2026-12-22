@@ -592,17 +592,17 @@ withEmail: false }); // Hack to pass empty list of providers
             expect(mockAuthRepo.linkUserIdentity).toHaveBeenCalledWith(existing.id, "google", "g-456", expect.any(Object));
         });
 
-        it("updates profile for returning Google user", async () => {
+        it("fills an empty profile for a returning Google user", async () => {
             const app = createApp();
-            const existingUser = mockUser({ id: "g-user-1" });
+            const existingUser = mockUser({ id: "g-user-1", displayName: "" });
             mockAuthRepo.getUserByIdentity.mockResolvedValueOnce(existingUser);
 
             const res = await app.request("/auth/google", json({ idToken: "returning-token" }));
             expect(res.status).toBe(200);
-            expect(mockAuthRepo.updateUser).toHaveBeenCalledWith(existingUser.id, expect.objectContaining({
+            expect(mockAuthRepo.updateUser).toHaveBeenCalledWith(existingUser.id, {
                 displayName: "Updated Name",
                 photoUrl: "https://new-photo.url"
-            }));
+            });
         });
     });
 
