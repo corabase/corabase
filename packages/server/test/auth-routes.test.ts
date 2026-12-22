@@ -53,6 +53,7 @@ jest.mock("../src/auth/rate-limiter", () => {
         // Exercised for real in `recipient-email-limits.test.ts`.
         captureRecipientEmail: passthrough,
         recipientEmailLimiter: passthrough,
+        recipientEmailTotalLimiter: passthrough,
         // Zero, not the real 400ms: this file is about what the routes ANSWER,
         // and paying the anti-enumeration floor on every case here would add
         // seconds to a suite that is not testing it. The floor's own behaviour
@@ -864,6 +865,20 @@ withEmail: false }); // Hack to pass empty list of providers
             const body: SessionBody = await res.json();
             expect(body.tokens.accessToken).toBeTruthy();
             expect(body.user).toBeUndefined();
+        });
+
+        it("renews nothing while it cannot read whether the account's sessions were ended", async () => {
+            const app = createApp();
+            mockAuthRepo.findRefreshTokenByHash.mockResolvedValueOnce(storedToken());
+            mockAuthRepo.getTokensValidAfter.mockRejectedValueOnce(databaseDown());
+
+            const res = await app.request("/auth/refresh", json({ refreshToken: "the-token" }));
+            expect(res.status).toBe(503);
+            // The session is as it was: the same token is good for the next try.
+            expect(res.headers.get("set-cookie")).toBeNull();
+            expect(mockAuthRepo.createRefreshToken).not.toHaveBeenCalled();
+            expect(mockAuthRepo.markRefreshTokenRotated).not.toHaveBeenCalled();
+            expect(mockAuthRepo.deleteRefreshToken).not.toHaveBeenCalled();
         });
 
         it("rotates refresh token — supersedes old, creates new, never deletes", async () => {

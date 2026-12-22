@@ -92,11 +92,12 @@ export function mountMagicLinkRoutes(deps: {
     router.post(
         "/magic-link",
         limiters.strict,
-        // Per-address as well as per-IP: an IP is the attacker's to rotate,
-        // the mailbox being filled is not. See `recipientEmailLimiter`.
+        // Per sender and address, then per address: an IP is the attacker's to
+        // rotate, the mailbox being filled is not. See `recipientEmailLimiter`.
         captureRecipientEmail,
         limiters.recipientEmail,
         ...(captchaMiddleware ? [captchaMiddleware] : []),
+        limiters.recipientEmailTotal,
         async (c) => {
         const startedAt = Date.now();
         const { email } = parseBody(magicLinkSchema, await c.req.json());

@@ -24,8 +24,9 @@
  *    not the deployment's. A lookup keyed on the code alone would make every
  *    account in the database a target of the same million guesses;
  *  - **attempts are limited per address**, not only per IP. An IP is the
- *    attacker's to rotate and the account under attack is not — the same
- *    reasoning `mfaVerificationLimiter` is built on, and the same numbers;
+ *    attacker's to rotate and the account under attack is not. One sender has
+ *    fewer than the address has, so that a stranger's guesses do not use up
+ *    the owner's;
  *  - **ten minutes**, and single use. The window is what the brute force gets;
  *  - **the digits are uniform.** `randomInt` rather than `random() * 1e6` or a
  *    modulo of random bytes, both of which make some codes likelier.
@@ -51,7 +52,7 @@ import type { HonoEnv } from "../api/types";
 import { ApiError } from "../api/errors";
 import { hashToken } from "./admin-user-ops";
 import { getEmailOtpTemplate, resolveEmailBranding } from "../email/templates";
-import { requestClientAddress, type AuthLimiters, type NamedRateLimiterOptions } from "./rate-limiter";
+import { keepingAllowance, requestClientAddress, SENDERS_PER_RECIPIENT, type AuthLimiters, type NamedRateLimiterOptions } from "./rate-limiter";
 import { logger } from "../utils/logger";
 import { redactRefreshToken } from "./cookie-utils";
 import { apiKeysOf, confirmAddressOwnership } from "./address-ownership";
@@ -64,7 +65,7 @@ export const OTP_TTL_MS = 10 * 60 * 1000;
 /** How many digits. Six is what people expect to be asked to type. */
 const OTP_DIGITS = 6;
 
-/** Verification attempts allowed per address per window. */
+/** Verification attempts allowed per window, for one address from one sender. */
 const OTP_ATTEMPTS_PER_WINDOW = 5;
 
 /**
@@ -101,53 +102,62 @@ export function otpTokenMaterial(email: string, code: string): string {
 export const OTP_TOKEN_PREFIX = "otp:";
 
 /**
- * Per-address throttle on code verification.
+ * Throttle on code verification: what one sender may guess at one address.
  *
- * Keyed on the address rather than the IP, for the reason
- * `mfaVerificationLimiter` gives: an IP is the attacker's to rotate and the
- * account is not, so a distributed run against one address passes an IP-keyed
- * limiter untouched. `strictAuthLimiter` still runs in front — they bound
- * different things.
+ * Counted by the two together, for the reason `recipientEmailLimiter` gives:
+ * five wrong codes from anybody were enough to refuse the owner's right one.
+ * {@link OTP_VERIFICATION_TOTAL_LIMIT} is what a distributed run meets.
  *
  * Like every limiter here, this counts in the store the deployment configured:
  * per replica by default, shared with `CORABASE_RATE_LIMIT_STORE=sql`. On several
- * replicas with the default, the effective budget is five attempts per replica.
+ * replicas with the default, the effective budget is this many per replica.
  */
 const OTP_VERIFICATION_LIMIT: NamedRateLimiterOptions = {
     name: "auth-otp-verify",
     windowMs: 15 * 60 * 1000,
     limit: OTP_ATTEMPTS_PER_WINDOW,
-    keyGenerator: (c) => {
+    keyGenerator: (c, callerAddress) => {
         const email = (c.get("otpEmail") as string | undefined) ?? "unidentified";
-        return `otp-verify:${email}`;
+        return `otp-verify:${email}:from:${callerAddress()}`;
     },
     message: "Too many verification attempts for this account, please try again later."
 };
 
-/** Codes a single address may be MAILED per window. */
+/**
+ * Guesses at one address's code from everybody: an IP is the attacker's to
+ * rotate and the account is not. Twenty in fifteen minutes, at a million codes.
+ */
+const OTP_VERIFICATION_TOTAL_LIMIT: NamedRateLimiterOptions = {
+    ...OTP_VERIFICATION_LIMIT,
+    name: "auth-otp-verify-total",
+    limit: OTP_ATTEMPTS_PER_WINDOW * SENDERS_PER_RECIPIENT,
+    resolveLimit: (c) => c.get("otpEmail") ? undefined : null,
+    keyGenerator: (c) => `otp-verify:${c.get("otpEmail")}`
+};
+
+/** Codes one sender may have MAILED to a single address per window. */
 const OTP_SENDS_PER_WINDOW = 5;
 
 /**
- * Per-address throttle on code *delivery*.
- *
- * The verification limiter below has always been keyed per address; the send
- * route had only `strictAuthLimiter`, which is keyed per IP. An IP is the
- * attacker's to rotate and the mailbox under attack is not, so a distributed
- * run put an unbounded number of messages into one person's inbox — from this
- * deployment's domain, which is the reputation that pays for it.
- *
- * Five per fifteen minutes is generous for "I didn't get it, send it again"
- * and useless as a mail bomb, matching `verificationEmailLimiter`.
+ * Throttle on code *delivery*, by sender and address and, after the captcha,
+ * by address: the two limits, and the reasons, of `recipientEmailLimiter`.
  */
 const OTP_SEND_LIMIT: NamedRateLimiterOptions = {
     name: "auth-otp-send",
     windowMs: 15 * 60 * 1000,
     limit: OTP_SENDS_PER_WINDOW,
-    keyGenerator: (c) => {
+    keyGenerator: (c, callerAddress) => {
         const email = (c.get("otpEmail") as string | undefined) ?? "unidentified";
-        return `otp-send:${email}`;
+        return `otp-send:${email}:from:${callerAddress()}`;
     },
     message: "Too many sign-in codes requested for this account, please try again later."
+};
+const OTP_SEND_TOTAL_LIMIT: NamedRateLimiterOptions = {
+    ...OTP_SEND_LIMIT,
+    name: "auth-otp-send-total",
+    limit: OTP_SENDS_PER_WINDOW * SENDERS_PER_RECIPIENT,
+    resolveLimit: (c) => c.get("otpEmail") ? undefined : null,
+    keyGenerator: (c) => `otp-send:${c.get("otpEmail")}`
 };
 
 /**
@@ -228,7 +238,9 @@ export function mountOtpRoutes(deps: {
     const { router, config, limiters, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, captchaMiddleware } = deps;
     const { authRepo, emailService, emailConfig } = config;
     const otpVerificationLimiter = limiters.named(OTP_VERIFICATION_LIMIT);
+    const otpVerificationTotalLimiter = keepingAllowance(limiters.named(OTP_VERIFICATION_TOTAL_LIMIT));
     const otpSendLimiter = limiters.named(OTP_SEND_LIMIT);
+    const otpSendTotalLimiter = keepingAllowance(limiters.named(OTP_SEND_TOTAL_LIMIT));
 
     const requestSchema = z.object({
         email: z.string().email("Invalid email address").max(255)
@@ -251,12 +263,13 @@ export function mountOtpRoutes(deps: {
     router.post(
         "/otp",
         limiters.strict,
-        // Per-address, in front of the handler, for the reason `otpSendLimiter`
-        // gives: the IP limiter above bounds a machine, and the mailbox being
-        // filled belongs to somebody who cannot rotate anything.
+        // In front of the handler: the IP limiter above bounds a machine, and
+        // the mailbox being filled belongs to somebody who cannot rotate
+        // anything.
         captureOtpEmail,
         otpSendLimiter,
         ...(captchaMiddleware ? [captchaMiddleware] : []),
+        otpSendTotalLimiter,
         async (c) => {
         const startedAt = Date.now();
         const { email } = parseBody(requestSchema, await c.req.json());
@@ -338,7 +351,7 @@ export function mountOtpRoutes(deps: {
     /**
      * POST /auth/otp/verify — trade a code for a session.
      */
-    router.post("/otp/verify", limiters.strict, captureOtpEmail, otpVerificationLimiter, async (c) => {
+    router.post("/otp/verify", limiters.strict, captureOtpEmail, otpVerificationLimiter, otpVerificationTotalLimiter, async (c) => {
         const { email, code } = parseBody(verifySchema, await c.req.json());
 
         // The lookup and the binding are the same act: a hash that does not

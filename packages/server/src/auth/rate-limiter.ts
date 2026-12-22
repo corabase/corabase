@@ -434,17 +434,19 @@ export const captureRecipientEmail: MiddlewareHandler<HonoEnv> = async (c, next)
 };
 
 /**
- * Per-ADDRESS throttle for a route that mails an address the caller named.
+ * What one SENDER may ask to have mailed to one address, on a route that mails
+ * an address the caller named.
  *
- * `strictAuthLimiter` bounds a machine, and a machine is the attacker's to
- * multiply. The mailbox being filled belongs to somebody who cannot rotate
- * anything, and the domain the messages come from is this deployment's
- * reputation — so a distributed run against one address passed the IP limiter
- * untouched and cost the operator their sender score.
+ * Counted by the two together. By the address alone, the count was anybody's to
+ * spend: five requests naming somebody, repeated every quarter of an hour, and
+ * that person could neither reset a password nor sign in by email for as long
+ * as it went on. A sender is the caller's address as every limiter reads it, so
+ * an IPv6 network is one. Where a proxy nobody declared gives everybody one
+ * address, this is a count per recipient again, and still nobody else's.
  *
- * Five per fifteen minutes: generous for "I didn't get it, send it again",
- * useless as a mail bomb. The same numbers as `verificationEmailLimiter`,
- * which bounds the same act for a signed-in caller.
+ * Five per fifteen minutes: generous for "I didn't get it, send it again". The
+ * same numbers as `verificationEmailLimiter`, which bounds the same act for a
+ * signed-in caller. {@link RECIPIENT_EMAIL_TOTAL_LIMIT} bounds the mailbox.
  *
  * Falls back to the IP bucket for a request whose body named no address, so
  * the limiter is never silently a no-op.
@@ -455,11 +457,52 @@ const RECIPIENT_EMAIL_LIMIT: NamedRateLimiterOptions = {
     limit: 5,
     keyGenerator: (c, callerAddress) => {
         const email = c.get("recipientEmail") as string | undefined;
-        return email ? `recipient-email:${email}` : `recipient-email:ip:${callerAddress()}`;
+        return email ? `recipient-email:${email}:from:${callerAddress()}` : `recipient-email:ip:${callerAddress()}`;
     },
     message: "Too many emails requested for this address, please try again later."
 };
 export const recipientEmailLimiter = createRateLimiter(RECIPIENT_EMAIL_LIMIT);
+
+/**
+ * How many times as much one address takes from everybody as from one sender.
+ *
+ * The mailbox being filled belongs to somebody who cannot rotate anything, and
+ * the domain the mail comes from is this deployment's reputation, so however
+ * many senders ask, there is an end to it. It is also what a caller with that
+ * many networks can still use up to refuse the owner: higher makes that dearer
+ * and the mail bomb bigger. A captcha is what stops it, which is why this count
+ * goes after the captcha and {@link RECIPIENT_EMAIL_LIMIT} before.
+ */
+export const SENDERS_PER_RECIPIENT = 4;
+
+/** What everybody together may ask to have mailed to one address. */
+const RECIPIENT_EMAIL_TOTAL_LIMIT: NamedRateLimiterOptions = {
+    name: "auth-recipient-email-total",
+    windowMs: 15 * 60 * 1000,
+    limit: 5 * SENDERS_PER_RECIPIENT,
+    // A body that named no address mails nobody.
+    resolveLimit: (c) => c.get("recipientEmail") ? undefined : null,
+    keyGenerator: (c) => `recipient-email:${c.get("recipientEmail")}`,
+    message: "Too many emails requested for this address, please try again later."
+};
+export const recipientEmailTotalLimiter = keepingAllowance(createRateLimiter(RECIPIENT_EMAIL_TOTAL_LIMIT));
+
+/**
+ * `limiter`, saying nothing of its own count to a request it lets through: the
+ * headers stay those of the limiter before it. For a count other people spend
+ * too, which is not the caller's allowance and would tell them how often
+ * somebody else has been asking.
+ */
+export function keepingAllowance(limiter: MiddlewareHandler<HonoEnv>): MiddlewareHandler<HonoEnv> {
+    return (c, next) => {
+        const names = ["X-RateLimit-Limit", "X-RateLimit-Remaining"];
+        const before = names.map(name => c.res.headers.get(name) ?? undefined);
+        return limiter(c, () => {
+            names.forEach((name, i) => c.header(name, before[i]));
+            return next();
+        });
+    };
+}
 
 /**
  * How long a route that answers "if an account exists…" takes, whoever asked.
@@ -521,8 +564,10 @@ export interface AuthLimiters {
     default: MiddlewareHandler<HonoEnv>;
     /** Sensitive endpoints (password reset, verification): 50 requests per 15 minutes per address. */
     strict: MiddlewareHandler<HonoEnv>;
-    /** Mail to an address the caller named: 5 per 15 minutes per address. See {@link recipientEmailLimiter}. */
+    /** Mail to an address the caller named: 5 per 15 minutes from one sender. See {@link recipientEmailLimiter}. */
     recipientEmail: MiddlewareHandler<HonoEnv>;
+    /** The same mail from everybody: 20 per 15 minutes per address. After the captcha. See {@link recipientEmailTotalLimiter}. */
+    recipientEmailTotal: MiddlewareHandler<HonoEnv>;
     /** Verification mail for a signed-in caller: 5 per 15 minutes per account. See {@link verificationEmailLimiter}. */
     verificationEmail: MiddlewareHandler<HonoEnv>;
     /** Another limiter that counts where these do, under its own name. Two of one name share its count. */
@@ -560,6 +605,7 @@ export function createAuthLimiters(store?: RateLimitStore): AuthLimiters {
         default: named(DEFAULT_AUTH_LIMIT),
         strict: named(STRICT_AUTH_LIMIT),
         recipientEmail: named(RECIPIENT_EMAIL_LIMIT),
+        recipientEmailTotal: keepingAllowance(named(RECIPIENT_EMAIL_TOTAL_LIMIT)),
         verificationEmail: named(VERIFICATION_EMAIL_LIMIT),
         named
     };

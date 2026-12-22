@@ -52,21 +52,19 @@ interface SessionRoutesConfig {
         uid: string
     ) => Promise<AuthResponsePayload>;
     /**
-     * The `register` captcha, built by the caller so a misconfiguration fails
-     * the boot once. `/anonymous/link` is registration — it is where a guest
-     * becomes an account — so it is guarded by the same challenge as
-     * `/register`. Absent when captcha is off or `register` is not protected.
-     */
-    registerCaptcha?: MiddlewareHandler<HonoEnv>;
-    /**
      * Mail the account a verification link, in the background. Upgrading a
      * guest is registration, and registration starts the address proof.
      */
     sendVerificationMail?: (user: { id: string; email: string; displayName?: string | null }) => void;
     /** The same for an account that never confirmed, not more than once a minute. */
     mailConfirmationAgain: (user: UserData) => void;
-    /** What limits the mail a confirm-first registration sends to one address. Empty when it sends none. */
-    confirmFirstLimits: MiddlewareHandler<HonoEnv>[];
+    /**
+     * What stands in front of `/register`: its captcha, and what limits the
+     * mail a confirm-first registration sends to one address. `/anonymous/link`
+     * is registration — it is where a guest becomes an account — so it is
+     * guarded by the same. Empty when neither is on.
+     */
+    registrationGuards: MiddlewareHandler<HonoEnv>[];
     /** Mail the link that verifies an address with a token already stored. */
     mailVerificationLink: (recipient: { email: string; displayName?: string | null }, token: string) => Promise<boolean>;
     /** What `/register` answers when the address has to be confirmed first. */
@@ -74,7 +72,7 @@ interface SessionRoutesConfig {
 }
 
 export function mountSessionRoutes(opts: SessionRoutesConfig): void {
-    const { router, config, jwt, limiters, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, requireLiveSession, registerCaptcha, sendVerificationMail, mailConfirmationAgain, confirmFirstLimits, mailVerificationLink, answerConfirmFirst } = opts;
+    const { router, config, jwt, limiters, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, requireLiveSession, sendVerificationMail, mailConfirmationAgain, registrationGuards, mailVerificationLink, answerConfirmFirst } = opts;
     const authRepo = config.authRepo;
 
     /**
@@ -505,7 +503,7 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
      * mailed to the address is followed (`/auth/verify-email`), and the answer
      * is `/register`'s, the same whether or not the address has an account.
      */
-    router.post("/anonymous/link", limiters.strict, requireLiveSession, ...confirmFirstLimits, ...(registerCaptcha ? [registerCaptcha] : []), async (c) => {
+    router.post("/anonymous/link", limiters.strict, requireLiveSession, ...registrationGuards, async (c) => {
         const startedAt = Date.now();
         // Gated on the same predicate as `/anonymous`: if anonymous auth is
         // off, any session reaching here predates the switch, and letting it

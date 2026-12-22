@@ -21,6 +21,7 @@ import {
     defaultAuthLimiter,
     notBefore,
     recipientEmailLimiter,
+    recipientEmailTotalLimiter,
     strictAuthLimiter,
     verificationEmailLimiter, requestClientAddress, type AuthLimiters } from "./rate-limiter";
 import { buildCaptchaMiddlewares, type CaptchaConfig } from "./captcha";
@@ -329,6 +330,7 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         default: defaultAuthLimiter,
         strict: strictAuthLimiter,
         recipientEmail: recipientEmailLimiter,
+        recipientEmailTotal: recipientEmailTotalLimiter,
         verificationEmail: verificationEmailLimiter,
         named: createRateLimiter
     };
@@ -636,12 +638,14 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
     }
 
     /**
-     * In front of a confirm-first registration, which mails an address nobody
-     * has to own: limited per address, as the reset and magic-link routes are.
+     * In front of a registration: its captcha, and, where it is confirm-first
+     * and so mails an address nobody has to own, the limits the reset and
+     * magic-link routes have.
      */
-    const confirmFirstLimits: MiddlewareHandler<HonoEnv>[] = config.requireEmailVerification
-        ? [captureRecipientEmail, limiters.recipientEmail]
-        : [];
+    const registrationCaptcha = captcha.register ? [captcha.register] : [];
+    const registrationGuards: MiddlewareHandler<HonoEnv>[] = config.requireEmailVerification
+        ? [captureRecipientEmail, limiters.recipientEmail, ...registrationCaptcha, limiters.recipientEmailTotal]
+        : registrationCaptcha;
 
     /**
      * What a confirm-first registration answers, whether or not the address
@@ -765,7 +769,7 @@ refreshToken };
      * POST /auth/register
      * Create a new account with email/password
      */
-    router.post("/register", limiters.default, ...confirmFirstLimits, ...(captcha.register ? [captcha.register] : []), async (c) => {
+    router.post("/register", limiters.default, ...registrationGuards, async (c) => {
         const startedAt = Date.now();
         const { email, password, displayName } = parseBody(registerSchema, await c.req.json());
 
@@ -1439,14 +1443,16 @@ displayName: user.displayName });
     router.post(
         "/forgot-password",
         limiters.strict,
-        // Per-address as well as per-IP. `strictAuthLimiter` bounds a machine;
-        // an IP is the attacker's to rotate and the mailbox being filled is
-        // not, so without this a distributed run puts an unbounded number of
-        // reset messages into one person's inbox, from this deployment's
-        // domain. See `recipientEmailLimiter`.
+        // Per sender and address, then per address, as well as per-IP.
+        // `strictAuthLimiter` bounds a machine; an IP is the attacker's to
+        // rotate and the mailbox being filled is not, so without this a
+        // distributed run puts an unbounded number of reset messages into one
+        // person's inbox, from this deployment's domain. See
+        // `recipientEmailLimiter`.
         captureRecipientEmail,
         limiters.recipientEmail,
         ...(captcha.forgotPassword ? [captcha.forgotPassword] : []),
+        limiters.recipientEmailTotal,
         async (c) => {
         const startedAt = Date.now();
         const { email } = parseBody(forgotPasswordSchema, await c.req.json());
@@ -2137,10 +2143,9 @@ aal: sessionAal };
         createSessionAndTokens,
         applyTransformHook,
         requireLiveSession,
-        registerCaptcha: captcha.register,
         sendVerificationMail: sendVerificationMailInBackground,
         mailConfirmationAgain,
-        confirmFirstLimits,
+        registrationGuards,
         mailVerificationLink,
         answerConfirmFirst
     });
