@@ -436,7 +436,7 @@ export class RestApiGenerator {
                     operation.onConflict = resolveConflictTarget(
                         operation.onConflict,
                         table,
-                        { where: `Operation ${index}` }
+                        { where: `Operation ${index}`, viewer: batchViewer }
                     );
                 }
             });
@@ -1220,7 +1220,7 @@ export class RestApiGenerator {
         const onConflict = resolveConflictTarget(
             c.req.query(conflictParam),
             table,
-            { where: `\`${conflictParam}\`` }
+            { where: `\`${conflictParam}\``, viewer: requestViewer(c) }
         );
         if (onConflict) assertNoUserUpsert(this.authAdapter, table);
 
@@ -1720,7 +1720,7 @@ export class RestApiGenerator {
             // Checked whether or not `upsert` is set, so naming a target and
             // forgetting the flag is an error rather than a silently ignored
             // field that turns a re-runnable import into a duplicating one.
-            const onConflict = resolveConflictTarget(body.onConflict, table);
+            const onConflict = resolveConflictTarget(body.onConflict, table, { viewer: requestViewer(c) });
             if (onConflict && body.upsert !== true) {
                 throw ApiError.badRequest(
                     "`onConflict` names where an upsert matches, but `upsert` is not set. " +

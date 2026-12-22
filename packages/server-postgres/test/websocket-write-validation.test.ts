@@ -543,6 +543,49 @@ describe("a socket write through a parent's relation, declared with defineTable"
     });
 });
 
+/** `.private()` is a column the API does not have, so an upsert naming one names nothing. */
+describe("a socket upsert on a private column", () => {
+    const people = defineTable("people", {
+        columns: { id: col.serial().primaryKey(), email: col.text().unique(), governmentId: col.text("government_id").unique().private() },
+        rls: "admin-only"
+    });
+    const adapter = fakeAuthAdapter({
+        verifyToken: async (token: string) => ({ uid: `u-${token}`, email: "", roles: [token], isAdmin: false })
+    });
+
+    it("is refused without naming it, and passes for an admin", async () => {
+        jest.clearAllMocks();
+        const writes: unknown[] = [];
+        createPostgresWebSocket({
+            server: {} as Server,
+            realtimeService: fakeSocketRealtime(),
+            driver: {
+                ...fakeDataDriver(),
+                registry: buildTableRegistry({ compiledTables: compileSchema([people]), tables: {} }),
+                save: async (props) => { writes.push(props); return {}; }
+            },
+            authAdapter: adapter
+        });
+        const upsertAs = async (role: string, target: string) => {
+            const handlers: Record<string, (data: string) => unknown> = {};
+            const send = jest.fn<(data: string) => void>();
+            const ws = { send, on: (event: string, cb: (data: string) => unknown) => { handlers[event] = cb; }, readyState: 1, close: jest.fn() };
+            mockWssInstance.on.mock.calls.find((c: unknown[]) => c[0] === "connection")[1](ws, { url: "/", headers: {} });
+            await handlers.message(JSON.stringify({ type: "AUTHENTICATE", requestId: "auth", payload: { token: role } }));
+            await handlers.message(JSON.stringify({ type: "SAVE", requestId: "s", payload: { path: "people", status: "new", upsert: true, onConflict: [target], values: { email: "a@b.c" } } }));
+            return String(send.mock.calls.at(-1)?.[0]);
+        };
+
+        const hidden = await upsertAs("viewer", "governmentId");
+        expect(hidden).toContain("INVALID_CONFLICT_TARGET");
+        expect(hidden.replaceAll("governmentId", "nope")).toBe(await upsertAs("viewer", "nope"));
+        expect(writes).toEqual([]);
+
+        await upsertAs("admin", "governmentId");
+        expect(writes).toHaveLength(1);
+    });
+});
+
 /**
  * The auth collection's rows are the users, and the socket is a door into them
  * too. It asks the auth adapter what `/admin/users` and the data API's REST

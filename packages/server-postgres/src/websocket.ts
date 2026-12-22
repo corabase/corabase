@@ -1769,7 +1769,10 @@ roles: verifiedUser.roles }
                     }
                     const table = driver.registry?.tableAt(request.path)?.descriptor;
                     const onConflict = table
-                        ? resolveConflictTarget(request.onConflict, table, { where: "`onConflict`" })
+                        ? resolveConflictTarget(request.onConflict, table, {
+                            where: "`onConflict`",
+                            viewer: { roles: clientSessions.get(clientId)?.user?.roles ?? ["anon"] }
+                        })
                         : undefined;
                     return { upsert: true, ...(onConflict && { onConflict }) };
                 };
