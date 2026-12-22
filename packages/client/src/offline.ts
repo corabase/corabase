@@ -321,6 +321,62 @@ function dependencyRejected(refused: PendingMutation, error: Error): CorabaseApi
     );
 }
 
+/** A server's refusal, as it is stored until the app has been told of it. */
+interface StoredRefusal {
+    message: string;
+    status?: number;
+    code?: string;
+    details?: unknown;
+    requestId?: string;
+    /** For a write discarded with a refused one: that one's refusal. */
+    cause?: StoredRefusal;
+}
+
+/**
+ * A refused write between leaving the queue and being reported to
+ * `onSyncError`. It takes the queue entry's place in the same step, so a tab
+ * closed in between leaves it for the next one to report.
+ */
+interface RefusedMutation extends PendingMutation {
+    refusal: StoredRefusal;
+}
+
+/**
+ * Where a scope's refused writes wait, in the store's queue area but outside
+ * the scope's own prefix: no version of the SDK takes one for a queued write.
+ */
+const refusedPrefix = (scope: string): string => `~refused|${scope}|`;
+
+const isRefused = (op: PendingMutation): op is RefusedMutation => "refusal" in op;
+
+/** The server's `details` are JSON; anything a store may not take is left out. */
+function storableDetails(details: unknown): unknown {
+    if (details === undefined) return undefined;
+    try {
+        const copy: unknown = JSON.parse(JSON.stringify(details));
+        return copy;
+    } catch {
+        return undefined;
+    }
+}
+
+function storedRefusal(error: Error): StoredRefusal {
+    if (!(error instanceof CorabaseApiError)) return { message: error.message };
+    const { message, status, code, details, requestId, cause } = error;
+    return {
+        message,
+        status,
+        code,
+        details: storableDetails(details),
+        requestId,
+        ...(cause instanceof CorabaseApiError ? { cause: storedRefusal(cause) } : {})
+    };
+}
+
+function refusalError({ message, cause, ...init }: StoredRefusal): CorabaseApiError {
+    return new CorabaseApiError(message, { ...init, cause: cause && refusalError(cause) });
+}
+
 /**
  * A refusal about what a write contains — a field the table no longer
  * has, one the caller may not write, a value a constraint refuses — rather
@@ -457,6 +513,8 @@ const upsertRows = (data: AnyRow, options?: { onConflict?: readonly string[] }):
 interface QueueStep<T> {
     put?: PendingMutation[];
     remove?: string[];
+    /** Writes removed that the app is still to be told about. */
+    refused?: RefusedMutation[];
     result: T;
 }
 
@@ -1005,6 +1063,7 @@ export class OfflineManager {
                 if (options?.orphaned) {
                     if (this.scope === SIGNED_OUT_SCOPE) return;
                     await this.store.clear(`${SIGNED_OUT_SCOPE}|`);
+                    await this.store.clear(refusedPrefix(SIGNED_OUT_SCOPE));
                     // A tab still signed out holds that queue in memory.
                     this.broadcast({ type: "queue" }, SIGNED_OUT_SCOPE);
                     return;
@@ -1012,7 +1071,9 @@ export class OfflineManager {
                 // Anything in flight was read for the rows being thrown away.
                 this.scopeEpoch++;
                 this.renumberedRows.clear();
-                await this.store.clear(`${this.scope}|`);
+                const { scope } = this;
+                await this.store.clear(`${scope}|`);
+                await this.store.clear(refusedPrefix(scope));
                 this.queue = [];
                 this.resetCollections();
                 this.patchStatus({ pending: 0, lastError: undefined });
@@ -2880,7 +2941,7 @@ data: u.data as AnyRow })),
                 this.patchStatus({ pending: queue.length });
                 this.notifyQueue();
                 // Left by an earlier visit: nothing was set in this one to send it.
-                this.ensureReplay();
+                void this.resume();
             }).catch(() => undefined);
         }
         return this.queueLoad;
@@ -2927,9 +2988,12 @@ data: u.data as AnyRow })),
         };
         if (this.shared) {
             const change = (stored: PendingMutation[]) => {
-                const { put, remove } = take(stored.map(hydrateMutation).sort(byMutationId));
+                const { put = [], remove, refused = [] } = take(stored.map(hydrateMutation).sort(byMutationId));
                 return {
-                    put: put?.map((op) => ({ key: prefix + op.mutationId, mutation: dehydrateMutation(op) })),
+                    put: [
+                        ...put.map((op) => ({ key: prefix + op.mutationId, mutation: dehydrateMutation(op) })),
+                        ...refused.map((op) => ({ key: refusedPrefix(ticket.scope) + op.mutationId, mutation: dehydrateMutation(op) }))
+                    ],
                     remove: remove?.map((id) => prefix + id),
                     result: undefined
                 };
@@ -2938,8 +3002,9 @@ data: u.data as AnyRow })),
         } else {
             // Nobody else writes to it, so what is in memory is what is stored.
             const all = this.isCurrent(ticket) ? this.queue : await this.readQueue(prefix);
-            const { put, remove } = take(ids ? all.filter((op) => ids.includes(op.mutationId)) : [...all]);
+            const { put, remove, refused } = take(ids ? all.filter((op) => ids.includes(op.mutationId)) : [...all]);
             for (const op of put ?? []) await this.persistMutation(prefix + op.mutationId, op);
+            for (const op of refused ?? []) await this.persistMutation(refusedPrefix(ticket.scope) + op.mutationId, op);
             for (const id of remove ?? []) await this.store.dequeue(prefix + id);
         }
         if (this.isCurrent(ticket)) this.mirror(entries, step!, ids);
@@ -3319,11 +3384,20 @@ data: u.data as AnyRow })),
         void this.sync().catch(() => undefined);
     }
 
+    /** Finish what a tab now closed left: writes to send, or refusals to report. */
+    private async resume(): Promise<void> {
+        this.ensureReplay();
+        if (!this.autoSync || this.queue.length > 0 || this.scopeHold) return;
+        const left = await this.unreported(this.scope);
+        if (left.length > 0 && !this.disposed) void this.sync().catch(() => undefined);
+    }
+
     private async flush(): Promise<{ flushed: number; remaining: number }> {
         const ticket = this.ticket() ?? await this.nextTicket();
         await this.ensureQueueLoaded();
         // Another tab may have queued or drained work since we last looked.
         await this.reloadQueue();
+        await this.reportRefused(ticket);
         if (this.queue.length === 0) return { flushed: 0, remaining: 0 };
         // A user taken without a session: nobody's credentials are theirs to
         // replay under yet. See `keepLastUser`.
@@ -3977,7 +4051,12 @@ data: u.data as AnyRow })),
                     const changed = rebased.get(next.mutationId);
                     return changed ? { ...next, rollback: { rows: { ...next.rollback?.rows, ...changed } } } : [];
                 }),
-                remove: doomed.map((m) => m.mutationId),
+                // The refused one last: a store that takes them out one by one,
+                // cut short, still has the write that dooms the rest.
+                remove: doomed.map((m) => m.mutationId).reverse(),
+                refused: this.onSyncError
+                    ? doomed.filter((m) => m !== op || report).map((m) => ({ ...m, refusal: storedRefusal(m === op ? error : dependencyRejected(op, error)) }))
+                    : [],
                 result: { doomed, rows }
             };
         });
@@ -4004,6 +4083,38 @@ data: u.data as AnyRow })),
             // A write the app chose to discard is not news to it.
             if (dropped === op && !report) continue;
             callSafely(() => this.onSyncError?.(dropped === op ? error : dependencyRejected(op, error), dropped));
+        }
+        await this.forgetRefused(doomed, ticket);
+    }
+
+    /**
+     * Report the refused writes a tab took out of the queue and was closed, or
+     * signed out, before it could report. Only while holding the replay lock:
+     * without it, the tab that is about to may still be there.
+     */
+    private async reportRefused(ticket: ScopeTicket): Promise<void> {
+        const left = await this.unreported(ticket.scope);
+        if (left.length === 0 || !this.isCurrent(ticket)) return;
+        const queued = new Set(this.queue.map((op) => op.mutationId));
+        for (const { refusal, ...op } of left) {
+            // Still queued, in a store that could not do both at once: the
+            // server is about to judge it again.
+            if (!queued.has(op.mutationId)) callSafely(() => this.onSyncError?.(refusalError(refusal), op));
+        }
+        await this.forgetRefused(left, ticket);
+    }
+
+    /** The refused writes nobody was told about — none on a page with nobody to tell. */
+    private async unreported(scope: string): Promise<RefusedMutation[]> {
+        if (!this.onSyncError) return [];
+        return (await this.readQueue(refusedPrefix(scope)).catch(() => [])).filter(isRefused);
+    }
+
+    private async forgetRefused(ops: PendingMutation[], ticket: ScopeTicket): Promise<void> {
+        if (!this.onSyncError) return;
+        for (const op of ops) {
+            // Kept, it is reported once more, which is better than never.
+            await this.store.dequeue(refusedPrefix(ticket.scope) + op.mutationId).catch(() => undefined);
         }
     }
 
@@ -4231,7 +4342,7 @@ data: u.data as AnyRow })),
         if (!this.autoSync || this.disposed || this.othersQueueTimer !== undefined || this.queue.length === 0) return;
         this.othersQueueTimer = setTimeout(() => {
             this.othersQueueTimer = undefined;
-            this.ensureReplay();
+            void this.resume();
         }, OTHERS_QUEUE_WAIT_MS);
         unref(this.othersQueueTimer);
     }
