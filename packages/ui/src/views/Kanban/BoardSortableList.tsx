@@ -146,9 +146,9 @@ const SortableItem = memo(function SortableItem<T>({
     columnId,
     ItemComponent
 }: SortableItemProps<T>) {
+    // `attributes` is left out, as on the column: the drag is pointer only.
     const {
         setNodeRef,
-        attributes,
         listeners,
         isDragging: isItemBeingDragged,
         transform,
@@ -169,7 +169,7 @@ const SortableItem = memo(function SortableItem<T>({
     }), [transform, transition, isItemBeingDragged]);
 
     return (
-        <div ref={setNodeRef} style={sortableStyle} {...attributes} {...listeners}>
+        <div ref={setNodeRef} style={sortableStyle} {...listeners}>
             <ItemComponent
                 item={item}
                 isDragging={isItemBeingDragged}

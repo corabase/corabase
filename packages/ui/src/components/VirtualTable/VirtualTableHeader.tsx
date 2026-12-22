@@ -163,8 +163,13 @@ export const VirtualTableHeader = React.memo<VirtualTableHeaderProps<Record<stri
                         {AdditionalHeaderWidget &&
                             <AdditionalHeaderWidget onHover={onHover || openFilter}/>}
 
-                        {column.sortable && (sort || hovered || openFilter) &&
-                            <div className="flex-shrink-0 flex items-center">
+                        {/* Drawn while it says something or can be aimed at, and
+                            always there for the keyboard and a screen reader:
+                            out of the layout until its button has the focus. */}
+                        {column.sortable &&
+                            <div className={cls("flex-shrink-0 flex items-center",
+                                !(sort || hovered || openFilter) &&
+                                "absolute opacity-0 pointer-events-none has-[:focus-visible]:static has-[:focus-visible]:opacity-100 has-[:focus-visible]:pointer-events-auto")}>
                                 <Badge color="secondary"
                                     invisible={!sort}>
                                     <IconButton

@@ -46,9 +46,11 @@ export const BoardColumn = memo(function BoardColumn<T>({
     color,
     style
 }: BoardColumnProps<T>) {
+    // `attributes` is left out: it makes the column — its cards and buttons
+    // included — a button and a tab stop, disabled where columns do not reorder,
+    // and says Space picks it up. The board listens for the pointer only.
     const {
         setNodeRef,
-        attributes,
         listeners,
         isDragging: isColumnBeingDragged,
         transform,
@@ -90,7 +92,8 @@ export const BoardColumn = memo(function BoardColumn<T>({
         <div
             ref={setNodeRef}
             style={combinedStyle}
-            {...attributes}
+            role="group"
+            aria-label={title}
             className={columnClassName}
         >
             <div

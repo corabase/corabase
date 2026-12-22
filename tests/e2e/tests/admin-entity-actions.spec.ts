@@ -239,8 +239,8 @@ test.describe("entity actions", () => {
         await openCollection(page, "tickets", "Board");
         await searchForOne(page, subject);
         const card = itemFor(page, ticket.id);
-        const openColumn = page.getByRole("button").filter({ has: page.getByRole("heading", { name: "Open item list" }) });
-        const resolvedColumn = page.getByRole("button").filter({ has: page.getByRole("heading", { name: "Resolved item list" }) });
+        const openColumn = page.getByRole("main").getByRole("group", { name: "Open", exact: true });
+        const resolvedColumn = page.getByRole("main").getByRole("group", { name: "Resolved", exact: true });
         await expect(openColumn.locator(card)).toBeVisible({ timeout: 15_000 });
 
         await card.getByRole("button", { name: "Resolve", exact: true }).click();

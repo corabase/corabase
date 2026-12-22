@@ -52,8 +52,10 @@ const SortableColumnHeader = ({
 }) => {
     const [isPressing, setIsPressing] = useState(false);
 
+    // `attributes` is left out: it makes the header a button and a tab stop and
+    // tells a screen reader to press Space to pick the column up, and the table
+    // listens for the pointer only.
     const {
-        attributes,
         listeners,
         setNodeRef,
         transform,
@@ -122,7 +124,6 @@ const SortableColumnHeader = ({
                 "flex-shrink-0 h-full",
                 column.frozen && "sticky left-0 z-10"
             )}
-            {...attributes}
             {...combinedListeners}
         >
             <VirtualTableHeader

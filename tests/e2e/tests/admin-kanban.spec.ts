@@ -18,9 +18,9 @@ test.beforeEach(({ request }) => {
 });
 test.afterEach(() => rows.cleanUp());
 
-/** A board column, found by its heading ("In Progress item list"). */
+/** A board column, with its cards. */
 const column = (page: Page, title: string) =>
-    page.getByRole("main").getByRole("button").filter({ has: page.getByRole("heading", { name: `${title} item list` }) });
+    page.getByRole("main").getByRole("group", { name: title, exact: true });
 
 /** Drags `card` onto `target` with the pointer, in small steps. */
 async function drag(page: Page, card: Locator, target: Locator): Promise<void> {
