@@ -688,6 +688,7 @@ export const hi: CorabaseTranslations = {
 
     /** Editor image-bubble */
     alt_text: "वैकल्पिक पाठ",
+    key_value_duplicate_key: "\"{{key}}\" कुंजी वाली एक प्रविष्टि पहले से मौजूद है",
     markdown_source_only: "विज़ुअल एडिटर यह पूरा टेक्स्ट नहीं दिखा सकता, इसलिए इसे Markdown के रूप में संपादित किया जाता है।",
     title: "Title",
 
