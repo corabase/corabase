@@ -11,7 +11,7 @@ import { requestClientAddress, type AuthLimiters } from "./rate-limiter";
 import { hashRefreshToken, type JwtService } from "./jwt";
 import type { AuthModuleConfig, CreateSessionAndTokens } from "./routes";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
-import { readRefreshToken, clearRefreshCookie, redactRefreshToken } from "./cookie-utils";
+import { readRefreshTokens, clearRefreshCookie, redactRefreshToken } from "./cookie-utils";
 import { isAnonymousAuthOpen, isSteadyStateRegistrationOpen } from "./registration-policy";
 import { cancelEmailChange, revokeAllSessions } from "./token-revocation";
 import type { resolveAuthHooks } from "./auth-hooks";
@@ -139,13 +139,12 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
     router.post("/logout", async (c) => {
         const body = await c.req.json().catch(() => ({}));
         const parsed = parseBody(logoutSchema, body);
-        const refreshToken = readRefreshToken(c, parsed, config.cookieAuth);
 
         // Whose sign-out this is: the refresh token's row says, and it is what
         // the SDK and the CMS send. Read from the bearer token alone, as it
         // was, `afterLogout` never fired for either of them.
         let signedOutUid: string | undefined;
-        if (refreshToken) {
+        for (const refreshToken of readRefreshTokens(c, parsed, config.cookieAuth)) {
             const tokenHash = await hashRefreshToken(refreshToken);
             // Kill the whole sign-in, not just the token that happened to be
             // presented. Rotation can leave siblings alive (a second tab, a
@@ -153,7 +152,7 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
             // leave the others perfectly usable — a logout that does not log
             // you out is worse than no logout at all.
             const stored = await authRepo.findRefreshTokenByHash(tokenHash).catch(() => null);
-            signedOutUid = stored?.uid;
+            signedOutUid ??= stored?.uid;
             const sessionId = stored?.sessionId;
             if (sessionId && authRepo.revokeRefreshTokenSession) {
                 await authRepo.revokeRefreshTokenSession(sessionId);

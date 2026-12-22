@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import type { HonoEnv } from "../api/types";
 import { decodeProtectedHeader, isExpiredJwtError, jwtRefusal, signJwt, verifyJwt } from "./jwt-crypto";
+import { hashString } from "@corabase/utils";
 import { randomHex, sha256Hex } from "../utils/portable-crypto";
 import { logger } from "../utils/logger";
 // A leaf module (node:path and `@corabase/types` only), so this does not close
@@ -1011,7 +1012,21 @@ export async function verifyAccessToken(token: string): Promise<AccessTokenPaylo
  * see {@link JwtService.getRefreshTokenTtlMs}.
  */
 export function generateRefreshToken(): string {
-    return randomHex(40);
+    const random = randomHex(36);
+    return random + refreshTokenMark(random);
+}
+
+function refreshTokenMark(random: string): string {
+    return hashString(random).toString(16).padStart(8, "0");
+}
+
+/**
+ * Whether a refresh token is from a server that also sets the `__Host-` cookie.
+ * Not a secret: anybody can compute the mark. It says which cookie a browser
+ * holding this token would have it in.
+ */
+export function isMarkedRefreshToken(token: string): boolean {
+    return token.length === 80 && refreshTokenMark(token.slice(0, 72)) === token.slice(72);
 }
 
 /**

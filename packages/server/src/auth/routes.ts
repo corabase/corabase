@@ -40,7 +40,7 @@ import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabas
 import { ADMIN_ROLE, isAdminScope, parseScope } from "@corabase/types";
 import { processAccessControl, type AccessControl } from "./access";
 import type { Context, MiddlewareHandler } from "hono";
-import { readRefreshToken, redactRefreshToken, clearRefreshCookie, refuseForgedSignIn } from "./cookie-utils";
+import { presentedRefreshToken, redactRefreshToken, clearRefreshCookie, refuseForgedSignIn } from "./cookie-utils";
 import { isDeliverableAddress } from "./deliverable-address";
 import { livePendingEmail, mountEmailChangeRoutes } from "./email-change-routes";
 import { createAccountProof, RECENT_SIGN_IN_MS } from "./reauthentication";
@@ -190,9 +190,17 @@ export const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
  * Configuration for httpOnly refresh-token cookies.
  */
 export interface CookieAuthConfig {
-    /** Cookie name (default: "__rb_refresh", also read as "__corabase_refresh"; see `refreshCookieNamesRead`). */
+    /**
+     * Cookie name (default: "__rb_refresh"). Unless `domain` is set or `secure`
+     * is `false`, the token is also set, and trusted first, in a cookie of this
+     * name behind `__Host-`, which no other host can set (default:
+     * "__Host-corabase_refresh").
+     */
     cookieName?: string;
-    /** Cookie domain. Omit to use the current domain. */
+    /**
+     * Cookie domain. Omit to use the current domain. With one set, every app on
+     * a host under it can replace the cookie: trust them all.
+     */
     domain?: string;
     /** Cookie path (default: "/"). */
     path?: string;
@@ -1840,11 +1848,20 @@ message: "Verification email sent" });
         // signed out on every reload.
         //
         // `refreshToken` is already optional under cookieAuth and
-        // `readRefreshToken` already falls back to the cookie; this is only
+        // `presentedRefreshToken` already falls back to the cookie; this is only
         // what makes that reachable.
         const body = await c.req.json().catch(() => ({}));
         const parsed = parseBody(refreshSchema, body);
-        const refreshToken = readRefreshToken(c, parsed, config.cookieAuth);
+        const reuseWindowMs = Math.max(0, config.refreshTokenReuseIntervalSeconds ?? 10) * 1000;
+        const { token: refreshToken, redirect } = await presentedRefreshToken(c, parsed, config.cookieAuth, async token => {
+            const row = await authRepo.findRefreshTokenByHash(await hashRefreshToken(token));
+            if (!row) return null;
+            const superseded = row.rotatedAt ? Date.now() - new Date(row.rotatedAt).getTime() > reuseWindowMs : false;
+            return { sessionId: row.sessionId, usable: !row.revoked && row.expiresAt > new Date() && !superseded };
+        });
+        // 307: the browser sends the same request again, with the cookies it
+        // holds after this answer.
+        if (redirect) return c.body(null, 307, { Location: redirect });
 
         if (!refreshToken) {
             // A probe that presents no token is a visitor with no session, and
@@ -1907,7 +1924,6 @@ message: "Verification email sent" });
         // client that never received the answer — a response lost to a deploy,
         // a suspended laptop, two tabs booting together. Inside the reuse window
         // it earns a fresh token of the same session rather than a 401.
-        const reuseWindowMs = Math.max(0, config.refreshTokenReuseIntervalSeconds ?? 10) * 1000;
         const supersededAt = storedToken.rotatedAt ? new Date(storedToken.rotatedAt) : null;
         if (supersededAt && Date.now() - supersededAt.getTime() > reuseWindowMs) {
             // A token replayed long after it was superseded is either a
