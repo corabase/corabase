@@ -135,6 +135,8 @@ export interface WebhookDispatcherOptions {
 interface DeliveryAttempt {
     result: WebhookDeliveryResult;
     terminal: boolean;
+    /** The receiver did not answer within the timeout. */
+    timedOut?: boolean;
 }
 
 interface QueuedDelivery {
@@ -189,6 +191,16 @@ const QUEUED_RETRY_DELAYS_MS = [
 const QUEUED_MAX_ATTEMPTS = QUEUED_RETRY_DELAYS_MS.length + 1;
 
 /**
+ * After this many queued attempts in a row that ran out of time, a webhook's
+ * receiver is taken to hang: for {@link HANGING_RECEIVER_PAUSE_MS} its
+ * deliveries go back to the queue unsent, and then one of them finds out
+ * whether it answers again. Each would otherwise hold a worker for the whole
+ * timeout, and the deliveries of every other webhook wait behind them.
+ */
+const HANGING_RECEIVER_TIMEOUTS = 3;
+const HANGING_RECEIVER_PAUSE_MS = 30_000;
+
+/**
  * Attempts at a delivery whose webhook nobody knows, about a quarter of an
  * hour: a deploy that adds a webhook is over by then, and after that it was deleted.
  */
@@ -222,6 +234,8 @@ export class WebhookDispatcher {
     private webhooks: WebhookConfig[] = [];
     /** The ids it was given switched off: its own, though nothing is sent to them. */
     private disabled = new Set<string>();
+    /** Queued attempts in a row that timed out, by webhook, and until when it is left alone. */
+    private hanging = new Map<string, { timeouts: number; until: number }>();
     /** Attempts per in-process delivery, the first included. */
     private maxRetries = 3;
     /**
@@ -485,12 +499,33 @@ export class WebhookDispatcher {
                 : new PermanentJobError(message));
         }
 
-        const deliveryId = job.deliveryId ?? context?.id ?? randomUUID();
-        const { result, terminal } = await this.deliver(
-            webhook, job.event, job.payload, context?.attempt ?? 1, deliveryId
-        );
         const attempt = context?.attempt;
         const spent = attempt !== undefined && context?.maxAttempts !== undefined && attempt >= context.maxAttempts;
+        const hangs = this.hanging.get(webhook.id);
+        if (hangs && hangs.timeouts >= HANGING_RECEIVER_TIMEOUTS) {
+            // Never the last attempt: a delivery is not given up untried.
+            if (Date.now() < hangs.until && attempt !== undefined && !spent) {
+                throw new RetryJobError(
+                    `Webhook "${webhook.id}" did not answer within ${this.timeoutMs} ms just now, so this attempt was not made`,
+                    queuedRetryDelay(attempt)
+                );
+            }
+            // This attempt finds out; the others wait for what it finds.
+            hangs.until = Date.now() + this.timeoutMs + HANGING_RECEIVER_PAUSE_MS;
+        }
+
+        const deliveryId = job.deliveryId ?? context?.id ?? randomUUID();
+        const { result, terminal, timedOut } = await this.deliver(
+            webhook, job.event, job.payload, attempt ?? 1, deliveryId
+        );
+        if (timedOut) {
+            this.hanging.set(webhook.id, {
+                timeouts: (this.hanging.get(webhook.id)?.timeouts ?? 0) + 1,
+                until: Date.now() + HANGING_RECEIVER_PAUSE_MS
+            });
+        } else {
+            this.hanging.delete(webhook.id);
+        }
         if (!result.success && (terminal || spent)) result.givenUp = true;
         this.options.onDelivery?.(result);
 
@@ -724,6 +759,7 @@ export class WebhookDispatcher {
                 // A refused destination is a decision, not an outage: the next
                 // two attempts would refuse it identically.
                 terminal: error instanceof BlockedUrlError,
+                timedOut: controller.signal.aborted,
                 result: {
                     webhookId: webhook.id,
                     event,

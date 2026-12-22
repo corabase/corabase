@@ -228,6 +228,10 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
     let claiming: Promise<unknown> | null = null;
     /** The last claim filled every free slot, so more work is probably waiting. */
     let backlog = false;
+    /** How many of {@link active} each task has. */
+    const activeOf = new Map<string, number>();
+    /** A task was left out of the last claim because it has all the slots it may have. */
+    let heldBack = false;
     let reaping = false;
     let draining: Promise<void> | null = null;
 
@@ -430,12 +434,33 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         // them here would dead-letter them before an updated peer got to them.
         // A handler registered after `start()` joins the next claim.
         if (handlers.size === 0) return [];
-        const jobs = await store.claim(free, workerId, [...handlers.keys()]);
-        backlog = jobs.length >= free;
+        const jobs: JobRecord[] = [];
+        const taking = new Map(activeOf);
+        for (;;) {
+            // One slot is always left to the other tasks: jobs that hang, or
+            // that keep coming, would otherwise hold up all the rest.
+            const most = handlers.size > 1 ? Math.max(1, concurrency - 1) : concurrency;
+            const room = [...handlers.keys()].map(task => ({ task, slots: most - (taking.get(task) ?? 0) }));
+            const open = room.filter(({ slots }) => slots > 0);
+            heldBack = open.length < room.length;
+            // No more than every open task may take, so whatever mix comes back
+            // is within bounds; a claim that comes back full is followed by another.
+            const limit = Math.min(free - jobs.length, ...open.map(({ slots }) => slots));
+            if (open.length === 0) {
+                backlog = false;
+                break;
+            }
+            const claimed = await store.claim(limit, workerId, open.map(({ task }) => task));
+            jobs.push(...claimed);
+            for (const { task } of claimed) taking.set(task, (taking.get(task) ?? 0) + 1);
+            backlog = claimed.length >= limit;
+            if (!backlog || jobs.length >= free) break;
+        }
         // Found work: look again soon if it runs out. Found none: wait longer.
         if (jobs.length > 0) idleIntervalMs = pollIntervalMs;
 
         return jobs.map((job) => {
+            activeOf.set(job.task, (activeOf.get(job.task) ?? 0) + 1);
             const run: Promise<void> = runJob(job)
                 .catch((error) => {
                     // A job without a handler here could not be given back. It
@@ -444,9 +469,10 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
                 })
                 .finally(() => {
                     active.delete(run);
+                    activeOf.set(job.task, (activeOf.get(job.task) ?? 1) - 1);
                     // A slot just came free and there is work waiting: take the
                     // next job now, not a poll interval from now.
-                    if (backlog) schedule(0);
+                    if (backlog || heldBack) schedule(0);
                 });
             active.add(run);
             return run;

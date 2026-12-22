@@ -109,7 +109,11 @@ export interface JobQueueOptions {
     enabled?: boolean;
     /** Named handlers. A job whose `task` is not here is left alone, not failed — see the worker. */
     tasks?: Record<string, JobHandler<never>>;
-    /** How many jobs one instance runs at once. Default 5. */
+    /**
+     * How many jobs one instance runs at once. Default 5. When it runs more
+     * than one task, a single task has all of these but one, so that jobs that
+     * hang leave the others a slot.
+     */
     concurrency?: number;
     /**
      * The wait after a look for work that found none — doubled after each
