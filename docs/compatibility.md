@@ -125,7 +125,7 @@ The release script versions every package together, so every package becomes
 | Package | 1.0 promise |
 |---|---|
 | `@corabase/server` | **Frozen**, the curated names below, on the root, `/functions` and `/schema` |
-| `@corabase/server-postgres` | **Frozen**, the curated names below. `@corabase/server-postgres/supabase`, which `cora migrate supabase` runs, is **internal** |
+| `@corabase/server-postgres` | **Frozen**, the curated names below. `@corabase/server-postgres/supabase`, which the CLI's Supabase migration runs, is **internal** |
 | `@corabase/client` | **Frozen**, except the admin-plane SDK (users, keys, backups, schema, cron), which is **experimental** |
 | `@corabase/app` (with `/vitePlugin`) | **Frozen**, the curated names below |
 | `@corabase/cms` | **Frozen**, the curated names below |

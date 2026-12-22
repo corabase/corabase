@@ -1,5 +1,5 @@
 ---
-sourceHash: ad6cf220307aed67
+sourceHash: 67fea7de3bf572c0
 slug: fr/docs/compatibility
 title: Compatibilité
 description: Ce que Corabase garantit d'une version à l'autre et ce qu'il ne garantit pas — les six contrats versionnés, la façon dont chacun échoue et ce qui peut encore changer dans une version mineure.
@@ -142,7 +142,7 @@ en 1.0.0. Le numéro de version est commun ; la promesse ne l'est pas.
 | Paquet | Promesse de la 1.0 |
 |---|---|
 | `@corabase/server` | **Figé** : les noms sélectionnés ci-dessous, à la racine, dans `/functions` et `/schema` |
-| `@corabase/server-postgres` | **Figé** : les noms sélectionnés ci-dessous |
+| `@corabase/server-postgres` | **Figé** : les noms sélectionnés ci-dessous. `@corabase/server-postgres/supabase`, qu'exécute la migration depuis Supabase du CLI, est **interne** |
 | `@corabase/client` | **Figé**, sauf le SDK du plan d'administration (utilisateurs, clés, sauvegardes, schéma, cron), qui est **expérimental** |
 | `@corabase/app` (avec `/vitePlugin`) | **Figé** : les noms sélectionnés ci-dessous |
 | `@corabase/cms` | **Figé** : les noms sélectionnés ci-dessous |
@@ -571,8 +571,8 @@ test qui échoue en cas de rupture :
 | `pnpm check:derived-names` | Chaque nom de colonne, contrainte, jonction, enum et politique dérivé par le framework — et l'assurance que le démarrage et `db push` les dérivent de manière identique |
 | `pnpm rls:check` | Les politiques de sécurité du schéma généré |
 | `pnpm check:api-surface` | Chaque export, et ses membres, des cinq paquets fournis par l'image — `@corabase/server`, `types`, `client`, `common`, `utils` — ainsi que trois sous-chemins, `@corabase/server/functions`, `@corabase/server/schema` et `@corabase/common/migrate`, par rapport aux huit sections de `contracts/server.api.txt`. Ce sont les paquets que `infra/docker/entrypoint.mjs` lie symboliquement sur les propres copies d'un bundle déployé ; supprimer un export de l'un d'eux n'est donc pas une simple erreur de compilation — c'est un échec au démarrage sur tout le parc, lors d'un déploiement non sollicité |
-| `pnpm check:surfaces` | Une référence par surface publique dans `contracts/surfaces/` : `http.txt` (routes, noms de requête, codes d'erreur), `wire.txt` (en-têtes, cookies, trames de socket, rôles), `cli.txt` (commandes et options), `config.txt` (clés de `corabase.json`), `env.txt` (variables d'environnement) et `deprecated.txt` (alias que les éditeurs ne voient pas), qui doit rester vide et échoue lorsqu'il ne l'est pas. Pour les autres, une suppression échoue, en local et en CI, jusqu'à ce qu'elle soit enregistrée volontairement ; un ajout est écrit dans le fichier et signalé par un avertissement en CI. Voir [Pas encore sous contrôle automatisé](#pas-encore-sous-contrôle-automatisé) |
-| `pnpm check:surfaces:exports` | Les exports `.d.ts` compilés de `@corabase/app`, `cms`, `server-postgres`, `studio` et `ui`, par rapport à `contracts/surfaces/exports.txt`, appliquée comme ci-dessus. Il s'exécute après le build et refuse un `dist` périmé |
+| `pnpm check:surfaces` | Une référence par surface publique dans `contracts/surfaces/` : `http.txt` (routes, noms de requête, codes d'erreur), `wire.txt` (en-têtes, cookies, trames de socket, rôles, les fonctions SQL `cora.*`, préfixes des clés d'API), `cli.txt` (commandes et options), `config.txt` (clés de `corabase.json`), `env.txt` (variables d'environnement) et `deprecated.txt` (alias que les éditeurs ne voient pas), qui doit rester vide et échoue lorsqu'il ne l'est pas. Pour les autres, une suppression échoue, en local et en CI, jusqu'à ce qu'elle soit enregistrée volontairement ; un ajout est écrit dans le fichier et signalé par un avertissement en CI. Voir [Pas encore sous contrôle automatisé](#pas-encore-sous-contrôle-automatisé) |
+| `pnpm check:surfaces:exports` | Les exports `.d.ts` compilés de `@corabase/app`, `cms`, `server-postgres`, `studio` et `ui`, par rapport à `contracts/surfaces/exports.txt`, et chaque export JavaScript des cinq paquets que fournit l'image, y compris les noms masqués dans leurs types, par rapport à `runtime-exports.txt`. Appliquée comme ci-dessus. Il s'exécute après le build et refuse un `dist` périmé |
 | `pnpm test:gates` | Les propres tests des barrières de validation, sur des fixtures — quatre-vingts fichiers, parmi lesquels `check:api-surface` et la vérification de saut de version ci-dessous — afin qu'une barrière qui cesserait de détecter ce qu'elle protège échoue ici. `check:api-surface` a passé toute son existence sans pouvoir détecter la disparition d'un membre de `const corabase` |
 | `node tooling/scripts/check-release-bump.mjs` | Vérifie que le niveau d'incrémentation de version sous lequel une release est publiée correspond à ce que la release a modifié sur les références ci-dessus — exécuté par `publish.yml` avant que le changelog ne soit gravé |
 | CI saas | Le plan de contrôle compilé contre la branche `main` de ce dépôt, sur ses propres pushs et chaque nuit |
@@ -592,7 +592,10 @@ voie un engagement implicite :
   de `corabase.json`, des variables d'environnement ou des exports des paquets
   d'administration. Une modification du corps d'une réponse n'est toujours interceptée
   que par une suite e2e qui se trouve le lire, sauf l'enveloppe d'erreur et la trame
-  d'erreur du socket, qui ont un JSON Schema.
+  d'erreur du socket, qui ont un JSON Schema. Ce qu'une commande du CLI affiche avec
+  `--json` en cas de succès et les colonnes des tables `cora` n'ont pas non plus de référence.
+- **`data:stage` et l'option `admitScopes` de `defineFunction` sont expérimentaux.** Ils servent
+  à la file de validation, qui n'est pas encore publiée, et peuvent encore être renommés.
 - **Les correctifs ne concernent que la dernière version mineure.** Aucune version
   mineure plus ancienne ne reçoit de correctifs, y compris de sécurité. La période de
   dépréciation est la règle des deux versions décrite dans

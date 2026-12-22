@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import type { Context } from "hono";
+import { hashString } from "@corabase/utils";
 import { AUTH_FLOW_HEADER, type AuthResponsePayload } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
 import type { CookieAuthConfig } from "./routes";
@@ -32,7 +32,7 @@ export const NEXT_REFRESH_COOKIE_NAME = "__corabase_refresh";
 function defaultCookieName(): string {
     const devProject = process.env.CORABASE_DEV_PROJECT_ROOT;
     if (!devProject || process.env.NODE_ENV === "production") return DEFAULT_REFRESH_COOKIE_NAME;
-    return `${DEFAULT_REFRESH_COOKIE_NAME}_${createHash("sha256").update(devProject).digest("hex").slice(0, 8)}`;
+    return `${DEFAULT_REFRESH_COOKIE_NAME}_${hashString(devProject).toString(16).padStart(8, "0")}`;
 }
 
 /**

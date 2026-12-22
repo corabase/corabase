@@ -85,7 +85,7 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **`DatabaseOf<typeof schema>` names a derived foreign key as the server does.** A relation `author_two` was typed `author_twoId` where the server serves `authorTwoId`. A name the server changes in a way a type cannot follow (`children`, `media`, `data`, `people`, `campus`, `URLRef`) has no typed key any more, instead of one the server refuses, so code that spells it stops compiling: give the relation a `localKey`, or declare the column.
 
 - **Every `?or=`, `?and=` and `?not=` group in a request applies.** They are joined with AND, and a parameter sent twice counts twice. Only one used to apply (`or` won over `and`, and both over `not`), so `?or=(…)&not=(…)` answered the rows the `not` excluded. A request that sent two groups gets fewer rows.
-- **A `.rollup()` of a column only some roles may read needs a `read` list of its own.** The total was served to every reader of the parent table. The schema is refused when it compiles, with the column to add `.access({ read: [...] })` to.
+- **A `.rollup()` of a column only some roles may read needs its own list of readers.** The total was served to every reader of the parent table. The schema is refused when it compiles, with the column to add `.access({ read: [...] })` to.
 - **Also gone from the published types:** `CorabaseWebSocketClient` (`@corabase/client`; use `client.ws`), `LEGACY_SIMULATED_CONTEXT_HEADER` (`@corabase/types`), `ShutdownHandlerOptions.exit`, and the `corsHandled`, `functionsSelection`, `functionsUpstream`, `provisionSchema`, `provisioningDriverResult` and `runtimeVersion` options the runtime passes itself. The `x-rebase-simulated-context` response header is no longer sent; read `x-corabase-simulated-context`.
 
 ### Added
@@ -154,7 +154,7 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 
 ### Fixed
 
-- **A `$ref` in `_batch` to a value the caller sees masked is a 400.** It stored the mask (`****34`) in the other row as if it were the value.
+- **A batch write that refers to a value the caller sees masked is a 400.** It stored the mask (`****34`) in the other row as if it were the value.
 - **Linking a row that is not there through a `hasMany` is refused.** `PATCH /owners/1 { docs: [1, 99] }` answered 200 and linked nothing for 99. It is a 404 naming the row, or a 403 when a policy refuses the link, and the links stay as they were, as `hasOne` already did.
 - **A hook that refuses one row of a bulk or `_batch` write answers with its own status, not 500.** The error naming the row kept the hook's message and code and lost its status, so a rule saying no read as the server failing.
 - **Two projects under `cora dev` no longer sign each other out.** A browser shares cookies between all ports of `localhost`, and every project named its refresh cookie `__rb_refresh`, so signing in to one replaced the other's session and its next reload showed the sign-in screen. Under `cora dev` the default name now carries a hash of the project's path. Deployments, and an app that sets `cookieName`, keep their name. Development asks for one more sign-in after the upgrade.
