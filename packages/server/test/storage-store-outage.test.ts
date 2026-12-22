@@ -196,6 +196,7 @@ describe("a store that refuses or drops", () => {
     it.each([
         ["a reset under the AWS SDK", Object.assign(new Error("read ECONNRESET"), { name: "TimeoutError", code: "ECONNRESET" })],
         ["a refused connection", Object.assign(new Error("connect ECONNREFUSED 10.0.0.4:9000"), { code: "ECONNREFUSED" })],
+        ["a process with no file descriptor left", Object.assign(new Error("connect EMFILE 10.0.0.4:9000 - Local (undefined:undefined)"), { code: "EMFILE" })],
         ["S3's own 500", Object.assign(new Error("We encountered an internal error."), { name: "InternalError", $metadata: { httpStatusCode: 500 } })],
         ["Google's 503", Object.assign(new Error("backendError"), { code: 503 })],
         ["a failure inside fetch", new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo"), { code: "ENOTFOUND" }) })]
@@ -203,7 +204,7 @@ describe("a store that refuses or drops", () => {
         const answer = storeUnavailableOr(error, "S3 bucket \"files\"");
 
         expect(answer).toMatchObject({ statusCode: 503, code: "STORAGE_UNAVAILABLE" });
-        expect(answer instanceof Error && answer.message).not.toMatch(/ECONN|10\.0\.0\.4|backendError|internal error/);
+        expect(answer instanceof Error && answer.message).not.toMatch(/ECONN|EMFILE|10\.0\.0\.4|backendError|internal error/);
     });
 
     it.each([

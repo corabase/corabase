@@ -52,7 +52,7 @@ const UNAVAILABLE_NAMES = new Set([
     "TimeoutError", "RequestTimeout", "RequestTimeoutException", "SlowDown", "ServiceUnavailable", "InternalError",
     "Throttling", "ThrottlingException", "TooManyRequestsException", "RequestLimitExceeded",
     "ECONNREFUSED", "ECONNRESET", "ECONNABORTED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "ETIMEDOUT",
-    "EPIPE", "ERR_STREAM_PREMATURE_CLOSE", "ABORT_ERR"
+    "EMFILE", "ENFILE", "EPIPE", "ERR_STREAM_PREMATURE_CLOSE", "ABORT_ERR"
 ]);
 
 function field(error: object, name: string): unknown {
