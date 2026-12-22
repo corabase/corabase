@@ -469,17 +469,21 @@ export async function runPipelinedTransaction<T, TSchema extends Record<string, 
     const schema = schemaConfigOf(db as NodePgDatabase<Record<string, unknown>>) as RelationalSchemaConfig<ExtractTablesWithRelations<TSchema>> | undefined;
     const session = new NodePgSession(sessionClient, dialect, schema);
     const tx = new NodePgTransaction<TSchema, ExtractTablesWithRelations<TSchema>>(dialect, session, schema);
+    // A client that could not even roll back is closed, not handed to the next request.
+    let broken = false;
     try {
         let result: T;
         try {
             result = await currentTransaction.run(transaction, () => work(tx));
         } catch (error) {
-            await transaction.rollback();
+            // What failed is what the caller is told, not that the connection
+            // it took down could not be asked to roll back.
+            await transaction.rollback().catch(() => { broken = true; });
             throw error;
         }
         await transaction.commit();
         return result;
     } finally {
-        client.release();
+        client.release(broken);
     }
 }

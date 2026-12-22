@@ -2,7 +2,7 @@ import { Pool, type PoolConfig } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { logger } from "@corabase/server";
-import { guardPoolAgainstDirtyRelease, pinSearchPath, cappedPoolMax, defaultPoolTimeouts, trackPoolDemand } from "./connection";
+import { guardPoolAgainstDirtyRelease, keepPoolThroughLostConnections, pinSearchPath, cappedPoolMax, defaultPoolTimeouts, trackPoolDemand } from "./connection";
 import { reportPoolError } from "./pool-disconnects";
 
 export class DatabasePoolManager {
@@ -65,6 +65,7 @@ export class DatabasePoolManager {
         // Prevent idle client errors from crashing the Node.js process
         pool.on("error", (err) => reportPoolError(`DatabasePoolManager:${databaseName}`, err));
         guardPoolAgainstDirtyRelease(pool, `pg-pool:${databaseName}`);
+        keepPoolThroughLostConnections(pool, `pg-pool:${databaseName}`);
         trackPoolDemand(pool, config, `database "${databaseName}" pool`, 10);
 
         this.pools.set(databaseName, pool);

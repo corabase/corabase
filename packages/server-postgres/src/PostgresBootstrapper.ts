@@ -65,7 +65,7 @@ import type { RuntimeTable } from "./model/runtime-table";
 import { createChannelBus, resolveChannelBusSetting } from "./services/channel-bus";
 import { CORABASE_SCHEMA, declaredDatabaseRls, declaredRlsPolicyShape, isChannelBusInstance } from "@corabase/types";
 import { configureUnknownFilterFields, type UnknownFilterFieldsMode } from "./utils/drizzle-conditions";
-import { isPooledPool, closeWithPool } from "./connection";
+import { isPooledPool, closeWithPool, keepPoolThroughLostConnections } from "./connection";
 import { labelConnectionDemand, readConnectionLimits, watchConnectionBudget } from "./connection-budget";
 import { ReadRouter, readReplicaLagMs, readRoutingOptionsFromEnv, sameDatabaseTarget, type ReadRoutingOptions } from "./read-routing";
 import { ensurePooledRoleDefaults } from "./pooled-database";
@@ -822,6 +822,8 @@ async function openDriver(
     const rawClient = (connection && typeof connection === "object" && "$client" in connection
         ? (connection as Record<string, unknown>).$client
         : connection) as import("pg").Pool;
+    // The application may have made this pool itself.
+    keepPoolThroughLostConnections(rawClient);
 
     // ── 0.40: the `rebase` schema becomes `cora` ──────────────────────
     // Before anything reads either schema: a database provisioned by 0.39 or

@@ -358,6 +358,67 @@ export function guardPoolAgainstDirtyRelease(pool: Pool, label: string): void {
     });
 }
 
+/** Pools {@link keepPoolThroughLostConnections} already listens to. */
+const keptPools = new WeakSet<object>();
+
+/** A pg-pool of any copy of the library: an application may bring its own. */
+function isPoolEmitter(value: unknown): value is Pick<Pool, "on" | "listenerCount"> {
+    return typeof value === "object" && value !== null && "totalCount" in value
+        && "on" in value && typeof value.on === "function"
+        && "listenerCount" in value && typeof value.listenerCount === "function";
+}
+
+/**
+ * SQLSTATEs Postgres ends the session with, for a server whose messages are
+ * translated and whose severity then is too: the shutdowns, and the timeouts
+ * on an idle session, an idle transaction and a whole transaction.
+ */
+const SESSION_ENDED_SQLSTATES = new Set(["57P01", "57P02", "57P03", "57P05", "25P03", "25P04"]);
+
+/** Whether this error is the last thing the server says on its connection. */
+function endsSession(error: { severity?: string; code?: string }): boolean {
+    return error.severity === "FATAL" || error.severity === "PANIC"
+        || (error.code !== undefined && SESSION_ENDED_SQLSTATES.has(error.code));
+}
+
+/**
+ * Keep the process alive, and its requests answered, when a connection drops
+ * while a request holds it.
+ *
+ * pg-pool takes its own `error` listener off a client it hands out, and a
+ * client whose connection drops between two statements emits `error`. With
+ * nobody listening that is an uncaught exception, so a database restart ended
+ * the server. Heard here, the client is marked unusable by pg: whoever holds
+ * it gets the error from its next query, and pg-pool drops it on release.
+ *
+ * When the server says it is ending the session, the socket is closed at once
+ * rather than when its close arrives: the holder's `ROLLBACK` is otherwise
+ * queued behind an answer that will never come, and a close that is late or
+ * lost holds the request, and the connection, with it.
+ *
+ * One listener per client for as long as it lives, whoever checks it out: this
+ * package, drizzle's own transactions, or code that was given the pool. On
+ * `acquire`, which also reaches the clients a pool opened before it came here.
+ *
+ * A pool with no `error` listener of its own ends the process the same way
+ * when an idle connection drops, so an application's gets one.
+ */
+export function keepPoolThroughLostConnections(pool: unknown, label = "pg-pool"): void {
+    if (!isPoolEmitter(pool) || keptPools.has(pool)) return;
+    keptPools.add(pool);
+    const heard = new WeakSet<object>();
+    pool.on("acquire", (client) => {
+        if (heard.has(client)) return;
+        heard.add(client);
+        client.on("error", (err) => logger.debug(`[${label}] A connection was lost`, { detail: err.message }));
+        // After pg's own listener, which hands the error to the query it answers.
+        client.connection?.on("errorMessage", (error: { severity?: string; code?: string }) => {
+            if (endsSession(error)) client.connection?.stream.destroy();
+        });
+    });
+    if (pool.listenerCount("error") === 0) pool.on("error", (err) => reportPoolError(label, err));
+}
+
 /** What {@link createPostgresDatabaseConnection} opens. */
 export interface PostgresConnectionOptions {
     /** The Postgres connection URL. */
@@ -420,6 +481,7 @@ export function createPostgresDatabaseConnection(options: PostgresConnectionOpti
         }
     });
     guardPoolAgainstDirtyRelease(pool, "pg-pool");
+    keepPoolThroughLostConnections(pool, "pg-pool");
 
     // Create drizzle instance — pass schema when available to enable db.query relational API
     const db = schema ? drizzle(pool, { schema }) : drizzle(pool);
@@ -473,6 +535,7 @@ export function createDirectDatabaseConnection(options: PostgresSecondaryConnect
 
     pool.on("error", (err) => reportPoolError("pg-direct-pool", err));
     guardPoolAgainstDirtyRelease(pool, "pg-direct-pool");
+    keepPoolThroughLostConnections(pool, "pg-direct-pool");
 
     const db = schema ? drizzle(pool, { schema }) : drizzle(pool);
 
@@ -503,6 +566,7 @@ export function createReadReplicaConnection(options: PostgresSecondaryConnection
 
     pool.on("error", (err) => reportPoolError("pg-replica-pool", err));
     guardPoolAgainstDirtyRelease(pool, "pg-replica-pool");
+    keepPoolThroughLostConnections(pool, "pg-replica-pool");
 
     const db = schema ? drizzle(pool, { schema }) : drizzle(pool);
 

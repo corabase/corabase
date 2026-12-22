@@ -116,6 +116,7 @@ export async function detectToolMajor(bin: string): Promise<number | null> {
 export async function getServerVersionMajor(connectionString: string): Promise<number | null> {
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     await client.connect();
     try {
         const res = await client.query("SHOW server_version_num");
@@ -499,6 +500,7 @@ export async function applyGlobals(
 ): Promise<{ applied: number; skipped: number }> {
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     await client.connect();
     try {
         return await applyGlobalsWith(
@@ -678,6 +680,7 @@ export async function findCleanExtras(connectionString: string, objects: DumpObj
     const { routines, types } = objects;
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     try {
         await client.connect();
     } catch (err) {
@@ -848,6 +851,7 @@ export async function findRestoreConflicts(connectionString: string, objects: Du
     if (schemas.length === 0 && objects.tables.length === 0) return [];
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     try {
         await client.connect();
     } catch (err) {
@@ -900,6 +904,7 @@ export async function ensureDatabaseExists(
     const parsed = new URL(adminConnectionString);
     parsed.pathname = "/postgres";
     const client = new Client({ connectionString: parsed.toString() });
+    client.on("error", () => undefined);
     await client.connect();
     try {
         const existing = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [dbName]);
