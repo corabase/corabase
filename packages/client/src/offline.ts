@@ -689,6 +689,8 @@ export class OfflineManager {
     private readonly connectivity: ConnectivityMonitor;
     private readonly keepLastUser: boolean;
     private readonly replayBatchSize: number;
+    /** False with `syncIntervalMs: 0`: nothing replays unless it is told to. */
+    private readonly autoSync: boolean;
 
     private scope = SIGNED_OUT_SCOPE;
     /**
@@ -762,6 +764,8 @@ export class OfflineManager {
     /** Serializes enqueues so concurrent writes keep the order the app made them. */
     private enqueueChain: Promise<unknown> = Promise.resolve();
     private flushPromise?: Promise<{ flushed: number; remaining: number }>;
+    /** The user {@link flushPromise} replays for, once that is known. */
+    private flushScope?: string;
     private queueListeners = new Set<(count: number) => void>();
     private statusListeners = new Set<(status: OfflineStatus) => void>();
     private observers = new Map<string, Set<Observer>>();
@@ -790,6 +794,7 @@ export class OfflineManager {
         this.createInner = createInner;
 
         const maxBackoffMs = config.syncIntervalMs ?? 60_000;
+        this.autoSync = maxBackoffMs > 0;
         this.connectivity = new ConnectivityMonitor({
             maxBackoffMs: Math.max(1_000, maxBackoffMs),
             // With no retry timer nothing would ever reopen the window, so a
@@ -804,7 +809,11 @@ export class OfflineManager {
         this.connectivity.onOnline = () => { void this.sync().catch(() => undefined); };
         this.connectivity.onChange((online) => {
             this.patchStatus({ online });
-            if (online) this.revalidateAll();
+            if (!online) return;
+            this.revalidateAll();
+            // Whatever found the connection back also cancelled the retry that
+            // was waiting for it.
+            this.ensureReplay();
         });
         this.currentStatus.online = this.connectivity.isOnline();
 
@@ -2722,6 +2731,7 @@ data: u.data as AnyRow })),
                     m.collection === mutation.collection && m.type === "create"
                     && m.id === mutation.id && m.generatedId === true
                     && m.sent === undefined
+                    this.ensureReplay();
                     && !this.inFlight.has(m.mutationId));
                 if (hasPendingCreate) {
                     const doomed = this.queue.filter((m) =>
@@ -2768,6 +2778,7 @@ data: u.data as AnyRow })),
         storage.persist().then((persisted) => this.patchStatus({ persisted }), () => undefined);
     }
 
+            this.ensureReplay();
     /** The queue's row ids for one table — see {@link pendingIndex}. */
     private pendingIds(slug: string): PendingIds | undefined {
         if (!this.pendingIndex) {
@@ -2866,11 +2877,31 @@ data: u.data as AnyRow })),
     // ─── Replay ──────────────────────────────────────────────────────────────
 
     sync(): Promise<{ flushed: number; remaining: number }> {
-        if (this.flushPromise) return this.flushPromise;
+        if (this.flushPromise) {
+            // One still running for a user who has since signed out says
+            // nothing about the queue of the one signed in now.
+            if (this.flushScope === undefined || this.flushScope === this.scope) return this.flushPromise;
+            const next = () => this.sync();
+            return this.flushPromise.then(next, next);
+        }
+        this.connectivity.retryStarted();
         // The lock is per user, so it is taken once the user is known.
-        const run = () => this.withLock(() => this.flush());
+        const run = () => {
+            this.flushScope = this.scope;
+            return this.withLock(() => this.flush());
+        };
         this.flushPromise = (this.scopeHold ? this.scopeKnown().then(run) : run())
-            .finally(() => { this.flushPromise = undefined; });
+            .catch((error: unknown) => {
+                // Not the server's answer: the replay itself failed, and would
+                // again at once.
+                if (!this.connectivity.retryScheduled()) this.connectivity.deferRetry();
+                throw error;
+            })
+            .finally(() => {
+                this.flushPromise = undefined;
+                this.flushScope = undefined;
+                this.ensureReplay();
+            });
         return this.flushPromise;
     }
 
@@ -2895,6 +2926,26 @@ data: u.data as AnyRow })),
         // in this drain, they go one at a time — see `replayBatchSize`.
         const unbatched = new Set<string>();
         try {
+    /**
+     * See to it that what is queued gets sent. Called wherever a write can be
+     * left waiting with nothing to wake it: one that joined the queue while
+     * online (behind a write to the same row) as the replay it was waiting for
+     * ended, a replay that ended with something queued since, and a connection
+     * found back by a request other than a replay.
+     *
+     * Does nothing when something already will: a replay running, a retry
+     * scheduled, or, while offline, the retry or the `online` event that ends
+     * the outage.
+     */
+    private ensureReplay(): void {
+        if (!this.autoSync || this.disposed || this.flushPromise) return;
+        if (this.scopeHold || this.unverified || this.queue.length === 0) return;
+        if (this.connectivity.retryScheduled() || !this.connectivity.shouldAttempt()) return;
+        // Waits for a newer version of the SDK, which no replay here can be.
+        if ((this.queue[0].schemaVersion ?? 1) > QUEUE_SCHEMA_VERSION) return;
+        void this.sync().catch(() => undefined);
+    }
+
             // Stops at a change of user: the queue in memory is theirs now.
             while (this.queue.length > 0 && !this.disposed && this.isCurrent(ticket)) {
                 const op = this.queue[0];

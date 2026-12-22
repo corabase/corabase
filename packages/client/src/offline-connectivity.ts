@@ -214,8 +214,16 @@ export class ConnectivityMonitor {
         return this.now() >= this.retryAt;
     }
 
-    /** A request reached the server. */
+    /**
+     * A request reached the server.
+     *
+     * While already online, a retry that is waiting is left to come due, at
+     * the pace its backoff reached. It was set for a queued write the server
+     * was too busy for, and some other request getting through does not send
+     * that write: cancelled here, nothing was left to send it at all.
+     */
     markSuccess(): void {
+        if (this.state === "online" && this.timer !== undefined) return;
         this.backoffMs = this.initialBackoffMs;
         this.retryAt = 0;
         this.clearPendingTimer();
@@ -239,6 +247,16 @@ export class ConnectivityMonitor {
         const delay = Math.max(0, this.retryAt - this.now());
         this.backoffMs = Math.min(this.maxBackoffMs, this.backoffMs * 2);
         this.scheduleRetry(delay);
+    }
+
+    /** Whether {@link onRetryDue} is going to be called. */
+    retryScheduled(): boolean {
+        return this.timer !== undefined;
+    }
+
+    /** The retry that was waited for is happening now. Its outcome decides the next. */
+    retryStarted(): void {
+        this.clearPendingTimer();
     }
 
     /** Milliseconds until the next attempt is allowed; 0 when one is allowed now. */
