@@ -213,3 +213,40 @@ describe("UserSettingsView session revoke", () => {
         expect(screen.getByText("Tablet")).toBeInTheDocument();
     });
 });
+
+/**
+ * The photo field is empty for anyone without a photo. Sent as it stood, it
+ * was refused as an invalid URL, so such a user could not save their name.
+ */
+describe("UserSettingsView profile", () => {
+    async function save(photoURL: string | null, edit?: string) {
+        const updateProfile = jest.fn(async () => undefined);
+        const authController = {
+            ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com", displayName: "Me", photoURL }) }),
+            updateProfile
+        };
+        render(
+            <AuthControllerContext.Provider value={authController}>
+                <UserSettingsView/>
+            </AuthControllerContext.Provider>
+        );
+        fireEvent.change(screen.getByLabelText("display_name"), { target: { value: "Ann" } });
+        if (edit !== undefined) fireEvent.change(screen.getByLabelText("photo_url"), { target: { value: edit } });
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "save_profile" }));
+        });
+        return updateProfile;
+    }
+
+    it("saves a name without sending a photo the user does not have", async () => {
+        expect(await save(null)).toHaveBeenCalledWith("Ann", undefined);
+    });
+
+    it("sends the photo a user has", async () => {
+        expect(await save("https://corp.com/me.png")).toHaveBeenCalledWith("Ann", "https://corp.com/me.png");
+    });
+
+    it("sends an empty photo when the user removes theirs", async () => {
+        expect(await save("https://corp.com/me.png", "")).toHaveBeenCalledWith("Ann", "");
+    });
+});

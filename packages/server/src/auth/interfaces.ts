@@ -44,7 +44,8 @@ export interface CreateUserData {
     email: string;
     passwordHash?: string;
     displayName?: string;
-    photoUrl?: string;
+    /** `null` on an update removes the photo. */
+    photoUrl?: string | null;
     emailVerified?: boolean;
     isAnonymous?: boolean;
     metadata?: Record<string, unknown>;

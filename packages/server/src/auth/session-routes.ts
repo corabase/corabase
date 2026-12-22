@@ -127,7 +127,8 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
 
     const updateProfileSchema = z.object({
         displayName: z.string().max(255).optional(),
-        photoURL: z.string().url().max(2048).optional()
+        // Null or empty is no photo: a form field left blank, or cleared.
+        photoURL: z.union([z.literal(""), z.string().url().max(2048)]).nullable().optional()
     });
 
     const findUserSchema = z.object({
@@ -361,7 +362,7 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
 
         const updatedUser = await authRepo.updateUser(userCtx.uid, {
             displayName: displayName !== undefined ? displayName : undefined,
-            photoUrl: photoURL !== undefined ? photoURL : undefined
+            photoUrl: photoURL === undefined ? undefined : photoURL || null
         });
 
         if (!updatedUser) {

@@ -30,7 +30,7 @@ interface SessionInfo {
 
 interface ExtendedAuthController {
     user: { displayName?: string | null; photoURL?: string | null; email?: string | null; pendingEmail?: string | null } | null;
-    updateProfile?: (displayName: string, photoURL: string) => Promise<void>;
+    updateProfile?: (displayName: string, photoURL?: string) => Promise<void>;
     changePassword?: (oldPassword: string, newPassword: string) => Promise<void>;
     changeEmail?: (newEmail: string) => Promise<{ pendingEmail: string; expiresAt: string }>;
     fetchSessions?: () => Promise<SessionInfo[]>;
@@ -94,7 +94,9 @@ export function UserSettingsView() {
         setProfileError(null);
         try {
             if (authController.updateProfile) {
-                await authController.updateProfile(displayName, photoURL);
+                // Omitted when there is none and there was none, which every
+                // server accepts; empty removes the photo there was.
+                await authController.updateProfile(displayName, photoURL || (user?.photoURL ? "" : undefined));
             } else {
                 throw new Error("updateProfile not implemented in this auth controller.");
             }
