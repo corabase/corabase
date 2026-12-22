@@ -47,7 +47,8 @@ type VirtualTableHeaderProps<M extends object> = {
      */
     sortPosition?: number;
     onFilterUpdate: (column: VirtualTableColumn, filterForProperty?: [VirtualTableWhereFilterOp, unknown]) => void;
-    onClickResizeColumn?: (columnIndex: number, column: VirtualTableColumn) => void;
+    /** `clientX` is where the pointer took hold of the edge. */
+    onClickResizeColumn?: (columnIndex: number, column: VirtualTableColumn, clientX: number) => void;
     createFilterField?: (props: FilterFormFieldProps<unknown>) => React.ReactNode;
     AdditionalHeaderWidget?: (props: { onHover: boolean }) => React.ReactNode;
     isDragging?: boolean;
@@ -102,7 +103,7 @@ export const VirtualTableHeader = React.memo<VirtualTableHeaderProps<Record<stri
         }, [column, onFilterUpdate]);
 
         const thisColumnIsResizing = isResizingIndex === columnIndex;
-        const anotherColumnIsResizing = isResizingIndex !== columnIndex && isResizingIndex > 0;
+        const anotherColumnIsResizing = isResizingIndex !== columnIndex && isResizingIndex >= 0;
 
         const hovered = !anotherColumnIsResizing && (onHover || thisColumnIsResizing);
 
@@ -254,7 +255,7 @@ export const VirtualTableHeader = React.memo<VirtualTableHeaderProps<Record<stri
                         onPointerDown={(e) => {
                             e.stopPropagation();
                             if (onClickResizeColumn) {
-                                onClickResizeColumn(columnIndex, column);
+                                onClickResizeColumn(columnIndex, column, e.clientX);
                             }
                         }}
                     />}
