@@ -58,4 +58,19 @@ describe("the modules an app's require serves", () => {
         expect(loaded.error).toBeUndefined();
         expect(typeof loaded.Component).toBe("function");
     });
+
+    it("runs an app's code as one script however often it is opened: a saved app's frame runs no second", () => {
+        const code = "exports.default = function Again() { return null; }";
+        const made = jest.spyOn(document, "createElement");
+        try {
+            const first = loadApp(code);
+            const second = loadApp(code);
+            expect(made.mock.calls.filter(([name]) => name === "script")).toHaveLength(1);
+            // Each opening is a module of its own.
+            expect(typeof second.Component).toBe("function");
+            expect(second.Component).not.toBe(first.Component);
+        } finally {
+            made.mockRestore();
+        }
+    });
 });

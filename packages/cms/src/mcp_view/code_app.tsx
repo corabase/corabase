@@ -87,6 +87,9 @@ const APP_SOURCE_URL = "corabase-app.js";
 
 let loads = 0;
 
+/** Each app's code once evaluated: the admin panel's frame runs no second script after the app's first. */
+const evaluated = new Map<string, { factory: AppFactory; lineOffset: number }>();
+
 /**
  * The app's module as a function, and how many lines its code sits below
  * the line the model wrote.
@@ -97,6 +100,14 @@ let loads = 0;
  * puts the code two lines down.
  */
 function evaluate(code: string): { factory: AppFactory; lineOffset: number } {
+    const known = evaluated.get(code);
+    if (known) return known;
+    const made = evaluateOnce(code);
+    evaluated.set(code, made);
+    return made;
+}
+
+function evaluateOnce(code: string): { factory: AppFactory; lineOffset: number } {
     const id = `app${++loads}`;
     const registry = window.__corabaseApps ??= {};
     const script = document.createElement("script");
@@ -132,10 +143,10 @@ export interface AppError {
 export function loadApp(code: string): LoadedApp {
     let lineOffset = 0;
     try {
-        const evaluated = evaluate(code);
-        lineOffset = evaluated.lineOffset;
+        const { factory, lineOffset: offset } = evaluate(code);
+        lineOffset = offset;
         const module: { exports: Record<string, unknown> } = { exports: {} };
-        evaluated.factory(requireModule, module, module.exports);
+        factory(requireModule, module, module.exports);
         const Component = module.exports.default;
         if (!isComponent(Component)) {
             return { error: { message: "The app's default export is not a component." }, lineOffset };
