@@ -65,18 +65,6 @@ function blocks(n: number) {
     };
 }
 
-/** The fastest of a few runs, after a warm-up: what the code costs, not what the machine was doing. */
-function fastest(run: () => void): number {
-    run();
-    let best = Infinity;
-    for (let i = 0; i < 3; i++) {
-        const start = performance.now();
-        run();
-        best = Math.min(best, performance.now() - start);
-    }
-    return best;
-}
-
 describe("the autofill property map", () => {
     beforeEach(() => {
         jest.mocked(getSimplifiedProperties).mockClear();
@@ -84,14 +72,29 @@ describe("the autofill property map", () => {
     });
 
     it("scales linearly with the number of blocks", () => {
-        const small = blocks(1_000);
         const large = blocks(4_000);
-        const tSmall = fastest(() => getSimplifiedProperties(BLOCKS, small));
-        const tLarge = fastest(() => getSimplifiedProperties(BLOCKS, large));
+        const map = getSimplifiedProperties(BLOCKS, large);
+        const keys = Object.keys(map);
+        expect(keys.length).toBeGreaterThan(8_000);
 
-        expect(Object.keys(getSimplifiedProperties(BLOCKS, large)).length).toBeGreaterThan(8_000);
-        // 4x the blocks: ~4x the time when linear, ~16x when quadratic.
-        expect(tLarge / Math.max(tSmall, 0.05)).toBeLessThan(8);
+        // Measured against filling a plain object with the same keys, turn and
+        // turn about, so memory pressure and a busy machine slow both. Linear
+        // costs a few times that; merging the map per block, hundreds.
+        const time = (run: () => void): number => {
+            const start = performance.now();
+            run();
+            return performance.now() - start;
+        };
+        let build = Infinity;
+        let fill = Infinity;
+        for (let i = 0; i < 5; i++) {
+            build = Math.min(build, time(() => getSimplifiedProperties(BLOCKS, large)));
+            fill = Math.min(fill, time(() => {
+                const filled: Record<string, unknown> = {};
+                for (const key of keys) filled[`${key}.`] = map[key];
+            }));
+        }
+        expect(build / fill).toBeLessThan(200);
     });
 
     it("is not built while the operator types, only when a run starts", async () => {

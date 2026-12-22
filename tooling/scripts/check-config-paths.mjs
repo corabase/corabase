@@ -29,6 +29,7 @@
  *
  *     pnpm check:config-paths
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -51,23 +52,6 @@ const red = (s) => `\x1b[31m${s}\x1b[0m`;
 const green = (s) => `\x1b[32m${s}\x1b[0m`;
 
 /**
- * Directories whose contents are not this repository's source.
- *
- * `.claude/worktrees` is here for the reason it is in every other sweep: it
- * holds full checkouts of other branches, so a gate that reads it reports on
- * code nobody is about to ship and misses nothing when it does not.
- *
- * The NAME list is not the rule, though, and relying on it went wrong: a second
- * worktree location appeared at `.worktrees/`, and this gate walked straight
- * into it and reported five configs that fail to load because that checkout has
- * no `node_modules`. A fresh CI clone has neither directory, so the failure was
- * one only a developer with worktrees could see — the exact shape the skip list
- * exists to prevent. `hasOwnCheckout` below is the rule the list was
- * approximating: a directory with its own `.git` is somebody else's tree.
- */
-const SKIP = new Set(["node_modules", "dist", "build", ".git", ".claude", ".astro", "coverage"]);
-
-/**
  * Configs this repository cannot load, each for a reason that is not a defect.
  *
  * The scaffold template's plugins are dependencies of the project `cora init`
@@ -83,15 +67,6 @@ const UNLOADABLE = [
 ];
 
 /**
- * Whether this directory is a checkout of its own — a git worktree, a submodule,
- * or a nested repository. Its contents belong to another tree's tooling and are
- * built, typechecked and shipped by that tree, not this one.
- */
-function hasOwnCheckout(dir) {
-    return fs.existsSync(path.join(dir, ".git"));
-}
-
-/**
  * `vite.config.ts`, and a named second config beside it —
  * `vite.config.functions.ts` builds `@corabase/server/functions`, and the
  * bare-name pattern this replaced never loaded it. A declaration file is not
@@ -103,19 +78,23 @@ export function isViteConfig(name) {
     return /^vite\.config\.(?:(?!d\.)[\w-]+\.)?[cm]?[jt]s$/.test(name);
 }
 
-function findConfigs(dir, out = []) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.isDirectory()) {
-            if (SKIP.has(entry.name)) continue;
-            const full = path.join(dir, entry.name);
-            if (hasOwnCheckout(full)) continue;
-            findConfigs(full, out);
-        } else if (isViteConfig(entry.name)) {
-            const rel = path.relative(ROOT, path.join(dir, entry.name));
-            if (!UNLOADABLE.some((prefix) => rel.startsWith(prefix))) out.push(path.join(dir, entry.name));
-        }
-    }
-    return out;
+/**
+ * The configs git tracks, and new ones it does not ignore.
+ *
+ * Asked of git rather than walked. A walk needs a list of what to leave out,
+ * and the list was wrong twice: a second worktree location appeared, and then
+ * a leftover e2e scaffold with no `node_modules`. Both are ignored by git, and
+ * both failed on a developer's machine only.
+ *
+ * @param {string} root the repository
+ */
+export function findConfigs(root) {
+    const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    return [...new Set(listed.split("\0"))]
+        .filter((rel) => isViteConfig(path.posix.basename(rel)) && !UNLOADABLE.some((prefix) => rel.startsWith(prefix)))
+        .map((rel) => path.join(root, rel))
+        // Deleted, and the deletion not staged yet.
+        .filter((file) => fs.existsSync(file));
 }
 
 /** `resolve.alias` in either of the two shapes Vite accepts, plus Astro's nested `vite`. */
