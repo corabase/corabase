@@ -120,7 +120,7 @@ describe("a client whose queued write was answered 401", () => {
     const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
     function open(token?: string) {
-        const state = { down: false, accepts: "none", refresh: 200, writes: [] as (string | null)[] };
+        const state = { down: false, accepts: "none", refresh: 200, writes: [] as (string | null)[], answer: Promise.resolve() };
         let issued = 0;
         const told: Error[] = [];
         const client = createCorabaseClient({
@@ -138,6 +138,7 @@ describe("a client whose queued write was answered 401", () => {
                 if (init?.method !== "POST") return json({ data: [], meta: { total: 0, hasMore: false } });
                 const sentAs = new Headers(init.headers).get("Authorization");
                 state.writes.push(sentAs);
+                await state.answer;
                 return sentAs === `Bearer ${state.accepts}`
                     ? json({ id: "1", title: "typed" }, 201)
                     : json({ error: { message: "Sign in", code: "UNAUTHORIZED" } }, 401);
@@ -165,6 +166,25 @@ describe("a client whose queued write was answered 401", () => {
         await settle();
         expect(state.writes.at(-1)).toBe("Bearer t3");
         expect(await offline.pending()).toEqual([]);
+        expect(told).toEqual([]);
+        client.close();
+    });
+
+    it("does not send it as somebody who signs in while it is on its way", async () => {
+        const { client, state, told, type, offline } = open();
+        await type();
+        let answer = () => {};
+        state.answer = new Promise<void>((resolve) => { answer = resolve; });
+        const syncing = offline.sync();
+        await settle();
+        expect(state.writes).toEqual([null]);
+        state.accepts = "t2";
+        await client.auth.signInWithEmail("ann", "p");
+        answer();
+        await syncing;
+        await settle();
+        expect(state.writes).toEqual([null]);
+        expect(await offline.pending({ orphaned: true })).toHaveLength(1);
         expect(told).toEqual([]);
         client.close();
     });

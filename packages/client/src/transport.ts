@@ -1036,6 +1036,10 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
         const activeToken = await tokenForRequest();
         if (accountChanged()) throw accountChangedError();
         let sentToken = activeToken;
+        // A write sent as nobody is not sent again as whoever signed in while
+        // it was on its way: they did not make it. A read is nobody's.
+        const writes = init?.method !== undefined && init.method !== "GET";
+        const nowSomeones = (): boolean => writes && !activeToken && asked === undefined && account() !== undefined;
 
         warnIfAnonymousServerClient(activeToken);
 
@@ -1048,7 +1052,7 @@ headers: getHeaders(activeToken, init) });
 
         if (res.status === 401 && onUnauthorizedHandler) {
             readText = await res.text().catch(() => "");
-            if (isTokenRefusal(parseBody(readText) ?? {}) && !accountChanged()) {
+            if (isTokenRefusal(parseBody(readText) ?? {}) && !accountChanged() && !nowSomeones()) {
                 const retried = await onUnauthorizedHandler();
                 if (retried && !accountChanged()) {
                     renewed = true;
