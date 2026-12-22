@@ -251,11 +251,15 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             }, 403);
         }
 
-        let body: Record<string, unknown>;
+        let body: Record<string, unknown> | null;
         try {
             body = await c.req.json();
         } catch {
             return c.json({ error: "invalid_client_metadata", error_description: "Body must be JSON." }, 400);
+        }
+        // `null` is JSON too.
+        if (body === null || typeof body !== "object") {
+            return c.json({ error: "invalid_client_metadata", error_description: "Body must be a JSON object." }, 400);
         }
 
         const redirectUris = Array.isArray(body.redirect_uris) ? body.redirect_uris.map(String) : [];
@@ -446,7 +450,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
      * Allow. Mints the authorization code and sends it home.
      */
     router.post("/authorize/decision", authorizeLimiter, async (c) => {
-        const form = await c.req.parseBody();
+        // An unreadable form carries no request either: the page below says so.
+        const form = await readForm(c) ?? {};
         const requestToken = String(form.request_token ?? "");
         const sessionToken = String(form.session_token ?? "");
         const approved = String(form.decision ?? "") === "allow";
@@ -530,7 +535,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
     /* ── Token endpoint ───────────────────────────────────────────── */
 
     router.post("/token", tokenLimiter, async (c) => {
-        const form = await c.req.parseBody();
+        const form = await readForm(c);
+        if (!form) return unreadableForm(c);
         const grantType = String(form.grant_type ?? "");
 
         const clientId = String(form.client_id ?? "") || basicAuthClientId(c.req.header("authorization"));
@@ -908,7 +914,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
      * turn this endpoint into an oracle for which tokens exist.
      */
     router.post("/revoke", tokenLimiter, async (c) => {
-        const form = await c.req.parseBody();
+        const form = await readForm(c);
+        if (!form) return unreadableForm(c);
         const clientId = String(form.client_id ?? "") || basicAuthClientId(c.req.header("authorization"));
         const token = String(form.token ?? "");
 
@@ -936,6 +943,25 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
 }
 
 /* ── helpers ──────────────────────────────────────────────────────── */
+
+/**
+ * A request's form fields, or null when its body is not the form its
+ * `Content-Type` says: multipart cut short, or with no boundary. The parser
+ * throws a `TypeError` for those, which reached the client as a 500.
+ */
+async function readForm(c: Context<HonoEnv>): Promise<Record<string, unknown> | null> {
+    try {
+        return await c.req.parseBody();
+    } catch (error) {
+        // By name: the runtime's own parser throws it, not always this realm's.
+        if (error && typeof error === "object" && "name" in error && error.name === "TypeError") return null;
+        throw error;
+    }
+}
+
+function unreadableForm(c: Context<HonoEnv>) {
+    return c.json({ error: "invalid_request", error_description: "The body could not be read as a form." }, 400);
+}
 
 /**
  * Why a redirect URI cannot be registered, or null if it can.
