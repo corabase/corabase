@@ -1534,12 +1534,17 @@ async function adminRequestGroupHolders(
  * be live for this database's request roles, and nothing but their admin
  * roles holds {@link CORABASE_ADMIN_REQUEST_ROLE}. `db push` and `cora doctor`
  * ask this before taking a live companion for Corabase's own — otherwise it is
- * an orphan, and push drops it. Anything it cannot read answers `false`.
+ * an orphan, and push drops it. `db migrate` asks it before writing one.
+ * Anything it cannot read answers `false`, and so does a missing role.
  */
 export async function adminRequestCompanionsSafeForCli(run: RawSqlRunner): Promise<boolean> {
     try {
         const settings = cliRlsSettings(await readRecordedRequestRoles(run));
         if (settings.adminPolicies !== "adminRole" || settings.adminRoles.size === 0) return false;
+        // Before PostgreSQL 16 nothing creates the role (`settleAdminRequestGroup`),
+        // and a companion written TO it fails the migration.
+        const [group] = await run(`SELECT to_regrole('${CORABASE_ADMIN_REQUEST_ROLE}') IS NOT NULL AS present`);
+        if (group?.present !== true) return false;
         const { others } = await adminRequestGroupHolders(run, [...settings.adminRoles.values()]);
         return others.length === 0;
     } catch {
