@@ -143,7 +143,14 @@ function connectFailureReason(err: unknown): string {
  */
 export class PgNotifyListener {
     private client?: PgClient;
+    /** A connection that is up and not listening yet, for `stop()` to end. */
+    private connecting?: PgClient;
     private running = false;
+    /**
+     * Counts every `start()` and `stop()`. A connect that finds it moved on was
+     * stopped while it waited, and closes what it opened instead of keeping it.
+     */
+    private run = 0;
     private reconnectTimer?: ReturnType<typeof setTimeout>;
     private heartbeatTimer?: ReturnType<typeof setInterval>;
     private heartbeatInFlight = false;
@@ -186,11 +193,12 @@ export class PgNotifyListener {
      * listener stopped — callers use that to degrade deliberately instead of
      * running blind against a channel nothing is delivering. With
      * `retryInitialConnect` it resolves instead, reports itself down, and
-     * keeps dialling.
+     * keeps dialling. Stopped before it is connected, it resolves.
      */
     async start(): Promise<void> {
         if (this.running) return;
         this.running = true;
+        this.run++;
         // One connection for as long as it runs, counted toward the process's
         // demand on the database — see `connection-budget.ts`.
         this.releaseDemand = trackConnectionDemand(this, {
@@ -213,17 +221,20 @@ export class PgNotifyListener {
     /** Stop listening and release the connection. Idempotent. */
     async stop(): Promise<void> {
         this.running = false;
+        this.run++;
         this.releaseDemand();
         this.stopHeartbeat();
         if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = undefined;
         }
-        if (this.client) {
+        const open = [this.client, this.connecting];
+        this.client = undefined;
+        this.connecting = undefined;
+        for (const client of open) {
             try {
-                await this.client.end();
+                await client?.end();
             } catch { /* ignore close errors */ }
-            this.client = undefined;
         }
     }
 
@@ -234,6 +245,7 @@ export class PgNotifyListener {
      */
     private async connect({ first = false }: { first?: boolean } = {}): Promise<void> {
         const { connectionString, channel, onPayload, logLabel, applicationName } = this.options;
+        const run = this.run;
         // Held here rather than only inside the `try` so the failure path can
         // still reach it: everything below `connect()` can throw, and until
         // `this.client` is assigned nothing else in this class knows the
@@ -289,8 +301,17 @@ export class PgNotifyListener {
             });
 
             await client.connect();
+            // Only now: `pg` never settles a `connect()` whose client is ended.
+            if (run === this.run) this.connecting = client;
             // The current name last, so it is what `pg_stat_activity` shows.
-            for (const name of [...channels.slice(1), channels[0]]) await client.query(`LISTEN ${name}`);
+            for (const name of [...channels.slice(1), channels[0]]) {
+                if (run === this.run) await client.query(`LISTEN ${name}`);
+            }
+            if (run !== this.run) {
+                await client.end().catch(() => { /* already closed */ });
+                return;
+            }
+            this.connecting = undefined;
             this.client = client;
             // Adopted: `stop()` and `scheduleReconnect` will close it now.
             pending = undefined;
@@ -302,8 +323,11 @@ export class PgNotifyListener {
         } catch (err) {
             // Never adopted, so nothing else will ever close it.
             if (pending) {
+                if (this.connecting === pending) this.connecting = undefined;
                 try { await pending.end(); } catch { /* already dead */ }
             }
+            // Stopped meanwhile, which is why it failed or no longer matters.
+            if (run !== this.run) return;
             // Surface the initial failure so callers can choose to fall back;
             // for reconnects, keep retrying quietly in the background.
             if (first && !this.options.retryInitialConnect) throw err;

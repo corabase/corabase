@@ -172,10 +172,15 @@ class ReplicationStream implements Submittable {
  */
 export class WalCdcListener {
     private client?: PgClient;
-    /** The connection being opened: its frames count before it is adopted, an abandoned one's never do. */
+    /** The connection up and not streaming yet: its frames count before it is adopted, an abandoned one's never do. */
     private connecting?: PgClient;
     private stream?: ReplicationStream;
     private running = false;
+    /**
+     * Counts every `start()` and `stop()`. A connect that finds it moved on was
+     * stopped while it waited, and closes what it opened instead of keeping it.
+     */
+    private run = 0;
     private reconnectTimer?: ReturnType<typeof setTimeout>;
     private heartbeatTimer?: ReturnType<typeof setInterval>;
     private heartbeatDeadline?: ReturnType<typeof setTimeout>;
@@ -218,11 +223,13 @@ export class WalCdcListener {
      * Open the stream. Rejects if the first connection, the slot or
      * `START_REPLICATION` fails — `wal_level` is not `logical`, the role may
      * not replicate, the publication is missing, no slot is free — leaving
-     * the listener stopped so the caller can use triggers instead.
+     * the listener stopped so the caller can use triggers instead. Stopped
+     * before it is streaming, it resolves.
      */
     async start(): Promise<void> {
         if (this.running) return;
         this.running = true;
+        this.run++;
         // Not counted toward the process's connection demand
         // (`connection-budget.ts`): since PostgreSQL 12 a WAL sender takes a
         // `max_wal_senders` slot, not one of `max_connections`.
@@ -237,23 +244,26 @@ export class WalCdcListener {
     /** Close the stream; the server drops the temporary slot with it. Idempotent. */
     async stop(): Promise<void> {
         this.running = false;
+        this.run++;
         this.stopTimers();
         if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = undefined;
         }
-        const client = this.client;
+        const open = [this.client, this.connecting];
         this.client = undefined;
+        this.connecting = undefined;
         this.stream = undefined;
-        if (client) {
+        for (const client of open) {
             try {
-                await client.end();
+                await client?.end();
             } catch { /* already closed */ }
         }
     }
 
     private async connect({ first = false }: { first?: boolean } = {}): Promise<void> {
         const { connectionString, applicationName, publication } = this.options;
+        const run = this.run;
         let pending: PgClient | undefined;
         try {
             const config: ReplicationClientConfig = {
@@ -265,7 +275,6 @@ export class WalCdcListener {
             };
             const client = new PgClient(config);
             pending = client;
-            this.connecting = client;
             client.on("error", (err) => {
                 if (client !== this.client) return;
                 logger.error("❌ [CDC] WAL stream connection error", { detail: err.message });
@@ -278,6 +287,12 @@ export class WalCdcListener {
             });
 
             await client.connect();
+            if (run !== this.run) {
+                await client.end().catch(() => { /* already closed */ });
+                return;
+            }
+            // Only now: `pg` never settles a `connect()` whose client is ended.
+            this.connecting = client;
 
             // Unique per connection: two instances, or a reconnect racing the
             // server's cleanup of the last one, never collide.
@@ -290,6 +305,9 @@ export class WalCdcListener {
                 this.options.slotTimeoutMs ?? DEFAULT_SLOT_TIMEOUT_MS,
                 "creating the replication slot (it waits for transactions already running to finish)"
             );
+
+            // Ended by `stop()`: the state below is the next run's.
+            if (run !== this.run) return;
 
             const changes = new PgoutputChanges(this.options.identityColumns);
             this.confirmedLsn = 0n;
@@ -308,6 +326,7 @@ export class WalCdcListener {
             );
             client.query(stream);
             await stream.started;
+            if (run !== this.run) return;
 
             this.client = client;
             this.connecting = undefined;
@@ -321,10 +340,12 @@ export class WalCdcListener {
             this.startTimers(client);
             logger.debug(`📡 [CDC] Streaming publication "${publication}" through temporary slot ${slot}.`);
         } catch (err) {
-            this.connecting = undefined;
             if (pending) {
+                if (this.connecting === pending) this.connecting = undefined;
                 try { await pending.end(); } catch { /* already dead */ }
             }
+            // Stopped meanwhile, which is why it failed or no longer matters.
+            if (run !== this.run) return;
             if (first) throw err;
             const retry = `[CDC] WAL stream could not be opened (${failureReason(err)}); ` +
                 `retrying every ${Math.round((this.options.reconnectDelayMs ?? DEFAULT_RECONNECT_DELAY_MS) / 1000)} s.`;

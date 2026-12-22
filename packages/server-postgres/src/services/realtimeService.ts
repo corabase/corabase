@@ -4286,19 +4286,22 @@ lastSeen: Date.now() });
         }
         this.cdcTableMap = this.buildCdcTableMap();
         this.junctionLinkMap = buildJunctionLinkMap(this.registry);
-        this.cdcListener = create();
+        const listener = create();
+        this.cdcListener = listener;
         try {
             // start() validates the initial connection; if it can't be established
             // it rejects here, and we leave CDC inactive so the caller can fall
             // back to app-level realtime rather than silently dropping events.
-            await this.cdcListener.start();
+            await listener.start();
         } catch (err) {
-            await this.cdcListener.stop().catch(() => { /* best effort */ });
+            await listener.stop().catch(() => { /* best effort */ });
             this.cdcListener = undefined;
             this.cdcTableMap = undefined;
             this.junctionLinkMap = undefined;
             throw err;
         }
+        // Stopped while it was starting.
+        if (this.cdcListener !== listener) return;
         this.cdcActive = true;
         // The bootstrapper says the same thing one line later, in the
         // vocabulary of the setting that produced it (REALTIME_CDC).
