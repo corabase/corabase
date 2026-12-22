@@ -49,7 +49,7 @@ const menubar = <Menubar value="file">
                 <MenubarSeparator/>
                 <MenubarCheckboxItem checked={true}><MenubarItemIndicator>x</MenubarItemIndicator>Wrap</MenubarCheckboxItem>
                 <MenubarRadioGroup value="a"><MenubarRadioItem value="a">A</MenubarRadioItem></MenubarRadioGroup>
-                <MenubarSub open={true}>
+                <MenubarSub>
                     <MenubarSubTrigger>More<MenubarSubTriggerIndicator/></MenubarSubTrigger>
                     <MenubarSubContent>Two</MenubarSubContent>
                 </MenubarSub>
