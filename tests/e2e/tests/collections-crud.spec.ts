@@ -97,8 +97,16 @@ test.describe("CMS Collections UI CRUD", () => {
         await expect(searchInput).toBeVisible();
         await searchInput.fill(tagName);
 
+        // The search has applied once this row is the only one, and only then is
+        // it safe to click. "The row is visible" does not say so: the box waits
+        // 200 ms before it searches, and in the meantime the unfiltered list
+        // shows the row too whenever it landed in the window. The row then moves
+        // to the top as the list narrows, and a press that catches it on the way
+        // is released on empty space: the browser sends the click to the list
+        // around it, and no record opens (CI run 50629646600).
         const createdRow = rowsIn(page).filter({ hasText: tagName }).first();
-        await expect(createdRow).toBeVisible({ timeout: 15000 });
+        await expect(rowsIn(page)).toHaveCount(1, { timeout: 15000 });
+        await expect(createdRow).toBeVisible();
 
         // ── Edit ────────────────────────────────────────────────────────
         await createdRow.click();

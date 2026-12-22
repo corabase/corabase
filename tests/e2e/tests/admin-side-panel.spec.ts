@@ -20,7 +20,7 @@ import {
     items,
     openCollection,
     orderValues,
-    searchBox,
+    searchForOne,
     sidePanel,
     ticketValues,
     uniqueName
@@ -38,7 +38,7 @@ test.describe("side panel", () => {
         const ticket = await rows.create("tickets", ticketValues(subject));
 
         await openCollection(page, "tickets", "Board");
-        await searchBox(page).fill(subject);
+        await searchForOne(page, subject);
         const card = itemFor(page, ticket.id);
         await expect(card).toBeVisible({ timeout: 15_000 });
 
@@ -78,7 +78,7 @@ test.describe("side panel", () => {
         const ticket = await rows.create("tickets", ticketValues(subject));
 
         await openCollection(page, "tickets", "Board");
-        await searchBox(page).fill(subject);
+        await searchForOne(page, subject);
         await itemFor(page, ticket.id).getByText(subject).click();
         const panel = sidePanel(page);
         const field = panel.getByRole("textbox", { name: "Subject" });

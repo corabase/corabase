@@ -226,6 +226,21 @@ export function items(page: Page): Locator {
 }
 
 /**
+ * Searches the collection on screen, and waits until only the match is left in
+ * `rows`: `items(page)`, or `tableRows(page)` in the table.
+ *
+ * Use it before clicking a row the search found. The box waits 200 ms before it
+ * searches, and until the answer is in, the unfiltered rows are still on
+ * screen, the match often among them, so "the row is visible" can be true of
+ * the old list. The row then moves as the list narrows, and a click that
+ * catches it on the way lands on empty space and does nothing.
+ */
+export async function searchForOne(page: Page, term: string, rows: Locator = items(page)): Promise<void> {
+    await searchBox(page).fill(term);
+    await expect(rows).toHaveCount(1, { timeout: 15_000 });
+}
+
+/**
  * A control inside a table row, clicked.
  *
  * The hover first is what reveals the row's actions, as it does for a person.

@@ -9,7 +9,7 @@
  * decided by the view's own width, not the window's.
  */
 import { test, expect } from "./admin-fixtures";
-import { TestRows, anyCustomer, itemFor, items, openCollection, orderValues, searchBox, uniqueName } from "./admin-helpers";
+import { TestRows, anyCustomer, itemFor, items, openCollection, orderValues, searchBox, searchForOne, uniqueName } from "./admin-helpers";
 
 let rows: TestRows;
 test.beforeEach(({ request }) => {
@@ -56,7 +56,7 @@ test.describe("split view", () => {
         const order = await rows.create("orders", orderValues(orderNumber, customer.id));
 
         await openCollection(page, "orders", "List");
-        await searchBox(page).fill(orderNumber);
+        await searchForOne(page, orderNumber);
         await expect(itemFor(page, order.id)).toBeVisible({ timeout: 15_000 });
 
         await page.setViewportSize({ width: 700, height: 900 });
