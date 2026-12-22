@@ -1,0 +1,227 @@
+/**
+ * Tests for `type-surface.mjs`: a method added or lost anywhere an app can
+ * reach changes the baseline.
+ *
+ * Asked twice. On a small module that has one of every way a type can hold
+ * another (what a factory returns, a promise, a parameter, a callback's
+ * parameter, a union, a generic, a class): each member is taken out in turn,
+ * and one is put in. And on the monorepo's own source, edited in memory, at the
+ * places that no baseline held before: the client's `auth`, `rpc`,
+ * `functions.invoke` and `batch`, and what a function, a hook, a cron and a job
+ * are handed.
+ *
+ * Run: node --test tooling/scripts/test/
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+
+import { readTypeSurface, sourceProgram, surfaceFiles, typeSurface } from "../type-surface.mjs";
+import { compareSurface, renderSurface } from "../surfaces-lib.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+
+const FIXTURE = `
+import type { Readable } from "node:stream";
+export interface Options { url: string; retries?: number; onError?: (error: Failure) => void }
+export interface Failure { failureCode: string }
+interface Session { user: { id: string; address?: { city: string } } }
+type Answer = { status: "ok"; body: Body2 } | { status: "gone" };
+interface Body2 { bytes: number }
+interface Tree { label: string; children: Tree[] }
+declare class Channel {
+    join(): Promise<void>;
+    private secret(): void;
+    _hidden(): void;
+    /** @internal */
+    plumbing(): void;
+}
+interface Table<Row> { find(query?: Query<Row>): Promise<Row[]>; find(id: string): Promise<Row> }
+interface Query<Row> { where?: Partial<Row>; limit?: number }
+function createAuth() {
+    return {
+        signIn: async (email: string, options?: { remember?: boolean }): Promise<Session> => { throw email ?? options; },
+        mfa: { verify: async (code: string) => ({ verified: code !== "" }) }
+    };
+}
+export type Client<DB> = {
+    auth: ReturnType<typeof createAuth>;
+    call: (path: string) => Promise<Answer>;
+    channel(name: string): Channel;
+    table<K extends keyof DB>(name: K): Table<DB[K]>;
+    tree?: Tree;
+    stream(): Readable;
+};
+export declare function createClient<DB = unknown>(options: Options): Client<DB>;
+`;
+const FILE = path.join(ROOT, "packages", "fixture", "src", "index.ts");
+
+const fixtureBase = sourceProgram(ROOT, [FILE], { overlay: new Map([[FILE, FIXTURE]]) });
+
+function fixtureSurface(text) {
+    const program = sourceProgram(ROOT, [FILE], { overlay: new Map([[FILE, text]]), before: fixtureBase });
+    const { entryPoints, types } = typeSurface(program, {
+        entries: [{ file: FILE, exports: ["createClient"] }],
+        ours: file => file === FILE,
+        where: file => path.basename(file)
+    });
+    return [...entryPoints, ...types];
+}
+
+const fixture = fixtureSurface(FIXTURE);
+
+test("every member is a line, whatever it is behind", () => {
+    for (const line of [
+        "createClient<DB = unknown>(options: Options): Client<DB>",
+        "Options requires url",
+        "Options.retries?: number",
+        "Options.onError?(error: Failure): void",
+        "Failure.failureCode: string",
+        "Client.auth.signIn(email: string, options?: {…}): Promise<Session>",
+        "Client.auth.signIn(options).remember?: boolean",
+        "Client.auth.mfa.verify(code: string): Promise<{…}>",
+        "Client.auth.mfa.verify().verified: boolean",
+        "Session.user.address.city: string",
+        "Client.call(path: string): Promise<Answer>",
+        "Answer | { body: Body2; status: \"ok\" }",
+        "Answer | { status: \"gone\" }",
+        "Body2.bytes: number",
+        "Client.tree?: Tree",
+        "Tree.children: Tree[]",
+        "Channel.join(): Promise<void>",
+        "Table.find(id: string): Promise<Row>",
+        "Table.find(query?: Query<Row>): Promise<Row[]>",
+        "Query.limit?: number",
+        "Client.stream(): Readable"
+    ]) assert.ok(fixture.includes(line), `missing: ${line}\n${fixture.join("\n")}`);
+});
+
+test("what no published declaration has, and what the platform owns, is not listed", () => {
+    for (const name of ["secret", "_hidden", "plumbing", "Readable."]) {
+        assert.deepEqual(fixture.filter(line => line.includes(name)), [], name);
+    }
+});
+
+/** Every named member of the fixture: a property, a method, in a type or in what a factory returns. */
+function membersOf(text) {
+    const members = [];
+    const visit = node => {
+        const named = ts.isPropertySignature(node) || ts.isMethodSignature(node) || ts.isPropertyAssignment(node) || ts.isMethodDeclaration(node);
+        if (named && !/secret|_hidden|plumbing/.test(node.name.getText())) members.push(node);
+        ts.forEachChild(node, visit);
+    };
+    visit(ts.createSourceFile("f.ts", text, ts.ScriptTarget.Latest, true));
+    return members;
+}
+
+test("any member renamed is a line lost, and any member added is a line gained", () => {
+    const members = membersOf(FIXTURE);
+    assert.ok(members.length > 25, `only ${members.length} members to try`);
+    for (const member of members) {
+        const name = member.name.getText();
+        const start = member.getStart();
+        const added = ts.isPropertyAssignment(member) ? "added: () => 1, " : "added(): number; ";
+        const after = fixtureSurface(`${FIXTURE.slice(0, start)}${added}other${FIXTURE.slice(member.name.getEnd())}`);
+        const lost = fixture.filter(line => !after.includes(line));
+        assert.ok(lost.some(line => line.includes(name)), `renaming ${name} at ${start} changed no line`);
+        const gained = after.filter(line => !fixture.includes(line));
+        assert.ok(gained.some(line => /\badded\b/.test(line)), `a member beside ${name} at ${start} added no line`);
+    }
+});
+
+test("an option that becomes compulsory is a change, not only an addition", () => {
+    const before = renderSurface({ title: "", intro: "", sections: [{ name: "types", lines: fixture }] });
+    const demanding = fixtureSurface(FIXTURE.replace("retries?: number;", "retries?: number; region: string;"));
+    const { removed } = compareSurface(before, renderSurface({ title: "", intro: "", sections: [{ name: "types", lines: demanding }] }));
+    assert.deepEqual(removed, ["types: Options requires url"]);
+});
+
+test("an entry point that is gone stops the scan, which would read nothing below it", () => {
+    assert.throws(() => typeSurface(fixtureBase, {
+        entries: [{ file: FILE, exports: ["createGone"] }], ours: () => true, where: file => file
+    }), /exports no `createGone`/);
+});
+
+// ── the monorepo's own source ──────────────────────────────────────────────
+
+const base = sourceProgram(ROOT, surfaceFiles(ROOT));
+const lines = program => {
+    const read = name => readTypeSurface(program, ROOT, name);
+    const both = [read("sdk"), read("authoring")].map(({ entryPoints, types }) => new Set([...entryPoints, ...types]));
+    return { sdk: both[0], authoring: both[1] };
+};
+const real = lines(base);
+
+/** Where each name is declared, so that a test renames it there and nowhere else. */
+function declarations(member, holder) {
+    const found = [];
+    for (const source of base.getSourceFiles()) {
+        if (!source.fileName.startsWith(path.join(ROOT, "packages")) || source.fileName.includes("node_modules")) continue;
+        const visit = node => {
+            if (node.name && ts.isIdentifier(node.name) && node.name.text === holder
+                && (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isFunctionDeclaration(node))) {
+                const inside = child => {
+                    const named = ts.isPropertySignature(child) || ts.isMethodSignature(child) || ts.isPropertyAssignment(child)
+                        || ts.isShorthandPropertyAssignment(child) || ts.isMethodDeclaration(child);
+                    if (named && child.name.getText() === member) found.push({ file: source.fileName, node: child });
+                    ts.forEachChild(child, inside);
+                };
+                inside(node);
+            }
+            ts.forEachChild(node, visit);
+        };
+        visit(source);
+    }
+    return found;
+}
+
+const REAL = [
+    ["sdk", "createAuth", "signInWithEmail", /^client\.auth\.signInWithEmail\(/],
+    ["sdk", "createAuth", "verifyChallenge", /^client\.auth\.mfa\.verifyChallenge\(/],
+    ["sdk", "CreateCorabaseClientResult", "batch", /^client\.batch\(/],
+    ["sdk", "FunctionsClient", "invoke", /^FunctionsClient\.invoke</],
+    ["sdk", "FunctionInvokeOptions", "responseType", /^FunctionInvokeOptions\.responseType\?/],
+    ["sdk", "TableClient", "observeById", /^TableClient\.observeById\(/],
+    ["sdk", "CreateAuthOptions", "persistSession", /^CreateAuthOptions\.persistSession\?/],
+    ["authoring", "CorabaseServerClient", "sqlAsAdmin", /^CorabaseServerClient\.sqlAsAdmin\(/],
+    ["authoring", "CorabaseFunctionContext", "corabase", /^CorabaseFunctionContext\.corabase:/],
+    ["authoring", "CronJobContext", "scheduledAt", /^CronJobContext\.scheduledAt:/],
+    ["authoring", "JobContext", "attempt", /^JobContext\.attempt:/],
+    ["authoring", "TableHooks", "afterCommit", /^TableHooks\.afterCommit\?/],
+    ["authoring", "TableHookProps", "context", /^TableAfterSaveProps\.context:/],
+    ["authoring", "AuthHooks", "beforeLogin", /^AuthHooks\.beforeLogin\?/]
+];
+
+for (const [surface, holder, member, line] of REAL) {
+    test(`${holder}.${member}: renamed, its line goes; a neighbour, and a line comes`, () => {
+        const [found] = declarations(member, holder);
+        assert.ok(found, `${holder} no longer declares ${member}: point this test at the code as it is`);
+        assert.ok([...real[surface]].some(text => line.test(text)), `no line ${line}`);
+        const text = fs.readFileSync(found.file, "utf8");
+        const start = found.node.getStart();
+        const shorthand = ts.isShorthandPropertyAssignment(found.node);
+        const { name } = found.node;
+        const added = ts.isPropertySignature(found.node) || ts.isMethodSignature(found.node) ? "addedHere(): number;" : "addedHere: () => 1,";
+        const changed = `${text.slice(0, start)}${added} ${text.slice(start, name.getStart())}other${shorthand ? `: ${member}` : ""}${text.slice(name.getEnd())}`;
+        const after = lines(sourceProgram(ROOT, surfaceFiles(ROOT), { overlay: new Map([[found.file, changed]]), before: base }))[surface];
+        assert.ok(![...after].some(row => line.test(row)), `${line} is still there`);
+        assert.ok([...after].some(row => /addedHere\(\): number$/.test(row)), "the added method is in no line");
+    });
+}
+
+test("an argument of rpc and the answer of batch are part of their lines", () => {
+    assert.ok(real.sdk.has("client.rpc<T = unknown, A extends Record<string, unknown> = Record<string, unknown>>(name: string, args?: A): Promise<T>"));
+    assert.ok([...real.sdk].some(line => /^client\.batch\(operations: BatchOperation<DB>\[\], options\?: WriteOptions\): Promise<BatchResult/.test(line)));
+});
+
+test("the lines do not depend on what the compiler happened to read first", () => {
+    const other = sourceProgram(ROOT, [...surfaceFiles(ROOT)].reverse());
+    // Reading the backend first gives every shared type another internal order.
+    const authoring = readTypeSurface(other, ROOT, "authoring");
+    const sdk = readTypeSurface(other, ROOT, "sdk");
+    assert.deepEqual([...sdk.entryPoints, ...sdk.types].filter(line => !real.sdk.has(line)), []);
+    assert.deepEqual([...authoring.entryPoints, ...authoring.types].filter(line => !real.authoring.has(line)), []);
+});

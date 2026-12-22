@@ -16,6 +16,10 @@
  *   - `cli`         commands, flags, `--json` error codes, exit codes
  *   - `config`      `corabase.json` key paths, from its published schema
  *   - `env`         every environment variable the shipped code reads
+ *   - `sdk`         the client an app holds: every member reachable from what
+ *                   `@corabase/client` exports, with parameters and answers
+ *   - `authoring`   the same for backend code: `corabase`, what a function, a
+ *                   hook, a cron or a job is handed, and the schema builders
  *   - `deprecated`  `@deprecated` aliases TypeScript cannot see: must stay empty
  *   - `exports`     `cms`, `app`, `ui`, `studio`, `server-postgres`, read from
  *                   the built `.d.ts` (`--exports`, after the build)
@@ -55,6 +59,7 @@ import {
     markDeprecatedShortFlag, mustBeEmptyViolations, queryParamNames, parseSurface, renderSurface, sourceFiles, stripComments
 } from "./surfaces-lib.mjs";
 import type { EnvEntry } from "./surfaces-lib.mjs";
+import { readTypeSurface, sourceProgram, surfaceFiles } from "./type-surface.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const OUT = path.join(ROOT, "contracts", "surfaces");
@@ -377,6 +382,29 @@ function collectExports(): Section[] {
     }));
 }
 
+// ── the client and the backend, through their types ─────────────────────────
+
+let typeProgram: ReturnType<typeof sourceProgram> | undefined;
+
+function collectTypes(name: "sdk" | "authoring"): Section[] {
+    typeProgram ??= sourceProgram(ROOT, surfaceFiles(ROOT));
+    const { entryPoints, types: reached } = readTypeSurface(typeProgram, ROOT, name);
+    return [
+        { name: "entry points", lines: nonEmpty(name, "entry points", entryPoints) },
+        { name: "types", lines: nonEmpty(name, "types", reached) }
+    ];
+}
+
+/** How a line of `sdk` and `authoring` is read. */
+const TYPE_LINES = `
+\`X.key?: T\` is a member, \`X.method(a: A, b?: B): R\` a call, one line for each
+overload. \`X | T\` is one alternative of a union, \`X = …\` a type only its own
+text describes. \`{…}\` is an object with no name, its members on the lines
+below under the path to it: \`X.method(options).key\` for a parameter's,
+\`X.method().key\` for the answer's. \`X requires a, b\` is what a caller has to
+pass, so an option that becomes compulsory changes that line. \`@package/file\`
+tells apart two types of one name.`;
+
 // ── runtime exports (built) ─────────────────────────────────────────────────
 
 /** The packages the runtime image supplies to a bundle that is already built. */
@@ -458,6 +486,31 @@ every name the code reads (each package's src and the runtime image's
 entrypoint) and every name the docs set. Public is what the docs mention and
 holds through 1.x; internal is undocumented. → names the variable an older
 spelling is an alias of; (legacy) is a REBASE_ name.`
+    },
+    {
+        name: "sdk",
+        enforced: true,
+        collect: () => collectTypes("sdk"),
+        title: "The client SDK: every member reachable from what @corabase/client exports.",
+        intro: `
+\`client\` is what createCorabaseClient answers. Read from the source with the
+compiler, and held to a real client object by
+packages/client/test/surface-sdk.test.ts. The admin plane (users, keys, backups,
+schema, cron) is outside the 1.0 promise (docs/compatibility.md) and is here so
+that a change to it is a decision too.
+${TYPE_LINES.trim()}`
+    },
+    {
+        name: "authoring",
+        enforced: true,
+        collect: () => collectTypes("authoring"),
+        title: "Backend code: corabase, and what a function, a hook, a cron or a job is handed.",
+        intro: `
+Every member reachable from @corabase/server/functions, @corabase/server/schema
+and the frozen names of @corabase/server, through the callbacks and options they
+take. The driver contract is reached as well: it is outside the 1.0 promise, and
+a deployed bundle's driver still meets the image's server through it.
+${TYPE_LINES.trim()}`
     },
     {
         name: "deprecated",
