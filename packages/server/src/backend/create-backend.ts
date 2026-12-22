@@ -5233,13 +5233,14 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         // propagate across peer replicas without restarting.
         // Best-effort: silently skipped on embedded PGlite or pooled-only URLs.
         //
-        // Only for a process that answers from what the reload refreshes: a
-        // surface that reads the tables or the catalog, or the scheduler that
-        // runs the database's cron jobs. A functions-only process has neither,
-        // and the listener is a dedicated connection outside the pool, one per
-        // replica.
+        // For a process that serves or runs anything: a function's write fires
+        // the webhooks and runs under the roles this process holds, the job
+        // workers send the webhooks' deliveries, the scheduler runs the
+        // database's cron jobs. The listener is a dedicated connection outside
+        // the pool, so one that does none of it opens none.
         const readsLiveCatalog = surfaces.auth || surfaces.data || surfaces.storage || surfaces.admin
-            || surfaces.cron || surfaces.meta || surfaces.realtime || surfaces.mcp
+            || surfaces.functions || surfaces.cron || surfaces.meta || surfaces.realtime || surfaces.mcp
+            || (jobQueue !== undefined && ownership.jobWorkers)
             || (cronJobsStore !== undefined && ownership.cronScheduler);
         if (readsLiveCatalog && baasCatalogReady && defaultSqlAdmin?.listen) {
             const scheduleReload = () => {
