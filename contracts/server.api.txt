@@ -68,6 +68,7 @@ function bootFromBundle
 function bucket
 function builtInTableClash
 function builtInTableClashMessage
+function callerClaims
 function cleanupDevPortFile
 function clientReadsNewWireShapes
 function compileLoadedSchema

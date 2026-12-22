@@ -295,9 +295,10 @@ export type { VerifiedCredential } from "./auth/verify-credential";
 export type { ApiKeyIdentity, ApiKeyRefusal } from "./auth/api-keys";
 
 // For a backend that serves its own tools on `/mcp` (the `mcp` option): the
-// tool shape, the error a tool refuses with, the caller's RLS-scoped driver,
-// and the data vocabulary to extend or replace.
+// tool shape, the error a tool refuses with, the caller's RLS-scoped driver
+// and custom claims, and the data vocabulary to extend or replace.
 export { McpToolError, mcpCallerDriver } from "./mcp/mcp-tools";
+export { callerClaims } from "./mcp/mcp-caller-claims";
 export type { McpToolDefinition, McpToolContext, McpCaller, McpToolAnnotations } from "./mcp/mcp-tools";
 // What a tool context's `storage` holds: the storage tools' sources and rule.
 export type { McpStorageAccess } from "./mcp/storage-tools";
