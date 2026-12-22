@@ -18,6 +18,7 @@ import {
     openCollection,
     orderValues,
     searchBox,
+    searchForOne,
     tableRows,
     ticketValues,
     uniqueName,
@@ -101,7 +102,7 @@ test.describe("display resolvers that read related records", () => {
         const order = await rows.create("orders", orderValues(orderNumber, customer.id, { payment_status: "unpaid" }));
 
         await openCollection(page, "orders", "List");
-        await searchBox(page).fill(orderNumber);
+        await searchForOne(page, orderNumber);
         const listed = itemFor(page, order.id);
         await expect(listed).toContainText("Unpaid", { timeout: 15_000 });
         await listed.click({ position: { x: 240, y: 16 } });

@@ -23,6 +23,7 @@ import {
     orderValues,
     productValues,
     searchBox,
+    searchForOne,
     tableRows,
     ticketValues,
     uniqueName
@@ -44,7 +45,7 @@ const loadedCount = (page: Page) => page.getByRole("main").getByText(/^All \d+ e
 /** Opens orders as a table filtered to the one order numbered `orderNumber`. */
 async function findOrderRow(page: Page, orderNumber: string) {
     await openCollection(page, "orders", "Table");
-    await searchBox(page).fill(orderNumber);
+    await searchForOne(page, orderNumber, tableRows(page));
     const row = tableRows(page).filter({ hasText: orderNumber });
     await expect(row).toHaveCount(1, { timeout: 15_000 });
     return row;
@@ -187,7 +188,7 @@ test.describe("entity actions", () => {
         const product = await rows.create("products", productValues(name, { status: "draft" }));
 
         await openCollection(page, "products", "Cards");
-        await searchBox(page).fill(name);
+        await searchForOne(page, name);
         const card = itemFor(page, product.id);
         await expect(card).toContainText("Draft", { timeout: 15_000 });
         const publish = card.getByRole("button", { name: "Publish", exact: true });
@@ -221,7 +222,7 @@ test.describe("entity actions", () => {
         const product = await rows.create("products", productValues(name, { stock_quantity: 7 }));
 
         await openCollection(page, "products", "Cards");
-        await searchBox(page).fill(name);
+        await searchForOne(page, name);
         const card = itemFor(page, product.id);
         await expect(card).toContainText("7 in stock", { timeout: 15_000 });
 
@@ -236,7 +237,7 @@ test.describe("entity actions", () => {
         const ticket = await rows.create("tickets", ticketValues(subject, { status: "open" }));
 
         await openCollection(page, "tickets", "Board");
-        await searchBox(page).fill(subject);
+        await searchForOne(page, subject);
         const card = itemFor(page, ticket.id);
         const openColumn = page.getByRole("button").filter({ has: page.getByRole("heading", { name: "Open item list" }) });
         const resolvedColumn = page.getByRole("button").filter({ has: page.getByRole("heading", { name: "Resolved item list" }) });
@@ -253,7 +254,7 @@ test.describe("entity actions", () => {
         const ticket = await rows.create("tickets", ticketValues(subject, { status: "open", priority: "low" }));
 
         await openCollection(page, "tickets", "Board");
-        await searchBox(page).fill(subject);
+        await searchForOne(page, subject);
         const card = itemFor(page, ticket.id);
         await expect(card).toBeVisible({ timeout: 15_000 });
 
