@@ -3307,12 +3307,15 @@ QueueHandle.toString(): string
 QueueHandle.transport: ResourceTransport
 QueueHandle.usedBy?: readonly string[]
 QueueHandle<T>
-QueueHandler(context).attempt: number
-QueueHandler(context).jobId: string
-QueueHandler(context).queue: string
-QueueHandler(context).signal: AbortSignal
-QueueHandler(payload: T, context: {…}): Promise<void> | void
+QueueHandler(payload: T, context: QueueJobContext): Promise<void> | void
 QueueHandler<T>
+QueueJobContext.attempt: number
+QueueJobContext.id: string
+QueueJobContext.jobId: string (readonly)
+QueueJobContext.maxAttempts: number
+QueueJobContext.queue: string
+QueueJobContext.signal: AbortSignal
+QueueJobContext.task: string
 QueueOptions.engine?: string
 QueueOptions.label?: string
 QueueOptions.maxAttempts?: number

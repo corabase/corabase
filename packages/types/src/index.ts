@@ -371,6 +371,7 @@ export type {
     QueueEnqueueOptions,
     QueueHandle,
     QueueHandler,
+    QueueJobContext,
     QueueOptions,
     QueueRuntime,
     RawPolicyExpression,

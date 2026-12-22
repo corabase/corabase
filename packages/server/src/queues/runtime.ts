@@ -29,7 +29,8 @@ import {
     type ResourceDeclaration
 } from "@corabase/types";
 import type { QueueEnqueueOptions } from "@corabase/types";
-import type { JobHandler, JobQueueClient } from "../jobs/types.js";
+import { warnDeprecated } from "@corabase/common";
+import type { JobContext, JobHandler, JobQueueClient } from "../jobs/types.js";
 
 /** The job task name a queue's jobs are recorded under. */
 export function queueTaskName(queue: string): string {
@@ -49,12 +50,18 @@ export const DEFAULT_QUEUE_ATTEMPTS = 5;
 export function queueJobHandlers(): Record<string, JobHandler<never>> {
     const tasks: Record<string, JobHandler<never>> = {};
     for (const consumer of declaredQueueConsumers()) {
-        tasks[queueTaskName(consumer.queue)] = (async (ctx: { id: string; payload: unknown; attempt: number; signal: AbortSignal }) => {
-            await consumer.handler(ctx.payload, {
-                attempt: ctx.attempt,
+        tasks[queueTaskName(consumer.queue)] = (async ({ id, task, payload, attempt, maxAttempts, signal }: JobContext) => {
+            await consumer.handler(payload, {
+                id,
+                task,
                 queue: consumer.queue,
-                jobId: ctx.id,
-                signal: ctx.signal
+                attempt,
+                maxAttempts,
+                signal,
+                get jobId() {
+                    warnDeprecated("queue.context.jobId", "`jobId` of a queue handler's context is deprecated; use `id`.");
+                    return id;
+                }
             });
         }) as JobHandler<never>;
     }
