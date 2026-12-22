@@ -124,14 +124,14 @@ describe("a filter on a related table's private column", () => {
         expect(socketCheck("posts", { filter: { "author.ssn": ["like", "123%"] } })).toBe("UNKNOWN_FILTER_FIELD");
     });
 
-    it("is refused by the filter compiler itself, for any door that skips the check", () => {
+    it("is refused by the filter compiler itself, for any door that skips the check", async () => {
         const table = registry.getPgTable("posts");
         if (!table) throw new Error("posts is not registered");
         const compile = () => driver.dataService.getFetchService()
             .buildFilterConditions({ "author.ssn": ["like", "123%"] }, table, "posts");
-        expect(() => withFieldViewer(editor, compile)).toThrow(expect.objectContaining({ code: "UNKNOWN_FILTER_FIELD" }));
+        await expect(withFieldViewer(editor, compile)).rejects.toMatchObject({ code: "UNKNOWN_FILTER_FIELD" });
         // The trusted plane resolves it.
-        expect(compile()).toHaveLength(1);
+        expect(await compile()).toHaveLength(1);
     });
 
     it("still filters on the trusted server plane, which declares no viewer", async () => {

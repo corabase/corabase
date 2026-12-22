@@ -179,7 +179,7 @@ describe("in-process SDK rows (characterization)", () => {
             const read = calls.find(c => c.method === "fetchCollectionForRest");
             const options = read?.args[1] as Record<string, unknown>;
             expect(options.offset).toBeUndefined();
-            expect(options.startAfter).toEqual({ id: 1, values: { id: 1 } });
+            expect(options.startAfter).toEqual({ id: 1, values: { id: 1 }, stored: true });
             expect(options.orderBy).toEqual([["id", "asc"]]);
             expect(options.limit).toBe(2);
         });
