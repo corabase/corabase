@@ -231,6 +231,23 @@ function restrictsAnything(table: TableDescriptor): boolean {
     return restricts;
 }
 
+/** What {@link storedRowOf} answers, by the narrowed row a caller is served. */
+const storedRows = new WeakMap<Record<string, unknown>, Record<string, unknown>>();
+
+/**
+ * The row the table holds, for a row rendered by {@link toRestRow} with
+ * `keepStored`: every column that was read, with the value a masked or
+ * withheld one really has, and no private one. The row itself when nothing was
+ * narrowed.
+ *
+ * For what the server keeps about a write (history, the realtime change
+ * image), which must not depend on what the writer may read. Never for an
+ * answer: whatever is served of it goes through {@link stripUnreadable} first.
+ */
+export function storedRowOf<T extends Record<string, unknown> | undefined>(row: T): T | Record<string, unknown> {
+    return row === undefined ? row : storedRows.get(row) ?? row;
+}
+
 /** The name a `_matches` entry reports: the entry itself, or its `field`. */
 function matchedField(match: unknown): string {
     if (typeof match === "string") return match;
@@ -334,11 +351,15 @@ function renderTarget(targetRow: Record<string, unknown>, target: RuntimeTable):
  * Keyed by the row rather than by the relation list — a REST fetch only loads
  * the relations `include` asked for, so the row is the authority on which are
  * actually there.
+ *
+ * `keepStored` keeps the row as it was before the caller's read rules narrowed
+ * it, for {@link storedRowOf}: the reads and writes of one row ask for it.
  */
 export function toRestRow(
     row: Record<string, unknown>,
     table: RuntimeTable,
-    registry: PostgresTableRegistry
+    registry: PostgresTableRegistry,
+    keepStored = false
 ): Record<string, unknown> {
     const { steps } = restRowPlan(table.descriptor);
     const flat: Record<string, unknown> = {};
@@ -370,5 +391,13 @@ export function toRestRow(
         }
     }
 
-    return stripUnreadable(flat, table.descriptor);
+    if (!keepStored || currentFieldViewer() === undefined || !restrictsAnything(table.descriptor)) {
+        return stripUnreadable(flat, table.descriptor);
+    }
+    const stored = { ...flat };
+    // No reader is ever served a private column, so nothing is kept of one.
+    for (const column of table.descriptor.columns) if (column.private) delete stored[column.key];
+    const served = stripUnreadable(flat, table.descriptor);
+    storedRows.set(served, stored);
+    return served;
 }

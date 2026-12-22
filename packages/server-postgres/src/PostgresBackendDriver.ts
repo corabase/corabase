@@ -63,7 +63,7 @@ import { currentWriteScope, runInWriteScope, WriteTransactionScope } from "./ser
 import { AfterCommitQueue, afterCommitTask, deferAfterCommit, hasAfterCommit, runAfterCommitTasks } from "./services/after-commit-hooks";
 import { currentWriteDepth, inWriteFrame, type WriteFrame } from "./services/write-depth";
 import { afterDelete, afterReadOnRow, afterReadOnRows, afterSave, afterSaveError, beforeDeleteVetoes, beforeSave, declaresAnyHook, hasAfterRead, hasBeforeQueryHook, hasBeforeSave, hasRowHook, requireHookTable, resolveTableHooks, type TableHookSet } from "./services/table-hooks";
-import { stripUnreadable } from "./services/row-pipeline";
+import { storedRowOf, stripUnreadable } from "./services/row-pipeline";
 import { HistoryService } from "./history/HistoryService";
 import { ApiError, logger, resolveBatchRefs } from "@corabase/server";
 import { inCurrentSchema } from "@corabase/types";
@@ -1836,8 +1836,12 @@ export class PostgresBackendDriver implements DataDriver {
                     tableName: runtime.slug,
                     id: savedId,
                     action: status === "existing" ? "update" : "create",
-                    values: savedValues as Record<string, unknown>,
-                    previousValues: previousValuesForHistory as Record<string, unknown> | undefined,
+                    // The row the table holds, not the writer's view of it: a
+                    // column they are served masked was recorded as its mask,
+                    // and a revert wrote the mask over the value. The history
+                    // routes narrow an entry for whoever reads it.
+                    values: storedRowOf(savedValues as Record<string, unknown>),
+                    previousValues: storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined),
                     updatedBy: this.user?.uid
                 });
             }
@@ -1846,11 +1850,13 @@ export class PostgresBackendDriver implements DataDriver {
             // Which list subscriptions this write can reach: the stored row
             // after, and before it what the pre-write read found — nothing for
             // a create, unknown for an upsert or an update that skipped the
-            // read. Raw stored values, never `savedRow` (an `afterRead` view).
+            // read. Raw stored values, never `savedRow` (an `afterRead` view)
+            // nor the writer's masked or withheld columns: a list filtered on
+            // one was judged by its mask, and kept a row that had changed.
             const image: RowChangeImage = {
                 before: upserting ? undefined
-                    : status === "existing" ? (previousValuesForHistory as Record<string, unknown> | undefined) : null,
-                after: storedRow as Record<string, unknown>
+                    : status === "existing" ? storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined) : null,
+                after: storedRowOf(storedRow as Record<string, unknown>)
             };
             const notifications: PostgresBackendDriver["_pendingNotifications"] = [{
                 path,
@@ -2847,7 +2853,8 @@ export class PostgresBackendDriver implements DataDriver {
                 tableName: runtime.slug,
                 id: address,
                 action: "delete",
-                values: stored,
+                // The row the table held, not the writer's view: see the save's entry.
+                values: storedRowOf(stored),
                 updatedBy: this.user?.uid
             });
         }

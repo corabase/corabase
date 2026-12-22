@@ -2379,7 +2379,7 @@ target });
 
         if (result.length === 0) return null;
 
-        const row = toRestRow(result[0] as Record<string, unknown>, runtime, this.registry);
+        const row = toRestRow(result[0] as Record<string, unknown>, runtime, this.registry, true);
 
         if (normalizedInclude) {
             await this.loadIncludes([row], runtime, collectionPath, normalizedInclude);
@@ -2433,7 +2433,7 @@ target });
         for (const [name, column] of Object.entries(tableColumns)) {
             if (!visible || name in visible) columns[name] = column;
         }
-        return { columns, render: returned => toRestRow(returned, runtime, this.registry) };
+        return { columns, render: returned => toRestRow(returned, runtime, this.registry, true) };
     }
 
     /**
