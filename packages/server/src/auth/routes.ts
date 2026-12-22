@@ -40,7 +40,7 @@ import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabas
 import { ADMIN_ROLE, isAdminScope, parseScope } from "@corabase/types";
 import { processAccessControl, type AccessControl } from "./access";
 import type { Context, MiddlewareHandler } from "hono";
-import { readRefreshToken, redactRefreshToken, clearRefreshCookie } from "./cookie-utils";
+import { readRefreshToken, redactRefreshToken, clearRefreshCookie, refuseForgedSignIn } from "./cookie-utils";
 import { isDeliverableAddress } from "./deliverable-address";
 import { livePendingEmail, mountEmailChangeRoutes } from "./email-change-routes";
 import { createAccountProof, RECENT_SIGN_IN_MS } from "./reauthentication";
@@ -360,6 +360,7 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
     // formatted instead of caught by Hono's default error handler.
     // Hono's onError does NOT propagate from parent to child routers.
     router.onError(errorHandler);
+    router.use("*", refuseForgedSignIn(config.cookieAuth));
 
     const authRepo = config.authRepo;
 

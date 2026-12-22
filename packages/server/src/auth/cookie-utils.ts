@@ -1,6 +1,7 @@
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { hashString } from "@corabase/utils";
 import { AUTH_FLOW_HEADER, type AuthResponsePayload } from "@corabase/types";
+import { ApiError } from "../api/errors";
 import type { HonoEnv } from "../api/types";
 import type { CookieAuthConfig } from "./routes";
 import { jwtOf, MAX_COOKIE_AGE_MS } from "./jwt";
@@ -88,6 +89,50 @@ function cookieConfigFor(c: Context<HonoEnv>, config: CookieAuthConfig | undefin
     return config && !requestsJsonFlow(c) ? config : undefined;
 }
 
+/** The content types a browser sends to another origin without asking it first. */
+const UNASKED_CONTENT_TYPES = new Set(["text/plain", "application/x-www-form-urlencoded", "multipart/form-data"]);
+
+/**
+ * Whether a page of another origin could have made the visitor's browser send
+ * this request without the server's CORS policy having a say.
+ *
+ * Told from what a page cannot write: `Sec-Fetch-Site`, or `Origin` in a
+ * browser without it. A request with neither is from no browser.
+ */
+export function couldBeForged(c: Context<HonoEnv>): boolean {
+    if (c.req.header("authorization")) return false;
+    const type = c.req.header("content-type")?.split(";")[0].trim().toLowerCase();
+    if (type && !UNASKED_CONTENT_TYPES.has(type)) return false;
+
+    const site = c.req.header("sec-fetch-site");
+    if (site) return site !== "same-origin" && site !== "none";
+    const origin = c.req.header("origin");
+    if (!origin) return false;
+    return !URL.canParse(origin) || new URL(origin).host !== c.req.header("host");
+}
+
+/**
+ * Refuse a forged sign-in where a sign-in leaves a cookie behind: with the
+ * credentials of the forger's own account, it would sign the visitor in to it.
+ *
+ * Not `/refresh` and `/logout`, which a frontend on another origin may call
+ * with no body, and so with no content type. The first takes no token from the
+ * body of such a request (see {@link readRefreshToken}).
+ */
+export function refuseForgedSignIn(cookieAuth: CookieAuthConfig | undefined): MiddlewareHandler<HonoEnv> {
+    return async (c, next) => {
+        const signsNobodyIn = c.req.method !== "POST" || /\/(refresh|logout)$/.test(c.req.path);
+        if (!signsNobodyIn && cookieConfigFor(c, cookieAuth) && couldBeForged(c)) {
+            throw ApiError.forbidden(
+                "This request was refused: it came from another origin without saying it is JSON. " +
+                "Send `Content-Type: application/json`.",
+                "CSRF_REFUSED"
+            );
+        }
+        await next();
+    };
+}
+
 /**
  * Set the refresh token as an httpOnly cookie on the response.
  */
@@ -157,7 +202,8 @@ export function refreshCookieNamesRead(config: CookieAuthConfig | undefined): st
 
 /**
  * Read the refresh token from the request — cookie first, then body fallback.
- * A json-flow request is read from the body alone (see `cookieConfigFor`).
+ * A json-flow request is read from the body alone (see `cookieConfigFor`), and
+ * a request another origin could have forged from the cookie alone.
  *
  * An empty string is no token, wherever it comes from. In cookie mode every
  * response this server sends carries `refreshToken: ""` (see
@@ -180,6 +226,7 @@ export function readRefreshToken(c: Context<HonoEnv>, body: { refreshToken?: str
             }
         }
     }
+    if (config && couldBeForged(c)) return undefined;
     return body.refreshToken || undefined;
 }
 
