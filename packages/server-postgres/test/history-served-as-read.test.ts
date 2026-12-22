@@ -285,8 +285,8 @@ describe("POST /:slug/:id/history/:historyId/revert", () => {
         const firstWrite = (await history(OWNER, 1)).data.find(entry => entry.updated_by === null && entry.action === "update");
         expect(firstWrite).toBeDefined();
         // Make the private and the role-restricted column differ from the
-        // version, so a revert that wrote them would show. (A read-only column
-        // the caller can see that differs refuses the revert: next test.)
+        // version, so a revert that wrote them would show. (The read-only
+        // column the caller can see is the next test's.)
         await db.query(`UPDATE contacts SET secret = 'now', salary = 1, code = 'C-1b' WHERE id = 1`);
 
         const { status } = await revert(OWNER, 1, firstWrite!.id);
@@ -300,12 +300,15 @@ describe("POST /:slug/:id/history/:historyId/revert", () => {
         expect(row.name).toBe("Ann");
     });
 
-    it("refuses a revert that would change a read-only column the caller can see", async () => {
+    it("leaves a read-only column the caller can see as it is, and says so", async () => {
         const firstWrite = (await history(OWNER, 1)).data.find(entry => entry.updated_by === null && entry.action === "update");
         await db.query(`UPDATE contacts SET code = 'C-now' WHERE id = 1`);
-        const { status } = await revert(OWNER, 1, firstWrite!.id);
-        expect(status).toBe(400);
-        expect((await stored(1)).code).toBe("C-now");
+        const { status, body } = await revert(OWNER, 1, firstWrite!.id);
+        expect(status).toBe(200);
+        expect(body.meta).toEqual({ reverted_from: firstWrite!.id, dropped_fields: ["code"] });
+        const row = await stored(1);
+        expect(row.code).toBe("C-now");
+        expect(row.name).toBe("Ann");
     });
 
     it("answers the revert with the row as a read serves it", async () => {
