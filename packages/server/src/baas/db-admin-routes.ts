@@ -192,6 +192,12 @@ function declaredTableMeta(table: TableDescriptor): Record<string, unknown> {
     };
 }
 
+/** How a served table is written in the project's code: `defineTable("notes", …)`. */
+function declarationOf(table: TableDescriptor): string {
+    const define = table.kind === "view" ? "defineView" : table.auth ? "defineAuthTable" : "defineTable";
+    return `${define}("${table.name}", …)`;
+}
+
 export interface DbAdminRoutesOptions {
     admin: SQLAdmin;
     /** Currently served descriptors, so GET /tables marks which tables are served. */
@@ -262,6 +268,20 @@ export function dbAdminRoutes(
         await notifySchemaChanged(admin, reason);
         const reloaded = await reloadSchema();
         return { dryRun: false, statements, reloaded };
+    };
+
+    /**
+     * Refuse settings for a table declared in code. It runs on its declaration,
+     * so the row would be saved, answered with a 200, and never read.
+     */
+    const assertSettingsNotDeclared = (schema: string, table: string): void => {
+        if (!tablesDeclared) return;
+        const declared = getServedTables().find(served => served.schema === schema && served.table === table);
+        if (!declared) return;
+        throw ApiError.conflict(
+            `Table "${table}" is declared in code, as ${declarationOf(declared)} in backend/schema, and its settings come from there: `
+            + "`meta` saved here would never be read. Nothing was changed. Edit that declaration instead."
+        );
     };
 
     mountTableRoutes(router, { admin, runStatements });
@@ -484,6 +504,7 @@ export function dbAdminRoutes(
         const schema = assertSchema(body.schema);
         const table = assertIdent(body.name, "Table name");
         const dryRun = body.dryRun === true;
+        if (isRecord(body.meta)) assertSettingsNotDeclared(schema, table);
 
         if (!Array.isArray(body.columns) || body.columns.length === 0) {
             throw ApiError.badRequest("`columns` must be a non-empty array of column definitions.", "INVALID_INPUT");
@@ -555,6 +576,12 @@ export function dbAdminRoutes(
             statements.push(
                 `ALTER TABLE ${quoteIdent(schema)}.${quoteIdent(activeTable)} ${body.rlsEnabled ? "ENABLE" : "DISABLE"} ROW LEVEL SECURITY;`
             );
+        }
+
+        // Before any statement runs, and in a preview too: half the request must not land.
+        if (isRecord(body.meta)) {
+            assertSettingsNotDeclared(schema, table);
+            assertSettingsNotDeclared(schema, activeTable);
         }
 
         const hasMeta = !dryRun && isRecord(body.meta);
