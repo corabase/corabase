@@ -1,3 +1,5 @@
+import { timerDelay } from "../utils/timer-delay";
+
 /**
  * Where a rate limiter keeps its counts.
  *
@@ -60,7 +62,7 @@ export class MemoryRateLimitStore implements RateLimitStore {
      */
     constructor(sweepMs = 15 * 60 * 1000, now: () => number = Date.now) {
         this.now = now;
-        this.cleanupInterval = setInterval(() => this.sweep(), sweepMs);
+        this.cleanupInterval = setInterval(() => this.sweep(), timerDelay(sweepMs));
         // Never hold the process open for a cache sweep.
         this.cleanupInterval.unref?.();
     }

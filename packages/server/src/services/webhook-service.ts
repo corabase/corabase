@@ -3,6 +3,7 @@ import { CORABASE_INTERNAL_SCHEMAS } from "@corabase/common";
 import { BlockedUrlError } from "./outbound-url-guard";
 import { createOutboundPost, type OutboundPost, type OutboundResponse } from "./outbound-post";
 import { logger } from "../utils/logger";
+import { timerDelay } from "../utils/timer-delay";
 import { currentAmbientTransaction } from "../db/ambient-transaction";
 import type { JobQueueClient } from "../jobs/types";
 import { PermanentJobError } from "../jobs/job-queue";
@@ -586,7 +587,7 @@ export class WebhookDispatcher {
         }
 
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+        const timeout = setTimeout(() => controller.abort(), timerDelay(this.timeoutMs));
         try {
             // The destination is a string from a config, and configs are loaded
             // from environment *and* from databases. The guard judges it rather

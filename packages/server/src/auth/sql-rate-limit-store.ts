@@ -55,6 +55,7 @@ import type { DataDriver } from "@corabase/types";
 import { isSQLAdmin } from "@corabase/types";
 import { revokeInternalTableSql, firstSqlRow } from "@corabase/common";
 import { logger } from "../utils/logger.js";
+import { timerDelay } from "../utils/timer-delay.js";
 import { createDdlBootstrapper, provisioningExec } from "../boot/ddl-bootstrap.js";
 import { MemoryRateLimitStore, type RateLimitDecision, type RateLimitStore } from "./rate-limit-store.js";
 
@@ -220,7 +221,7 @@ export function createSqlRateLimitStore(
                     error: err instanceof Error ? err.message : String(err)
                 });
             });
-        }, sweepMs);
+        }, timerDelay(sweepMs));
         // Never hold a process open for a garbage collection.
         sweepTimer.unref?.();
     }

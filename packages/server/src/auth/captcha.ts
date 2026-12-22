@@ -35,6 +35,7 @@ import type { MiddlewareHandler } from "hono";
 import { HonoEnv } from "../api/types";
 import { ApiError } from "../api/errors";
 import { logger } from "../utils/logger";
+import { timerDelay } from "../utils/timer-delay";
 
 /** The two providers whose verify endpoints share this exact shape. */
 export type CaptchaProvider = "turnstile" | "hcaptcha";
@@ -139,7 +140,7 @@ export function createHttpCaptchaVerifier(options: {
         if (remoteIp) body.set("remoteip", remoteIp);
 
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        const timer = setTimeout(() => controller.abort(), timerDelay(timeoutMs));
         try {
             const response = await doFetch(endpoint, {
                 method: "POST",

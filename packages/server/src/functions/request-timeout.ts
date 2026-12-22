@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 import type { HonoEnv } from "../api/types";
 import { logger } from "../utils/logger";
+import { timerDelay } from "../utils/timer-delay";
 import { ApiError, errorHandler } from "../api/errors";
 
 /** Default ceiling for a custom function request, in milliseconds. */
@@ -194,7 +195,7 @@ export function createFunctionsRequestTimeout(
                 // stops with the request.
                 settle("timeout");
                 controller.abort(new Error(`Function timed out after ${applied.ms}ms`));
-            }, Math.max(0, startedAt + applied.ms - Date.now()));
+            }, timerDelay(Math.max(0, startedAt + applied.ms - Date.now())));
         };
 
         c.set("functionTimeout", {

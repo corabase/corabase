@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { logger } from "../utils/logger.js";
+import { timerDelay } from "../utils/timer-delay.js";
 import { currentAmbientTransaction } from "../db/ambient-transaction.js";
 import type { JobClaim, JobStore } from "./job-store.js";
 import type { EnqueueOptions, JobHandler, JobQueueClient, JobQueueOptions, JobRecord } from "./types.js";
@@ -198,7 +199,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
             }).catch((error: unknown) => {
                 logger.warn(`[jobs] Could not renew the claim on "${job.task}"`, { jobId: job.id, error });
             });
-        }, Math.max(1, Math.floor(visibilityTimeoutMs / 3)));
+        }, timerDelay(Math.max(1, Math.floor(visibilityTimeoutMs / 3))));
         interval.unref?.();
         return () => clearInterval(interval);
     }
@@ -245,7 +246,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
                             const error = new Error(`"${job.task}" timed out after ${timeoutMs}ms (jobs.timeoutMs)`);
                             controller.abort(error);
                             reject(error);
-                        }, timeoutMs);
+                        }, timerDelay(timeoutMs));
                         // A deadline is not work: it must not hold a process
                         // open that is otherwise done.
                         deadline.unref?.();
@@ -364,7 +365,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
             timer = null;
             timerDue = Infinity;
             void tick();
-        }, delayMs);
+        }, timerDelay(delayMs));
         // Never hold the process open. A queue with nothing to do should not be
         // the reason `cora dev` will not exit.
         timer.unref?.();
@@ -487,7 +488,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
                 );
             }
             void reap();
-            reapTimer = setInterval(() => { void reap(); }, visibilityTimeoutMs * REAP_INTERVAL_FACTOR);
+            reapTimer = setInterval(() => { void reap(); }, timerDelay(visibilityTimeoutMs * REAP_INTERVAL_FACTOR));
             reapTimer.unref?.();
             void sweep();
             sweepTimer = setInterval(() => { void sweep(); }, RETENTION_SWEEP_INTERVAL_MS);

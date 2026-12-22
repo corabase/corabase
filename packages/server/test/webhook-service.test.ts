@@ -458,6 +458,21 @@ url: "https://b.com/hook" })
     });
 
     describe("timeouts and response bodies", () => {
+        // Longer than a timer can hold, which Node runs after 1 ms.
+        it("does not abort a delivery at once when its timeout is 30 days", async () => {
+            const dispatcher = makeDispatcher({ timeoutMs: 30 * 24 * 60 * 60 * 1000 });
+            dispatcher.setWebhooks([makeWebhook()]);
+            mockFetch.mockImplementation(async (_url, init) => {
+                await new Promise(resolve => setTimeout(resolve, 40));
+                init.signal?.throwIfAborted();
+                return respond(200);
+            });
+
+            const results = await dispatcher.onEntityChange("users", "INSERT", "id_1", { id: "id_1" });
+
+            expect(results[0].success).toBe(true);
+        });
+
         it("keeps the deadline armed across the body read", async () => {
             // The receiver answers 200 immediately and then trickles the body.
             // With the timer cleared at the headers, this delivery never ends.
