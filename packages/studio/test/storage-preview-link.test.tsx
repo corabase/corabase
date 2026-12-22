@@ -96,7 +96,9 @@ describe("the preview's link", () => {
         fireEvent.click(await screen.findByText("report.png"));
         const shown = await screen.findByText("http://files.test/api/storage/file/report.png?token=t2");
 
-        fireEvent.click(shown);
+        const copy = shown.closest("button");
+        if (!copy) throw new Error("the link is not copied with a button");
+        fireEvent.click(copy);
 
         await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
         expect(writeText).toHaveBeenCalledWith("http://files.test/api/storage/file/report.png?token=t3");

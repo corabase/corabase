@@ -598,9 +598,11 @@ message: e instanceof Error ? e.message : String(e) });
                                 <Typography variant="caption" color="secondary" className="block mb-1">
                                     {t("studio_storage_url")}
                                 </Typography>
-                                <div
+                                <button
+                                    type="button"
+                                    title={t("studio_storage_copy_url")}
                                     className={cls(
-                                        "flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-colors",
+                                        "w-full text-left flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-colors",
                                         "bg-surface-field hover:bg-surface-hover"
                                     )}
                                     onClick={handleCopy}
@@ -616,7 +618,7 @@ message: e instanceof Error ? e.message : String(e) });
                                             }
                                         </div>
                                     </Tooltip>
-                                </div>
+                                </button>
                                 {link.isPublic ? (
                                     <Typography variant="caption" color="secondary" className="block mt-1 text-xs">
                                         {t("studio_storage_url_public")}
