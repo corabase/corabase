@@ -27,12 +27,45 @@ import { withAppClient } from "../cli-helpers";
 import { out, outWarn } from "../cli-output";
 import { pinSearchPath } from "../connection";
 import { planTablePolicies } from "./generate-postgres-ddl-logic";
-import { ensureTablePolicies, policyStampSql, probeRenderedPolicies, readPolicyStamps } from "./ensure-policies";
+import { ensureTablePolicies, policyStampSql, probeRenderedPolicies, readPolicyStamps, type PolicyEnsureResult } from "./ensure-policies";
 import { underSearchPath } from "./push-policy-plan";
 import { loadTables } from "./load-tables";
 
 /**
- * `cora db migrate`'s last step: stamp what the migration left as its rules
+ * `cora db migrate`, once every migration is applied: leave each declared table
+ * with exactly the policies its rules make, as `db push` and a provisioning
+ * boot do.
+ *
+ * A migration carries the policies as they were when it was written, and
+ * drops only the names it creates. The policy a rule had before it was edited has
+ * another name, stays, and grants beside the new one; and a change to `rls`
+ * alone writes no migration at all. Where the server provisions nothing, no
+ * later step puts either right.
+ *
+ * What the migrations left as the rules make it is stamped first, so the boot's
+ * own step, run here, touches only the tables that differ, each in one
+ * transaction.
+ */
+export async function applyMigratedPolicies(
+    client: Queryable,
+    compiledTables: readonly CompiledTable[],
+    options: { searchPath?: string; adminRoleAvailable?: boolean; adminRequestRoleAvailable?: boolean } = {},
+    log?: (message: string) => void
+): Promise<PolicyEnsureResult & { stamped: number }> {
+    const { searchPath, adminRoleAvailable, adminRequestRoleAvailable } = options;
+    const { stamped } = await stampPoliciesStoredAsRendered(client, compiledTables, { searchPath, adminRoleAvailable });
+    // For the session: each table's transaction reads its stamps under the
+    // path the boot reads them under.
+    if (searchPath) await client.query(`SET search_path TO ${searchPath}`);
+    try {
+        return { ...await ensureTablePolicies(client, compiledTables, log, { adminRoleAvailable, adminRequestRoleAvailable }), stamped };
+    } finally {
+        if (searchPath) await client.query("RESET search_path");
+    }
+}
+
+/**
+ * `cora db migrate`'s last step while migrations are still pending: stamp what the migration left as its rules
  * make it, on this process's connection. Never fatal — a policy left
  * unstamped costs the next boot a re-apply of its table, which is what every
  * boot after a migrate did before this.

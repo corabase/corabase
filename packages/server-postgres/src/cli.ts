@@ -935,10 +935,13 @@ async function dbSchemaCommand(
             // wherever this project is deployed.
             out(chalk.gray(
                 "  ℹ No migration written — nothing in this change is visible to Atlas.\n" +
-                "    Search, vector, trigger and RLS DDL are applied by `cora db push`, and at\n" +
-                "    boot by the schema ensure. For a migration-only deployment, add\n" +
-                `    ${GENERATED_SQL_DIR}/search.sql, vector.sql, triggers.sql and\n` +
-                "    policies.sql to a migration by hand."
+                "    A change to a table's `rls` needs none: run `cora db migrate`, which brings the\n" +
+                "    policies to your tables once the migrations are applied (`cora db push` and a\n" +
+                "    provisioning boot do too).\n" +
+                "    Search, vector and trigger DDL are applied by `cora db push`, and at boot by\n" +
+                "    the schema ensure. For a migration-only deployment, add\n" +
+                `    ${GENERATED_SQL_DIR}/search.sql, vector.sql and triggers.sql to a migration by hand,\n` +
+                "    and policies.sql too if something else than `cora db migrate` applies them."
             ));
         }
 
@@ -1424,10 +1427,19 @@ async function dbSchemaCommand(
                 // As push stamps what it applies, so the first boot after a
                 // migrate does not re-apply every policy once.
                 const adminRoleAvailable = await readAdminPoliciesLive(databaseUrl);
-                if (!adminRoleAvailable) await moveAdminPoliciesToPublic(databaseUrl, schemaDir);
-                await dropStaleCompanions(databaseUrl, schemaDir, adminRoleAvailable);
-                const { stampMigratedPolicies } = await import("./schema/migrate-policy-stamps");
-                await stampMigratedPolicies(databaseUrl, schemaDir, adminRoleAvailable);
+                const newest = latestMigrationVersion();
+                const recorded = newest === null ? null : await latestRecordedMigration(databaseUrl);
+                if (newest === null || (recorded !== null && recorded >= newest)) {
+                    await settleMigratedPolicies(databaseUrl, schemaDir, adminRoleAvailable);
+                } else {
+                    // The tables describe the database the pending migrations
+                    // end at, so their policies are not this one's yet.
+                    out(chalk.gray("  Migrations are still pending, so the policies stay as the applied ones wrote them; the last one brings them to your tables' `rls`."));
+                    if (!adminRoleAvailable) await moveAdminPoliciesToPublic(databaseUrl, schemaDir);
+                    await dropStaleCompanions(databaseUrl, schemaDir, adminRoleAvailable);
+                    const { stampMigratedPolicies } = await import("./schema/migrate-policy-stamps");
+                    await stampMigratedPolicies(databaseUrl, schemaDir, adminRoleAvailable);
+                }
             }
         }
 
@@ -1957,6 +1969,65 @@ async function readAdminPoliciesLive(databaseUrl: string): Promise<boolean> {
 }
 
 /**
+ * After the last migration: each declared table gets exactly the policies its
+ * `rls` makes (`applyMigratedPolicies`), and the policies no table describes
+ * are named. Fatal when a table did not get them: the rules the command was
+ * run to apply are not in force, and a boot that provisions nothing never
+ * applies them.
+ */
+async function settleMigratedPolicies(databaseUrl: string, schemaDir: string, adminRoleAvailable: boolean): Promise<void> {
+    const { loadTables } = await import("./schema/load-tables");
+    const { applyMigratedPolicies } = await import("./schema/migrate-policy-stamps");
+    const { describeNamedDropped, describePolicyFailure, describeRulesDropped } = await import("./schema/ensure-policies");
+    const { checkPolicyDrift } = await import("./security/policy-drift");
+    const { adminRequestCompanionsSafeForCli } = await import("./security/rls-enforcement");
+    const { pinSearchPath } = await import("./connection");
+    const problems: string[] = [];
+    try {
+        const tables = await loadTables(schemaDir);
+        await withAppClient(databaseUrl, async client => {
+            const run = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
+            const outcome = await applyMigratedPolicies(client, tables, {
+                searchPath: pinSearchPath(databaseUrl) === databaseUrl ? undefined : "public",
+                adminRoleAvailable,
+                adminRequestRoleAvailable: adminRoleAvailable && await adminRequestCompanionsSafeForCli(run)
+            });
+            const changed = outcome.tablesSecured - outcome.unchanged - outcome.failures.length - outcome.deferred.length;
+            if (changed > 0) out(chalk.green(`  ✓ RLS policies of ${changed} ${changed === 1 ? "table" : "tables"} brought to its \`rls\`, ${outcome.orphansDropped} superseded dropped.`));
+            for (const dropped of outcome.rulesDropped) outWarn(chalk.yellow(`  ${describeRulesDropped(dropped)}`));
+            for (const dropped of outcome.namedDropped) outWarn(chalk.yellow(`  ${describeNamedDropped(dropped)}`));
+            for (const skipped of outcome.skipped) outWarn(chalk.yellow(`  ⚠️  ${skipped.table} is declared and not in the database; \`cora db generate\` writes its migration.`));
+            problems.push(
+                ...outcome.failures.map(describePolicyFailure),
+                ...outcome.deferred.map(({ table, error }) => `The policies of ${table} were not applied, and it keeps the ones it had: ${error}`),
+                ...outcome.unsecured.map(({ table, error, grantWithdrawn }) => `${table} could not be secured: ${error}. ` +
+                    (grantWithdrawn ? "Its privileges were taken back from the request role, so it answers no request." : "The request role still reaches it."))
+            );
+            const { orphaned } = await checkPolicyDrift(client, tables, { adminRoleAvailable });
+            reportKeptPolicies(orphaned);
+        });
+    } catch (err) {
+        problems.push(err instanceof Error ? err.message : String(err));
+    }
+    if (problems.length === 0) return;
+    outError(chalk.red("  ✗ The migrations are applied, and the row-level security your tables declare is not in force everywhere:"));
+    for (const problem of problems) outError(chalk.gray(`    ${problem}`));
+    outError(chalk.gray("    Fix the cause and run `cora db migrate` again."));
+    process.exit(1);
+}
+
+/** Name the policies no table describes, which are left in force. */
+function reportKeptPolicies(kept: readonly PolicyRef[]): void {
+    if (kept.length === 0) return;
+    outWarn(chalk.yellow("  ⚠️  Policies in the database that no table describes:"));
+    for (const p of kept) {
+        outWarn(chalk.yellow(`       • ${p.schema}.${p.table} → "${p.name}" (${p.command} TO ${p.roles.join(", ")})`));
+    }
+    outWarn(chalk.yellow("       Each is still in force. To keep one, describe it in its table's `rls` (backend/schema)"));
+    outWarn(chalk.yellow("       (Studio's RLS view imports it); if it is stale, drop it by hand."));
+}
+
+/**
  * After a migration: drop the admin-request companions no current rule earns
  * (`dropStaleAdminRequestCompanions`). Fatal when it fails — a stale one
  * admits every admin to every row, and a boot without provisioning never
@@ -2115,16 +2186,9 @@ async function reconcilePolicies(databaseUrl: string, schemaDir: string): Promis
                 out(chalk.green(`  ✓ Removed ${dropped.length} superseded RLS ${dropped.length === 1 ? "policy" : "policies"}.`));
             }
 
-            // Custom-named orphans are indistinguishable from policies someone
-            // wrote in SQL deliberately, so they are reported, never dropped.
-            if (kept.length > 0) {
-                outWarn(chalk.yellow("  ⚠️  Policies in the database that no table describes:"));
-                for (const p of kept) {
-                    outWarn(chalk.yellow(`       • ${p.schema}.${p.table} → "${p.name}" (${p.command} TO ${p.roles.join(", ")})`));
-                }
-                outWarn(chalk.yellow("       Each is still in force. To keep one, describe it in its table's `rls` (backend/schema)"));
-                outWarn(chalk.yellow("       (Studio's RLS view imports it); if it is stale, drop it by hand."));
-            }
+            // Nothing says Corabase wrote these, so someone may have, on
+            // purpose: they are reported, never dropped.
+            reportKeptPolicies(kept);
 
             // Missing/diverged are not push's to fix, but staying silent about
             // them is how a database ends up not matching its config.
