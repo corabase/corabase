@@ -132,3 +132,20 @@ test("selecting a cell and leaving it saves nothing", () => {
     pause();
     expect(saved).toEqual([]);
 });
+
+/** An integer past 2^53 is served as its digits; the cell shows them and saves them. */
+test("an integer a number cannot hold is shown and saved digit for digit", () => {
+    const saved: unknown[] = [];
+    const cell = (value: number | string) => <VirtualTableNumberInput value={value} focused disabled={false} updateValue={(next, digits) => { saved.push(digits ?? next); }}/>;
+    render(cell("9007199254740993"));
+    expect(input().value).toBe("9007199254740993");
+    pause();
+    expect(saved).toEqual([]);
+
+    fireEvent.change(input(), { target: { value: "9007199254740995" } });
+    pause();
+    expect(saved).toEqual(["9007199254740995"]);
+    fireEvent.change(input(), { target: { value: "12" } });
+    pause();
+    expect(saved).toEqual(["9007199254740995", 12]);
+});

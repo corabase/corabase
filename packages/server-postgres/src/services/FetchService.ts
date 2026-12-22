@@ -3,7 +3,7 @@ import { AnyPgColumn, PgTable, PgTimestamp, PgTimestampString } from "drizzle-or
 import { FilterValues, INCLUDE_COUNT_KEY, isPercentileFraction, JUNCTION_PIVOT_KEY, MAX_INCLUDE_DEPTH, OrderByTuple, type RelationDescriptor, LogicalCondition, type FilterCondition, parseRelationAggregateSort } from "@corabase/types";
 import { isTimeZoneName } from "@corabase/types";
 import type { ColumnDescriptor } from "@corabase/types";
-import { isJsNumberType } from "@corabase/common";
+import { arrayElementType, isJsNumberType } from "@corabase/common";
 import type { DriverAggregate, DriverAggregateGroup, IncludeSpec, NullsPlacement, ReadOperation, ReadQuery, VectorSearchParams } from "@corabase/types";
 import { apiHiddenKeys, includableRelations, type RelatedTables, queryableColumnKeys, unknownAggregateField, unknownIncludeRelation, unknownOrderByField, unknownProjectionField, normalizeDriverOrderBy, normalizeInclude, encodeCursor, type IncludeNode, type NormalizedInclude } from "@corabase/common";
 import { generateForeignKeyName, toWireKey } from "@corabase/utils";
@@ -44,6 +44,8 @@ import { beforeQueryCondition, beforeQueryConditions, hasBeforeQuery, type ReadC
 import { hasAfterRead, resolveTableHooks } from "./table-hooks";
 import { ApiError, logger } from "@corabase/server";
 import { reachedDatabase } from "../utils/pg-error-utils";
+import { parseJsonKeepingIntegers } from "../utils/exact-json";
+import { int8AsNumber } from "../utils/result-rows";
 
 
 /**
@@ -1814,6 +1816,12 @@ target });
             ? new Set()
             : apiHiddenKeys(runtime.descriptor);
 
+        const holdsBigints = (field: string | undefined): boolean => {
+            const type = field === undefined ? undefined : runtime.columnsByKey.get(field)?.type;
+            const kind = type && (arrayElementType(type) ?? type).kind;
+            return kind === "bigint" || kind === "bigserial";
+        };
+
         const columnFor = (field: string, forWhat: string): AnyPgColumn => {
             // A private column is a column the API does not have: an API
             // caller naming one gets the typo's answer, which lists no
@@ -1930,6 +1938,8 @@ target });
                 // shape: pg hands some array types over as their literal text.
                 case "distinct":
                     selection[aggregate.alias] = sql`coalesce(jsonb_agg(DISTINCT ${column} ORDER BY ${column})${filterClause(sql`${column} IS NOT NULL`)}, '[]'::jsonb)`;
+                    // Read as text, so no digit is lost to `JSON.parse`.
+                    if (holdsBigints(aggregate.field)) selection[aggregate.alias] = sql`(${selection[aggregate.alias]})::text`;
                     break;
             }
         }
@@ -2017,10 +2027,22 @@ target });
             options.aggregates,
             runtime.columnsByKey
         );
+        // One of a `bigint` column's own values, as its row serves it.
+        const bigints = new Set(options.aggregates
+            .filter(a => (a.fn === "min" || a.fn === "max" || a.fn === "mode") && holdsBigints(a.field))
+            .map(a => a.alias));
+        const distincts = options.aggregates.filter(a => a.fn === "distinct" && holdsBigints(a.field)).map(a => a.alias);
         return rows.map(row => {
             const out: Record<string, unknown> = { ...row };
+            for (const alias of distincts) {
+                if (typeof out[alias] === "string") out[alias] = parseJsonKeepingIntegers(out[alias]);
+            }
             for (const alias of numericAliases) {
                 if (out[alias] === null || out[alias] === undefined) continue;
+                if (bigints.has(alias)) {
+                    out[alias] = int8AsNumber(out[alias]);
+                    continue;
+                }
                 const parsed = Number(out[alias]);
                 if (!Number.isNaN(parsed)) out[alias] = parsed;
             }

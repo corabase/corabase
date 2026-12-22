@@ -118,7 +118,8 @@ export type RestCodec = "number" | "timestamp" | "date" | "time" | "passthrough"
  * vector are served as the driver returns them. A native array column is
  * `passthrough` as a whole: the REST row renders its items one by one, each by
  * its item type's codec (`restCodecOf({ type: arrayElementType(column.type) })`). A foreign key is a
- * column like any other: a `bigint` key is served as a number. Replaces the
+ * column like any other: a `bigint` key is served as a number, past 2^53 as
+ * its digits. Replaces the
  * `property.type === "number" | "date"` reads of the REST row codec.
  *
  * @group Table

@@ -75,4 +75,13 @@ describe("StringNumberFilterField — typed values", () => {
         fireEvent.click(screen.getByRole("option", { name: "One and a half" }));
         expect(setValue).toHaveBeenLastCalledWith(["==", 1.5]);
     });
+
+    it("filters by an integer past 2^53 by the digits typed, not by its neighbour", () => {
+        const setValue = jest.fn();
+        render(<StringNumberFilterField name="id" type="number" value={["==", 2]} setValue={setValue}/>);
+        const input = screen.getByLabelText<HTMLInputElement>("id filter value");
+        fireEvent.change(input, { target: { value: "9007199254740993" } });
+        expect(setValue).toHaveBeenLastCalledWith(["==", "9007199254740993"]);
+        expect(input.value).toBe("9007199254740993");
+    });
 });

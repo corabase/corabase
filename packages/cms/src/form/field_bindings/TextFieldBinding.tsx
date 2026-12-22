@@ -1,4 +1,5 @@
 import { useTranslation } from "@corabase/app";
+import { numericKeyPart } from "@corabase/common";
 import type { FieldProps } from "@corabase/cms-types";
 import type { NumberProperty, StringProperty } from "@corabase/cms-types";
 import React, { useCallback, useId } from "react";
@@ -68,7 +69,8 @@ export function TextFieldBinding<T extends string | number>({
 
     const onChange = (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         if (inputType === "number") {
-            const numberValue = event.target.value ? parseFloat(event.target.value) : undefined;
+            // An integer past 2^53 stays the digits typed: as a number it is its neighbour.
+            const numberValue = event.target.value ? numericKeyPart(event.target.value) ?? parseFloat(event.target.value) : undefined;
             if (numberValue !== undefined && Number.isNaN(numberValue)) {
                 setValue(null);
             } else if (numberValue !== undefined && numberValue !== null) {

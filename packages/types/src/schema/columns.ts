@@ -45,8 +45,8 @@ export const DRIZZLE_REFUSALS = {
     timePrecision: "Corabase does not state a time's precision: leave `precision` out, or write `col.custom({ dataType: \"time(3)\" })`.",
     /** `col.numeric({ mode: "string" | "bigint" })`: our value is a JSON number. */
     numericMode: "Corabase reads and writes numeric as a JSON number: leave `mode` out or write `mode: \"number\"`. For exact decimals kept as text write `col.text()`.",
-    /** `col.bigint({ mode: "bigint" })`: our value is a JSON number. */
-    bigintMode: "Corabase serves bigint as a JSON number: write `{ mode: \"number\" }`. For exact 64-bit values write `col.numeric()` or `col.text()`.",
+    /** `col.bigint({ mode: "bigint" })`: our value is a JSON number, or its digits past 2^53. */
+    bigintMode: "Corabase serves bigint as a JSON number, and past 2^53 as a string of its digits: write `{ mode: \"number\" }`. For a value that is always text write `col.text()`.",
     /** `col.varchar("name")` / `col.varchar({ enum })` without a length. */
     varcharLength: "`col.varchar()` needs a length (a bare varchar is unbounded in Postgres and Drizzle): write `col.varchar({ length: 255 })`, or `col.text()` for text of any length.",
     /** `col.char("name")` / `col.char({ enum })` without a length. */
@@ -769,7 +769,10 @@ export interface NumericConfig {
 
 /** What `col.bigint()` / `col.bigserial()` take besides the name. */
 export interface BigintConfig {
-    /** `"number"`: the value is a JSON number. Drizzle's `"bigint"` mode is refused. */
+    /**
+     * `"number"`: the value is a JSON number, and past 2^53, where a number would
+     * be its neighbour, the string of its digits. Drizzle's `"bigint"` mode is refused.
+     */
     mode: "number" | Refusal["bigintMode"];
 }
 
@@ -1089,7 +1092,7 @@ export const col = {
     smallint: simple<number, "smallint">("smallint", { kind: "smallint" }),
     /** `INTEGER`. */
     integer: simple<number, "integer">("integer", { kind: "integer" }),
-    /** `BIGINT`, read and written as a JavaScript number: `col.bigint({ mode: "number" })`. */
+    /** `BIGINT`, read and written as a JavaScript number, past 2^53 as its digits: `col.bigint({ mode: "number" })`. */
     bigint,
     /** `SMALLSERIAL`. Prefer `col.smallint().generatedByDefaultAsIdentity()` in a new schema. */
     smallserial(name?: string): ColumnBuilder<number, "smallserial", WithDefault<InitialColumnFlags>> {

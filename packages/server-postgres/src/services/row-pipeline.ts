@@ -1,9 +1,9 @@
-import { INCLUDE_COUNT_KEY, JUNCTION_PIVOT_KEY, type ColumnDescriptor } from "@corabase/types";
+import { INCLUDE_COUNT_KEY, JUNCTION_PIVOT_KEY, type ColumnDescriptor, type ColumnType } from "@corabase/types";
 import { arrayElementType, canReadRelation as canReadRelationFor, hasColumnAccessRules, restrictedKeys, restCodecOf, type RelatedTables, type RestCodec } from "@corabase/common";
 import { masksOf, putBackMasked } from "./column-masks";
 import type { RelationDescriptor, TableDescriptor } from "@corabase/types";
 import { currentFieldViewer } from "./field-viewer";
-import { rfc3339Instant } from "../utils/result-rows";
+import { int8AsNumber, rfc3339Instant } from "../utils/result-rows";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
 
@@ -68,8 +68,8 @@ function unwrapJunctionRow(
 /**
  * Give back the number a numeric column holds.
  *
- * Postgres returns `numeric` and `bigint` as text and drizzle keeps it that
- * way, since either can hold more precision than a double. But the column is
+ * Postgres returns `numeric` as text and drizzle keeps it that way, since it
+ * can hold more precision than a double. But the column is
  * numeric and the OpenAPI spec this server publishes says `type: number`, so
  * serving `"9.99"` breaks its own contract — and breaks it asymmetrically,
  * because a create answers with the number and the read that follows answers
@@ -77,8 +77,9 @@ function unwrapJunctionRow(
  * refresh.
  *
  * Serving a numeric column as a number accepts double precision — that is what
- * the admin has always parsed it to. Columns the table does not declare are
- * left exactly as the database returned them (see `restCodecOf`).
+ * the admin has always parsed it to. A `bigint` is the exception, because it
+ * is what keys are made of: see {@link restTypeStep}. Columns the table does
+ * not declare are left exactly as the database returned them (see `restCodecOf`).
  */
 function coerceDeclaredNumber(value: unknown): unknown {
     if (typeof value !== "string") return value;
@@ -154,6 +155,14 @@ function restCodecStep(codec: RestCodec): ((value: unknown) => unknown) | null {
 }
 
 /**
+ * {@link restCodecStep} by a column's type. A `bigint` past 2^53 keeps its
+ * digits: rounded, a key a client read here addresses another row.
+ */
+function restTypeStep(type: ColumnType, codec: RestCodec): ((value: unknown) => unknown) | null {
+    return codec === "number" && (type.kind === "bigint" || type.kind === "bigserial") ? int8AsNumber : restCodecStep(codec);
+}
+
+/**
  * A native array rendered item by item: each item as a scalar column of the
  * item's type is rendered, a `null` item kept `null`.
  *
@@ -178,10 +187,10 @@ function restScalarStep(column: ColumnDescriptor | undefined): ((value: unknown)
     if (!column) return null;
     const element = arrayElementType(column.type);
     if (element) {
-        const item = restCodecStep(restCodecOf({ type: element }));
+        const item = restTypeStep(element, restCodecOf({ type: element }));
         return item ? (value: unknown) => restArrayItems(value, item) : null;
     }
-    return restCodecStep(restCodecOf(column));
+    return restTypeStep(column.type, restCodecOf(column));
 }
 
 function restKeyStep(table: RuntimeTable, key: string): RestKeyStep {
@@ -349,7 +358,7 @@ function renderTarget(targetRow: Record<string, unknown>, target: RuntimeTable):
  *
  * Values are the ones the database returned, except where that contradicts the
  * column's type: a numeric column is served as a number (see
- * {@link coerceDeclaredNumber}) and a temporal one as RFC 3339, which is what
+ * {@link coerceDeclaredNumber}, and {@link restTypeStep} for a `bigint`) and a temporal one as RFC 3339, which is what
  * this server's own OpenAPI document says such a column is (see
  * {@link toRestInstant}).
  *

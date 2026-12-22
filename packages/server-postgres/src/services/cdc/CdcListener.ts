@@ -1,6 +1,7 @@
 import { logger } from "@corabase/server";
 import { CDC_CHANNEL } from "./trigger-cdc";
 import { PgNotifyListener, type PgNotifyListenerStatus } from "../pg-notify-listener";
+import { parseJsonKeepingIntegers } from "../../utils/exact-json";
 
 /**
  * A single database change captured by the CDC triggers and delivered over the
@@ -66,7 +67,7 @@ const OPS = new Set(["INSERT", "UPDATE", "DELETE", "TRUNCATE"]);
 export function parseCdcPayload(payload: string): CdcChangeEvent[] | null {
     let parsed: unknown;
     try {
-        parsed = JSON.parse(payload);
+        parsed = parseJsonKeepingIntegers(payload);
     } catch {
         return null;
     }

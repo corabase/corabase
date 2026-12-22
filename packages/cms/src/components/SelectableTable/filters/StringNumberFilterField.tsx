@@ -12,6 +12,7 @@ import {
 } from "@corabase/ui";
 import { EnumValueConfig } from "@corabase/cms-types";
 import { useTranslation } from "@corabase/app";
+import { numericKeyPart } from "@corabase/common";
 
 interface StringNumberFilterFieldProps {
     name: string,
@@ -209,7 +210,9 @@ export function StringNumberFilterField({
                         const val = evt.target.value === ""
                             ? undefined
                             : type === "number"
-                                ? parseFloat(evt.target.value)
+                                // An integer past 2^53 stays the digits typed: as a
+                                // number it is its neighbour.
+                                ? numericKeyPart(evt.target.value) ?? parseFloat(evt.target.value)
                                 : evt.target.value;
                         updateFilter(operation, val);
                     }}

@@ -145,7 +145,7 @@ export function getTableBindingForProperty(
                         focused={selected}
                         disabled={disabled}
                         value={internalValue as number}
-                        updateValue={updateValue}
+                        updateValue={(value, digits) => updateValue(digits ?? value)}
                     />
                 ),
                 allowScroll: true

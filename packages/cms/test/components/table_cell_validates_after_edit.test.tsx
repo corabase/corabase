@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { SelectedCellProps, StringProperty, AdminRow } from "@corabase/cms-types";
+import type { NumberProperty, SelectedCellProps, StringProperty, AdminRow } from "@corabase/cms-types";
 import type { DataCollectionTableController, OnCellValueChangeParams } from "@corabase/app";
 
 /**
@@ -63,7 +63,8 @@ function selectionStore() {
 }
 
 function renderCell(stored: string,
-    onValueChange: (params: OnCellValueChangeParams<unknown, AdminRow<Record<string, unknown>>>) => void = () => undefined) {
+    onValueChange: (params: OnCellValueChangeParams<unknown, AdminRow<Record<string, unknown>>>) => void = () => undefined,
+    property: StringProperty | NumberProperty = slugProperty) {
     const store = selectionStore();
     const controller: DataCollectionTableController<Record<string, unknown>> = {
         selectionStore: store,
@@ -78,7 +79,7 @@ function renderCell(stored: string,
                 align={"left"}
                 value={value}
                 readonly={false}
-                property={slugProperty}
+                property={property}
                 height={40}
                 width={200}
                 entity={{ id: "1", path: "pages", values: { slug: value } }}
@@ -151,5 +152,15 @@ describe("a table cell's validation", () => {
         reload("Still Not A Slug");
         await settle();
         expect(flagged(view.container)).toBe(false);
+    });
+
+    it("saves an integer past 2^53 as the digits typed", async () => {
+        const saved: unknown[] = [];
+        const cell = renderCell("9007199254740993", ({ value }) => { saved.push(value); }, { type: "number", name: "Number", columnType: "bigint" });
+        await settle();
+        cell.select();
+        expect(cell.editor().value).toBe("9007199254740993");
+        fireEvent.change(cell.editor(), { target: { value: "9007199254740995" } });
+        await waitFor(() => expect(saved).toEqual(["9007199254740995"]), { timeout: 2000 });
     });
 });
