@@ -6,6 +6,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { usePortalContainer, PortalContainerProvider } from "../hooks/PortalContainerContext";
 import { useRestoreInterruptedFocus } from "../hooks/useRestoreInterruptedFocus";
 import { useModalFocus } from "../hooks/useModalFocus";
+import { useUiLabels } from "../hooks/UiLabelsContext";
 
 interface SheetProps {
     children: React.ReactNode;
@@ -62,6 +63,7 @@ export const Sheet: React.FC<SheetProps> = ({
     portalContainer,
     ...props
 }) => {
+    const labels = useUiLabels();
     const [displayed, setDisplayed] = useState(false);
     const [contentEl, setContentEl] = useState<HTMLDivElement | null>(null);
     // Popups portal into the content, which is also the focus trap's container:
@@ -151,7 +153,7 @@ export const Sheet: React.FC<SheetProps> = ({
                     style={style}
                 >
                     <DialogPrimitive.Title className="sr-only outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus:ring-0">
-                        {title ?? "Sheet"}
+                        {title ?? labels.panel}
                     </DialogPrimitive.Title>
                     <PortalContainerProvider container={contentEl}>
                         {children}

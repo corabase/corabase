@@ -9,6 +9,7 @@ import {
 } from "../../components";
 import { cls } from "../../util";
 import { iconSize, PlusIcon } from "../../icons";
+import { useUiLabels } from "../../hooks/UiLabelsContext";
 
 export interface BoardColumnProps<T> {
     id: string;
@@ -46,6 +47,7 @@ export const BoardColumn = memo(function BoardColumn<T>({
     color,
     style
 }: BoardColumnProps<T>) {
+    const labels = useUiLabels();
     // `attributes` is left out: it makes the column — its cards and buttons
     // included — a button and a tab stop, disabled where columns do not reorder,
     // and says Space picks it up. The board listens for the pointer only.
@@ -101,7 +103,7 @@ export const BoardColumn = memo(function BoardColumn<T>({
                 className={headerClassName}
             >
                 <div className="flex items-center gap-2">
-                    <BoardColumnTitle aria-label={`${title} item list`} color={color}>
+                    <BoardColumnTitle color={color}>
                         {title}
                     </BoardColumnTitle>
                     {totalCount !== undefined && (
@@ -112,7 +114,7 @@ export const BoardColumn = memo(function BoardColumn<T>({
                 </div>
                 {onAddItem && (
                     <IconButton
-                        aria-label={`Add to ${title}`}
+                        aria-label={labels.addTo(title)}
                         size="small"
                         onClick={(e: React.MouseEvent) => {
                             e.stopPropagation();

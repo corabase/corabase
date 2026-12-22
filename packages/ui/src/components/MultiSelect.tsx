@@ -521,7 +521,7 @@ export const MultiSelect = React.forwardRef<
                                     <CommandPrimitive.Input
                                         ref={searchInputRef}
                                         className={cls(focusedDisabled, "bg-transparent outline-none flex-1 h-full w-full m-4 flex-grow text-surface-accent-900 dark:text-white")}
-                                        placeholder="Search..."
+                                        placeholder={labels.searchPlaceholder}
                                         onKeyDown={handleInputKeyDown}
                                     />
                                     {selectedValues.length > 0 && (
@@ -539,7 +539,7 @@ export const MultiSelect = React.forwardRef<
                                 <Separator orientation={"horizontal"} className={"my-0"}/>
                                 <CommandPrimitive.List>
                                     <CommandPrimitive.Empty className={"px-4 py-2 text-sm text-text-secondary dark:text-text-secondary-dark"}>
-                                        No results found.
+                                        {labels.noResultsFound}
                                     </CommandPrimitive.Empty>
                                     <CommandPrimitive.Group>
                                         {includeSelectAll && <CommandPrimitive.Item
@@ -558,7 +558,7 @@ export const MultiSelect = React.forwardRef<
                                             }
                                         >
                                             <InnerCheckBox checked={allSelected}/>
-                                            <span className={"text-sm text-text-secondary dark:text-text-secondary-dark"}>(Select All)</span>
+                                            <span className={"text-sm text-text-secondary dark:text-text-secondary-dark"}>{labels.selectAll}</span>
                                         </CommandPrimitive.Item>}
                                         {orderedChildren}
                                     </CommandPrimitive.Group>

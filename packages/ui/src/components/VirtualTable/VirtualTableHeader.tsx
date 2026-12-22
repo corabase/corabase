@@ -13,6 +13,7 @@ import { Popover } from "../Popover";
 import { defaultBorderMixin } from "../../styles";
 import { cls } from "../../util/cls";
 import { columnWidth } from "./columnVars";
+import { useUiLabels } from "../../hooks/UiLabelsContext";
 
 interface FilterFormProps<T> {
     column: VirtualTableColumn<T>;
@@ -55,20 +56,6 @@ type VirtualTableHeaderProps<M extends object> = {
     isDraggable?: boolean;
 };
 
-/**
- * What the next click on this column's sort control will do, spelled out for
- * the tooltip and for screen readers. An unlabelled arrow that means three
- * different things depending on the state it is in is a control you have to
- * click to learn.
- */
-function sortActionTitle(sort: VirtualTableSort, sortPosition?: number): string {
-    const rank = sortPosition !== undefined ? ` (sort key ${sortPosition + 1})` : "";
-    const addKey = " — shift-click to add it under the current sort instead";
-    if (sort === "asc") return `Sorted ascending${rank}. Click to sort descending.${addKey}`;
-    if (sort === "desc") return `Sorted descending${rank}. Click to remove this sort.${addKey}`;
-    return `Click to sort ascending.${addKey}`;
-}
-
 export const VirtualTableHeader = React.memo<VirtualTableHeaderProps<Record<string, unknown>>>(
     function VirtualTableHeader<M extends object>({
         resizeHandleRef,
@@ -87,6 +74,7 @@ export const VirtualTableHeader = React.memo<VirtualTableHeaderProps<Record<stri
         isDraggable
     }: VirtualTableHeaderProps<M>) {
 
+        const labels = useUiLabels();
         const [onHover, setOnHover] = useState(false);
         // The keyboard is on one of this header's controls. Not a click: what
         // it left focused would keep the header as hovered once it is not.
@@ -192,12 +180,12 @@ export const VirtualTableHeader = React.memo<VirtualTableHeaderProps<Record<stri
                                         // replaces the whole sort, so the common
                                         // case takes no modifier and nothing a
                                         // user knew before stops working.
-                                        title={sortActionTitle(sort, sortPosition)}
+                                        title={labels.sortAction(sort, sortPosition)}
                                         // Read out of the header, one of
                                         // several: it says whose it is.
                                         aria-label={column.title
-                                            ? `${column.title} — ${sortActionTitle(sort, sortPosition)}`
-                                            : sortActionTitle(sort, sortPosition)}
+                                            ? `${column.title} — ${labels.sortAction(sort, sortPosition)}`
+                                            : labels.sortAction(sort, sortPosition)}
                                         onClick={(event: React.MouseEvent) => {
                                             onColumnSort(column.key as Extract<keyof M, string>, event.shiftKey);
                                         }}
@@ -237,7 +225,7 @@ export const VirtualTableHeader = React.memo<VirtualTableHeaderProps<Record<stri
                                 modal={true}
                                 trigger={
                                     <IconButton
-                                        aria-label={column.title ? `Filter ${column.title}` : "Filter"}
+                                        aria-label={column.title ? labels.filterColumn(column.title) : labels.filter}
                                         className={onHover || openFilter ? "bg-surface-card" : undefined}
                                         size={"small"}
                                         onClick={handleSettingsClick}>
@@ -288,6 +276,7 @@ function FilterForm<M>({
     setHidden
 }: FilterFormProps<M>) {
 
+    const labels = useUiLabels();
     const id = column.key;
 
     const [filterInternal, setFilterInternal] = useState<[VirtualTableWhereFilterOp, unknown] | undefined>(filter);
@@ -339,10 +328,9 @@ function FilterForm<M>({
                     disabled={!filterIsSet}
                     variant={"text"}
                     type="reset"
-                    aria-label="filter clear"
-                    onClick={reset}>Clear</Button>
+                    onClick={reset}>{labels.clear}</Button>
                 <Button
-                    type="submit">Filter</Button>
+                    type="submit">{labels.filter}</Button>
             </div>
         </form>
     );

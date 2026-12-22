@@ -7,15 +7,7 @@ import { Typography } from "./Typography";
 import { Button } from "./Button";
 import { cls } from "../util";
 import { isChunkLoadError } from "../util/lazy_chunk";
-
-/**
- * The one error a user can fix themselves. A deploy replaces the hashed chunk
- * files, so a tab opened before it cannot load any lazy view it has not already
- * fetched — with the browser's raw message ("Failed to fetch dynamically
- * imported module: …") this reads as a broken build rather than a stale tab.
- */
-const CHUNK_ERROR_DESCRIPTION =
-    "This app was updated while the tab was open, so part of it could not be loaded. Reload to continue.";
+import { UiLabelsContext, type UiLabels } from "../hooks/UiLabelsContext";
 
 /**
  * Checks whether the error message relates to missing permissions or
@@ -86,16 +78,21 @@ showDetails: false });
 
     render() {
         if (this.state.error) {
-            if (this.props.fullPage) {
-                return this.renderFullPage();
-            }
-            return this.renderInline();
+            return (
+                <UiLabelsContext.Consumer>
+                    {labels => this.props.fullPage ? this.renderFullPage(labels) : this.renderInline(labels)}
+                </UiLabelsContext.Consumer>
+            );
         }
 
         return this.props.children;
     }
 
-    private renderInline() {
+    private renderInline(labels: UiLabels) {
+        // The one error a user can fix themselves. A deploy replaces the hashed
+        // chunk files, so a tab opened before it cannot load any lazy view it
+        // has not already fetched; the browser's raw message ("Failed to fetch
+        // dynamically imported module: …") reads as a broken build.
         const isStaleChunk = isChunkLoadError(this.state.error);
         return (
             <div className="flex flex-col m-2 items-start">
@@ -104,12 +101,12 @@ showDetails: false });
                         ? <RefreshCwIcon className={"text-text-secondary dark:text-text-secondary-dark"}
                                          size={iconSize.small}/>
                         : <AlertCircleIcon className={"text-red-500 dark:text-red-400"} size={iconSize.small}/>}
-                    <div className="ml-4">{isStaleChunk ? "New version available" : "Error"}</div>
+                    <div className="ml-4">{isStaleChunk ? labels.newVersionAvailable : labels.error}</div>
                 </div>
                 <Typography variant={"caption"}>
                     {isStaleChunk
-                        ? CHUNK_ERROR_DESCRIPTION
-                        : this.state.error?.message ?? "See the error in the console"}
+                        ? labels.newVersionDescription
+                        : this.state.error?.message ?? labels.seeErrorInConsole}
                 </Typography>
                 {isStaleChunk && <Button variant="outlined"
                                          color="neutral"
@@ -117,13 +114,13 @@ showDetails: false });
                                          className="mt-3 ml-2"
                                          startIcon={<RefreshCwIcon/>}
                                          onClick={this.handleReload}>
-                    Reload
+                    {labels.reload}
                 </Button>}
             </div>
         );
     }
 
-    private renderFullPage() {
+    private renderFullPage(labels: UiLabels) {
         const { error, showDetails } = this.state;
         const isPermission = isPermissionError(error);
         // Neither a fault nor a denial: the app is fine, this tab is behind it.
@@ -131,15 +128,15 @@ showDetails: false });
 
         const Icon = isPermission ? ShieldAlertIcon : isStaleChunk ? RefreshCwIcon : AlertCircleIcon;
         const title = isPermission
-            ? "Access denied"
+            ? labels.accessDenied
             : isStaleChunk
-                ? "New version available"
-                : "Something went wrong";
+                ? labels.newVersionAvailable
+                : labels.somethingWentWrong;
         const description = isPermission
-            ? "You don't have permission to access this resource. Please check your account permissions or contact your administrator."
+            ? labels.accessDeniedDescription
             : isStaleChunk
-                ? CHUNK_ERROR_DESCRIPTION
-                : "An unexpected error occurred. You can try reloading the page or going back.";
+                ? labels.newVersionDescription
+                : labels.somethingWentWrongDescription;
 
         return (
             <div className={cls(
@@ -186,7 +183,7 @@ showDetails: false });
                             startIcon={<ArrowLeftIcon/>}
                             onClick={this.handleReset}
                         >
-                            Try again
+                            {labels.tryAgain}
                         </Button>}
                         <Button
                             variant="filled"
@@ -195,7 +192,7 @@ showDetails: false });
                             startIcon={<RefreshCwIcon/>}
                             onClick={this.handleReload}
                         >
-                            Reload page
+                            {labels.reloadPage}
                         </Button>
                     </div>
 
@@ -212,7 +209,7 @@ showDetails: false });
                                     "transition-colors cursor-pointer bg-transparent border-none p-0"
                                 )}
                             >
-                                Technical details
+                                {labels.technicalDetails}
                                 {showDetails
                                     ? <ChevronUpIcon size={14}/>
                                     : <ChevronDownIcon size={14}/>}

@@ -10,6 +10,7 @@ const TabsContext = createContext<{ variant: TabVariant }>({ variant: "standard"
 import { IconButton } from "./IconButton";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { iconSize } from "../icons/Icon";
+import { useUiLabels } from "../hooks/UiLabelsContext";
 
 export type TabsProps = {
     value: string,
@@ -29,6 +30,7 @@ export function Tabs({
     children
 }: TabsProps) {
     const scrollContainerRef = useRef<HTMLDivElement>(null);
+    const labels = useUiLabels();
     const [showLeftScroll, setShowLeftScroll] = useState(false);
     const [showRightScroll, setShowRightScroll] = useState(false);
     const [isScrollable, setIsScrollable] = useState(false);
@@ -87,7 +89,7 @@ export function Tabs({
                 <button
                     type="button"
                     disabled={!showLeftScroll}
-                    aria-label="Scroll tabs left"
+                    aria-label={labels.scrollTabsLeft}
                     onClick={() => scroll("left")}
                     className={cls(
                         "absolute left-0 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center rounded-md transition-all h-8 w-6",
@@ -123,7 +125,7 @@ msOverflowStyle: "none" }}
                 <button
                     type="button"
                     disabled={!showRightScroll}
-                    aria-label="Scroll tabs right"
+                    aria-label={labels.scrollTabsRight}
                     onClick={() => scroll("right")}
                     className={cls(
                         "absolute right-0 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center rounded-md transition-all h-8 w-6",

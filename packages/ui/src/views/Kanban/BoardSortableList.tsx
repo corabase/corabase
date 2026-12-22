@@ -5,6 +5,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { CircularProgress } from "../../components";
 import { cls } from "../../util";
 import { BoardItem, BoardItemViewProps } from "./board_types";
+import { useUiLabels } from "../../hooks/UiLabelsContext";
 
 interface BoardSortableListProps<T> {
     columnId: string;
@@ -37,6 +38,7 @@ export function BoardSortableList<T>({
     });
 
     const sentinelRef = useRef<HTMLDivElement>(null);
+    const labels = useUiLabels();
     const isLoadingRef = useRef(loading);
     isLoadingRef.current = loading;
     const lastLoadTimeRef = useRef(0);
@@ -107,7 +109,7 @@ export function BoardSortableList<T>({
                                 ? "text-red-600 dark:text-red-400"
                                 : "text-surface-400 dark:text-surface-500"
                         )}>
-                            {error ? "Could not load this column" : "No items"}
+                            {error ? labels.columnLoadFailed : labels.noItems}
                         </span>
                     </div>
                 ) : (

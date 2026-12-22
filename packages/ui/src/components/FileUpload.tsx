@@ -4,6 +4,7 @@ import { useDropzone } from "react-dropzone";
 import { fieldBackgroundHoverMixin, fieldBackgroundMixin } from "../styles";
 import { cls } from "../util";
 import { Typography } from "./Typography";
+import { useUiLabels } from "../hooks/UiLabelsContext";
 
 export interface FileUploadError {
     message: string;
@@ -45,6 +46,7 @@ export function FileUpload({
     size
 }: React.PropsWithChildren<FileUploadProps>) {
 
+    const labels = useUiLabels();
     const {
         getRootProps,
         getInputProps,
@@ -66,7 +68,7 @@ export function FileUpload({
     return <div
         {...getRootProps()}
         role="button"
-        aria-label={typeof title === "string" ? title : (typeof uploadDescription === "string" ? uploadDescription : "Upload file")}
+        aria-label={typeof title === "string" ? title : (typeof uploadDescription === "string" ? uploadDescription : labels.uploadFile)}
         aria-disabled={disabled || undefined}
         className={cls(
             fieldBackgroundMixin,

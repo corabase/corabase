@@ -852,6 +852,7 @@ function MemoizedList({
 const SafeLinkRenderer: React.FC<{
     text: string;
 }> = ({ text }) => {
+    const labels = useUiLabels();
     const urlRegex = /https?:\/\/[^\s]+/g;
     const urls = text.match(urlRegex) || [];
     const parts = text.split(urlRegex);
@@ -863,7 +864,7 @@ const SafeLinkRenderer: React.FC<{
                     {part}
                     {urls[i] && (
                         <>
-                            <a href={urls[i]} className="underline" target="_blank" rel="noopener noreferrer">Link</a>
+                            <a href={urls[i]} className="underline" target="_blank" rel="noopener noreferrer">{labels.link}</a>
                             <br/>
                         </>
                     )}

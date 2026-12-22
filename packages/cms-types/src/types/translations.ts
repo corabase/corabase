@@ -2692,4 +2692,39 @@ export interface CorabaseTranslations {
     studio_home_quick_start?: string;
     studio_home_quick_start_dev?: string;
     studio_home_quick_start_outside_dev?: string;
+
+    // ─── The kit's own words ─────────────────────────────────────
+    dismiss?: string;
+    loading_ellipsis?: string;
+    color_auto?: string;
+    open_calendar?: string;
+    clear_date?: string;
+    invalid_date_value?: string;
+    provided_value_is?: string;
+    new_version_available?: string;
+    new_version_description?: string;
+    see_error_in_console?: string;
+    reload?: string;
+    reload_page?: string;
+    try_again?: string;
+    access_denied?: string;
+    access_denied_description?: string;
+    something_went_wrong?: string;
+    something_went_wrong_description?: string;
+    upload_file?: string;
+    search_ellipsis?: string;
+    no_results_found?: string;
+    select_all_options?: string;
+    select_an_option?: string;
+    panel?: string;
+    scroll_tabs_left?: string;
+    scroll_tabs_right?: string;
+    filter_column?: string;
+    column_load_failed?: string;
+
+    // ─── Sorting a table column ──────────────────────────────────
+    sort_action_none?: string;
+    sort_action_ascending?: string;
+    sort_action_descending?: string;
+    sort_action_rank?: string;
 }

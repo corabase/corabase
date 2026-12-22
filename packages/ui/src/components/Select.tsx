@@ -17,6 +17,7 @@ import { cls } from "../util";
 import { SelectInputLabel } from "./common/SelectInputLabel";
 import { InputLabel } from "./InputLabel";
 import { usePortalContainer } from "../hooks/PortalContainerContext";
+import { useUiLabels } from "../hooks/UiLabelsContext";
 
 export type SelectValue = string | number | boolean;
 
@@ -200,6 +201,7 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(({
     ...props
 }, ref) => {
 
+    const labels = useUiLabels();
     const [openInternal, setOpenInternal] = useState(open ?? false);
 
     useEffect(() => {
@@ -396,7 +398,7 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(({
                     // anything that names itself.
                     // A label drawn inside the box is a `<label>` of its own
                     // that names the trigger, whatever it holds.
-                    aria-label={ariaLabel ?? (labelInside ? undefined : (typeof label === "string" ? label : (typeof renderValue === "string" ? renderValue : "Select an option")))}
+                    aria-label={ariaLabel ?? (labelInside ? undefined : (typeof label === "string" ? label : (typeof renderValue === "string" ? renderValue : labels.selectOption)))}
                     aria-labelledby={!ariaLabel && labelInside ? labelId : undefined}
                     aria-invalid={error || undefined}
                     aria-describedby={ariaDescribedBy}

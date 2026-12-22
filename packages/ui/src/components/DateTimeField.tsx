@@ -399,7 +399,7 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
                 />
                 {pickerButton && <IconButton
                     size={adornmentSize}
-                    aria-label={mode === "time" ? labels.openTimePicker : "Open calendar"}
+                    aria-label={mode === "time" ? labels.openTimePicker : labels.openCalendar}
                     disabled={disabled}
                     onClick={(e) => {
                         e.stopPropagation();
@@ -418,7 +418,7 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
                 {clearable && value && (
                     <IconButton
                         size={adornmentSize}
-                        aria-label="Clear date"
+                        aria-label={labels.clearDate}
                         disabled={disabled}
                         onClick={handleClear}
                         className="absolute right-14 top-1/2 transform -translate-y-1/2 text-surface-accent-400 "
@@ -432,10 +432,10 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
                     <AlertCircleIcon size={iconSize.small} color={"error"}/>
                     <div className="pl-2">
                         <Typography variant={"body2"}>
-                            Invalid date value for this field
+                            {labels.invalidDate}
                         </Typography>
                         <Typography variant={"body2"}>
-                            {`The provided value is: ${JSON.stringify(value)}`}
+                            {labels.providedValue(JSON.stringify(value))}
                         </Typography>
                     </div>
                 </div>
