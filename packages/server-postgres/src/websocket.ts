@@ -2410,6 +2410,9 @@ colors: true }));
                             }
                         }
                         const authContext = sessionAuthContext(session);
+                        if ((type === "subscribe_collection" || type === "subscribe_one") && !payload) {
+                            throw ApiError.badRequest(`A ${type} frame names what it subscribes to in \`payload\`.`);
+                        }
                         // Let RealtimeService handle these messages
                         const handled = realtimeService.handleClientMessage(clientId, {
                             type,

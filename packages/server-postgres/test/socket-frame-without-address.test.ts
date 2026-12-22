@@ -11,6 +11,7 @@ import { fakeAuthAdapter, fakeClientSocket, fakeDataDriver, fakeSocketRealtime, 
 
 let mockWss: Pick<FakeClientSocket, "on"> & { clients: Set<unknown> };
 let driver: ReturnType<typeof fakeDataDriver>;
+let realtime: ReturnType<typeof fakeSocketRealtime>;
 
 jest.mock("ws", () => ({
     WebSocketServer: jest.fn(() => mockWss),
@@ -22,9 +23,10 @@ const admin: AuthenticatedUser = { uid: "admin", roles: ["admin"], email: "admin
 beforeEach(() => {
     mockWss = { on: fakeClientSocket().on, clients: new Set() };
     driver = fakeDataDriver();
+    realtime = fakeSocketRealtime();
     createPostgresWebSocket({
         server: {} as Server,
-        realtimeService: fakeSocketRealtime(),
+        realtimeService: realtime,
         driver,
         auth: { requireAuth: true },
         authAdapter: fakeAuthAdapter({ verifyToken: async () => admin })
@@ -62,10 +64,12 @@ describe("a data frame without what it addresses", () => {
         { type: "SAVE" },
         { type: "SAVE", payload: { values: {}, status: "new" } },
         { type: "CHECK_UNIQUE_FIELD" },
-        { type: "CHECK_UNIQUE_FIELD", payload: { path: "posts", value: "x" } }
+        { type: "CHECK_UNIQUE_FIELD", payload: { path: "posts", value: "x" } },
+        { type: "subscribe_collection" },
+        { type: "subscribe_one" }
     ])("$type $payload is a bad request", async frame => {
         expect(await answer(frame)).toMatchObject({ requestId: "1", payload: { error: { code: "BAD_REQUEST" } } });
-        for (const reached of [driver.delete, driver.save, driver.fetchOne, driver.fetchCollection, driver.checkUniqueField]) {
+        for (const reached of [driver.delete, driver.save, driver.fetchOne, driver.fetchCollection, driver.checkUniqueField, realtime.handleClientMessage]) {
             expect(reached).not.toHaveBeenCalled();
         }
     });
