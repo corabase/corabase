@@ -120,4 +120,17 @@ describe("links from a table whose update rule names a database role", () => {
         await expect(runAs(booted.db, u1, link(1, 2))).rejects.toThrow(/row-level security/);
         expect((await ensureTablePolicies(booted.connection, narrowed)).unchanged).toBe(narrowed.length + 1);
     }, 60_000);
+
+    // What an introspected admin rule reads as: the compiler had put it `TO cora_admin`.
+    // The links of an admin-only rule are the administrators' already, role or not.
+    it("are the same for an admin-only rule, whether or not it spells out the role it is given to", async () => {
+        const { db: on, connection } = await stand([READ, { operation: "update", roles: ["admin"] }]);
+        const links = () => on.query("SELECT policyname, roles::text, qual, with_check FROM pg_policies WHERE tablename = 'posts_tags' ORDER BY 1");
+        const before = await links();
+        const readBack = compileSchema(schema([READ, { operation: "update", roles: ["admin"], pgRoles: ["cora_admin"] }]));
+        expect((await ensureTablePolicies(connection, readBack)).failures).toEqual([]);
+        expect((await links()).rows).toEqual(before.rows);
+        await expect(runAs(on, u1, link(1, 2))).rejects.toThrow(/row-level security/);
+        expect(await runAs(on, { uid: "root", roles: ["admin"] }, link(1, 2))).toHaveLength(1);
+    }, 60_000);
 });

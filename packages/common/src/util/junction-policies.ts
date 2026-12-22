@@ -8,6 +8,7 @@ import {
 import type { ColumnDescriptor, RelationDescriptor, TableDescriptor } from "@corabase/types";
 import { getPolicyOperations } from "@corabase/utils";
 import { securityRuleToConditions } from "./policy/securityRuleToConditions";
+import { requiresServerOrAdmin } from "./policy/compileRulePolicies";
 import { tableDefaultPoliciesDisabled } from "./auth-default-policies";
 import { claimCastOf, policyTableFromDescriptor, type PolicyColumn, type PolicyTable } from "./policy/policy-table";
 
@@ -288,7 +289,10 @@ export function junctionRules(spec: PolicyJunction): SecurityRule[] {
                 const expression = clausesOf(rule, checked)[clause];
                 const embedded = expression ? embedParentExpression(expression) : null;
                 if (!embedded) continue;
-                const holder = heldByPgRoles(rule);
+                // Whoever passes an admin-only clause may write every link by the
+                // baseline, so its database roles are not asked: the policy is the
+                // same whether the rule names `cora_admin` or the compiler adds it.
+                const holder = requiresServerOrAdmin(expression) ? undefined : heldByPgRoles(rule);
                 alternatives.push(holder ? policy.and(holder, embedded) : embedded);
             }
             return alternatives;
