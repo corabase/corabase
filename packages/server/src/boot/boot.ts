@@ -647,6 +647,7 @@ export async function bootFromBundle(options: BootOptions = {}): Promise<BootedR
         return c.json({
             status: healthy ? "ok" : "degraded",
             latencyMs: result.latencyMs,
+            ...(result.notices && result.notices.length > 0 ? { notices: result.notices } : {}),
             ...(verbose && result.details ? { details: result.details } : {}),
             ...(unhealthy.length > 0
                 ? {

@@ -902,7 +902,7 @@ interface HasManyDef { access, brand, foreignKey, kind, orderBy, private, source
 interface HasManyOptions { access, foreignKey, orderBy, private, sourceKey }
 interface HasOneDef { access, brand, foreignKey, kind, private, sourceKey, target }
 interface HasOptions { access, foreignKey, private, sourceKey }
-interface HealthCheckResult { details, healthy, latencyMs }
+interface HealthCheckResult { details, healthy, latencyMs, notices }
 interface HistoryRetentionConfig { maxEntries, ttlDays }
 interface ImportUserInput { createdAt, displayName, email, emailVerified, id, passwordHash, photoUrl, roles }
 interface ImportUsersRequest { dryRun, passwordHashAlgorithm, users }

@@ -1332,6 +1332,12 @@ export interface HealthCheckResult {
     latencyMs: number;
     /** Optional details (e.g., pool stats, replication lag). */
     details?: Record<string, unknown>;
+    /**
+     * What an operator should know about a backend that is healthy, as codes:
+     * `auth_schema_newer` while a newer release has moved this database's auth
+     * schema and this process is still to be replaced. `/health` repeats them.
+     */
+    notices?: string[];
 }
 
 /**
@@ -1945,7 +1951,7 @@ export interface AuthSchemaHealth {
     healthy: boolean;
     /** Human-readable descriptions of each mismatch found. Empty when healthy. */
     problems: string[];
-    /** Auth schema version recorded in the database, when it records one. */
+    /** Auth schema version recorded in the database, when it records one. Above `runtimeVersion` on a healthy answer, a newer release has moved the schema under this running process. */
     databaseVersion?: number | null;
     /** Auth schema version this runtime expects. */
     runtimeVersion?: number;

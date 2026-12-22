@@ -36,6 +36,9 @@ export const DATABASE_PROBE_TIMEOUT_MS = 2_500;
  */
 export const AUTH_SCHEMA_RECHECK_MS = 60_000;
 
+/** The notice of a healthy process whose database a newer release has moved: see `probeAuthSchema`. */
+export const AUTH_SCHEMA_NEWER = "auth_schema_newer";
+
 /**
  * @param realtimeProviders — optional; each reports the LISTEN connections it
  *   depends on. One down past {@link REALTIME_LISTENER_GRACE_MS} makes the
@@ -48,6 +51,7 @@ export function createHealthCheck(
 ): () => Promise<HealthCheckResult> {
     let authHealthyAt = 0;
     let authHealthy: AuthSchemaHealth | undefined;
+    let saidNewer = false;
     const checkAuthSchema = async (): Promise<AuthSchemaHealth | undefined> => {
         if (!authSchemaCheck) return undefined;
         if (authHealthy && Date.now() - authHealthyAt < AUTH_SCHEMA_RECHECK_MS) return authHealthy;
@@ -86,6 +90,21 @@ export function createHealthCheck(
                 };
             }
 
+            // A newer release moved the auth schema while this process ran: the
+            // old side of a rolling upgrade. It stays in rotation, and says so.
+            const newer = auth !== undefined && typeof auth.databaseVersion === "number" &&
+                auth.runtimeVersion !== undefined && auth.databaseVersion > auth.runtimeVersion;
+            const notices = newer ? { notices: [AUTH_SCHEMA_NEWER] } : {};
+            if (newer && !saidNewer) {
+                saidNewer = true;
+                logger.warn(
+                    `A newer release has moved this database's auth schema to version ${auth.databaseVersion}; this process understands ` +
+                    `${auth.runtimeVersion}. It keeps serving, and /health answers 200 with the notice "${AUTH_SCHEMA_NEWER}". ` +
+                    "It will not start again on this database: replace it with the newer release.",
+                    { databaseVersion: auth.databaseVersion, runtimeVersion: auth.runtimeVersion }
+                );
+            }
+
             const listeners: RealtimeListenerHealth[] = realtimeProviders.flatMap((provider) => provider.health?.() ?? []);
             const down = listeners.filter((listener) => !listener.connected);
             if (down.length > 0) {
@@ -97,13 +116,15 @@ export function createHealthCheck(
                 return {
                     healthy: stuck.length === 0,
                     latencyMs,
-                    details: { realtime: { listeners } }
+                    details: { realtime: { listeners } },
+                    ...notices
                 };
             }
 
             return {
                 healthy: true,
-                latencyMs
+                latencyMs,
+                ...notices
             };
         } catch (error: unknown) {
             const latencyMs = Math.round(performance.now() - start);
