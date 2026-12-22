@@ -145,6 +145,21 @@ export function refuseLocalReservedKey(key: string): void {
     }
 }
 
+function errorCode(error: unknown): unknown {
+    return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+}
+
+/**
+ * Whether a failed read says no file is there: none of that name, one of its
+ * folders is a file, it is itself a folder, or no file can have the name. Any
+ * other failure — permissions, a disk error, a file too large to hold — is
+ * about a file that may well be there, and is not "not found".
+ */
+export function isAbsent(error: unknown): boolean {
+    const code = errorCode(error);
+    return code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR" || code === "ENAMETOOLONG";
+}
+
 /** A file's bytes, a chunk at a time. */
 async function* blobChunks(file: Blob): AsyncGenerator<Uint8Array> {
     const reader = file.stream().getReader();
@@ -452,8 +467,9 @@ export class LocalStorageController implements StorageController {
             await access(fullPath, fs.constants.R_OK);
             // A directory is readable but is not an object — on S3 and GCS
             // there is nothing at a folder's key, and the routes answer 404.
-            if (!(await stat(fullPath)).isFile()) throw new Error("not a file");
-        } catch {
+            if (!(await stat(fullPath)).isFile()) return { url: null, fileNotFound: true };
+        } catch (error: unknown) {
+            if (!isAbsent(error)) throw error;
             return {
                 url: null,
                 fileNotFound: true
@@ -544,8 +560,9 @@ export class LocalStorageController implements StorageController {
                 type: contentType,
                 lastModified: Math.trunc(fileStat.mtimeMs)
             });
-        } catch {
-            return null;
+        } catch (error: unknown) {
+            if (isAbsent(error)) return null;
+            throw error;
         }
     }
 
@@ -570,8 +587,9 @@ export class LocalStorageController implements StorageController {
         let fileStat: fs.Stats;
         try {
             fileStat = await stat(fullPath);
-        } catch {
-            return null;
+        } catch (error: unknown) {
+            if (isAbsent(error)) return null;
+            throw error;
         }
         // A folder is not an object — see `getSignedUrl`.
         if (!fileStat.isFile()) return null;
@@ -632,7 +650,8 @@ export class LocalStorageController implements StorageController {
         // Check if path exists before attempting to delete
         try {
             await access(fullPath, fs.constants.F_OK);
-        } catch {
+        } catch (error: unknown) {
+            if (!isAbsent(error)) throw error;
             // File doesn't exist — nothing to delete
             return;
         }
@@ -756,8 +775,7 @@ export class LocalStorageController implements StorageController {
                 nextPageToken
             };
         } catch (error: unknown) {
-            const code = (error as NodeJS.ErrnoException)?.code;
-            if (code === "ENOENT" || code === "ENOTDIR") {
+            if (isAbsent(error)) {
                 return { items: [],
 prefixes: [] };
             }

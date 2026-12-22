@@ -21,7 +21,7 @@ import {
     type StoredObjectStream
 } from "./types";
 import { bytesView, fileWebStream, readStreamFully } from "./streams";
-import { LocalStorageController } from "./LocalStorageController";
+import { isAbsent, LocalStorageController } from "./LocalStorageController";
 import { UnknownStorageSourceError, type StorageRegistry } from "./storage-registry";
 import { DEFAULT_STORAGE_SOURCE_KEY, isAnonymousUid, isPublicStorageKey, scopeGrants, type DownloadConfig, type DownloadMetadata, type StorageSourceDefinition, type AuthAdapter } from "@corabase/types";
 import {
@@ -939,7 +939,8 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
             let localStat: Stats;
             try {
                 localStat = await fsp.stat(absolutePath);
-            } catch {
+            } catch (error: unknown) {
+                if (!isAbsent(error)) throw error;
                 throw ApiError.notFound("File not found");
             }
             // A folder is not an object. S3 and GCS answer 404 for one, and so
