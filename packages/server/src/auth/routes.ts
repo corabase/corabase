@@ -39,7 +39,7 @@ import { apiKeysOf, confirmAddressOwnership, identityProfileData, identityVouche
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
 import { ADMIN_ROLE, isAdminScope, parseScope } from "@corabase/types";
 import { processAccessControl, type AccessControl } from "./access";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { readRefreshToken, redactRefreshToken, clearRefreshCookie } from "./cookie-utils";
 import { isDeliverableAddress } from "./deliverable-address";
 import { livePendingEmail, mountEmailChangeRoutes } from "./email-change-routes";
@@ -1080,6 +1080,21 @@ displayName: user.displayName });
     }
 
     /**
+     * Link a provider's identity to a signed-in account, or refuse when it is
+     * somebody else's. Asked of the store after the write: another account may
+     * have linked it since the route looked, and a second link writes nothing.
+     */
+    async function linkIdentityTo(uid: string, provider: string, externalUser: OAuthProviderProfile): Promise<void> {
+        await authRepo.linkUserIdentity(uid, provider, externalUser.providerId, identityProfileData(externalUser));
+        const owner = await authRepo.getUserByIdentity(provider, externalUser.providerId);
+        if (owner && owner.id !== uid) throw identityTaken(provider);
+    }
+
+    function identityTaken(provider: string): ApiError {
+        return ApiError.conflict(`That ${provider} account is already linked to a different user.`, "IDENTITY_ALREADY_LINKED");
+    }
+
+    /**
      * Dynamically mount OAuth provider routes
      */
     if (config.oauthProviders && config.oauthProviders.length > 0) {
@@ -1313,10 +1328,7 @@ displayName: user.displayName });
                 // user, or the sign-in lookup above becomes ambiguous.
                 const identityOwner = await authRepo.getUserByIdentity(provider.id, externalUser.providerId);
                 if (identityOwner && identityOwner.id !== userCtx.uid) {
-                    throw ApiError.conflict(
-                        `That ${provider.id} account is already linked to a different user.`,
-                        "IDENTITY_ALREADY_LINKED"
-                    );
+                    throw identityTaken(provider.id);
                 }
                 if (identityOwner) {
                     // Already linked to this same user — idempotent success.
@@ -1352,7 +1364,7 @@ displayName: user.displayName });
                         ...(vouchedEmail ? { emailVerified: true } : {})
                     };
                     if (ops.beforeUserCreate) upgrade = await ops.beforeUserCreate(upgrade);
-                    await authRepo.linkUserIdentity(userCtx.uid, provider.id, externalUser.providerId, identityProfileData(externalUser));
+                    await linkIdentityTo(userCtx.uid, provider.id, externalUser);
                     const upgraded = await authRepo.updateUser(userCtx.uid, {
                         email: normalizeEmail(upgrade.email),
                         ...(upgrade.emailVerified !== undefined ? { emailVerified: upgrade.emailVerified } : {}),
@@ -1379,12 +1391,7 @@ displayName: user.displayName });
                     });
                 }
 
-                await authRepo.linkUserIdentity(
-                    userCtx.uid,
-                    provider.id,
-                    externalUser.providerId,
-                    identityProfileData(externalUser)
-                );
+                await linkIdentityTo(userCtx.uid, provider.id, externalUser);
 
                 return c.json({
                     success: true,

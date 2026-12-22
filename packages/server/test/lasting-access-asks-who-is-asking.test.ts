@@ -226,6 +226,26 @@ describe("linking a provider", () => {
         expect((await w.start(tokens.accessToken, { password: MEMBER_PASSWORD })).json.error.code).toBe("AAL2_REQUIRED");
     });
 
+    it("gives one identity to one of two that link it at the same moment", async () => {
+        for (const kind of ["guests", "accounts"] as const) {
+            const w = await world();
+            const callers = kind === "guests"
+                ? [(await w.call("POST", "/auth/anonymous")).json, (await w.call("POST", "/auth/anonymous")).json]
+                : [await w.member("one@corp.com"), await w.member("two@corp.com")];
+            const bodies = await Promise.all(callers.map(async ({ tokens }) => kind === "guests"
+                ? {}
+                : { linkProof: (await w.start(tokens.accessToken, { password: MEMBER_PASSWORD })).json.linkProof }));
+
+            const answers = await Promise.all(callers.map(({ tokens }, i) => w.link(tokens.accessToken, bodies[i])));
+
+            expect(answers.map(({ status, json }) => [status, json.error?.code]).sort()).toEqual([[200, undefined], [409, "IDENTITY_ALREADY_LINKED"]]);
+            const loser = callers[answers.findIndex(answer => answer.status === 409)].user.uid;
+            expect(w.store.providersOf(loser)).toEqual([]);
+            // Left as it was: a guest made an account here would have no way in.
+            expect(w.store.users.get(loser)?.isAnonymous).toBe(kind === "guests");
+        }
+    });
+
     it("asks a guest for nothing, whose upgrade it is", async () => {
         const w = await world();
         const { user, tokens } = (await w.call("POST", "/auth/anonymous")).json;
