@@ -31,6 +31,7 @@
  */
 
 import { warnDeprecated } from "@corabase/common";
+import { readSql } from "../utils/sql-lexer";
 import type { ExistingConstraint } from "./undeclarable-constraints";
 
 /**
@@ -48,22 +49,30 @@ const DESTRUCTIVE_PATTERNS: { label: string; re: RegExp }[] = [
 ];
 
 /**
- * Split a SQL script into individual statements, dropping blank lines and
- * `--` comment lines. Deliberately simple: Atlas emits one plain statement
- * per `;`, without string literals that contain semicolons in a schema DDL
- * plan, so a naive split is safe and keeps this dependency-free.
+ * Split a SQL script into individual statements, without its comments. Read
+ * as Postgres reads it: a `;` or a line of dashes inside a literal is part of
+ * the statement, so a multi-line default never hides what follows it.
  */
 export function splitSqlStatements(sql: string): string[] {
-    // Strip full-line SQL comments so a commented-out DROP never trips the
-    // detector, then split on semicolons.
-    const withoutComments = sql
-        .split("\n")
-        .filter((line) => !line.trim().startsWith("--"))
-        .join("\n");
-    return withoutComments
-        .split(";")
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0);
+    const statements: string[] = [];
+    let current = "";
+    for (const { kind, start, end } of readSql(sql).spans) {
+        const text = sql.slice(start, end);
+        if (kind === "line-comment" || kind === "block-comment") {
+            current += " ";
+        } else if (kind === "code") {
+            const [first, ...rest] = text.split(";");
+            current += first;
+            for (const part of rest) {
+                statements.push(current);
+                current = part;
+            }
+        } else {
+            current += text;
+        }
+    }
+    statements.push(current);
+    return statements.map((s) => s.trim()).filter((s) => s.length > 0);
 }
 
 /** `->`, the marker Atlas prints in front of the first line of every statement. */
@@ -117,9 +126,10 @@ interface ReadPlan {
  * both sections was a second bug, counting every destructive statement twice.
  *
  * So the report is read as a report: a statement is a `->` line and the lines
- * indented under it, up to the next `--` heading, `->`, blank line or rule;
- * only the first section that holds a `->` is read; and `;` plays no part,
- * because a default like `'a;b'` contains one.
+ * indented under it, up to the next `--` heading, `->`, blank line or rule
+ * outside a literal (a default of several lines may hold any of them); only
+ * the first section that holds a `->` is read; and `;` plays no part, because
+ * a default like `'a;b'` contains one.
  *
  * Plain SQL — a migration file, or an Atlas that printed SQL — has no `->`
  * and is split the old way.
@@ -127,9 +137,13 @@ interface ReadPlan {
 function readPlan(plan: string): ReadPlan {
     if (PLAN_SYNCED_RE.test(plan)) return { statements: [] };
     const lines = plan.split(/\r?\n/);
-    if (!lines.some(line => PLAN_MARKER_RE.test(line))) return { statements: splitSqlStatements(plan) };
-
     const heading = PLAN_HEADING_RE.exec(plan);
+    const marker = lines.findIndex(line => PLAN_MARKER_RE.test(line));
+    // Without Atlas's heading, an arrow inside a literal is plain SQL's own.
+    if (marker === -1 || (!heading && readSql(lines.slice(0, marker).join("\n")).doubt)) {
+        return { statements: splitSqlStatements(plan) };
+    }
+
     const statements: string[] = [];
     let current: string[] | null = null;
     const flush = () => {
@@ -138,6 +152,12 @@ function readPlan(plan: string): ReadPlan {
     };
 
     for (const line of lines) {
+        // Inside a literal nothing is a marker: a default of several lines may
+        // hold a blank one, a rule or an arrow, and a DROP after it.
+        if (current && readSql(current.join("\n")).doubt) {
+            current.push(line);
+            continue;
+        }
         if (PLAN_MARKER_RE.test(line)) {
             flush();
             current = [line.replace(PLAN_MARKER_RE, "")];
@@ -309,21 +329,19 @@ const unquote = (ident: string): string =>
 function splitClauses(body: string): string[] {
     const clauses: string[] = [];
     let depth = 0;
-    let quote: string | undefined;
     let start = 0;
-    for (let i = 0; i < body.length; i++) {
-        const ch = body[i];
-        if (quote) {
-            if (ch === quote) quote = undefined;
-        } else if (ch === "\"" || ch === "'") {
-            quote = ch;
-        } else if (ch === "(") {
-            depth++;
-        } else if (ch === ")") {
-            depth--;
-        } else if (ch === "," && depth === 0) {
-            clauses.push(body.slice(start, i).trim());
-            start = i + 1;
+    for (const span of readSql(body).spans) {
+        if (span.kind !== "code") continue;
+        for (let i = span.start; i < span.end; i++) {
+            const ch = body[i];
+            if (ch === "(") {
+                depth++;
+            } else if (ch === ")") {
+                depth--;
+            } else if (ch === "," && depth === 0) {
+                clauses.push(body.slice(start, i).trim());
+                start = i + 1;
+            }
         }
     }
     clauses.push(body.slice(start).trim());

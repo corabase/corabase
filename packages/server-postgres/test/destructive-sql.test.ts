@@ -68,6 +68,42 @@ describe("detectDestructiveStatements", () => {
     });
 });
 
+describe("a DROP after a default of several lines", () => {
+    const frontMatter = "'---\ntitle: x\n\n-----\n-> y\nz; ---'";
+    const statement = `ALTER TABLE "public"."posts" ALTER COLUMN "body" SET DEFAULT ${frontMatter}, DROP COLUMN "legacy"`;
+
+    it("is found in Atlas's report, where the default holds blank lines, dashes and arrows", () => {
+        const report = [
+            "Planning migration statements (1 in total):",
+            "",
+            "  -- modify \"posts\" table:",
+            `    -> ${statement.replace(/\n/g, "\n         ")};`,
+            "",
+            "-------------------------------------------",
+            "",
+            "Analyzing planned statements (1 in total):",
+            ""
+        ].join("\n");
+        expect(detectDestructiveStatements(report).map(({ kind }) => kind)).toEqual(["DROP COLUMN"]);
+        expect(detectDestructiveStatements(report.replace(/\n {9}/g, "\n")).map(({ kind }) => kind)).toEqual(["DROP COLUMN"]);
+    });
+
+    it("is found in plain SQL", () => {
+        expect(detectDestructiveStatements(`${statement};\nSELECT 1;`).map(({ kind }) => kind)).toEqual(["DROP COLUMN"]);
+        expect(splitSqlStatements(`${statement};\nSELECT 1;`)).toEqual([statement, "SELECT 1"]);
+    });
+
+    it("is found after a comment that ends in a carriage return, or stands for a space", () => {
+        expect(detectDestructiveStatements("-- note\rDROP TABLE a;").map(({ kind }) => kind)).toEqual(["DROP TABLE"]);
+        expect(detectDestructiveStatements("DROP/* note */TABLE a;").map(({ kind }) => kind)).toEqual(["DROP TABLE"]);
+    });
+
+    it("does not hide a type change behind an escaped quote", () => {
+        const plan = "ALTER TABLE \"t\" ALTER COLUMN \"a\" SET DEFAULT E'it\\'s', ALTER COLUMN \"b\" TYPE integer;";
+        expect(detectDestructiveStatements(plan).map(({ kind }) => kind)).toEqual(["ALTER COLUMN TYPE"]);
+    });
+});
+
 describe("decidePushSafety", () => {
     it("applies when there are no destructive changes", () => {
         expect(decidePushSafety({ destructiveCount: 0, allowDestructive: false, interactive: false })).toBe("apply");
