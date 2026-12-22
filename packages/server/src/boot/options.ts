@@ -149,6 +149,19 @@ const ENV_PAIR_PROVIDERS = [
     "spotify"
 ] as const satisfies readonly (keyof CorabaseAuthConfig)[];
 
+/**
+ * Say which variable a half-configured provider lacks. It is left off either
+ * way, and the only other sign of that is a sign-in button that is not there.
+ */
+function warnOfMissingHalf(provider: string, variables: Record<string, string | undefined>): void {
+    const missing = Object.keys(variables).filter(name => !variables[name]);
+    if (missing.length === 0 || missing.length === Object.keys(variables).length) return;
+    logger.warn(
+        `[auth] ${provider} sign-in is only partly configured, so it is off. ` +
+        `Missing from the environment: ${missing.join(", ")}.`
+    );
+}
+
 export function resolveAuthOptions(env: CorabaseBootEnv): CorabaseAuthConfig {
     const auth: CorabaseAuthConfig = {
         jwtSecret: env.JWT_SECRET,
@@ -210,18 +223,27 @@ export function resolveAuthOptions(env: CorabaseBootEnv): CorabaseAuthConfig {
             clientId: env.GOOGLE_CLIENT_ID,
             clientSecret: env.GOOGLE_CLIENT_SECRET
         };
+    } else {
+        const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } = env;
+        warnOfMissingHalf("google", { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET });
     }
     if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
         auth.github = {
             clientId: env.GITHUB_CLIENT_ID,
             clientSecret: env.GITHUB_CLIENT_SECRET
         };
+    } else {
+        const { GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET } = env;
+        warnOfMissingHalf("github", { GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET });
     }
     if (env.MICROSOFT_CLIENT_ID && env.MICROSOFT_CLIENT_SECRET) {
         auth.microsoft = {
             clientId: env.MICROSOFT_CLIENT_ID,
             clientSecret: env.MICROSOFT_CLIENT_SECRET
         };
+    } else {
+        const { MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET } = env;
+        warnOfMissingHalf("microsoft", { MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET });
     }
 
     // The rest of the twelve. Each is the same two lines, so they are a loop
@@ -234,6 +256,11 @@ export function resolveAuthOptions(env: CorabaseBootEnv): CorabaseAuthConfig {
         const clientSecret = env[`${provider.toUpperCase()}_CLIENT_SECRET` as keyof CorabaseBootEnv] as string | undefined;
         if (clientId && clientSecret) {
             auth[provider] = { clientId, clientSecret };
+        } else {
+            warnOfMissingHalf(provider, {
+                [`${provider.toUpperCase()}_CLIENT_ID`]: clientId,
+                [`${provider.toUpperCase()}_CLIENT_SECRET`]: clientSecret
+            });
         }
     }
 
@@ -255,6 +282,14 @@ export function resolveAuthOptions(env: CorabaseBootEnv): CorabaseAuthConfig {
             keyId: env.APPLE_KEY_ID,
             privateKey: normalizePemFromEnv(env.APPLE_PRIVATE_KEY)
         };
+    } else {
+        const { APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY } = env;
+        warnOfMissingHalf("apple", {
+            "APPLE_CLIENT_ID or APPLE_BUNDLE_IDS": env.APPLE_CLIENT_ID || appleBundleIds[0],
+            APPLE_TEAM_ID,
+            APPLE_KEY_ID,
+            APPLE_PRIVATE_KEY
+        });
     }
 
     return auth;
