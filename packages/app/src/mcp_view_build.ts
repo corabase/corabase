@@ -117,7 +117,8 @@ export function mcpViewInlineIntoHtml(): Plugin {
                         const code = file.code
                             // `</script` inside the code would close the tag early.
                             .replace(/<\/script/gi, "<\\/script")
-                            .replace(/__VITE_PRELOAD__/g, "void 0");
+                            // Vite's marker, which newer versions follow with a hash.
+                            .replace(/__VITE_PRELOAD__(?:[\da-f]{32})?/g, "void 0");
                         html = html.replace(tag, () => `<script type="module">${code}</script>`);
                         delete bundle[fileName];
                     } else if (file.type === "asset" && fileName.endsWith(".css")) {

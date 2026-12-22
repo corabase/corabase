@@ -29,6 +29,7 @@ import * as UI from "@corabase/ui";
 import { McpAppBridge, startMcpView, type ToolResult } from "@corabase/cms/mcp-view";
 import { Corabase } from "@corabase/app";
 import { CorabaseCMS, CorabaseShell, customizeTable } from "@corabase/cms";
+import { useReviewPlugin } from "@corabase/plugin-review";
 import { createRoot } from "react-dom/client";
 import { SHOW_APP_CODE_GUIDE } from "../../server/src/mcp/show-app-guide";
 import { startGenericView } from "../views/app/main";
@@ -194,6 +195,51 @@ function openProjectView(result: ToolResult, answer: (name: string, args: Record
     });
     return { calls };
 }
+
+describe("a plugin of the project's app", () => {
+    const REVIEW = { collections: { orders: { mode: "staged-table" as const } } };
+    function ReviewedApp() {
+        return (
+            <Corabase plugins={[useReviewPlugin(REVIEW)]}>
+                <CorabaseCMS/>
+                <CorabaseShell/>
+            </Corabase>
+        );
+    }
+
+    it("reads through the server's own tools: the review queue is shown, and not decided", async () => {
+        const bridge = new McpAppBridge({ postMessage: () => undefined }, new EventTarget());
+        bridge.toolResult = screenResult([{ key: "rows", type: "table", table: "orders", view: "table" }]);
+        const called: string[] = [];
+        vi.spyOn(bridge, "callTool").mockImplementation(async (name) => {
+            called.push(name);
+            if (name === "count_rows") return ok({ count: ROWS.length });
+            if (name !== "list_review_queue") return ok({ data: ROWS, meta: { total: ROWS.length, hasMore: false } });
+            return ok({
+                data: [{
+                    id: "c1", collection_slug: "orders", operation: "update", target_record_id: "o1", status: "pending",
+                    before_data: { status: "pending" }, proposed_data: { status: "sent" },
+                    actor_type: "mcp_client", actor_id: "mcp:claude:u1", actor_label: "claude",
+                    reason: "The carrier picked it up", created_at: "2026-12-22T10:00:00.000Z"
+                }],
+                meta: { total: 1, limit: 100, offset: 0 },
+                panel_url: "https://shop.test/admin/c/orders"
+            });
+        });
+        const openLink = vi.spyOn(bridge, "openLink").mockResolvedValue(undefined);
+        act(() => {
+            startMcpView({ bridge, mountApp: () => createRoot(container).render(<ReviewedApp/>) });
+        });
+
+        const button = await findText("Review queue (1)");
+        await act(async () => button.click());
+        await findText("The carrier picked it up");
+        expect(Array.from(document.querySelectorAll("button")).map(button => button.textContent)).not.toContain("Approve");
+        await act(async () => buttonNamed("Open the admin panel").click());
+        expect(openLink).toHaveBeenCalledWith("https://shop.test/admin/c/orders");
+        expect(called.filter(name => name === "list_review_queue").length).toBeGreaterThan(0);
+    }, 20000);
+});
 
 describe("the tables, from the descriptors the result carries", () => {
     /** The data tools over ROWS, as an app's own `/mcp` answers them. */

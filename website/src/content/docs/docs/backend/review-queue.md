@@ -125,7 +125,7 @@ Do not add `functions:invoke`: the review function takes `data:stage` by itself,
 
 ### Let an assistant propose over MCP
 
-`reviewTools()` adds two tools to [`/mcp`](/docs/ai/remote-mcp), `propose_change` and `list_proposed_changes`:
+`reviewTools()` adds `propose_change` and `list_proposed_changes` to [`/mcp`](/docs/ai/remote-mcp), and `list_review_queue`, [below](#read-the-queue-in-an-assistants-app):
 
 ```typescript
 import { createCorabaseBackend } from "@corabase/server";
@@ -138,7 +138,19 @@ createCorabaseBackend({
 });
 ```
 
-Both need `data:stage`. The endpoint then offers that scope on its consent page, and a client that names no scope gets `data:read data:stage`: it can read and propose, and is never shown the tools that write. An assistant is recorded as itself, so the person it works for may approve what it proposed.
+Proposing, and listing what was proposed, need `data:stage`. The endpoint then offers that scope on its consent page, and a client that names no scope gets `data:read data:stage`: it can read and propose, and is never shown the tools that write. An assistant is recorded as itself, so the person it works for may approve what it proposed.
+
+### Read the queue in an assistant's app
+
+`show_table` opens a table inside the conversation, in a client that renders MCP Apps. If your project builds its own admin panel, the **Review queue (N)** button is there too, and opens the queue to read: the same changes, reasons and diffs the panel shows that person. It reads through `list_review_queue`, which needs `data:read` on the table. The assistant can call it as well, to say what is waiting.
+
+Nobody approves or rejects there. The view uses the assistant's own connection, so the server could not tell your click from the assistant approving what it proposed. The queue links to the admin panel instead, at `FRONTEND_URL`. If your panel is somewhere else, say where:
+
+```typescript
+reviewTools(review, { panelUrl: "https://example.com/admin" })
+```
+
+With neither, the queue says to decide in the admin panel and shows no link. The button does not appear where the connected server has no `list_review_queue`.
 
 ### What is checked, and when
 

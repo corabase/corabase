@@ -1,7 +1,9 @@
 import { useCallback, useMemo } from "react";
-import { useApiBase, useApiConfig } from "@corabase/app";
+import { useApiBase, useApiConfig, useCorabaseEmbedHost, type CorabaseEmbedHost } from "@corabase/app";
+import type { FilterValues } from "@corabase/types";
 import {
     DEFAULT_REVIEW_FUNCTION_NAME,
+    REVIEW_QUEUE_TOOL,
     type ReviewConfig,
     type StagedChange,
     type StagedChangeConflict,
@@ -111,11 +113,25 @@ function numberField(value: unknown, key: string): number | undefined {
 /** A row of a listing: the `data` array of `GET /data/<slug>`. */
 export type ReviewRow = Record<string, unknown>;
 
+/** A page of the queue, and where the panel shows the same one, when the server says. */
+export interface ReviewQueueAnswer extends StagedChangeListResponse {
+    panelUrl?: string;
+}
+
 /** What the review queue asks the backend. */
 export interface ReviewApi {
+    /**
+     * The queue can be read here and not decided: it is drawn inside an
+     * assistant's app, whose connection is the assistant's too. The server
+     * could not tell a person's click there from the assistant approving what
+     * it proposed.
+     */
+    readOnly: boolean;
+    /** Open an address in the person's browser, where this place cannot navigate. */
+    openLink?: (url: string) => Promise<void>;
     /** False until the panel knows where the API is. */
     ready: boolean;
-    listChanges(params: { collection: string; status?: StagedChangeStatus; limit?: number; offset?: number }): Promise<StagedChangeListResponse>;
+    listChanges(params: { collection: string; status?: StagedChangeStatus; limit?: number; offset?: number }): Promise<ReviewQueueAnswer>;
     countChanges(params: { collection: string; status?: StagedChangeStatus }): Promise<number>;
     decide(action: "approve" | "reject", ids: string[], note?: string): Promise<StagedChange[]>;
     /** Rows of a state-field collection in one state. */
@@ -124,8 +140,67 @@ export interface ReviewApi {
     setRowState(params: { collection: string; id: string; field: string; value: string }): Promise<void>;
 }
 
+/** A queue as the server sends it, over either door. */
+function readQueue(body: unknown): ReviewQueueAnswer {
+    const data = dataArray(body, "the review queue").map(readStagedChange);
+    const { meta, panel_url: panelUrl } = objectOf(body, "the review queue");
+    const total = numberField(meta, "total") ?? data.length;
+    const offset = numberField(meta, "offset") ?? 0;
+    return {
+        data,
+        meta: {
+            total,
+            limit: numberField(meta, "limit") ?? data.length,
+            offset,
+            hasMore: offset + data.length < total
+        },
+        ...(typeof panelUrl === "string" ? { panelUrl } : {})
+    };
+}
+
 /**
- * The review function's routes and the data API, as the signed-in reviewer.
+ * The queue inside an assistant's app: read through the server's tools, since
+ * the frame has no network, and never decided there.
+ */
+function embeddedReviewApi(host: CorabaseEmbedHost): ReviewApi {
+    const queue = async (args: Record<string, unknown>): Promise<ReviewQueueAnswer> => {
+        if (!host.callTool) throw new ReviewRequestError(0, "This view cannot call the server's tools.");
+        return readQueue(await host.callTool(REVIEW_QUEUE_TOOL, args));
+    };
+    const refuse = async (): Promise<never> => {
+        throw new ReviewRequestError(403, "Changes are approved and rejected in the admin panel.");
+    };
+    return {
+        ready: true,
+        readOnly: true,
+        ...(host.openLink ? { openLink: host.openLink } : {}),
+        // The tool lists what is waiting, the one status the queue asks for.
+        listChanges: ({ collection, limit, offset }) => queue({ table: collection,
+...(limit ? { limit } : {}),
+...(offset ? { offset } : {}) }),
+        countChanges: async ({ collection }) => (await queue({ table: collection,
+limit: 1 })).meta.total,
+        listRowsInState: async ({ collection, field, value, limit, offset }) => {
+            const filter: FilterValues<string> = { [field]: ["==", value] };
+            const read = { path: collection,
+filter };
+            const [rows, total] = await Promise.all([
+                host.dataDriver.fetchCollection({ ...read,
+limit: limit ?? 50,
+...(offset ? { offset } : {}) }),
+                host.dataDriver.count?.(read)
+            ]);
+            return { rows,
+total: total ?? rows.length };
+        },
+        decide: refuse,
+        setRowState: refuse
+    };
+}
+
+/**
+ * The review function's routes and the data API, as the signed-in reviewer;
+ * inside an assistant's app, the server's tools, to read only.
  *
  * Plain requests, made when the queue opens and after each decision: the queue
  * is a list a person works through, not a live view.
@@ -133,6 +208,7 @@ export interface ReviewApi {
 export function useReviewApi(config: ReviewConfig): ReviewApi {
     const apiConfig = useApiConfig();
     const apiBase = useApiBase();
+    const host = useCorabaseEmbedHost();
     const functionName = config.functionName ?? DEFAULT_REVIEW_FUNCTION_NAME;
 
     const request = useCallback(async (path: string, init: { method?: string; body?: unknown } = {}): Promise<unknown> => {
@@ -160,24 +236,17 @@ export function useReviewApi(config: ReviewConfig): ReviewApi {
     }, [apiBase, apiConfig]);
 
     return useMemo((): ReviewApi => {
+        if (host) return embeddedReviewApi(host);
         const fn = `/functions/${encodeURIComponent(functionName)}`;
         return {
             ready: !!apiBase,
+            readOnly: false,
             listChanges: async ({ collection, status, limit, offset: from }) => {
                 const query = new URLSearchParams({ collection,
 ...(status ? { status } : {}),
 ...(limit ? { limit: String(limit) } : {}),
 ...(from ? { offset: String(from) } : {}) });
-                const body = await request(`${fn}/changes?${query}`);
-                const data = dataArray(body, "the review queue").map(readStagedChange);
-                const meta = objectOf(body, "the review queue").meta;
-                const total = numberField(meta, "total") ?? data.length;
-                const offset = numberField(meta, "offset") ?? 0;
-                return { data,
-meta: { total,
-limit: numberField(meta, "limit") ?? data.length,
-offset,
-hasMore: offset + data.length < total } };
+                return readQueue(await request(`${fn}/changes?${query}`));
             },
             countChanges: async ({ collection, status }) => {
                 const query = new URLSearchParams({ collection,
@@ -211,5 +280,5 @@ total: numberField(objectOf(body, "a listing").meta, "total") ?? rows.length };
 body: { [field]: value } });
             }
         };
-    }, [apiBase, functionName, request]);
+    }, [apiBase, functionName, host, request]);
 }

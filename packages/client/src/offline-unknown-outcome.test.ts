@@ -76,7 +76,7 @@ it("updateMany with a field operation is not queued, and hands back the key when
     client.close();
 });
 
-it("updateMany with a field operation behind a queued write is refused as never sent", async () => {
+it("updateMany with a field operation behind a queued write is refused, and says it was not sent", async () => {
     const { client, offline } = clientFor(losesFirstAnswer().respond);
     await client.table("posts").update("p1", { title: "queued" });
     await expect(client.table("posts").updateMany([{ id: "p1", data: { views: { $inc: 1 } } }]))

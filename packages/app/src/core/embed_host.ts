@@ -87,6 +87,20 @@ export interface CorabaseEmbedHost {
      * app registered.
      */
     renderCms: () => ReactNode;
+    /**
+     * Call a tool of the server the embedding reads through, by name: what a
+     * plugin whose server half answers over MCP uses in place of a request,
+     * which the frame has no network for. Resolves with the tool's result and
+     * rejects with the server's reason. The call is the person's connection,
+     * under its scopes; a server without the tool rejects too.
+     */
+    callTool?: (name: string, args: Record<string, unknown>) => Promise<unknown>;
+    /**
+     * Open an address outside the frame, which cannot navigate or open a
+     * window itself. The embedding may ask the person first, and rejects when
+     * it does not open it.
+     */
+    openLink?: (url: string) => Promise<void>;
 }
 
 let current: CorabaseEmbedHost | undefined;
