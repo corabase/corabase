@@ -98,6 +98,17 @@ export class PermanentJobError extends Error {
     }
 }
 
+/**
+ * Thrown by a handler of ours whose retries follow a schedule of its own: the
+ * next attempt starts in `retryInMs` instead of after the queue's backoff.
+ */
+export class RetryJobError extends Error {
+    constructor(message: string, readonly retryInMs: number, options?: { cause?: unknown }) {
+        super(message, options);
+        this.name = "RetryJobError";
+    }
+}
+
 export interface JobQueue extends JobQueueClient {
     start(): void;
     /**
@@ -319,7 +330,8 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
 
         // Truncated, because `last_error` holds a stack and a queue that
         // accumulates megabytes of them is its own outage.
-        const retryAt = willRetry ? new Date(Date.now() + backoff(job.attempts)) : null;
+        const retryInMs = error instanceof RetryJobError ? error.retryInMs : backoff(job.attempts);
+        const retryAt = willRetry ? new Date(Date.now() + retryInMs) : null;
         await record(job, () => store.fail(job.id, message.slice(0, 4_000), retryAt, claim));
         // This worker knows when the retry is due; nobody will notify it.
         if (retryAt) wake(retryAt.getTime());

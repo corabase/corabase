@@ -7,7 +7,7 @@ import { logger } from "../utils/logger";
 import { timerDelay } from "../utils/timer-delay";
 import { currentAmbientTransaction } from "../db/ambient-transaction";
 import type { JobQueueClient } from "../jobs/types";
-import { PermanentJobError } from "../jobs/job-queue";
+import { PermanentJobError, RetryJobError } from "../jobs/job-queue";
 
 /**
  * The task name a queued webhook delivery is stored under.
@@ -82,6 +82,11 @@ export interface WebhookDeliveryResult {
      * `statusCode: 0` and `responseBody: "queue full"`.
      */
     attemptNumber: number;
+    /**
+     * `true` on the last word about a delivery that did not arrive: nothing
+     * tries it again. Absent on a failure that is retried, and on a success.
+     */
+    givenUp?: boolean;
 }
 
 export interface WebhookDispatcherOptions {
@@ -164,6 +169,32 @@ interface DeliveryLane {
     running: Promise<void>;
     /** Deliveries refused since the lane last had room, while it is full. */
     refused: number;
+}
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/**
+ * The wait after each failed attempt at a delivery queued as a job, before
+ * jitter: 24.7 hours in all, so a receiver that is down for a day still gets
+ * what it missed. The first ones ride out a restart; from the eighth on a
+ * delivery costs a receiver that stays down one request every three hours.
+ */
+const QUEUED_RETRY_DELAYS_MS = [
+    5_000, 30_000, 2 * MINUTE, 10 * MINUTE, 30 * MINUTE, HOUR, 2 * HOUR,
+    3 * HOUR, 3 * HOUR, 3 * HOUR, 3 * HOUR, 3 * HOUR, 3 * HOUR, 3 * HOUR
+];
+
+/** Attempts at a delivery queued as a job, whatever the queue gives its other tasks. */
+const QUEUED_MAX_ATTEMPTS = QUEUED_RETRY_DELAYS_MS.length + 1;
+
+/**
+ * The wait after `attempt`, a fifth longer at most: deliveries that failed
+ * together do not come back together. Never shorter, which would eat into the day.
+ */
+function queuedRetryDelay(attempt: number): number {
+    const delay = QUEUED_RETRY_DELAYS_MS[Math.min(Math.max(attempt, 1), QUEUED_RETRY_DELAYS_MS.length) - 1];
+    return Math.round(delay * (1 + Math.random() * 0.2));
 }
 
 /** Read at most this much of a response before cancelling the rest. */
@@ -315,7 +346,7 @@ export class WebhookDispatcher {
                         event: job.event,
                         payload: job.payload,
                         deliveryId: job.deliveryId
-                    } satisfies QueuedWebhookDelivery)
+                    } satisfies QueuedWebhookDelivery, { maxAttempts: QUEUED_MAX_ATTEMPTS })
                     .catch((error) => {
                         // The one case where the durable path is worse than the
                         // memory one, so it does not fail silently — and the
@@ -377,7 +408,8 @@ export class WebhookDispatcher {
                 statusCode: 0,
                 responseBody: "queue full",
                 success: false,
-                attemptNumber: 0
+                attemptNumber: 0,
+                givenUp: true
             });
         } catch (error) {
             // This runs inside the caller's `enqueueEntityChange` — a
@@ -400,11 +432,13 @@ export class WebhookDispatcher {
      * now: keeping both would multiply — three in-process attempts inside each
      * of three job attempts is nine deliveries and about two minutes of holding
      * a worker slot — and only the queue's retries survive a restart, which is
-     * the whole reason for moving.
+     * the whole reason for moving. They span a day, on a schedule of the
+     * delivery's own ({@link QUEUED_RETRY_DELAYS_MS}); the attempt that gives
+     * up reports it to `onDelivery` as `givenUp` and in the job's error.
      *
      * Pass the job context as the second argument —
      * `ctx => dispatcher.deliverQueuedJob(ctx.payload, ctx)` — so each attempt
-     * sends its real `X-Webhook-Attempt`, and a row queued without a delivery
+     * sends its real `X-Webhook-Attempt` and the next is scheduled by it, and a row queued without a delivery
      * id still sends the same `X-Webhook-Delivery` on every retry (the job's
      * id). Without it, every attempt says it is the first.
      *
@@ -415,7 +449,7 @@ export class WebhookDispatcher {
      */
     async deliverQueuedJob(
         job: QueuedWebhookDelivery,
-        context?: { id?: string; attempt?: number },
+        context?: { id?: string; attempt?: number; maxAttempts?: number },
         reload?: () => Promise<void>
     ): Promise<void> {
         const find = () => this.webhooks.find(w => w.id === job.webhookId);
@@ -436,6 +470,9 @@ export class WebhookDispatcher {
         const { result, terminal } = await this.deliver(
             webhook, job.event, job.payload, context?.attempt ?? 1, deliveryId
         );
+        const attempt = context?.attempt;
+        const spent = attempt !== undefined && context?.maxAttempts !== undefined && attempt >= context.maxAttempts;
+        if (!result.success && (terminal || spent)) result.givenUp = true;
         this.options.onDelivery?.(result);
 
         if (result.success) return;
@@ -451,9 +488,14 @@ export class WebhookDispatcher {
             );
         }
 
-        throw new Error(
-            `Webhook "${webhook.id}" responded ${result.statusCode}: ${result.responseBody.slice(0, 200)}`
-        );
+        const outcome = (result.statusCode === 0 ? "could not be reached" : `responded ${result.statusCode}`) +
+            `: ${result.responseBody.slice(0, 200)}`;
+        if (spent) {
+            throw new Error(`Webhook "${webhook.id}": delivery ${deliveryId} given up after ${attempt} attempts; the last one ${outcome}`);
+        }
+        const message = `Webhook "${webhook.id}" ${outcome}`;
+        // Without the attempt there is no place in the schedule; the queue's own backoff applies.
+        throw attempt === undefined ? new Error(message) : new RetryJobError(message, queuedRetryDelay(attempt));
     }
 
     /**
@@ -554,19 +596,16 @@ export class WebhookDispatcher {
     ): Promise<WebhookDeliveryResult> {
         for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
             const { result, terminal } = await this.deliver(webhook, event, payload, attempt, deliveryId);
-            if (result.success || terminal) return result;
+            if (result.success) return result;
+            if (terminal || attempt === this.maxRetries) return { ...result, givenUp: true };
 
-            if (attempt < this.maxRetries) {
-                // `maxRetries` and `retryDelays.length` have to agree, and
-                // nothing makes them. Raising the first without extending the
-                // second indexes past the end, and `setTimeout(r, undefined)`
-                // is not a pause — it is an immediate retry, against an
-                // endpoint that has just failed.
-                const backoff = this.retryDelays[attempt - 1] ?? this.retryDelays[this.retryDelays.length - 1];
-                await new Promise(r => setTimeout(r, backoff));
-            } else {
-                return result; // Final failure
-            }
+            // `maxRetries` and `retryDelays.length` have to agree, and
+            // nothing makes them. Raising the first without extending the
+            // second indexes past the end, and `setTimeout(r, undefined)`
+            // is not a pause — it is an immediate retry, against an
+            // endpoint that has just failed.
+            const backoff = this.retryDelays[attempt - 1] ?? this.retryDelays[this.retryDelays.length - 1];
+            await new Promise(r => setTimeout(r, backoff));
         }
 
         // Should never reach here, but satisfies TypeScript
@@ -577,7 +616,8 @@ export class WebhookDispatcher {
             statusCode: 0,
             responseBody: "Max retries exceeded",
             success: false,
-            attemptNumber: this.maxRetries
+            attemptNumber: this.maxRetries,
+            givenUp: true
         };
     }
 
