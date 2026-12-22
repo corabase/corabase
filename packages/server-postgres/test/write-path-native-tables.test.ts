@@ -263,6 +263,15 @@ describe("the write path over defineTable tables", () => {
                 .rejects.toMatchObject({ code: "TENANT_MISMATCH" });
         });
 
+        it("refuses a create naming no tenant by a caller of every tenant, who has none to fill in", async () => {
+            const admin = testUser({ uid: "user-1", roles: ["admin"] });
+            await expect(setup(admin).save({ path: "projects", values: { name: "p" }, status: "new" }))
+                .rejects.toMatchObject({ statusCode: 400, code: "TENANT_REQUIRED" });
+            expect(saveSpy).not.toHaveBeenCalled();
+            await setup(admin).save({ path: "projects", values: { name: "p", orgId: "globex" }, status: "new" });
+            expect(written().orgId).toBe("globex");
+        });
+
         it("refuses an update that moves a row to another tenant", async () => {
             const driver = setup(member);
             jest.spyOn(driver.dataService.getFetchService(), "fetchOneForRest")

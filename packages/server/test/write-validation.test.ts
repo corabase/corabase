@@ -360,4 +360,9 @@ describe("the tenant column of a create", () => {
         expect(() => assertWriteValuesValid({ name: "p" }, table, { status: "new" })).not.toThrow();
         expect(() => assertWriteValuesValid({}, table, { status: "new" })).toThrow(/name/);
     });
+
+    it("is refused when sent empty, on a create and on an update", () => {
+        expect(() => assertWriteValuesValid({ name: "p", orgId: "" }, table, { status: "new" })).toThrow(/orgId/);
+        expect(() => assertWriteValuesValid({ orgId: "" }, table)).toThrow(/orgId/);
+    });
 });

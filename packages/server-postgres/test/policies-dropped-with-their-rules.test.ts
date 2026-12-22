@@ -3,6 +3,7 @@ import type { SecurityRule } from "@corabase/types";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { describeRulesDropped, ensureTablePolicies } from "../src/schema/ensure-policies";
 import type { Queryable } from "../src/schema/ensure-tables";
+import { isDerivedJunctionPolicyName } from "../src/security/policy-drift";
 import { RLS_BOOTSTRAP_STATEMENTS } from "../src/schema/rls-bootstrap-sql";
 import { compileSet } from "./helpers/plan-tables";
 
@@ -102,6 +103,19 @@ describe("provisioning a collection that lost its rules", () => {
             await db.close();
         }
     }, 30_000);
+
+    // Postgres keeps 63 bytes of a policy's name. A long junction name leaves
+    // room for only part of "_default_edge_write_insert".
+    it.each([40, 45, 55])("knows a derived rule by the name Postgres cut it to, on a table of %d characters", length => {
+        const table = "j".repeat(length);
+        for (const suffix of ["read", "write_insert", "write_update", "write_delete"]) {
+            const stored = `${table}_default_edge_${suffix}`.slice(0, 63);
+            expect(isDerivedJunctionPolicyName(stored, table)).toBe(true);
+            expect(isDerivedJunctionPolicyName(`${stored.slice(0, 60)}zzz`, table)).toBe(false);
+        }
+        expect(isDerivedJunctionPolicyName(table, table)).toBe(false);
+        expect(isDerivedJunctionPolicyName(`${table}_mine`, table)).toBe(false);
+    });
 
     it("says nothing on a boot that changes nothing", async () => {
         const { db, queryable } = await database();

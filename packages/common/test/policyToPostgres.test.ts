@@ -385,6 +385,32 @@ describe("policyToPostgres — role names", () => {
         expect(policyToPostgres(policy.compare(policy.field("ownerId"), "neq", policy.literal(null)))).toMatch(/ IS NOT NULL$/);
     });
 
+    // Anonymous callers have the uid 'anonymous' and `cora.roles()` is '' at
+    // least, so "is not null" admits everyone and "is null" no client.
+    it.each(["authUid", "authRoles"] as const)("refuses %s compared with null, whichever way it is written", operand => {
+        for (const op of ["eq", "neq"] as const) {
+            for (const expr of [
+                policy.compare(policy[operand](), op, policy.literal(null)),
+                policy.compare(policy.literal(null), op, policy[operand]()),
+                policy.not(policy.compare(policy[operand](), op, policy.literal(null))),
+                policy.or(policy.false(), policy.compare(policy[operand](), op, policy.literal(null)))
+            ]) {
+                expect(() => policyToPostgres(expr, documents)).toThrow(/policy\.authenticated\(\)/);
+            }
+        }
+        expect(() => policyToPostgres(policy.compare(policy[operand](), "neq", policy.literal(null)), documents)).toThrow(/documents/);
+    });
+
+    it("still tests a claim for null: a caller may carry none", () => {
+        expect(policyToPostgres(policy.compare(policy.authClaim("org_id"), "neq", policy.literal(null)), documents)).toMatch(/ IS NOT NULL\)?$/);
+    });
+
+    it.each(["owner_id = NULL", "owner_id != NULL", "cora.uid() != NULL", "NULL = cora.uid()"])(
+        "leaves hand-written SQL that compares with NULL as written: %s", sql => {
+            expect(sqlToPolicy(sql)).toEqual(policy.raw(sql));
+            expect(policyToPostgres(sqlToPolicy(sql), documents)).toBe(sql);
+        });
+
     it("escapes a quote in a role name rather than closing the literal", () => {
         expect(policyToPostgres(policy.rolesOverlap(["o'reilly", "admin"])))
             .toBe("(SELECT string_to_array(cora.roles(), ',') && ARRAY['admin','o''reilly'])");

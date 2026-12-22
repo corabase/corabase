@@ -32,7 +32,7 @@ export interface Database {
       embedding?: number[] | null;
       metadata?: Record<string, unknown> | null;
       publishDate?: string | Date | null;
-      orgId: string;
+      orgId?: string;
       createdAt?: string | Date;
       updatedAt?: string | Date;
       deletedAt?: string | Date | null;

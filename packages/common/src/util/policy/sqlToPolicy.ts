@@ -213,7 +213,11 @@ export function sqlToPolicy(sql: string): PolicyExpression {
         const [, leftStr, op, rightStr] = match;
         const left = parseOperand(leftStr.trim());
         const right = parseOperand(rightStr.trim());
-        if (left && right) {
+        // `x = NULL` in SQL is never true, while `policy.compare(x, "eq",
+        // policy.literal(null))` compiles to `x IS NULL`. Kept as written, or a
+        // hand-written clause that admits nothing would start admitting rows.
+        const comparesNull = [left, right].some(o => o?.kind === "literal" && o.value === null);
+        if (left && right && !comparesNull) {
             return policy.compare(left, op === "=" ? "eq" : "neq", right);
         }
     }

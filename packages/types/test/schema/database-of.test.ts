@@ -35,6 +35,8 @@ type Generated = GeneratedSpecDatabase;
  * open record — and none of the relation side.
  */
 type ExactPostKeys = Exclude<keyof Generated["posts"]["Update"] & keyof Spec["posts"]["Update"], "metadata" | "authorId" | "author" | "tags"> | "id";
+/** Those of a create: `orgId`, the tenant, is optional in the generated file alone. */
+type ExactInsertKeys = Exclude<ExactPostKeys, "orgId">;
 type Known<Block, Keys extends PropertyKey> = Pick<Block, Extract<keyof Block, Keys>>;
 /** The relation side: the derived `authorId`, the `author` link and the `tags` membership. */
 type RelationKeys = "authorId" | "author" | "tags";
@@ -47,7 +49,7 @@ export function specAgreement(): void {
 
     // Row, Insert and Update agree both ways on every column the type knows.
     assertType<Mutual<Known<Spec["posts"]["Row"], ExactPostKeys>, Known<Generated["posts"]["Row"], ExactPostKeys>>>();
-    assertType<Mutual<Known<Spec["posts"]["Insert"], ExactPostKeys>, Known<Generated["posts"]["Insert"], ExactPostKeys>>>();
+    assertType<Mutual<Known<Spec["posts"]["Insert"], ExactInsertKeys>, Known<Generated["posts"]["Insert"], ExactInsertKeys>>>();
     assertType<Mutual<Known<Spec["posts"]["Update"], ExactPostKeys>, Known<Generated["posts"]["Update"], ExactPostKeys>>>();
     // …and on the whole of the tables without relations or documents.
     assertType<Mutual<Spec["tags"]["Row"], Generated["tags"]["Row"]>>();
@@ -61,7 +63,7 @@ export function specAgreement(): void {
     // untyped thunk — so everything the generated file accepts, `DatabaseOf`
     // accepts: the generated types are a refinement of it.
     assertType<Assignable<Known<Generated["posts"]["Row"], RelationKeys>, Known<Spec["posts"]["Row"], RelationKeys>>>();
-    assertType<Assignable<Generated["posts"]["Insert"], Omit<Spec["posts"]["Insert"], "metadata">>>();
+    assertType<Assignable<Generated["posts"]["Insert"] & { orgId: string }, Omit<Spec["posts"]["Insert"], "metadata">>>();
     assertType<Assignable<Omit<Generated["posts"]["Update"], "metadata">, Omit<Spec["posts"]["Update"], "metadata">>>();
     // The same relation names, a required link non-null on Row.
     assertType<Equal<keyof Spec["posts"]["Relations"], keyof Generated["posts"]["Relations"]>>();

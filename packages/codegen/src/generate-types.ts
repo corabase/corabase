@@ -1,6 +1,6 @@
 import type { ColumnDescriptor, ColumnType, JsonShape, RelationDescriptor, TableDescriptor } from "@corabase/types";
 import { isNumericColumnType, isTemporalColumnType } from "@corabase/types";
-import { sortCollectionsBySlug } from "@corabase/common";
+import { sortCollectionsBySlug, tenantOf } from "@corabase/common";
 import { toTableAccessor, toSafeIdentifier } from "./utils";
 
 /**
@@ -195,9 +195,12 @@ function insertOptional(column: ColumnDescriptor): boolean {
     return kind === "smallserial" || kind === "serial" || kind === "bigserial";
 }
 
-/** A create may leave the column out and the server fills it: a default, a stamp, `.serverDefault()`. */
-function filledByServer(column: ColumnDescriptor): boolean {
-    return column.default !== undefined || column.stamp !== undefined;
+/**
+ * A create may leave the column out and the server fills it: a default, a
+ * stamp, `.serverDefault()`, or the table's tenant, filled from the caller's own.
+ */
+function filledByServer(column: ColumnDescriptor, table: TableDescriptor): boolean {
+    return column.default !== undefined || column.stamp !== undefined || tenantOf(table)?.field === column.key;
 }
 
 /** Nobody may read it: `.private()`, or `access({ read: [] })`. */
@@ -581,8 +584,8 @@ function emitInsert(lines: string[], plan: TablePlan, run: Run): void {
         .map(({ relation }) => relation.localField));
     for (const column of plan.columns) {
         if (emitted.has(column.key)) continue;
-        if (writtenEitherWay.has(column.key) && !column.nullable && !column.primaryKey && !filledByServer(column)) continue;
-        lines.push(line(column.key, writableType(column, columnType(column)), insertOptional(column) || filledByServer(column)));
+        if (writtenEitherWay.has(column.key) && !column.nullable && !column.primaryKey && !filledByServer(column, plan.table)) continue;
+        lines.push(line(column.key, writableType(column, columnType(column)), insertOptional(column) || filledByServer(column, plan.table)));
         emitted.add(column.key);
     }
     const eitherSpelling = emitWritableRelations(lines, plan, run, emitted, false);
@@ -761,7 +764,7 @@ function emitWritableRelations(
         if (emittedKeys.has(key)) return;
         const column = plan.byKey.get(relation.localField);
         const notNull = column?.nullable === false;
-        const required = notNull && !filledByServer(column);
+        const required = notNull && !filledByServer(column, plan.table);
         // A foreign key that is not required can be unassigned, which is a
         // write of `null` — see `writableType`.
         const type = notNull ? targetKeyType(relation, run, plan) : `${targetKeyType(relation, run, plan)} | null`;

@@ -191,6 +191,20 @@ describe("the plan", () => {
     });
 });
 
+describe("a check that a column is not null", () => {
+    it("refuses a null, which `<> NULL` let through", async () => {
+        const table = compileSchema([defineTable("slots", {
+            columns: { id: col.integer().primaryKey(), room: col.text() },
+            checks: [{ name: "has_room", condition: policy.compare(policy.field("room"), "neq", policy.literal(null)) }],
+            rls: "admin-only"
+        })])[0].descriptor;
+        const [check] = planCheckConstraints([table]);
+        await db.exec(`CREATE TABLE slots (id integer PRIMARY KEY, room text, CHECK (${check.expression}))`);
+        await expect(db.exec("INSERT INTO slots VALUES (1, NULL)")).rejects.toMatchObject({ code: "23514" });
+        await db.exec("INSERT INTO slots VALUES (1, 'a')");
+    });
+});
+
 describe("rows stored before the rule", () => {
     it("do not block it; VALIDATE is a separate step that names them", async () => {
         await db.exec("INSERT INTO items (stock, title) VALUES (-4, 'no'), (5, 'fine')");

@@ -170,7 +170,7 @@ export function resolveCollectionSlotKeys(
     // anything, and stop overruling the ones that do.
     let statusKey: string | undefined = getDisplayPropertyKey(collection, "status");
 
-    // 1. Explicitly defined in previewProperties
+    // 1. Explicitly defined in previewProperties, which shows a field the views hide
     if (!statusKey && collection.previewProperties) {
         for (const key of collection.previewProperties) {
             const p = collection.properties[key] as Property | undefined;
@@ -186,7 +186,7 @@ export function resolveCollectionSlotKeys(
         for (const key of collection.propertiesOrder) {
             if (typeof key === "string" && !key.startsWith("subcollection:")) {
                 const p = collection.properties[key] as Property | undefined;
-                if (p?.type === "string" && "enum" in p && p.enum && key !== titleKey) {
+                if (p?.type === "string" && "enum" in p && p.enum && key !== titleKey && !p.admin?.hideFromCollection) {
                     statusKey = key;
                     break;
                 }

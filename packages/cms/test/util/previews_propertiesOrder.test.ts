@@ -310,4 +310,23 @@ describe("a field hidden from the collection takes no slot of a row or card", ()
         expect(keys.statusKey).toBeUndefined();
         expect(keys.dateKey).toBeUndefined();
     });
+
+    it("nor from a hidden field that `propertiesOrder` names, nor an image from a hidden one", () => {
+        const collection: AdminCollection = {
+            name: "Deals",
+            slug: "deals",
+            propertiesOrder: ["title", "stage", "photo"],
+            properties: {
+                title: { name: "Title", type: "string" },
+                stage: { name: "Stage", type: "string", enum: [{ id: "won", label: "Won" }], admin: hidden },
+                photo: { name: "Photo", type: "string", storage: { storagePath: "p", acceptedFiles: ["image/*"] }, admin: hidden }
+            }
+        };
+        const keys = resolveCollectionSlotKeys(collection, mockAuthController, fields);
+        expect(keys.statusKey).toBeUndefined();
+        expect(keys.imageKey).toBeUndefined();
+        expect(keys.subtitleKey).toBeUndefined();
+        const shown = resolveCollectionSlotKeys({ ...collection, display: { image: "photo", status: "stage" } }, mockAuthController, fields);
+        expect([shown.imageKey, shown.statusKey]).toEqual(["photo", "stage"]);
+    });
 });

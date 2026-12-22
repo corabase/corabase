@@ -270,7 +270,7 @@ the ID you got. Read the response header.
 | `VIEW_NOT_READABLE` | 403 | A caller holding none of a materialized view's `view.roles` read it, or asked to refresh it. A materialized view has no row-level security, so it is served whole and only to those roles. | Read it with one of the roles, or declare the caller's role in `view.roles`. |
 | `TENANT_IMMUTABLE` | 400 | A write would move a row from one tenant to another. A row cannot change tenant. `details.violations` names the field. A trigger holds the same rule in the database, so SQL run as the caller fails with Postgres error `42501` and a message starting `TENANT_IMMUTABLE`. | Create the row in the other tenant and delete this one, or write with a role in `tenant.bypassRoles`. |
 | `TENANT_MISMATCH` | 400 | The write names a tenant this caller does not belong to; the database would refuse it as well. | Write into a tenant the caller belongs to, or authenticate as one that belongs to it. |
-| `TENANT_REQUIRED` | 400 | The table is tenant-scoped and the tenant cannot be inferred: the request carries none, or the caller belongs to several. | Send the tenant field explicitly, or authenticate as a caller belonging to exactly one. |
+| `TENANT_REQUIRED` | 400 | The table is tenant-scoped and the tenant cannot be inferred: the request carries none, or the caller belongs to several or holds a bypass role. | Send the tenant field explicitly, or authenticate as a caller belonging to exactly one. |
 | `TRANSACTION_ABORTED` | 500 | A statement on the write's transaction failed and a hook caught the error. Postgres had already aborted the transaction, so the write was rolled back and nothing was stored. Only a `context.data` create, update or delete the database refused is undone on its own and safe to catch. | Let the failure throw, or check before running the statement. See [Transaction Semantics](/docs/collections/context-data-api/#transaction-semantics). |
 | `UNKNOWN_FIELD` | 400 | `?fields=` names a field the table does not have. | Check the spelling; the message lists the valid fields. |
 | `UNKNOWN_AGGREGATE_FIELD` | 400 | An aggregate or `groupBy` names a field the table does not have. | Check the spelling; the message lists the valid fields. |
@@ -315,6 +315,7 @@ the message names the constraint.
 | `PG_23502` | 400 | A `NOT NULL` column was left empty. | Send the field, or give the column a default. |
 | `PG_23503` | 400 / 409 | On a save, a foreign key points at a row that does not exist (400). On a delete, other rows still reference this one (409; a `RESTRICT` key raises `PG_23001`, also 409). | Create the target row first, or fix the id; for a delete, remove or re-point the referencing rows first. |
 | `PG_23505` | 409 | A unique constraint was violated. The message names the constraint. | Use a different value, or update the existing row. |
+| `PG_23P01` | 409 | An exclusion constraint found the row in conflict with an existing one: two bookings of one room that overlap. A trigger that raises this code answers with its own message. | Send a value that does not conflict, or change the existing row. |
 
 ## Storage
 

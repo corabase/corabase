@@ -413,10 +413,11 @@ export function pgErrorToFriendlyMessage(
                 violations
             };
         case "23P01": // exclusion_violation
-            // The database's own sentence names only the constraint; a trigger
-            // that raises this code wrote one for the caller, which is kept.
+            // The database's own refusal names its constraint, in whatever
+            // language it speaks; a trigger that raises this code names none and
+            // wrote its sentence for the caller, which is kept.
             return {
-                message: rawMessage && !rawMessage.startsWith("conflicting key value violates exclusion constraint")
+                message: !constraint && pgError.message
                     ? `${rawMessage}${suffix}`
                     : `Cannot complete operation: the row conflicts with an existing one in "${context}"${constraint ? ` (${constraint})` : ""}.${suffix}`,
                 code,

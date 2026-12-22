@@ -189,6 +189,10 @@ describe("pg-error-utils", () => {
             const database = pgErrorToFriendlyMessage(
                 Object.assign(new Error('conflicting key value violates exclusion constraint "no_overlap"'), { code: "23P01", constraint: "no_overlap" }), "visits");
             expect(database.message).toContain('conflicts with an existing one in "visits"');
+            // The same refusal from a server whose messages are not in English.
+            const translated = pgErrorToFriendlyMessage(
+                Object.assign(new Error('un valor de clave en conflicto viola la restricción de exclusión «no_overlap»'), { code: "23P01", constraint: "no_overlap" }), "visits");
+            expect(translated.message).toBe(database.message);
             const trigger = pgErrorToFriendlyMessage(Object.assign(new Error("That slot is taken."), { code: "23P01" }), "visits");
             expect(trigger.message).toContain("That slot is taken.");
         });

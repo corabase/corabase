@@ -113,8 +113,9 @@ A user who creates a site is not a member of it yet, and a create has to pass
 two rules: the `insert` rule, and a `select` rule that admits the new row,
 because the server reads the row back as it inserts it. A `select` rule that
 asks for a membership refuses it with `403 WRITE_DENIED`. Create the site and its
-first membership together in a [custom function](/docs/backend/custom-functions/),
-as the server, for the user who called:
+first membership in one [batch](/docs/sdk/writing/#writing-across-tables), which
+writes both or neither, from a [custom function](/docs/backend/custom-functions/)
+that runs as the server for the user who called:
 
 ```ts
 // backend/functions/sites.ts
@@ -127,8 +128,10 @@ export default defineFunction((app, { corabase }) => {
         const { name } = await c.req.json();
         if (!user || typeof name !== "string" || !name.trim()) return c.json({ error: "A name is required" }, 400);
 
-        const site = await corabase.dataAsAdmin.table("sites").create({ name });
-        await corabase.dataAsAdmin.table("site_members").create({ userId: user.uid, siteId: site.id });
+        const { data: [site] } = await corabase.dataAsAdmin.batch([
+            { op: "create", table: "sites", values: { name }, ref: "site" },
+            { op: "create", table: "siteMembers", values: { userId: user.uid, siteId: { $ref: "site.id" } } },
+        ]);
         return c.json(site, 201);
     });
 });
@@ -153,7 +156,7 @@ Every refusal is a `400` that names the field, before the database is asked:
 
 | Code | When |
 |---|---|
-| `TENANT_REQUIRED` | A create left the field empty and the caller has no tenant, or belongs to several. Send the tenant on the write |
+| `TENANT_REQUIRED` | A create left the field out and the caller has no tenant, belongs to several, or holds a bypass role. Send the tenant on the write |
 | `TENANT_MISMATCH` | The write names a tenant the caller does not belong to |
 | `TENANT_IMMUTABLE` | An update would move the row to another tenant. Create it in the other tenant and delete this one, or do it as a `bypassRoles` role |
 

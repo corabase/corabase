@@ -49,6 +49,16 @@ describe("a storage field's previewUrl", () => {
             expect(getSignedUrl).not.toHaveBeenCalled();
         });
 
+    it.each(["https://cdn.example.com/menu.pdf", "/api/storage/file/menus/menu.pdf"])("is a file, not a broken picture, when it is a document: %s", url => {
+        expect(preview(() => url, "menus/menu.pdf").querySelector("img")).toBeNull();
+    });
+
+    it("goes through storage when it answers the key it was given, leading slash or not", () => {
+        getSignedUrl.mockClear();
+        preview(key => key, "/covers/soup.png");
+        expect(getSignedUrl).toHaveBeenCalled();
+    });
+
     it("is drawn as what the stored file is when that is not an image", () => {
         const container = preview(() => "https://cdn.example.com/play?id=7", "clips/soup.mp4");
         expect(container.querySelector("video")).not.toBeNull();

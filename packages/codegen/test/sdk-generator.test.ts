@@ -673,6 +673,8 @@ describe("views and tenants", () => {
             rls: "admin-only"
         }));
         expect(block(ts, "Row", "projects")).toContain("orgId: string;");
+        // The server fills it from the caller's own tenant.
+        expect(block(ts, "Insert", "projects")).toContain("orgId?: string;");
     });
 
     it("lets a create leave out a required link the server fills", () => {

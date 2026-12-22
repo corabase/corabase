@@ -520,9 +520,14 @@ export function isGeneratedPolicyName(name: string, table: string): boolean {
  * so one no plan produces is dropped like a superseded generated policy.
  */
 export function isDerivedJunctionPolicyName(name: string, table: string): boolean {
-    if (!name.startsWith(`${table}_default_edge_`)) return false;
-    return /^(read|write)(_(select|insert|update|delete))?$/.test(name.slice(`${table}_default_edge_`.length));
+    // Compared as Postgres stores them: a long table name leaves room for only
+    // part of the suffix. A name cut down to the table's own says nothing.
+    return name.length > table.length + 1
+        && DERIVED_JUNCTION_SUFFIXES.some(suffix => toPostgresIdentifier(`${table}_default_edge_${suffix}`) === name);
 }
+
+const DERIVED_JUNCTION_SUFFIXES = ["read", "write", "select", "insert", "update", "delete"]
+    .flatMap(suffix => suffix === "read" || suffix === "write" ? [suffix] : [`read_${suffix}`, `write_${suffix}`]);
 
 export interface OrphanCleanup {
     /** Superseded generated policies that were dropped. */

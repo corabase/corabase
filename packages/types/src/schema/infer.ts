@@ -331,6 +331,10 @@ type TableEntryOf<T> = T extends SchemaTableLike ? {
  * cardinality, a junction's `_pivot`, a link hidden or read-only with its key
  * column, and a required derived link written by either name.
  *
+ * The `tenant` column stays required on a create, though the server fills it: a
+ * table's type does not say which column that is. The generated SDK makes it
+ * optional.
+ *
  * Loose, because a relation's target is behind an untyped thunk (so tables
  * can point at each other): a derived foreign key is `string | number`, an
  * included row is `Record<string, unknown>`, `Relations` names the relations

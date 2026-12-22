@@ -36,13 +36,14 @@ import { UserPreview } from "./components/UserPreview";
 /**
  * How to draw the URL a storage field's `previewUrl` answered: as the field's
  * `urlPreview` says, else by the file extension of the URL or of the stored
- * key, else as an image.
+ * key (a document is a file), else as an image.
  */
 function previewTypeOf(property: StringProperty, url: string, storedValue: string): PreviewType {
     const declared = property.admin?.urlPreview;
     if (typeof declared === "string") return declared;
     const family = (contentTypeOfUrl(url) ?? contentTypeOfUrl(storedValue))?.split("/", 1)[0];
-    return family === "video" || family === "audio" ? family : "image";
+    if (family === undefined) return "image";
+    return family === "image" || family === "video" || family === "audio" ? family : "file";
 }
 
 /**
@@ -106,7 +107,7 @@ export const PropertyPreview = React.memo(function PropertyPreview<P extends Pro
             if (stringProperty.storage) {
                 const filePath = stringProperty.storage.previewUrl ? stringProperty.storage.previewUrl(value) : value;
                 const isUrl = stringProperty.storage.previewUrl !== undefined
-                    && (isFetchableImageUrl(filePath) || filePath.startsWith("/"));
+                    && (isFetchableImageUrl(filePath) || (filePath.startsWith("/") && filePath !== value));
                 content = isUrl ? <UrlComponentPreview
                     interactive={interactive}
                     size={props.size}

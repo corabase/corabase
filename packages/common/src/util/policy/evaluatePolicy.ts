@@ -166,6 +166,9 @@ function evaluateCompare(
     // (`IS NULL` / `IS NOT NULL`).
     const literalNull = (operand: PolicyOperand): boolean => operand.kind === "literal" && operand.value === null;
     if ((op === "eq" || op === "neq") && (literalNull(left) || literalNull(right))) {
+        // Refused when compiled, so no such rule reaches the database: deny.
+        const other = literalNull(right) ? left : right;
+        if (other.kind === "authUid" || other.kind === "authRoles") return "unknown";
         const tested = literalNull(right) ? a : b;
         return (tested === null || tested === undefined) === (op === "eq");
     }
