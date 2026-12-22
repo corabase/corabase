@@ -1,5 +1,5 @@
 ---
-sourceHash: b8964e467bd6a30f
+sourceHash: 2636345e59ab90d3
 title: Slots
 sidebar_label: Slots
 description: Referência para todos os slots do Corabase — os locais nomeados onde seu próprio componente é colocado, ao lado de uma parte integrada ou no lugar dela.
@@ -33,6 +33,8 @@ Todos os slots na tabela abaixo são renderizados. Se você registrar um compone
 ```
 
 ### Via `customizeTable`, para uma tabela
+
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Um slot renderizado dentro de uma coleção (`collection.*`, `row.*`, `form.*`,
 `field.*`, `kanban.*`) também recebe componentes dos `slots` de uma tabela, por cima
@@ -141,6 +143,8 @@ uma barra lateral de filtros onde ele possa ser renderizado.
 | `kanban.add-column` | `KanbanAddColumnProps` | "Adicionar coluna" na visualização kanban |
 
 ## Slots de Parte
+
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Um slot de parte contém uma parte integrada. Cada contribuição para ele recebe as
 props da parte e, como `OriginalComponent`, aquilo que ela substitui: renderize-o para

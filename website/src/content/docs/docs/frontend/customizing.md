@@ -93,6 +93,8 @@ validates only what it shows — see
 
 ## Places
 
+<span class="since-badge" data-since="0.43">Since 0.43</span>
+
 | To add… | Put a component in |
 |---|---|
 | A page | `<CorabaseCMS views={[{ slug, name, icon, view }]}>` |

@@ -1,5 +1,5 @@
 ---
-sourceHash: 4c46657114f0228d
+sourceHash: eaeb9ac882681eff
 title: Étendre Corabase
 sidebar_label: Étendre Corabase
 description: Un guide de décision pour choisir le bon mécanisme d'extension — plugins, slots, slots d'éléments, vues d'entités, actions, et plus encore.
@@ -63,6 +63,8 @@ Les slots sont les emplacements du chrome du CMS où se place un composant. Vous
 → [Référence des slots](/docs/frontend/slots)
 
 ### Slots d'éléments
+
+<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 **Portée :** toute l'application, ou une seule table pour les éléments affichés au sein d'une collection.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 29378c286d1bf77f
+sourceHash: 974b714bf9a8b472
 title: Personalizar el Admin
 sidebar_label: Personalizar el Admin
 description: Cómo personalizar el panel de administración de Corabase — bloques de construcción, hooks y ubicaciones, con recetas probadas para singletons, configuraciones por usuario, acciones en lote, vistas de calendario, paneles de control y pantallas de inicio de sesión personalizadas.
@@ -93,6 +93,8 @@ valida únicamente lo que muestra; consulta
 [Paneles en tu propia página](/docs/frontend/panels).
 
 ## Ubicaciones
+
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 | Para añadir… | Coloca un componente en |
 |---|---|

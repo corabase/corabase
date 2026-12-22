@@ -1,5 +1,5 @@
 ---
-sourceHash: 4c46657114f0228d
+sourceHash: eaeb9ac882681eff
 title: Estendendo o Corabase
 sidebar_label: Estendendo o Corabase
 description: Um guia de decisão para escolher o mecanismo de extensão correto — plugins, slots, slots de parte, visualizações de entidades, ações e muito mais.
@@ -70,6 +70,8 @@ Slots são os locais na estrutura do CMS onde um componente é colocado. Você r
 → [Referência de Slots](/docs/frontend/slots)
 
 ### Slots de parte
+
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 **Escopo:** toda a aplicação, ou uma tabela para as partes renderizadas dentro de uma coleção.
 

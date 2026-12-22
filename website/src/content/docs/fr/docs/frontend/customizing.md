@@ -1,5 +1,5 @@
 ---
-sourceHash: 29378c286d1bf77f
+sourceHash: 974b714bf9a8b472
 title: Personnaliser l'administration
 sidebar_label: Personnaliser l'administration
 description: Comment personnaliser l'administration Corabase — blocs de construction, hooks et emplacements, avec des recettes testées pour les singletons, les paramètres par utilisateur, les actions groupées, les vues calendrier, les tableaux de bord et les écrans de connexion personnalisés.
@@ -80,6 +80,8 @@ La même structure avec `id={user.uid}` (obtenu via `useAuthController()`) const
 Pour n'afficher que certains champs, passez `fields={["siteName"]}`. Pour les organiser vous-même, passez `layout` avec des composants `<FormField name="…"/>` dans votre propre JSX. Dans les deux cas, le formulaire ne valide que ce qu'il affiche — voir [Panneaux dans votre propre page](/docs/frontend/panels).
 
 ## Emplacements
+
+<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 | Pour ajouter… | Placez un composant dans |
 |---|---|

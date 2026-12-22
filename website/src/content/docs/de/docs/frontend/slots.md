@@ -1,5 +1,5 @@
 ---
-sourceHash: b8964e467bd6a30f
+sourceHash: 2636345e59ab90d3
 title: Slots
 sidebar_label: Slots
 description: Referenz für jeden Slot in Corabase – die benannten Stellen, an denen Ihre eigene Komponente platziert wird, neben einem integrierten Teil oder an dessen Stelle.
@@ -33,6 +33,8 @@ Jeder Slot in der folgenden Tabelle wird gerendert. Wenn Sie eine Komponente fü
 ```
 
 ### Über `customizeTable`, für eine Tabelle
+
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 Ein Slot, der innerhalb einer Sammlung dargestellt wird (`collection.*`, `row.*`, `form.*`, `field.*`, `kanban.*`), nimmt auch Komponenten aus den `slots` einer einzelnen Tabelle entgegen, zusätzlich zu denen der App:
 
@@ -128,6 +130,8 @@ Verwenden Sie für Filter-UI neben einer Tabelle `collection.toolbar` oder `coll
 | `kanban.add-column` | `KanbanAddColumnProps` | „Spalte hinzufügen“ in der Kanban-Ansicht |
 
 ## Part-Slots
+
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 Ein Part-Slot enthält einen integrierten Teil. Jedem Beitrag dazu werden die Props des Teils übergeben und, als `OriginalComponent`, das, an dessen Stelle er tritt: Rendern Sie es, um den Teil innerhalb Ihrer Komponente zu behalten, oder lassen Sie es weg, um den Teil zu ersetzen. Beiträge werden nach `order` verkettet, zuerst die der App und darüber die einer Tabelle. Was jedem übergeben wird, ist `SlotComponentProps<"row.form">`, siehe unten. Siehe [Integrierte Teile ersetzen](/docs/frontend/component-overrides).
 

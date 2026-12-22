@@ -1,1 +1,6 @@
-{}
+{
+    "the part slots, which replace component overrides": {
+        "entry": "A component is put in a place one way: `slots`.",
+        "pattern": "\\bpart slot holds\\b|\\bsits in a \\*\\*part slot\\*\\*|These go in `<Corabase slots>`|\\bone table's `slots`|\\bin the `auth\\.login` slot|TableSlotContribution"
+    }
+}

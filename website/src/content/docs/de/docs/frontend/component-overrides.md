@@ -1,11 +1,13 @@
 ---
-sourceHash: 1fb14f157aa1824e
+sourceHash: c09751b598f728a2
 title: Integrierte Teile ersetzen
 sidebar_label: Integrierte Teile ersetzen
 description: Legen Sie Ihre eigene Komponente in einen Part-Slot, um einen integrierten Teil des Admins zu ersetzen oder zu umschließen – für die gesamte App oder für eine Tabelle.
 ---
 
 ## Übersicht
+
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 Jeder Teil, den der Admin selbst darstellt – die App-Bar, der Drawer, die
 Startseite, der Anmeldebildschirm, die Tabelle einer Collection, das Formular
@@ -32,6 +34,8 @@ Collection dargestellt werden, aus einer einzelnen Tabelle (`slots` in deren
 ---
 
 ## Für die gesamte App
+
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 Übergeben Sie die Einträge an den Root-`<Corabase>`-Provider, neben allen anderen Slots.
 
@@ -69,6 +73,8 @@ function App() {
 ---
 
 ## Für eine Tabelle
+
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 Um einen Teil nur für eine einzelne Tabelle zu ändern, legen Sie den Eintrag in
 `slots` in deren `customizeTable` ab: den Empty State, die Cards oder das
@@ -135,6 +141,8 @@ Tabelle zu verwerfen, lassen Sie `OriginalComponent` weg.
 
 ### Einmal für die App dargestellt
 
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
+
 Diese gehören in `<Corabase slots>` oder in die `slots` eines Plugins.
 
 | Slot | Der Teil |
@@ -149,6 +157,8 @@ Diese gehören in `<Corabase slots>` oder in die `slots` eines Plugins.
 | `auth.login` | Der Bildschirm, der angezeigt wird, wenn eine Anmeldung nötig ist |
 
 ### Innerhalb einer Collection dargestellt
+
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 Diese gehören in `<Corabase slots>` (jede Tabelle) oder in die eigenen `slots` einer Tabelle.
 

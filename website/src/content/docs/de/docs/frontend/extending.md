@@ -1,5 +1,5 @@
 ---
-sourceHash: 4c46657114f0228d
+sourceHash: eaeb9ac882681eff
 title: Corabase erweitern
 sidebar_label: Corabase erweitern
 description: Ein Entscheidungsleitfaden zur Auswahl des richtigen Erweiterungsmechanismus – Plugins, Slots, Part-Slots, Entity Views, Aktionen und mehr.
@@ -63,6 +63,8 @@ Slots sind die Stellen in der CMS-Shell (Chrome), an denen eine Komponente platz
 → [Slots-Referenz](/docs/frontend/slots)
 
 ### Part-Slots
+
+<span class="since-badge" data-since="0.43">Seit 0.43</span>
 
 **Scope:** App-weit oder eine einzelne Tabelle für die Teile, die innerhalb einer Collection dargestellt werden.
 

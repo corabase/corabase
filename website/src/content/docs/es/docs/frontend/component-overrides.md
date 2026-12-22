@@ -1,11 +1,13 @@
 ---
-sourceHash: 1fb14f157aa1824e
+sourceHash: c09751b598f728a2
 title: Reemplazar partes integradas
 sidebar_label: Reemplazar partes integradas
 description: Coloque su propio componente en un slot de parte para reemplazar o envolver una parte integrada del panel de administración, para toda la aplicación o para una tabla.
 ---
 
 ## Descripción general
+
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Cada parte que el panel de administración dibuja por sí mismo —la barra de la
 aplicación, el drawer, la página de inicio, la pantalla de inicio de sesión, la
@@ -32,6 +34,8 @@ colección, de una sola tabla (`slots` en su `customizeTable`).
 ---
 
 ## Para toda la aplicación
+
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Pase las entradas al proveedor raíz `<Corabase>`, junto a cualquier otro slot.
 
@@ -69,6 +73,8 @@ function App() {
 ---
 
 ## Para una tabla
+
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Para cambiar una parte solo en una tabla, coloque la entrada en `slots` dentro
 de su `customizeTable`: el estado vacío, las tarjetas o el formulario de una
@@ -134,6 +140,8 @@ versión de la aplicación en una tabla, omita `OriginalComponent`.
 
 ### Dibujados una vez para la aplicación
 
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
+
 Estos van en `<Corabase slots>` o en los `slots` de un plugin.
 
 | Slot | La parte |
@@ -148,6 +156,8 @@ Estos van en `<Corabase slots>` o en los `slots` de un plugin.
 | `auth.login` | La pantalla que se muestra cuando hace falta iniciar sesión |
 
 ### Dibujados dentro de una colección
+
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 Estos van en `<Corabase slots>` (todas las tablas) o en los propios `slots` de una tabla.
 

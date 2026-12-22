@@ -81,7 +81,7 @@ La traduction est à venir. Le contenu ci-dessous est en anglais.
 - **A component is put in a place one way: `slots`.** Component overrides (`<Corabase components>`, `components` in `customizeTable` and on a collection) and the element props (`appBar` and `drawer` on `<CorabaseShell>` and `<CorabaseLayout>`, `homePage` on `<CorabaseCMS>` and `<CorabaseStudio>`, `loginView` on `<CorabaseAuth>`) are removed. Each place is a slot with typed props: `components={{ "Entity.Form": { Component: MyForm, wrap: true } }}` is `slots={[{ slot: "row.form", Component: MyForm }]}`. The component is always handed the built-in part as `OriginalComponent`, so `wrap` is gone. `cora upgrade` rewrites a project and lists, with the line, what it leaves for you. See upgrade section 192.
   - **Renamed:** `useComponentOverride` → `useSlotComponent`; `OverridableComponentName`, `AppComponentName` and `CollectionComponentName` → `PartSlotName`; `ComponentOverrideMap` → `AnySlotContribution[]`; `CollectionComponentOverrideMap` → `AnyCollectionSlotContribution[]`.
   - **Removed:** `GlobalComponentOverrideProvider`; pass the contributions to `<Corabase slots>`.
-- **`FieldProps` is one type.** `@corabase/cms` and the plugin types share the declaration in `@corabase/cms-types`. The headless form's own `FieldProps` in `@corabase/forms`, the attributes of its `<Field>`, is now `FieldAttributes`.
+- **`FieldProps` is one type.** `@corabase/cms` and the plugin types share the declaration in `@corabase/cms-types`. The headless form's own `FieldProps` in `@corabase/forms`, the attributes of its `<Field>`, is now `FieldAttributes`. `cora upgrade` renames it. See upgrade section 193.
 
 ### Added
 

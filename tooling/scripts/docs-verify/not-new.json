@@ -1,3 +1,5 @@
 {
-    "SCHEMA_DRIFT": "An error code since schema drift detection shipped; the entry splits it in two for an SDK of 0.43 or later and keeps it for every older caller."
+    "SCHEMA_DRIFT": "An error code since schema drift detection shipped; the entry splits it in two for an SDK of 0.43 or later and keeps it for every older caller.",
+    "slots": "`<Corabase slots>` and a plugin's `slots` have shipped for releases; what is new is the part slots, which unreleased-behaviours.json finds.",
+    "FieldProps": "What a custom field receives has been `FieldProps` from `@corabase/cms` for releases; only its declaration moved."
 }

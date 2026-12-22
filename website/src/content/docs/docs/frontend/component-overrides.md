@@ -6,6 +6,8 @@ description: Put your own component in a part slot to replace or wrap a built-in
 
 ## Overview
 
+<span class="since-badge" data-since="0.43">Since 0.43</span>
+
 Every part the admin draws on its own — the app bar, the drawer, the home
 page, the login screen, a collection's table, a row's form — sits in a
 **part slot**. You put a component there the way you put one in any
@@ -29,6 +31,8 @@ plugin's `slots`) and, for the parts drawn inside a collection, from one table
 ---
 
 ## For the whole app
+
+<span class="since-badge" data-since="0.43">Since 0.43</span>
 
 Pass the entries to the root `<Corabase>` provider, beside any other slots.
 
@@ -66,6 +70,8 @@ function App() {
 ---
 
 ## For one table
+
+<span class="since-badge" data-since="0.43">Since 0.43</span>
 
 To change a part for one table only, put the entry in `slots` in its
 `customizeTable`: the empty state, the cards or the form of a particular table.
@@ -132,6 +138,8 @@ leave `OriginalComponent` out.
 
 ### Drawn once for the app
 
+<span class="since-badge" data-since="0.43">Since 0.43</span>
+
 These go in `<Corabase slots>` or a plugin's `slots`.
 
 | Slot | The part |
@@ -146,6 +154,8 @@ These go in `<Corabase slots>` or a plugin's `slots`.
 | `auth.login` | The screen shown when sign-in is needed |
 
 ### Drawn inside a collection
+
+<span class="since-badge" data-since="0.43">Since 0.43</span>
 
 These go in `<Corabase slots>` (every table) or in a table's own `slots`.
 

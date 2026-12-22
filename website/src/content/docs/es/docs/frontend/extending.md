@@ -1,5 +1,5 @@
 ---
-sourceHash: 4c46657114f0228d
+sourceHash: eaeb9ac882681eff
 title: Extender Corabase
 sidebar_label: Extender Corabase
 description: "Una guía de decisión para elegir el mecanismo de extensión adecuado: plugins, slots, slots de parte, vistas de entidad, acciones y más."
@@ -63,6 +63,8 @@ Los slots son los lugares del chrome del CMS donde se coloca un componente. Regi
 → [Referencia de slots](/docs/frontend/slots)
 
 ### Slots de parte
+
+<span class="since-badge" data-since="0.43">Desde 0.43</span>
 
 **Alcance:** toda la app, o una sola tabla para las partes dibujadas dentro de una colección.
 

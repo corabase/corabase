@@ -1,5 +1,5 @@
 ---
-sourceHash: b8964e467bd6a30f
+sourceHash: 2636345e59ab90d3
 title: Slots
 sidebar_label: Slots
 description: Référence de tous les slots de Corabase — les emplacements nommés où se place votre propre composant, à côté d'un élément intégré ou à sa place.
@@ -33,6 +33,8 @@ Chaque slot du tableau ci-dessous est rendu. Si vous enregistrez un composant po
 ```
 
 ### Via `customizeTable`, pour une seule table
+
+<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 Un slot affiché au sein d'une collection (`collection.*`, `row.*`, `form.*`, `field.*`, `kanban.*`) accepte aussi des composants depuis les `slots` d'une table, par-dessus ceux de l'application :
 
@@ -128,6 +130,8 @@ Pour une interface de filtre à côté d'un tableau, utilisez `collection.toolba
 | `kanban.add-column` | `KanbanAddColumnProps` | « Ajouter une colonne » dans la vue Kanban |
 
 ## Slots d'éléments
+
+<span class="since-badge" data-since="0.43">Depuis 0.43</span>
 
 Un slot d'élément contient un élément intégré. Chaque contribution reçoit les props de l'élément et, sous le nom `OriginalComponent`, ce dont elle tient lieu : affichez-le pour conserver l'élément à l'intérieur du vôtre, omettez-le pour remplacer l'élément. Les contributions s'enchaînent selon leur `order`, celles de l'application d'abord et celles d'une table par-dessus. Ce que chacune reçoit correspond à `SlotComponentProps<"row.form">`, ci-dessous. Voir [Remplacer les éléments intégrés](/docs/frontend/component-overrides).
 

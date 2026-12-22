@@ -1,5 +1,5 @@
 ---
-sourceHash: 4c46657114f0228d
+sourceHash: eaeb9ac882681eff
 title: Estendere Corabase
 sidebar_label: Estendere Corabase
 description: Una guida alle decisioni per scegliere il meccanismo di estensione corretto — plugin, slot, slot di parte, viste entità, azioni e altro ancora.
@@ -70,6 +70,8 @@ Gli slot sono le posizioni nella struttura (chrome) del CMS in cui va inserito u
 → [Riferimento slot](/docs/frontend/slots)
 
 ### Slot di parte
+
+<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 **Ambito:** a livello di app, o una sola tabella per le parti disegnate all'interno di una collezione.
 

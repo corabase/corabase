@@ -329,7 +329,7 @@ cora cloud status --json | jq -r '.blockedOn // "ready"'
 
 ---
 
-## 192. Component overrides and element props are slots, and FieldProps is one type
+## 192. Component overrides and element props are slots
 
 **Who this hits:** an app that passes `components` to `<Corabase>`,
 `customizeTable` or a collection; that passes `appBar`, `drawer`, `homePage` or
@@ -367,22 +367,38 @@ The element props map the same way: `appBar` is `shell.app-bar`, `drawer` is
 `shell.drawer`, `loginView` is `auth.login`, and `homePage` is `home.page` on
 `<CorabaseCMS>` and `studio.home` on `<CorabaseStudio>`.
 
-`FieldProps`, what a custom field receives, is declared once and imported from
-`@corabase/cms`. The headless form's type of the same name is now
-`FieldAttributes`.
-
 **The symptom you would see:** a compile error naming `components`, one of the
-element props, `useComponentOverride`, or a `FieldProps` import from
-`@corabase/forms`. In plain JavaScript there is no error: the built-in part
+element props, or `useComponentOverride`. In plain JavaScript there is no error: the built-in part
 renders instead of yours.
 
 **What to do:** run `cora upgrade`. It rewrites these and lists, with the line,
 what it could not. By hand:
 
-```tsx
+```tsx no-verify
 // Before
 <Corabase client={client} components={{ "Entity.Form": { Component: MyForm, wrap: true } }}>
 
 // After
 <Corabase client={client} slots={[{ slot: "row.form", Component: MyForm }]}>
+```
+
+## 193. FieldProps is one type
+
+`FieldProps`, what a custom field receives, is declared once and imported from
+`@corabase/cms`. The headless form in `@corabase/forms` had a type of the same
+name, for the attributes it puts on an input: that one is now
+`FieldAttributes`.
+
+**The symptom you would see:** a compile error on a `FieldProps` import from
+`@corabase/forms`.
+
+**What to do:** run `cora upgrade`, which renames the import and its uses. By
+hand:
+
+```ts no-verify
+// Before
+import type { FieldProps } from "@corabase/forms";
+
+// After
+import type { FieldAttributes } from "@corabase/forms";
 ```

@@ -1,5 +1,5 @@
 ---
-sourceHash: b8964e467bd6a30f
+sourceHash: 2636345e59ab90d3
 title: Slot
 sidebar_label: Slot
 description: Riferimento per tutti gli slot di Corabase — le posizioni con nome in cui va inserito il tuo componente, accanto a una parte integrata o al suo posto.
@@ -33,6 +33,8 @@ Tutti gli slot presenti nella tabella seguente vengono renderizzati. Se registri
 ```
 
 ### Tramite `customizeTable`, per una sola tabella
+
+<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 Uno slot disegnato all'interno di una collezione (`collection.*`, `row.*`, `form.*`,
 `field.*`, `kanban.*`) accetta componenti anche dagli `slots` di una singola tabella, al di sopra
@@ -141,6 +143,8 @@ barra laterale dei filtri in cui effettuare il rendering.
 | `kanban.add-column` | `KanbanAddColumnProps` | "Aggiungi colonna" nella vista kanban |
 
 ## Slot di parte
+
+<span class="since-badge" data-since="0.43">Da 0.43</span>
 
 Uno slot di parte contiene una parte integrata. Ogni contributo riceve le prop della
 parte e, come `OriginalComponent`, ciò di cui prende il posto: renderizzalo per

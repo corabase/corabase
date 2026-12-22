@@ -262,6 +262,8 @@ Each section takes:
 
 ### Actions, views and slots
 
+<span class="since-badge" data-since="0.43">Since 0.43</span>
+
 | Option | Type | Effect |
 |---|---|---|
 | `rowActions` | `(string \| TableRowAction)[]` | Actions on a record. An object, or the key of one registered on `<CorabaseCMS rowActions>`. See [Entity actions](/docs/frontend/entity-actions/). |
