@@ -706,12 +706,23 @@ export interface EnsureAppRoleOptions {
     declaredTablesUnknown?: boolean;
     /** Roles granted to the request role `WITH INHERIT TRUE` (PostgreSQL 16+). */
     inheritRoles?: readonly string[];
+    /** See {@link AppRoleGrantOptions.unprotectedTables}. */
+    unprotectedTables?: readonly UnprotectedTable[];
 }
 
 /** A table Corabase serves, by schema and name. */
 export interface ManagedTable {
     schema: string;
     table: string;
+}
+
+/** A table the grant tier passes over: while its row-level security is off, or `always`. */
+export interface UnprotectedTable extends ManagedTable {
+    /**
+     * Passed over with row-level security on too: its policies are not yet, or
+     * could not be made, the ones the table declares.
+     */
+    always?: boolean;
 }
 
 /**
@@ -822,7 +833,8 @@ export async function ensureAppRole(run: RawSqlRunner, schemas: string[], option
         mode: options.grants,
         managedTables: options.managedTables,
         declaredTables: options.declaredTables,
-        declaredTablesUnknown: options.declaredTablesUnknown
+        declaredTablesUnknown: options.declaredTablesUnknown,
+        unprotectedTables: options.unprotectedTables
     });
 
     logger.debug(`🔐 [rls] User role "${role}" provisioned (schemas: ${uniqueSchemas.join(", ")})`);
@@ -994,16 +1006,18 @@ async function readSchemaGrants(
     role: string = CORABASE_USER_ROLE,
     managedTables?: readonly ManagedTable[],
     declared: readonly ManagedTable[] = [],
-    unprotected: readonly ManagedTable[] = []
+    unprotected: readonly UnprotectedTable[] = []
 ): Promise<Map<string, SchemaGrants>> {
     const pairs = (tables: readonly ManagedTable[]): string =>
         `(SELECT * FROM unnest(${textArray(tables.map((t) => t.schema))}, ${textArray(tables.map((t) => t.table))}))`;
     // `grants: "managed"`: only the tables Corabase serves, and the sequences
     // those tables own (serial and identity columns).
     const managed = managedTables ? pairs(managedTables) : undefined;
-    const notUnprotected = unprotected.length > 0
-        ? `AND NOT ((n.nspname, c.relname::text) IN ${pairs(unprotected)} AND NOT c.relrowsecurity)`
+    const leftOut = (tables: readonly UnprotectedTable[], when = ""): string => tables.length > 0
+        ? `AND NOT ((n.nspname, c.relname::text) IN ${pairs(tables)}${when})`
         : "";
+    const notUnprotected = leftOut(unprotected.filter((t) => !t.always), " AND NOT c.relrowsecurity") +
+        leftOut(unprotected.filter((t) => t.always));
     const onlyManagedTables = managed ? `AND (n.nspname, c.relname::text) IN ${managed}` : "";
     const onlyManagedSequences = managed
         ? `AND EXISTS (SELECT 1 FROM pg_depend d JOIN pg_class t ON t.oid = d.refobjid
@@ -1118,11 +1132,12 @@ export interface AppRoleGrantOptions {
      */
     declaredTablesUnknown?: boolean;
     /**
-     * Tables whose privileges the policies step took back because row-level
-     * security could not be enabled on them. Not granted while it is off:
-     * granted, SQL run as the caller would reach every row.
+     * Tables the request role is not granted yet, or not any more: before the
+     * policies step, the ones it is about to secure; after it, the ones whose
+     * privileges it took back. Granted, SQL run as the caller would reach rows
+     * the table's rules do not allow. A privilege already held is left alone.
      */
-    unprotectedTables?: readonly ManagedTable[];
+    unprotectedTables?: readonly UnprotectedTable[];
 }
 
 /**

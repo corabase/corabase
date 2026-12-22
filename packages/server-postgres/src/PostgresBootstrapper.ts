@@ -52,7 +52,8 @@ import { buildBaasSchema, readCatalogueSchema } from "./schema/catalogue-schema"
 import { diffGeneratedSchemaAgainstCatalogue, warnOnGeneratedSchemaDrift } from "./schema/generated-schema-diff";
 import type { TableMeta } from "./schema/introspect-db-logic";
 import { findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
-import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, ensureConnectionInheritsAdminRole, findExposedInternalTables, findOtherRoleMembers, findUngrantableTables, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner } from "./security/rls-enforcement";
+import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, ensureConnectionInheritsAdminRole, findExposedInternalTables, findOtherRoleMembers, findUngrantableTables, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner, type UnprotectedTable } from "./security/rls-enforcement";
+import { planTablePolicies } from "./schema/generate-postgres-ddl-logic";
 import { resolveRlsSettings, rlsConfigFromEnv, rlsHandoverNotes, type PostgresRlsConfig, type RlsSettings } from "./security/rls-settings";
 import { CDC_CHANNEL, installedCdcChannel, provisionTriggerCdc, settleInstalledCapture, type CdcTableRef } from "./services/cdc/trigger-cdc";
 import { CDC_PUBLICATION, installedCdcPublication, provisionWalPublication, reportUnpublishedTables, walCaptureBlocker, walFallbackNotice } from "./services/cdc/wal-cdc";
@@ -217,10 +218,10 @@ export interface PostgresDriverInternals {
     managedTables?: () => ManagedTable[];
     /**
      * The tables the last policies step took the request role's privileges
-     * from, because row-level security could not be enabled on them. A live
-     * schema edit grants the tables it added, and leaves these out.
+     * from, because it could not secure them. A live schema edit grants the
+     * tables it added, and leaves these out.
      */
-    unprotectedTables?: ManagedTable[];
+    unprotectedTables?: UnprotectedTable[];
     /**
      * How authenticated requests are isolated on this connection, in one
      * line: run as the restricted role, or filtered natively.
@@ -783,6 +784,20 @@ async function serveBuiltInTablesBeside(
 export async function openPostgresDriver(
     pgConfig: PostgresDriverConfig,
     config: DatabaseAdapterInitConfig
+): Promise<InitializedDriver & { internals: PostgresDriverInternals }> {
+    return openDriver(pgConfig, config, { policiesFollow: false });
+}
+
+/**
+ * {@link openPostgresDriver}. `policiesFollow`: this is a server's boot, which
+ * applies the policies next and grants again after (`finalizeSecurityPosture`),
+ * so the grant made here leaves out the tables that step is to secure. On its
+ * own, this grant is the only one there is.
+ */
+async function openDriver(
+    pgConfig: PostgresDriverConfig,
+    config: DatabaseAdapterInitConfig,
+    { policiesFollow }: { policiesFollow: boolean }
 ): Promise<InitializedDriver & { internals: PostgresDriverInternals }> {
     const { tables: declaredTables, introspectCollections, baas, schemaProvisioning, realtime } = config;
     // `false` keeps every DDL statement out of this open: the restricted
@@ -1365,12 +1380,20 @@ export async function openPostgresDriver(
                         ? recorded.join(",") !== rls.roles.join(",")
                         : coraSchema?.present === true || rls.roles.join(",") !== CORABASE_USER_ROLE;
                     if (differs) await recordRequestRoles(runSql, rls.roles);
+                    // Granted before its policies are in place, a table an
+                    // earlier boot closed would be open to every server on
+                    // this database until the policies step closed it again.
+                    const toSecure = policiesFollow && !introspectedHere
+                        ? planTablePolicies(tablesOnThisSource().map(table => table.compiled))
+                            .map(({ schema, table }) => ({ schema, table, always: true }))
+                        : [];
                     for (const role of rls.roles) {
                         await ensureAppRole(runSql, managedSchemas, {
                             role,
                             provisionRole: rls.provisionRole,
                             grants: rls.grants,
                             managedTables: managedTables(),
+                            unprotectedTables: toSecure,
                             inheritRoles: rls.inheritTo.includes(role) ? rls.inheritRoles : []
                         });
                     }
@@ -2423,7 +2446,7 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
      * row — while the log said the table was closed. So whatever grants
      * schema-wide after the policies step withholds these again.
      */
-    const withheldTables = new Map<string, { schema: string; table: string }>();
+    const withheldTables = new Map<string, UnprotectedTable>();
 
     /**
      * The tables `ensureTableSchema` created in this process, schema-qualified.
@@ -2458,7 +2481,7 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
 
         async initializeDriver(config: unknown): Promise<InitializedDriver> {
             const init = config as DatabaseAdapterInitConfig;
-            const opened = await openPostgresDriver(effectiveConfig(init.dataSourceKey), init);
+            const opened = await openDriver(effectiveConfig(init.dataSourceKey), init, { policiesFollow: true });
             // The boot announces the connection's posture; `openCorabase` does not.
             if (opened.internals.rlsEnforcement) logger.info(opened.internals.rlsEnforcement);
             // A server is what serves requests as the restricted role, so it is
@@ -2876,7 +2899,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             withheldTables.clear();
             for (const u of outcome.unsecured.filter(u => u.grantWithdrawn)) {
                 const dot = u.table.indexOf(".");
-                withheldTables.set(u.table, { schema: u.table.slice(0, dot), table: u.table.slice(dot + 1) });
+                withheldTables.set(u.table, { schema: u.table.slice(0, dot), table: u.table.slice(dot + 1), always: u.rlsOn });
             }
             if (internals) internals.unprotectedTables = [...withheldTables.values()];
 
@@ -3086,6 +3109,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                         provisionRole: rls.provisionRole,
                         grants: rls.grants,
                         managedTables: internals.managedTables?.() ?? [],
+                        unprotectedTables: [...withheldTables.values()],
                         inheritRoles: rls.inheritTo.includes(role) ? rls.inheritRoles : []
                     });
                 }
