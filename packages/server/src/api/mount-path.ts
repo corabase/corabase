@@ -49,6 +49,27 @@ function handlerRoutePath(c: Context): string {
 }
 
 /**
+ * The path segments the running handler's own pattern matched, each decoded by
+ * itself — what is left of the request path below the group's mount.
+ *
+ * A catch-all parameter (`:rest{…}`) is decoded whole, and then a `%2F` inside
+ * a key can no longer be told from the slash between two segments.
+ *
+ * @param own how many segments the handler's pattern has below the mount.
+ */
+export function routedSegments(c: Context, own: number): string[] {
+    const mounted = handlerRoutePath(c).split("/").filter(Boolean).length - own;
+    return c.req.path.split("/").filter(Boolean).slice(mounted).map(segment => {
+        try {
+            return decodeURIComponent(segment);
+        } catch {
+            // Not an escape: read as it stands, as Hono reads a parameter.
+            return segment;
+        }
+    });
+}
+
+/**
  * A group's first middleware: record where the group is mounted as
  * `c.var.mountPath`, for everything after it in the same request.
  *

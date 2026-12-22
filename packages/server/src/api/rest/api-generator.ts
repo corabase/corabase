@@ -4,7 +4,8 @@ import { QueryOptions, HonoEnv } from "../types";
 import { ApiError } from "../errors";
 import { hostEnv } from "../../utils/host";
 import { parseQueryOptions, orderByEntriesToTuples, parseAggregateSelect, parseGroupBy, parseWriteFilter, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type ListLimitOptions } from "./query-parser";
-import { apiHiddenKeys, COMPOSITE_ID_SEPARATOR, cursorToStartAfter, isSoftDeleteRestore, pivotTable, relationOf } from "@corabase/common";
+import { apiHiddenKeys, COMPOSITE_ID_SEPARATOR, cursorToStartAfter, isSoftDeleteRestore, joinDataPath, pivotTable, relationOf } from "@corabase/common";
+import { routedSegments } from "../mount-path";
 import { isObject } from "@corabase/utils";
 import { assertNoHiddenAggregateNames, assertQueryFieldsReadable, assertReadableFields, requestViewer } from "./field-access-query";
 import { assertRelationReadScopes, assertRelationWriteScopes, narrowedScopes } from "./relation-scopes";
@@ -780,8 +781,7 @@ export class RestApiGenerator {
      * makes the two agree: whatever spelling arrived, the driver is asked about
      * the collection this route checked the request against.
      */
-    private resolveNestedPath(collectionPath: string): NestedPath {
-        const segments = collectionPath.split("/").filter(Boolean);
+    private resolveNestedPath(segments: readonly string[]): NestedPath {
         const root = this.tableNamed(segments[0]);
         if (!root) {
             throw new ApiError(
@@ -825,10 +825,10 @@ export class RestApiGenerator {
             chain.push(target);
         }
         if (!relation) {
-            throw ApiError.notFound(`'${collectionPath}' names a table, not a relation of one.`);
+            throw ApiError.notFound(`'${joinDataPath(segments)}' names a table, not a relation of one.`);
         }
 
-        return { path: [root.table.slug, ...segments.slice(1)].join("/"), chain, relation };
+        return { path: joinDataPath([root.table.slug, ...segments.slice(1)]), chain, relation };
     }
 
     /**
@@ -2032,10 +2032,10 @@ export class RestApiGenerator {
      *   PUT    /authors/111094/posts/43       → update child entity
      *   DELETE /authors/111094/posts/43       → delete child entity
      *
-     * The `:rest{.+}` regex param captures the full remainder of the URL
-     * path (Hono v4 `*` wildcard does not populate `c.req.param("*")`).
-     * We split it into segments and reconstruct the `collectionPath`
-     * (e.g. "authors/111094/posts") and optional `id` (e.g. "43").
+     * `NESTED` matches the full remainder of the URL path, line breaks
+     * included. It is read as segments, each decoded by itself, and never as
+     * one string: a key may hold a `/`. They are told apart into the listing's
+     * (["authors", "111094", "posts"]) and an optional `id` ("43").
      *
      * The DataDriver.save / fetchCollection / etc. already know how to
      * resolve multi-segment relation paths, so we just forward to them.
@@ -2046,12 +2046,13 @@ export class RestApiGenerator {
         // mounted on the same data router.
         const RESERVED_SEGMENTS = new Set(["history"]);
 
+        const NESTED = "/:parent/:parentId/:rest{(?:.|\\n|\\r|\\u2028|\\u2029)+}";
+
         // Helper: parse a path like "authors/111094/posts/43" into
-        // { collectionPath: "authors/111094/posts", id: "43" }
-        // or "authors/111094/posts" into
-        // { collectionPath: "authors/111094/posts", id: undefined }
-        const parseSubPath = (rawPath: string): { collectionPath: string; id?: string } | null => {
-            const segments = rawPath.split("/").filter(Boolean);
+        // { listing: ["authors", "111094", "posts"], id: "43" }
+        // or "authors/111094/posts" into the same without an id.
+        const parseSubPath = (c: Context<HonoEnv>): { listing: string[]; id?: string } | null => {
+            const segments = routedSegments(c, 3);
             // A literal "undefined" segment is a client that interpolated a
             // variable it did not have. The whole-`rest` case is already refused
             // by the route guards above; this used to *drop* the segment, so
@@ -2063,19 +2064,17 @@ export class RestApiGenerator {
             // Need at least 3 segments for a subcollection path (parent/id/child)
             if (segments.length < 3) return null;
 
-            // If any segment is a reserved path (e.g. "history"), this is not a
-            // subcollection route — let it fall through to other handlers.
-            if (segments.some(s => RESERVED_SEGMENTS.has(s))) return null;
+            // If a relation's segment is a reserved path (e.g. "history"), this
+            // is not a subcollection route — let it fall through to other
+            // handlers. A key is any text, that word included.
+            if (segments.some((s, i) => i >= 2 && i % 2 === 0 && RESERVED_SEGMENTS.has(s))) return null;
 
             // Odd segment count → collection path (parent/id/child or parent/id/child/id2/grandchild)
             // Even segment count → entity path   (parent/id/child/id)
             if (segments.length % 2 === 1) {
-                return { collectionPath: segments.join("/") };
-            } else {
-                const id = segments.pop()!;
-                return { collectionPath: segments.join("/"),
-id };
+                return { listing: segments };
             }
+            return { listing: segments.slice(0, -1), id: segments[segments.length - 1] };
         };
 
         // The row a nested path addresses, written through the same methods as
@@ -2088,13 +2087,8 @@ id };
         });
 
         // GET /<subcollection-path> — list or get single entity
-        // Use :rest{.+} instead of * because Hono v4's wildcard doesn't
-        // capture into c.req.param("*") — it always returns undefined.
-        this.router.get("/:parent/:parentId/:rest{.+}", async (c, next) => {
-            const rest = c.req.param("rest");
-            if (!rest || rest === "undefined") return next();
-            const rawPath = `${c.req.param("parent")}/${c.req.param("parentId")}/${rest}`;
-            const parsed = parseSubPath(rawPath);
+        this.router.get(NESTED, async (c, next) => {
+            const parsed = parseSubPath(c);
             if (!parsed) return next();
 
             const driver = this.getScopedDriver(c);
@@ -2102,7 +2096,7 @@ id };
             // Resolved before the query is parsed, not after: the field-access
             // refusal is part of parsing, and the branch below already needed
             // this collection to narrow its response.
-            const nested = this.resolveNestedPath(parsed.collectionPath);
+            const nested = this.resolveNestedPath(parsed.listing);
             const nestedTable = nested.chain[nested.chain.length - 1];
             const nestedAccess = { table: nestedTable.table, c };
 
@@ -2159,11 +2153,8 @@ id };
         });
 
         // POST /<subcollection-path> — create entity
-        this.router.post("/:parent/:parentId/:rest{.+}", async (c, next) => {
-            const rest = c.req.param("rest");
-            if (!rest || rest === "undefined") return next();
-            const rawPath = `${c.req.param("parent")}/${c.req.param("parentId")}/${rest}`;
-            const parsed = parseSubPath(rawPath);
+        this.router.post(NESTED, async (c, next) => {
+            const parsed = parseSubPath(c);
             if (!parsed) return next();
 
             // POST /parent/:parentId/child/query — the nested listing, its
@@ -2171,7 +2162,7 @@ id };
             // root one. A POST to a row's address is otherwise no route, so
             // `query` in the id position names nothing else.
             if (parsed.id === "query") {
-                const nested = this.resolveNestedPath(parsed.collectionPath);
+                const nested = this.resolveNestedPath(parsed.listing);
                 this.enforceSubcollectionApiKeyPermission({ get: c.get, req: { method: "GET" } }, nested);
                 return this.listRows(c, nested.chain[nested.chain.length - 1], await this.queryDictFromRequest(c), nested.path);
             }
@@ -2180,7 +2171,7 @@ id };
             // root one. `count` in the id position already names the count on
             // the GET, so it names nothing else here either.
             if (parsed.id === "count") {
-                const nested = this.resolveNestedPath(parsed.collectionPath);
+                const nested = this.resolveNestedPath(parsed.listing);
                 this.enforceSubcollectionApiKeyPermission({ get: c.get, req: { method: "GET" } }, nested);
                 return this.countRows(c, nested.chain[nested.chain.length - 1], await this.queryDictFromRequest(c), nested.path);
             }
@@ -2188,7 +2179,7 @@ id };
 
             const driver = this.getScopedDriver(c);
 
-            const nested = this.resolveNestedPath(parsed.collectionPath);
+            const nested = this.resolveNestedPath(parsed.listing);
 
             this.enforceSubcollectionApiKeyPermission(c, nested);
             const row = nestedRow(nested);
@@ -2213,15 +2204,12 @@ id };
         // PATCH /<subcollection-path>/:id — update entity. PUT is mounted on the
         // same handler for compatibility; see `updateEntity` above for why both.
         const updateNested = async (c: Context<HonoEnv>, next: () => Promise<void>) => {
-            const rest = c.req.param("rest");
-            if (!rest || rest === "undefined") return next();
-            const rawPath = `${c.req.param("parent")}/${c.req.param("parentId")}/${rest}`;
-            const parsed = parseSubPath(rawPath);
+            const parsed = parseSubPath(c);
             if (!parsed || !parsed.id) return next();
 
             const driver = this.getScopedDriver(c);
 
-            const nested = this.resolveNestedPath(parsed.collectionPath);
+            const nested = this.resolveNestedPath(parsed.listing);
 
             this.enforceSubcollectionApiKeyPermission(c, nested);
 
@@ -2247,24 +2235,21 @@ id };
             return this.updateRow(c, driver, nestedRow(nested), parsed.id, body);
         };
 
-        this.router.patch("/:parent/:parentId/:rest{.+}", updateNested);
+        this.router.patch(NESTED, updateNested);
         // The same alias, for the same reason — see the note on `updateEntity`.
-        this.router.put("/:parent/:parentId/:rest{.+}", (c, next) => {
+        this.router.put(NESTED, (c, next) => {
             c.header("Deprecation", "true");
             return updateNested(c, next);
         });
 
         // DELETE /<subcollection-path>/:id — delete entity
-        this.router.delete("/:parent/:parentId/:rest{.+}", async (c, next) => {
-            const rest = c.req.param("rest");
-            if (!rest || rest === "undefined") return next();
-            const rawPath = `${c.req.param("parent")}/${c.req.param("parentId")}/${rest}`;
-            const parsed = parseSubPath(rawPath);
+        this.router.delete(NESTED, async (c, next) => {
+            const parsed = parseSubPath(c);
             if (!parsed || !parsed.id) return next();
 
             const driver = this.getScopedDriver(c);
 
-            const nested = this.resolveNestedPath(parsed.collectionPath);
+            const nested = this.resolveNestedPath(parsed.listing);
 
             this.enforceSubcollectionApiKeyPermission(c, nested);
 

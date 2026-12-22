@@ -39,7 +39,7 @@ import { assertEveryRowVisible, keyTexts } from "./other-tables-scan";
 import { relatedRowsOrder } from "./relation-tables";
 // One rule, one place. See `soft-delete.ts` for why every read has to ask.
 import { andSoftDelete, withSoftDelete, type WithDeleted } from "./soft-delete";
-import { visibleParents } from "./parent-visibility";
+import { relationScope, visibleParents } from "./parent-visibility";
 import { beforeQueryCondition, beforeQueryConditions, hasBeforeQuery, type ReadCallContextProvider } from "./read-scope";
 import { hasAfterRead, resolveTableHooks } from "./table-hooks";
 import { ApiError, logger } from "@corabase/server";
@@ -1607,37 +1607,7 @@ target });
     private buildRelationScope(hop: NestedPathHop): SQL {
         // The rows of this relation, reached by URL rather than by `include`.
         assertRelationReadable(hop.parent, hop.relationKey, hop.relation, "a nested path", this.registry.relatedTables());
-        const parentPks = requirePrimaryKeys(hop.parent, this.registry);
-        const parsedParent = parseIdValues(hop.parentId, parentPks);
-        // What a single-column link compares against. A link from a composite
-        // key has no such value, and `findRelationDefects` refuses one at boot.
-        const parsedParentId = parsedParent[parentPks[0].fieldName];
-
-        // The parent row by every key column, for the shapes that read it.
-        const parent = () => {
-            const table = pgTableOf(hop.parent, this.registry);
-            const columns = primaryKeyColumns(table, parentPks, hop.parent.slug);
-            return {
-                table,
-                key: columns.map((column, i) => ({ column, value: parsedParent[parentPks[i].fieldName] }))
-            };
-        };
-
-        const targetTable = pgTableOf(hop.target, this.registry);
-        const targetPks = requirePrimaryKeys(hop.target, this.registry);
-        const targetIdColumn = targetTable[targetPks[0].fieldName as keyof typeof targetTable] as AnyPgColumn;
-        if (!targetIdColumn) {
-            throw new Error(`ID field '${targetPks[0].fieldName}' not found in table '${hop.target.slug}'`);
-        }
-
-        return DrizzleConditionBuilder.buildRelationScopeCondition(
-            hop.relation,
-            parent,
-            parsedParentId as string | number,
-            targetTable,
-            targetIdColumn,
-            this.registry
-        );
+        return relationScope(this.registry, hop);
     }
 
     /**

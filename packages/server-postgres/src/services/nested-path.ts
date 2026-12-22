@@ -1,6 +1,7 @@
 import type { RelationDescriptor } from "@corabase/types";
 import { namesHiddenFromCaller } from "./field-viewer";
 import { ApiError } from "@corabase/server";
+import { splitDataPath } from "@corabase/common";
 
 import { requireTableAt } from "./collection-helpers";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
@@ -26,8 +27,11 @@ export interface NestedPathHop {
     relation: RelationDescriptor;
     /** The table the relation points at (`registry.requireTable(relation.target)`). */
     target: RuntimeTable;
-    /** Every row the path goes through, root first; the last is the parent's. */
-    ancestors: { table: RuntimeTable; id: string }[];
+    /**
+     * Every row the path goes through, root first; the last is the parent's.
+     * `through`: the relation of the row before it that the path reaches it by.
+     */
+    ancestors: { table: RuntimeTable; id: string; through?: { relationKey: string; relation: RelationDescriptor } }[];
 }
 
 /**
@@ -44,7 +48,7 @@ export function isNestedPath(path: string): boolean {
 }
 
 export function splitPathSegments(path: string): string[] {
-    return path.split("/").filter(s => s && s !== "undefined");
+    return splitDataPath(path).filter(s => s !== "undefined");
 }
 
 /**
@@ -68,7 +72,7 @@ export function resolveNestedPath(
 
     let parent = requireTableAt(segments[0], registry);
     let parentId = segments[1];
-    const ancestors = [{ table: parent, id: parentId }];
+    const ancestors: NestedPathHop["ancestors"] = [{ table: parent, id: parentId }];
 
     for (let i = 2; i < segments.length; i += 2) {
         const relationKey = segments[i];
@@ -91,7 +95,7 @@ export function resolveNestedPath(
 
         parent = target;
         parentId = segments[i + 1];
-        ancestors.push({ table: parent, id: parentId });
+        ancestors.push({ table: parent, id: parentId, through: { relationKey, relation } });
     }
 
     // Unreachable: the loop returns on the final segment, and the odd-length

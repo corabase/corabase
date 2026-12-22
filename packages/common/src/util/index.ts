@@ -1,5 +1,6 @@
 export * from "./collections";
 export * from "./identity";
+export * from "./data-path";
 export * from "./email";
 export * from "./policy";
 export * from "./download-url-cache";

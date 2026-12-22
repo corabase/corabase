@@ -55,7 +55,7 @@ import {
 import { sql as drizzleSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, DatabaseError, Pool, type PoolClient } from "pg";
-import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys } from "@corabase/common";
+import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, joinDataPath, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys } from "@corabase/common";
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { deriveRowAddress, getPrimaryKeys, parseIdValues, tableKeys } from "./services/collection-helpers";
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments, type NestedPathHop } from "./services/nested-path";
@@ -1388,7 +1388,7 @@ export class PostgresBackendDriver implements DataDriver {
         if (member || !stored) return member;
         const segments = splitPathSegments(path);
         const parent = await fetchService.fetchOneForRest(
-            segments.slice(0, -2).join("/"), segments[segments.length - 2]
+            joinDataPath(segments.slice(0, -2)), segments[segments.length - 2]
         );
         return parent ? stored : null;
     }
@@ -3250,7 +3250,7 @@ export class PostgresBackendDriver implements DataDriver {
         const written = Object.keys(values).filter((key) => table.relations.get(key)?.cardinality === "many");
         if (written.length === 0 || this.realtimeService.isCdcActive()) return [];
         return written.map((key) => ({
-            path: `${table.slug}/${id}/${key}`,
+            path: joinDataPath([table.slug, id, key]),
             id: "*",
             row: { _corabase_invalidated: true },
             databaseId: undefined

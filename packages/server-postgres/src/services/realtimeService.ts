@@ -9,7 +9,7 @@ import { Pool } from "pg";
 import { sql as drizzleSql } from "drizzle-orm";
 import { RealtimeProvider, CollectionSubscriptionConfig, SingleSubscriptionConfig, DrizzleClient, type PgSqlDatabase } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
-import { deserializeFilter, normalizeDriverOrderBy, OrderBySpecError, parseOrderBySpecStrict, UnknownFilterOperatorError } from "@corabase/common";
+import { deserializeFilter, joinDataPath, normalizeDriverOrderBy, OrderBySpecError, parseOrderBySpecStrict, UnknownFilterOperatorError } from "@corabase/common";
 import { applyAuthContext } from "../security/rls-enforcement";
 import type { RequestIdentity } from "../security/rls-settings";
 import { withFieldViewer } from "./field-viewer";
@@ -4588,7 +4588,7 @@ lastSeen: Date.now() });
                 continue;
             }
 
-            const path = `${link.parentSlug}/${String(sourceId)}/${link.relationKey}`;
+            const path = joinDataPath([link.parentSlug, String(sourceId), link.relationKey]);
             // An unlink removes the target from this list; a link invalidates it
             // so each subscriber refetches under its own RLS context.
             const row = event.op === "DELETE" ? null : { _corabase_invalidated: true };

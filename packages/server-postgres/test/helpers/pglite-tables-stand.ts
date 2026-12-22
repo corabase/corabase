@@ -93,7 +93,8 @@ export async function pgliteStand(defs: readonly AnyTableDef[], seed: string, op
             headers: { "Content-Type": "application/json" },
             ...(body === undefined ? {} : { body: JSON.stringify(body) })
         });
-        const answer: RestBody = await response.json();
+        const text = await response.text();
+        const answer: RestBody = text ? JSON.parse(text) : {};
         return { status: response.status, body: answer };
     };
     /** The in-process SDK for `user`; without one, the trusted server plane. */
