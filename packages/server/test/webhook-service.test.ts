@@ -1,4 +1,4 @@
-import { WebhookDispatcher, WebhookConfig, type WebhookDeliveryResult } from "../src/services/webhook-service";
+import { isCorabaseOwnTable, WebhookDispatcher, WebhookConfig, type WebhookDeliveryResult } from "../src/services/webhook-service";
 import { createHmac } from "crypto";
 import { logger } from "../src/utils/logger";
 
@@ -135,15 +135,33 @@ events: ["INSERT"] })]);
             const dispatcher = makeDispatcher();
             mockFetch.mockImplementation(async () => respond(200));
             dispatcher.setWebhooks([makeWebhook({ id: "all", table: "*" })]);
-            expect(dispatcher.watchesTable("users", "cora")).toBe(false);
-            expect(await dispatcher.onEntityChange("users", "INSERT", "1", { id: "1" }, null, "cora")).toEqual([]);
+            expect(dispatcher.watchesTable("users", true)).toBe(false);
+            expect(await dispatcher.onEntityChange("users", "INSERT", "1", { id: "1" }, null, true)).toEqual([]);
             // A table of the same name in the project's own schema is the project's.
-            expect(dispatcher.watchesTable("users", "public")).toBe(true);
+            expect(dispatcher.watchesTable("users", false)).toBe(true);
 
             dispatcher.setWebhooks([makeWebhook({ id: "all", table: "*" }), makeWebhook({ id: "named", table: "users" })]);
-            expect(dispatcher.watchesTable("users", "cora")).toBe(true);
-            const results = await dispatcher.onEntityChange("users", "INSERT", "1", { id: "1" }, null, "cora");
+            expect(dispatcher.watchesTable("users", true)).toBe(true);
+            const results = await dispatcher.onEntityChange("users", "INSERT", "1", { id: "1" }, null, true);
             expect(results.map(r => r.webhookId)).toEqual(["named"]);
+        });
+
+        it("knows Corabase's own tables wherever they live", () => {
+            const at = (schema: string, table: string) => ({ schema, table });
+            const inPublic = { schema: "public", table: "members", auth: {} };
+            const inApp = { schema: "app", table: "members", auth: {} };
+            expect(isCorabaseOwnTable(inPublic, inPublic)).toBe(true);
+            expect(isCorabaseOwnTable(inApp, inApp)).toBe(true);
+            expect(isCorabaseOwnTable(at("cora", "users"), undefined)).toBe(true);
+            // Tables that releases before the `cora` schema left in `public`.
+            expect(isCorabaseOwnTable(at("public", "_rebase_history"), undefined)).toBe(true);
+            // Built-in auth's sessions live beside an auth table with a schema of its own.
+            expect(isCorabaseOwnTable(at("app", "refresh_tokens"), inApp)).toBe(true);
+            // The same common names elsewhere are the project's.
+            expect(isCorabaseOwnTable(at("public", "jobs"), inPublic)).toBe(false);
+            expect(isCorabaseOwnTable(at("shop", "jobs"), inApp)).toBe(false);
+            expect(isCorabaseOwnTable(at("app", "orders"), inApp)).toBe(false);
+            expect(isCorabaseOwnTable(at("public", "users"), undefined)).toBe(false);
         });
 
         it("does not match different table", async () => {

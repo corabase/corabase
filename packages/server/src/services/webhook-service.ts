@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from "crypto";
-import { CORABASE_INTERNAL_SCHEMAS } from "@corabase/common";
+import type { TableDescriptor } from "@corabase/types";
+import { CORABASE_INTERNAL_SCHEMAS, CORABASE_INTERNAL_TABLES, isCorabaseInternalTable } from "@corabase/common";
 import { BlockedUrlError } from "./outbound-url-guard";
 import { createOutboundPost, type OutboundPost, type OutboundResponse } from "./outbound-post";
 import { logger } from "../utils/logger";
@@ -34,18 +35,38 @@ export interface WebhookConfig {
 }
 
 /**
- * Whether `webhook` listens to the table `table`, stored in the Postgres schema
- * `schema` when the caller knows it.
+ * Whether a table is one of Corabase's own, which a webhook on `*` leaves out:
+ * the accounts, wherever the project's auth table keeps them, and Corabase's
+ * bookkeeping (sessions, keys, jobs).
  *
- * `*` leaves out the tables in `cora` (and in the other schemas Corabase treats
- * as internal): users, sessions, API keys. Somebody who asks for "all tables"
- * means the project's own, and must not find out from their receiver's logs
- * that every account's row went there too. A webhook that names such a table
- * still gets it.
+ * The schema alone does not say it. `defineAuthTable` puts its table in
+ * `public` unless told otherwise, and built-in auth keeps its sessions and
+ * identities beside an auth table that has a schema of its own.
+ *
+ * @param authTable the table built-in auth serves its accounts from.
  */
-function watches(webhook: WebhookConfig, table: string, schema?: string): boolean {
-    if (webhook.table === table) return true;
-    return webhook.table === "*" && !(schema !== undefined && CORABASE_INTERNAL_SCHEMAS.includes(schema));
+export function isCorabaseOwnTable(
+    table: Pick<TableDescriptor, "schema" | "table" | "auth">,
+    authTable: Pick<TableDescriptor, "schema"> | undefined
+): boolean {
+    return table.auth !== undefined
+        || CORABASE_INTERNAL_SCHEMAS.includes(table.schema)
+        || isCorabaseInternalTable(table.table, table.schema)
+        // In `public` these names (`jobs`, `branches`) are the project's:
+        // Corabase puts none of its own there.
+        || (table.schema !== "public" && table.schema === authTable?.schema && CORABASE_INTERNAL_TABLES.includes(table.table));
+}
+
+/**
+ * Whether `webhook` listens to the table `table`; `own` when it is one of
+ * Corabase's own ({@link isCorabaseOwnTable}).
+ *
+ * `*` leaves those out. Somebody who asks for "all tables" means the
+ * project's own, and must not find out from their receiver's logs that every
+ * account's row went there too. A webhook that names such a table still gets it.
+ */
+function watches(webhook: WebhookConfig, table: string, own: boolean): boolean {
+    return webhook.table === table || (webhook.table === "*" && !own);
 }
 
 export interface WebhookDeliveryResult {
@@ -193,10 +214,10 @@ export class WebhookDispatcher {
 
     /**
      * Whether any enabled webhook listens to the table `table` (by slug). With
-     * its Postgres `schema`, a webhook on `*` does not count for Corabase's own.
+     * `own`, for one of Corabase's own tables, a webhook on `*` does not count.
      */
-    watchesTable(table: string, schema?: string): boolean {
-        return this.webhooks.some(w => watches(w, table, schema));
+    watchesTable(table: string, own = false): boolean {
+        return this.webhooks.some(w => watches(w, table, own));
     }
 
     /**
@@ -212,8 +233,8 @@ export class WebhookDispatcher {
      * attempts. Use {@link enqueueEntityChange} there; this method is for a
      * custom function or a job that wants the results.
      *
-     * `schema` is the table's Postgres schema: given one of Corabase's own, a
-     * webhook on `*` is left out.
+     * `own` says the table is one of Corabase's own, such as the accounts: a
+     * webhook on `*` is then left out.
      */
     async onEntityChange(
         table: string,
@@ -221,9 +242,9 @@ export class WebhookDispatcher {
         id: string,
         entity: Record<string, unknown> | null,
         previousEntity?: Record<string, unknown> | null,
-        schema?: string
+        own = false
     ): Promise<WebhookDeliveryResult[]> {
-        const jobs = this.buildDeliveries(table, event, entity, previousEntity, schema);
+        const jobs = this.buildDeliveries(table, event, entity, previousEntity, own);
 
         // One delivery per matching webhook, so nothing here has an order to
         // keep but the results', which `Promise.all` keeps.
@@ -256,7 +277,7 @@ export class WebhookDispatcher {
      * `cora.jobs` and survives the deploy and the pod being rescheduled — the
      * only gap left is a crash between the commit and that insert.
      *
-     * `schema` is read as {@link onEntityChange} reads it.
+     * `own` is read as {@link onEntityChange} reads it.
      */
     enqueueEntityChange(
         table: string,
@@ -264,9 +285,9 @@ export class WebhookDispatcher {
         id: string,
         entity: Record<string, unknown> | null,
         previousEntity?: Record<string, unknown> | null,
-        schema?: string
+        own = false
     ): void {
-        const jobs = this.buildDeliveries(table, event, entity, previousEntity, schema);
+        const jobs = this.buildDeliveries(table, event, entity, previousEntity, own);
         if (jobs.length === 0) return;
 
         // After the commit, not on the write's transaction: a delivery is a
@@ -504,10 +525,10 @@ export class WebhookDispatcher {
         event: "INSERT" | "UPDATE" | "DELETE",
         entity: Record<string, unknown> | null,
         previousEntity: Record<string, unknown> | null | undefined,
-        schema: string | undefined
+        own: boolean
     ): QueuedDelivery[] {
         const matchingWebhooks = this.webhooks.filter(
-            w => watches(w, table, schema) && (w.events.includes(event) || w.events.includes("*"))
+            w => watches(w, table, own) && (w.events.includes(event) || w.events.includes("*"))
         );
 
         return matchingWebhooks.map(webhook => ({

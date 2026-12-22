@@ -131,7 +131,7 @@ import {
     type CronJobsStore
 } from "../baas";
 import { dbAdminRoutes } from "../baas/db-admin-routes";
-import { LEGACY_WEBHOOK_DELIVERY_TASK, WebhookDispatcher, WEBHOOK_DELIVERY_TASK, type QueuedWebhookDelivery } from "../services/webhook-service";
+import { isCorabaseOwnTable, LEGACY_WEBHOOK_DELIVERY_TASK, WebhookDispatcher, WEBHOOK_DELIVERY_TASK, type QueuedWebhookDelivery } from "../services/webhook-service";
 import { loadOpenApiGenerator, mountOpenApiDocs, type OpenApiDocsAudience, type OpenApiGenerator } from "../init/docs";
 import { createHealthCheck } from "../init/health";
 import { createShutdown } from "../init/shutdown";
@@ -847,11 +847,13 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // webhooks attach separately as passive mutation listeners so `globalHooks`
     // keeps its exact identity.
     let activeWebhookDispatcher: WebhookDispatcher | undefined;
+    const isOwnTable = (table: TableDescriptor | undefined): boolean =>
+        table !== undefined && isCorabaseOwnTable(table, tableRegistry.authTable()?.descriptor);
     const webhookMutationListener = {
         // Only the tables a webhook names: every other table keeps the
         // driver's fast write paths.
         watches: (slug: string): boolean =>
-            activeWebhookDispatcher?.watchesTable(slug, tableRegistry.get(slug)?.schema) ?? false,
+            activeWebhookDispatcher?.watchesTable(slug, isOwnTable(tableRegistry.get(slug))) ?? false,
         afterSave: async (props: Parameters<NonNullable<TableHooks["afterSave"]>>[0]) => {
             if (!activeWebhookDispatcher) return;
             const event = props.status === "existing" ? "UPDATE" : "INSERT";
@@ -861,7 +863,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 String(props.id),
                 props.values,
                 props.previousValues,
-                props.table.schema
+                isOwnTable(props.table)
             );
         },
         afterDelete: async (props: Parameters<NonNullable<TableHooks["afterDelete"]>>[0]) => {
@@ -872,7 +874,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 String(props.id),
                 props.values,
                 undefined,
-                props.table.schema
+                isOwnTable(props.table)
             );
         }
     };
