@@ -214,7 +214,8 @@ export function tableRows(page: Page): Locator {
 
 /**
  * A row of the list view, a card, or a board card: each is a `button` whose
- * name starts with its own selection checkbox's, "Select <id>".
+ * name starts with its own selection checkbox's, "Select <id>". For a board
+ * card, `board_card_is_a_button.test.tsx` in packages/cms holds it to that.
  */
 export function itemFor(page: Page, id: string): Locator {
     return page.getByRole("button", { name: new RegExp(`^Select ${escapeRegExp(id)}\\b`) });

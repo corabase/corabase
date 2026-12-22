@@ -36,6 +36,7 @@ function BoardCardBindingInner<M extends Record<string, unknown> = Record<string
     item,
     isDragging,
     isGroupedOver,
+    isClone,
     style,
     collection,
     onClick,
@@ -75,6 +76,17 @@ function BoardCardBindingInner<M extends Record<string, unknown> = Record<string
             onClick(entity);
         }
     }, [entity, onClick, onSelectionChange, selected, selectionEnabled]);
+
+    // The card is the control that opens the record, as a list row is: Enter
+    // and Space on it open it. Keys on its own controls bubble here too and
+    // are theirs. The copy that follows the pointer in a drag is no control.
+    const opens = onClick !== undefined && !isClone;
+    const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        onClick?.(entity);
+    }, [entity, onClick]);
 
     const handleThumbnailClick = useCallback((e: React.MouseEvent) => {
         if (!selectionEnabled) return;
@@ -120,7 +132,12 @@ function BoardCardBindingInner<M extends Record<string, unknown> = Record<string
             data-testid={item.id}
             onClick={handleClick}
         >
-            <div className={cardClassName}>
+            <div
+                className={cardClassName}
+                role={opens ? "button" : undefined}
+                tabIndex={opens ? 0 : undefined}
+                onKeyDown={opens ? handleKeyDown : undefined}
+            >
                 {/* Thumbnail area with selection overlay. Where `fields` leaves
                     every image out it holds only the checkbox, and with no
                     selection it is not drawn. */}
