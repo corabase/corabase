@@ -1,5 +1,5 @@
 import { DataService } from "./services/dataService";
-import { filterRequired, type ConflictRule } from "./services/PersistService";
+import { filterRequired, RowLeftFilterError, type ConflictRule, type RowFilter } from "./services/PersistService";
 import { BranchService } from "./services/BranchService";
 import { RealtimeService, type SubscriptionAuthContext } from "./services/realtimeService";
 import type { RowChangeImage } from "./services/realtime-prefilter";
@@ -2415,10 +2415,32 @@ export class PostgresBackendDriver implements DataDriver {
             }
             return deleted.length;
         }
-        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids) => {
-            if (ids.length > 0) await driver.deleteMany<M>({ path, ids, hard });
-            return ids.length;
+        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids, locked) => {
+            const held = ids.filter(id => locked.has(id));
+            if (held.length > 0) await driver.deleteMany<M>({ path, ids: held, hard });
+            let deleted = held.length;
+            for (const id of ids) {
+                if (!locked.has(id) && await driver.deleteWhileMatching(path, id, { filter, logical }, hard)) deleted += 1;
+            }
+            return deleted;
         });
+    }
+
+    /**
+     * Delete one row of a filtered delete that could not be locked, by a
+     * statement that restates the filter. Answers `false` for a row another
+     * write moved out of it or deleted meanwhile: its savepoint takes back
+     * what `beforeDelete` wrote for it.
+     */
+    private async deleteWhileMatching(path: string, id: string, matching: RowFilter, hard: boolean | undefined): Promise<boolean> {
+        try {
+            await this.inBatchTransaction(driver => inWriteFrame(path, "delete", frame =>
+                driver.deleteInFrame({ row: { id, path }, hard }, frame, matching)));
+            return true;
+        } catch (error) {
+            if (error instanceof RowLeftFilterError) return false;
+            throw error;
+        }
     }
 
     /**
@@ -2471,22 +2493,23 @@ export class PostgresBackendDriver implements DataDriver {
      * read, locked, and read again — a row another write moved out of the
      * filter meanwhile is left alone, as `UPDATE … WHERE` would leave it.
      * Only rows matching both times are written; one that came to match in
-     * between was never locked. A row the caller may read but not update is
-     * not locked (see `PersistService.lockRow`), and its write is refused.
+     * between was never locked. `write` is told which rows are locked: one the
+     * caller may read but not update is not, and while its update is refused,
+     * its delete may be allowed.
      */
     private async onLockedMatches<T>(
         table: RuntimeTable,
         path: string,
         filter: FilterValues<string> | undefined,
         logical: LogicalCondition | undefined,
-        write: (driver: PostgresBackendDriver, ids: string[]) => Promise<T>
+        write: (driver: PostgresBackendDriver, ids: string[], locked: ReadonlySet<string>) => Promise<T>
     ): Promise<T> {
         const run = async (driver: PostgresBackendDriver): Promise<T> => {
             const matched = await driver.addressesMatching(table, path, filter, logical);
-            if (matched.length === 0) return write(driver, []);
-            await driver.dataService.getPersistService().lockRows(path, matched);
+            if (matched.length === 0) return write(driver, [], new Set());
+            const locked = await driver.dataService.getPersistService().lockRows(path, matched);
             const still = new Set(await driver.addressesMatching(table, path, filter, logical));
-            return write(driver, matched.filter(id => still.has(id)));
+            return write(driver, matched.filter(id => still.has(id)), locked);
         };
         // A caller's write is already in its transaction.
         return "rollback" in this.db ? run(this) : this.inBatchTransaction(run);
@@ -2642,7 +2665,7 @@ export class PostgresBackendDriver implements DataDriver {
                                                               row,
                                                               hard,
                                                               precondition
-                                                          }: DeleteProps<M>, frame: WriteFrame): Promise<void> {
+                                                          }: DeleteProps<M>, frame: WriteFrame, matching?: RowFilter): Promise<void> {
 
         const targetPath = row.path;
 
@@ -2715,6 +2738,7 @@ export class PostgresBackendDriver implements DataDriver {
         // row that is not there — or not there for this caller — would be
         // judging something it cannot see.
         if (!stored) {
+            if (matching) throw new RowLeftFilterError();
             throw ApiError.notFound(`No row "${row.id}" in "${targetPath}" to delete.`);
         }
         // The hooks' `values` is the row: its columns, nothing else. The address
@@ -2776,7 +2800,8 @@ export class PostgresBackendDriver implements DataDriver {
             await this.dataService.delete(
                 targetPath,
                 row.id,
-                undefined
+                undefined,
+                matching && { matching }
             );
         }
 

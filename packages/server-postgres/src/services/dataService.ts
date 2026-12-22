@@ -4,7 +4,7 @@ import type { VectorSearchParams } from "@corabase/types";
 import { FetchService } from "./FetchService";
 import type { ReadCallContextProvider } from "./read-scope";
 import type { WithDeleted } from "./soft-delete";
-import { PersistService, type ConflictRule, type PersistSaveOptions } from "./PersistService";
+import { PersistService, type ConflictRule, type PersistSaveOptions, type RowFilter } from "./PersistService";
 import { RelationService } from "./RelationService";
 import { DataRepository, FetchCollectionOptions, SearchOptions, CountOptions, DrizzleClient } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
@@ -237,7 +237,7 @@ export class DataService implements DataRepository {
         collectionPath: string,
         id: string | number,
         databaseId?: string,
-        options?: { commitsTransaction?: boolean }
+        options?: { commitsTransaction?: boolean; matching?: RowFilter }
     ): Promise<void> {
         await this.persistService.delete(collectionPath, id, databaseId, options);
     }

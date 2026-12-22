@@ -4,7 +4,7 @@ import { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { FilterValues, JUNCTION_PIVOT_KEY, CorabaseApiError, type LogicalCondition, joinConditions } from "@corabase/types";
 import { createStampKeys } from "@corabase/common";
 import { DrizzleConditionBuilder } from "../utils/drizzle-conditions";
-import {
+import { deriveRowAddress,
     assertWritableColumns,
     requireTableAt,
     pgTableOf,
@@ -118,6 +118,15 @@ function inOwnTransactionUnlessTopLevel<T>(db: DrizzleClient, write: (tx: Drizzl
     if ("rollback" in db && currentWriteDepth() === 1 && currentWriteScope()?.tx !== undefined) return write(db);
     return db.transaction(tx => write(tx));
 }
+
+/** What a filtered write matches rows on. */
+export interface RowFilter {
+    filter?: FilterValues<string>;
+    logical?: LogicalCondition;
+}
+
+/** A row a filtered write read is not there under its filter any more. */
+export class RowLeftFilterError extends Error {}
 
 /**
  * A filtered write whose filter compiled to no condition: it would address
@@ -254,30 +263,46 @@ export class PersistService {
     /**
      * {@link lockRow} for the rows `ids` address in one table, in key order,
      * so two callers locking the same rows wait for each other instead of
-     * deadlocking.
+     * deadlocking. Answers the ids it locked: Postgres locks only a row the
+     * caller may update, and refuses the lock to a role with no UPDATE
+     * privilege, which may be allowed to delete all the same.
      */
-    async lockRows(collectionPath: string, ids: readonly string[]): Promise<void> {
+    async lockRows(collectionPath: string, ids: readonly string[]): Promise<Set<string>> {
         const runtime = requireTableAt(collectionPath, this.registry);
         const table = pgTableOf(runtime, this.registry);
         const idInfoArray = requirePrimaryKeys(runtime, this.registry);
         const keyColumns = idInfoArray.map(info => table[info.fieldName as keyof typeof table] as AnyPgColumn);
+        const keys: Record<string, AnyPgColumn> = Object.fromEntries(idInfoArray.map((info, i) => [info.fieldName, keyColumns[i]]));
         const ordered = [...ids].sort();
-        for (let start = 0; start < ordered.length; start += BATCH_MAX_ROWS) {
-            const named = ordered.slice(start, start + BATCH_MAX_ROWS)
-                .map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath));
-            await this.db.select({ locked: sql`1` }).from(table).where(or(...named)).orderBy(...keyColumns).for("no key update");
+        const locked = new Set<string>();
+        try {
+            // A savepoint inside a transaction, so a refused lock does not abort it.
+            await this.db.transaction(async tx => {
+                for (let start = 0; start < ordered.length; start += BATCH_MAX_ROWS) {
+                    const named = ordered.slice(start, start + BATCH_MAX_ROWS)
+                        .map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath));
+                    const rows = await tx.select(keys).from(table).where(or(...named)).orderBy(...keyColumns).for("no key update");
+                    for (const row of rows) locked.add(deriveRowAddress(row, runtime, this.registry, idInfoArray));
+                }
+            });
+        } catch (error) {
+            if (extractPgError(error)?.code !== "42501") throw error;
+            return new Set();
         }
+        return locked;
     }
 
     /**
      * Delete a row by ID. `options.commitsTransaction`: see
-     * {@link PersistSaveOptions.commitsTransaction}.
+     * {@link PersistSaveOptions.commitsTransaction}. `options.matching`: a
+     * filter the statement restates, so a row another write moved out of it is
+     * kept — {@link RowLeftFilterError}.
      */
     async delete(
         collectionPath: string,
         id: string | number,
         _databaseId?: string,
-        options?: { commitsTransaction?: boolean }
+        options?: { commitsTransaction?: boolean; matching?: RowFilter }
     ): Promise<void> {
         // A nested address deletes *through* a relation, and what that removes
         // depends on who owns the target row.
@@ -310,7 +335,11 @@ export class PersistService {
         const table = pgTableOf(runtime, this.registry);
         // `requirePrimaryKeys`: with no key there is no condition, and a DELETE
         // without one empties the table.
-        const condition = rowIdentityCondition(table, requirePrimaryKeys(runtime, this.registry), id, collectionPath);
+        const named = rowIdentityCondition(table, requirePrimaryKeys(runtime, this.registry), id, collectionPath);
+        const matching = options?.matching
+            ? await this.fetchService.buildWriteConditions(options.matching.filter, options.matching.logical, table, collectionPath)
+            : [];
+        const condition = and(named, ...matching) ?? named;
 
         // In a transaction of its own, as `save` is: inside a write's
         // transaction that is a SAVEPOINT, so a delete the database refuses (a
@@ -331,7 +360,9 @@ export class PersistService {
         }
 
         if ((result.rowCount ?? 0) === 0) {
-            throw await this.explainZeroRowWrite(this.db, table, [condition], collectionPath, id, "delete");
+            const refusal = await this.explainZeroRowWrite(this.db, table, [condition], collectionPath, id, "delete");
+            // Not there under the filter: moved out of it, or gone.
+            throw options?.matching && refusal.statusCode === 404 ? new RowLeftFilterError() : refusal;
         }
     }
 
