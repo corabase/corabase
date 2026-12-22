@@ -321,9 +321,12 @@ export function SchemaChangeDialog({
     const copy = verdict === "safe" && commitOnly
         ? {
             title: t("schema_change_commit_only_title"),
-            body: plan && plan.changes.length > 0
-                ? t("schema_change_commit_only_body")
-                : t("schema_change_commit_only_body_no_changes"),
+            body: !plan || plan.changes.length === 0
+                ? t("schema_change_commit_only_body_no_changes")
+                // A backend that changes nothing in its database writes no policy either.
+                : sourceOnlyIsTheCommit
+                    ? t("schema_change_commit_source_only_body")
+                    : t("schema_change_commit_only_body"),
             color: "info" as const
         }
         : verdict

@@ -544,14 +544,28 @@ describe("a change that runs nothing", () => {
         expect(screen.queryByText("Commit and apply")).toBeNull();
     });
 
-    it("does not claim anything runs against the database", async () => {
+    it("says the tables stay as they are, and that a changed policy is written now", async () => {
         render(<Harness client={noStatements()} onSettled={jest.fn()}/>);
         await start();
 
         await waitFor(() => expect(screen.getByText("Ready to commit")).toBeTruthy());
-        expect(screen.getByText(/Nothing runs against the database/)).toBeTruthy();
+        expect(screen.getByText(/The tables and columns in the database stay as they are\. Access policies that change are written/)).toBeTruthy();
         // And no empty "Statements (0)" disclosure to click into.
         expect(screen.queryByText(/Statements that will run/)).toBeNull();
+    });
+
+    it("promises no policy where the deployment changes nothing in its database", async () => {
+        const client = noStatements();
+        client.status = jest.fn(async () => ({
+            enabled: true, canPlan: true, canApply: false, repository: "/repo",
+            applyRefusedCode: "SCHEMA_EDITING_PROVISIONING_OFF",
+            applyRefusedBecause: "This deployment changes nothing in its database (provisioning is off). Commit it as source only."
+        }));
+        render(<Harness client={client} onSettled={jest.fn()}/>);
+        await start();
+
+        await waitFor(() => expect(screen.getByText(/leaves the database as it is, its access policies too/)).toBeTruthy());
+        expect(screen.queryByText(/are written to the database as soon as you commit/)).toBeNull();
     });
 
     it("still says apply when there is DDL", async () => {

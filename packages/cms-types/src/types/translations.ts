@@ -3059,4 +3059,7 @@ export interface CorabaseTranslations {
     studio_logs_load_failed?: string;
     studio_rls_fetch_failed?: string;
     studio_home_module?: string;
+
+    // ─── Committing a change as source only ──────────────────────
+    schema_change_commit_source_only_body?: string;
 }

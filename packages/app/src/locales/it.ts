@@ -2857,4 +2857,7 @@ export const it: CorabaseTranslations = {
     studio_logs_load_failed: "Impossibile caricare i log.",
     studio_rls_fetch_failed: "Impossibile recuperare le policy RLS: {{error}}",
     studio_home_module: "MODULO",
+
+    // ─── Committing a change as source only ──────────────────────
+    schema_change_commit_source_only_body: "Il commit scrive il codice sorgente e lascia il database com'è, comprese le sue policy di accesso. Ogni modifica qui sotto indica che cosa fa e quando ha effetto.",
 };

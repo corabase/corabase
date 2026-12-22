@@ -2862,4 +2862,7 @@ export const pt: CorabaseTranslations = {
     studio_logs_load_failed: "Não foi possível carregar os logs.",
     studio_rls_fetch_failed: "Não foi possível obter as políticas RLS: {{error}}",
     studio_home_module: "MÓDULO",
+
+    // ─── Committing a change as source only ──────────────────────
+    schema_change_commit_source_only_body: "O commit grava o código-fonte e deixa o banco de dados como está, inclusive suas políticas de acesso. Cada alteração abaixo diz o que faz e quando entra em vigor.",
 };

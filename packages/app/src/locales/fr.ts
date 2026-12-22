@@ -2857,4 +2857,7 @@ export const fr: CorabaseTranslations = {
     studio_logs_load_failed: "Impossible de charger les journaux.",
     studio_rls_fetch_failed: "Impossible de récupérer les politiques RLS : {{error}}",
     studio_home_module: "MODULE DE STUDIO",
+
+    // ─── Committing a change as source only ──────────────────────
+    schema_change_commit_source_only_body: "La validation écrit le code source et laisse la base de données telle quelle, y compris ses politiques d'accès. Chaque modification ci-dessous indique ce qu'elle fait et quand elle prend effet.",
 };

@@ -2857,4 +2857,7 @@ export const hi: CorabaseTranslations = {
     studio_logs_load_failed: "लॉग लोड नहीं हो सके।",
     studio_rls_fetch_failed: "RLS नीतियाँ प्राप्त नहीं हो सकीं: {{error}}",
     studio_home_module: "मॉड्यूल",
+
+    // ─── Committing a change as source only ──────────────────────
+    schema_change_commit_source_only_body: "कमिट करने पर केवल सोर्स लिखा जाता है और डेटाबेस जैसा है वैसा ही रहता है, उसकी एक्सेस नीतियाँ भी। नीचे हर बदलाव बताता है कि वह क्या करता है और कब लागू होता है।",
 };

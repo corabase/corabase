@@ -2865,4 +2865,7 @@ export const en: CorabaseTranslations = {
     studio_logs_load_failed: "Could not load logs.",
     studio_rls_fetch_failed: "Failed to fetch RLS policies: {{error}}",
     studio_home_module: "MODULE",
+
+    // ─── Committing a change as source only ──────────────────────
+    schema_change_commit_source_only_body: "Committing writes the source and leaves the database as it is, its access policies too. Each change below says what it does and when it takes effect.",
 };

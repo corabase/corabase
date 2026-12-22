@@ -2857,4 +2857,7 @@ export const de: CorabaseTranslations = {
     studio_logs_load_failed: "Logs konnten nicht geladen werden.",
     studio_rls_fetch_failed: "RLS-Richtlinien konnten nicht abgerufen werden: {{error}}",
     studio_home_module: "MODUL",
+
+    // ─── Committing a change as source only ──────────────────────
+    schema_change_commit_source_only_body: "Beim Commit wird nur der Quellcode geschrieben; die Datenbank bleibt unverändert, auch ihre Zugriffsrichtlinien. Bei jeder Änderung unten steht, was sie bewirkt und wann sie wirksam wird.",
 };
