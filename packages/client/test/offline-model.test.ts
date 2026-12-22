@@ -573,5 +573,5 @@ describe("two tabs writing through a bad connection", () => {
 
     // Each failed on the engine as it was before the fix it is named for. A
     // seed stands for that run only while `play` draws as it does now.
-    it.each(NAMED)("seed %i: %s", (seed, _what, options) => run(seed, options));
+    for (const [seed, what, options] of NAMED) it(`seed ${seed}: ${what}`, () => run(seed, options));
 });
