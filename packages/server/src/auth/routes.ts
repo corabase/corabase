@@ -1215,8 +1215,9 @@ displayName: user.displayName });
                         { method: provider.id }
                     );
                     const authResponse = buildAuthResponse(upgraded, roleIds, accessToken, refreshToken, provider.id);
+                    const transformedResponse = await applyTransformHook(authResponse, "oauth", c.req.raw, upgraded.id);
                     return c.json({
-                        ...redactRefreshToken(authResponse, c, refreshToken, config.cookieAuth),
+                        ...redactRefreshToken(transformedResponse, c, refreshToken, config.cookieAuth),
                         success: true,
                         provider: provider.id,
                         alreadyLinked: false,
@@ -1462,8 +1463,9 @@ message: "Password has been reset successfully" });
             { skipMfaGate: true, aal: userCtx.aal === "aal2" ? "aal2" : "aal1", method: "password" }
         );
         const authResponse = buildAuthResponse(user, roleIds, accessToken, refreshToken, "password");
+        const transformedResponse = await applyTransformHook(authResponse, "login", c.req.raw, user.id);
         return c.json({
-            ...redactRefreshToken(authResponse, c, refreshToken, config.cookieAuth),
+            ...redactRefreshToken(transformedResponse, c, refreshToken, config.cookieAuth),
             success: true,
             message: "Password has been changed successfully"
         });
