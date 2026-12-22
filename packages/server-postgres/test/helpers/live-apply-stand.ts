@@ -82,11 +82,11 @@ export async function liveApplyProject(
     const originalNodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = "development";
     const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "live-apply-")));
-    const root = path.join(base, "project");
-    const schemaDir = path.join(root, "backend", "schema");
-    fs.mkdirSync(schemaDir, { recursive: true });
+    let root = path.join(base, "project");
+    const schemaDir = () => path.join(root, "backend", "schema");
+    fs.mkdirSync(schemaDir(), { recursive: true });
     const write = (sources: Record<string, string>) => {
-        for (const [name, text] of Object.entries(sources)) fs.writeFileSync(path.join(schemaDir, name), text);
+        for (const [name, text] of Object.entries(sources)) fs.writeFileSync(path.join(schemaDir(), name), text);
     };
     const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: root, stdio: "pipe" });
     write(files);
@@ -118,7 +118,7 @@ export async function liveApplyProject(
         });
         return { app, backend };
     };
-    let running = await boot(schemaDir);
+    let running = await boot(schemaDir());
     let restarts = 0;
     cleanups.push(async () => {
         await running.backend.shutdown(500);
@@ -162,7 +162,6 @@ export async function liveApplyProject(
     return {
         db,
         secondDb,
-        schemaDir,
         async seed() {
             await db.exec("INSERT INTO posts (title, org_id) VALUES ('a', 'org-a'), ('b', 'org-b'); INSERT INTO tags (label) VALUES ('urgent');");
         },
@@ -194,12 +193,13 @@ export async function liveApplyProject(
             for (const [who, token] of Object.entries(callers)) answers[who] = await get(token, `/api/data/posts${query}`);
             return { catalogue, grants, answers };
         },
-        /** Start again from the edited source, on the same databases. */
+        /** Start again from the edited source, on the same databases. Later edits are of the copy it starts from. */
         async restart() {
             await running.backend.shutdown(500);
             const copy = path.join(base, `restarted-${++restarts}`);
             fs.cpSync(root, copy, { recursive: true });
-            running = await boot(path.join(copy, "backend", "schema"));
+            root = copy;
+            running = await boot(schemaDir());
         }
     };
 }
