@@ -71,7 +71,8 @@ vi.mock("../utils/project", async importOriginal => {
     };
 });
 
-vi.mock("./db", () => ({
+vi.mock("./db", async importOriginal => ({
+    ...await importOriginal<typeof import("./db")>(),
     runDriverSchemaCommand: (argv: string[], options?: { quiet?: boolean }) => runDriverSchemaCommand(argv, options),
     runDriverDbCommand: async () => undefined
 }));

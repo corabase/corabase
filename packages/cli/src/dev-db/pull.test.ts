@@ -421,7 +421,7 @@ describe("restoreOutcome", () => {
 
         const managed = restoreOutcome(run, "pglite").advice ?? "";
         expect(managed).toContain("cora db pull --docker");
-        expect(managed).toContain("pg_trgm, unaccent, vector");
+        expect(managed).toContain("pg_trgm, btree_gist, unaccent, vector");
         expect(managed).not.toContain("Install it here");
         expect(restoreOutcome(run).advice).toContain("Install it here");
     });

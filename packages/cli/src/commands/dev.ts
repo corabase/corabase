@@ -2369,7 +2369,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             console.error(chalk.gray("    If an error is printed above, fix it and save: the watcher starts it again."));
             console.error(chalk.gray("    Otherwise it is still starting; a first boot on a busy machine can take longer than this."));
             console.log("");
-            if (backendOnly) process.exitCode = 1;
+            if (backendOnly) process.exitCode = ExitCode.Failure;
         };
         const reportBackendDown = (headline: string) => {
             if (shuttingDown || backendDownReported) return;
