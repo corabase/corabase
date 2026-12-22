@@ -42,6 +42,7 @@ import { columnAtKey, columnNamed, getColumnMeta } from "../services/collection-
 import { softDeleteCondition } from "../services/soft-delete";
 import { columnOfTable, pointsBack, type PointsBackRelation } from "../services/relation-tables";
 import type { RuntimeTable } from "../model/runtime-table";
+import { parseRelationFieldPath } from "./relation-filter-key";
 
 /**
  * What to do with a filter field that resolves to no column at all.
@@ -375,17 +376,6 @@ export interface FilterCompilationOptions {
     relatedRows?: ReadonlyMap<string, SQL>;
 }
 
-/**
- * The relation a filter key goes through to another table, or `undefined` for
- * a key that reads this row alone — an owning relation's own key included.
- */
-export function relationOfFilterKey(owner: RuntimeTable, field: string): RelationDescriptor | undefined {
-    const relation = owner.relations.get(field);
-    if (relation) return relation.kind === "belongsTo" ? undefined : relation;
-    const path = parseRelationFieldPath(field);
-    return path ? owner.relations.get(path.relationKey) : undefined;
-}
-
 /** The condition on a relation's target rows — see {@link FilterCompilationOptions.relatedRows}. */
 function reachableRows(
     relation: RelationDescriptor,
@@ -477,25 +467,6 @@ type FilterTarget =
  * of habit, and refusing it would be pedantry about a distinction this layer
  * erases anyway.
  */
-/**
- * Split `applications.status` into the relation and the column it addresses.
- *
- * One dot, and only the first one: a relation name cannot contain a dot, and
- * everything after it is handed to the target as a single column key. A second
- * dot would be a second hop — `talents.applications.job.title` — which is a
- * different feature (it needs a chain of subqueries, and a chain has to decide
- * what "some" means at every level), so it is refused rather than silently read
- * as a column named `job.title` that no table has.
- *
- * Returns `undefined` for a field with no dot, which leaves every existing
- * filter on exactly the path it took before.
- */
-function parseRelationFieldPath(field: string): { relationKey: string; fieldKey: string } | undefined {
-    const dot = field.indexOf(".");
-    if (dot <= 0 || dot === field.length - 1) return undefined;
-    return { relationKey: field.slice(0, dot), fieldKey: field.slice(dot + 1) };
-}
-
 /**
  * A filter value written as a plain decimal number — the shape a JSON path's
  * leaf must have to be compared numerically (the guard in
