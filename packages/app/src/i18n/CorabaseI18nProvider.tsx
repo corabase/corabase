@@ -404,6 +404,8 @@ function UiLabelsFromTranslations({ children }: PropsWithChildren) {
         error: t("error"),
         search: t("search"),
         clearSearch: t("clear_search"),
+        clear: t("clear"),
+        remove: t("remove"),
         select: t("select"),
         openTimePicker: t("open_time_picker"),
         back: t("back"),

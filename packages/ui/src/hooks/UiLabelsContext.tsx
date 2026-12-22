@@ -24,6 +24,10 @@ export interface UiLabels {
     search: string;
     /** The search bar's clear button. */
     clearSearch: string;
+    /** The button that empties a `MultiSelect`. */
+    clear: string;
+    /** The button that takes one value off a `MultiSelect`, read before the value: "Remove Draft". */
+    remove: string;
     /** A row's or card's selection checkbox in the collection views. */
     select: string;
     /** The button that opens a time-of-day field's picker (`DateTimeField mode="time"`). */
@@ -77,6 +81,8 @@ export const defaultUiLabels: UiLabels = {
     error: "Error",
     search: "Search",
     clearSearch: "Clear search",
+    clear: "Clear",
+    remove: "Remove",
     select: "Select",
     openTimePicker: "Open time picker",
     back: "Back",

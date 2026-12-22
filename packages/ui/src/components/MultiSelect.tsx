@@ -10,6 +10,7 @@ import { cls } from "../util";
 
 import { Separator } from "./Separator";
 import { Chip } from "./Chip";
+import { IconButton } from "./IconButton";
 import { SelectInputLabel } from "./common/SelectInputLabel";
 import {
     defaultBorderMixin,
@@ -21,6 +22,7 @@ import {
 } from "../styles";
 import { useInjectStyles } from "../hooks";
 import { usePortalContainer } from "../hooks/PortalContainerContext";
+import { useUiLabels } from "../hooks/UiLabelsContext";
 
 export type MultiSelectValue = string | number | boolean;
 
@@ -108,6 +110,9 @@ function MultiSelectTrigger({ anchorRef, children }: {
     </>;
 }
 
+/** An icon button no larger than its icon, for the ones a field draws among its values. */
+const inlineIconButton = "w-auto !h-auto min-w-0 min-h-0 p-0 text-inherit dark:text-inherit";
+
 // Use generic type for the forwarded ref
 export const MultiSelect = React.forwardRef<
     HTMLButtonElement,
@@ -152,6 +157,9 @@ export const MultiSelect = React.forwardRef<
         // updates only when the menu is closed and reopened.
         const [openSelectedSnapshot, setOpenSelectedSnapshot] = useState<string[]>(() => value ?? []);
         const searchInputRef = React.useRef<HTMLInputElement | null>(null);
+        const boxRef = React.useRef<HTMLDivElement | null>(null);
+        const fieldId = React.useId();
+        const labels = useUiLabels();
 
         // Get the portal container from context
         const contextContainer = usePortalContainer();
@@ -231,8 +239,7 @@ export const MultiSelect = React.forwardRef<
         }, [value]);
 
         // Every edit goes through here: the options, (Select All), Backspace in
-        // the search box, and the chip and clear icons, which sit inside the
-        // trigger and so are not stopped by the button's native `disabled`.
+        // the search box, and the chips' and the clear buttons.
         const updateValues = React.useCallback((values: string[]) => {
             if (disabled) return;
             setSelectedValues(values);
@@ -273,7 +280,11 @@ export const MultiSelect = React.forwardRef<
             updateValues([]);
         };
 
+        // A value's button goes away with the value, and the focus with it.
+        const focusTrigger = () => boxRef.current?.querySelector("button")?.focus();
+
         const handleTogglePopover = () => {
+            if (disabled) return;
             onPopoverOpenChange(!isPopoverOpen);
         };
 
@@ -322,6 +333,20 @@ export const MultiSelect = React.forwardRef<
 
         const bare = triggerContent !== undefined;
 
+        const showsChips = useChips && !renderValues && selectedValues.length > 0;
+        const contentId = `${fieldId}-content`;
+        const valueId = (index: number) => `${fieldId}-value-${index}`;
+
+        const triggerProps = {
+            ref: inputRef ?? ref,
+            id,
+            type: "button" as const,
+            disabled,
+            "aria-invalid": error || undefined,
+            "aria-label": ariaLabel ?? (typeof label === "string" ? label : undefined),
+            onClick: handleTogglePopover
+        };
+
         return (
             <MultiSelectContext.Provider value={contextValue}>
 
@@ -332,22 +357,31 @@ export const MultiSelect = React.forwardRef<
                     onOpenChange={onPopoverOpenChange}
                     modal={modalPopover}
                 >
-                    <MultiSelectTrigger anchorRef={anchorRef}>
-                        <button
-                            ref={inputRef ?? ref}
-                            id={id}
-                            disabled={disabled}
-                            aria-invalid={error || undefined}
-                            aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)}
-                            onClick={handleTogglePopover}
-                            className={bare
-                                ? cls("relative flex items-center w-full text-start select-none outline-none focus:outline-none focus-visible:outline-none", className, inputClassName)
-                                : cls(
+                    {bare
+                        ? <MultiSelectTrigger anchorRef={anchorRef}>
+                            <button
+                                {...triggerProps}
+                                className={cls("relative flex items-center w-full text-start select-none outline-none focus:outline-none focus-visible:outline-none", className, inputClassName)}
+                            >
+                                {triggerContent}
+                            </button>
+                        </MultiSelectTrigger>
+                        // The trigger lies under what the field shows, not
+                        // around it: a value's remove button inside another
+                        // button is out of reach of the keyboard and of a
+                        // screen reader.
+                        : <div
+                            ref={boxRef}
+                            onClick={(event) => {
+                                // The trigger answers its own clicks.
+                                if (event.target !== event.currentTarget.firstElementChild) handleTogglePopover();
+                            }}
+                            className={cls(
                                 // The control height, plus the 1px hairline on
                                 // each side when the field has one. `TextField`,
                                 // `Select` and `DateTimeField` set the height on
                                 // an inner element and draw the border around
-                                // it, so a bordered field is N + 2. This button
+                                // it, so a bordered field is N + 2. This element
                                 // is both the box and the border, and under
                                 // border-box sizing the border ate into N: a
                                 // multi-select stood 2px short of every field
@@ -368,24 +402,36 @@ export const MultiSelect = React.forwardRef<
                                     "px-2": size === "small" || size === "smallest",
                                     "px-4": size === "medium" || size === "large"
                                 },
-                                "select-none rounded-lg text-sm",
-                                // No `ring-0` here: it removed the only focus
-                                // indicator the trigger had, so tabbing onto an
-                                // enum-array field changed nothing on screen.
-                                "outline-none focus:outline-none focus-visible:outline-none",
+                                "select-none rounded-lg text-sm cursor-default",
                                 invisible ? fieldBackgroundInvisibleMixin : fieldBackgroundMixin,
                                 // An invisible field has no hover fill of its own: whatever frames it (a table cell) carries the hover.
-                disabled ? fieldBackgroundDisabledMixin : (invisible ? "" : fieldBackgroundHoverMixin),
-                                "relative flex items-center",
+                                disabled ? fieldBackgroundDisabledMixin : (invisible ? "" : fieldBackgroundHoverMixin),
+                                // As wide as its content unless a parent or
+                                // `className` says otherwise, as a button is.
+                                "relative inline-flex items-center align-top",
                                 className,
                                 inputClassName
                             )}
                         >
-                            {bare ? triggerContent : selectedValues.length > 0 ? (
-                                <div className="flex justify-between items-center w-full">
-                                    <div className="flex flex-wrap items-center gap-1.5 text-start">
+                            <MultiSelectTrigger anchorRef={anchorRef}>
+                                <button
+                                    {...triggerProps}
+                                    // Without a name of its own, named by
+                                    // what the field shows, as the text
+                                    // inside a button would name it.
+                                    aria-labelledby={triggerProps["aria-label"] !== undefined
+                                        ? undefined
+                                        : showsChips ? selectedValues.map((_, index) => valueId(index)).join(" ") : contentId}
+                                    // Over the border too: the focus ring and
+                                    // the list's width are the box's.
+                                    className={cls("absolute rounded-[inherit]", invisible ? "inset-0" : "-inset-px")}
+                                />
+                            </MultiSelectTrigger>
+                            {selectedValues.length > 0 ? (
+                                <div className="relative flex justify-between items-center w-full">
+                                    <div id={contentId} className="flex flex-wrap items-center gap-1.5 text-start">
                                         {renderValues && renderValues(selectedValues)}
-                                        {!renderValues && selectedValues.map((value) => {
+                                        {!renderValues && selectedValues.map((value, index) => {
 
                                             const optionChildren = optionsMap.get(String(value));
                                             if (!useChips) {
@@ -397,27 +443,38 @@ export const MultiSelect = React.forwardRef<
                                                     key={String(value)}
                                                     className={cls("flex flex-row items-center p-1")}
                                                 >
-                                                    {optionChildren}
-                                                    <XIcon
-                                                        size={iconSize.smallest}
+                                                    <span id={valueId(index)} className="contents">{optionChildren}</span>
+                                                    <IconButton
+                                                        id={`${valueId(index)}-remove`}
+                                                        aria-label={labels.remove}
+                                                        aria-labelledby={`${valueId(index)}-remove ${valueId(index)}`}
+                                                        disabled={disabled}
+                                                        className={inlineIconButton}
                                                         onClick={(event) => {
                                                             event.stopPropagation();
                                                             toggleOption(value);
+                                                            focusTrigger();
                                                         }}
-                                                    />
+                                                    >
+                                                        <XIcon size={iconSize.smallest}/>
+                                                    </IconButton>
                                                 </Chip>
                                             );
                                         })}
                                     </div>
                                     <div className="flex items-center justify-between">
-                                        {includeClear && <XIcon
-                                            className={"ml-4"}
-                                            size={iconSize.small}
+                                        {includeClear && <IconButton
+                                            aria-label={labels.clear}
+                                            disabled={disabled}
+                                            className={cls(inlineIconButton, "ml-4")}
                                             onClick={(event) => {
                                                 event.stopPropagation();
                                                 handleClear();
+                                                focusTrigger();
                                             }}
-                                        />}
+                                        >
+                                            <XIcon size={iconSize.small}/>
+                                        </IconButton>}
                                         {chevron && <div className={cls("px-2 h-full flex items-center")}>
                                             <ChevronDownIcon size={size === "large" ? iconSize.medium : iconSize.small}
                                                 className={cls("transition", isPopoverOpen ? "rotate-180" : "")}/>
@@ -425,8 +482,8 @@ export const MultiSelect = React.forwardRef<
                                     </div>
                                 </div>
                             ) : (
-                                <div className="flex items-center justify-between w-full mx-auto">
-                                    <span className="text-sm">
+                                <div className="relative flex items-center justify-between w-full mx-auto">
+                                    <span id={contentId} className="text-sm">
                                         {placeholder}
                                     </span>
                                     {chevron && <div className={cls("px-2 h-full flex items-center")}>
@@ -435,8 +492,7 @@ export const MultiSelect = React.forwardRef<
                                     </div>}
                                 </div>
                             )}
-                        </button>
-                    </MultiSelectTrigger>
+                        </div>}
                     <PopoverPrimitive.Portal container={finalContainer}>
                         <PopoverPrimitive.Content
                             data-multi-select-content
@@ -450,6 +506,11 @@ export const MultiSelect = React.forwardRef<
                                 }
                             }}
                             onEscapeKeyDown={() => onPopoverOpenChange(false)}
+                            // A press on the field closes the list by its own
+                            // click; closed by the press too, it opened again.
+                            onInteractOutside={(event) => {
+                                if (event.target instanceof Node && boxRef.current?.contains(event.target)) event.preventDefault();
+                            }}
                         >
                             <CommandPrimitive>
                                 <div className={"flex flex-row items-center"}>
@@ -460,11 +521,15 @@ export const MultiSelect = React.forwardRef<
                                         onKeyDown={handleInputKeyDown}
                                     />
                                     {selectedValues.length > 0 && (
-                                        <div
-                                            onClick={handleClear}
-                                            className="text-sm justify-center cursor-pointer py-3 px-4 text-text-secondary dark:text-text-secondary-dark">
-                                            Clear
-                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                handleClear();
+                                                searchInputRef.current?.focus();
+                                            }}
+                                            className="text-sm justify-center cursor-pointer py-3 px-4 rounded-lg text-text-secondary dark:text-text-secondary-dark">
+                                            {labels.clear}
+                                        </button>
                                     )}
                                 </div>
                                 <Separator orientation={"horizontal"} className={"my-0"}/>

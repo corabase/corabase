@@ -798,7 +798,7 @@ const CopyIcon { $$typeof, displayName, propTypes }
 const DatabaseIcon { $$typeof, displayName, propTypes }
 const DateTimeField { displayName, propTypes }
 const defaultBorderMixin
-const defaultUiLabels { allEntriesLoaded, back, changeDown, changeUp, clearSearch, date, error, errorLoadingData, lastDays, locale, noChange, noData, noEntriesFound, nothingRecorded, openTimePicker, previousPeriodValue, relativeTime, resizeList, search, select }
+const defaultUiLabels { allEntriesLoaded, back, changeDown, changeUp, clear, clearSearch, date, error, errorLoadingData, lastDays, locale, noChange, noData, noEntriesFound, nothingRecorded, openTimePicker, previousPeriodValue, relativeTime, remove, resizeList, search, select }
 const Dialog
 const DollarSignIcon { $$typeof, displayName, propTypes }
 const DownloadIcon { $$typeof, displayName, propTypes }
@@ -1095,7 +1095,7 @@ interface TimeBarsMarker { at, label }
 interface TimeBucket { end, secondary, start, value }
 interface TimeSeries { id, label, points }
 interface TimeSeriesPoint { at, value }
-interface UiLabels { allEntriesLoaded, back, changeDown, changeUp, clearSearch, date, error, errorLoadingData, lastDays, locale, noChange, noData, noEntriesFound, nothingRecorded, openTimePicker, previousPeriodValue, relativeTime, resizeList, search, select }
+interface UiLabels { allEntriesLoaded, back, changeDown, changeUp, clear, clearSearch, date, error, errorLoadingData, lastDays, locale, noChange, noData, noEntriesFound, nothingRecorded, openTimePicker, previousPeriodValue, relativeTime, remove, resizeList, search, select }
 interface UiLabelsProviderProps { children, labels }
 interface UiRelativeTimeLabels { daysAgo, hoursAgo, inAMoment, inDays, inHours, inMinutes, justNow, minutesAgo }
 interface VirtualTableColumn { AdditionalHeaderWidget, align, custom, filter, frozen, headerAlign, icon, key, resizable, sortable, title, width }

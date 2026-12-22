@@ -28,5 +28,5 @@ test("Enter picks an option of a MultiSelect and leaves the open list in its ord
     const before = options();
     for (const key of ["ArrowDown", "ArrowDown", "ArrowDown", "Enter", "ArrowDown", "Enter"]) press(key);
     expect(options()).toEqual(before);
-    expect(screen.getByLabelText("Letters").textContent).toBe("charliedelta");
+    expect(screen.getByLabelText("Letters").parentElement?.textContent).toBe("charliedelta");
 });
