@@ -18,6 +18,7 @@ import { HonoEnv } from "../src/api/types";
 import { errorHandler } from "../src/api/errors";
 import { LocalStorageController } from "../src/storage/LocalStorageController";
 import { createStorageRoutes } from "../src/storage/routes";
+import { fakeStorageController } from "./helpers/server-b-g1-storage";
 import { configureJwt } from "../src/auth/jwt";
 import * as imageTransform from "../src/storage/image-transform";
 import {
@@ -266,6 +267,48 @@ describe("GET /file/* transforms", () => {
 
         expect(res.status).toBe(400);
         expect(await res.json()).toMatchObject({ error: { code: "INVALID_TRANSFORM_OPTIONS" } });
+    });
+
+    it("415s a file that cannot be decoded, saying so, and never as this server's fault", async () => {
+        const sharp = (await import("sharp")).default;
+        const solid = (width: number, height: number) =>
+            sharp({ create: { width, height, channels: 3, background: { r: 1, g: 2, b: 3 } } });
+        const jpeg = await solid(400, 300).jpeg().toBuffer();
+        const png = await solid(400, 300).png().toBuffer();
+        const files: Record<string, Buffer> = {
+            garbage: Buffer.from("not an image"),
+            empty: Buffer.alloc(0),
+            "truncated-jpeg": jpeg.subarray(0, jpeg.length - 200),
+            "truncated-png": png.subarray(0, png.length - 100),
+            "over-the-pixel-cap": await solid(9000, 7000).jpeg().toBuffer(),
+            // WebP holds 16,383 pixels a side.
+            "too-wide-for-webp": await solid(20_000, 10).png().toBuffer()
+        };
+        const controller = new LocalStorageController({ type: "local", basePath: tempDir });
+        const logged = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+        for (const [name, bytes] of Object.entries(files)) {
+            await controller.putObject({ file: new File([new Uint8Array(bytes)], name, { type: "image/png" }), key: `bad/${name}` });
+            const query = name === "too-wide-for-webp" ? "format=webp" : "width=100";
+            const res = await app.request(`/api/storage/file/bad/${name}?${query}`);
+            expect([name, res.status]).toEqual([name, 415]);
+            expect(await res.json()).toMatchObject({ error: { code: "UNSUPPORTED_MEDIA_TYPE" } });
+        }
+        expect(logged).not.toHaveBeenCalled();
+    }, 60_000);
+
+    it("500s when the source cannot be read, which is not the file's fault", async () => {
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const broken = fakeStorageController({
+            getType: () => "s3",
+            statObject: async () => ({ size: 10, lastModified: 1, contentType: "image/png" }),
+            getObjectStream: async () => { throw new Error("connection reset"); }
+        });
+        const failing = new Hono<HonoEnv>();
+        failing.onError(errorHandler);
+        failing.route("/api/storage", createStorageRoutes({ controller: broken, requireAuth: false }));
+
+        expect((await failing.request("/api/storage/file/a.png?width=100")).status).toBe(500);
     });
 
     it("collapses concurrent misses on one variant into a single transform", async () => {

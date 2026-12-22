@@ -345,7 +345,7 @@ async function runTransform(
     // `failOn: "truncated"` in the same breath: sharp's default tolerates
     // damaged input and keeps decoding, which for a file chosen by somebody
     // else is a longer decode with a less predictable result.
-    let pipeline = sharp(buffer, {
+    const open = () => sharp(buffer, {
         limitInputPixels: MAX_INPUT_PIXELS,
         failOn: "truncated"
     });
@@ -363,7 +363,17 @@ async function runTransform(
     //
     // sharp has already parsed the header by the time `metadata()` answers, so
     // this costs nothing extra and asks the only source that cannot be lied to.
-    const detected = (await pipeline.metadata()).format;
+    //
+    // A header that does not parse — bytes that are no image, none at all, or
+    // more pixels than the cap — is the file's fault, not this server's.
+    let pipeline;
+    let detected: string | undefined;
+    try {
+        pipeline = open();
+        detected = (await pipeline.metadata()).format;
+    } catch (err) {
+        throw undecodable(err);
+    }
     if (!detected || !DECODABLE_FORMATS.has(detected)) {
         throw new UntransformableImageError(
             `This file is ${detected ? `a ${detected}` : "not an"} image that can be transformed. ` +
@@ -403,8 +413,32 @@ async function runTransform(
             break;
     }
 
-    const data = await pipeline.toBuffer();
+    let data: Buffer;
+    try {
+        data = await pipeline.toBuffer();
+    } catch (err) {
+        // A picture wider than the format can hold, or a file cut short: the
+        // file's fault. sharp gives its errors no code, so whether the file is
+        // to blame is asked of the file — does it decode on its own? One that
+        // does failed for a reason of this server's.
+        if (err instanceof Error && TOO_LARGE_FOR_FORMAT.test(err.message)) throw undecodable(err);
+        try {
+            await open().stats();
+        } catch (decodeError) {
+            throw undecodable(decodeError);
+        }
+        throw err;
+    }
     return { data, contentType: transformContentType(options) };
+}
+
+/** What sharp says when the output format cannot hold an image of this size. */
+const TOO_LARGE_FOR_FORMAT = /^Processed image is too large for the \S+ format/;
+
+/** The refusal for a file sharp could not read or convert, with what it said. */
+function undecodable(err: unknown): UntransformableImageError {
+    const reason = (err instanceof Error ? err.message : String(err)).split("\n")[0];
+    return new UntransformableImageError(`This file could not be transformed as an image: ${reason}`);
 }
 
 // ---------------------------------------------------------------------------
