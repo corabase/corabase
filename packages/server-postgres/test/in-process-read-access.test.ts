@@ -40,6 +40,18 @@ describe("a restricted column named in-process", () => {
         await expect(table.findById(1, { include })).rejects.toMatchObject(refused);
         expect(await table.findById(1, { include: { staff: { where: { name: ["==", "y"] } } } })).toMatchObject({ staff: [{ id: 2 }] });
     });
+
+    it("is refused in the `where` of one aggregate, as in the query's", async () => {
+        const table = (await stand.sdk(PLAIN)).table("acc_staff");
+        await expect(table.aggregate({ select: [{ fn: "count", as: "n", where: { salary: [">", 100] } }] })).rejects.toMatchObject(refused);
+        expect(await table.aggregate({ select: [{ fn: "count", as: "n", where: { name: ["==", "y"] } }] })).toEqual([{ n: 1 }]);
+    });
+
+    it("is not refused on the server plane, which has no viewer", async () => {
+        const data = await stand.sdk();
+        expect(await data.table("acc_depts").findById(1, { include: { staff: { where: { salary: [">", 100] } } } })).toMatchObject({ staff: [{ id: 2 }] });
+        expect(await data.table("acc_staff").aggregate({ select: [{ fn: "count", as: "n", where: { salary: [">", 100] } }] })).toEqual([{ n: 1 }]);
+    });
 });
 
 describe("a sort by a column whose name starts with an underscore", () => {

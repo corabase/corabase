@@ -1823,6 +1823,7 @@ target });
     ): Promise<Record<string, unknown>[]> {
         const runtime = requireTableAt(collectionPath, this.registry);
         this.assertCallerMayRead(runtime.slug, { filter: options.filter, logical: options.logical });
+        for (const { filter } of options.aggregates) if (filter) this.assertCallerMayRead(runtime.slug, { filter });
         const table = pgTableOf(runtime, this.registry);
         const columns = getTableColumns(table);
         const hidden: ReadonlySet<string> = currentFieldViewer() === undefined
