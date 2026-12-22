@@ -399,10 +399,15 @@ function formatClosedDatabaseBanner(databaseUrl: string, database: string, err?:
 }
 
 /**
- * Format a diagnostic banner for a dependency-drop failure during `db push`.
- * Explains that the database may be left partially migrated and how to recover.
+ * Format a diagnostic banner for something Postgres would not drop because
+ * another object still uses it.
  *
- * The DROP reads the connection string from `cora db url`, as the NOT NULL
+ * It used to say to drop it again `CASCADE`. For a column a policy reads that
+ * drops the policy, and a table that loses a restrictive one answers rows it
+ * refused; for a type it drops every column of the type, data and all. So this
+ * says how to find what uses it, and leaves the choice there.
+ *
+ * The query reads the connection string from `cora db url`, as the NOT NULL
  * box's backfill does: on the managed development database `.env` leaves
  * `DATABASE_URL` unset, and the shell has none.
  */
@@ -410,24 +415,84 @@ function formatDependencyDropBanner(manager: ProjectPackageManager = detectProje
     return (
         `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `  ❌  Schema push failed: a type/table could not be dropped\n` +
-        `      because other objects still depend on it.\n` +
+        `  ❌  Postgres would not drop something other objects still use.\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
         `\n` +
-        `  ${chalk.yellow("The database may now be partially migrated.")} Atlas applies\n` +
-        `  statements individually, so earlier changes in this push may\n` +
-        `  already be committed while later ones failed.\n` +
+        `  The statement was rolled back, with everything in its transaction.\n` +
         `\n` +
-        `  This commonly happens when a table is removed but an enum\n` +
-        `  type it defined is still referenced. To recover:\n` +
+        `  Something Corabase does not manage uses it: a view, a function or a\n` +
+        `  policy written in SQL, or for a type, a column of a table that\n` +
+        `  backend/schema does not declare. To see what:\n` +
         `\n` +
-        `    1. Inspect the leftover object named in the error above.\n` +
-        `    2. Drop it with CASCADE, e.g.:\n` +
-        `         psql "$(${projectCorabaseCommand(manager)} db url)" -c 'DROP TYPE "<name>" CASCADE;'\n` +
-        `    3. Re-run:  ${chalk.bold.green("cora db push")}\n` +
+        `    ${chalk.bold(`psql "$(${projectCorabaseCommand(manager)} db url)" -c '\\d+ "<table>"'`)}\n` +
         `\n` +
-        `  Prefer a safe, versioned workflow? Use ${chalk.bold("cora db generate")}\n` +
-        `  + ${chalk.bold("cora db migrate")} instead of push for destructive changes.\n` +
+        `  and for a type, the columns that have it:\n` +
+        `\n` +
+        `    ${chalk.bold(`SELECT attrelid::regclass, attname FROM pg_attribute WHERE atttypid = '"<type>"'::regtype;`)}\n` +
+        `\n` +
+        `  Change or drop what you find, then run the command again.\n` +
+        `\n` +
+        `  ${chalk.yellow("Do not add CASCADE to the DROP.")} It deletes everything in the way too:\n` +
+        `  a policy, which can open the table to callers it refused, or every\n` +
+        `  column of the type with its data.\n` +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
+/**
+ * Whether a migration stopped on a column, a type or a table that a policy or a
+ * view reads.
+ */
+export function isBlockedByReader(text: string): boolean {
+    return /other objects depend on it|cannot alter type of a column used (?:in a policy definition|by a view or rule)/.test(text);
+}
+
+/**
+ * How out of a migrations directory that a file nobody can apply has stopped.
+ *
+ * Until 0.44 `cora db generate` wrote a dropped or retyped column as Atlas
+ * planned it, without taking the policies and views that read it out of the
+ * way. Such a file fails wherever those exist, and `db generate` replays every
+ * file on an empty database first, so it fails there as well: the project could
+ * neither apply the migration nor write another. The file never ran, so the way
+ * out is to have it written again.
+ */
+export function formatBlockedMigrationBanner(options: {
+    version: string;
+    /** Path of the migration file, relative to where the command runs. */
+    file: string;
+    /** `file://…`, as Atlas takes it. */
+    migrationsUrl: string;
+    manager?: ProjectPackageManager;
+}): string {
+    const manager = options.manager ?? detectProjectPackageManager();
+    const cora = projectCorabaseCommand(manager);
+    const atlas = cora.replace(/cora$/, "atlas");
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  Migration ${options.version} cannot run: a policy or a view reads\n` +
+        `      a column it drops or retypes.\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        `  It was written by a Corabase release before 0.44, which did not take\n` +
+        `  those out of the way. It changed nothing here: a migration that fails\n` +
+        `  is rolled back. While the file is there, ${chalk.bold("db generate")} stops on it too.\n` +
+        `\n` +
+        `  Have it written again:\n` +
+        `\n` +
+        `    ${chalk.bold.green(`rm ${options.file}`)}\n` +
+        `    ${chalk.bold.green(`${atlas} migrate hash --dir ${options.migrationsUrl}`)}\n` +
+        `    ${chalk.bold.green(`${cora} db generate <name>`)}\n` +
+        `\n` +
+        `  Copy anything you added to the file by hand into the new one.\n` +
+        `\n` +
+        `  If another database has already applied it, keep the file instead: a\n` +
+        `  database without those policies ran it. Add, above the statement that\n` +
+        `  fails, a DROP POLICY IF EXISTS "<policy>" ON "<table>"; for each policy\n` +
+        `  that reads the column (the end of the file creates the declared ones\n` +
+        `  again), and run the ${chalk.bold("migrate hash")} above.\n` +
         `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
     );
@@ -1218,10 +1283,22 @@ export async function diagnoseAtlasFailure(context: {
     latestMigrationVersion?: string | null;
     /** DATABASE_URL is the managed development database (PGlite). */
     managedDatabase?: boolean;
+    /** The migrations directory, and a migration's file and text by version. */
+    migrations?: { url: string; read(version: string): { file: string; sql: string } | null };
 }): Promise<string | null> {
     const { domain, args, stderr, databaseUrl } = context;
 
     if (parseConnectionEof(stderr)) return formatConnectionEofBanner(context.managedDatabase === true);
+
+    if (domain === "migrate" && isBlockedByReader(stderr) && /\bDROP\s+(?:COLUMN|TABLE)\b|\sTYPE\s/i.test((parseFailedStatement(stderr) ?? "").replace(/^DROP TYPE\b/i, ""))) {
+        const version = parseFailedMigrationVersion(stderr);
+        const migration = version ? context.migrations?.read(version) : null;
+        // A file of this release asks the database what is in the way, so what
+        // stops it is something else, which the general explanation covers.
+        if (version && context.migrations && migration && !migration.sql.includes("$cora_release$")) {
+            return formatBlockedMigrationBanner({ version, file: migration.file, migrationsUrl: context.migrations.url });
+        }
+    }
 
     if (domain === "migrate" && args.includes("apply")) {
         const provisioned = parseAlreadyProvisioned(stderr);

@@ -228,10 +228,10 @@ describe("db push destructive-change gate E2E", () => {
         const allowed = await runPush(["--allow-destructive"]);
         expect(allowed.exitCode).toBe(0);
         expect(await noteColumnExists()).toBe(false);
-        // Atlas's report shows the statement it applies once: the plan it
-        // prints before applying is the one the push already listed.
+        // The report shows the statement it applies once more: the plan
+        // above it is the one the push listed when it asked.
         expect(allowed.all?.match(/->\s+ALTER TABLE "public"\."tasks" DROP COLUMN "note"/g) ?? []).toHaveLength(1);
-        expect(allowed.all).toMatch(/Applying approved migration/);
+        expect(allowed.all).toContain("Applying 1 statement(s) in one transaction");
     }, 150_000);
 
     /**

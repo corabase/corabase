@@ -39,9 +39,9 @@ import {
     queryUndeclarableConstraints,
     ExcludeIntrospectionError,
     queryGeneratedColumnDependencies,
-    queryPolicyColumnDependencies,
     applySqlFiles,
-    retypeAroundPolicies,
+    applyPlannedChanges,
+    readColumnDependents,
     queryColumnTypes,
     dropGeneratedColumns,
     withAppClient,
@@ -74,7 +74,6 @@ import {
     migrationDropPreamble,
     describeConflict
 } from "./schema/generated-column-conflicts";
-import { describeBlocked, findPolicyBlockedStatements } from "./schema/policy-column-conflicts";
 import { draftSqlFiles, sqlFilesDir, type SqlFilesPlan } from "./schema/sql-files";
 import { stripCarvedOutStatements } from "./schema/carved-out-migration";
 import type { ExistingConstraint } from "./schema/undeclarable-constraints";
@@ -356,6 +355,14 @@ function latestMigrationVersion(): string | null {
     return match ? match[1] : newest.replace(/\.sql$/, "");
 }
 
+/** The migration file of one version: its path from here, and its text. */
+function readMigration(version: string): { file: string; sql: string } | null {
+    const name = listMigrationFiles().find(file => file === `${version}.sql` || file.startsWith(`${version}_`));
+    if (!name) return null;
+    const file = path.join(migrationsDir(), name);
+    return { file, sql: fs.readFileSync(path.resolve(process.cwd(), file), "utf-8") };
+}
+
 /**
  * Stop `cora db migrate` before Atlas runs when boot or `db push` has already
  * set the database up and it records no migration — see
@@ -529,6 +536,39 @@ async function constraintsOrNone(databaseUrl: string | undefined): Promise<Exist
     } catch {
         return [];
     }
+}
+
+/**
+ * Apply the plan the push was gated on, in one transaction with what has to
+ * commit beside it (`schema/push-transaction.ts`), and explain a failure as an
+ * `atlas schema apply` failure is explained.
+ */
+async function applyPlan(databaseUrl: string, schemaDir: string, plan: string, statements: readonly string[]): Promise<void> {
+    out(`Applying ${statements.length} statement(s) in one transaction:`);
+    for (const statement of statements) out(chalk.gray(`    -> ${statement.split("\n").join("\n       ")};`));
+    try {
+        const applied = await applyPlannedChanges(databaseUrl, schemaDir, plan);
+        out(chalk.gray(`  -- ok, ${applied} statement(s)`));
+    } catch (err) {
+        const { PlannedStatementFailed } = await import("./schema/push-transaction");
+        const message = err instanceof Error ? err.message : String(err);
+        const code = err instanceof PlannedStatementFailed ? sqlStateOf(err.cause) : sqlStateOf(err);
+        // Spelled as Atlas spells it, for the same explanations to recognise it.
+        const report = err instanceof PlannedStatementFailed
+            ? `executing statement: ${err.statement};: pq: ${message}${code ? ` (${code})` : ""}`
+            : `${message}${code ? ` (${code})` : ""}`;
+        outError(`Error: ${report}`);
+        outError(chalk.red("\n✗ The planned changes could not be applied; all of them were rolled back.\n"));
+        const hint = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr: report, databaseUrl, managedDatabase: managedDatabase() })
+            ?? diagnoseDbError(err, databaseUrl);
+        if (hint) outError(hint);
+        throw Object.assign(new Error("The planned changes could not be applied"), { alreadyReported: true });
+    }
+}
+
+/** The SQLSTATE Postgres gave an error, if it did. */
+function sqlStateOf(err: unknown): string | undefined {
+    return typeof err === "object" && err !== null && "code" in err && typeof err.code === "string" ? err.code : undefined;
 }
 
 /**
@@ -814,6 +854,34 @@ async function dbSchemaCommand(
                 );
                 // And the users table, which auth may have created already.
                 migrationContent = makeAuthTableCreateIdempotent(migrationContent);
+                // What Atlas planned cannot run while a policy or a view reads a
+                // column it drops or retypes, and which do is only known where
+                // this runs: so the file asks that database, first thing. A
+                // file that could not apply also stopped every later
+                // `db generate`, which replays the directory.
+                const policiesFile = path.join(generatedSqlDir(), "policies.sql");
+                const { changesWhatOthersRead, finishDependentsSql, releaseDependentsSql, restoreDependentsSql } = await import("./schema/column-dependents-sql");
+                const { alignSequencesSql } = await import("./schema/sequence-alignment");
+                const align = alignSequencesSql(migrationContent);
+                const aroundDependents = changesWhatOthersRead(migrationContent);
+                if (align) {
+                    migrationContent = `${migrationContent}\n-- Corabase: a key that just got a sequence counts on from the rows there are.\n${align}\n`;
+                }
+                if (aroundDependents) {
+                    const { parseExpectedPolicies } = await import("./security/policy-drift");
+                    const declared = fs.existsSync(policiesFile) ? parseExpectedPolicies(fs.readFileSync(policiesFile, "utf-8")) : [];
+                    migrationContent = [
+                        "-- Corabase: Postgres refuses to drop or retype a column while a policy or a view",
+                        "-- reads it. This takes them out of the way, and leaves what a restrictive policy",
+                        "-- guarded refused to everybody. The end of this migration writes them again.",
+                        releaseDependentsSql(migrationContent, declared),
+                        "",
+                        migrationContent,
+                        "-- Corabase: the policies that read only retyped columns, back as they were.",
+                        restoreDependentsSql(),
+                        ""
+                    ].join("\n");
+                }
                 // Atlas never writes the search or vector objects into a
                 // migration — it is not shown them — so a migration
                 // replayed against a fresh database would build every table
@@ -894,10 +962,12 @@ async function dbSchemaCommand(
                 // migration is self-contained: Atlas replays migrations
                 // against a clean dev database where `cora.uid()` would
                 // not otherwise exist.
-                const policiesFile = path.join(generatedSqlDir(), "policies.sql");
                 if (fs.existsSync(policiesFile)) {
                     const policiesContent = fs.readFileSync(policiesFile, "utf-8");
                     fs.appendFileSync(newestMigrationFile, "\n\n" + rlsBootstrapSql() + "\n" + policiesContent);
+                    if (aroundDependents) {
+                        fs.appendFileSync(newestMigrationFile, `\n-- Corabase: drops what the start of this migration refused to everybody and no rule declares any more.\n${finishDependentsSql()}\n`);
+                    }
                     out(chalk.gray(`  ✓ Appended RLS policies to migration file: ${path.basename(newestMigrationFile)}`));
 
                     // Re-hash the migration directory
@@ -1073,14 +1143,13 @@ async function dbSchemaCommand(
                 schemaDir ? await getSearchExcludes(schemaDir) : []
             );
 
-            // A policy makes every column it reads immutable to Atlas the same
-            // way, and Atlas has no model of a policy to see it coming. Those
-            // statements run before Atlas, each in one transaction with the
-            // policies in its way dropped and recreated around it — see
-            // `schema/policy-column-conflicts.ts`.
-            const policyBlocked = databaseUrl
-                ? findPolicyBlockedStatements(plan, await queryPolicyColumnDependencies(databaseUrl))
-                : [];
+            // A policy or a view makes every column it reads immutable the same
+            // way, and Atlas has no model of either to see it coming. The push
+            // takes them out of the way and puts them back, in the transaction
+            // that applies the plan: see `schema/push-transaction.ts`. One
+            // Corabase did not write stops it here, before anything is asked.
+            const { describeDependents } = await import("./schema/push-transaction");
+            const dependents = describeDependents(databaseUrl ? await readColumnDependents(databaseUrl, schemaDir, plan) : []);
 
             // A removed enum option plans nothing (no ALTER TYPE … DROP VALUE
             // exists), so the push would succeed and the database go on
@@ -1168,12 +1237,14 @@ async function dbSchemaCommand(
                     }
                     out("");
                 }
-                if (policyBlocked.length > 0) {
-                    out(chalk.gray(`  ${policyBlocked.length} retype(s) would run first, each in one transaction with the`));
-                    out(chalk.gray("  policies that read the column dropped and recreated around it — Postgres"));
-                    out(chalk.gray("  cannot retype a column a policy reads:"));
-                    for (const blocked of policyBlocked) out(chalk.gray(`       ${describeBlocked(blocked)}`));
+                if (dependents.lines.length > 0) {
+                    for (const line of dependents.lines) out(chalk.gray(line));
                     out("");
+                }
+                if (dependents.refused.length > 0) {
+                    outWarn(chalk.yellow("  ⚠️  The real push will stop before it applies anything:"));
+                    for (const line of dependents.refused) outWarn(`       ${line}`);
+                    outWarn("");
                 }
                 if (unowned.length > 0) {
                     outWarn(formatForeignGeneratedColumnBanner(unowned));
@@ -1204,6 +1275,11 @@ async function dbSchemaCommand(
             if (unowned.length > 0) {
                 outError(formatForeignGeneratedColumnBanner(unowned));
                 throw new CommandStopped("A generated column Corabase does not own blocks the push.");
+            }
+            if (dependents.refused.length > 0) {
+                outError(chalk.red("  ✗ Aborting: a column this push changes is read by something Corabase did not write. Nothing was applied."));
+                for (const line of dependents.refused) outError(`    ${line}`);
+                throw new CommandStopped("A policy or view Corabase did not write blocks the push.");
             }
 
             const optIn = destructiveOptInFlag(argsList);
@@ -1282,13 +1358,13 @@ async function dbSchemaCommand(
                 // never moved.
                 atlasApply: async () => {
                     const apply = async (): Promise<void> => {
-                        if (databaseUrl && policyBlocked.length > 0) {
-                            for (const blocked of policyBlocked) {
-                                out(chalk.gray(`  Retyping ${describeBlocked(blocked)} — with those policies dropped and recreated around it.`));
-                            }
-                            await retypeAroundPolicies(databaseUrl, policyBlocked);
+                        // A plan that could not be read in full is Atlas's to run.
+                        if (!databaseUrl || unreadable) {
+                            await runAtlas("schema", ["apply", "--to", DESIRED_STATE_URL, "--auto-approve"], schemaDir, { throwOnFailure: true, omitPlanEcho: true });
+                            return;
                         }
-                        await runAtlas("schema", ["apply", "--to", DESIRED_STATE_URL, "--auto-approve"], schemaDir, { throwOnFailure: true, omitPlanEcho: true });
+                        for (const line of dependents.lines) out(chalk.gray(line));
+                        await applyPlan(databaseUrl, schemaDir, plan, planStatements);
                     };
                     await (databaseUrl ? withCompatViewsLiftedAt(databaseUrl, apply) : apply());
                 },
@@ -3077,7 +3153,8 @@ async function runAtlas(
             stderr: stderrText,
             databaseUrl,
             latestMigrationVersion: latestMigrationVersion(),
-            managedDatabase: managedDatabase()
+            managedDatabase: managedDatabase(),
+            migrations: { url: migrationsDirArg(), read: readMigration }
         });
         const hint = atlasHint ?? diagnoseDbError({ message: stderrText }, databaseUrl);
         if (hint) {

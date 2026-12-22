@@ -71,6 +71,7 @@ const ALTER_COLUMN_RE = new RegExp(
 const DROP_COLUMN_RE = new RegExp(
     String.raw`\bDROP\s+COLUMN\s+(?:IF\s+EXISTS\s+)?(${IDENT})`, "gi"
 );
+const DROP_TABLE_RE = new RegExp(String.raw`^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(${IDENT})(?:\.(${IDENT}))?`, "i");
 
 const unquote = (ident: string): string =>
     ident.startsWith("\"") ? ident.slice(1, -1) : ident;
@@ -116,6 +117,15 @@ export function parseColumnMutations(planSql: string): ColumnMutation[] {
     }
 
     return mutations;
+}
+
+/** Every table an Atlas plan drops. */
+export function parseTableDrops(planSql: string): { schema?: string; table: string }[] {
+    return extractPlanStatements(planSql).flatMap(raw => {
+        const drop = DROP_TABLE_RE.exec(raw.trim());
+        if (!drop) return [];
+        return [drop[2] ? { schema: unquote(drop[1]), table: unquote(drop[2]) } : { table: unquote(drop[1]) }];
+    });
 }
 
 /**

@@ -49,6 +49,15 @@ const DESTRUCTIVE_PATTERNS: { label: string; re: RegExp }[] = [
 ];
 
 /**
+ * The blocks `db generate` writes into a migration beside what Atlas planned.
+ * Each names a `DROP` in the statements it may run, of a view or a policy it
+ * writes again or of its own notes, and none loses a row: read as destructive,
+ * they made `cora db migrate --refuse-destructive` refuse a migration that only
+ * widened a column, or any migration of a project with a view.
+ */
+const OWN_BLOCK_RE = /^DO \$cora_(?:views|release|restore|finish|sequence)\$/;
+
+/**
  * Split a SQL script into individual statements, without its comments. Read
  * as Postgres reads it: a `;` or a line of dashes inside a literal is part of
  * the statement, so a multi-line default never hides what follows it.
@@ -146,21 +155,27 @@ function readPlan(plan: string): ReadPlan {
 
     const statements: string[] = [];
     let current: string[] | null = null;
+    let indent = "";
     const flush = () => {
         if (current) statements.push(current.join("\n").trim().replace(/;\s*$/, "").trimEnd());
         current = null;
     };
 
+    // Atlas indents every later line of a statement to its first, inside a
+    // literal too: taken off, because `db push` runs what this reads.
+    const dedent = (line: string): string => line.startsWith(indent) ? line.slice(indent.length) : line;
+
     for (const line of lines) {
         // Inside a literal nothing is a marker: a default of several lines may
         // hold a blank one, a rule or an arrow, and a DROP after it.
         if (current && readSql(current.join("\n")).doubt) {
-            current.push(line);
+            current.push(dedent(line));
             continue;
         }
         if (PLAN_MARKER_RE.test(line)) {
             flush();
             current = [line.replace(PLAN_MARKER_RE, "")];
+            indent = " ".repeat(line.length - current[0].length);
             continue;
         }
         // A section heading sits in column 0 and is neither a marker nor a
@@ -178,7 +193,7 @@ function readPlan(plan: string): ReadPlan {
             flush();
             continue;
         }
-        current.push(line);
+        current.push(dedent(line));
     }
     flush();
 
@@ -280,6 +295,7 @@ export function detectDestructiveStatements(
         });
     }
     for (const statement of statements) {
+        if (OWN_BLOCK_RE.test(statement)) continue;
         // One finding per statement, under the label that says the most, with
         // everything else it does in the detail: Atlas folds a key change, a
         // retype and a drop into one `ALTER TABLE`, and a reader shown only
