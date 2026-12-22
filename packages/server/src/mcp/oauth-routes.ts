@@ -32,7 +32,7 @@ import { randomHex, constantTimeEqual, sha256Hex } from "../utils/portable-crypt
 import { processJwtService, type AccessTokenPayload, type JwtService } from "../auth/jwt.js";
 import type { AuthRepository } from "../auth/interfaces.js";
 import { isAccessTokenRevoked, judgeAccessToken } from "../auth/token-revocation.js";
-import type { OAuthStore } from "./oauth-store.js";
+import type { GrantSource, OAuthStore } from "./oauth-store.js";
 import { AUTHORIZATION_CODE_TTL_MS } from "./oauth-store.js";
 import {
     canonicalResourceUri,
@@ -632,8 +632,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             return c.json({ error: "invalid_request", error_description: "refresh_token is required." }, 400);
         }
 
-        const invalid = () =>
-            c.json({ error: "invalid_grant", error_description: "Refresh token is invalid, expired or revoked." }, 400);
+        const invalid = () => invalidRefreshToken(c);
 
         // Read, check, and only then spend — see `peekRefreshToken`. Every
         // refusal below is decided before the token is touched.
@@ -716,7 +715,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             scope,
             resource: record.resource,
             family: record.family
-        });
+        }, { refreshToken: presented });
     }
 
     /**
@@ -747,9 +746,14 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
         }
     }
 
+    function invalidRefreshToken(c: Context<HonoEnv>) {
+        return c.json({ error: "invalid_grant", error_description: "Refresh token is invalid, expired or revoked." }, 400);
+    }
+
     async function issueTokens(
         c: Context<HonoEnv>,
-        grant: { clientId: string; uid: string; roles: string[]; scope: string; resource: string; family: string }
+        grant: { clientId: string; uid: string; roles: string[]; scope: string; resource: string; family: string },
+        issuedFrom?: GrantSource
     ) {
         const accessToken = await jwt.generateMcpAccessToken({
             uid: grant.uid,
@@ -761,14 +765,17 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
         }, ACCESS_TOKEN_TTL_SECONDS);
 
         const refreshToken = randomHex(32);
-        await store.saveRefreshToken(refreshToken, {
+        const stored = await store.saveRefreshToken(refreshToken, {
             clientId: grant.clientId,
             uid: grant.uid,
             roles: grant.roles,
             scope: grant.scope,
             resource: grant.resource,
             family: grant.family
-        }, new Date(Date.now() + REFRESH_TOKEN_TTL_MS));
+        }, new Date(Date.now() + REFRESH_TOKEN_TTL_MS), issuedFrom);
+        // Revoked while this was being answered: the access token above is not
+        // handed out either.
+        if (!stored) return invalidRefreshToken(c);
 
         // `no-store` is RFC 6749 §5.1 and it is not boilerplate: this body is a
         // bearer credential, and a proxy that caches it hands it to the next

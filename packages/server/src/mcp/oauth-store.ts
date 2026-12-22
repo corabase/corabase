@@ -103,6 +103,11 @@ export interface LiveRefreshToken extends RefreshTokenRecord {
     issuedAt: Date;
 }
 
+/** What a new refresh token is exchanged for. */
+export interface GrantSource {
+    refreshToken: string;
+}
+
 export interface OAuthStore {
     ensureTables(): Promise<void>;
 
@@ -129,7 +134,17 @@ export interface OAuthStore {
      */
     consumeAuthorizationCode(code: string): Promise<AuthorizationCodeRecord | null>;
 
-    saveRefreshToken(token: string, record: RefreshTokenRecord, expiresAt: Date): Promise<void>;
+    /**
+     * Store a refresh token.
+     *
+     * `issuedFrom` is what it was exchanged for, already spent. The token is
+     * stored only if that has not been revoked in the meantime — by a replay,
+     * a Disconnect, `/revoke` — which would otherwise have killed every token
+     * of the grant but the one still on its way.
+     *
+     * @returns whether it was stored.
+     */
+    saveRefreshToken(token: string, record: RefreshTokenRecord, expiresAt: Date, issuedFrom?: GrantSource): Promise<boolean>;
     /**
      * Redeem a refresh token, rotating it. Returns null when the token is
      * unknown, expired or revoked — and, on a REPLAY, revokes every token in
@@ -262,6 +277,27 @@ export function createOAuthStore(
         sweepCodes()
             .then(sweepRefreshTokens)
             .catch(error => logger.warn("[oauth] Sweeping expired codes and tokens failed", { error }));
+    };
+
+    /**
+     * Revoke every live token `where` names, and say how many there were.
+     *
+     * Repeated until there is nothing left. An UPDATE sees the rows there were
+     * when it began: a refresh holding its spent token's row lock can store the
+     * rotated token while this waits for that lock, and the first pass misses
+     * it. Every later refresh finds its spent token revoked and stores nothing
+     * (`saveRefreshToken`), so this ends.
+     */
+    const revokeTokens = async (where: string, params: unknown[]): Promise<number> => {
+        let revoked = 0;
+        for (;;) {
+            const rows = await exec(
+                `UPDATE ${REFRESH} SET revoked_at = now() WHERE revoked_at IS NULL AND ${where} RETURNING token_hash`,
+                params
+            );
+            if (rows.length === 0) return revoked;
+            revoked += rows.length;
+        }
     };
 
     return {
@@ -498,23 +534,32 @@ export function createOAuthStore(
             };
         },
 
-        async saveRefreshToken(token, record, expiresAt) {
+        async saveRefreshToken(token, record, expiresAt, issuedFrom) {
             sweepIfDue();
-            await exec(
+            const values = [
+                await sha256Hex(token),
+                record.family,
+                record.clientId,
+                record.uid,
+                record.roles,
+                record.scope,
+                record.resource,
+                expiresAt.toISOString()
+            ];
+            // The lock is what makes the check hold until the insert commits: a
+            // revocation of the same grant writes this row too, so one of the
+            // two waits for the other. See `revokeTokens`.
+            const source = issuedFrom
+                ? `FROM (SELECT 1 FROM ${REFRESH} WHERE token_hash = $9 AND revoked_at IS NULL FOR UPDATE) AS source`
+                : "";
+            const rows = await exec(
                 `INSERT INTO ${REFRESH}
                     (token_hash, family, client_id, uid, roles, scope, resource, expires_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-                [
-                    await sha256Hex(token),
-                    record.family,
-                    record.clientId,
-                    record.uid,
-                    record.roles,
-                    record.scope,
-                    record.resource,
-                    expiresAt.toISOString()
-                ]
+                 SELECT $1::text, $2::text, $3::text, $4::text, $5::text[], $6::text, $7::text, $8::timestamptz ${source}
+              RETURNING token_hash`,
+                issuedFrom ? [...values, await sha256Hex(issuedFrom.refreshToken)] : values
             );
+            return rows.length > 0;
         },
 
         async consumeRefreshToken(token) {
@@ -558,10 +603,7 @@ export function createOAuthStore(
             const family = replay[0]?.family;
             if (family) {
                 logger.error("[oauth] Refresh token replayed — revoking the whole family", { family });
-                await exec(
-                    `UPDATE ${REFRESH} SET revoked_at = now() WHERE family = $1 AND revoked_at IS NULL`,
-                    [String(family)]
-                );
+                await revokeTokens("family = $1", [String(family)]);
             }
             return null;
         },
@@ -592,30 +634,20 @@ export function createOAuthStore(
         },
 
         async revokeFamily(family) {
-            await exec(
-                `UPDATE ${REFRESH} SET revoked_at = now() WHERE family = $1 AND revoked_at IS NULL`,
-                [family]
-            );
+            await revokeTokens("family = $1", [family]);
         },
 
         async revokeTokenForClient(token, clientId) {
-            // One statement: revoke every sibling of the family the presented
-            // token belongs to, but only when that token is this client's. A
-            // token belonging to someone else matches nothing and changes
-            // nothing — no read side effect, so presenting a stranger's token
-            // here is inert rather than destructive.
-            const revoked = await exec(
-                `UPDATE ${REFRESH}
-                    SET revoked_at = now()
-                  WHERE revoked_at IS NULL
-                    AND family = (
-                        SELECT family FROM ${REFRESH}
-                         WHERE token_hash = $1 AND client_id = $2
-                    )
-              RETURNING token_hash`,
+            // Revoke every sibling of the family the presented token belongs
+            // to, but only when that token is this client's. A token belonging
+            // to someone else matches nothing and changes nothing — no read
+            // side effect, so presenting a stranger's token here is inert
+            // rather than destructive.
+            const revoked = await revokeTokens(
+                `family = (SELECT family FROM ${REFRESH} WHERE token_hash = $1 AND client_id = $2)`,
                 [await sha256Hex(token), clientId]
             );
-            return revoked.length > 0;
+            return revoked > 0;
         },
 
         async recordConsent(uid, clientId, scope) {
@@ -666,22 +698,16 @@ export function createOAuthStore(
             // which re-prompts on the next authorization and grants nothing in
             // the meantime. The other order would leave live tokens behind with
             // no record that the user had ever approved them.
-            const revoked = await exec(
-                `UPDATE ${REFRESH}
-                    SET revoked_at = now()
-                  WHERE uid = $1 AND client_id = $2 AND revoked_at IS NULL
-              RETURNING token_hash`,
-                [uid, clientId]
-            );
+            const revoked = await revokeTokens("uid = $1 AND client_id = $2", [uid, clientId]);
             const consent = await exec(
                 `DELETE FROM ${CONSENTS} WHERE uid = $1 AND client_id = $2 RETURNING client_id`,
                 [uid, clientId]
             );
 
-            const found = revoked.length > 0 || consent.length > 0;
+            const found = revoked > 0 || consent.length > 0;
             if (found) {
                 logger.info("[oauth] Grant revoked by the user", {
-                    uid, clientId, refreshTokensRevoked: revoked.length
+                    uid, clientId, refreshTokensRevoked: revoked
                 });
             }
             return found;

@@ -22,6 +22,7 @@ import {
 } from "./helpers/mcp-harness";
 import { grantIdentityFromRepository, type McpGrantIdentity } from "../src/mcp/oauth-routes";
 import type { UserData } from "../src/auth/interfaces";
+import type { OAuthStore } from "../src/mcp/oauth-store";
 
 configureJwt({ secret: JWT_SECRET, accessExpiresIn: "1h" });
 
@@ -178,6 +179,36 @@ describe("disconnecting", () => {
         expect(again.code).not.toBe("");
         const { res } = await redeem(app, clientId, again.code, again.verifier);
         expect(res.status).toBe(200);
+    });
+});
+
+describe("a refresh under way when its grant is revoked", () => {
+    // The endpoint spends the token, then stores the next one. Whatever kills
+    // the grant in between used to miss the one still on its way, which then
+    // lived on with nobody left to see it.
+    async function refreshInterruptedBy(interrupt: (world: { store: OAuthStore; clientId: string; refreshToken: string }) => Promise<unknown>) {
+        const { app, store } = buildApp();
+        const { clientId, refreshToken } = await connectedClient(app, { uid: "user-1" });
+        const consume = store.consumeRefreshToken.bind(store);
+        store.consumeRefreshToken = async token => {
+            store.consumeRefreshToken = consume;
+            const spent = await consume(token);
+            await interrupt({ store, clientId, refreshToken });
+            return spent;
+        };
+        const res = await refreshWith(app, clientId, refreshToken);
+        return { status: res.status, body: await res.json() as Record<string, unknown> };
+    }
+
+    it.each([
+        ["a Disconnect", ({ store, clientId }) => store.revokeGrant("user-1", clientId)],
+        ["a replay of the same token", ({ store, refreshToken }) => store.consumeRefreshToken(refreshToken)],
+        ["the client's own /revoke", ({ store, clientId, refreshToken }) => store.revokeTokenForClient(refreshToken, clientId)]
+    ] as Array<[string, Parameters<typeof refreshInterruptedBy>[0]]>)("hands out nothing after %s", async (_name, interrupt) => {
+        expect(await refreshInterruptedBy(interrupt)).toEqual({
+            status: 400,
+            body: { error: "invalid_grant", error_description: "Refresh token is invalid, expired or revoked." }
+        });
     });
 });
 

@@ -343,6 +343,59 @@ describe("refresh tokens", () => {
     });
 });
 
+describe("a rotation racing a revocation of its grant", () => {
+    // Every statement commits on its own, so the two interleave. Against a
+    // server with real concurrency (400 pairs, PostgreSQL 18) a refresh sent
+    // twice at once left a live family 130 times, and a Disconnect twice.
+    const live = async () => (await db.query(
+        "SELECT 1 FROM cora.oauth_refresh_tokens WHERE revoked_at IS NULL AND consumed_at IS NULL"
+    )).rows.length;
+
+    const revocations: Array<[string, () => Promise<unknown>]> = [
+        ["a replay", () => store.consumeRefreshToken("rt-1")],
+        ["revokeFamily", () => store.revokeFamily("fam-1")],
+        ["revokeGrant", () => store.revokeGrant("user-1", "mcp_abc")],
+        ["revokeTokenForClient", () => store.revokeTokenForClient("rt-1", "mcp_abc")]
+    ];
+
+    it.each(revocations)("stores no rotated token once %s has run", async (_name, revoke) => {
+        await store.saveRefreshToken("rt-1", REFRESH_RECORD, soon());
+        await store.consumeRefreshToken("rt-1");
+        await revoke();
+        expect(await store.saveRefreshToken("rt-2", REFRESH_RECORD, soon(), { refreshToken: "rt-1" })).toBe(false);
+        expect(await live()).toBe(0);
+    });
+
+    it.each(revocations)("%s also ends the token stored while it waited for the rotation", async (_name, revoke) => {
+        await store.saveRefreshToken("rt-1", REFRESH_RECORD, soon());
+        await store.consumeRefreshToken("rt-1");
+        // An UPDATE that waited on a row lock does not see what that
+        // transaction inserted: the rotated token appears as it returns.
+        const query = db.query.bind(db);
+        let waited = false;
+        const spy = jest.spyOn(db, "query").mockImplementation((async (sql: string, params?: unknown[]) => {
+            const result = await query(sql, params);
+            if (!waited && /UPDATE cora\.oauth_refresh_tokens SET revoked_at/.test(sql.replace(/\s+/g, " "))) {
+                waited = true;
+                await store.saveRefreshToken("rt-2", REFRESH_RECORD, soon());
+            }
+            return result;
+        }) as typeof db.query);
+        await revoke();
+        spy.mockRestore();
+        expect(waited).toBe(true);
+        expect(await live()).toBe(0);
+    });
+
+    it("stores the rotated token when nothing happened to its grant", async () => {
+        await store.saveRefreshToken("rt-1", REFRESH_RECORD, soon());
+        await store.consumeRefreshToken("rt-1");
+        expect(await store.saveRefreshToken("rt-2", REFRESH_RECORD, soon(), { refreshToken: "rt-1" })).toBe(true);
+        expect(await store.consumeRefreshToken("rt-2")).toEqual(REFRESH_RECORD);
+        expect(await store.saveRefreshToken("rt-3", REFRESH_RECORD, soon(), { refreshToken: "never-issued" })).toBe(false);
+    });
+});
+
 describe("peekRefreshToken", () => {
     // What the token endpoint reads before it decides to rotate. It must answer
     // exactly what `consumeRefreshToken` would accept, and change nothing.

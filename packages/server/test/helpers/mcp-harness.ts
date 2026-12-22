@@ -72,10 +72,12 @@ export function memoryStore(): OAuthStore {
             return entry.record;
         },
 
-        async saveRefreshToken(token, record, expiresAt) {
+        async saveRefreshToken(token, record, expiresAt, issuedFrom) {
+            if (issuedFrom && refresh.get(issuedFrom.refreshToken)?.revoked !== false) return false;
             refresh.set(token, {
                 record, issuedAt: Date.now(), expiresAt: expiresAt.getTime(), consumed: false, revoked: false
             });
+            return true;
         },
         async peekRefreshToken(token) {
             const entry = refresh.get(token);
