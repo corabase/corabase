@@ -3042,13 +3042,18 @@ data: u.data as AnyRow })),
      * other tabs write to as well, reading, deciding and writing are one step
      * for them too.
      *
+     * With `added`, `decide` only adds to the queue: the entries this tab has in
+     * memory are not read again, except the last. Reading a queue of thousands
+     * for each write made each slower than the one before.
+     *
      * Only ever within {@link inTurn}. `decide` must leave the entries it is
      * given as they are, and put changed copies: they may be the ones in memory.
      */
     private async changeQueue<T>(
         ticket: ScopeTicket,
         ids: readonly string[] | undefined,
-        decide: (entries: PendingMutation[]) => QueueStep<T>
+        decide: (entries: PendingMutation[]) => QueueStep<T>,
+        added = false
     ): Promise<T> {
         const prefix = `${ticket.scope}|`;
         let entries: PendingMutation[] = [];
@@ -3058,8 +3063,12 @@ data: u.data as AnyRow })),
             return step = decide(read);
         };
         if (this.shared) {
+            const inMemory = added && this.isCurrent(ticket)
+                ? new Map(this.queue.map((op) => [prefix + op.mutationId, op]))
+                : undefined;
             const change = (stored: PendingMutation[]) => {
-                const { put = [], remove, refused = [] } = take(stored.map(hydrateMutation).sort(byMutationId));
+                const read = stored.map((op) => inMemory?.get(prefix + op.mutationId) === op ? op : hydrateMutation(op));
+                const { put = [], remove, refused = [] } = take(read.sort(byMutationId));
                 return {
                     put: [
                         ...put.map((op) => ({ key: prefix + op.mutationId, mutation: dehydrateMutation(op) })),
@@ -3069,7 +3078,7 @@ data: u.data as AnyRow })),
                     result: undefined
                 };
             };
-            await this.changeSharedQueue(prefix, ids?.map((id) => prefix + id), change);
+            await this.changeSharedQueue(prefix, ids?.map((id) => prefix + id), change, inMemory && ((key) => inMemory.get(key)));
         } else {
             // Nobody else writes to it, so what is in memory is what is stored.
             const all = this.isCurrent(ticket) ? this.queue : await this.readQueue(prefix);
@@ -3123,14 +3132,15 @@ data: u.data as AnyRow })),
     private async changeSharedQueue(
         prefix: string,
         keys: readonly string[] | undefined,
-        change: (stored: PendingMutation[]) => QueueChange<undefined>
+        change: (stored: PendingMutation[]) => QueueChange<undefined>,
+        known?: (key: string) => PendingMutation | undefined
     ): Promise<void> {
         const store = this.store;
         // Not a class an app made out of the memory store: what that one does
         // with a write is in the methods it overrides.
         if (store instanceof IndexedDBOfflineStore
             || (store instanceof MemoryOfflineStore && store.constructor === MemoryOfflineStore)) {
-            await store.changeQueue(prefix, keys, change);
+            await store.changeQueue(prefix, keys, change, known);
             return;
         }
         const run = async () => {
@@ -3179,7 +3189,7 @@ data: u.data as AnyRow })),
                         : {})
                 }));
                 return { ...step, result: targets.map((id) => after.get(String(id))) };
-            });
+            }, !this.mayCancel(mutation));
             if (!this.isCurrent(ticket)) return rows;
             targets.forEach((id, i) => {
                 const row = rows[i];
@@ -3272,6 +3282,15 @@ data: u.data as AnyRow })),
         }
 
         return { put: [create()] };
+    }
+
+    /**
+     * May this delete cancel out a create that is queued ({@link joinQueue})?
+     * Whether that one has been sent is then for the store to say.
+     */
+    private mayCancel({ type, collection, id }: Pick<PendingMutation, "type" | "collection" | "id">): boolean {
+        return type === "delete"
+            && this.queue.some((op) => op.type === "create" && op.collection === collection && op.id === id && op.generatedId === true);
     }
 
     /**

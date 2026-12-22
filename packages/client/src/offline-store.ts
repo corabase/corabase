@@ -281,11 +281,16 @@ export interface SharedQueue {
      * Read the entries under `prefix`, in key order (or only those under
      * `keys`, leaving out what is not there), and write what `decide` makes of
      * them, as one step that no other tab's can come between.
+     *
+     * An entry `known` answers for is not read again, only checked to be there
+     * still, and goes to `decide` as it is. The last one is always read: it is
+     * the one a tab adding a write may find sent, or merged into, by another.
      */
     changeQueue<T>(
         prefix: string,
         keys: readonly string[] | undefined,
-        decide: (entries: PendingMutation[]) => QueueChange<T>
+        decide: (entries: PendingMutation[]) => QueueChange<T>,
+        known?: (key: string) => PendingMutation | undefined
     ): Promise<T>;
 }
 
@@ -355,11 +360,16 @@ export class MemoryOfflineStore implements OfflineStore, SharedQueue {
     async changeQueue<T>(
         prefix: string,
         keys: readonly string[] | undefined,
-        decide: (entries: PendingMutation[]) => QueueChange<T>
+        decide: (entries: PendingMutation[]) => QueueChange<T>,
+        known?: (key: string) => PendingMutation | undefined
     ): Promise<T> {
         const read = keys ?? [...this.queue.keys()].filter((key) => key.startsWith(prefix)).sort();
-        const entries = read.map((key) => this.queue.get(key)).filter((entry) => entry !== undefined);
-        const { put = [], remove = [], result } = decide(entries.map((entry) => structuredClone(entry)));
+        const entries = read.flatMap((key, i) => {
+            const held = i < read.length - 1 ? known?.(key) : undefined;
+            const entry = this.queue.get(key);
+            return entry ? [held ?? structuredClone(entry)] : [];
+        });
+        const { put = [], remove = [], result } = decide(entries);
         for (const { key, mutation } of put) this.queue.set(key, structuredClone(mutation));
         for (const key of remove) this.queue.delete(key);
         return result;
@@ -376,6 +386,9 @@ export class MemoryOfflineStore implements OfflineStore, SharedQueue {
 }
 
 // ─── IndexedDB ───────────────────────────────────────────────────────────────
+
+/** Past this many queued writes to read one by one, all of them are read at once. */
+const MAX_SINGLE_READS = 50;
 
 /**
  * The database's name, frozen from before the rename to Corabase: it holds
@@ -636,30 +649,49 @@ export class IndexedDBOfflineStore implements OfflineStore, SharedQueue {
     async changeQueue<T>(
         prefix: string,
         keys: readonly string[] | undefined,
-        decide: (entries: PendingMutation[]) => QueueChange<T>
+        decide: (entries: PendingMutation[]) => QueueChange<T>,
+        known?: (key: string) => PendingMutation | undefined
     ): Promise<T> {
         const db = await this.backend();
-        if (db instanceof MemoryOfflineStore) return db.changeQueue(prefix, keys, decide);
+        if (db instanceof MemoryOfflineStore) return db.changeQueue(prefix, keys, decide, known);
         const store = await this.store(db, QUEUE_STORE, "readwrite");
         const done = transactionDone(store.transaction);
-        const reads: IDBRequest<unknown[]>[] = keys
-            ? keys.map((key) => store.getAll(key))
-            : [store.getAll(prefixRange(prefix))];
         let outcome: { result: T } | undefined;
         let failure: unknown;
-        // In the last read's own callback: requests answer in the order they
-        // were made, and the transaction ends once a callback asks nothing.
-        reads[reads.length - 1].onsuccess = () => {
+        const change = (entries: PendingMutation[]) => {
             try {
-                const change = decide(reads.flatMap((read) => read.result as PendingMutation[]));
-                for (const { key, mutation } of change.put ?? []) store.put(mutation, key);
-                for (const key of change.remove ?? []) store.delete(key);
-                outcome = { result: change.result };
+                const { put = [], remove = [], result } = decide(entries);
+                for (const { key, mutation } of put) store.put(mutation, key);
+                for (const key of remove) store.delete(key);
+                outcome = { result };
             } catch (error) {
                 failure = error;
                 store.transaction.abort();
             }
         };
+        // In the last read's own callback: requests answer in the order they
+        // were made, and the transaction ends once a callback asks nothing.
+        const read = (reads: IDBRequest<PendingMutation[]>[], then: (entries: PendingMutation[]) => void) => {
+            reads[reads.length - 1].onsuccess = () => then(reads.flatMap((request) => request.result));
+        };
+        if (keys) {
+            read(keys.map((key) => store.getAll(key)), change);
+        } else if (known) {
+            const listing = store.getAllKeys(prefixRange(prefix));
+            listing.onsuccess = () => {
+                const held = listing.result.map((key, i) => i < listing.result.length - 1 ? known(String(key)) : undefined);
+                const unread = listing.result.filter((_, i) => held[i] === undefined);
+                if (unread.length === 0) return change([]);
+                // Another tab's whole queue: one request, not one for each.
+                if (unread.length > MAX_SINGLE_READS) return read([store.getAll(prefixRange(prefix))], change);
+                read(unread.map((key) => store.getAll(key)), (entries) => {
+                    let next = 0;
+                    change(held.map((entry) => entry ?? entries[next++]));
+                });
+            };
+        } else {
+            read([store.getAll(prefixRange(prefix))], change);
+        }
         await done.catch((error: unknown) => { throw failure ?? error; });
         if (!outcome) throw new Error("The offline queue was not read");
         return outcome.result;

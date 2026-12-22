@@ -83,8 +83,8 @@ class SlowStore extends IndexedDBOfflineStore {
     override enqueue: OfflineStore["enqueue"] = (key, mutation) => this.slowly(() => this.disk.enqueue(key, mutation));
     override dequeue: OfflineStore["dequeue"] = (key) => this.slowly(() => this.disk.dequeue(key));
     override listQueue: OfflineStore["listQueue"] = (prefix) => this.slowly(() => this.disk.listQueue(prefix));
-    override changeQueue: IndexedDBOfflineStore["changeQueue"] = (prefix, keys, decide) =>
-        this.slowly(() => this.disk.changeQueue(prefix, keys, decide));
+    override changeQueue: IndexedDBOfflineStore["changeQueue"] = (prefix, keys, decide, known) =>
+        this.slowly(() => this.disk.changeQueue(prefix, keys, decide, known));
 }
 
 /** Web Locks: one holder of a name at a time, in the order they asked. A tab that closes lets go of its own. */
