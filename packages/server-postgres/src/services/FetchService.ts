@@ -1867,7 +1867,7 @@ target });
             let expression: SQL = sql`${column}`;
             for (const key of keys.slice(0, -1)) expression = sql`${expression} -> ${literal(key)}`;
             const leaf = sql`(${expression} ->> ${literal(keys[keys.length - 1])})`;
-            return numeric ? sql`CASE WHEN ${leaf} ~ '^-?[0-9]+(\.[0-9]+)?$' THEN ${leaf}::numeric END` : leaf;
+            return numeric ? sql`CASE WHEN ${leaf} ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN ${leaf}::numeric END` : leaf;
         };
         const NUMERIC_FUNCTIONS = new Set<DriverAggregate["fn"]>(["sum", "avg", "percentile"]);
 
