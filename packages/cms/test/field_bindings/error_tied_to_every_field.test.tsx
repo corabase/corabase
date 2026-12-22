@@ -66,7 +66,7 @@ jest.mock("@corabase/app", () => {
 });
 
 import { CorabaseI18nProvider } from "@corabase/app";
-import type { AdminCollection, CollectionConfig, Property } from "@corabase/cms-types";
+import type { AdminCollection, ArrayProperty, CollectionConfig, NumberProperty, Property, StringProperty } from "@corabase/cms-types";
 import type { FieldProps } from "../../src/types/fields";
 import { fakeFieldProps, fakeFormContext } from "../helpers/fakes";
 import { SelectFieldBinding } from "../../src/form/field_bindings/SelectFieldBinding";
@@ -110,21 +110,21 @@ const draft = [{ id: "draft", label: "Draft" }];
 const belongsTo = { kind: "belongsTo", target: () => authors } as const;
 
 const fields: [string, string, (shown: Shown) => React.ReactElement][] = [
-    ["select", "combobox", shown => <SelectFieldBinding {...props({ type: "string", name, enum: draft }, shown)}/>],
-    ["multi-select", "button", shown => <MultiSelectFieldBinding {...props({ type: "array", name, of: { type: "string", enum: draft } }, shown)}/>],
+    ["select", "combobox", shown => <SelectFieldBinding {...props<StringProperty | NumberProperty>({ type: "string", name, enum: draft }, shown)}/>],
+    ["multi-select", "button", shown => <MultiSelectFieldBinding {...props<ArrayProperty>({ type: "array", name, of: { type: "string", enum: draft } }, shown)}/>],
     ["date", "", shown => <DateTimeFieldBinding {...props({ type: "date", name }, shown)}/>],
     ["switch", "switch", shown => <SwitchFieldBinding {...props({ type: "boolean", name }, shown)}/>],
     ["user", "button", shown => <UserSelectFieldBinding {...props({ type: "string", name, admin: { clearable: true } }, shown)}/>],
     ["relation", "button", shown => <RelationFieldBinding {...props({ type: "relation", name, relation: belongsTo }, shown)}/>],
-    ["storage", "button", shown => <StorageUploadFieldBinding {...props({ type: "string", name, storage: { storagePath: "x" } }, shown)}/>],
+    ["storage", "button", shown => <StorageUploadFieldBinding {...props<StringProperty | ArrayProperty>({ type: "string", name, storage: { storagePath: "x" } }, shown)}/>],
     ["relation picked in a dialog", "group", shown => <RelationFieldBinding {...props({ type: "relation", name, relation: belongsTo, admin: { widget: "dialog" } }, shown)}/>],
     ["to-many relation picked in a dialog", "group", shown => <RelationFieldBinding {...props({ type: "relation", name, relation: { kind: "manyToMany", target: () => authors }, admin: { widget: "dialog" } }, shown)}/>],
     ["reference", "group", shown => <ReferenceFieldBinding {...props({ type: "reference", name, path: "authors" }, shown)}/>],
-    ["list of references", "group", shown => <ArrayOfReferencesFieldBinding {...props({ type: "array", name, of: { type: "reference", path: "authors" } }, shown)}/>],
+    ["list of references", "group", shown => <ArrayOfReferencesFieldBinding {...props<ArrayProperty>({ type: "array", name, of: { type: "reference", path: "authors" } }, shown)}/>],
     ["key-value", "group", shown => <KeyValueFieldBinding {...props({ type: "map", name, keyValue: true }, shown)}/>],
     ["vector", "group", shown => <VectorFieldBinding {...props({ type: "vector", name, dimensions: 3 }, shown)}/>],
     ["map", "group", shown => <MapFieldBinding {...props({ type: "map", name, properties: {} }, shown)}/>],
-    ["list", "group", shown => <RepeatFieldBinding {...props({ type: "array", name, of: { type: "string" } }, shown)}/>],
+    ["list", "group", shown => <RepeatFieldBinding {...props<ArrayProperty>({ type: "array", name, of: { type: "string" } }, shown)}/>],
     ["list of blocks", "group", shown => <BlockFieldBinding {...props({ type: "array", name, oneOf: { properties: { text: { type: "string" } } } }, shown)}/>],
     ["tuple", "group", shown => <ArrayCustomShapedFieldBinding {...props({ type: "array", name, of: [] }, shown)}/>]
 ];
