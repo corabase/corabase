@@ -202,6 +202,10 @@ export interface DatabaseAdapter {
      * Same forwarding requirement as the two hooks above, and the most costly
      * one to drop: a wrapper that omits it turns a fresh deployment's first boot
      * into a server that applies no row-level policy at all, and says nothing.
+     *
+     * Postgres also grants the declared tables to the request role here, once
+     * their policies are in place, and not in `initializeDriver`: a coordinator
+     * that skips it serves "permission denied for table".
      */
     finalizeSecurityPosture?(driverResult: InitializedDriver): Promise<void>;
 
