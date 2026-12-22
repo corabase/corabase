@@ -1,5 +1,6 @@
 
 import { getPropertyInPath } from "../../collections/property-path";
+import { joinDataPath, splitDataPath } from "@corabase/common";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import { deepEqual } from "fast-equals";
@@ -794,10 +795,10 @@ function isDate(dateString: string): boolean {
 }
 
 function encodeReference(val: RowReference) {
-    return `ref::${val.path}/${val.id}`;
+    return `ref::${val.path}/${joinDataPath([val.id])}`;
 }
 function encodeRelation(val: RowRelation) {
-    return `rel::${val.path}/${val.id}`;
+    return `rel::${val.path}/${joinDataPath([val.id])}`;
 }
 
 /**
@@ -813,7 +814,7 @@ function splitEncodedAddress(value: string): { path: string; id: string } {
     const separator = address.lastIndexOf("/");
     return {
         path: address.substring(0, separator),
-        id: address.substring(separator + 1)
+        id: splitDataPath(address.substring(separator + 1))[0] ?? ""
     };
 }
 

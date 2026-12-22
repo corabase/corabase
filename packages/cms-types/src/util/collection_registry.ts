@@ -38,7 +38,7 @@ import {
     getSubcollections
 } from "./child_views";
 import { deepClone, mergeDeep, removeFunctions } from "@corabase/utils";
-import { DataSourceRegistry, resolveDataSource } from "@corabase/common";
+import { DataSourceRegistry, resolveDataSource, splitDataPath } from "@corabase/common";
 import { authSecretsMissingExclusion } from "@corabase/common";
 
 export class CollectionRegistry {
@@ -647,7 +647,7 @@ export class CollectionRegistry {
         let rest = root.rest;
         while (rest.length > 0) {
             const [entityId, ...afterEntity] = rest;
-            entityIds.push(entityId);
+            entityIds.push(...splitDataPath(entityId));
 
             if (afterEntity.length === 0) {
                 if (options?.allowRecordPath) break;

@@ -1,5 +1,6 @@
 
 import { useEffect, useState, useMemo } from "react";
+import { joinDataPath } from "@corabase/common";
 import { User } from "@corabase/types";
 import { CorabaseContext, AdminCollection, AdminRow } from "@corabase/cms-types";
 import { useData } from "./useData";
@@ -86,7 +87,7 @@ function writeCache(key: string, entity: AdminRow<any> | undefined): void {
  */
 export function populateFetchCache<M extends Record<string, any>>(path: string, entities: AdminRow<M>[]): void {
     for (const entity of entities) {
-        writeCache(`${path}/${entity.id}`, entity);
+        writeCache(`${path}/${joinDataPath([entity.id])}`, entity);
     }
 }
 
@@ -176,7 +177,7 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
     // Seed initial state from the cache to avoid skeleton flashes.
     // Even when useCache is false, we show cached data instantly while
     // the background fetch/listener brings in fresh data.
-    const cacheKey = entityId ? `${path}/${entityId}` : undefined;
+    const cacheKey = entityId ? `${path}/${joinDataPath([entityId])}` : undefined;
     // Read once per mount, not per render: a read also marks the entry used.
     const [cachedEntity] = useState<AdminRow<M> | undefined>(() => cacheKey ? readCache<M>(cacheKey) : undefined);
 
@@ -199,7 +200,7 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
 
     useEffect(() => {
 
-        const key = `${path}/${entityId}`;
+        const key = `${path}/${joinDataPath([String(entityId)])}`;
         const cached = readCache<M>(key);
 
         // Only show loading state if we have no cached entity to display

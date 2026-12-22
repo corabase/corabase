@@ -1,5 +1,6 @@
 
 import type { SidePanelBindingProps, AdminCollection } from "@corabase/cms-types";
+import { joinDataPath } from "@corabase/common";
 import { hasRowId } from "../util/identity";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -273,7 +274,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                                 size={"small"}
                                 onClick={() => {
                                     if (hasRowId(entityId)) {
-                                        const fullScreenUrl = urlController.buildUrlCollectionPath(`${path}/${entityId}`);
+                                        const fullScreenUrl = urlController.buildUrlCollectionPath(`${path}/${joinDataPath([entityId])}`);
                                         navigate(fullScreenUrl, { state: null });
                                     }
                                 }}>
@@ -325,7 +326,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                                     setBlocked(false);
                                     setBlockedNavigationMessage(undefined);
                                     if (hasRowId(entityId)) {
-                                        const fullScreenUrl = urlController.buildUrlCollectionPath(`${path}/${entityId}`);
+                                        const fullScreenUrl = urlController.buildUrlCollectionPath(`${path}/${joinDataPath([entityId])}`);
                                         navigate(fullScreenUrl, { state: null });
                                     } else {
                                         const fullScreenUrl = urlController.buildUrlCollectionPath(path);

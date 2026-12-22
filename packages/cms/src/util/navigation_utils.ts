@@ -1,5 +1,6 @@
 
 import type { UrlController, SidePanelBindingProps, SidePanelController, NavigateOptions, AdminCollection } from "@corabase/cms-types";
+import { joinDataPath } from "@corabase/common";
 import { hasRowId } from "./identity";
 import { withListState } from "./view_mode";
 
@@ -75,7 +76,7 @@ export function navigateToEntity({
         });
 
     } else {
-        let to = navigation.buildUrlCollectionPath(hasRowId(id) ? `${path}/${id}` : path);
+        let to = navigation.buildUrlCollectionPath(hasRowId(id) ? `${path}/${joinDataPath([id])}` : path);
         if (hasRowId(id) && selectedTab) {
             to += `/${selectedTab}`;
         }

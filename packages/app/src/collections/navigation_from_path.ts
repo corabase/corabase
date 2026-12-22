@@ -1,6 +1,7 @@
 
 type RowCustomView<M extends Record<string, unknown> = Record<string, unknown>> = { key: string; [key: string]: unknown };
 import { getCollectionPathsCombinations, removeInitialAndTrailingSlashes } from "./navigation_utils";
+import { splitDataPath } from "@corabase/common";
 import { getSubcollections } from "@corabase/cms-types";
 import type { AdminCollection } from "@corabase/cms-types";
 
@@ -69,8 +70,8 @@ export function getNavigationEntriesFromPath(props: {
             const restOfThePath = removeInitialAndTrailingSlashes(removeInitialAndTrailingSlashes(path).replace(subpathCombination, ""));
             const nextSegments = restOfThePath.length > 0 ? restOfThePath.split("/") : [];
             if (nextSegments.length > 0) {
-                const entityId = nextSegments[0];
-                const path = collectionPath + "/" + entityId;
+                const [entityId] = splitDataPath(nextSegments[0]);
+                const path = collectionPath + "/" + nextSegments[0];
                 result.push({
                     type: "entity",
                     entityId,

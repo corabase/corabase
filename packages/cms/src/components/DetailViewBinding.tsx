@@ -1,4 +1,5 @@
 import { hasRowId } from "../util/identity";
+import { joinDataPath } from "@corabase/common";
 import type { RowCustomViewParams, AdminCollection } from "@corabase/cms-types";
 import type { FormContext } from "../types/fields";
 import type { PluginFormActionProps } from "@corabase/cms-types";
@@ -378,7 +379,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
         const subcollectionId = subcollection.slug;
         // By slug, like the path it extends: the data layer hands the driver
         // the stored path, `path` included, for the whole of it at once.
-        const newFullPath = usedEntity ? `${path}/${usedEntity?.id}/${removeInitialAndTrailingSlashes(subcollection.slug)}` : undefined;
+        const newFullPath = usedEntity ? `${path}/${joinDataPath([usedEntity.id])}/${removeInitialAndTrailingSlashes(subcollection.slug)}` : undefined;
 
         if (activeTab !== subcollectionId) return null;
         return (
@@ -516,7 +517,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
             <IconButton aria-label={"Open full screen"}
                 size="small"
                 onClick={() => {
-                    const entityUrl = urlController.buildUrlCollectionPath(`${path}/${entityId}`);
+                    const entityUrl = urlController.buildUrlCollectionPath(`${path}/${joinDataPath([entityId])}`);
                     navigate(`${entityUrl}#full`);
                 }}
             >

@@ -1,4 +1,5 @@
 import { getCollectionPathsCombinations, removeInitialAndTrailingSlashes } from "./navigation_utils";
+import { splitDataPath } from "@corabase/common";
 import { getSubcollections, RowReference } from "@corabase/cms-types";
 import type { AdminCollection } from "@corabase/cms-types";
 
@@ -32,8 +33,8 @@ export function getParentReferencesFromPath(props: {
             const restOfThePath = removeInitialAndTrailingSlashes(removeInitialAndTrailingSlashes(path).replace(subpathCombination, ""));
             const nextSegments = restOfThePath.length > 0 ? restOfThePath.split("/") : [];
             if (nextSegments.length > 0) {
-                const entityId = nextSegments[0];
-                const path = collectionPath + "/" + entityId;
+                const [entityId] = splitDataPath(nextSegments[0]);
+                const path = collectionPath + "/" + nextSegments[0];
                 result.push(new RowReference({ id: entityId,
 path: collectionPath }));
                 if (nextSegments.length > 1) {

@@ -43,7 +43,7 @@ import {
     type TrashClient,
     CorabaseClientError
 } from "@corabase/types";
-import { collectAllPages, etagOf, normalizeOrderBy, paginateFind, resolveFindWindow, withETag } from "@corabase/common";
+import { collectAllPages, etagOf, joinDataPath, normalizeOrderBy, paginateFind, resolveFindWindow, withETag } from "@corabase/common";
 
 import { SDKQueryBuilder } from "./sdk_query_builder";
 
@@ -446,7 +446,8 @@ function isDotSegment(segment: string): boolean {
  * and `fetch` resolves a dot segment before the request leaves: `../admin/users`
  * would read another route, as whoever this client is. The URL parser also
  * reads `\` as `/` and drops tabs and newlines, so the path is split as it
- * will.
+ * will. What is left of those, and a `?` or `#`, belongs to a key: bare, it
+ * would end the path there and address another row.
  */
 function tablePathSegment(slug: string): string {
     if (slug.replace(/[\t\n\r]/g, "").split(/[/\\]/).some(isDotSegment)) {
@@ -455,7 +456,22 @@ function tablePathSegment(slug: string): string {
             { code: "INVALID_TABLE_PATH", details: { path: slug } }
         );
     }
-    return slug;
+    return slug.replace(/[?#\\\t\n\r]|%(?![0-9a-f]{2})/gi, encodeURIComponent);
+}
+
+/**
+ * The same path for the socket, which takes it as text rather than as a URL: a
+ * key percent-encoded for the one names the same row on the other.
+ */
+function liveTablePath(slug: string): string {
+    if (!slug.includes("%")) return slug;
+    return joinDataPath(slug.split("/").map(segment => {
+        try {
+            return decodeURIComponent(segment);
+        } catch {
+            return segment;
+        }
+    }));
 }
 
 /**
@@ -476,6 +492,7 @@ function rowIdSegment(id: string | number): string {
 
 export function createTableClient<M extends Record<string, unknown> = Record<string, unknown>>(transport: TableTransport, slug: string, ws?: TableRealtime): TableClient<M> {
     const basePath = `/data/${tablePathSegment(slug)}`;
+    const livePath = liveTablePath(slug);
 
     /**
      * A listing — the live rows, or with `deleted` the trash's. One reader for
@@ -1057,7 +1074,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             const window = resolveFindWindow(params);
             const unsub = ws.listenCollection(
                 {
-                    path: slug,
+                    path: livePath,
                     filter: params?.where,
                     // The group used to be dropped here, so a subscription
                     // filtered with `or(...)` was pushed every row instead.
@@ -1204,7 +1221,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             };
             const unsub = ws.listenCollection(
                 {
-                    path: slug,
+                    path: livePath,
                     filter: params?.where,
                     logical: params?.logical,
                     searchString: params?.searchString,
@@ -1241,7 +1258,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             }
             return ws.listenOne(
                 {
-                    path: slug,
+                    path: livePath,
                     id: String(id),
                     // The relations every frame loads. Without them a to-many
                     // relation was absent from each frame, and a form built on

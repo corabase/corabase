@@ -1,5 +1,6 @@
 
 import type { PropertyConfig, AdminCollection } from "@corabase/cms-types";
+import { splitDataPath } from "@corabase/common";
 import type { EntityStatus } from "@corabase/types";
 import type { AuthController, CollectionRegistryController, CollectionConfig, AdminRow, RowValues } from "@corabase/cms-types";
 import { deepEqual as equal } from "fast-equals";
@@ -412,7 +413,7 @@ export function getParentLinkValues(
     const segments = path.split("/").filter(Boolean);
     if (segments.length < 3) return {};
     const relationKey = segments[segments.length - 1];
-    const parentId = segments[segments.length - 2];
+    const [parentId] = splitDataPath(segments[segments.length - 2]);
     const parent = registry.getCollection(segments.slice(0, -2).join("/"));
     if (!parent) return {};
 

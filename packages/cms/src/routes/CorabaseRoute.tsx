@@ -1,5 +1,6 @@
 
 import type { ViewMode, AdminCollection } from "@corabase/cms-types";
+import { joinDataPath } from "@corabase/common";
 import { useLocation } from "react-router";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -311,7 +312,7 @@ function EntityFullScreenRoute({
 
     // The URL of a record in this collection, or of one of its tabs.
     const recordTabUrl = (id: string | number, tab?: string) =>
-        `${basePath}/${encodeUrlPathSegment(String(id))}${tab ? "/" + encodeUrlPathSegment(tab) : ""}`;
+        `${basePath}/${encodeUrlPathSegment(joinDataPath([id]))}${tab ? "/" + encodeUrlPathSegment(tab) : ""}`;
 
     // Compared decoded: a location's pathname spells an id the way whoever
     // wrote it encoded it, and these paths are built here.
@@ -406,7 +407,7 @@ function EntityFullScreenRoute({
                 selectedTab={selectedTab ?? undefined}
                 onShowList={showList}
                 onEditClick={() => {
-                    const editUrl = urlController.buildUrlCollectionPath(`${collectionPath}/${entityId}`) + "/edit";
+                    const editUrl = urlController.buildUrlCollectionPath(`${collectionPath}/${joinDataPath([entityId])}`) + "/edit";
                     navigate(editUrl + hash);
                 }}
                 onTabChange={(params) => {
@@ -432,7 +433,7 @@ function EntityFullScreenRoute({
             defaultValues={isNew ? defaultValues : undefined}
             onValuesModified={(modified) => blocked.current = modified}
             navigateBack={() => {
-                const detailUrl = urlController.buildUrlCollectionPath(`${collectionPath}/${entityId}`);
+                const detailUrl = urlController.buildUrlCollectionPath(`${collectionPath}/${joinDataPath([String(entityId)])}`);
                 navigate(detailUrl + hash);
             }}
             onSaved={(params) => {

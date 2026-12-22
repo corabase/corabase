@@ -1,5 +1,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { joinDataPath } from "@corabase/common";
 import { CollectionSize, AdminTableController, AdminSelectionController, AdminCollection, AdminRow } from "@corabase/cms-types";
 import { EditViewBinding } from "../EditViewBinding";
 import { DetailViewBinding } from "../DetailViewBinding";
@@ -419,14 +420,14 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
                         layout="split"
                         onCloseRequest={handleCloseDetail}
                         onEditClick={() => {
-                            navigate(buildUrl(`${path}/${renderedEntityId}/edit`));
+                            navigate(buildUrl(`${path}/${joinDataPath([renderedEntityId])}/edit`));
                         }}
                         onTabChange={(params) => {
                             const newSelectedTab = params.selectedTab;
                             navigate(buildUrl(
                                 newSelectedTab
-                                    ? `${path}/${renderedEntityId}/${newSelectedTab}`
-                                    : `${path}/${renderedEntityId}`
+                                    ? `${path}/${joinDataPath([renderedEntityId])}/${newSelectedTab}`
+                                    : `${path}/${joinDataPath([renderedEntityId])}`
                             ));
                         }}
                     />
@@ -447,17 +448,17 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
                         onValuesModified={setDirty}
                         onSaved={() => {
                             setDirty(false);
-                            navigate(buildUrl(`${path}/${renderedEntityId}`), { replace: true });
+                            navigate(buildUrl(`${path}/${joinDataPath([renderedEntityId])}`), { replace: true });
                         }}
                         navigateBack={() => {
-                            navigate(buildUrl(`${path}/${renderedEntityId}`));
+                            navigate(buildUrl(`${path}/${joinDataPath([renderedEntityId])}`));
                         }}
                         onTabChange={(params) => {
                             const newSelectedTab = params.selectedTab;
                             navigate(buildUrl(
                                 newSelectedTab
-                                    ? `${path}/${renderedEntityId}/${newSelectedTab}`
-                                    : `${path}/${renderedEntityId}`
+                                    ? `${path}/${joinDataPath([renderedEntityId])}/${newSelectedTab}`
+                                    : `${path}/${joinDataPath([renderedEntityId])}`
                             ));
                         }}
                     />
@@ -472,7 +473,7 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
     const openFullScreen = useCallback(() => {
         if (selectedEntityId === undefined) return;
         const suffix = isEditMode ? "/edit" : "";
-        navigate(`${buildUrl(`${path}/${selectedEntityId}${suffix}`)}#full`);
+        navigate(`${buildUrl(`${path}/${joinDataPath([selectedEntityId])}${suffix}`)}#full`);
     }, [navigate, buildUrl, path, selectedEntityId, isEditMode]);
 
     const splitViewController = useMemo(() => ({
