@@ -162,10 +162,22 @@ describe("a job with a catch-up window, and the database away at its slot", () =
         expect(first.getJob("daily")).toMatchObject({ totalRuns: 1, totalFailures: 0, state: "idle" });
     });
 
-    it("tries once more, not all through the window, when the store answers and the job still cannot connect", async () => {
+    it("does not make up a run whose mail server or cache went away, while the database answers", async () => {
+        const { db, store } = database();
+        let mails = 0;
+        const dropped = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET", syscall: "read" });
+        boot(store, { ...window, handler: () => { mails += 150; throw dropped; } });
+        await advanceTo(at(6, 59));
+
+        expect(mails).toBe(150);
+        expect(db.logs.map(entry => entry.success)).toEqual([false]);
+    });
+
+    it("tries once more, not all through the window, when the database ended the run's connection and answers again", async () => {
         const { db, store } = database();
         let tries = 0;
-        boot(store, { ...window, handler: () => { tries++; throw refused(); } });
+        const ended = Object.assign(new Error("terminating connection due to administrator command"), { code: "57P01" });
+        boot(store, { ...window, handler: () => { tries++; throw ended; } });
         await advanceTo(at(6, 59));
 
         expect(tries).toBe(2);

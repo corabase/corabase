@@ -13,6 +13,11 @@ export function isDatabaseAway(error: unknown): boolean {
     return isDatabaseUnreachable(error) || hasInCauseChain(error, e => e.message === CONNECT_TIMEOUT);
 }
 
+/** Whether `error` is a socket's own, which does not say whose the socket was. */
+export function isSocketFailure(error: unknown): boolean {
+    return typeof error === "object" && error !== null && ("syscall" in error || error instanceof AggregateError);
+}
+
 /**
  * Whether a call to the cron store got no answer. Wider than
  * {@link isDatabaseAway}: a pool whose connections all wait on a database that

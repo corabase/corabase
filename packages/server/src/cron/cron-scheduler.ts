@@ -14,7 +14,7 @@ import { processTimeZone } from "./process-time-zone";
 import type { CronJobRunSummary, CronStore } from "./cron-store";
 import { logger, redactSensitiveText, stringifyForLog } from "../utils/logger.js";
 import { buildScaleToZeroWarning } from "./scale-to-zero.js";
-import { gotNoAnswer, isDatabaseAway } from "./database-away";
+import { gotNoAnswer, isDatabaseAway, isSocketFailure } from "./database-away";
 
 // ─── Cron expression parser (minimal, no external dependency) ────────
 // Supports standard 5-field cron (minute hour dom month dow).
@@ -1456,10 +1456,11 @@ export class CronScheduler {
         }
     }
 
-    /** Release a lease this run took. A release that fails leaves it to lapse. */
-    private async releaseLease(job: RegisteredJob, token: string): Promise<void> {
+    /** Release a lease this run took. A release that fails leaves it to lapse. Resolves with whether the store answered. */
+    private async releaseLease(job: RegisteredJob, token: string): Promise<boolean> {
         try {
             await this.store?.releaseRunLease?.(job.id, token);
+            return true;
         } catch (err) {
             job.strayLease = token;
             this.writeLater();
@@ -1468,6 +1469,7 @@ export class CronScheduler {
                 `within ${this.leaseSeconds(job)}s`,
                 { error: err }
             );
+            return !gotNoAnswer(err);
         }
     }
 
@@ -2195,7 +2197,10 @@ export class CronScheduler {
         } finally {
             // The lease before the flag: in between, a trigger on this process
             // would pass the flag and then find its own process's lease held.
-            if (lease.token) await this.releaseLease(job, lease.token);
+            const storeAnswers = lease.token ? await this.releaseLease(job, lease.token) : false;
+            // A socket that failed may be another service's, a mail server's
+            // say: with the database there, the run failed like any other.
+            if (storeAnswers && isSocketFailure(away)) away = undefined;
             // Always clear executing flag — even on catastrophic errors
             job.executing = false;
         }
