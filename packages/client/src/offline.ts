@@ -871,6 +871,15 @@ const IN_PROGRESS_MIN_RETRIES = 12;
 const attemptsAllowed = (error: unknown, maxRetries: number): number =>
     isIdempotencyInProgressError(error) ? Math.max(maxRetries, IN_PROGRESS_MIN_RETRIES) : maxRetries;
 
+/** Where site data is blocked, a browser can throw at the mere mention of it. */
+function hasIndexedDB(): boolean {
+    try {
+        return typeof indexedDB !== "undefined";
+    } catch {
+        return false;
+    }
+}
+
 /** The scope of whatever is cached and queued while nobody is signed in. */
 const SIGNED_OUT_SCOPE = "anon";
 
@@ -1016,7 +1025,7 @@ export class OfflineManager {
 
     constructor(config: OfflineConfig, createInner: InnerFactory) {
         this.store = config.store
-            ?? (typeof indexedDB !== "undefined" ? new IndexedDBOfflineStore() : new MemoryOfflineStore());
+            ?? (hasIndexedDB() ? new IndexedDBOfflineStore() : new MemoryOfflineStore());
         this.maxCachedQueries = config.maxCachedQueriesPerTable ?? 50;
         this.maxCachedRows = config.maxCachedRowsPerTable ?? 5_000;
         this.maxRetries = config.maxRetries ?? 5;
