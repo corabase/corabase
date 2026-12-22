@@ -4,7 +4,7 @@ import { ApiError, errorHandler } from "../api/errors";
 import { randomBytes, randomUUID } from "crypto";
 import { generateSecureToken, hashToken } from "./admin-user-ops";
 import type { AuthRepository, OAuthProvider, OAuthProviderProfile, CreateUserData, UserData } from "./interfaces";
-import { generateRefreshToken, hashRefreshToken, processJwtService, type JwtService } from "./jwt";
+import { generateRefreshToken, hashRefreshToken, processJwtService, type AccessTokenPayload, type JwtService } from "./jwt";
 import { extractBearerToken } from "./bearer-token";
 import type { AuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
@@ -43,6 +43,7 @@ import type { Context } from "hono";
 import { readRefreshToken, redactRefreshToken, clearRefreshCookie } from "./cookie-utils";
 import { isDeliverableAddress } from "./deliverable-address";
 import { livePendingEmail, mountEmailChangeRoutes } from "./email-change-routes";
+import { createAccountProof, RECENT_SIGN_IN_MS } from "./reauthentication";
 
 export { isDeliverableAddress };
 
@@ -271,6 +272,23 @@ function getPasswordResetExpiry(): Date {
     return new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 }
 
+/** The token `/auth/link/:provider/start` answers with: who may link what, from which session. */
+interface LinkProofClaims {
+    uid: string;
+    sid?: string;
+    provider: string;
+}
+const LINK_PROOF_PURPOSE = "link-provider";
+/** As long as a recent sign-in counts: a round trip to a provider, its own second factor included. */
+const LINK_PROOF_TTL_SECONDS = RECENT_SIGN_IN_MS / 1000;
+
+/** The body of `/auth/link/:provider`: its `linkProof`, and the provider's own payload, whose schema may be strict. */
+function splitLinkProof(body: unknown): { linkProof?: string; signIn: unknown } {
+    if (typeof body !== "object" || body === null || !("linkProof" in body)) return { signIn: body };
+    const { linkProof, ...signIn } = body;
+    return { linkProof: typeof linkProof === "string" ? linkProof : undefined, signIn };
+}
+
 export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
     // Refused at boot, by name: a misspelt policy would otherwise be the
     // default one, silently, which is the opposite of what was asked for.
@@ -352,6 +370,9 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
     const requireLiveSession = createRequireAuth({ revocationRepo: authRepo });
     const { emailService, emailConfig, allowRegistration = false } = config;
     const ops = resolveAuthHooks(config.authHooks);
+    // What a stolen session has to show before it is given anything that
+    // outlives it, and the one count of guesses at the current password.
+    const proof = createAccountProof({ authRepo, hooks: config.authHooks, limiters });
 
     /**
      * An account imported with another system's bcrypt hash
@@ -1171,14 +1192,52 @@ displayName: user.displayName });
              * OAuth credential proves control of the provider identity — the
              * email plays no part in the decision, so its verification status
              * is irrelevant.
+             *
+             * The identity signs in from now on, so the session has to show it
+             * is the owner's (`auth/reauthentication.ts`): with the
+             * `linkProof` of `/link/:provider/start`, or, on an account
+             * without a password, a recent sign-in. Asked before the
+             * provider's one-time code is spent, so a refused call can be
+             * repeated with the proof.
              */
-            router.post(`/link/${provider.id}`, limiters.default, requireLiveSession, async (c) => {
+            const linkRule = { action: `link ${provider.id} to this account` };
+            const requireLinkProof = proof.require({
+                ...linkRule,
+                // The body is the provider's own sign-in payload.
+                bodyIsNotOurs: true,
+                unless: async (c, session) => {
+                    const { linkProof } = splitLinkProof(await c.req.json().catch(() => undefined));
+                    const started = linkProof ? await jwt.verifyPurposeToken<LinkProofClaims>(LINK_PROOF_PURPOSE, linkProof) : null;
+                    return !!started
+                        && started.uid === session.uid && started.sid === session.sid && started.provider === provider.id;
+                }
+            });
+
+            /**
+             * POST /auth/link/:provider/start { password? }
+             *
+             * Show who is asking before the redirect to the provider. The page
+             * that comes back is a new one, without the password that was
+             * typed, and the sign-in may no longer be recent. The answer's
+             * `linkProof` carries it across: for this account, this session
+             * and this provider, for ten minutes.
+             */
+            router.post(`/link/${provider.id}/start`, limiters.default, requireLiveSession, proof.require(linkRule), async (c) => {
+                const session = c.get("user") as AccessTokenPayload;
+                const claims: LinkProofClaims = { uid: session.uid, sid: session.sid, provider: provider.id };
+                return c.json({
+                    linkProof: await jwt.signPurposeToken(LINK_PROOF_PURPOSE, { ...claims }, LINK_PROOF_TTL_SECONDS),
+                    expiresAt: new Date(Date.now() + LINK_PROOF_TTL_SECONDS * 1000).toISOString()
+                });
+            });
+
+            router.post(`/link/${provider.id}`, limiters.default, requireLiveSession, requireLinkProof, async (c) => {
                 const userCtx = c.get("user") as { uid: string } | undefined;
                 if (!userCtx) {
                     throw ApiError.unauthorized("Not authenticated");
                 }
 
-                const payload = parseBody(provider.schema, await c.req.json());
+                const payload = parseBody(provider.schema, splitLinkProof(await c.req.json()).signIn);
                 const externalUser = await verifyProviderPayload(provider, payload);
 
                 // Refuse to attach an identity that already belongs to someone
@@ -1426,30 +1485,10 @@ message: "Password has been reset successfully" });
     });
 
     /**
-     * Per-account throttle on guesses at the current password, on
-     * `/change-password` and `/change-email` together.
-     *
-     * The current password is what stands between a stolen access token and
-     * the account: it is the one thing a token holder does not have, and it
-     * buys the password or the address. Unthrottled, either route would answer
-     * whether a guess is right as fast as the hash allows, for as long as the
-     * token lives. Keyed on the account, not the address, because the token is
-     * the attacker's to replay from anywhere. The same numbers as
-     * `mfaVerificationLimiter`, which guards the other factor.
-     */
-    const currentPasswordLimiter = limiters.named({
-        name: "auth-change-password",
-        windowMs: 15 * 60 * 1000,
-        limit: 10,
-        keyGenerator: (c, callerAddress) => `change-password:${(c.get("user") as { uid?: string } | undefined)?.uid ?? callerAddress()}`,
-        message: "Too many attempts at this account's password, please try again later."
-    });
-
-    /**
      * POST /auth/change-password
      * Change password for authenticated user
      */
-    router.post("/change-password", requireLiveSession, currentPasswordLimiter, async (c) => {
+    router.post("/change-password", requireLiveSession, proof.attempts, async (c) => {
         const userCtx = c.get("user") as { uid: string; roles?: string[]; aal?: "aal1" | "aal2" } | undefined;
         if (!userCtx) {
             throw ApiError.unauthorized("Not authenticated");
@@ -1968,7 +2007,7 @@ aal: sessionAal };
     // ═══════════════════════════════════════════════════════════════════════
     // Self-service email change
     // ═══════════════════════════════════════════════════════════════════════
-    mountEmailChangeRoutes({ router, config, ops, parseBody, requireLiveSession, limiters, currentPasswordLimiter });
+    mountEmailChangeRoutes({ router, config, ops, parseBody, requireLiveSession, limiters, currentPasswordLimiter: proof.attempts });
 
     mountSessionRoutes({
         router,
@@ -2000,7 +2039,8 @@ aal: sessionAal };
         buildAuthResponse,
         createSessionAndTokens,
         applyTransformHook,
-        requireLiveSession
+        requireLiveSession,
+        proof
     });
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -2049,6 +2089,7 @@ aal: sessionAal };
             ops,
             parseBody,
             requireLiveSession,
+            proof,
             buildAuthResponse,
             createSessionAndTokens,
             applyTransformHook

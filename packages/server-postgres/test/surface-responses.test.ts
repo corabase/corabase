@@ -181,7 +181,7 @@ async function authRoutes(stand: SurfaceStand, ask: ReturnType<typeof recorder>)
     await ask(STEP, "POST /api/auth/register 201", "/api/auth/register", { json: { email: "mfa@example.com", password: PASSWORD } });
     const first = await ask(STEP, "POST /api/auth/login 200", "/api/auth/login", { json: { email: "mfa@example.com", password: PASSWORD } });
     const factorToken = textAt(first, "tokens.accessToken");
-    const enrolled = await auth("POST /api/auth/mfa/enroll 201", "mfa/enroll", { token: factorToken, json: { friendlyName: "Phone" } });
+    const enrolled = await auth("POST /api/auth/mfa/enroll 201", "mfa/enroll", { token: factorToken, json: { friendlyName: "Phone", password: PASSWORD } });
     const factorId = textAt(enrolled, "factor.id");
     await auth("POST /api/auth/mfa/verify 200", "mfa/verify", { token: factorToken, json: { factorId, code: generateTotp(base32Decode(textAt(enrolled, "totp.secret"))) } });
     await auth("GET /api/auth/mfa/factors 200", "mfa/factors", { token: factorToken });

@@ -24,7 +24,7 @@ const listKeys = jest.fn<() => Promise<{ keys: ApiKeyMasked[] }>>();
 const createKey = jest.fn<(body: unknown) => Promise<unknown>>();
 const revokeKey = jest.fn<() => Promise<{ success: boolean }>>();
 const listPersonalKeys = jest.fn<() => Promise<{ keys: ApiKeyMasked[] }>>();
-const createPersonalKey = jest.fn<(body: unknown) => Promise<unknown>>();
+const createPersonalKey = jest.fn<(body: unknown, options?: { password?: string }) => Promise<unknown>>();
 const listScopes = jest.fn<() => Promise<unknown>>();
 const listRoles = jest.fn<() => Promise<unknown>>();
 
@@ -258,6 +258,53 @@ describe("my keys", () => {
         expect(createPersonalKey.mock.calls[0][0]).toEqual({ name: "My laptop", scopes: ["data:read"], expires_at: null });
         expect(createKey).not.toHaveBeenCalled();
         expect(await screen.findByText("rk_live_mine")).toBeTruthy();
+    });
+});
+
+describe("creating a personal key from a session that is not fresh", () => {
+    // The stubbed field keeps its label as an attribute.
+    const passwordField = () => document.querySelector<HTMLInputElement>(`input[type="password"][label="${en.current_password}"]`);
+    const refusal = (code: string, details?: { needs: string }) => Object.assign(new Error("Server words"), { code, details });
+
+    async function submitOne() {
+        render(<ApiKeysView/>);
+        fireEvent.click(await screen.findByText(en.studio_api_keys_tab_personal!));
+        fireEvent.click(await screen.findByText(en.studio_api_keys_new!));
+        await screen.findByText(en.studio_api_keys_scopes_offered_note!);
+        fireEvent.change(screen.getByPlaceholderText(en.studio_api_keys_field_name_placeholder!), { target: { value: "My laptop" } });
+        fireEvent.click(screen.getByText(en.studio_api_keys_create!));
+    }
+
+    it("asks for the current password when the server does, and creates the key with it", async () => {
+        createPersonalKey
+            .mockRejectedValueOnce(refusal("REAUTHENTICATION_REQUIRED", { needs: "password" }))
+            .mockRejectedValueOnce(refusal("INVALID_CREDENTIALS"))
+            .mockResolvedValueOnce({ key: { ...serviceKey({ kind: "personal", owner_uid: "u1" }), key: "rk_live_mine" } });
+        await submitOne();
+        expect(createPersonalKey.mock.calls[0][1]).toBeUndefined();
+
+        expect(await screen.findByText(en.studio_api_keys_needs_password!)).toBeTruthy();
+        fireEvent.change(passwordField()!, { target: { value: "nope" } });
+        fireEvent.click(screen.getByText(en.studio_api_keys_create!));
+        expect(await screen.findByText(en.auth_verify_email_wrong_password)).toBeTruthy();
+        expect(passwordField()!.value).toBe("");
+
+        fireEvent.change(passwordField()!, { target: { value: "right" } });
+        fireEvent.click(screen.getByText(en.studio_api_keys_create!));
+        expect(await screen.findByText("rk_live_mine")).toBeTruthy();
+        expect(createPersonalKey.mock.calls.slice(1).map(([body, options]) => [body, options])).toEqual(["nope", "right"].map(password => [
+            { name: "My laptop", scopes: ["data:read"], expires_at: null }, { password }
+        ]));
+    });
+
+    it.each([
+        ["an account without a password", refusal("REAUTHENTICATION_REQUIRED", { needs: "recent_sign_in" }), "studio_api_keys_needs_sign_in"],
+        ["a session without the second factor", refusal("AAL2_REQUIRED"), "studio_api_keys_needs_second_factor"]
+    ] as const)("tells %s to sign in again, with no field to fill", async (_who, error, key) => {
+        createPersonalKey.mockRejectedValueOnce(error);
+        await submitOne();
+        expect(await screen.findByText(en[key]!)).toBeTruthy();
+        expect(passwordField()).toBeNull();
     });
 });
 

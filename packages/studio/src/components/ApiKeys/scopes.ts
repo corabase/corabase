@@ -247,6 +247,23 @@ export interface KeyError {
     code: KeyErrorCode | null;
     /** The server's message, never re-worded. */
     message: string;
+    /** What the server asks the person for before it creates one, when that is why it refused. */
+    proof?: KeyProof;
+}
+
+/**
+ * A key works on after the session that made it is ended, so the server asks
+ * for the current password or a new sign-in first, and for the second factor
+ * of an account that has one.
+ */
+export type KeyProof = "password" | "wrong_password" | "sign_in" | "second_factor";
+
+function proofAskedFor(error: unknown, code: string | null): KeyProof | undefined {
+    if (code === "AAL2_REQUIRED") return "second_factor";
+    if (code === "INVALID_CREDENTIALS") return "wrong_password";
+    if (code !== "REAUTHENTICATION_REQUIRED") return undefined;
+    const details = typeof error === "object" && error !== null && "details" in error ? error.details : undefined;
+    return typeof details === "object" && details !== null && "needs" in details && details.needs === "password" ? "password" : "sign_in";
 }
 
 function codeOf(error: unknown): string | null {
@@ -260,9 +277,11 @@ function isKeyErrorCode(code: string | null): code is KeyErrorCode {
 
 export function readKeyError(error: unknown): KeyError {
     const code = codeOf(error);
+    const proof = proofAskedFor(error, code);
     return {
         code: isKeyErrorCode(code) ? code : null,
-        message: error instanceof Error ? error.message : String(error)
+        message: error instanceof Error ? error.message : String(error),
+        ...(proof ? { proof } : {})
     };
 }
 

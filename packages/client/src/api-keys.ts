@@ -102,11 +102,19 @@ export function createPersonalKeys(transport: Transport, options?: CreatePersona
         return transport.request<{ keys: ApiKeyMasked[] }>(keysPath, { method: "GET" });
     }
 
-    /** Create a key for this account. The full secret is included in the response. */
-    async function createKey(data: CreatePersonalKeyRequest): Promise<{ key: ApiKeyWithSecret }> {
+    /**
+     * Create a key for this account. The full secret is included in the response.
+     *
+     * The person has signed in within the last ten minutes, or gives the
+     * account's current `password`; otherwise this rejects with
+     * `REAUTHENTICATION_REQUIRED`, whose `details.needs` says what to ask for,
+     * or with `AAL2_REQUIRED` when the account has a second factor this
+     * session did not present.
+     */
+    async function createKey(data: CreatePersonalKeyRequest, options?: { password?: string }): Promise<{ key: ApiKeyWithSecret }> {
         return transport.request<{ key: ApiKeyWithSecret }>(keysPath, {
             method: "POST",
-            body: JSON.stringify(data)
+            body: JSON.stringify(options?.password ? { ...data, password: options.password } : data)
         });
     }
 

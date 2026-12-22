@@ -323,8 +323,24 @@ attach a provider whose email differs from the account's.
 
 Unlike sign-in, linking here does **not** require a verified email and does not
 require the emails to match — on sign-in the provider's email is the only
-evidence tying the identity to an account, whereas here the caller has already
-proven ownership by holding a valid session.
+evidence tying the identity to an account, whereas here the caller proves
+ownership: the provider signs in from then on, so a session alone is not
+enough. The account gives its current password; one without a password has
+signed in within the last 10 minutes. A guest is asked for nothing.
+
+```typescript
+// On the page: the SDK proves the password, then links.
+await client.auth.linkProvider("google", { idToken }, { password });
+
+// By redirect: prove it before leaving, keep the proof with the flow's `state`.
+const { linkProof } = await client.auth.startProviderLink("github", { password });
+sessionStorage.setItem("linkProof", linkProof);
+// …back from the provider, within 10 minutes and in the same session:
+await client.auth.linkProvider("github", { code, redirectUri }, { linkProof });
+```
+
+`startProviderLink` is `POST /api/auth/link/{provider}/start` with `{ password? }`.
+Refusals are under "What asks who is asking" below.
 
 - `409 IDENTITY_ALREADY_LINKED` if that provider identity belongs to another user.
 - Idempotent (`alreadyLinked: true`) if already linked to the caller.
@@ -523,7 +539,7 @@ Corabase supports Multi-Factor Authentication via TOTP (Time-based One-Time Pass
 
 ### MFA Flow
 
-1. **Enroll** — `POST /api/auth/mfa/enroll` returns a TOTP secret, URI (for QR), and — with the account's first factor only — 10 recovery codes.
+1. **Enroll** — `POST /api/auth/mfa/enroll` returns a TOTP secret, URI (for QR), and — with the account's first factor only — 10 recovery codes. The first factor asks for the current `password` (see "What asks who is asking" below).
 2. **Verify enrollment** — `POST /api/auth/mfa/verify` with a 6-digit TOTP code to confirm the factor.
 3. **Challenge on login** — Once an account has a verified factor, a sign-in (password, OAuth, magic link, OTP, …) issues **no session**: it answers `401 MFA_REQUIRED` with `details.mfaToken` and `details.factors`. Call `POST /api/auth/mfa/challenge` with `Authorization: Bearer <mfaToken>` (or a live session, to step it up).
 4. **Complete challenge** — `POST /api/auth/mfa/challenge/verify` with TOTP or recovery code, same bearer. Returns the session's tokens at `aal2`.
@@ -532,7 +548,7 @@ Corabase supports Multi-Factor Authentication via TOTP (Time-based One-Time Pass
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/auth/mfa/enroll` | Required | Start enrollment. Returns `{ factor, totp: { secret, uri, qrUri }, recoveryCodes }` (`201`); `recoveryCodes` is `null` once the account already has a verified factor. |
+| `POST` | `/api/auth/mfa/enroll` | Required | Start enrollment. Body: `{ friendlyName?, issuer?, password }`: the current password for the first factor; another factor needs an `aal2` session instead. Returns `{ factor, totp: { secret, uri, qrUri }, recoveryCodes }` (`201`); `recoveryCodes` is `null` once the account already has a verified factor. |
 | `POST` | `/api/auth/mfa/verify` | Required | Verify enrollment with `{ factorId, code }` (6-digit TOTP). |
 | `POST` | `/api/auth/mfa/recovery-codes` | `aal2` session | Replace the recovery codes with ten new ones. |
 | `POST` | `/api/auth/mfa/challenge` | `mfaToken` or session | Create challenge with `{ factorId }`. Returns `{ challengeId, factorId, expiresAt }`. Challenge expires in 5 minutes. |
@@ -625,7 +641,7 @@ A request the key lacks a scope for answers `403 SCOPE_MISSING` with `details.re
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/auth/keys` | The caller's own keys. |
-| `POST` | `/api/auth/keys` | `{ name, scopes, expires_at? }` — no `roles`, no `rate_limit` (400). |
+| `POST` | `/api/auth/keys` | `{ name, scopes, expires_at?, password? }` — no `roles`, no `rate_limit` (400). Needs a sign-in within the last 10 minutes, or the account's current `password`. |
 | `DELETE` | `/api/auth/keys/:id` | Revoke one of the caller's own. |
 | `GET` | `/api/auth/scopes` | Every scope this backend knows (`ScopeSummary[]`) and the ones the caller holds. |
 
@@ -765,7 +781,8 @@ All auth endpoints are mounted under `/api/auth`. Admin endpoints are under `/ap
 | `POST` | `/auth/change-email` | Required | Ask to move the account to another address. Body: `{ newEmail, password }`: a link goes to the new address, a notice to the current one. `password` is the current one; an account without one must have signed in within the last 10 minutes. See below. |
 | `POST` | `/auth/confirm-email-change` | No | Follow that link. Body: `{ token }`. Sessions stay; provider sign-ins the old address vouched for are detached (`removedProviders`). |
 | `POST` | `/auth/send-verification` | Required | Send email verification link. Requires email service. |
-| `POST` | `/auth/link/{provider}` | Required | Link an OAuth provider to the current account. Body: the provider's sign-in payload (e.g. `{ idToken }`). `409 IDENTITY_ALREADY_LINKED` if it belongs to another user. |
+| `POST` | `/auth/link/{provider}` | Required | Link an OAuth provider to the current account. Body: the provider's sign-in payload (e.g. `{ idToken }`), and the `linkProof` of the route below; an account without a password that signed in within the last 10 minutes needs none. `409 IDENTITY_ALREADY_LINKED` if it belongs to another user. |
+| `POST` | `/auth/link/{provider}/start` | Required | Show who is asking before a provider is linked. Body: `{ password? }`. Returns `{ linkProof, expiresAt }`, good for this session and provider for 10 minutes. |
 | `GET` | `/auth/sessions` | Required | List active sessions (refresh tokens). |
 | `DELETE` | `/auth/sessions` | Required | Revoke all sessions (remote logout). |
 | `DELETE` | `/auth/sessions/:id` | Required | Revoke a specific session. Also cancels a change of email address waiting on its link, which that session may have asked for. |
@@ -782,18 +799,30 @@ request replaces it. `client.auth.linkAnonymous()` returns what `signUp()` does:
 check `confirmationRequired` before reading `user`. Linking a provider that
 vouches for its address (`linkProvider`) upgrades the guest at once.
 
-**Changing the email address asks who is asking.** A session alone is not
-enough, since whoever moves the address can then reset the password. From the
-SDK: `client.auth.changeEmail(newEmail, { password })`. A refusal is
-`403 REAUTHENTICATION_REQUIRED` with `details.needs`:
+### What asks who is asking
+
+A session alone is not enough for what would outlast it: a stolen one could
+otherwise be made into lasting access.
+
+| Action | SDK | Needs |
+|---|---|---|
+| Change the email address | `client.auth.changeEmail(newEmail, { password })` | the current password; without one, a sign-in within 10 minutes |
+| Turn on the first second factor | `client.auth.mfa.enroll({ password })` | the same |
+| Link a provider | `client.auth.linkProvider(id, payload, { password })` | the same |
+| Create a personal API key | `client.personalKeys.createKey(data, { password })` | a sign-in within 10 minutes, or the current password |
+| Approve a device (`cora auth login`) | `client.auth.approveDeviceLogin(code, { password })` | the same |
+
+Try the call, and ask when it is refused with `403 REAUTHENTICATION_REQUIRED`:
+only the server knows whether the account has a password. `details.needs`:
 
 | `details.needs` | Ask the person for |
 |---|---|
 | `"password"` | their current password, then call again with it (a wrong one is `401 INVALID_CREDENTIALS`) |
-| `"recent_sign_in"` | a new sign-in: the account has no password, and this session began more than 10 minutes ago. A token refresh does not count, nor does a device sign-in |
+| `"recent_sign_in"` | a new sign-in: the account has no password, and this session began more than 10 minutes ago. A token refresh does not count; a device sign-in counts only for creating a key |
 
 An account with a verified second factor also needs a session that presented it
-(`403 AAL2_REQUIRED`). Attempts count with those on `/auth/change-password`: 10
+(`403 AAL2_REQUIRED`). So does connecting an MCP client: the consent page asks
+for the code when the session has not given it. Password attempts count with those on `/auth/change-password`: 10
 per account every 15 minutes, together.
 
 ### Auth Response Format

@@ -657,7 +657,13 @@ withEmail: false }); // Hack to pass empty list of providers
     describe("POST /auth/link/google", () => {
         async function linkRequest(uid: string, idToken: string) {
             const req = json({ idToken });
-            return { ...req, headers: { ...req.headers, ...(await authHeader(uid)) } };
+            // Signed in a moment ago, with no password: a link asks for nothing more.
+            mockAuthRepo.getUserById.mockResolvedValue(mockUser({ id: uid, passwordHash: null }));
+            mockAuthRepo.listRefreshTokensForUser.mockResolvedValue([{
+                id: "t", uid, tokenHash: "h", expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(), sessionId: "s", sessionStartedAt: new Date()
+            }]);
+            const token = await generateAccessToken(uid, ["editor"], "aal1", undefined, false, "s");
+            return { ...req, headers: { ...req.headers, Authorization: `Bearer ${token}` } };
         }
 
         it("requires authentication", async () => {

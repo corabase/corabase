@@ -2341,6 +2341,9 @@ export interface CorabaseTranslations {
     studio_api_keys_error_unknown_scope_target?: string;
     studio_api_keys_error_key_management_scope?: string;
     studio_api_keys_error_generic?: string;
+    studio_api_keys_needs_password?: string;
+    studio_api_keys_needs_sign_in?: string;
+    studio_api_keys_needs_second_factor?: string;
     /** Built-in scopes, keyed by the scope: `data:read` → `studio_scope_data_read_label` / `_description`. */
     studio_scope_data_read_label?: string;
     studio_scope_data_read_description?: string;

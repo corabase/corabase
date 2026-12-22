@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { createCorabaseClient, type AuthStorage } from "@corabase/client";
 import { configureJwt } from "../src/auth/jwt";
+import { base32Decode, generateTotp } from "../src/auth/mfa";
 import type { HonoEnv } from "../src/api/types";
 import { createOAuthRoutes, grantIdentityFromRepository } from "../src/mcp/oauth-routes";
 import { mountConsentPage } from "./helpers/consent-page-dom";
@@ -67,14 +68,18 @@ async function browserWorld() {
     });
     const { client_id: clientId } = await registration.json() as { client_id: string };
     const clock = { ahead: 0 };
+    const authorizeQuery = () => new URLSearchParams({
+        response_type: "code", client_id: clientId, redirect_uri: REDIRECT, resource: `${ORIGIN}/mcp`,
+        code_challenge: createHash("sha256").update(VERIFIER).digest("base64url"), code_challenge_method: "S256"
+    });
     const openConsent = async () => {
-        const res = await app.request(`/api/oauth/authorize?${new URLSearchParams({
-            response_type: "code", client_id: clientId, redirect_uri: REDIRECT, resource: `${ORIGIN}/mcp`,
-            code_challenge: createHash("sha256").update(VERIFIER).digest("base64url"), code_challenge_method: "S256"
-        })}`);
+        const res = await app.request(`/api/oauth/authorize?${authorizeQuery()}`);
         const html = await res.text();
         const send = async ({ url, init }: { url: string; init: Record<string, unknown> }) => {
-            const answer = await request(url, { method: "POST", headers: init.headers as Record<string, string>, body: String(init.body) });
+            const answer = await request(url, {
+                method: String(init.method ?? "GET"), headers: init.headers as Record<string, string>,
+                ...(init.body === undefined ? {} : { body: String(init.body) })
+            });
             const text = await answer.text();
             return { status: answer.status, body: text ? JSON.parse(text) : null };
         };
@@ -99,8 +104,22 @@ async function browserWorld() {
             }
         };
     };
+    /** Post an Allow with this session, past the page's script; where it redirects to. */
+    const decide = async (sessionToken: string): Promise<string> => {
+        const page = await app.request(`/api/oauth/authorize?${authorizeQuery()}`);
+        const res = await app.request("/api/oauth/authorize/decision", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+                request_token: /name="request_token" value="([^"]+)"/.exec(await page.text())?.[1] ?? "",
+                session_token: sessionToken,
+                decision: "allow"
+            })
+        });
+        return res.headers.get("location") ?? "";
+    };
     return {
-        world, storage, clientStorage, fetch: request, clock, tab, openConsent,
+        decide, world, storage, clientStorage, fetch: request, clock, tab, openConsent,
         setOnline: (value: boolean) => { online = value; }
     };
 }
@@ -118,6 +137,52 @@ describe("consenting as the account signed in through the refresh cookie", () =>
 
         const reloaded = await (await browser.tab()).auth.refreshSession();
         expect(reloaded.user.uid).toBe(user.uid);
+    });
+
+    it("asks a session without the account's second factor for its code, and grants once it is given", async () => {
+        const browser = await browserWorld();
+        const { user, tokens } = await browser.world.member("ada@example.com");
+        const client = await browser.tab();
+        await client.auth.signInWithEmail("ada@example.com", MEMBER_PASSWORD);
+        // Turned on in this session, which stays one that never presented it.
+        const { factor, totp } = await client.auth.mfa.enroll({ password: MEMBER_PASSWORD });
+        const secret = base32Decode(totp.secret);
+        await client.auth.mfa.verify(factor.id, generateTotp(secret));
+
+        // Posted by hand, past the page.
+        expect(await browser.decide(tokens.accessToken)).toMatch(/error=access_denied.*second\+factor/);
+
+        const page = await browser.openConsent();
+        await page.submit();
+        expect(await page.granted()).toBeNull();
+        expect([page.el("mfa").hidden, page.el("mfa_code").required, page.el("error").textContent]).toEqual([false, true, ""]);
+        const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 30_000);
+        try {
+            page.el("mfa_code").value = generateTotp(secret);
+        } finally {
+            clock.mockRestore();
+        }
+        await page.submit();
+        expect(await page.granted()).toBe(user.uid);
+    });
+
+    it("leaves the code step for another account when asked to", async () => {
+        const browser = await browserWorld();
+        const { user } = await browser.world.member("ada@example.com");
+        const bob = await browser.world.member("bob@example.com");
+        await (await browser.tab()).auth.signInWithEmail("ada@example.com", MEMBER_PASSWORD);
+        const repo = browser.world.store.repo();
+        await repo.verifyMfaFactor((await repo.createMfaFactor(user.uid, "totp", "secret")).id);
+
+        const page = await browser.openConsent();
+        await page.submit();
+        expect(page.el("mfa").hidden).toBe(false);
+        page.click("other");
+        expect([page.el("mfa").hidden, page.el("mfa_code").required, page.el("signin").hidden, page.el("allow").textContent]).toEqual([true, false, false, "Allow"]);
+        page.el("email").value = "bob@example.com";
+        page.el("password").value = MEMBER_PASSWORD;
+        await page.submit();
+        expect(await page.granted()).toBe(bob.user.uid);
     });
 
     it("asks for a sign-in when there is none", async () => {

@@ -525,7 +525,7 @@ export interface AuthLimiters {
     recipientEmail: MiddlewareHandler<HonoEnv>;
     /** Verification mail for a signed-in caller: 5 per 15 minutes per account. See {@link verificationEmailLimiter}. */
     verificationEmail: MiddlewareHandler<HonoEnv>;
-    /** Another limiter that counts where these do, under its own name. */
+    /** Another limiter that counts where these do, under its own name. Two of one name share its count. */
     named(options: NamedRateLimiterOptions): MiddlewareHandler<HonoEnv>;
 }
 
@@ -534,10 +534,18 @@ export interface AuthLimiters {
  *
  * With `store` — a shared one: SQL, or what the operator passed as
  * `rateLimit.store` — every limiter counts there under its own name, so the
- * replicas of one deployment agree. Without one each limiter counts in its own
+ * replicas of one deployment agree. Without one each name counts in its own
  * memory.
  */
 export function createAuthLimiters(store?: RateLimitStore): AuthLimiters {
+    const memory = new Map<string, RateLimitStore>();
+    const memoryFor = (name: string, windowMs: number): RateLimitStore => {
+        const existing = memory.get(name);
+        if (existing) return existing;
+        const created = new MemoryRateLimitStore(windowMs);
+        memory.set(name, created);
+        return created;
+    };
     const named = (options: NamedRateLimiterOptions): MiddlewareHandler<HonoEnv> => {
         const windowMs = options.windowMs ?? 15 * 60 * 1000;
         return createRateLimiter({
@@ -545,7 +553,7 @@ export function createAuthLimiters(store?: RateLimitStore): AuthLimiters {
             windowMs,
             store: store
                 ? { hit: (key, window, limit) => store.hit(`${options.name}:${key}`, window, limit) }
-                : new MemoryRateLimitStore(windowMs)
+                : memoryFor(options.name, windowMs)
         });
     };
     return {

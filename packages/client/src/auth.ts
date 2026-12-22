@@ -1548,6 +1548,25 @@ password })
     }
 
     /**
+     * Before sending the person to a provider to link it: show that it is
+     * them, while the page that asked for the password is still there.
+     *
+     * Answers a `linkProof` for {@link linkProvider}, good for this session
+     * and this provider until `expiresAt`, ten minutes on. Keep it with the
+     * flow's `state` across the redirect (in `sessionStorage`). It links
+     * nothing by itself.
+     *
+     * Rejects as {@link linkProvider} does, and with `INVALID_CREDENTIALS` for
+     * a wrong password.
+     */
+    async function startProviderLink(providerId: string, options?: { password?: string }) {
+        return transport.request<{ linkProof: string; expiresAt: string }>(`${authPath}/link/${providerId}/start`, {
+            method: "POST",
+            body: JSON.stringify(options?.password ? { password: options.password } : {})
+        });
+    }
+
+    /**
      * Link an OAuth provider to the **currently signed-in** account.
      *
      * Use this when `signIn*` failed with `EMAIL_NOT_VERIFIED` — an account
@@ -1565,14 +1584,26 @@ password })
      * attached to a different user. Succeeds idempotently (`alreadyLinked:
      * true`) if it is already attached to the current one.
      *
+     * The provider signs in from then on, so the server asks who is asking:
+     * pass the account's current `password`. An account without one links
+     * within ten minutes of signing in. Otherwise this rejects with
+     * `REAUTHENTICATION_REQUIRED`, whose `details.needs` says which to ask
+     * for, or `AAL2_REQUIRED` when the account has a second factor this
+     * session did not present. A flow that leaves the page for the provider
+     * calls {@link startProviderLink} first, and passes its `linkProof` here.
+     *
      * From an anonymous session the link makes the guest an account: the
      * account's session replaces the guest's and `USER_UPDATED` is emitted.
+     * A guest is asked for nothing.
      */
     async function linkProvider(
         providerId: string,
-        payload: Record<string, unknown>
+        payload: Record<string, unknown>,
+        options?: { password?: string; linkProof?: string }
     ) {
         const asked = accountEpoch;
+        const linkProof = options?.linkProof
+            ?? (options?.password ? (await startProviderLink(providerId, { password: options.password })).linkProof : undefined);
         const result = await transport.request<{
             success: boolean;
             provider: string;
@@ -1588,7 +1619,7 @@ password })
             authPath + "/link/" + providerId,
             {
                 method: "POST",
-                body: JSON.stringify(payload),
+                body: JSON.stringify(linkProof ? { ...payload, linkProof } : payload),
                 headers: flowHeaders,
                 // A guest's link answers with its new session's refresh cookie.
                 credentials: authFlowMode === "cookie" ? "include" : undefined
@@ -1878,9 +1909,16 @@ refreshToken: session.refreshToken };
      * poll gets a session for it. Rejects with `DEVICE_LOGIN_EXPIRED` (410),
      * `DEVICE_LOGIN_DECIDED` (409), or `AAL2_REQUIRED` (403) when the account
      * has two-factor authentication on and this session did not use it.
+     *
+     * The person has signed in within the last ten minutes, or gives the
+     * account's current `password`; otherwise `REAUTHENTICATION_REQUIRED`
+     * (403), whose `details.needs` says what to ask for.
      */
-    async function approveDeviceLogin(userCode: string): Promise<void> {
-        await transport.request(`${authPath}/device/approve`, { method: "POST", body: JSON.stringify({ userCode }) });
+    async function approveDeviceLogin(userCode: string, options?: { password?: string }): Promise<void> {
+        await transport.request(`${authPath}/device/approve`, {
+            method: "POST",
+            body: JSON.stringify({ userCode, ...(options?.password ? { password: options.password } : {}) })
+        });
     }
 
     /** Deny a device sign-in: its next poll is told so, and it gets nothing. */
@@ -1977,8 +2015,14 @@ refreshToken: session.refreshToken };
          *
          * The factor is not usable until `verify` confirms the user's
          * authenticator produced a correct code from it.
+         *
+         * The first factor asks for the account's current `password`, or, on
+         * an account without one, a sign-in within the last ten minutes.
+         * Otherwise this rejects with `REAUTHENTICATION_REQUIRED`, whose
+         * `details.needs` says which. Another factor asks for the first
+         * (`AAL2_REQUIRED`).
          */
-        async enroll(options?: { friendlyName?: string; issuer?: string }) {
+        async enroll(options?: { friendlyName?: string; issuer?: string; password?: string }) {
             return transport.request<{
                 factor: { id: string; factorType: string; friendlyName?: string };
                 totp: { secret: string; uri: string; qrUri: string };
@@ -2297,6 +2341,7 @@ refreshToken: session.refreshToken };
         resetPasswordForEmail,
         resetPassword,
         changePassword,
+        startProviderLink,
         linkProvider,
         sendVerificationEmail,
         verifyEmail,

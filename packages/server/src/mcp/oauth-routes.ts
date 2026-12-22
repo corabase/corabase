@@ -126,6 +126,8 @@ export interface McpGrantIdentity {
      * and which of the account's sign-ins are still live.
      */
     revocation?: Pick<AuthRepository, "getTokensValidAfter" | "getAccountAccessState">;
+    /** Whether the account signs in with a second factor, which consenting then needs too. */
+    hasSecondFactor?(uid: string): Promise<boolean>;
 }
 
 /**
@@ -136,7 +138,7 @@ export interface McpGrantIdentity {
  * watermark from, so a grant is held to what a session is held to.
  */
 export function grantIdentityFromRepository(
-    repo: Partial<Pick<AuthRepository, "getUserById" | "getUserRoleIds" | "getTokensValidAfter" | "getAccountAccessState">> | undefined
+    repo: Partial<Pick<AuthRepository, "getUserById" | "getUserRoleIds" | "getTokensValidAfter" | "getAccountAccessState" | "hasVerifiedMfaFactors">> | undefined
 ): McpGrantIdentity | undefined {
     const getUser = repo?.getUserById?.bind(repo);
     const getRoles = repo?.getUserRoleIds?.bind(repo);
@@ -147,7 +149,8 @@ export function grantIdentityFromRepository(
             const user = await getUser(uid);
             return user && !user.disabled ? getRoles(uid) : null;
         },
-        revocation: repo
+        revocation: repo,
+        hasSecondFactor: repo.hasVerifiedMfaFactors?.bind(repo)
     };
 }
 
@@ -438,6 +441,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             mfaChallengeUrl: `${config.authBasePath}/mfa/challenge`,
             refreshUrl: `${config.authBasePath}/refresh`,
             mfaVerifyUrl: `${config.authBasePath}/mfa/challenge/verify`,
+            mfaFactorsUrl: `${config.authBasePath}/mfa/factors`,
             redirectUri,
             decisionUrl: `${c.req.path}/decision`,
             resource: canonicalResource(c),
@@ -496,6 +500,18 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             return c.redirect(
                 errorRedirect(request.redirectUri, "access_denied",
                     "A guest session cannot connect an application. Sign in with an account.",
+                    request.state, issuer(c)),
+                302
+            );
+        }
+
+        // A grant works on after the session that made it is ended, so an
+        // account with a second factor makes one only by presenting it. The
+        // page asks for the code; this is what holds a request sent past it.
+        if (session.aal !== "aal2" && await config.identity?.hasSecondFactor?.(session.uid)) {
+            return c.redirect(
+                errorRedirect(request.redirectUri, "access_denied",
+                    "This account has two-factor authentication on. Sign in with the second factor to connect an application.",
                     request.state, issuer(c)),
                 302
             );

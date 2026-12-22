@@ -2,6 +2,7 @@ import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals
 import { createAuth, createMemoryStorage, createCookieStorage, CorabaseSession, AuthChangeEvent } from "../src/auth";
 import type { CorabaseSession as TypesCorabaseSession, User } from "@corabase/types";
 import { AUTH_FLOW_HEADER } from "@corabase/types";
+import { createPersonalKeys } from "../src/api-keys";
 import { Transport, CorabaseApiError } from "../src/transport";
 import { createMockTransport as createSharedMockTransport, type RequestAnswer } from "./support/fake-transport";
 import { jsonResponse } from "./support/responses";
@@ -993,6 +994,66 @@ message: "Sent" });
             expect(result.session?.accessToken).toBe("access-2");
             expect(auth.getSession()?.accessToken).toBe("access-2");
             auth.stopAutoRefresh();
+        });
+    });
+
+    describe("What a stolen session could make last", () => {
+        const refusal = Object.assign(new Error("Enter your current password"), { code: "REAUTHENTICATION_REQUIRED", details: { needs: "password" } });
+
+        it("mfa.enroll and approveDeviceLogin send the password they are given, and pass on what a refusal asks for", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockRequest.mockResolvedValue({});
+            await auth.mfa.enroll({ friendlyName: "Phone", password: "pw" });
+            await auth.approveDeviceLogin("ABCD-EFGH", { password: "pw" });
+            await auth.approveDeviceLogin("ABCD-EFGH");
+            expect(mockRequest.mock.calls.map(([path, init]) => [path, JSON.parse(String(init?.body))])).toEqual([
+                ["/auth/mfa/enroll", { friendlyName: "Phone", password: "pw" }],
+                ["/auth/device/approve", { userCode: "ABCD-EFGH", password: "pw" }],
+                ["/auth/device/approve", { userCode: "ABCD-EFGH" }]
+            ]);
+
+            mockRequest.mockReset();
+            mockRequest.mockRejectedValue(refusal);
+            await expect(auth.mfa.enroll()).rejects.toBe(refusal);
+            await expect(auth.approveDeviceLogin("ABCD-EFGH")).rejects.toBe(refusal);
+        });
+
+        it("startProviderLink trades the password for a proof the link is made with", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            const proof = { linkProof: "proof-1", expiresAt: "2026-10-03T10:00:00.000Z" };
+            mockRequest.mockResolvedValueOnce(proof);
+            expect(await auth.startProviderLink("github", { password: "pw" })).toEqual(proof);
+            expect(mockRequest).toHaveBeenLastCalledWith("/auth/link/github/start", { method: "POST", body: JSON.stringify({ password: "pw" }) });
+
+            mockRequest.mockResolvedValueOnce({ success: true });
+            await auth.linkProvider("github", { code: "c" }, { linkProof: "proof-1" });
+            const [path, init] = mockRequest.mock.lastCall!;
+            expect([path, JSON.parse(String(init?.body))]).toEqual(["/auth/link/github", { code: "c", linkProof: "proof-1" }]);
+        });
+
+        it("linkProvider with a password proves it first, and links nothing when that is refused", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockRequest.mockResolvedValueOnce({ linkProof: "proof-2", expiresAt: "2026-10-03T10:00:00.000Z" }).mockResolvedValueOnce({ success: true });
+            await auth.linkProvider("google", { idToken: "t" }, { password: "pw" });
+            expect(mockRequest.mock.calls.map(([path, init]) => [path, JSON.parse(String(init?.body))])).toEqual([
+                ["/auth/link/google/start", { password: "pw" }],
+                ["/auth/link/google", { idToken: "t", linkProof: "proof-2" }]
+            ]);
+
+            mockRequest.mockReset();
+            mockRequest.mockRejectedValueOnce(refusal);
+            await expect(auth.linkProvider("google", { idToken: "t" }, { password: "no" })).rejects.toBe(refusal);
+            expect(mockRequest).toHaveBeenCalledTimes(1);
+        });
+
+        it("a personal key is created with the password beside what it may do", async () => {
+            mockRequest.mockResolvedValue({ key: {} });
+            const keys = createPersonalKeys(transport);
+            await keys.createKey({ name: "ci", scopes: [] }, { password: "pw" });
+            await keys.createKey({ name: "ci", scopes: [] });
+            expect(mockRequest.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+                { name: "ci", scopes: [], password: "pw" }, { name: "ci", scopes: [] }
+            ]);
         });
     });
 

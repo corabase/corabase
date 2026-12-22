@@ -380,7 +380,8 @@ describe("the consent screen's promise", () => {
         // The consent page must never send a password to the OAuth surface.
         const { app } = buildApp();
         const { html } = await authorize(app);
-        // Every request goes through one `post(url, …)` helper. The MFA step
+        // Every request goes through one helper, `request`, by way of `post(url, …)` but for the
+        // one that reads which factors a signed-in account has. The MFA step
         // (an account with a second factor) adds the two existing challenge
         // routes, which take a code and the pending token — never the password.
         const targets = [...html.matchAll(/post\((\"[^\"]+\")/g)].map(m => JSON.parse(m[1]));
@@ -389,6 +390,9 @@ describe("the consent screen's promise", () => {
         const passwordPosts = [...html.matchAll(/post\((\"[^\"]+\")[^\n]*password\.value/g)].map(m => JSON.parse(m[1]));
         expect(passwordPosts).toEqual(["/api/auth/login"]);
         expect(html.match(/password\.value/g)).toHaveLength(1);
+        expect([...html.matchAll(/ request\(([^)]*)\)/g)].map(m => m[1])).toEqual([
+            "\"POST\", url, body, bearer, options", "method, url, body, bearer, options", "\"GET\", factorsUrl, undefined, token"
+        ]);
     });
 
     it("tells search engines not to index it", async () => {

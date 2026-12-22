@@ -13,7 +13,7 @@
 
 import { DEFAULT_STORAGE_SOURCE_KEY, isBuiltInScope, type ScopeSummary } from "@corabase/types";
 
-import type { HeldScope, KeyErrorCode, ScopePlane } from "./scopes";
+import type { HeldScope, KeyErrorCode, KeyProof, ScopePlane } from "./scopes";
 
 /** The panel's `t`, from `useTranslation()`. */
 export type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -89,6 +89,16 @@ export function heldScopeLine(t: Translate, held: HeldScope): string {
         ? everyTargetLabel(t, held.targetKind ?? "")
         : held.targets.map(target => targetLabel(t, held.targetKind, target)).join(", ");
     return `${held.label} — ${reach}`;
+}
+
+/** What the person does before the server creates the key. */
+export function keyProofText(t: Translate, proof: KeyProof): string {
+    switch (proof) {
+        case "password": return t("studio_api_keys_needs_password");
+        case "wrong_password": return t("auth_verify_email_wrong_password");
+        case "sign_in": return t("studio_api_keys_needs_sign_in");
+        case "second_factor": return t("studio_api_keys_needs_second_factor");
+    }
 }
 
 /** The title over a refused create; the server's own message goes underneath. */

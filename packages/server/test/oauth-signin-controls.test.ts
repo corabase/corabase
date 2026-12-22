@@ -128,11 +128,16 @@ function signIn(app: Hono<HonoEnv>, redirectUri = REDIRECT) {
 
 /** `POST /auth/link/<provider>`, as the signed-in owner of `user-1`. */
 async function link(app: Hono<HonoEnv>, redirectUri = REDIRECT) {
+    // Signed in a moment ago, with no password: a link asks for nothing more.
+    repo.getUserById.mockResolvedValue(mockUser({ id: "user-1", passwordHash: null }));
+    repo.listRefreshTokensForUser.mockResolvedValue([{
+        id: "t", uid: "user-1", tokenHash: "h", expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(), sessionId: "s", sessionStartedAt: new Date()
+    }]);
     return app.request("/auth/link/acme", {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${await generateAccessToken("user-1", [])}`
+            Authorization: `Bearer ${await generateAccessToken("user-1", [], "aal1", undefined, false, "s")}`
         },
         body: JSON.stringify({ code: "auth-code", redirectUri })
     });

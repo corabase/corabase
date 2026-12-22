@@ -44,6 +44,7 @@ import { logger } from "../utils/logger";
 import type { ResolvedAuthHooks } from "./auth-hooks";
 import type { DeviceLoginRecord, DeviceLoginStore } from "./device-login-store";
 import { requestClientAddress, type AuthLimiters } from "./rate-limiter";
+import type { AccountProof } from "./reauthentication";
 import type { AuthModuleConfig, CreateSessionAndTokens } from "./routes";
 
 /** How long a pending device sign-in lives: RFC 8628's example, and long enough to sign in from scratch. */
@@ -125,6 +126,7 @@ export function mountDeviceLoginRoutes(deps: {
     ops: ResolvedAuthHooks;
     parseBody: <T>(schema: z.ZodSchema<T>, body: unknown) => T;
     requireLiveSession: MiddlewareHandler<HonoEnv>;
+    proof: AccountProof;
     buildAuthResponse: (
         user: { id: string; email: string; displayName?: string | null; photoUrl?: string | null; emailVerified?: boolean; isAnonymous?: boolean; metadata?: Record<string, unknown> | null },
         roleIds: string[],
@@ -140,7 +142,7 @@ export function mountDeviceLoginRoutes(deps: {
         uid: string
     ) => Promise<AuthResponsePayload>;
 }): void {
-    const { router, config, deviceLogin, limiters, ops, parseBody, requireLiveSession, buildAuthResponse, createSessionAndTokens, applyTransformHook } = deps;
+    const { router, config, deviceLogin, limiters, ops, parseBody, requireLiveSession, proof, buildAuthResponse, createSessionAndTokens, applyTransformHook } = deps;
     const { authRepo } = config;
     const { store, verificationUrl } = deviceLogin;
     const pollLimiter = limiters.named(DEVICE_POLL_LIMIT);
@@ -311,19 +313,22 @@ export function mountDeviceLoginRoutes(deps: {
         return c.json(describe(record));
     });
 
-    /** POST /auth/device/approve — give the device a session for this account. */
-    router.post("/device/approve", limiters.strict, requireLiveSession, async (c) => {
+    /**
+     * POST /auth/device/approve { userCode, password? } — give the device a
+     * session for this account.
+     *
+     * That session outlives the one that approves it, so the person shows who
+     * they are: by the sign-in this page usually follows, or by the current
+     * password. A device's own session does not count as a sign-in, or one
+     * approval would lead to the next for as long as anyone liked.
+     */
+    router.post("/device/approve", limiters.strict, requireLiveSession, proof.require({
+        action: "approve this device",
+        recentSignInIsEnough: true
+    }), async (c) => {
         const caller = signedInCaller(c);
         const code = userCodeOf(parseBody(decideSchema, await c.req.json()).userCode);
         await requirePending(code);
-
-        if (caller.aal !== "aal2" && typeof authRepo.hasVerifiedMfaFactors === "function"
-            && await authRepo.hasVerifiedMfaFactors(caller.uid)) {
-            throw ApiError.forbidden(
-                "This account has two-factor authentication on. Sign in again with your second factor, then approve the device.",
-                "AAL2_REQUIRED"
-            );
-        }
 
         if (!(await store.decide(code, { approve: true, uid: caller.uid, aal: caller.aal }))) {
             // Decided or expired between the check and the write.

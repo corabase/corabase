@@ -140,7 +140,7 @@ export function mountEmailChangeRoutes(opts: EmailChangeRoutesConfig): void {
                 "AAL2_REQUIRED"
             );
         }
-        await assertReauthenticated({ authRepo, ops, user, session, password });
+        await assertReauthenticated({ authRepo, ops, user, session, password, rule: { action: "change this account's email address" } });
         await next();
     };
 

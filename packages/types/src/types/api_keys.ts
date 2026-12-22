@@ -148,7 +148,12 @@ export interface ApiKeysAPI {
 /** The signed-in person's own keys, when the app enables them. @group Models */
 export interface PersonalKeysAPI {
     listKeys(): Promise<{ keys: ApiKeyMasked[] }>;
-    createKey(data: CreatePersonalKeyRequest): Promise<{ key: ApiKeyWithSecret }>;
+    /**
+     * `password` is the account's current one. It is needed unless the person
+     * signed in within the last ten minutes: the refusal is
+     * `REAUTHENTICATION_REQUIRED`, and its `details.needs` says what to ask for.
+     */
+    createKey(data: CreatePersonalKeyRequest, options?: { password?: string }): Promise<{ key: ApiKeyWithSecret }>;
     revokeKey(id: string): Promise<{ success: boolean }>;
     /** Every scope the backend knows, described, and the ones the caller holds. */
     listScopes(): Promise<{ scopes: ScopeSummary[]; held: string[] }>;

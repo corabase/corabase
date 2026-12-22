@@ -108,6 +108,12 @@ message: RBAC_403 }, "Deploy failed");
         expect(summary.code).toBe("http_502");
     });
 
+    it.each(["REAUTHENTICATION_REQUIRED", "AAL2_REQUIRED"])("says how to sign in again when the server answers %s", (code) => {
+        const summary = summarizeError({ status: 403, code, message: "Sign in again" }, "Failed to create the token");
+        expect(summary.hint).toBe("Run `cora cloud login` to sign in again, then this command within 10 minutes.");
+        expect(summarizeError({ status: 403, code: "FORBIDDEN", message: "No" }, "Failed").hint).toBeUndefined();
+    });
+
     it("keeps a plain message intact", () => {
         const summary = summarizeError({ status: 404,
 message: "Project not found" }, "Failed to load status");

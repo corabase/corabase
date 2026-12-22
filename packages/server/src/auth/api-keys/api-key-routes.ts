@@ -17,6 +17,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { AccessModel } from "@corabase/types";
 import { ApiError, errorHandler } from "../../api/errors";
 import { createRequireAuth } from "../middleware";
+import type { AccountProof } from "../reauthentication";
 import { accessOf, requireScopeByMethod } from "../access";
 import { getScopes } from "../../functions/context";
 import type { HonoEnv } from "../../api/types";
@@ -239,6 +240,14 @@ export interface PersonalKeyRouteOptions {
     accessModel?: () => AccessModel;
     /** See {@link ApiKeyRouteOptions.require}. */
     require?: MiddlewareHandler<HonoEnv>;
+    /**
+     * Ask who is creating a key: the second factor where the account has one,
+     * and a recent sign-in or the current password. A key works on after the
+     * session that made it is ended. Left out, a session is enough: for an
+     * auth adapter that keeps its accounts elsewhere, where there is no
+     * password or sign-in here to judge.
+     */
+    proof?: AccountProof;
 }
 
 /**
@@ -292,7 +301,14 @@ export function createPersonalKeyRoutes(options: PersonalKeyRouteOptions): Hono<
         return c.json({ keys });
     });
 
-    router.post("/", async (c) => {
+    const requireProof: MiddlewareHandler<HonoEnv> = options.proof?.require({
+        action: "create an API key",
+        recentSignInIsEnough: true,
+        // `cora login` signs a terminal in this way, and creates keys there.
+        deviceSignInCounts: true
+    }) ?? ((_c, next) => next());
+
+    router.post("/", requireProof, async (c) => {
         const body = await readBody(c);
         if (body.roles !== undefined) {
             throw ApiError.badRequest(

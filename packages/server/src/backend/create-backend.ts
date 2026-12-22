@@ -209,6 +209,7 @@ import { readOnlyAuthorizeData, storageRateLimitCost } from "../storage/routes";
 import type { ApiKeyStore } from "../auth/api-keys/api-key-store";
 import { createApiKeyStore } from "../auth/api-keys/api-key-store";
 import { createApiKeyRoutes, createPersonalKeyRoutes } from "../auth/api-keys/api-key-routes";
+import { createAccountProof } from "../auth/reauthentication";
 import { createApiKeyPreAuth, createFunctionScopeGuard, createTusScopeGuard, resolveApiKey } from "../auth/api-keys/api-key-middleware";
 import type { KeyTargets } from "../auth/api-keys/key-grant";
 import { createPlatformTokenPreAuth, platformTokensFromEnv } from "../auth/platform-token";
@@ -1611,21 +1612,6 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         })
         : undefined;
 
-    // Ahead of the adapter's auth router in the auth group, which is mounted on
-    // the prefix above this one and would otherwise see these requests first.
-    let personalKeyRouter: Hono<HonoEnv> | undefined;
-    if (apiKeyStore && surfaces.auth) {
-        personalKeyRouter = new Hono<HonoEnv>();
-        if (apiKeyPreAuth) personalKeyRouter.use("/*", apiKeyPreAuth);
-        personalKeyRouter.route("/", createPersonalKeyRoutes({
-            store: apiKeyStore,
-            enabled: personalKeysEnabled,
-            serviceKey: internalServiceKey,
-            targets: keyTargets,
-            ...adminGateIdentity,
-            ...requireCaller
-        }));
-    }
     const scopeRouter = createScopeRoutes({
         serviceKey: internalServiceKey,
         apiKeyPreAuth,
@@ -1661,6 +1647,27 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // limit on guessing a password.
     const authLimiters = createAuthLimiters(sharedRateLimitStore);
     const authConfigLimiter = authLimiters.named(AUTH_CONFIG_LIMIT);
+
+    // Ahead of the adapter's auth router in the auth group, which is mounted on
+    // the prefix above this one and would otherwise see these requests first.
+    let personalKeyRouter: Hono<HonoEnv> | undefined;
+    if (apiKeyStore && surfaces.auth) {
+        personalKeyRouter = new Hono<HonoEnv>();
+        if (apiKeyPreAuth) personalKeyRouter.use("/*", apiKeyPreAuth);
+        personalKeyRouter.route("/", createPersonalKeyRoutes({
+            store: apiKeyStore,
+            enabled: personalKeysEnabled,
+            serviceKey: internalServiceKey,
+            targets: keyTargets,
+            ...adminGateIdentity,
+            ...requireCaller,
+            // The built-in auth's accounts only: an app's own adapter keeps
+            // its passwords and sign-ins where nothing here can judge them.
+            proof: adminIdentityRepo && config.auth && !isAuthAdapter(config.auth)
+                ? createAccountProof({ authRepo: adminIdentityRepo, hooks: config.auth.hooks, limiters: authLimiters })
+                : undefined
+        }));
+    }
     const rateLimitConfig: DataRateLimitConfig | undefined =
         config.rateLimit?.enabled !== false
             ? { ...config.rateLimit, store: rateLimitStore, serviceKey: internalServiceKey }

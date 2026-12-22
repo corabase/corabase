@@ -62,6 +62,12 @@ export interface ConsentPageParams {
     mfaChallengeUrl: string;
     mfaVerifyUrl: string;
     /**
+     * The existing `GET /auth/mfa/factors`. A session this browser already has
+     * may be one that never presented the account's second factor, which the
+     * decision refuses; the page asks here, and takes the code first.
+     */
+    mfaFactorsUrl?: string;
+    /**
      * The existing `POST /auth/refresh`, on this same origin. It is how the
      * page finds the account this app's own frontend is signed in with, and
      * offers to consent as it, so that an account which signs in with Google
@@ -305,6 +311,7 @@ export function renderConsentPage(params: ConsentPageParams): string {
   var current = document.getElementById("current");
   var currentEmail = document.getElementById("current_email");
   var refreshUrl = ${JSON.stringify(params.refreshUrl ?? "")};
+  var factorsUrl = ${JSON.stringify(params.mfaFactorsUrl ?? "")};
 
   // Which press of Allow is being answered. A custom-scheme redirect leaves
   // this page open, and an answer can arrive after the person has changed
@@ -428,11 +435,19 @@ export function renderConsentPage(params: ConsentPageParams): string {
 
   document.getElementById("other").addEventListener("click", function () {
     attempt++;
+    // The code asked for was the other account's.
+    mfaToken = null;
+    mfa.hidden = true;
+    mfaCode.required = false;
+    mfaCode.value = "";
+    error.textContent = "";
+    allow.textContent = "Allow";
     show(null);
     email.focus();
   });
 
-  // Set once the password was accepted and the account answered MFA_REQUIRED.
+  // What the challenge is opened with: the pending token of a password that
+  // was accepted (MFA_REQUIRED), or the session this browser already has.
   var mfaToken = null;
   var factorId = null;
   var challengeId = null;
@@ -473,9 +488,12 @@ export function renderConsentPage(params: ConsentPageParams): string {
   // A body that is not JSON (a proxy's HTML error page) is a failure with no
   // message, not a parse error to print.
   function post(url, body, bearer, options) {
+    return request("POST", url, body, bearer, options);
+  }
+  function request(method, url, body, bearer, options) {
     var headers = Object.assign({ "Content-Type": "application/json" }, options && options.headers);
     if (bearer) headers.Authorization = "Bearer " + bearer;
-    return fetch(url, Object.assign({}, options, { method: "POST", headers: headers, body: JSON.stringify(body) }))
+    return fetch(url, Object.assign({}, options, { method: method, headers: headers, body: JSON.stringify(body) }))
       .then(function (res) {
         return res.json().then(
           function (b) { return { ok: res.ok, status: res.status, body: b }; },
@@ -529,19 +547,41 @@ export function renderConsentPage(params: ConsentPageParams): string {
         }
         factor = factor || factors[0];
         if (!factor) throw failure("This account needs a second factor, but has none this screen can use.");
-        mfaToken = details.mfaToken;
-        factorId = factor.id;
-        return openChallenge().then(function () {
-          signin.hidden = true;
-          email.required = false;
-          password.required = false;
-          mfa.hidden = false;
-          mfaCode.required = true;
-          allow.textContent = "Verify and allow";
-          mfaCode.focus();
-        });
+        return askForCode(details.mfaToken, factor.id);
       }
       throw failure(messageOf(r, "Sign-in failed"));
+    });
+  }
+
+  function askForCode(token, factor) {
+    mfaToken = token;
+    factorId = factor;
+    return openChallenge().then(function () {
+      signin.hidden = true;
+      email.required = false;
+      password.required = false;
+      mfa.hidden = false;
+      mfaCode.required = true;
+      allow.textContent = "Verify and allow";
+      mfaCode.focus();
+    }, function (err) {
+      // Nothing to answer: the next press starts over.
+      mfaToken = null;
+      throw err;
+    });
+  }
+
+  // Consent as the account signed in on this site. A session that never
+  // presented the account's second factor is asked for it here, as signing in
+  // would, since the decision refuses it otherwise.
+  function allowSignedIn(mine) {
+    return signedInToken(signedIn, mine).then(function (token) {
+      if (!factorsUrl || claimsOf(token).aal === "aal2") return finish(token, mine);
+      return request("GET", factorsUrl, undefined, token).then(function (r) {
+        if (mine !== attempt) return;
+        var verified = ((r.ok && r.body && r.body.factors) || []).filter(function (f) { return f.verified; });
+        return verified.length ? askForCode(token, verified[0].id) : finish(token, mine);
+      });
     });
   }
 
@@ -634,7 +674,7 @@ export function renderConsentPage(params: ConsentPageParams): string {
     allow.disabled = true;
 
     (mfaToken ? verifyCode(mine)
-      : signedIn ? signedInToken(signedIn, mine).then(function (token) { finish(token, mine); })
+      : signedIn ? allowSignedIn(mine)
       : signIn(mine))
       .then(function () { if (mine === attempt) allow.disabled = false; })
       .catch(function (err) {

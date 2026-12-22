@@ -116,8 +116,12 @@ function world(options: MemoryAuthStoreOptions = {}) {
         register: (password: string) => call("/auth/register", { email: VICTIM, password }),
         login: (password: string) => call("/auth/login", { email: VICTIM, password }),
         refresh: (refreshToken: string) => call("/auth/refresh", { refreshToken }),
-        linkProvider: (provider: string, accessToken: string) =>
-            call(`/auth/link/${provider}`, { code: "c", redirectUri: CALLBACK }, { Authorization: `Bearer ${accessToken}` }),
+        linkProvider: async (provider: string, accessToken: string, password: string) => {
+            const headers = { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` };
+            const started = await app.request(`/auth/link/${provider}/start`, { method: "POST", headers, body: JSON.stringify({ password }) });
+            const { linkProof } = await started.json() as { linkProof?: string };
+            return call(`/auth/link/${provider}`, { code: "c", redirectUri: CALLBACK, linkProof }, headers);
+        },
         /** The owner follows a link that was mailed to the address. */
         magicLink: async (uid: string) => {
             await store.repo().createMagicLinkToken(uid, hashToken("mailed-link"), new Date(Date.now() + 60_000));
@@ -300,7 +304,7 @@ describe("what the proof keeps", () => {
         // vouches for it, so that identity was never the attacker's.
         const w = world();
         const owner = await w.register(OWNER_PASSWORD);
-        expect((await w.linkProvider("google", owner.accessToken!)).status).toBe(200);
+        expect((await w.linkProvider("google", owner.accessToken!, OWNER_PASSWORD)).status).toBe(200);
 
         expect((await w.magicLink(owner.uid!)).status).toBe(200);
 
@@ -313,7 +317,7 @@ describe("what the proof keeps", () => {
         // vouch — for the attacker's address, which proves nothing here.
         const w = world();
         const attacker = await w.register(ATTACKER_PASSWORD);
-        expect((await w.linkProvider("github", attacker.accessToken!)).status).toBe(200);
+        expect((await w.linkProvider("github", attacker.accessToken!, ATTACKER_PASSWORD)).status).toBe(200);
 
         expect((await w.magicLink(attacker.uid!)).status).toBe(200);
 

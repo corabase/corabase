@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeAll, jest } from "@jest/globals";
 import { configureJwt } from "../src/auth/jwt";
 import { base32Decode, generateTotp } from "../src/auth/mfa";
-import { identityWorld } from "./helpers/identity-world";
+import { identityWorld, MEMBER_PASSWORD } from "./helpers/identity-world";
 import { authorize, buildApp, JWT_SECRET } from "./helpers/mcp-harness";
 
 jest.mock("../src/utils/logger", () => ({
@@ -23,7 +23,7 @@ describe("a signed-out access token", () => {
         const w = await identityWorld();
         const member = await w.member("mfa@corp.com");
         const token = member.tokens.accessToken;
-        const enrolled = await w.call("POST", "/auth/mfa/enroll", {}, token);
+        const enrolled = await w.call("POST", "/auth/mfa/enroll", { password: MEMBER_PASSWORD }, token);
         const factorId = enrolled.json.factor.id;
         const secret = base32Decode(enrolled.json.totp.secret);
         expect((await w.call("POST", "/auth/mfa/verify", { factorId, code: generateTotp(secret) }, token)).status).toBe(200);

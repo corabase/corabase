@@ -43,6 +43,7 @@ import chalk from "chalk";
 import { findProjectRoot, readEnvFile } from "./project";
 import { cliUserAgent } from "./version";
 import { runningBackend, serverUnreachableHint } from "./dev-server";
+import { signInAgainHint } from "./sign-in-again";
 
 /* ═══════════════════════════════════════════════════════════════
    Flags
@@ -763,7 +764,7 @@ export function failureOf(status: number, body: unknown, target: ProjectTarget, 
     const error = apiErrorOf(body);
     const what = error?.message ?? (typeof body === "string" && body.trim() ? body.trim().slice(0, 300) : `HTTP ${status}`);
     const code = error?.code ?? (status === 404 ? "not_found" : status === 401 ? "unauthenticated" : status === 403 ? "forbidden" : "error");
-    let hint: string | undefined;
+    let hint = signInAgainHint(code, "cora auth login");
     if (status === 401) {
         hint = target.credential === "service-key"
             ? `${target.label} did not accept CORABASE_SERVICE_KEY — is it this project's server?`

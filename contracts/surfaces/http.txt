@@ -216,6 +216,7 @@ POST /api/auth/find-user
 POST /api/auth/forgot-password
 POST /api/auth/keys
 POST /api/auth/link/:provider
+POST /api/auth/link/:provider/start
 POST /api/auth/login
 POST /api/auth/logout
 POST /api/auth/magic-link
