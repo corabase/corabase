@@ -688,7 +688,6 @@ export const it: CorabaseTranslations = {
 
     /** Editor image-bubble */
     alt_text: "Testo alternativo",
-    key_value_duplicate_key: "C'è già una voce con la chiave \"{{key}}\"",
     markdown_source_only: "L'editor visuale non può mostrare tutto questo testo, quindi si modifica come Markdown.",
     title: "Title",
 
@@ -2259,6 +2258,7 @@ export const it: CorabaseTranslations = {
     studio_rls_reapplied_on_start: "Corabase gestisce le policy di {{table}}. A ogni avvio del server, e a ogni `cora db push`, riattiva la Row Level Security su questa tabella e ricrea ogni policy che il progetto dichiara per essa. Una modifica fatta qui a una di quelle policy, o all'interruttore RLS, dura fino ad allora. Una policy che aggiungi con un nome tuo resta.",
     studio_rls_disable_reapplied: "Corabase gestisce {{table}}, quindi la Row Level Security viene riattivata al prossimo avvio del server o al prossimo `cora db push`.",
     studio_rls_nothing_changed: "Non è cambiato nulla, quindi non è stato salvato nulla.",
+    studio_rls_reload_rules: "Ricarica le regole",
 
 
     // ─── Studio: empty states that name a remedy ────────────────

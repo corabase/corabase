@@ -2,6 +2,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
     Node,
     Project,
@@ -297,8 +298,9 @@ export interface TableSourceProblem {
  * - `SCHEMA_EDIT_DOES_NOT_COMPILE` — the edit can be made, and the schema it
  *   leaves would not load: the problems say why.
  * - `SCHEMA_EDIT_STALE_FILE` — a file the edit rewrites changed on disk since
- *   the edit was prepared (an IDE save, another process): reload it and make
- *   the edit again.
+ *   the edit was prepared (an IDE save, another process), or the rule it
+ *   changes is not the one it says it `expected`: reload and make the edit
+ *   again.
  *
  * @group Schema
  */
@@ -1525,8 +1527,20 @@ async function declaredRules(workspace: Workspace, table: LocatedTable): Promise
     return Array.isArray(rls) ? plain(rls) : undefined;
 }
 
+/** A rule as it travels: without the members that are `undefined`. */
+const onTheWire = (rule: SecurityRule | undefined): unknown => (rule === undefined ? undefined : JSON.parse(JSON.stringify(rule)));
+
 async function writeRule(workspace: Workspace, patch: Extract<TablePatch, { op: "addRule" | "replaceRule" | "removeRule" }>): Promise<void> {
     const table = workspace.writable(patch.table);
+    if (patch.op !== "addRule" && patch.expected !== undefined) {
+        // A position names a rule only in the list it was read from.
+        const declared = (await declaredRules(workspace, table))?.[patch.index];
+        if (!isDeepStrictEqual(onTheWire(declared), onTheWire(patch.expected))) {
+            const message = `Rule ${patch.index} of table "${patch.table}" is no longer the rule this edit was made against: the rules changed since they were loaded. ` +
+                "Nothing was written: reload the rules and make the edit again.";
+            throw new TableSourceEditError("SCHEMA_EDIT_STALE_FILE", message, [{ table: patch.table, key: "rls", message }]);
+        }
+    }
     const rules = rulesOf(table);
     const elements = rules.getElements();
     const list = listShape(rules, elements);

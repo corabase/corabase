@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { postTablePatches } from "../src/components/RLSEditor/saveSecurityRules";
+import { isStaleEdit } from "../src/components/RLSEditor/saveRules";
 import { FakeResponse } from "./helpers/fakeResponse";
 
 /**
@@ -70,6 +71,18 @@ describe("postTablePatches", () => {
             patches: [{ op: "setRls", table: "posts", rls: "admin-only" }],
             getAuthToken: async () => null
         })).rejects.toThrow("Admin role required.");
+    });
+
+    it("carries the code, so an edit of rules that changed can be told from a failure", async () => {
+        captureRequest(new FakeResponse({
+            status: 409,
+            text: JSON.stringify({ error: { message: "The rules changed.", code: "SCHEMA_EDIT_STALE_FILE" } })
+        }));
+
+        const failure = await postTablePatches({ apiBase: "/api", patches: [] }).catch((e: unknown) => e);
+        expect(failure).toMatchObject({ message: "The rules changed.", code: "SCHEMA_EDIT_STALE_FILE" });
+        expect(isStaleEdit(failure)).toBe(true);
+        expect(isStaleEdit(new Error("The rules changed."))).toBe(false);
     });
 
     it("falls back to the status code when the body says nothing", async () => {

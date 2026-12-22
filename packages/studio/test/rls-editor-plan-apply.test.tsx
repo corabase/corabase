@@ -5,7 +5,7 @@ import { en } from "../../app/src/locales/en";
 import { FakeResponse } from "./helpers/fakeResponse";
 import React from "react";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { col, defineTable } from "@corabase/types";
 import type { SecurityRule, TablePatch } from "@corabase/types";
 import type { TableDescriptorsState } from "@corabase/app";
@@ -71,7 +71,7 @@ function served(rules: SecurityRule[]): TableDescriptorsState {
 let tables = served([]);
 
 /** Every snackbar the editor opened, so a refusal can be read back. */
-const snackbarOpen = jest.fn<(options: { type: string; message: string }) => void>();
+const snackbarOpen = jest.fn<(options: { type: string; message: string; action?: { label: string; onClick: () => void } }) => void>();
 
 /** One mapped table, and the SQL the editor's load path asks for. */
 const executeSql = jest.fn<(sql: string) => Promise<unknown>>(async (sql: string) => {
@@ -191,7 +191,7 @@ describe("the rule operations a save sends", () => {
         const { rlsEdit } = await import("../src/components/RLSEditor/saveRules");
         const edited: SecurityRule[] = [declared[0], { operations: ["insert", "update"], roles: ["editor", "reviewer"] }, declared[2]];
         expect(await rlsEdit(table, edited, never)).toEqual([
-            { op: "replaceRule", table: "posts", index: 1, rule: { operations: ["insert", "update"], roles: ["editor", "reviewer"] } }
+            { op: "replaceRule", table: "posts", index: 1, rule: { operations: ["insert", "update"], roles: ["editor", "reviewer"] }, expected: declared[1] }
         ]);
     });
 
@@ -567,7 +567,25 @@ describe("editing a policy declared in code", () => {
         // Renamed, and still `access: "public"`: the editor shows no USING for
         // a structured rule, and an untouched condition is not a change. One
         // rule replaced, by its position — nothing else rewritten.
-        expect(patches).toEqual([{ op: "replaceRule", table: "writers", index: 0, rule: { name: "public_read", operation: "select", access: "public" } }]);
+        expect(patches).toEqual([{ op: "replaceRule", table: "writers", index: 0, rule: { name: "public_read", operation: "select", access: "public" }, expected: { operation: "select", access: "public" } }]);
+    });
+
+    it("offers to load the rules again when they changed since they were loaded", async () => {
+        const reload = jest.fn();
+        tables = { ...served([{ operation: "select", access: "public" }]), reload };
+        const [generated] = getPolicyNamesForRule({ operation: "select", access: "public" }, "authors");
+        applyTablePatches.mockRejectedValueOnce(Object.assign(new Error("The rules changed."), { code: "SCHEMA_EDIT_STALE_FILE" }));
+
+        await editAndSave(generated, "public_read");
+
+        await waitFor(() => expect(errors()).toEqual(["The rules changed."]));
+        const { action } = snackbarOpen.mock.calls[0][0];
+        expect(action?.label).toBe(label("studio_rls_reload_rules"));
+        expect(reload).not.toHaveBeenCalled();
+        act(() => action?.onClick());
+        expect(reload).toHaveBeenCalledTimes(1);
+        // The form held the rule as it was.
+        expect(screen.queryByLabelText(label("studio_policy_name"))).toBeNull();
     });
 
     it("refuses one operation of a rule that covers several", async () => {

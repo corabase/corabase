@@ -232,6 +232,37 @@ describe("a rule written with code", () => {
     });
 });
 
+describe("the rule an edit was made against", () => {
+    const at = async (editor: TableSourceEditor): Promise<SecurityRule[]> =>
+        [...(await editor.compileCurrent()).descriptors.find(table => table.slug === "posts")!.rls.rules];
+
+    it("a stale tab's edit is refused as stale, and writes nothing", async () => {
+        const editor = open({});
+        const old = await at(editor);
+        await editor.apply([{ op: "removeRule", table: "posts", index: 0 }]);
+        const now = readSchemaFile(fixture!.dir, "posts.ts");
+        const tightened = old.map((rule, i) => (i === 1 ? { ...rule, roles: ["chief-editor"] } : rule));
+        await expect(editor.apply(rulePatches("posts", old, tightened))).rejects.toMatchObject({ code: "SCHEMA_EDIT_STALE_FILE" });
+        await expect(editor.apply(rulePatches("posts", old, old.slice(0, 2)))).rejects.toMatchObject({ code: "SCHEMA_EDIT_STALE_FILE" });
+        expect(readSchemaFile(fixture!.dir, "posts.ts")).toBe(now);
+    });
+
+    it("a table that no longer has a list of rules is stale too", async () => {
+        const editor = open({});
+        const [first] = await at(editor);
+        await editor.apply([{ op: "setRls", table: "posts", rls: "admin-only" }]);
+        await expect(editor.apply([{ op: "removeRule", table: "posts", index: 0, expected: first }])).rejects.toMatchObject({ code: "SCHEMA_EDIT_STALE_FILE" });
+    });
+
+    it("the rule it expects is edited, and so is a rule with nothing expected", async () => {
+        const editor = open({});
+        const old = await at(editor);
+        await editor.apply(rulePatches("posts", old, [old[0], { ...old[1], name: "write" }, old[2]]));
+        await editor.apply([{ op: "removeRule", table: "posts", index: 2 }]);
+        expect((await at(editor)).map(rule => rule.name)).toEqual([undefined, "write"]);
+    });
+});
+
 describe("imports", () => {
     it("builders imported by two statements are not imported again", async () => {
         const files = columns(ID.trimEnd().replace(/,$/, ""), "import { defineTable } from \"@corabase/server/schema\";\nimport { col, rel } from \"@corabase/server/schema\";\n");

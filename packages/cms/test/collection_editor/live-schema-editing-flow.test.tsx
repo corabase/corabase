@@ -17,6 +17,7 @@ import {
     SchemaChangeCancelled,
     isSchemaChangeCancelled
 } from "../../src/collection_editor/useLiveSchemaEditing";
+import { LiveSchemaError } from "../../src/collection_editor/liveSchemaClient";
 import type {
     LiveSchemaClient,
     LiveSchemaPlan,
@@ -143,6 +144,19 @@ describe("reviewing a schema change", () => {
         expect(client.apply).toHaveBeenCalledWith(change);
         // The dialog becomes a receipt rather than closing.
         expect(screen.getByText(/Committed abc123def on main/)).toBeTruthy();
+    });
+
+    it("tells the caller the schema changed, not that it was cancelled, when the refusal is closed", async () => {
+        const stale = new LiveSchemaError("The rules changed since they were loaded.", "SCHEMA_EDIT_STALE_FILE");
+        const client = fakeClient({ plan: jest.fn(async () => { throw stale; }) });
+        const onSettled = jest.fn();
+        render(<Harness client={client} onSettled={onSettled}/>);
+
+        await act(async () => { screen.getByText("start").click(); });
+        await screen.findByText(/The rules changed since they were loaded/);
+        await act(async () => { screen.getByText("Cancel").click(); });
+
+        await waitFor(() => expect(onSettled).toHaveBeenCalledWith("rejected", stale));
     });
 
     it("rejects the caller when the dialog is cancelled", async () => {

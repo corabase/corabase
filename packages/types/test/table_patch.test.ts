@@ -5,6 +5,7 @@ import {
     parseTablePatches,
     rulePatches,
     tablePatchProblems,
+    type SecurityRule,
     type TablePatch
 } from "../src";
 
@@ -114,7 +115,7 @@ describe("rulePatches", () => {
 
     it("touches only the rules that changed", () => {
         expect(rulePatches("posts", [select, write, remove], [select, write, { ...remove, roles: ["admin", "owner"] }])).toEqual([
-            { op: "replaceRule", table: "posts", index: 2, rule: { operation: "delete", roles: ["admin", "owner"] } }
+            { op: "replaceRule", table: "posts", index: 2, rule: { operation: "delete", roles: ["admin", "owner"] }, expected: remove }
         ]);
         expect(rulePatches("posts", [select, write], [select, { roles: ["editor"], operations: ["insert", "update"] }])).toEqual([]);
     });
@@ -125,8 +126,49 @@ describe("rulePatches", () => {
             { op: "addRule", table: "posts", rule: remove, index: 2 }
         ]);
         expect(rulePatches("posts", [select, write, remove], [select])).toEqual([
-            { op: "removeRule", table: "posts", index: 2 },
-            { op: "removeRule", table: "posts", index: 1 }
+            { op: "removeRule", table: "posts", index: 2, expected: remove },
+            { op: "removeRule", table: "posts", index: 1, expected: write }
         ]);
+    });
+
+    it("removes a rule from the middle, and leaves the ones after it alone", () => {
+        expect(rulePatches("posts", [select, write, remove], [select, remove])).toEqual([
+            { op: "removeRule", table: "posts", index: 1, expected: write }
+        ]);
+        expect(rulePatches("posts", [select, remove], [write, select, remove])).toEqual([
+            { op: "addRule", table: "posts", index: 0, rule: write }
+        ]);
+    });
+
+    it("makes the list it was asked for, whatever changed, each operation expecting the rule it finds", () => {
+        const pool: SecurityRule[] = [select, write, remove, { operation: "all", roles: ["owner"] }];
+        const lists: SecurityRule[][] = [[]];
+        for (let length = 1; length <= 3; length++) {
+            lists.push(...lists.filter(list => list.length === length - 1).flatMap(list => pool.map(rule => [...list, rule])));
+        }
+        for (const before of lists) {
+            for (const after of lists) {
+                const now = [...before];
+                for (const patch of rulePatches("posts", before, after)) {
+                    if (patch.op === "addRule") now.splice(patch.index ?? now.length, 0, patch.rule);
+                    else if (patch.op === "replaceRule" || patch.op === "removeRule") {
+                        expect(now[patch.index]).toEqual(patch.expected);
+                        now.splice(patch.index, 1, ...(patch.op === "replaceRule" ? [patch.rule] : []));
+                    }
+                }
+                expect(now).toEqual(after);
+            }
+        }
+    });
+
+    it("expects nothing of a rule it was not shown whole", () => {
+        const hidden: SecurityRule = { operation: "select", redacted: true };
+        expect(rulePatches("posts", [hidden, write], [write])).toEqual([{ op: "removeRule", table: "posts", index: 0 }]);
+    });
+
+    it("an `expected` that is not a rule is a problem of the edit", () => {
+        const patch = { op: "removeRule", table: "posts", index: 0 };
+        expect(tablePatchProblems([{ ...patch, expected: select }])).toEqual([]);
+        expect(tablePatchProblems([{ ...patch, expected: "select" }])).toEqual([expect.objectContaining({ key: "rls" })]);
     });
 });

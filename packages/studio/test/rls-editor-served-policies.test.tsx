@@ -167,7 +167,7 @@ describe("the policies the server serves", () => {
 
         await waitFor(() => expect(applyTablePatches).toHaveBeenCalled());
         // One rule replaced, at the index the server served it at.
-        expect(applyTablePatches.mock.calls[0]).toEqual(["posts", [{ op: "replaceRule", table: "posts", index: 0, rule: { name: "everyone_reads", operation: "select", using: "true" } }]]);
+        expect(applyTablePatches.mock.calls[0]).toEqual(["posts", [{ op: "replaceRule", table: "posts", index: 0, rule: { name: "everyone_reads", operation: "select", using: "true" }, expected: { name: "posts_raw_read", operation: "select", using: "true" } }]]);
     });
 });
 

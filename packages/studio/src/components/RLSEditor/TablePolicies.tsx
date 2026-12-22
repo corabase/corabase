@@ -31,7 +31,7 @@ import { policyToSecurityRule, CORABASE_INTERNAL_PREFIXES, CORABASE_INTERNAL_SCH
 import { adminRequestPolicyName } from "@corabase/utils";
 import type { JunctionPolicyDescriptor, PostgresPolicy, SecurityRule, TableDescriptor } from "@corabase/types";
 import { PolicyEditor } from "./PolicyEditor";
-import { isCancellation, saveRules } from "./saveRules";
+import { isCancellation, isStaleEdit, saveRules } from "./saveRules";
 import { applyPolicyEdit, type PolicyEditRefusal, type PolicyRule } from "./policyRules";
 import { declaredPoliciesOf, listPolicies, type DeclaredPolicies, type ListedPolicy } from "./policyListing";
 import { quoteIdentifier } from "../../utils/sql_utils";
@@ -180,14 +180,30 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
         },
         [apiBase, apiConfig, schemaEditing, reloadDeclared, confirmDetach]);
 
-    /** Closing the plan dialog is an answer, not a failure — see `saveRules`. */
-    const reportSaveFailure = useCallback((e: unknown) => {
-        if (isCancellation(e)) return;
-        snackbarController.open({ type: "error", message: e instanceof Error ? e.message : String(e) });
-    }, [snackbarController]);
-
     // Hosts key this component by table, so another table starts with nothing open.
     const [editingPolicy, setEditingPolicy] = useState<ListedPolicy | "new" | null>(null);
+
+    /**
+     * Closing the plan dialog is an answer, not a failure — see `saveRules`.
+     * An edit of rules that changed since they were loaded offers to load them
+     * again, which closes the form: what it shows is the rule as it was.
+     */
+    const reportSaveFailure = useCallback((e: unknown) => {
+        if (isCancellation(e)) return;
+        const reload = {
+            label: t("studio_rls_reload_rules"),
+            onClick: () => {
+                setEditingPolicy(null);
+                reloadDeclared();
+                onChanged();
+            }
+        };
+        snackbarController.open({
+            type: "error",
+            message: e instanceof Error ? e.message : String(e),
+            ...(isStaleEdit(e) ? { action: reload } : {})
+        });
+    }, [snackbarController, t, reloadDeclared, onChanged]);
 
     const [confirmToggleRls, setConfirmToggleRls] = useState<{ enabled: boolean; managed: boolean } | null>(null);
     const [confirmDropPolicy, setConfirmDropPolicy] = useState<string | null>(null);

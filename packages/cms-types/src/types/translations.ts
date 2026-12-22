@@ -852,7 +852,6 @@ export interface CorabaseTranslations {
 
     /** Editor image-bubble */
     alt_text: string;
-    key_value_duplicate_key?: string;
     markdown_source_only?: string;
     title: string;
 
@@ -2458,6 +2457,7 @@ export interface CorabaseTranslations {
     studio_rls_reapplied_on_start?: string;
     studio_rls_disable_reapplied?: string;
     studio_rls_nothing_changed?: string;
+    studio_rls_reload_rules?: string;
 
 
     // ─── Studio: empty states that name a remedy ────────────────

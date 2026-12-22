@@ -688,7 +688,6 @@ export const hi: CorabaseTranslations = {
 
     /** Editor image-bubble */
     alt_text: "वैकल्पिक पाठ",
-    key_value_duplicate_key: "\"{{key}}\" कुंजी वाली एक प्रविष्टि पहले से मौजूद है",
     markdown_source_only: "विज़ुअल एडिटर यह पूरा टेक्स्ट नहीं दिखा सकता, इसलिए इसे Markdown के रूप में संपादित किया जाता है।",
     title: "Title",
 
@@ -2259,6 +2258,7 @@ export const hi: CorabaseTranslations = {
     studio_rls_reapplied_on_start: "{{table}} की पॉलिसियाँ Corabase संभालता है। हर बार सर्वर शुरू होने पर, और हर `cora db push` पर, यह इस टेबल के लिए रो-लेवल सिक्योरिटी फिर से चालू करता है और प्रोजेक्ट द्वारा इसके लिए घोषित हर पॉलिसी दोबारा बनाता है। यहाँ उनमें से किसी पॉलिसी या RLS स्विच में किया गया बदलाव तभी तक रहता है। आपके अपने नाम से जोड़ी गई पॉलिसी बनी रहती है।",
     studio_rls_disable_reapplied: "{{table}} को Corabase संभालता है, इसलिए अगली बार सर्वर शुरू होने पर या `cora db push` चलने पर रो-लेवल सिक्योरिटी फिर से चालू हो जाती है।",
     studio_rls_nothing_changed: "कुछ नहीं बदला, इसलिए कुछ सहेजा नहीं गया।",
+    studio_rls_reload_rules: "नियम फिर से लोड करें",
 
 
     // ─── Studio: empty states that name a remedy ────────────────

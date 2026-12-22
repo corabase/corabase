@@ -982,9 +982,9 @@ interface RelationAggregateSort { agg, field, relation }
 interface RelationDescriptorBase { access, cardinality, name, private, target }
 interface RemoveColumnPatch { key, op, table }
 interface RemoveRelationPatch { name, op, table }
-interface RemoveRulePatch { index, op, table }
+interface RemoveRulePatch { expected, index, op, table }
 interface RenameColumnPatch { column, key, op, table, to }
-interface ReplaceRulePatch { index, op, rule, table }
+interface ReplaceRulePatch { expected, index, op, rule, table }
 interface ResolvedDataSource { capabilities, databaseId, engine, key, transport }
 interface ResourceDeclaration { engine, key, kind, label, options, transport, usedBy }
 interface ResourceGraph { resources, version }
