@@ -267,7 +267,7 @@ export function LogsExplorer() {
                     active={hideNoise}
                     onClick={() => setHideNoise((prev) => !prev)}
                 >
-                    <span>Hide noise</span>
+                    <span>{t("studio_logs_hide_noise")}</span>
                     {hiddenNoiseCount > 0 && (
                         <span className="ml-1 font-mono tabular-nums text-[11px] opacity-75">
                             -{hiddenNoiseCount}

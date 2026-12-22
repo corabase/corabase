@@ -165,8 +165,8 @@ export const PolicyEditor = ({
                             {POLICY_PRESETS.map((preset) => (
                                 <SelectItem key={preset.id} value={preset.id}>
                                     <div className="flex flex-col text-left">
-                                        <span className="text-sm">{preset.label}</span>
-                                        <span className="text-xs text-text-secondary dark:text-text-secondary-dark">{preset.description}</span>
+                                        <span className="text-sm">{t(preset.labelKey)}</span>
+                                        <span className="text-xs text-text-secondary dark:text-text-secondary-dark">{t(preset.descriptionKey)}</span>
                                     </div>
                                 </SelectItem>
                             ))}

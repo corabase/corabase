@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
+import { useEnTranslation } from "./en-translation";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { render } from "@testing-library/react";
 
@@ -50,6 +51,7 @@ jest.mock("@monaco-editor/react", () => ({
 }));
 
 jest.mock("@corabase/app", () => ({
+    useTranslation: () => useEnTranslation(),
     useModeController: () => ({ mode: "light", setMode: () => undefined })
 }));
 

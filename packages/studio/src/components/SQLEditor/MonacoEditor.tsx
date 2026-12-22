@@ -2,7 +2,7 @@ import React, { useEffect, useImperativeHandle, useRef } from "react";
 import Editor, { Monaco, OnMount } from "@monaco-editor/react";
 import type { editor, Position, IRange } from "monaco-editor";
 import { cls, defaultBorderMixin } from "@corabase/ui";
-import { useModeController } from "@corabase/app";
+import { useModeController, useTranslation } from "@corabase/app";
 
 /**
  * What a host can ask of the editor outside its own key bindings.
@@ -57,6 +57,7 @@ export const MonacoEditor = ({
     autoFocus = true,
     schemas
 }: MonacoEditorProps) => {
+    const { t } = useTranslation();
     const { mode } = useModeController();
     const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
     const monacoRef = useRef<Monaco | null>(null);
@@ -90,7 +91,7 @@ export const MonacoEditor = ({
 
         editor.addAction({
             id: "run-query",
-            label: "Run Query",
+            label: t("studio_sql_run_query"),
             keybindings: [monaco.KeyMod.CtrlCmd + monaco.KeyCode.Enter],
             contextMenuGroupId: "operation",
             contextMenuOrder: 0,

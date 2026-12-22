@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
+import { useEnTranslation } from "./en-translation";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { col, defineTable } from "@corabase/types";
 import { compileTables } from "@corabase/common";
@@ -57,7 +58,7 @@ jest.mock("@corabase/app", () => ({
     useCorabaseClient: () => appClient,
     useApiConfig: () => apiConfig,
     useSnackbarController: () => ({ open: jest.fn() }),
-    useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+    useTranslation: () => useEnTranslation(),
     useModeController: () => ({ mode: "light", setMode: jest.fn() }),
     useStudioUrlController: () => ({}),
     useStudioCollectionRegistry: () => registry,
@@ -98,10 +99,10 @@ beforeEach(() => {
 async function runToTable(code: string) {
     fireEvent.change(screen.getByLabelText("Script"), { target: { value: code } });
     fireEvent.click(screen.getByRole("button", { name: /Run$/ }));
-    await screen.findByText("studio_sql_rows");
+    await screen.findByText("Rows:");
 }
 
-const offersRowActions = () => screen.queryByText("studio_sql_collections_label") !== null;
+const offersRowActions = () => screen.queryByText("Open rows:") !== null;
 
 describe("the JS editor's row actions", () => {
     it("are offered for rows read from the one collection the script names", async () => {
@@ -146,13 +147,13 @@ describe("the JS editor's tab strip", () => {
     it("closes the open tab with a button beside it, and goes on to the tab that opens", async () => {
         localStorage.clear();
         render(<JSEditor/>);
-        fireEvent.click(await screen.findByRole("button", { name: "new_tab" }));
-        const [close, ...others] = screen.getAllByRole("button", { name: /^close_tab / }).filter(button => button.tabIndex === 0);
+        fireEvent.click(await screen.findByRole("button", { name: "New tab" }));
+        const [close, ...others] = screen.getAllByRole("button", { name: /^Close tab / }).filter(button => button.tabIndex === 0);
         expect(others).toHaveLength(0);
         expect(close.closest("[role=tab]")).toBeNull();
 
         fireEvent.click(close);
-        expect(screen.queryByRole("button", { name: /^close_tab / })).toBeNull();
+        expect(screen.queryByRole("button", { name: /^Close tab / })).toBeNull();
         expect(document.activeElement?.getAttribute("role")).toBe("tab");
         expect(document.activeElement?.getAttribute("aria-selected")).toBe("true");
     });

@@ -66,6 +66,7 @@ import type { SqlScriptNotice, SqlScriptResult } from "@corabase/types";
 export type { SQLEditorColumnInfo, TableInfo };
 
 const QueryLoadingView = () => {
+    const { t } = useTranslation();
     const [elapsed, setElapsed] = useState(0);
 
     useEffect(() => {
@@ -102,10 +103,10 @@ const QueryLoadingView = () => {
             <div className="text-center">
                 <CircularProgress size="medium"/>
                 <Typography variant="body2" className="mt-4 text-text-secondary dark:text-text-secondary-dark font-mono tracking-tight animate-pulse">
-                    EXECUTING QUERY...
+                    {t("studio_sql_executing_query")}
                 </Typography>
                 <div className="mt-2 text-xs font-mono text-text-disabled dark:text-text-disabled-dark">
-                    {(elapsed / 1000).toFixed(1)}s elapsed
+                    {t("studio_sql_elapsed", { seconds: (elapsed / 1000).toFixed(1) })}
                 </div>
             </div>
         </div>
@@ -323,7 +324,7 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
         if (restored.length > 0) return restored;
         return [{
             id: "1",
-            name: "Query 1",
+            name: t("studio_sql_tab_name", { number: 1 }),
             sql: "SELECT * FROM ",
             database: readStoredString(`corabase_sql_selected_db_${projectPrefixSync}`) || undefined,
             role: readStoredString(`corabase_sql_selected_role_${projectPrefixSync}`) || undefined,
@@ -793,15 +794,12 @@ role: connection.role });
         const newId = Math.random().toString(36).substring(2, 9);
 
         // Find the next available query number
-        let maxNumber = 0;
+        let number = 1;
         tabs.forEach(tab => {
-            const match = tab.name.match(/^Query (\d+)$/);
-            if (match) {
-                const num = parseInt(match[1], 10);
-                if (num > maxNumber) maxNumber = num;
-            }
+            const written = Number(/\d+/.exec(tab.name)?.[0]);
+            if (written >= number && tab.name === t("studio_sql_tab_name", { number: written })) number = written + 1;
         });
-        const name = `Query ${maxNumber + 1}`;
+        const name = t("studio_sql_tab_name", { number });
         setTabs(prev => [...prev, {
             id: newId,
             name,
@@ -811,7 +809,7 @@ role: connection.role });
             ...noRun()
         }]);
         setActiveTabId(newId);
-    }, [tabs, selectedDatabase, selectedRole]);
+    }, [tabs, selectedDatabase, selectedRole, t]);
 
     // SQL another view sent: a tab of its own, then out of the URL. Once per
     // draft — the effect runs twice in development, and a draft read twice
@@ -1526,7 +1524,7 @@ id: String(ra.entityId) })}
                         </Tooltip>
                         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                             {actionableCollections.map(mc => (
-                                <Tooltip key={mc.tableName} title={`Table "${mc.tableName}" → ${mc.collection.name} (PK: ${mc.pkColumn})`}>
+                                <Tooltip key={mc.tableName} title={t("studio_sql_editable_table", { table: mc.tableName, collection: mc.collection.name, key: mc.pkColumn })}>
                                     <Chip size="smallest"
                                           className="whitespace-nowrap"
                                           icon={"icon" in mc.collection && typeof mc.collection.icon === "string"

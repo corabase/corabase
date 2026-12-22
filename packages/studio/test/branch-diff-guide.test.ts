@@ -1,5 +1,5 @@
 import type { BranchSchemaChange } from "@corabase/types";
-import { summarizeBranchSchemaDiff } from "../src/components/Branches/summarizeBranchDiff";
+import { branchDiffHeadline, summarizeBranchSchemaDiff } from "../src/components/Branches/summarizeBranchDiff";
 import { isNoisyLogEntry } from "../src/components/LogsExplorer/logEntryView";
 
 describe("Studio intent summaries & noise filtering", () => {
@@ -17,9 +17,11 @@ describe("Studio intent summaries & noise filtering", () => {
         expect(guide.additive).toHaveLength(1);
         expect(guide.mechanical).toHaveLength(1);
         expect(guide.meaningfulCount).toBe(3);
-        expect(guide.headline).toContain("1 breaking/altered");
-        expect(guide.headline).toContain("1 access/RLS");
-        expect(guide.headline).toContain("1 additive");
+
+        const t = (key: string, vars?: Record<string, number>) => `${key}=${vars?.count}`;
+        expect(branchDiffHeadline(guide, t)).toBe(
+            "studio_branch_diff_headline_breaking=1 · studio_branch_diff_headline_access=1 · studio_branch_diff_headline_additive=1 · studio_branch_diff_headline_mechanical=1"
+        );
     });
 
     it("filters 2xx healthcheck/polling log entries while preserving errors and API traffic", () => {

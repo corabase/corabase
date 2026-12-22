@@ -3,7 +3,7 @@ import React, { useRef, useEffect, useImperativeHandle, useState } from "react";
 import Editor, { Monaco, OnMount } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
 import { cls, defaultBorderMixin, FileIcon } from "@corabase/ui";
-import { useModeController } from "@corabase/app";
+import { useModeController, useTranslation } from "@corabase/app";
 import { ALL_WHERE_FILTER_OPS } from "@corabase/types";
 import type { MonacoEditorHandle } from "../SQLEditor/MonacoEditor";
 import type { TableInfo } from "./table_access";
@@ -319,6 +319,7 @@ export const JSMonacoEditor = ({
     autoFocus = true,
     tables = NO_TABLES
 }: JSMonacoEditorProps) => {
+    const { t } = useTranslation();
     const { mode } = useModeController();
     const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
     const monacoRef = useRef<Monaco | null>(null);
@@ -345,7 +346,7 @@ export const JSMonacoEditor = ({
         // Register Cmd/Ctrl+Enter to run
         editorInstance.addAction({
             id: "run-script",
-            label: "Run Script",
+            label: t("studio_js_run_script"),
             keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
             contextMenuGroupId: "operation",
             contextMenuOrder: 0,

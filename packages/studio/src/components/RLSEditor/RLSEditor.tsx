@@ -313,7 +313,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
 
         } catch (e: unknown) {
             console.error("RLS fetch error:", e);
-            setError("Failed to fetch RLS policies: " + (e instanceof Error ? e.message : String(e)));
+            setError(t("studio_rls_fetch_failed", { error: e instanceof Error ? e.message : String(e) }));
         } finally {
             setIsLoading(false);
         }
@@ -367,8 +367,8 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                     <div className={cls("flex flex-col h-full w-full bg-surface-card border-r", defaultBorderMixin)}>
                         <div className={cls("flex items-center justify-between pl-2 pr-2 border-b bg-surface-sheet shrink-0", defaultBorderMixin)}>
                             <Tabs value={sidebarTab} onValueChange={(v) => setSidebarTab(v as "tables" | "info")} variant="boxy" className="w-[unset] flex-shrink-0">
-                                <Tab value="tables">Tables</Tab>
-                                <Tab value="info">Info</Tab>
+                                <Tab value="tables">{t("studio_rls_sidebar_tables")}</Tab>
+                                <Tab value="info">{t("studio_rls_sidebar_info")}</Tab>
                             </Tabs>
                             <IconButton aria-label={t("refresh")} size="small" onClick={fetchRLSData} title={t("refresh")}>
                                 <RefreshCwIcon size={iconSize.smallest}/>
@@ -425,7 +425,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                 section that warrants the warning. ── */}
                                             {categorizedTables.other.length > 0 && (
                                                 <SidebarSection
-                                                    title="Not served"
+                                                    title={t("studio_rls_not_served")}
                                                     icon={<AlertTriangleIcon size={12} className="text-yellow-500 dark:text-yellow-400"/>}
                                                     expanded={expandedSections.other ?? true}
                                                     onToggle={() => setExpandedSections(prev => ({ ...prev, other: !(prev.other ?? true) }))}
@@ -445,7 +445,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                             {/* ── Corabase Internal ── */}
                                             {categorizedTables.internal.length > 0 && (
                                                 <SidebarSection
-                                                    title="Corabase Internal"
+                                                    title={t("studio_rls_internal")}
                                                     icon={<LockIcon size={12} className="text-text-disabled dark:text-text-disabled-dark"/>}
                                                     expanded={expandedSections.internal ?? false}
                                                     onToggle={() => setExpandedSections(prev => ({ ...prev, internal: !(prev.internal ?? false) }))}
@@ -475,16 +475,16 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                         <div className={cls("p-3 rounded-lg border bg-surface-card", defaultBorderMixin)}>
                                             <div className="flex items-center gap-2 mb-2">
                                                 <ShieldIcon size={iconSize.smallest} className="text-primary"/>
-                                                <Typography variant="body2" className="font-semibold text-[13px]">RLS Studio</Typography>
+                                                <Typography variant="body2" className="font-semibold text-[13px]">{t("studio_rls_info_title")}</Typography>
                                             </div>
                                             <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs leading-relaxed block">
-                                                Manage Row Level Security policies for your PostgreSQL tables. Enable RLS and create fine-grained access policies.
+                                                {t("studio_rls_info_body")}
                                             </Typography>
                                         </div>
 
                                         <div className="space-y-2">
                                             <div className={cls("p-2.5 rounded border bg-surface-card flex items-center justify-between", defaultBorderMixin)}>
-                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">Total tables</Typography>
+                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">{t("studio_rls_total_tables")}</Typography>
                                                 <Typography variant="body2" className="font-mono text-[13px] font-medium">{rlsStats.total}</Typography>
                                             </div>
                                             <div className={cls("p-2.5 rounded border bg-surface-card flex items-center justify-between", defaultBorderMixin)}>
@@ -495,11 +495,11 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                 </div>
                                             </div>
                                             <div className={cls("p-2.5 rounded border bg-surface-card flex items-center justify-between", defaultBorderMixin)}>
-                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">Tables with policies</Typography>
+                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">{t("studio_rls_with_policies")}</Typography>
                                                 <Typography variant="body2" className="font-mono text-[13px] font-medium">{rlsStats.withPolicies}</Typography>
                                             </div>
                                             <div className={cls("p-2.5 rounded border bg-surface-card flex items-center justify-between", defaultBorderMixin)}>
-                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">Total policies</Typography>
+                                                <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs">{t("studio_rls_total_policies")}</Typography>
                                                 <Typography variant="body2" className="font-mono text-[13px] font-medium">{rlsStats.totalPolicies}</Typography>
                                             </div>
                                         </div>
@@ -510,10 +510,10 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                 <AlertTriangleIcon size={14} className="text-yellow-600 dark:text-yellow-500 mt-0.5 shrink-0"/>
                                                 <div>
                                                     <Typography variant="caption" className="text-yellow-800 dark:text-yellow-400 text-xs font-semibold block">
-                                                        {rlsStats.total - rlsStats.enabled} table{rlsStats.total - rlsStats.enabled > 1 ? "s" : ""} without RLS
+                                                        {t("studio_rls_without_rls", { count: rlsStats.total - rlsStats.enabled })}
                                                     </Typography>
                                                     <Typography variant="caption" className="text-yellow-700 dark:text-yellow-600 text-xs block mt-0.5">
-                                                        These tables have no row-level access control. If auth enforcement is disabled, data may be publicly accessible.
+                                                        {t("studio_rls_without_rls_body")}
                                                     </Typography>
                                                 </div>
                                             </div>
@@ -524,10 +524,10 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                 <ShieldIcon size={14} className="text-blue-600 dark:text-blue-400 mt-0.5 shrink-0"/>
                                                 <div>
                                                     <Typography variant="caption" className="text-blue-800 dark:text-blue-300 text-xs font-semibold block">
-                                                        {rlsStats.enabled - rlsStats.withPolicies} table{rlsStats.enabled - rlsStats.withPolicies > 1 ? "s" : ""} with RLS but no policies
+                                                        {t("studio_rls_no_policy_tables", { count: rlsStats.enabled - rlsStats.withPolicies })}
                                                     </Typography>
                                                     <Typography variant="caption" className="text-blue-700 dark:text-blue-500 text-xs block mt-0.5">
-                                                        RLS is enabled but no permissive policies exist. All access is denied by default (Postgres deny-all).
+                                                        {t("studio_rls_no_policy_tables_body")}
                                                     </Typography>
                                                 </div>
                                             </div>

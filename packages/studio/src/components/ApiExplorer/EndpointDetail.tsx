@@ -11,12 +11,14 @@ import {
 } from "@corabase/ui";
 import type { ParsedEndpoint, OpenApiSpec, OpenApiSchema } from "./types";
 import { resolveRef, resolveRefName } from "./parseSpec";
+import { useTranslation } from "@corabase/app";
 
 /**
  * Renders the documentation view for a single API endpoint:
  * parameters, request body schema, response schemas.
  */
 export function EndpointDetail({ endpoint, spec }: { endpoint: ParsedEndpoint; spec: OpenApiSpec }) {
+    const { t } = useTranslation();
     return (
         <div className="p-6 space-y-8 max-w-4xl">
             {/* Summary / Description */}
@@ -38,22 +40,22 @@ export function EndpointDetail({ endpoint, spec }: { endpoint: ParsedEndpoint; s
             {/* Parameters */}
             {endpoint.parameters.length > 0 && (
                 <section>
-                    <SectionHeading icon={<SlidersHorizontalIcon size={iconSize.small} className="text-text-secondary dark:text-text-secondary-dark" />} title="Parameters"/>
+                    <SectionHeading icon={<SlidersHorizontalIcon size={iconSize.small} className="text-text-secondary dark:text-text-secondary-dark" />} title={t("studio_api_explorer_parameters")}/>
                     <div className={cls("rounded-lg border overflow-hidden", defaultBorderMixin)}>
                         <table className="w-full text-sm">
                             <thead>
                                 <tr className="bg-surface-raised text-left">
                                     <th className="px-4 py-2 font-medium text-text-secondary dark:text-text-secondary-dark">
-                                        Name
+                                        {t("name")}
                                     </th>
                                     <th className="px-4 py-2 font-medium text-text-secondary dark:text-text-secondary-dark">
-                                        In
+                                        {t("studio_api_explorer_param_in")}
                                     </th>
                                     <th className="px-4 py-2 font-medium text-text-secondary dark:text-text-secondary-dark">
-                                        Type
+                                        {t("type")}
                                     </th>
                                     <th className="px-4 py-2 font-medium text-text-secondary dark:text-text-secondary-dark">
-                                        Description
+                                        {t("description")}
                                     </th>
                                 </tr>
                             </thead>
@@ -92,7 +94,7 @@ export function EndpointDetail({ endpoint, spec }: { endpoint: ParsedEndpoint; s
             {/* Request Body */}
             {endpoint.requestBody && (
                 <section>
-                    <SectionHeading icon={<UploadIcon size={iconSize.small} className="text-text-secondary dark:text-text-secondary-dark" />} title="Request Body"/>
+                    <SectionHeading icon={<UploadIcon size={iconSize.small} className="text-text-secondary dark:text-text-secondary-dark" />} title={t("studio_api_explorer_request_body")}/>
                     {Object.entries(endpoint.requestBody.content ?? {}).map(([contentType, media]) => (
                         <div key={contentType}>
                             <Chip size="smallest" colorScheme="blueDarker" className="mb-3">
@@ -106,7 +108,7 @@ export function EndpointDetail({ endpoint, spec }: { endpoint: ParsedEndpoint; s
 
             {/* Responses */}
             <section>
-                <SectionHeading icon={<ArrowRightFromLineIcon size={iconSize.small} className="text-text-secondary dark:text-text-secondary-dark" />} title="Responses"/>
+                <SectionHeading icon={<ArrowRightFromLineIcon size={iconSize.small} className="text-text-secondary dark:text-text-secondary-dark" />} title={t("studio_api_explorer_responses")}/>
                 <div className="space-y-3">
                     {Object.entries(endpoint.responses).map(([code, res]) => (
                         <div
@@ -150,6 +152,7 @@ export function EndpointDetail({ endpoint, spec }: { endpoint: ParsedEndpoint; s
 /* ── Schema Block ─────────────────────────────────────────────────── */
 
 function SchemaBlock({ schema, spec, depth }: { schema: OpenApiSchema; spec: OpenApiSpec; depth: number }) {
+    const { t } = useTranslation();
     // Resolve $ref
     if (schema.$ref) {
         const name = resolveRefName(schema.$ref);
@@ -191,7 +194,7 @@ function SchemaBlock({ schema, spec, depth }: { schema: OpenApiSchema; spec: Ope
                                     {required.has(key) && <span className="text-red-500 ml-0.5">*</span>}
                                     {prop.readOnly && (
                                         <span className="ml-1.5 text-[9px] text-text-secondary dark:text-text-secondary-dark italic">
-                                            read-only
+                                            {t("studio_api_explorer_read_only")}
                                         </span>
                                     )}
                                 </td>
@@ -229,7 +232,7 @@ function SchemaBlock({ schema, spec, depth }: { schema: OpenApiSchema; spec: Ope
     if (schema.type === "array" && schema.items) {
         return (
             <div>
-                <span className="font-mono text-xs text-text-secondary dark:text-text-secondary-dark">Array of:</span>
+                <span className="font-mono text-xs text-text-secondary dark:text-text-secondary-dark">{t("studio_api_explorer_array_of")}</span>
                 <SchemaBlock schema={schema.items} spec={spec} depth={depth + 1}/>
             </div>
         );

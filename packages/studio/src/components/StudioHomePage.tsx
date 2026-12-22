@@ -260,7 +260,7 @@ export function StudioHomePage({
                         <SearchBar
                             size="small"
                             onTextSearch={(v) => setSearchQuery(v ?? "")}
-                            placeholder="Search Studio tools…"
+                            placeholder={t("studio_home_search")}
                             innerClassName="w-full"
                         />
                     </div>
@@ -446,7 +446,7 @@ export function StudioHomePage({
                                                             {dynamicValue && (
                                                                 <div className="mt-3 pt-2.5 border-t border-hairline flex items-center justify-between gap-2">
                                                                     <Typography variant="micro" color="disabled">
-                                                                        {staticReadout?.label ?? "MODULE"}
+                                                                        {staticReadout?.label ?? t("studio_home_module")}
                                                                     </Typography>
                                                                     <Typography variant="mono" color="secondary" className="text-xs truncate">
                                                                         {dynamicValue}

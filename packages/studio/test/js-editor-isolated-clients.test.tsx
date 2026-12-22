@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
+import { useEnTranslation } from "./en-translation";
 import { FakeResponse } from "./helpers/fakeResponse";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -47,7 +48,7 @@ jest.mock("@corabase/app", () => ({
     useCorabaseClient: () => appClient,
     useApiConfig: () => apiConfig,
     useSnackbarController: () => ({ open: jest.fn() }),
-    useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+    useTranslation: () => useEnTranslation(),
     useModeController: () => ({ mode: "light", setMode: jest.fn() }),
     useStudioUrlController: () => ({}),
     useStudioCollectionRegistry: () => ({ getCollection: () => undefined }),
@@ -106,7 +107,7 @@ return ["ran", "as"].join("-") + " " + (session ? "session:" + session.user.uid 
 describe("a run's own client", () => {
     it("under No Auth sends no credential, has no session, and says it runs as nobody", async () => {
         render(<JSEditor/>);
-        fireEvent.click(screen.getByRole("button", { name: "studio_auth_none" }));
+        fireEvent.click(screen.getByRole("button", { name: "No auth" }));
 
         runScript(PROBE);
 

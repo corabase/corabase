@@ -116,7 +116,7 @@ describe("the API explorer's endpoints", () => {
         fireEvent.click(read);
         expect([list, read].map(row => row.getAttribute("aria-current"))).toEqual([null, "true"]);
 
-        const form = screen.getByRole("button", { name: "Try It" });
+        const form = screen.getByRole("button", { name: "Probar" });
         expect(form.getAttribute("aria-pressed")).toBe("false");
         fireEvent.click(form);
         expect(screen.getByText("request form")).toBeTruthy();

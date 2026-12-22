@@ -46,6 +46,7 @@ import { useRunAsUsers } from "../useRunAsUsers";
 import { toCsv } from "../../utils/sql_utils";
 import { slugOfProperty, tableInfosOf, type TableInfo } from "./table_access";
 import { adoptLegacyStoredValue } from "@corabase/utils";
+import { TranslatedAround } from "../TranslatedAround";
 
 type StudioBridgeCollection = NonNullable<ReturnType<ReturnType<typeof useStudioCollectionRegistry>["getCollection"]>>;
 
@@ -254,7 +255,7 @@ export function JSEditor() {
     // State
     const [tabs, setTabs] = useState<EditorTab[]>(() =>
         loadFromStorage("tabs", [{ id: "1",
-name: "Script 1",
+name: t("studio_js_tab_name", { number: 1 }),
 code: DEFAULT_CODE }])
     );
     const [activeTabId, setActiveTabId] = useState<string>(() => {
@@ -355,18 +356,18 @@ code: code ?? "" } : t));
     const addTab = useCallback(() => {
         const id = String(Date.now());
         const newTab: EditorTab = { id,
-name: `Script ${tabs.length + 1}`,
+name: t("studio_js_tab_name", { number: tabs.length + 1 }),
 code: DEFAULT_CODE };
         setTabs(prev => [...prev, newTab]);
         setActiveTabId(id);
-    }, [tabs.length]);
+    }, [tabs.length, t]);
 
     const closeTab = useCallback((tabId: string) => {
         setTabs(prev => {
             const filtered = prev.filter(t => t.id !== tabId);
             if (filtered.length === 0) {
                 const fresh = { id: String(Date.now()),
-name: "Script 1",
+name: t("studio_js_tab_name", { number: 1 }),
 code: DEFAULT_CODE };
                 setActiveTabId(fresh.id);
                 return [fresh];
@@ -376,7 +377,7 @@ code: DEFAULT_CODE };
             }
             return filtered;
         });
-    }, [activeTabId]);
+    }, [activeTabId, t]);
 
     // ─── Create an authenticated client for execution ────────────
 
@@ -566,8 +567,8 @@ timestamp: Date.now() });
         setShowSaveDialog(false);
         setSnippetName("");
         snackbar.open({ type: "success",
-message: "Snippet saved" });
-    }, [snippetName, activeTab?.code, snackbar]);
+message: t("studio_js_snippet_saved") });
+    }, [snippetName, activeTab?.code, snackbar, t]);
 
     const deleteSnippet = useCallback((id: string) => {
         setSnippets(prev => prev.filter(s => s.id !== id));
@@ -824,8 +825,8 @@ message: t("studio_sql_markdown_copy_failed") });
                                     </div>
                                 </div>
                                 <div className="flex shrink-0 items-center justify-end gap-1.5">
-                                    <Tooltip title="Save as snippet">
-                                        <IconButton aria-label="Save as snippet"
+                                    <Tooltip title={t("studio_js_save_as_snippet")}>
+                                        <IconButton aria-label={t("studio_js_save_as_snippet")}
                                             size="small"
                                             onClick={() => {
                                                 setSnippetName("");
@@ -838,8 +839,8 @@ message: t("studio_sql_markdown_copy_failed") });
                                     </Tooltip>
 
                                     {result?.value != null && (
-                                        <Tooltip title="Export result as JSON">
-                                            <IconButton aria-label="Export result as JSON" size="small" onClick={exportResult}>
+                                        <Tooltip title={t("studio_js_export_json")}>
+                                            <IconButton aria-label={t("studio_js_export_json")} size="small" onClick={exportResult}>
                                                 <DownloadIcon size={iconSize.smallest}/>
                                             </IconButton>
                                         </Tooltip>
@@ -852,7 +853,7 @@ message: t("studio_sql_markdown_copy_failed") });
                                         onClick={() => executeCode()}
                                     >
                                         {isRunning ? <CircularProgress size="smallest" className="mr-2"/> : <PlayIcon size={iconSize.smallest} className="mr-2"/>}
-                                        Run
+                                        {t("studio_sql_run")}
                                     </Button>
                                 </div>
                             </div>
@@ -909,12 +910,12 @@ message: t("studio_sql_markdown_copy_failed") });
 
                                                         <Tabs value={resultView} onValueChange={(val) => setResultView(val as "json" | "table" | "console")} variant="pill" className="w-[unset] mr-2">
                                                             <Tab value="json">JSON</Tab>
-                                                            {tableData.data.length > 0 && <Tab value="table">Table</Tab>}
-                                                            {result.console.length > 0 && <Tab value="console">Console ({result.console.length})</Tab>}
+                                                            {tableData.data.length > 0 && <Tab value="table">{t("studio_js_tab_table")}</Tab>}
+                                                            {result.console.length > 0 && <Tab value="console">{t("studio_js_tab_console", { count: result.console.length })}</Tab>}
                                                         </Tabs>
 
                                                         <Chip size="smallest" colorScheme={result.error ? "redDarker" : "greenDarker"}>
-                                                            {result.error ? "Error" : `${result.duration.toFixed(0)}ms`}
+                                                            {result.error ? t("error") : `${result.duration.toFixed(0)}ms`}
                                                         </Chip>
                                                     </>
                                                 )}
@@ -927,7 +928,7 @@ message: t("studio_sql_markdown_copy_failed") });
                                                         <div className="text-center">
                                                             <CircularProgress size="medium"/>
                                                             <Typography variant="body2" className="mt-4 text-text-secondary dark:text-text-secondary-dark font-mono tracking-tight animate-pulse">
-                                                                EXECUTING SCRIPT...
+                                                                {t("studio_js_executing")}
                                                             </Typography>
                                                         </div>
                                                     </div>
@@ -937,7 +938,7 @@ message: t("studio_sql_markdown_copy_failed") });
                                                     <div className="flex-grow flex items-center justify-center text-text-disabled dark:text-text-disabled-dark">
                                                         <div className="text-center">
                                                             <svg className="w-12 h-12 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                                                            <Typography variant="body2">Write JavaScript and press <kbd className="px-1.5 py-0.5 rounded bg-surface-raised text-[11px] font-mono">⌘ Enter</kbd> to run</Typography>
+                                                            <Typography variant="body2"><TranslatedAround sentence="studio_js_empty" gap="keys"><kbd className="px-1.5 py-0.5 rounded bg-surface-raised text-[11px] font-mono">⌘ Enter</kbd></TranslatedAround></Typography>
                                                         </div>
                                                     </div>
                                                 )}
@@ -945,7 +946,7 @@ message: t("studio_sql_markdown_copy_failed") });
                                                 {!isRunning && result?.error && (
                                                     <div className="flex-grow flex items-center justify-center p-6 overflow-auto">
                                                         <ErrorView
-                                                            title="Execution Error"
+                                                            title={t("studio_js_execution_error")}
                                                             error={result.error}
                                                         />
                                                     </div>
@@ -998,7 +999,7 @@ message: t("studio_sql_markdown_copy_failed") });
                                                 {!isRunning && result && resultView === "console" && (
                                                     <div className="flex-grow overflow-auto p-2 space-y-1 font-mono text-[12px]">
                                                         {result.console.length === 0 ? (
-                                                            <Typography variant="caption" className="text-text-disabled p-2">No console output</Typography>
+                                                            <Typography variant="caption" className="text-text-disabled p-2">{t("studio_js_no_console")}</Typography>
                                                         ) : (
                                                             result.console.map((entry, i) => (
                                                                 <div
@@ -1023,7 +1024,7 @@ message: t("studio_sql_markdown_copy_failed") });
 
                                                         {result.value !== undefined && (
                                                             <div className={cls("px-2 py-1 mt-2 border-t pt-2", defaultBorderMixin)}>
-                                                                <Typography variant="caption" className="text-text-disabled text-[10px] uppercase tracking-wider mb-1 block">Return Value</Typography>
+                                                                <Typography variant="caption" className="text-text-disabled text-[10px] uppercase tracking-wider mb-1 block">{t("studio_js_return_value")}</Typography>
                                                                 <pre className="text-text-primary dark:text-text-primary-dark whitespace-pre-wrap break-words text-[12px]">
                                                                     <FormattedJSON value={result.value}/>
                                                                 </pre>
@@ -1085,13 +1086,13 @@ message: t("studio_sql_markdown_copy_failed") });
 
             {/* Save snippet dialog */}
             <Dialog open={showSaveDialog} onOpenChange={setShowSaveDialog}>
-                <DialogTitle>Save Snippet</DialogTitle>
+                <DialogTitle>{t("studio_js_save_snippet")}</DialogTitle>
                 <DialogContent>
                     <TextField
-                        label="Snippet name"
+                        label={t("studio_js_snippet_name")}
                         value={snippetName}
                         onChange={(e) => setSnippetName(e.target.value)}
-                        placeholder="e.g. List all products"
+                        placeholder={t("studio_js_snippet_placeholder")}
                         autoFocus
                         onKeyDown={(e) => {
                             if (e.key === "Enter") saveSnippet();
@@ -1099,8 +1100,8 @@ message: t("studio_sql_markdown_copy_failed") });
                     />
                 </DialogContent>
                 <DialogActions>
-                    <Button variant="text" onClick={() => setShowSaveDialog(false)}>Cancel</Button>
-                    <Button variant="filled" color="primary" onClick={saveSnippet} disabled={!snippetName.trim()}>Save</Button>
+                    <Button variant="text" onClick={() => setShowSaveDialog(false)}>{t("cancel")}</Button>
+                    <Button variant="filled" color="primary" onClick={saveSnippet} disabled={!snippetName.trim()}>{t("save")}</Button>
                 </DialogActions>
             </Dialog>
         </div>

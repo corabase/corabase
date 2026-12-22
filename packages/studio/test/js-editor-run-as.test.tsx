@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
+import { useEnTranslation } from "./en-translation";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -43,7 +44,7 @@ jest.mock("@corabase/app", () => ({
     useCorabaseClient: () => ({ admin: { listUsersPaginated }, data: { whoami: "the administrator's own client" } }),
     useApiConfig: () => ({ apiUrl: "http://api.test", getAuthToken: async () => "admin-token" }),
     useSnackbarController: () => ({ open: jest.fn() }),
-    useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+    useTranslation: () => useEnTranslation(),
     useModeController: () => ({ mode: "light", setMode: jest.fn() }),
     useStudioUrlController: () => ({}),
     useStudioCollectionRegistry: () => ({ getCollection: () => undefined }),
@@ -144,7 +145,7 @@ describe("the JS editor under a host whose requests all run as a service key", (
         host.capabilities = { codebase: false, requestIdentity: { kind: "service-key" } };
         render(<JSEditor/>);
 
-        expect(await screen.findByText("studio_auth_service_key")).toBeTruthy();
+        expect(await screen.findByText("Service key")).toBeTruthy();
         expect(screen.queryByRole("button", { name: /^Run as / })).toBeNull();
         expect(screen.queryByRole("button", { name: /No Auth/ })).toBeNull();
 

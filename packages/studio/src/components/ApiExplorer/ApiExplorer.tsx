@@ -19,6 +19,7 @@ import { parseOpenApiSpec } from "./parseSpec";
 import { AdminRequestError } from "../../utils/adminFetch";
 import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { LoadFailureView } from "../load-failure-view";
+import { TranslatedAround } from "../TranslatedAround";
 
 /** A response that parsed, but not into a specification: there is no server text to show. */
 const UNREADABLE_SPEC: LoadFailure = { kind: "unavailable", detail: "", retryable: true };
@@ -117,8 +118,9 @@ allEndpoints: [] };
             <div className="flex items-center justify-center h-full w-full p-8">
                 <Alert color="warning">
                     <Typography variant="body2">
-                        No API URL configured. Ensure your app provides an{" "}
-                        <code className="font-mono text-xs">apiUrl</code>.
+                        <TranslatedAround sentence="studio_api_explorer_no_url" gap="setting">
+                            <code className="font-mono text-xs">apiUrl</code>
+                        </TranslatedAround>
                     </Typography>
                 </Alert>
             </div>
@@ -130,7 +132,7 @@ allEndpoints: [] };
             <div className="flex flex-col items-center justify-center h-full w-full gap-4">
                 <CircularProgress size="medium"/>
                 <Typography variant="body2" className="text-text-secondary dark:text-text-secondary-dark animate-pulse">
-                    Loading API specification…
+                    {t("studio_api_explorer_loading")}
                 </Typography>
             </div>
         );
@@ -179,7 +181,7 @@ allEndpoints: [] };
                     <div className="flex items-center gap-2 min-w-0">
                         <BookOpenIcon size={iconSize.medium} className="text-primary dark:text-primary-dark shrink-0" />
                         <Typography variant="subtitle2" className="font-semibold truncate">
-                            {spec.info?.title ?? "API Reference"}
+                            {spec.info?.title ?? t("studio_api_explorer_reference")}
                         </Typography>
                     </div>
                     {spec.info?.version && (
@@ -192,7 +194,7 @@ allEndpoints: [] };
                 {/* Search */}
                 <div className={cls("p-2 border-b shrink-0", defaultBorderMixin)}>
                     <SearchBar
-                        placeholder="Filter endpoints…"
+                        placeholder={t("studio_api_explorer_filter")}
                         size="small"
                         onTextSearch={(val) => setSidebarFilter(val ?? "")}
                     />
@@ -247,7 +249,7 @@ allEndpoints: [] };
                             variant="body2"
                             className="text-center text-text-secondary dark:text-text-secondary-dark py-8"
                         >
-                            No endpoints match
+                            {t("studio_api_explorer_no_match")}
                         </Typography>
                     )}
                 </div>
@@ -285,7 +287,7 @@ allEndpoints: [] };
                                 onClick={() => setTryItOpen((v) => !v)}
                                 startIcon={<PlayIcon/>}
                             >
-                                Try It
+                                {t("studio_api_explorer_try_it")}
                             </Button>
                         </div>
 
@@ -308,7 +310,7 @@ allEndpoints: [] };
                 ) : (
                     <div className="flex items-center justify-center h-full">
                         <Typography variant="body2" className="text-text-secondary dark:text-text-secondary-dark">
-                            Select an endpoint from the sidebar
+                            {t("studio_api_explorer_select")}
                         </Typography>
                     </div>
                 )}

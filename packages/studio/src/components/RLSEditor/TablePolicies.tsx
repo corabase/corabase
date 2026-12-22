@@ -36,6 +36,7 @@ import { applyPolicyEdit, type PolicyEditRefusal, type PolicyRule } from "./poli
 import { declaredPoliciesOf, listPolicies, type DeclaredPolicies, type ListedPolicy } from "./policyListing";
 import { quoteIdentifier } from "../../utils/sql_utils";
 import { schemaSourceProblem, SchemaSourceProblemAlert } from "../schema-source";
+import { TranslatedAround } from "../TranslatedAround";
 
 export type TableCategory = "collection" | "junction" | "internal" | "other";
 
@@ -486,50 +487,46 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
             )}
             {activeRlsPosture === "external" && (
                 <Alert color="info">
-                    <Typography variant="body2" className="mb-1 font-semibold">External Row-Level Security</Typography>
+                    <Typography variant="body2" className="mb-1 font-semibold">{t("studio_rls_external_title")}</Typography>
                     <Typography variant="caption" className="opacity-80">
-                        This table declares <code>rls: &quot;external&quot;</code>. Postgres enforces row-level security using
-                        policies managed outside Corabase (SQL migrations, Supabase, or a DBA); Corabase does not generate or
-                        overwrite policies for it.
+                        <TranslatedAround sentence="studio_rls_external_body" gap="declaration">
+                            <code>rls: &quot;external&quot;</code>
+                        </TranslatedAround>
                     </Typography>
                 </Alert>
             )}
             {activeRlsPosture === "unmanaged" && (
                 <Alert color="info">
-                    <Typography variant="body2" className="mb-1 font-semibold">Unmanaged Row-Level Security</Typography>
+                    <Typography variant="body2" className="mb-1 font-semibold">{t("studio_rls_unmanaged_title")}</Typography>
                     <Typography variant="caption" className="opacity-80">
-                        This table declares <code>rls: &quot;unmanaged&quot;</code>. Corabase does not enable row-level security
-                        or generate policies for it; access is enforced in application code (hooks, scopes, or routes).
+                        <TranslatedAround sentence="studio_rls_unmanaged_body" gap="declaration">
+                            <code>rls: &quot;unmanaged&quot;</code>
+                        </TranslatedAround>
                     </Typography>
                 </Alert>
             )}
             {activeTableCategory === "internal" && (
                 <Alert color="info">
-                    <Typography variant="body2" className="mb-1 font-semibold">Corabase System Table</Typography>
+                    <Typography variant="body2" className="mb-1 font-semibold">{t("studio_rls_system_title")}</Typography>
                     <Typography variant="caption" className="opacity-80">
-                        This table is managed internally by Corabase. Its security policies are configured automatically.
-                        Editing policies on system tables is an advanced operation.
+                        {t("studio_rls_system_body")}
                     </Typography>
                 </Alert>
             )}
             {activeTableCategory === "junction" && (
                 <Alert color="info">
-                    <Typography variant="body2" className="mb-1 font-semibold">Junction Table</Typography>
+                    <Typography variant="body2" className="mb-1 font-semibold">{t("studio_rls_junction_title")}</Typography>
                     <Typography variant="caption" className="opacity-80">
-                        This is an auto-generated junction table for a many-to-many relation.
-                        Corabase derives its policies: rows are readable when both related rows
-                        are, and writable following the declaring table&apos;s update rules
-                        (plus the server/admin baseline). You can still add RLS policies
-                        directly to broaden access.
+                        {t("studio_rls_junction_body")}
                     </Typography>
                 </Alert>
             )}
 
             {!rlsEnabled && (
                 <Alert color="warning">
-                    <Typography variant="subtitle2">Row Level Security (RLS) is disabled</Typography>
+                    <Typography variant="subtitle2">{t("studio_rls_off_title")}</Typography>
                     <Typography variant="body2" className="mt-1">
-                        Your table is completely readable and writable by anyone with access privileges. Enable RLS to create policies that restrict access to specific rows.
+                        {t("studio_rls_off_body")}
                     </Typography>
                 </Alert>
             )}

@@ -11,8 +11,6 @@ export interface BranchDiffGuide {
     mechanical: BranchSchemaChange[];
     /** Total meaningful (non-mechanical) schema changes. */
     meaningfulCount: number;
-    /** Plain-English one-line intent headline. */
-    headline: string;
 }
 
 const MECHANICAL_OBJECTS: ReadonlySet<BranchSchemaChange["object"]> = new Set(["index", "trigger"]);
@@ -45,26 +43,28 @@ export function summarizeBranchSchemaDiff(changes: readonly BranchSchemaChange[]
     }
 
     const meaningfulCount = destructive.length + access.length + additive.length;
-    const parts: string[] = [];
-    if (destructive.length > 0) parts.push(`${destructive.length} breaking/altered`);
-    if (access.length > 0) parts.push(`${access.length} access/RLS`);
-    if (additive.length > 0) parts.push(`${additive.length} additive`);
-    if (mechanical.length > 0) parts.push(`${mechanical.length} index/trigger`);
-
-    const headline = parts.length > 0
-        ? parts.join(" · ")
-        : "No schema changes";
 
     return {
         destructive,
         access,
         additive,
         mechanical,
-        meaningfulCount,
-        headline
+        meaningfulCount
     };
 }
 
 export function formatSchemaTarget(change: BranchSchemaChange): string {
     return `${change.schema}.${change.table}${change.name ? `.${change.name}` : ""}`;
+}
+
+/** The guide in one line: how much of each kind there is. */
+export function branchDiffHeadline(guide: BranchDiffGuide, t: (key: string, vars?: Record<string, number>) => string): string {
+    const parts = [
+        [guide.destructive, "studio_branch_diff_headline_breaking"] as const,
+        [guide.access, "studio_branch_diff_headline_access"] as const,
+        [guide.additive, "studio_branch_diff_headline_additive"] as const,
+        [guide.mechanical, "studio_branch_diff_headline_mechanical"] as const
+    ].filter(([changes]) => changes.length > 0)
+        .map(([changes, key]) => t(key, { count: changes.length }));
+    return parts.length > 0 ? parts.join(" · ") : t("studio_branch_diff_headline_none");
 }

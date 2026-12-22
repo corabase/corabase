@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
+import { useEnTranslation } from "./en-translation";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -27,7 +28,7 @@ jest.mock("@corabase/app", () => ({
         "../../app/src/hooks/useStudioBridge"
     ).toPublicApiUrl,
     useCorabaseContext: () => ({ authController: { user: session.user } }),
-    useTranslation: () => ({ t: (key: string) => key }),
+    useTranslation: () => useEnTranslation(),
     useCorabaseClient: () => session.client,
     // The real picker is a popover; a row of buttons is enough to choose from.
     UserSelectPopover: ({ users, onUserSelected }: {
@@ -82,7 +83,7 @@ describe("a fresh Try-it request", () => {
         );
 
         // The admin panel's own choices, which the service-key host drops.
-        expect(screen.getByRole("button", { name: "studio_auth_none" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "No auth" })).toBeTruthy();
         expect(screen.getByText("http://api.test/data/posts")).toBeTruthy();
         fireEvent.click(screen.getByRole("button", { name: /Send Request/ }));
 
@@ -178,9 +179,9 @@ describe("under a host whose requests all run as a service key", () => {
             />
         );
 
-        expect(screen.getByText("studio_auth_service_key")).toBeTruthy();
-        expect(screen.queryByRole("button", { name: "studio_auth_none" })).toBeNull();
-        expect(screen.queryByRole("button", { name: "studio_auth_jwt" })).toBeNull();
+        expect(screen.getByText("Service key")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "No auth" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "JWT token" })).toBeNull();
         expect(screen.queryByRole("button", { name: /^Run as / })).toBeNull();
     });
 

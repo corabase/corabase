@@ -193,7 +193,7 @@ icon }}
                     >
                         <span className="w-3 shrink-0 text-center">
                             {col.isPrimaryKey && (
-                                <Tooltip title="Primary Key">
+                                <Tooltip title={t("studio_schema_primary_key")}>
                                     <span className="text-amber-500 text-[10px] font-semibold">🔑</span>
                                 </Tooltip>
                             )}
@@ -235,7 +235,7 @@ icon }}
                         )}
 
                         {col.isRequired && !col.isPrimaryKey && (
-                            <Tooltip title="Required">
+                            <Tooltip title={t("required")}>
                                 <span className="text-red-400 text-[9px]">•</span>
                             </Tooltip>
                         )}
