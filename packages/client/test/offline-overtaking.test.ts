@@ -197,6 +197,30 @@ describe("a row the server has made and this device does not know it by yet", ()
         expect(manager.api.status().pending).toBe(0);
     });
 
+    it("is not either when the table was empty here, and the row went by a UUID", async () => {
+        const { world, posts, offline: manager } = setup(BY_HAND, { serialIds: true });
+        world.rows("posts").clear();
+        await posts.find();
+        await offline(world, async () => {
+            const { id } = await posts.create({ title: "older" });
+            expect(typeof id).toBe("string");
+            await posts.updateMany([{ id: String(id), data: { title: "old" } }]);
+        });
+        let edited: Promise<unknown> | undefined;
+        world.state.answerGate = async (request) => {
+            if (request.op !== "create") return;
+            world.state.answerGate = undefined;
+            expect((await posts.find()).data.find((row) => row.id === 1)).toMatchObject({ title: "older" });
+            edited = posts.update(1, { title: "newer" });
+            await edited;
+        };
+        await manager.api.sync();
+        await manager.api.sync();
+        expect(edited).toBeDefined();
+        expect(world.rows("posts").get("1")).toMatchObject({ title: "newer" });
+        expect(manager.api.status().pending).toBe(0);
+    });
+
     it("nor is any that a queued upsert may turn out to be for", async () => {
         const { world, posts, offline: manager } = setup();
         world.rows("posts").set("1", { id: "1", slug: "a", title: "old" });

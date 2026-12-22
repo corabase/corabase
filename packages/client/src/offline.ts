@@ -1234,9 +1234,13 @@ export class OfflineManager {
     private isBehindQueue(slug: string, rows: readonly (string | number)[] | "any", values?: unknown): boolean {
         if (this.queue.length === 0) return false;
         if (rows === "any" ? this.hasPendingIn(slug) : rows.some((id) => this.hasPending(slug, id))) return true;
+        // A UUID is kept by a server that takes one, so it is in doubt only
+        // where rows turn out to be numbered: the table was empty here when it
+        // was minted.
+        const numbered = rows !== "any" && rows.some((id) => typeof id === "number");
         if (rows.length > 0 && this.queue.some((op, i) => op.collection === slug && op.sent !== undefined
             && (op.sent.onConflict !== undefined
-                || mintedIdsOf(op).some((id) => typeof id === "number"
+                || mintedIdsOf(op).some((id) => (typeof id === "number" || numbered)
                     && this.queue.slice(i + 1).some((later) => this.touches(later, slug, String(id))))))) return true;
         return this.queue.some((op) => mintedIdsOf(op).some((id) => replaceMintedId(values, id, "").changed));
     }
