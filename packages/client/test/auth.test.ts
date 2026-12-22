@@ -2,6 +2,7 @@ import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals
 import { createAuth, createMemoryStorage, createCookieStorage, CorabaseSession, AuthChangeEvent } from "../src/auth";
 import type { CorabaseSession as TypesCorabaseSession, User } from "@corabase/types";
 import { AUTH_FLOW_HEADER } from "@corabase/types";
+import { resetDeprecationWarningsForTests } from "@corabase/common";
 import { createPersonalKeys } from "../src/api-keys";
 import { Transport, CorabaseApiError } from "../src/transport";
 import { createMockTransport as createSharedMockTransport, type RequestAnswer } from "./support/fake-transport";
@@ -1220,6 +1221,25 @@ message: "Sent" });
                 body: JSON.stringify({ friendlyName: "Phone" })
             }));
             expect(result.recoveryCodes).toEqual(["a", "b"]);
+        });
+
+        it("enroll's `totp.qrUri` is `totp.uri` by its old name, and says so once", async () => {
+            resetDeprecationWarningsForTests();
+            const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockRequest.mockResolvedValueOnce({
+                factor: { id: "f1", factorType: "totp" },
+                totp: { secret: "S", uri: "otpauth://x", qrUri: "otpauth://x" },
+                recoveryCodes: null
+            });
+
+            const { totp } = await auth.mfa.enroll();
+            expect(totp.uri).toBe("otpauth://x");
+            expect(warn).not.toHaveBeenCalled();
+            expect([totp.qrUri, totp.qrUri]).toEqual(["otpauth://x", "otpauth://x"]);
+            expect({ ...totp }).toEqual({ secret: "S", uri: "otpauth://x", qrUri: "otpauth://x" });
+            expect(warn.mock.calls.map(call => String(call[0]))).toEqual([expect.stringContaining("use `totp.uri`")]);
+            warn.mockRestore();
         });
 
         it("listFactors unwraps the envelope", async () => {

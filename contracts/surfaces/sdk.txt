@@ -705,7 +705,7 @@ client.auth.mfa.enroll().factor.friendlyName?: string
 client.auth.mfa.enroll().factor.id: string
 client.auth.mfa.enroll().recoveryCodes: string[] | null
 client.auth.mfa.enroll().totp: {…}
-client.auth.mfa.enroll().totp.qrUri: string
+client.auth.mfa.enroll().totp.qrUri: string (readonly)
 client.auth.mfa.enroll().totp.secret: string
 client.auth.mfa.enroll().totp.uri: string
 client.auth.mfa.enroll(options?: {…}): Promise<{…}>

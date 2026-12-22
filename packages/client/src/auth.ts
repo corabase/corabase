@@ -1,6 +1,7 @@
 import { CorabaseApiError, Transport, accountChangedError, defaultCodeForStatus, parseRetryAfter } from "./transport";
 import { AUTH_FLOW_HEADER, CorabaseClientError, JSON_AUTH_FLOW_HEADERS } from "@corabase/types";
 import { requestAppleAuthorization } from "./apple-sign-in";
+import { warnDeprecated } from "@corabase/common";
 import { unref } from "@corabase/utils";
 import type { AuthConfigDocument, AuthChangeEvent, CorabaseSession, AuthTokens, DeviceSession, User } from "@corabase/types";
 
@@ -2031,14 +2032,28 @@ refreshToken: session.refreshToken };
          * (`AAL2_REQUIRED`).
          */
         async enroll(options?: { friendlyName?: string; issuer?: string; password?: string }) {
-            return transport.request<{
+            const answer = await transport.request<{
                 factor: { id: string; factorType: string; friendlyName?: string };
-                totp: { secret: string; uri: string; qrUri: string };
+                totp: { secret: string; uri: string };
                 recoveryCodes: string[] | null;
             }>(authPath + "/mfa/enroll", {
                 method: "POST",
                 body: JSON.stringify(options ?? {})
             });
+            const totp: {
+                secret: string;
+                /** The `otpauth://` address an authenticator app reads: draw it as a QR code. */
+                uri: string;
+                /** @deprecated Use `uri`, which is the same address. */
+                readonly qrUri: string;
+            } = {
+                ...answer.totp,
+                get qrUri() {
+                    warnDeprecated("mfa.enroll.totp.qrUri", "`totp.qrUri` of `auth.mfa.enroll()` is deprecated; use `totp.uri`, which is the same address.");
+                    return answer.totp.uri;
+                }
+            };
+            return { ...answer, totp };
         },
 
         /** Confirm an enrolment with a code from the authenticator app. */
