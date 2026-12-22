@@ -72,7 +72,8 @@ function open(
     status: "new" | "existing",
     onSubmit: (values: Post) => Promise<AdminRow<Post>>,
     of = collection,
-    onSaved?: (params: OnSavedParams) => void
+    onSaved?: (params: OnSavedParams) => void,
+    onValuesModified?: (modified: boolean) => void
 ) {
     const entity = status === "existing" ? { id: "1", path: "posts", values: { title: "Stored", price: 1 } } : undefined;
     return render(<AdminRowForm<Post>
@@ -84,6 +85,7 @@ function open(
         Builder={Capture}
         onSubmit={saving(onSubmit)}
         onSaved={onSaved}
+        onValuesModified={onValuesModified}
         computedInitialValues={entity?.values}/>);
 }
 
@@ -319,5 +321,87 @@ describe("an autosave is a save", () => {
         // "Save & close" closes on this.
         expect(saved).toHaveLength(1);
         expect(saved[0]).toMatchObject({ id: "1" });
+    });
+});
+
+/**
+ * `onValuesModified` is what a container's "leave without saving?" follows. A
+ * form that saves itself never called it with `true`, as if every autosave
+ * landed: an edit that did not validate, or that the server refused, was lost
+ * on the way out without a word.
+ */
+describe("the leave guard of a form that saves itself", () => {
+    const stored = (values: Post) => ({ id: "1", path: "posts", values: { title: "Stored", price: 1, ...values } }) as AdminRow<Post>;
+    let reported: boolean[];
+    const guard = (modified: boolean) => { reported.push(modified); };
+    const armed = () => reported.at(-1) ?? false;
+
+    beforeEach(() => {
+        reported = [];
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    it("stays off through healthy autosaves", async () => {
+        open("existing", async (values) => stored(values), collection, undefined, guard);
+        await act(async () => context.setFieldValue("price", 2));
+        await wait(5000);
+        await act(async () => context.setFieldValue("price", 3));
+        await wait(5000);
+        expect(reported).not.toContain(true);
+    });
+
+    it("arms on an edit that does not validate, and goes once it is corrected and saved", async () => {
+        open("existing", async (values) => stored(values), collection, undefined, guard);
+        await act(async () => context.setFieldValue("price", -3));
+        await wait(5000);
+        expect(armed()).toBe(true);
+
+        await act(async () => context.setFieldValue("price", 3));
+        // Not saved yet.
+        expect(armed()).toBe(true);
+        await wait(5000);
+        expect(armed()).toBe(false);
+
+        // The next edit starts from a form that saves again.
+        reported = [];
+        await act(async () => context.setFieldValue("price", 4));
+        await wait(5000);
+        expect(reported).not.toContain(true);
+    });
+
+    it("arms when the server refuses the autosave, and goes when the next one lands", async () => {
+        let refuse = true;
+        open("existing", async (values) => {
+            if (refuse) throw new Error("offline");
+            return stored(values);
+        }, collection, undefined, guard);
+        await act(async () => context.setFieldValue("price", 2));
+        await wait(5000);
+        expect(armed()).toBe(true);
+
+        refuse = false;
+        await act(async () => context.setFieldValue("price", 3));
+        await wait(5000);
+        expect(armed()).toBe(false);
+    });
+
+    it("arms when a Save pressed before the autosave is refused", async () => {
+        open("existing", async () => { throw new Error("offline"); }, collection, undefined, guard);
+        await act(async () => context.setFieldValue("price", 2));
+        await act(async () => context.formex.handleSubmit());
+        await wait(5000);
+        expect(armed()).toBe(true);
+    });
+
+    it("goes when the edit is taken back, and does not return with the next one", async () => {
+        open("existing", async (values) => stored(values), collection, undefined, guard);
+        await act(async () => context.setFieldValue("price", -3));
+        await wait(5000);
+        await act(async () => context.setFieldValue("price", 1));
+        expect(armed()).toBe(false);
+
+        await act(async () => context.setFieldValue("price", 2));
+        expect(armed()).toBe(false);
     });
 });

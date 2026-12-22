@@ -165,6 +165,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
         const write = validateForSave(pending)
             .then((errors) => {
                 if (Object.keys(errors).length > 0) {
+                    setSaveFailed(true);
                     formex.validate();
                     return;
                 }
@@ -186,6 +187,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
             .catch((e) => {
                 console.error(e);
                 setSavingError(e);
+                setSaveFailed(true);
                 // The fields the server refused, marked as a Save marks them;
                 // an autosave has no submit to make them show, so it counts one.
                 const fieldErrors = serverViolationErrors(e, Object.keys(collection.properties ?? {}));
@@ -244,6 +246,9 @@ export function AdminRowForm<M extends Record<string, unknown>>({
     const [entityId, setEntityId] = useState<string | number | undefined>(initialEntityId);
     const [savingError, setSavingError] = useState<Error | undefined>();
     const [isSavingAutoSave, setIsSavingAutoSave] = useState<boolean>(false);
+    // The last attempt to save did not write the edit. In a form that saves
+    // itself this, and not the edit alone, is what leaving would lose.
+    const [saveFailed, setSaveFailed] = useState<boolean>(false);
     const [discardDialogOpen, setDiscardDialogOpen] = useState<boolean>(false);
 
     const discard = useUndoableDiscard();
@@ -445,6 +450,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
      */
     const afterSave = (updatedEntity: AdminRow<M>, { auto = false, reportAs }: { auto?: boolean, reportAs?: EntityStatus } = {}) => {
         setSavedEntity(updatedEntity);
+        setSaveFailed(false);
         onResetProp?.();
         onValuesModified?.(false, updatedEntity.values);
         onRowChange?.({ row: rowOfAdminRow(updatedEntity, collection), id: String(updatedEntity.id) });
@@ -554,6 +560,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
             .catch(e => {
                 console.error(e);
                 setSavingError(e);
+                setSaveFailed(true);
                 // The fields the server refused, marked where the user can
                 // see them — not only the sentence in the footer.
                 const fieldErrors = serverViolationErrors(e, Object.keys(collection.properties ?? {}));
@@ -661,12 +668,16 @@ export function AdminRowForm<M extends Record<string, unknown>>({
     // bar (see `useEntityDisplayTitle`), not here — the form no longer draws a
     // heading of its own.
 
-    const modified = formex.dirty;
+    // A form that saves itself writes an edit within seconds: it is one to
+    // warn about once a save of it was refused, and until one lands.
+    const modified = formex.dirty && (!autoSave || saveFailed);
 
     useEffect(() => {
-        if (!autoSave) {
-            onValuesModified?.(modified, formex.values);
-        }
+        onValuesModified?.(modified, formex.values);
+    }, [modified]);
+
+    useEffect(() => {
+        if (!formex.dirty) setSaveFailed(false);
     }, [formex.dirty]);
 
     // Default no-op unique field validator — always passes
