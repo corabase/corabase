@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from "crypto";
 import type { TableDescriptor } from "@corabase/types";
 import { CORABASE_INTERNAL_SCHEMAS, CORABASE_INTERNAL_TABLES, isCorabaseInternalTable } from "@corabase/common";
+import { extractDbError, isDatabaseUnreachable } from "../api/errors";
 import { BlockedUrlError } from "./outbound-url-guard";
 import { createOutboundPost, type OutboundPost, type OutboundResponse } from "./outbound-post";
 import { logger } from "../utils/logger";
@@ -207,6 +208,14 @@ const HANGING_RECEIVER_PAUSE_MS = 30_000;
 const UNKNOWN_WEBHOOK_ATTEMPTS = 5;
 
 /**
+ * For how long after its start a process does not give up on a webhook it does
+ * not know. Its worker takes jobs before the application has registered its own
+ * webhooks, and a delivery that waited out hours of its receiver's outage is
+ * past {@link UNKNOWN_WEBHOOK_ATTEMPTS} by then.
+ */
+const NEW_DISPATCHER_MS = 10 * MINUTE;
+
+/**
  * The wait after `attempt`, a fifth longer at most: deliveries that failed
  * together do not come back together. Never shorter, which would eat into the day.
  */
@@ -245,6 +254,7 @@ export class WebhookDispatcher {
     private retryDelays = [1000, 5000];
     private readonly options: WebhookDispatcherOptions;
     private readonly timeoutMs: number;
+    private readonly createdAt = Date.now();
     /** In-process deliveries, one lane per webhook id. A lane is removed when it empties. */
     private lanes = new Map<string, DeliveryLane>();
 
@@ -319,17 +329,18 @@ export class WebhookDispatcher {
      * for a third party. It also means a receiver that is down can no longer
      * fail the customer's write.
      *
-     * Called inside a write — from a callback — the deliveries are held until
-     * that write commits and dropped if it rolls back. They used to go out
-     * whatever happened to the row: a receiver could hear about a change a few
-     * milliseconds before it committed, or about one that never did.
+     * Called inside a write — from a callback — the deliveries share that
+     * write's fate: none goes out before it commits, or at all if it rolls
+     * back. With `jobQueue` set, each is a row in `cora.jobs` that the write's
+     * own transaction inserts, so it is there exactly when the change is, and
+     * survives a crash, a deploy and the pod being rescheduled. A write on
+     * another database than the queue's inserts it right after its commit,
+     * and a crash in between loses it.
      *
      * The cost, when no `jobQueue` is configured: the queue is in-process and
      * in-memory. A crash or a deploy between the commit and the delivery drops
      * the event. Use {@link flush} on shutdown, and `onDelivery` to record
-     * failures. With `jobQueue` set, the delivery becomes a row in
-     * `cora.jobs` and survives the deploy and the pod being rescheduled — the
-     * only gap left is a crash between the commit and that insert.
+     * failures.
      *
      * `own` is read as {@link onEntityChange} reads it.
      */
@@ -341,42 +352,75 @@ export class WebhookDispatcher {
         previousEntity?: Record<string, unknown> | null,
         own = false
     ): void {
+        // A delivery that could not be inserted has undone the write it was
+        // part of, which is where that is reported.
+        this.recordEntityChange(table, event, id, entity, previousEntity, own).catch(() => undefined);
+    }
+
+    /**
+     * {@link enqueueEntityChange}, resolved once the deliveries are part of
+     * the write the caller is inside, and rejected with the database's failure
+     * when they cannot be. For the framework's own listener, which can await it.
+     *
+     * @internal
+     */
+    async recordEntityChange(
+        table: string,
+        event: "INSERT" | "UPDATE" | "DELETE",
+        _id: string,
+        entity: Record<string, unknown> | null,
+        previousEntity?: Record<string, unknown> | null,
+        own = false
+    ): Promise<void> {
         const jobs = this.buildDeliveries(table, event, entity, previousEntity, own);
         if (jobs.length === 0) return;
 
-        // After the commit, not on the write's transaction: a delivery is a
-        // message about a committed row, and this call is fire-and-forget, so
-        // an insert on the transaction would race the commit it depends on.
         const ambient = currentAmbientTransaction();
-        if (ambient) {
+        const queue = this.options.jobQueue;
+        if (!ambient) {
+            this.dispatchDeliveries(jobs);
+        } else if (queue?.joinsWrite?.()) {
+            await Promise.all(jobs.map(job => this.queueDelivery(queue, job).catch((error: unknown) => {
+                if (extractDbError(error) || isDatabaseUnreachable(error)) throw error;
+                // It never got to the database, so the write stands.
+                ambient.afterCommit(() => this.fallBackToMemory(job, error));
+            })));
+        } else {
             ambient.afterCommit(() => this.dispatchDeliveries(jobs));
-            return;
         }
-        this.dispatchDeliveries(jobs);
+    }
+
+    /**
+     * The webhook is referenced by id rather than embedded. Its `secret`
+     * would otherwise be written into `cora.jobs` in cleartext and sit
+     * there for as long as retention keeps the row — and a webhook edited
+     * between the enqueue and the delivery should go out as it is now, not
+     * as it was.
+     */
+    private async queueDelivery(queue: JobQueueClient, job: QueuedDelivery): Promise<void> {
+        await queue.enqueue(WEBHOOK_DELIVERY_TASK, {
+            webhookId: job.webhook.id,
+            event: job.event,
+            payload: job.payload,
+            deliveryId: job.deliveryId
+        } satisfies QueuedWebhookDelivery, { maxAttempts: QUEUED_MAX_ATTEMPTS });
+    }
+
+    /**
+     * The one case where the durable path is worse than the memory one, so it
+     * does not fail silently — and the delivery still goes out rather than
+     * being lost.
+     */
+    private fallBackToMemory(job: QueuedDelivery, error: unknown): void {
+        logger.error("[webhooks] Could not queue a delivery; falling back to in-process", { error });
+        this.enqueueInProcess([job]);
     }
 
     private dispatchDeliveries(jobs: QueuedDelivery[]): void {
-        // The webhook is referenced by id rather than embedded. Its `secret`
-        // would otherwise be written into `cora.jobs` in cleartext and sit
-        // there for as long as retention keeps the row — and a webhook edited
-        // between the enqueue and the delivery should go out as it is now, not
-        // as it was.
-        if (this.options.jobQueue) {
+        const queue = this.options.jobQueue;
+        if (queue) {
             for (const job of jobs) {
-                void this.options.jobQueue
-                    .enqueue(WEBHOOK_DELIVERY_TASK, {
-                        webhookId: job.webhook.id,
-                        event: job.event,
-                        payload: job.payload,
-                        deliveryId: job.deliveryId
-                    } satisfies QueuedWebhookDelivery, { maxAttempts: QUEUED_MAX_ATTEMPTS })
-                    .catch((error) => {
-                        // The one case where the durable path is worse than the
-                        // memory one, so it does not fail silently — and the
-                        // delivery still goes out rather than being lost.
-                        logger.error("[webhooks] Could not queue a delivery; falling back to in-process", { error });
-                        this.enqueueInProcess([job]);
-                    });
+                this.queueDelivery(queue, job).catch((error: unknown) => this.fallBackToMemory(job, error));
             }
             return;
         }
@@ -493,8 +537,10 @@ export class WebhookDispatcher {
                 throw new PermanentJobError(`Webhook "${job.webhookId}" is disabled, so this delivery was not sent`);
             }
             const message = `No webhook "${job.webhookId}" is registered in this process, so this delivery was not sent`;
-            const attempt = context?.attempt ?? UNKNOWN_WEBHOOK_ATTEMPTS;
-            throw new JobNotMineError(attempt < UNKNOWN_WEBHOOK_ATTEMPTS
+            const attempt = context?.attempt;
+            const mayComeYet = attempt !== undefined &&
+                (attempt < UNKNOWN_WEBHOOK_ATTEMPTS || Date.now() - this.createdAt < NEW_DISPATCHER_MS);
+            throw new JobNotMineError(mayComeYet
                 ? new RetryJobError(message, queuedRetryDelay(attempt))
                 : new PermanentJobError(message));
         }

@@ -101,6 +101,19 @@ describe("a delivery whose webhook nobody knows", () => {
         expect(called).toEqual([]);
     });
 
+    it("keeps one that waited for its receiver for hours, when a restarted worker takes it before its webhook is registered", async () => {
+        const { store, queue, recipe } = backendAndRecipe();
+        await queue.enqueue(WEBHOOK_DELIVERY_TASK, { webhookId: "late", event: "INSERT", payload: {} }, { maxAttempts: 15 });
+        store.jobs[0].attempts = 8;
+        await queue.runOnce();
+        expect(store.jobs[0]).toMatchObject({ status: "pending", attempts: 9 });
+
+        recipe.setWebhooks([hook("late")]);
+        store.jobs[0].runAt = new Date(0).toISOString();
+        await queue.runOnce();
+        expect(called).toEqual(["http://127.0.0.1:9/late"]);
+    });
+
     it("fails at once for a webhook that is switched off", async () => {
         const { store, queue } = backendAndRecipe();
         await queue.enqueue(WEBHOOK_DELIVERY_TASK, { webhookId: "off", event: "INSERT", payload: {} }, { maxAttempts: 15 });
