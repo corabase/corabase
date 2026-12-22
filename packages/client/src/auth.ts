@@ -2403,58 +2403,83 @@ export interface CookieStorageOptions {
     maxAge?: number;
 }
 
+/**
+ * Sessions in cookies the page can read, instead of `localStorage`.
+ *
+ * On https, unless `domain` or `secure: false` is given, a value is read from a
+ * cookie of its name behind `__Host-`, which no other host can set. An app on a
+ * host under the same domain can set the plain one, so that is written for a
+ * server of the app to read, and read back only when it is known to be the
+ * page's own.
+ */
 export function createCookieStorage(options: CookieStorageOptions = {}): AuthStorage {
-    const defaultOptions = {
-        path: "/",
-        sameSite: "Lax" as const,
-        ...options
+    const { path = "/", domain, secure, sameSite = "Lax", maxAge = 365 * 24 * 60 * 60 } = options;
+
+    const write = (name: string, value: string, age: number, own = false) => {
+        document.cookie = [
+            `${name}=${value}`,
+            `path=${own ? "/" : path || "/"}`,
+            ...(domain ? [`domain=${domain}`] : []),
+            `max-age=${age}`,
+            ...(secure || own ? ["secure"] : []),
+            ...(sameSite ? [`samesite=${sameSite}`] : [])
+        ].join("; ");
+    };
+    /** The values the page holds under a name, as they were written. */
+    const values = (name: string): string[] => document.cookie.split(";").map(part => part.trimStart())
+        .filter(part => part.startsWith(`${name}=`)).map(part => part.slice(name.length + 1));
+    /** The name only this host can set, or undefined where a browser would refuse it. */
+    const hostName = (name: string): string | undefined => {
+        if (domain || secure === false || typeof location === "undefined" || location.protocol !== "https:") return undefined;
+        return `__Host-${name}${path && path !== "/" ? `_${encodeURIComponent(path)}` : ""}`;
+    };
+    /**
+     * The plain cookie's value when this page's host set it. A write replaces
+     * that one and leaves a cookie set on the domain, so it is the one missing
+     * afterwards.
+     */
+    const ownPlainValue = (name: string): string | undefined => {
+        const before = values(name);
+        if (before.length === 0) return undefined;
+        write(name, "-", 60);
+        const after = values(name);
+        const replaced = before.filter(value => !after.includes(value));
+        write(name, "", -1);
+        return replaced.length === 1 ? replaced[0] : undefined;
+    };
+
+    const setItem = (key: string, value: string): void => {
+        if (typeof document === "undefined") return;
+        const name = encodeURIComponent(key);
+        const own = hostName(name);
+        write(name, encodeURIComponent(value), maxAge);
+        if (own) write(own, encodeURIComponent(value), maxAge, true);
     };
 
     return {
         getItem(key: string): string | null {
             if (typeof document === "undefined") return null;
-            const nameEQ = encodeURIComponent(key) + "=";
-            const ca = document.cookie.split(";");
-            for (let i = 0; i < ca.length; i++) {
-                let c = ca[i];
-                while (c.charAt(0) === " ") c = c.substring(1, c.length);
-                if (c.indexOf(nameEQ) === 0) {
-                    return decodeURIComponent(c.substring(nameEQ.length, c.length));
-                }
+            const name = encodeURIComponent(key);
+            const own = hostName(name);
+            if (!own) {
+                const [value] = values(name);
+                return value === undefined ? null : decodeURIComponent(value);
             }
-            return null;
+            const [trusted] = values(own);
+            if (trusted !== undefined) return decodeURIComponent(trusted);
+            const plain = ownPlainValue(name);
+            if (plain === undefined) return null;
+            const value = decodeURIComponent(plain);
+            setItem(key, value);
+            return value;
         },
-        setItem(key: string, value: string): void {
-            if (typeof document === "undefined") return;
-            let cookieStr = `${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
-
-            if (defaultOptions.path) {
-                cookieStr += `; path=${defaultOptions.path}`;
-            }
-            if (defaultOptions.domain) {
-                cookieStr += `; domain=${defaultOptions.domain}`;
-            }
-            if (defaultOptions.maxAge !== undefined) {
-                cookieStr += `; max-age=${defaultOptions.maxAge}`;
-            } else {
-                cookieStr += `; max-age=${365 * 24 * 60 * 60}`;
-            }
-            if (defaultOptions.secure) {
-                cookieStr += "; secure";
-            }
-            if (defaultOptions.sameSite) {
-                cookieStr += `; samesite=${defaultOptions.sameSite}`;
-            }
-
-            document.cookie = cookieStr;
-        },
+        setItem,
         removeItem(key: string): void {
             if (typeof document === "undefined") return;
-            let cookieStr = `${encodeURIComponent(key)}=; path=${defaultOptions.path || "/"}; max-age=-1`;
-            if (defaultOptions.domain) {
-                cookieStr += `; domain=${defaultOptions.domain}`;
-            }
-            document.cookie = cookieStr;
+            const name = encodeURIComponent(key);
+            const own = hostName(name);
+            write(name, "", -1);
+            if (own) write(own, "", -1, true);
         }
     };
 }
