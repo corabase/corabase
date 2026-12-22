@@ -175,6 +175,8 @@ export function offlineWorld(options: WorldOptions = {}) {
         /** The writes that took effect, in order. */
         applied,
         client,
+        /** A day later: a key is kept for so long. */
+        forgetKeys: () => answers.clear(),
         /** The writes that went out, as `op table id data`. */
         writes: () => requests
             .filter((r) => r.op !== "find" && r.op !== "findById")

@@ -3801,17 +3801,32 @@ data: u.data as AnyRow })),
             // A natural-key upsert is only ever the request already sent: the
             // ids minted here must not reach a statement that decides for
             // itself which row each one lands on.
-            const rows = op.sent?.onConflict?.length
-                ? await asSent(op.sent)
-                : await this.sendQueuedWrite(
-                    op,
-                    ticket,
-                    (idempotencyKey) => inner.createMany(queued, {
-                        ...(op.upsert ? { upsert: true } : {}),
-                        idempotencyKey
-                    }),
-                    asSent
-                );
+            let rows: AnyRow[];
+            try {
+                rows = op.sent?.onConflict?.length
+                    ? await asSent(op.sent)
+                    : await this.sendQueuedWrite(
+                        op,
+                        ticket,
+                        (idempotencyKey) => inner.createMany(queued, {
+                            ...(op.upsert ? { upsert: true } : {}),
+                            idempotencyKey
+                        }),
+                        asSent
+                    );
+            } catch (error) {
+                // As for a single create: the server had carried it out, and
+                // no longer has the key that says so. A batch is written whole
+                // or not at all, so one row under an id made here tells for
+                // all of them. The rest are as they were sent until the next
+                // read of them.
+                const ours = mintedIdsOf(op).find((id) => typeof id === "string");
+                if (op.upsert || ours === undefined || !isDuplicateKeyError(error)) throw error;
+                this.assertStillTheirs(ticket);
+                const landed = await inner.findById(ours) as AnyRow | undefined;
+                if (!landed) throw error;
+                rows = queued.map((row) => row.id === ours ? landed : row);
+            }
             for (let i = 0; i < rows.length; i++) {
                 await this.adoptServerRow(op, queued[i]?.id as string | number | undefined, rows[i], ticket);
             }
