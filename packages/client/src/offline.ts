@@ -275,6 +275,16 @@ export interface OfflineApi {
 // bringing the engine along — see offline-lazy.ts.
 export { isOfflineError } from "./offline-errors";
 
+/** A write that cannot be queued, and was sent with no answer coming back. */
+function outcomeUnknown(what: string, sent: { idempotencyKey: string; cause: unknown }): Error {
+    return new CorabaseApiError(
+        `The connection failed after ${what} was sent, so it may ` +
+        "or may not have been applied. Retry it with the idempotencyKey in `details` " +
+        "to apply it at most once.",
+        { status: 0, code: "NETWORK_ERROR", details: { idempotencyKey: sent.idempotencyKey }, cause: sent.cause }
+    );
+}
+
 /**
  * A field operation this device will not queue. `sent` when it went out and no
  * answer came back: "it cannot be applied, retry" would apply it twice, so the
@@ -282,14 +292,7 @@ export { isOfflineError } from "./offline-errors";
  * retry is applied at most once.
  */
 function fieldOperationNotQueued(slug: string, sent?: { idempotencyKey: string; cause: unknown }): Error {
-    if (sent) {
-        return new CorabaseApiError(
-            `The connection failed after a field operation on "${slug}" was sent, so it may ` +
-            "or may not have been applied. Retry it with the idempotencyKey in `details` " +
-            "to apply it at most once.",
-            { status: 0, code: "NETWORK_ERROR", details: { idempotencyKey: sent.idempotencyKey }, cause: sent.cause }
-        );
-    }
+    if (sent) return outcomeUnknown(`a field operation on "${slug}"`, sent);
     return new CorabaseClientError(
         `Cannot apply a field operation to "${slug}" while offline: it is evaluated ` +
         "against the stored value, which this device does not have a current copy of. " +
@@ -1590,6 +1593,7 @@ export class OfflineManager {
                 // As in `create`: the key it is sent under is its replay's.
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
+                let sendFailure: unknown;
                 await this.readQueueAhead(ticket);
                 if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, target, data)) {
                     try {
@@ -1604,19 +1608,22 @@ export class OfflineManager {
                         if (!isNetworkError(error)) throw error;
                         this.connectivity.markFailure();
                         sent = true;
+                        sendFailure = error;
                     }
                 }
-                const rowId = (data as AnyRow).id as string | number | undefined;
                 // Whether a conflict rule keeps the stored row is the server's to
                 // decide, on the row it holds: not something to guess and queue.
                 if (options?.where || options?.ignoreDuplicates) {
+                    if (sent) throw outcomeUnknown(`an upsert into "${slug}"`, { idempotencyKey, cause: sendFailure });
                     throw new CorabaseClientError(
                         `Cannot upsert into "${slug}" with \`where\` or \`ignoreDuplicates\` while offline: ` +
                         "whether the stored row is kept is decided by the server, on the row it holds.",
                         { code: "OFFLINE_UPSERT_UNSUPPORTED" }
                     );
                 }
-                if (options?.onConflict?.length || rowId === undefined) {
+                // As in `createMany`, one already sent is queued all the same: it
+                // may have been applied, and its replay is that same request.
+                if (!sent && target === "any") {
                     throw new CorabaseClientError(
                         `Cannot upsert into "${slug}" while offline: the row it would replace can only be ` +
                         "found by the server. Upserting on the primary key, with the key in the row, is " +
@@ -1624,13 +1631,24 @@ export class OfflineManager {
                         { code: "OFFLINE_UPSERT_UNSUPPORTED" }
                     );
                 }
+                const providedId = (data as AnyRow).id as string | number | undefined;
+                const rowId = providedId ?? this.mintOfflineId(slug);
                 const row = optimisticRow<M>(data as AnyRow, rowId);
                 await this.enqueue({
                     collection: slug,
                     type: "createMany",
                     data: [row],
                     upsert: true,
-                    ...(sent ? { sent: { idempotencyKey, data: [{ ...(data as AnyRow) }] } } : {})
+                    mintedIds: providedId === undefined ? [rowId] : [],
+                    ...(sent
+                        ? {
+                            sent: {
+                                idempotencyKey,
+                                data: [{ ...(data as AnyRow) }],
+                                ...(options?.onConflict?.length ? { onConflict: [...options.onConflict] } : {})
+                            }
+                        }
+                        : {})
                 }, ticket);
                 this.notifyCollection(slug);
                 return row;

@@ -146,6 +146,30 @@ describe("an upsert only the server can place, with writes to the table still qu
     });
 });
 
+describe("an upsert only the server can place, whose answer was lost", () => {
+    it("is queued, since it may have been applied, and applied once", async () => {
+        const { world, posts, offline: manager } = setup();
+        await posts.find();
+        world.state.fault = (request) => request.op === "upsert" ? "lost" : undefined;
+        await posts.upsert({ slug: "a", title: "new" }, { onConflict: ["slug"] });
+        expect(manager.api.status().pending).toBe(1);
+        world.state.fault = undefined;
+        await manager.api.sync();
+        expect(world.applied).toHaveLength(1);
+        expect([...world.rows("posts").values()].filter((row) => row.slug === "a")).toMatchObject([{ title: "new" }]);
+        expect((await posts.find()).data).toHaveLength(2);
+        expect(manager.api.status()).toMatchObject({ pending: 0 });
+    });
+
+    it("says that its outcome is unknown when a conflict rule keeps it from being queued", async () => {
+        const { world, posts } = setup();
+        await posts.find();
+        world.state.fault = (request) => request.op === "upsert" ? "lost" : undefined;
+        await expect(posts.upsert({ id: "1", title: "new" }, { ignoreDuplicates: true, idempotencyKey: "mine" }))
+            .rejects.toMatchObject({ code: "NETWORK_ERROR", details: { idempotencyKey: "mine" } });
+    });
+});
+
 describe("a write made while an earlier one to the row is on the wire", () => {
     const doors: Door[] = [...onTheRow, ["deleteMany", (posts) => posts.deleteMany(["1"])], ["delete", (posts) => posts.delete("1")]];
     for (const [name, write] of doors) {
