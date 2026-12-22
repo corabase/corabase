@@ -77,6 +77,50 @@ describe("line breaks", () => {
     });
 });
 
+describe("task lists", () => {
+    const tasksIn = (markdown: string) => {
+        const tasks: [string, boolean][] = [];
+        markdownParser.parse(markdown).descendants(node => {
+            if (node.type.name === "task_item") tasks.push([node.firstChild?.textContent ?? "", node.attrs.checked]);
+        });
+        return tasks;
+    };
+
+    it("reads each item with its box, and writes both back", () => {
+        const markdown = "- [ ] todo\n\n- [x] **done**";
+        expect(tasksIn(markdown)).toEqual([["todo", false], ["done", true]]);
+        expect(written(markdown)).toBe(markdown);
+    });
+
+    it("reads the ways a box is written", () => {
+        expect(tasksIn("* [X] a\n* [x] b\n* [ ] c")).toEqual([["a", true], ["b", true], ["c", false]]);
+        // A new task nobody has typed in yet.
+        expect(tasksIn("- [ ] \n- [x]")).toEqual([["", false], ["", true]]);
+    });
+
+    it("keeps tasks inside a task, a list and a quote", () => {
+        const markdown = "- [ ] outer\n\n  - [x] inner\n\n- [x] with ![a](https://x.co/a.png)\n\n> - plain\n>\n>   - [x] nested";
+        expect(tasksIn(markdown)).toEqual([["outer", false], ["inner", true], ["with ", true], ["nested", true]]);
+        expect(written(markdown)).toBe(markdown);
+    });
+
+    it("keeps the boxes of a list where only some items have one", () => {
+        const markdown = "- [x] done\n\n- plain\n\n- [ ] todo";
+        expect(tasksIn(markdown)).toEqual([["done", true], ["todo", false]]);
+        expect(written(markdown)).toBe(markdown);
+    });
+
+    it("keeps the boxes of a numbered list, which has no tasks in the editor, as text", () => {
+        const markdown = "1. [x] done\n\n2. [ ] todo";
+        expect(written(markdown)).toBe(markdown);
+    });
+
+    it("leaves a bracket somebody typed as the text it is", () => {
+        expect(written("- \\[x\\] not a task")).toBe("- \\[x\\] not a task");
+        expect(tasksIn("- \\[x\\] not a task")).toEqual([]);
+    });
+});
+
 describe("the image node uploads and stored documents use", () => {
     const image = schema.nodes.image.create({ src: "https://x.co/a.png" });
 

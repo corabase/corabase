@@ -127,6 +127,87 @@ md.core.ruler.after("inline", "tables-wrap-paragraphs", (state: any) => {
     }
 });
 
+/** `true` or `false` for a list item that starts with a task's box, else `undefined`. */
+function taskBox(tokens: Token[], itemOpen: number): boolean | undefined {
+    const text = tokens[itemOpen + 2];
+    if (tokens[itemOpen + 1]?.type !== "paragraph_open" || text?.type !== "inline") return undefined;
+    const box = text.children?.[0];
+    if (box?.type === "html_inline" && box.content.includes("task-list-item-checkbox")) return box.content.includes("checked");
+    // The plugin wants text after the box; a task nobody has typed in has none.
+    const empty = /^\[([ xX])\]$/.exec(text.content);
+    return empty ? empty[1] !== " " : undefined;
+}
+
+// `markdown-it-task-lists` marks a task by a class and an HTML checkbox, which
+// the parser ignores; the schema has nodes for them. Its lists hold only tasks,
+// so a list where some items have a box is read as one list per run of either
+// kind, which is written back as the same list.
+md.core.ruler.after("github-task-lists", "task-lists-to-nodes", (state) => {
+    const out: Token[] = [];
+    const lists: { ordered: boolean, tasks?: boolean }[] = [];
+    const items: boolean[] = [];
+    state.tokens.forEach((tok, i) => {
+        const list = lists[lists.length - 1];
+        const runToken = (edge: "open" | "close") =>
+            new state.Token(`${list.tasks ? "task" : "bullet"}_list_${edge}`, "ul", edge === "open" ? 1 : -1);
+        switch (tok.type) {
+            case "ordered_list_open":
+                lists.push({ ordered: true });
+                break;
+            case "bullet_list_open":
+                // Opened by its first item, which says of which kind it is.
+                lists.push({ ordered: false });
+                return;
+            case "list_item_open": {
+                const checked = taskBox(state.tokens, i);
+                const children = state.tokens[i + 2]?.children;
+                const isTask = checked !== undefined && !list.ordered;
+                if (checked !== undefined && children) {
+                    if (children[0].type !== "html_inline") {
+                        if (isTask) children.length = 0;
+                    } else if (isTask) {
+                        children.shift();
+                        if (children[0]) children[0].content = children[0].content.replace(/^ /, "");
+                    } else {
+                        // A numbered list has no tasks here: the box stays text.
+                        const box = new state.Token("text", "", 0);
+                        box.content = checked ? "[x]" : "[ ]";
+                        children[0] = box;
+                    }
+                }
+                items.push(isTask);
+                if (!list.ordered && list.tasks !== isTask) {
+                    if (list.tasks !== undefined) out.push(runToken("close"));
+                    list.tasks = isTask;
+                    out.push(runToken("open"));
+                }
+                if (isTask) {
+                    const item = new state.Token("task_item_open", "li", 1);
+                    item.attrSet("checked", String(checked));
+                    out.push(item);
+                    return;
+                }
+                break;
+            }
+            case "list_item_close":
+                if (items.pop()) {
+                    out.push(new state.Token("task_item_close", "li", -1));
+                    return;
+                }
+                break;
+            case "bullet_list_close":
+                out.push(runToken("close"));
+                lists.pop();
+                return;
+            case "ordered_list_close":
+                lists.pop();
+                break;
+        }
+        out.push(tok);
+    });
+    state.tokens = out;
+});
+
 export const markdownParser = new MarkdownParser(schema, md, parserTokens);
 
 
@@ -144,6 +225,15 @@ export const markdownSerializer = new MarkdownSerializer(
         // serialization round-trip from changing "- " to "* " and dirtying the form.
         bullet_list(state, node) {
             state.renderList(node, "  ", () => "- ");
+        },
+        list_item(state, node, parent) {
+            const start = state.out.length;
+            state.renderContent(node);
+            // The box of a numbered list's item is text here, and brackets in
+            // text are escaped, which would make it one everywhere else too.
+            if (parent.type === schema.nodes.ordered_list) {
+                state.out = state.out.slice(0, start) + state.out.slice(start).replace(/^\\\[([ xX])\\\](?=\s|$)/, "[$1]");
+            }
         },
         // Add custom serialization for task lists
         task_list(state, node) {
