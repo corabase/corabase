@@ -876,7 +876,7 @@ export function formatNotNullViolationBanner(
         `\n` +
         remedies.map((r, i) => `    ${i + 1}. ${r}`).join("") +
         `\n` +
-        `  ${chalk.gray("Nothing in this push was applied: Atlas applies it as one transaction.")}\n` +
+        `  ${chalk.gray("None of the planned changes was applied: they are one transaction.")}\n` +
         `  ${chalk.gray("`cora dev` would have kept the column nullable instead:")}\n` +
         `  ${chalk.gray("boot sets NOT NULL only when it is safe.")}\n` +
         `\n` +
@@ -910,9 +910,10 @@ export function formatEnumLabelDropBanner(drop: { label: string; enumType: strin
         `  to an enum but never taken out of one, so renaming an id reads as a\n` +
         `  removal and a push cannot carry it.\n` +
         `\n` +
-        `  ${chalk.yellow("Nothing was applied.")} ${chalk.bold("cora dev")} accepts this same edit — boot adds\n` +
-        `  new labels and never removes one — so the two paths disagree by\n` +
-        `  design, and the old label would simply have stayed behind, unused.\n` +
+        `  ${chalk.yellow("None of the planned changes was applied.")} ${chalk.bold("cora dev")} accepts\n` +
+        `  this same edit — boot adds new labels and never removes one — so the\n` +
+        `  two paths disagree by design, and the old label would simply have\n` +
+        `  stayed behind, unused.\n` +
         `\n` +
         `  To keep the id: put "${label}" back and change only its label text.\n` +
         `\n` +
@@ -1046,8 +1047,8 @@ export function formatGeneratedColumnRefusalBanner(
         `\n` +
         named +
         `  PostgreSQL will not retype a column while a GENERATED ALWAYS AS …\n` +
-        `  STORED expression reads it, and Atlas applies a push as one\n` +
-        `  transaction — ${chalk.yellow("nothing in this push was applied.")}\n` +
+        `  STORED expression reads it, and the planned changes are one\n` +
+        `  transaction — ${chalk.yellow("none of them was applied.")}\n` +
         `\n` +
         `  A table's ${chalk.bold("search")} column is dropped and rebuilt around the apply\n` +
         `  by the push itself. If that is the column named above, run the push\n` +
@@ -1097,7 +1098,7 @@ export function formatUncastableRetypeBanner(refusal: { column: string; type: st
         `\n` +
         `  The table now declares this column as ${type}, and PostgreSQL has\n` +
         `  no implicit conversion from what the column holds today. Atlas stops\n` +
-        `  at the first such statement — ${chalk.yellow("nothing in this push was applied")}, and a\n` +
+        `  at the first such statement — ${chalk.yellow("none of the planned changes was applied")}, and a\n` +
         `  --dry-run cannot show the rest of the plan until this one is settled.\n` +
         `\n` +
         `  Three ways forward:\n` +
@@ -1185,8 +1186,8 @@ export function formatUniqueBuildFailureBanner(
         `\n` +
         listed +
         `  PostgreSQL will not build "${failure.index}" while two rows share a\n` +
-        `  value, and Atlas applies a push as one transaction — ${chalk.yellow("nothing in")}\n` +
-        `  ${chalk.yellow("this push was applied.")}\n` +
+        `  value, and the planned changes are one transaction — ${chalk.yellow("none of")}\n` +
+        `  ${chalk.yellow("them was applied.")}\n` +
         `\n` +
         `  Find them:\n` +
         `    ${chalk.gray(`SELECT ${cols}, count(*) FROM ${table} GROUP BY ${cols} HAVING count(*) > 1;`)}\n` +
@@ -1250,8 +1251,8 @@ export function formatForeignGeneratedColumnBanner(
         `  transaction — so this refusal would roll back every other statement\n` +
         `  in the push with it.\n` +
         `\n` +
-        `  ${chalk.yellow("Nothing was applied.")} Corabase rebuilds the generated columns it made\n` +
-        `  itself (a table's ${chalk.bold("search")} block) around the apply. It has no\n` +
+        `  ${chalk.yellow("None of the planned changes was applied.")} Corabase rebuilds the\n` +
+        `  generated columns it made itself (a table's ${chalk.bold("search")} block) around the apply. It has no\n` +
         `  definition for this one, and a dropped generated expression is not\n` +
         `  recoverable from anywhere but your own migration.\n` +
         `\n` +

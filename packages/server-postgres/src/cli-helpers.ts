@@ -10,6 +10,7 @@ import { readSqlFiles, type SqlFilesPlan } from "./schema/sql-files";
 import { applySqlFilesOn, pgClientSqlFilesSession } from "./schema/sql-files-apply";
 import type { ColumnDependent } from "./schema/column-dependents-sql";
 import type { LiveColumnSetting } from "./schema/plan-removals";
+import type { ChangedSearchColumn } from "./schema/search-column";
 import type { PushTransactionContext } from "./schema/push-transaction";
 import { COLUMN_TYPES_SQL, type ExistingColumnType } from "./schema/destructive-sql";
 import { UNDECLARABLE_CONSTRAINTS_SQL, undeclaredConstraintExcludes, type ExistingConstraint } from "./schema/undeclarable-constraints";
@@ -723,6 +724,15 @@ export async function applySearchDdl(
 
     await withAppClient(databaseUrl, client => client.query(sql));
     out(chalk.gray("  ✓ Applied full-text search columns and indexes"));
+}
+
+/** The search columns whose block was edited since they were built: see `changedSearchColumns`. */
+export async function readChangedSearchColumns(databaseUrl: string, schemaDir: string): Promise<ChangedSearchColumn[]> {
+    const { changedSearchColumns } = await import("./schema/search-column");
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const specs = planSchema(await tablesIn(schemaDir)).tables.flatMap(table => table.search ?? []);
+    if (specs.length === 0) return [];
+    return withAppClient(databaseUrl, client => changedSearchColumns(async text => (await client.query(text)).rows, specs));
 }
 
 /**

@@ -42,6 +42,7 @@ import {
     applySqlFiles,
     applyPlannedChanges,
     readColumnDependents,
+    readChangedSearchColumns,
     readPlanRemovals,
     releaseProvisioningLock,
     takeProvisioningLock,
@@ -114,6 +115,7 @@ import { DRIVER_DB_SUBCOMMANDS, isDriverDbSubcommand } from "./db-subcommands";
 import type { TableLockResult } from "./schema/ensure-policies";
 import type { PolicyRef } from "./security/policy-drift";
 import type { DeferredIndexBuild } from "./schema/plan/diff-plan";
+import type { ChangedSearchColumn } from "./schema/search-column";
 
 import { ACTIVE_BRANCH_DATABASE_ENV, planIsEmpty, planPrune, parseOlderThan } from "./branch-prune";
 
@@ -554,6 +556,7 @@ async function applyPlan(databaseUrl: string, schemaDir: string, plan: string, s
     try {
         const applied = await applyPlannedChanges(databaseUrl, schemaDir, plan);
         out(chalk.gray(`  -- ok, ${applied} statement(s)`));
+        committedByPush.push(`the ${statements.length} planned statement(s) listed above`);
     } catch (err) {
         const { PlannedStatementFailed } = await import("./schema/push-transaction");
         const message = err instanceof Error ? err.message : String(err);
@@ -569,6 +572,38 @@ async function applyPlan(databaseUrl: string, schemaDir: string, plan: string, s
         if (hint) outError(hint);
         throw Object.assign(new Error("The planned changes could not be applied"), { alreadyReported: true });
     }
+}
+
+/**
+ * What this push has committed so far, step by step. Its plan is one
+ * transaction, the push is not: a rename or an index before it, or the plan
+ * itself when a later step fails, stays.
+ */
+const committedByPush: string[] = [];
+
+/**
+ * Says what stays of a push that does not finish. On exit, because its steps
+ * end the process themselves in as many places as they fail.
+ */
+function reportCommittedOnFailure(): void {
+    process.once("exit", (code) => {
+        // Taken, so that the push of a second database says it once.
+        const committed = committedByPush.splice(0);
+        if (code === 0 || committed.length === 0) return;
+        outError(chalk.yellow("\n  This push did not finish. What it had already applied stays:"));
+        for (const line of committed) outError(`       ${line}`);
+        outError(chalk.gray("  Once the cause above is settled, `cora db push` goes on from there.\n"));
+    });
+}
+
+/** Search columns whose block was edited, and what to run: nothing rebuilds one unasked, because it rewrites the table. */
+function changedSearchLines(changed: readonly ChangedSearchColumn[]): string[] {
+    return [
+        ...changed.map(({ table, column }) => `the search block of ${table} changed after its column "${column}" was built`),
+        "Postgres cannot change the expression of a generated column. Drop it and push again, and the push builds the",
+        "new one (which rewrites the table; search on it finds nothing in between):",
+        ...changed.map(({ drop }) => `  ${drop}`)
+    ];
 }
 
 /** What a plan removes besides rows, or nothing. */
@@ -1065,6 +1100,8 @@ async function dbSchemaCommand(
                 : "  Step 2/3: Pushing schema to database with Atlas..."));
             out("");
             const databaseUrl = target.url;
+            committedByPush.length = 0;
+            if (!dryRun) reportCommittedOnFailure();
             if (databaseUrl) await noteMigratedDatabase(databaseUrl);
             // From the first write to the last, no other push, migrate or boot
             // provisions this database. A dry run writes nothing.
@@ -1167,6 +1204,15 @@ async function dbSchemaCommand(
             const { describeDependents } = await import("./schema/push-transaction");
             const dependents = describeDependents(databaseUrl ? await readColumnDependents(databaseUrl, schemaDir, plan) : []);
 
+            // `search.sql` refuses a block that changed after its column was
+            // built, and it runs last but for the policies: the tables were
+            // changed by then, and a rule tightened in the same push was not.
+            // Not a column this push drops and builds again on the way.
+            const changedSearch = databaseUrl
+                ? (await readChangedSearchColumns(databaseUrl, schemaDir)).filter(changed => !rebuildable.some(rebuilt =>
+                    `${rebuilt.schema}.${rebuilt.table}` === changed.table && rebuilt.column === changed.column))
+                : [];
+
             // A DEFAULT, a NOT NULL, a collation or a comment set by hand goes
             // too, and the SQL alone does not say so of a collation.
             const removals = databaseUrl && !unreadable ? await readPlanRemovals(databaseUrl, plan) : [];
@@ -1219,7 +1265,7 @@ async function dbSchemaCommand(
                     for (const line of rlsChanges) out(chalk.gray(line));
                     out("");
                 }
-                if (!schemaChanges && !rlsHeading) {
+                if (!schemaChanges && !rlsHeading && changedSearch.length === 0) {
                     out(chalk.green(policyPlan
                         ? "  ✓ No changes: the database already matches these tables."
                         : "  ✓ No schema changes: the tables already match backend/schema."));
@@ -1267,6 +1313,11 @@ async function dbSchemaCommand(
                     for (const line of dependents.refused) outWarn(`       ${line}`);
                     outWarn("");
                 }
+                if (changedSearch.length > 0) {
+                    outWarn(chalk.yellow("  ⚠️  The real push will stop before it applies this plan:"));
+                    for (const line of changedSearchLines(changedSearch)) outWarn(`       ${line}`);
+                    outWarn("");
+                }
                 if (unowned.length > 0) {
                     outWarn(formatForeignGeneratedColumnBanner(unowned));
                 }
@@ -1298,9 +1349,14 @@ async function dbSchemaCommand(
                 throw new CommandStopped("A generated column Corabase does not own blocks the push.");
             }
             if (dependents.refused.length > 0) {
-                outError(chalk.red("  ✗ Aborting: a column this push changes is read by something Corabase did not write. Nothing was applied."));
+                outError(chalk.red("  ✗ Aborting: a column this push changes is read by something Corabase did not write. None of the planned changes was applied."));
                 for (const line of dependents.refused) outError(`    ${line}`);
                 throw new CommandStopped("A policy or view Corabase did not write blocks the push.");
+            }
+            if (changedSearch.length > 0) {
+                outError(chalk.red("  ✗ Aborting: a search column has to be rebuilt first. None of the planned changes was applied."));
+                for (const line of changedSearchLines(changedSearch)) outError(`    ${line}`);
+                throw new CommandStopped("An edited search block needs its column dropped first.");
             }
 
             reportRemovals(removals);
@@ -1342,7 +1398,7 @@ async function dbSchemaCommand(
                     );
                     if (confirmed && databaseUrl && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db push");
                     if (!confirmed) {
-                        out(chalk.gray("  Aborted. No changes were made."));
+                        out(chalk.gray("  Aborted. None of the planned changes was applied."));
                         throw new CommandStopped("The destructive push was declined.");
                     }
                 } else {
@@ -1409,27 +1465,37 @@ async function dbSchemaCommand(
                     // committed any new table with RLS off and the user role
                     // already holding DML on it; every later step may refuse.
                     await lockManagedTables(databaseUrl, schemaDir);
-                    // The auth tables live in the default database, and only
-                    // there: another database holds the tables routed to it.
-                    if (target.isDefault) await ensureAuthTables(databaseUrl, schemaDir);
-                    // After the tables exist and before the policies: the vector and
-                    // search columns are `ALTER TABLE ... ADD COLUMN`, and a policy
-                    // may reference the table they are added to.
-                    // A changed `dimensions` retypes the column, which the
-                    // compatibility view over a table moved to `cora` pins.
-                    // (Atlas never sees a vector column: excluded.)
-                    if (readVectorDdl()) await withCompatViewsLiftedAt(databaseUrl, () => applyVectorDdl(databaseUrl));
-                    await applySearchDdl(databaseUrl);
-                    await applyTriggersDdl(databaseUrl);
-                    // Declared validation, NOT VALID: the tables and columns exist now.
-                    const { applyCheckConstraints } = await import("./cli-checks");
-                    await applyCheckConstraints(databaseUrl, schemaDir, { validate: argsList["--validate-checks"] === true });
-                    // After every table a view could read.
-                    await applyViewsDdl(databaseUrl);
-                    // The project's own SQL (functions, triggers, checks), after
-                    // the tables and views it acts on and before the policies,
-                    // which may call a function one of the files defines.
-                    reportSqlFiles(await applySqlFiles(databaseUrl, sqlFilesDir(schemaDir)), false, draftSqlFiles(sqlFilesDir(schemaDir)));
+                    // A step that fails here does not leave out the policies: the
+                    // tables have changed, and a rule this push tightens would
+                    // stay as loose as it was until somebody fixed the step.
+                    let failed: { err: unknown } | undefined;
+                    try {
+                        // The auth tables live in the default database, and only
+                        // there: another database holds the tables routed to it.
+                        if (target.isDefault) await ensureAuthTables(databaseUrl, schemaDir);
+                        // After the tables exist and before the policies: the vector and
+                        // search columns are `ALTER TABLE ... ADD COLUMN`, and a policy
+                        // may reference the table they are added to.
+                        // A changed `dimensions` retypes the column, which the
+                        // compatibility view over a table moved to `cora` pins.
+                        // (Atlas never sees a vector column: excluded.)
+                        if (readVectorDdl()) await withCompatViewsLiftedAt(databaseUrl, () => applyVectorDdl(databaseUrl));
+                        await applySearchDdl(databaseUrl);
+                        await applyTriggersDdl(databaseUrl);
+                        // Declared validation, NOT VALID: the tables and columns exist now.
+                        const { applyCheckConstraints } = await import("./cli-checks");
+                        await applyCheckConstraints(databaseUrl, schemaDir, { validate: argsList["--validate-checks"] === true });
+                        // After every table a view could read.
+                        await applyViewsDdl(databaseUrl);
+                        // The project's own SQL (functions, triggers, checks), after
+                        // the tables and views it acts on and before the policies,
+                        // which may call a function one of the files defines.
+                        reportSqlFiles(await applySqlFiles(databaseUrl, sqlFilesDir(schemaDir)), false, draftSqlFiles(sqlFilesDir(schemaDir)));
+                    } catch (err) {
+                        failed = { err };
+                        outError(chalk.red(`\n  ✗ ${err instanceof Error ? err.message : String(err)}`));
+                        outError(chalk.gray("    The policies are applied all the same, so that no rule waits for it.\n"));
+                    }
                     // Before the policies: where the server-or-admin policies go
                     // (TO cora_admin or TO public) follows from whether the admin
                     // switch is live, which this sets up as a boot would. After
@@ -1439,6 +1505,10 @@ async function dbSchemaCommand(
                         await applyPolicies(databaseUrl, schemaDir, pruned);
                         return true;
                     });
+                    if (failed) {
+                        committedByPush.push("the row-level security policies");
+                        throw failed.err;
+                    }
                     await reportPolicyDrift(databaseUrl, schemaDir);
                     if (target.isDefault) {
                         await retireLegacyAuthSchema(databaseUrl);
@@ -1649,7 +1719,10 @@ async function renameLegacyForeignKeys(databaseUrl: string, schemaDir: string, d
     }
     if (!dryRun) {
         await withAppClient(databaseUrl, async client => {
-            for (const rename of renames) await client.query(rename.sql);
+            for (const rename of renames) {
+                await client.query(rename.sql);
+                committedByPush.push(`the relation column ${rename.table}."${rename.legacy}" renamed to "${rename.expected}"`);
+            }
         });
     }
     out(chalk.gray("  To keep an old name instead, name the column on the relation (`localKey`, or `through` on a many-to-many)."));
@@ -1681,7 +1754,10 @@ async function adoptIdenticalIndexes(databaseUrl: string, schemaDir: string, dry
     }
     if (!dryRun) {
         await withAppClient(databaseUrl, async client => {
-            for (const adoption of adoptions) await client.query(indexAdoptionStatement(adoption));
+            for (const adoption of adoptions) {
+                await client.query(indexAdoptionStatement(adoption));
+                committedByPush.push(`the index ${adoption.schema}."${adoption.from}" renamed to "${adoption.to}"`);
+            }
         });
     }
     out("");
@@ -1735,6 +1811,7 @@ async function prebuildForeignKeyIndexes(databaseUrl: string, schemaDir: string,
             missing,
             { log: message => out(chalk.gray(`    ${message}`)) }
         ));
+        committedByPush.push(...outcome.built.map(index => `the index ${index}`));
         for (const failure of outcome.failed) {
             outWarn(chalk.yellow(`  ⚠️  ${failure.index} was not built ahead (${failure.error}); the push builds it inside its transaction instead.`));
         }

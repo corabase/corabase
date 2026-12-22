@@ -6,6 +6,8 @@
  * Requires Docker.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import { CliProjects, type CliProject } from "./cli-project.js";
 
 let projects: CliProjects;
@@ -105,4 +107,70 @@ it("keeps the UNIQUEs the schema does not state, asks before one it stated goes,
     expect(refused.output).toContain(`loses UNIQUE "items_b_key"`);
     await project.cora("db", "push", "--allow-destructive");
     expect(await uniques()).toEqual(["items_a_b_key", "items_id_excl", "one_a"]);
+});
+
+describe("a push that cannot finish", () => {
+    const docs = (columns: string, fields: string, rls: string) =>
+        `export const docs = defineTable("docs", { columns: { ${ID}, owner: col.text(), ${columns} }, search: { fields: ${fields} }, rls: ${rls} });`;
+    const OPEN = `[{ operation: "all", access: "authenticated" }]`;
+
+    it("stops before it applies anything when a search block was edited, and the dry run says so", async () => {
+        const project = await projects.create("search_edit");
+        const { client } = project;
+        const quals = async () => (await client.query("SELECT qual FROM pg_policies WHERE tablename = 'docs' AND policyname NOT LIKE '%default_admin%'")).rows.map(row => row.qual).join();
+        project.schema(docs("a: col.text(), b: col.text()", `["a"]`, OPEN));
+        await project.cora("db", "push");
+        const before = await quals();
+
+        // The block alone: Atlas has nothing to plan, which read as "No changes".
+        project.schema(docs("a: col.text(), b: col.text()", `["a", "b"]`, OPEN));
+        const dry = await project.cora("db", "push", "--dry-run");
+        expect(dry).not.toContain("No changes");
+        expect(dry).toContain(`ALTER TABLE "public"."docs" DROP COLUMN "search_vector";`);
+
+        // With a rule tightened beside it: all or nothing.
+        project.schema(docs("a: col.text(), b: col.text(), c: col.text()", `["a", "b"]`, OWNED));
+        const refused = await project.tryCora("db", "push");
+        expect(refused.exitCode).toBe(1);
+        expect(refused.output).toContain("None of the planned changes was applied");
+        expect(await quals()).toBe(before);
+        expect((await client.query("SELECT 1 FROM pg_attribute WHERE attrelid = 'docs'::regclass AND attname = 'c'")).rows).toEqual([]);
+
+        await client.query(`ALTER TABLE "public"."docs" DROP COLUMN "search_vector"`);
+        await project.cora("db", "push");
+        expect(await quals()).toContain("owner");
+        expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
+    });
+
+    it("puts a tightened rule in force when a later step fails, and says what stays applied", async () => {
+        const project = await projects.create("late_failure");
+        const { client } = project;
+        project.schema(items(`${ID}, owner: col.text()`, OPEN));
+        await project.cora("db", "push");
+
+        fs.mkdirSync(path.join(project.dir, "sql"), { recursive: true });
+        fs.writeFileSync(path.join(project.dir, "sql", "010_broken.sql"), "SELECT no_such_function();\n");
+        project.schema(items(`${ID}, owner: col.text(), n: col.integer()`));
+        const failed = await project.tryCora("db", "push");
+        expect(failed.exitCode).toBe(1);
+        expect(failed.output).toContain("no_such_function");
+        expect(failed.output).toMatch(/What it had already applied stays:[\s\S]*planned statement[\s\S]*policies/);
+        const { rows } = await client.query("SELECT qual FROM pg_policies WHERE tablename = 'items' AND policyname NOT LIKE '%default_admin%'");
+        expect(rows.map(row => row.qual).join()).toContain("owner");
+    });
+
+    it("does not say that nothing was applied after it built an index", async () => {
+        const project = await projects.create("prebuilt");
+        const authors = `export const authors = defineTable("authors", { columns: { ${ID} }, rls: "admin-only" });`;
+        const books = (kind: string, column = "") => `${authors}\nexport const books = defineTable("books", { columns: { ${ID}, s: ${kind}${column} }, relations: { author: rel.belongsTo(() => authors) }, rls: "admin-only" });`;
+        project.schema(books("col.text()"));
+        await project.cora("db", "push");
+        const { rows: [{ name }] } = await project.client.query("SELECT indexname AS name FROM pg_indexes WHERE tablename = 'books' AND indexdef LIKE '%(author_id)%'");
+        await project.client.query(`DROP INDEX "${name}"`);
+        project.schema(books("col.jsonb()"));
+        const failed = await project.tryCora("db", "push");
+        expect(failed.exitCode).toBe(1);
+        expect(failed.output).not.toContain("nothing in this push was applied");
+        expect(failed.output.replace(/\s+/g, " ")).toContain(`What it had already applied stays: the index public.${name}`);
+    });
 });

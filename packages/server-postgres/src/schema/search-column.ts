@@ -567,6 +567,42 @@ END
 $cora_search$;`;
     });
 
+/** A search column built from another version of its table's block, which `search.sql` refuses. */
+export interface ChangedSearchColumn {
+    table: string;
+    column: string;
+    /** What rebuilds it, before the next push. */
+    drop: string;
+}
+
+/**
+ * The search columns {@link searchStampGuards} will refuse, asked before
+ * anything is applied: the guard runs after the tables have changed.
+ */
+export async function changedSearchColumns(
+    query: (text: string) => Promise<Record<string, unknown>[]>,
+    specs: readonly SearchColumnSpec[]
+): Promise<ChangedSearchColumn[]> {
+    const changed: ChangedSearchColumn[] = [];
+    for (const spec of specs) {
+        const relation = `"${spec.schema}"."${spec.table}"`;
+        const recorded = new Map((await query(
+            "SELECT attname, col_description(attrelid, attnum) AS stamp FROM pg_attribute " +
+            `WHERE attrelid = to_regclass(${quote(relation)}) AND attnum > 0 AND NOT attisdropped`
+        )).map(row => [String(row.attname), row.stamp]));
+        for (const stamp of searchColumnStamps(spec)) {
+            const found = recorded.get(stamp.column);
+            if (typeof found !== "string" || !found.startsWith(SEARCH_STAMP_PREFIX) || found === stamp.fingerprint) continue;
+            changed.push({
+                table: `${spec.schema}.${spec.table}`,
+                column: stamp.column,
+                drop: `ALTER TABLE ${relation} DROP COLUMN "${stamp.column}";`
+            });
+        }
+    }
+    return changed;
+}
+
 /**
  * The index names the spec creates.
  *

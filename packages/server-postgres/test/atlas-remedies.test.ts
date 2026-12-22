@@ -219,7 +219,7 @@ describe("a NOT NULL refusal: only remedies that work for this column", () => {
         expect(hint).not.toContain(".default(");
         expect(hint).toContain('UPDATE \\"people\\" SET \\"bio\\" = \'…\' WHERE \\"bio\\" IS NULL');
         expect(hint).toContain("Two ways forward");
-        expect(hint).toContain("Nothing in this push was applied");
+        expect(hint).toContain("None of the planned changes was applied");
         expect(hint).not.toContain("for this column");
     });
 
@@ -257,9 +257,9 @@ describe("an enum option id that was renamed", () => {
         expect(hint).toContain("cora db migrate");
     });
 
-    it("says nothing was applied — the push failed safe", () => {
+    it("says none of the plan was applied — the push failed safe", () => {
         expect(formatEnumLabelDropBanner({ label: "review", enumType: "posts_status" }))
-            .toContain("Nothing was applied");
+            .toContain("None of the planned changes was applied");
     });
 });
 
@@ -285,7 +285,7 @@ describe("a retype a generated column stands in the way of", () => {
         });
         expect(hint).toContain("A generated column reads a column this push retypes");
         expect(hint).toContain('ALTER TABLE "public"."people" ALTER COLUMN "nickname" TYPE character varying(100);');
-        expect(hint).toContain("nothing in this push was applied");
+        expect(hint).toMatch(/none of them was applied/);
         expect(hint).toContain("DROP COLUMN");
     });
 
@@ -334,7 +334,7 @@ describe("a retype PostgreSQL has no implicit cast for (42804)", () => {
             stderr: UNCASTABLE_DRY_RUN
         });
         expect(hint).toContain('ALTER TABLE "public"."people" ALTER COLUMN "wake_at" TYPE date USING "wake_at"::date;');
-        expect(hint).toContain("nothing in this push was applied");
+        expect(hint).toContain("none of the planned changes was applied");
         expect(hint).toContain("columnType");
     });
 });
@@ -357,7 +357,7 @@ describe("a unique constraint over rows that already repeat a value (23505)", ()
         });
         expect(hint).toContain('Cannot make "public"."people" ("nickname") unique');
         expect(hint).toContain('SELECT "nickname", count(*) FROM "public"."people" GROUP BY "nickname" HAVING count(*) > 1;');
-        expect(hint).toContain("nothing in");
+        expect(hint).toContain("none of");
     });
 
     it("lists the repeated values when the database could say which", () => {
