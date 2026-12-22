@@ -4247,7 +4247,8 @@ data: u.data as AnyRow })),
     /** The refused writes nobody was told about — none on a page with nobody to tell. */
     private async unreported(scope: string): Promise<RefusedMutation[]> {
         if (!this.onSyncError) return [];
-        return (await this.readQueue(refusedPrefix(scope)).catch(() => [])).filter(isRefused);
+        const kept: PendingMutation[] = await this.readQueue(refusedPrefix(scope)).catch(() => []);
+        return kept.filter(isRefused);
     }
 
     private async forgetRefused(ops: PendingMutation[], ticket: ScopeTicket): Promise<void> {
