@@ -1,5 +1,5 @@
 ---
-sourceHash: 2293d54d01a089d4
+sourceHash: 5417db563ca6ea07
 title: Claves de API
 sidebar_label: Claves de API
 description: "Claves de larga duración para scripts, CI, agentes e integraciones: claves de servicio y claves personales, los scopes que poseen, cómo se combinan con la seguridad a nivel de fila y las rutas que las gestionan."
@@ -158,14 +158,16 @@ A continuación, una cuenta con sesión iniciada gestiona sus propias claves:
 const { key } = await client.personalKeys.createKey({
     name: "My laptop",
     scopes: ["data:read", "functions:invoke:export"]
-});
+}, { password });
 console.log(key.key); // shown once
 
 const { keys } = await client.personalKeys.listKeys();
 await client.personalKeys.revokeKey(keys[0].id);
 ```
 
-Lo mismo a través de REST. `$ACCESS_TOKEN` es el token de acceso de la propia cuenta, obtenido al iniciar sesión:
+Una clave sobrevive a la sesión en la que se creó, así que crearla exige un inicio de sesión en los últimos 10 minutos o la contraseña actual (si no, `403 REAUTHENTICATION_REQUIRED`) y, en una cuenta con segundo factor, una sesión que lo haya usado. Iniciar sesión en un dispositivo nuevo con un código de otro cuenta como inicio de sesión.
+
+Lo mismo a través de REST, donde `password` va en el cuerpo. `$ACCESS_TOKEN` es el token de acceso de la propia cuenta, obtenido al iniciar sesión:
 
 ```bash
 curl -X POST "$API_URL/api/auth/keys" \
@@ -176,7 +178,7 @@ curl -X POST "$API_URL/api/auth/keys" \
 
 Una clave personal admite `name`, `scopes` y `expires_at`. No admite `roles`, ya que se ejecuta con los de su propietario, ni `rate_limit`. Enviar cualquiera de ellos devuelve un `400 INVALID_INPUT`.
 
-Lo que una clave personal posee son sus scopes, reducidos a lo que su propietario posee en el momento **actual**. Si se revoca un rol del propietario, cada clave que haya creado se reduce en consecuencia. Si se elimina la cuenta, sus claves dejan de funcionar. Si se desactiva `personalKeys`, todas las claves personales también dejan de funcionar. Y en una cuenta cuya dirección aún no había sido verificada, la primera verificación de la dirección (un enlace mágico, un código de correo electrónico, un restablecimiento, un proveedor que la valide) revoca todas las claves creadas con anterioridad: otra persona podría haber registrado la dirección. Consulte [Vinculación de cuentas](/docs/backend/authentication/#account-linking-across-sign-in-methods).
+Lo que una clave personal posee son sus scopes, reducidos a lo que su propietario posee en el momento **actual**. Si se revoca un rol del propietario, cada clave que haya creado se reduce en consecuencia. Si se elimina la cuenta, sus claves dejan de funcionar. Si se desactiva `personalKeys`, todas las claves personales también dejan de funcionar. Una contraseña nueva cierra las sesiones de la cuenta, pero no sus claves: revócalas aquí. Y en una cuenta cuya dirección aún no había sido verificada, la primera verificación de la dirección (un enlace mágico, un código de correo electrónico, un restablecimiento, un proveedor que la valide) revoca todas las claves creadas con anterioridad: otra persona podría haber registrado la dirección. Consulte [Vinculación de cuentas](/docs/backend/authentication/#account-linking-across-sign-in-methods).
 
 Solo una cuenta puede tener claves personales. Una clave de API, la clave de servicio y una sesión de invitado son rechazadas: `403 API_KEY_SELF_MANAGEMENT_FORBIDDEN` para una clave, `403 PERSONAL_KEY_NEEDS_ACCOUNT` para las otras dos. Con la funcionalidad desactivada, cada ruta responde con `403 PERSONAL_KEYS_DISABLED`.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: e670ec9bba453964
+sourceHash: 05687bd7064846a0
 title: Sincronizzazione offline e local-first
 sidebar_label: Offline
 description: "Abilita il motore di sincronizzazione local-first dell'SDK tipizzato di Corabase: un database locale di righe, scritture offline istantanee con rollback e live query reattive."
@@ -74,6 +74,8 @@ Se il server ne assegna uno proprio durante la riesecuzione (replay), la riga lo
 
 Le scritture vengono rieseguite nell'ordine in cui sono state effettuate, tra le diverse tabelle; pertanto, una creazione in una tabella viene comunque elaborata prima della riga in un'altra tabella che vi fa riferimento.
 
+Una scrittura fatta online mentre una precedente sulla stessa riga, o su una riga a cui fa riferimento, è ancora in coda non la supera. Viene accodata dietro, e la chiamata restituisce la riga locale, che può avere ancora un id temporaneo.
+
 Ogni scrittura in coda corrisponde a una richiesta per impostazione predefinita, quindi 500 righe digitate offline richiedono 500 round trip per essere smaltite. Con `replayBatchSize` impostato (fino a 1 000), una serie di creazioni consecutive offline in una tabella viene rieseguita come un'unica `createMany`. Vengono raggruppate solo le creazioni con un ID generato dall'SDK come stringa, e mai quelle che fanno riferimento a un'altra riga della stessa sequenza. Se il server rifiuta o rimanda la serie per qualsiasi motivo diverso da una perdita di connessione, non viene scritto nulla (una scrittura massiva è un'unica transazione) e la sequenza viene rieseguita una scrittura alla volta, come avverrebbe per impostazione predefinita.
 
 ### Scritture accodate da una versione precedente
@@ -142,7 +144,7 @@ const { online, pending, syncing, lastSyncedAt, lastError } = client.offline!.st
 | `sync()` | Riesegue ora la sincronizzazione — si risolve con `{ flushed, remaining }` |
 | `clear()` | Elimina le scritture in coda dell'utente corrente **e** le righe locali. `clear({ orphaned: true })`: quelle accodate mentre non si era autenticati |
 
-La riesecuzione (replay) avviene automaticamente: quando il browser genera l'evento `online`, quando l'utente effettua l'accesso e con un backoff esponenziale (un secondo, raddoppiando fino a un minuto) finché c'è qualcosa in coda. `sync()` è pensato per un pulsante "riprova ora".
+La riesecuzione (replay) avviene automaticamente: quando la pagina si carica, quando il browser genera l'evento `online`, quando l'utente effettua l'accesso, circa un minuto dopo che un'altra scheda ha accodato qualcosa e con un backoff esponenziale (un secondo, raddoppiando fino a un minuto) finché c'è qualcosa in coda. `sync()` è pensato per un pulsante "riprova ora".
 
 ## Quando il server dice di no
 
@@ -192,9 +194,9 @@ Un errore puramente temporaneo (un 429, un 503, una connessione interrotta) non 
 
 ## Schede multiple
 
-Le schede della stessa applicazione condividono un unico database IndexedDB, condividendo quindi le righe locali e l'outbox. Una scrittura in una scheda appare nelle altre e una sola scheda alla volta riesegue la coda. Nessuna configurazione necessaria.
+Le schede della stessa applicazione condividono un unico database IndexedDB, condividendo quindi le righe locali e l'outbox. Una scrittura in una scheda appare nelle altre e una sola scheda alla volta riesegue la coda. Modificare o eliminare una riga in una scheda mentre un'altra invia la sua scrittura in coda non perde nessuna delle due. Nessuna configurazione necessaria.
 
-Quest'ultima garanzia deriva dalla [Web Locks API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) del browser, disponibile solo in un contesto sicuro (HTTPS o `localhost`) e assente in Safari prima della versione 15.4 o in alcune webview incorporate. Senza di essa, ogni scheda aperta riesegue la coda al momento della sincronizzazione. Creazioni, scritture massive, aggiornamenti ed eliminazioni vengono tutti rieseguiti con una chiave di idempotenza, quindi un server che memorizza le chiavi applicherà ciascuna operazione una sola volta; ciò che si può notare è la stessa scrittura inviata da due schede diverse.
+Quest'ultima garanzia deriva dalla [Web Locks API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) del browser, disponibile solo in un contesto sicuro (HTTPS o `localhost`) e assente in Safari prima della versione 15.4 o in alcune webview incorporate. Senza di essa, ogni scheda aperta riesegue la coda al momento della sincronizzazione. Creazioni, scritture massive, aggiornamenti ed eliminazioni vengono tutti rieseguiti con una chiave di idempotenza, quindi un server che memorizza le chiavi applicherà ciascuna operazione una sola volta; ciò che si può notare è la stessa scrittura inviata da due schede diverse. Senza di essa, due schede che modificano la stessa scrittura in coda nello stesso momento possono anche perdere una delle modifiche.
 
 ## Utenti
 
@@ -292,7 +294,7 @@ Il client non è una replica del tuo database e non pretende di esserlo:
 - **I conflitti seguono la logica last-writer-wins, per singolo campo, a meno che non si passi `onConflict`.** Un'`update` rieseguita invia solo i campi modificati dall'utente e nient'altro, quindi i campi non toccati mantengono qualsiasi valore presente sul server. Per un campo effettivamente modificato, un cambiamento apportato da qualcun altro sul server mentre l'utente era offline viene sovrascritto al momento della riesecuzione della coda, senza alcuna notifica a nessuno dei due utenti. Con [`onConflict`](#conflitti), una modifica di cui è nota la versione della riga viene confrontata con quella del server e l'app decide come procedere. Creazioni, eliminazioni e scritture massive non vengono mai verificate.
 - **La riesecuzione è at-least-once.** Una scrittura che raggiunge il server ma la cui risposta va persa potrebbe essere inviata nuovamente. Preferisci scritture idempotenti (`createMany` con `upsert`) nei casi in cui i duplicati rappresenterebbero un problema.
 - **Il cestino necessita del server.** Il database locale contiene solo righe attive, pertanto `trash.find()`, `trash.count()`, `trash.restore()` e `trash.purge()` (vedi [soft delete](/docs/collections/soft-delete#from-the-sdk)) non ricevono mai risposta localmente né vengono accodati: offline falliscono con l'errore `OFFLINE`. Il ripristino o l'eliminazione definitiva (purge) di una riga con una scrittura ancora in coda sincronizza prima la coda e viene rifiutata con `TRASH_PENDING_WRITE` se la scrittura non può ancora essere inviata.
-- **Un upsert su una chiave naturale necessita del server.** Individuare a quale riga corrisponda la destinazione di `onConflict` spetta al server, pertanto `upsert()` su una chiave naturale (o senza l'ID della riga) e un `createMany()` con `onConflict` mai inviato vengono rifiutati offline con `OFFLINE_UPSERT_UNSUPPORTED`. Un upsert sulla chiave primaria, con la chiave specificata in ogni riga, viene invece accodato.
+- **Un upsert su una chiave naturale necessita del server.** Individuare a quale riga corrisponda la destinazione di `onConflict` spetta al server, pertanto `upsert()` su una chiave naturale (o senza l'ID della riga) e un `createMany()` con `onConflict` mai inviato vengono rifiutati offline con `OFFLINE_UPSERT_UNSUPPORTED`. Online, uno attende la coda che lo precede e viene rifiutato allo stesso modo se questa non può essere inviata. Uno che è stato inviato e la cui risposta è andata persa viene accodato e ritentato. Un upsert sulla chiave primaria, con la chiave specificata in ogni riga, viene invece accodato.
 - **Le letture locali applicano la semantica di Postgres, non i dati del database.** I filtri vengono valutati come farebbe SQL: i confronti con `NULL` risultano sconosciuti (unknown), `ORDER BY` posiziona i valori nulli per ultimi in ordine crescente e risolve le parità rimanenti in base all'ID riga in ordine decrescente, esattamente come fa il server, ma sulla copia locale delle righe del client, che potrebbe non essere aggiornata.
 - **Un ordinamento che il client non può riprodurre non viene applicato.** L'ordinamento del testo spetta al server: PostgreSQL lo ordina secondo la collation del *database*, di cui questo processo non è a conoscenza, e con la collation C `Banana` viene posizionato prima di `apple`, a differenza di quanto stabilirebbe un collator JavaScript. Quando una colonna di ordinamento non può essere confrontata numericamente, le righe mantengono l'ordine inviato dal server e il risultato viene contrassegnato come `partial` anziché essere presentato come la pagina ordinata richiesta. Ogni chiave di un ordinamento su più colonne deve essere riproducibile, non solo la prima: un ordinamento con cui il client può concordare solo fino alla seconda colonna è considerato non riproducibile.
 

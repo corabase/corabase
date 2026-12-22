@@ -1,5 +1,5 @@
 ---
-sourceHash: de14fd7d4802c91b
+sourceHash: 38e91e57b8698ed0
 title: Autenticación
 sidebar_label: Autenticación
 description: Autenticación en el lado del cliente con el SDK de Corabase — inicio de sesión con correo/contraseña, proveedores OAuth, gestión de sesiones y escuchadores de estado de autenticación.
@@ -161,15 +161,17 @@ La cuenta es real: tiene un id, roles y una sesión, por lo que la seguridad a n
 `linkAnonymous` es la forma de evitar que sea desechable. El usuario **conserva su id**, por lo que todo lo que creó mientras era anónimo sigue siendo suyo:
 
 ```typescript
-await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
+const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
 ```
+
+Con [`requireEmailVerification`](/docs/backend/email-verification/) activo responde como `signUp()`: `confirmationRequired` es `true`, `user` es `null`, y el invitado sigue con su sesión de invitado hasta que se sigue el enlace del correo. Una dirección que ya tiene cuenta recibe la misma respuesta.
 
 | Fallo | Significado |
 |-------|-------------|
 | `ANONYMOUS_AUTH_DISABLED` (403) | El backend no ha habilitado la autenticación anónima, o la ha desactivado desde que este invitado inició sesión: un invitado se convierte en cuenta solo mientras `allowAnonymous` esté activado |
 | `REGISTRATION_DISABLED` (403) | El registro está cerrado en el backend, y convertirse en cuenta es un registro |
 | `NOT_ANONYMOUS` (400) | La sesión actual pertenece a una cuenta ordinaria |
-| `EMAIL_EXISTS` (409) | La dirección ya tiene una cuenta — inicia sesión en esa en su lugar |
+| `EMAIL_EXISTS` (409) | La dirección ya tiene una cuenta — inicia sesión en esa en su lugar. Nunca se responde con `requireEmailVerification` activo |
 
 Un invitado que nunca regresa permanece como una fila. Un administrador los elimina con `client.admin.listGuests()`, `client.admin.deleteGuest(uid)` y `client.admin.deleteGuests({ lastSeenBefore })`, o en Corabase Cloud con [`cora cloud guests`](/docs/cli/cloud/#guests). Estos métodos solo afectan a los invitados, y `deleteGuests` funciona en lotes: repítelo mientras `remaining` no sea 0, con `offset` configurado según cuántos se han omitido hasta el momento.
 
@@ -178,10 +180,12 @@ Un invitado que nunca regresa permanece como una fila. Un administrador los elim
 `signInWithGoogle` y métodos similares *inician la sesión* de un usuario. `linkProvider` asocia una identidad de proveedor a la cuenta que ya ha iniciado sesión, de modo que la misma persona pueda regresar a través de cualquiera de las dos vías:
 
 ```typescript
-await client.auth.linkProvider("google", { idToken });
+await client.auth.linkProvider("google", { idToken }, { password });
 ```
 
-La sesión ya demuestra la propiedad de la cuenta, por lo que, a diferencia del inicio de sesión, esto no requiere que el proveedor haya verificado el correo electrónico y las dos direcciones no necesitan coincidir. Tiene éxito de forma idempotente (`alreadyLinked: true`) cuando esa identidad ya está en esta cuenta, y se rechaza con `IDENTITY_ALREADY_LINKED` (409) cuando pertenece a una diferente.
+Una cuenta con contraseña la indica; una sin ella debe haber iniciado sesión en los últimos 10 minutos, y un invitado no indica nada. Si no, la llamada se rechaza con `REAUTHENTICATION_REQUIRED` (403), y `details.needs` dice qué pedir: `password` o `recent_sign_in`. Un flujo que sale de la página hacia el proveedor cambia antes la contraseña por una prueba, válida 10 minutos: `const { linkProof } = await client.auth.startProviderLink("github", { password })`, y luego `linkProvider("github", { code, redirectUri }, { linkProof })`.
+
+A diferencia del inicio de sesión, esto no requiere que el proveedor haya verificado el correo electrónico, y las dos direcciones no necesitan coincidir. Tiene éxito de forma idempotente (`alreadyLinked: true`) cuando esa identidad ya está en esta cuenta, y se rechaza con `IDENTITY_ALREADY_LINKED` (409) cuando pertenece a una diferente.
 
 ## Buscar un usuario por correo electrónico
 
@@ -202,7 +206,7 @@ Inscripción de un factor, el segundo paso de un inicio de sesión, códigos de 
 await client.auth.signOut();
 ```
 
-Esto revoca el token de actualización en el servidor, borra la sesión local y emite un evento `SIGNED_OUT`.
+Esto borra la sesión local, emite `SIGNED_OUT` y revoca la sesión en el servidor. En modo cookie, si no se puede contactar con el servidor, el cierre de sesión se recuerda en el almacenamiento del navegador: la sesión no se restaura en la siguiente carga, y entonces se avisa al servidor.
 
 ## Gestión de sesiones
 
@@ -326,7 +330,7 @@ function useCurrentUser() {
 
 Una restauración que renueva un token (un token almacenado expirado o el modo cookie) llega a `onAuthStateChange` como `TOKEN_REFRESHED`; un token almacenado que todavía es válido se adopta de forma silenciosa. Por lo tanto, un escuchador no puede indicarte si la restauración finalizó: un inicio que no emite nada es indistinguible de uno que aún está en curso. Espera a `isInitialized()` para responder a esa duda y usa el escuchador para cambios posteriores.
 
-`restoreOutcome()` indica cómo terminó la restauración una vez resuelto `isInitialized()`: `"restored"`, `"none"` (nada que restaurar), `"refused"` (el servidor rechazó la sesión) o `"unreachable"` (no se pudo contactar con el servidor, por lo que la sesión no se confirmó ni se rechazó). En modo cookie, `"unreachable"` sin sesión es el único caso en el que no se tiene la certeza de que la sesión esté realmente cerrada:
+`restoreOutcome()` indica cómo terminó la restauración una vez resuelto `isInitialized()`: `"restored"`, `"none"` (nada que restaurar), `"refused"` (el servidor rechazó la sesión) o `"unreachable"` (no se pudo contactar con el servidor, por lo que la sesión no se confirmó ni se rechazó). Tras un cierre de sesión que el servidor aún no ha confirmado es `"none"`. En modo cookie, `"unreachable"` sin sesión es el único caso en el que no se tiene la certeza de que la sesión esté realmente cerrada:
 
 ```typescript
 await client.auth.isInitialized();
@@ -352,9 +356,9 @@ unsubscribe();
 
 | Evento | Cuándo |
 |--------|--------|
-| `SIGNED_IN` | Se completó un inicio de sesión o un registro |
+| `SIGNED_IN` | Se completó un inicio de sesión o un registro o, en modo cookie, una renovación descubrió que otra cuenta inició sesión desde otra pestaña. Las peticiones hechas como la cuenta anterior se rechazan, no se envían de nuevo |
 | `TOKEN_REFRESHED` | Se renovó el token de acceso — incluida la renovación silenciosa que restaura una sesión al cargar la página |
-| `USER_UPDATED` | `updateUser()` modificó el perfil, `linkAnonymous()` convirtió a un invitado en una cuenta, `changeEmail()` inició un cambio de dirección, o `confirmEmailChange()` migró esta cuenta a su nueva dirección |
+| `USER_UPDATED` | `updateUser()` modificó el perfil, `linkAnonymous()` o un proveedor vinculado convirtió a un invitado en una cuenta, `changeEmail()` inició un cambio de dirección, o `confirmEmailChange()` migró esta cuenta a su nueva dirección |
 | `SIGNED_OUT` | Un cierre de sesión, `revokeAllSessions()`, o una renovación que falló definitivamente |
 
 ## Gestión de contraseñas
@@ -425,11 +429,13 @@ cambia hasta que se confirme desde la nueva dirección:
 
 ```typescript
 // Mails a link to the new address, and a notice to the current one
-const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example");
+const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example", { password });
 
 // On the page the link opens (<frontend>/confirm-email-change?token=…):
 const { email, removedProviders } = await client.auth.confirmEmailChange(token);
 ```
+
+Hace falta la contraseña actual: un inicio de sesión reciente no la sustituye. Una cuenta sin contraseña debe haber iniciado sesión en los últimos 10 minutos.
 
 El enlace tiene una validez de 24 horas; `getUser()` reporta la dirección en espera como
 `pendingEmail`. La confirmación no necesita sesión, y un cliente que haya iniciado sesión como esa
@@ -450,11 +456,7 @@ await client.auth.revokeSession(sessionId);
 await client.auth.revokeAllSessions();
 ```
 
-Cada token de acceso identifica el inicio de sesión al que pertenece, por lo que exactamente una entrada tiene
-`isCurrentSession: true`: el dispositivo solicitante. Revocar una sesión invalida simultáneamente el token de actualización de ese
-dispositivo y su token de acceso a partir de la siguiente solicitud, tanto por HTTP como a través de un socket en tiempo real abierto. Cerrar sesión (`signOut()`) hace lo
-mismo para el dispositivo que cierra sesión. Un token de acceso emitido antes de esta versión no designa ninguna sesión;
-sigue funcionando hasta que expira, dentro de un plazo de una hora.
+Cada token de acceso identifica el inicio de sesión al que pertenece, por lo que exactamente una entrada tiene `isCurrentSession: true`: el dispositivo solicitante. Revocar una sesión invalida simultáneamente el token de actualización de ese dispositivo y su token de acceso a partir de la siguiente solicitud, tanto por HTTP como a través de un socket en tiempo real abierto. Cerrar sesión (`signOut()`) hace lo mismo para el dispositivo que cierra sesión.
 
 ## Configuración de autenticación
 

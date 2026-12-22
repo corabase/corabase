@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef7d3cb95489b4e
+sourceHash: 591aba23fe9a2488
 title: Relazioni
 sidebar_label: Relazioni
 description: "Collega le tabelle con rel.belongsTo, hasOne, hasMany, manyToMany e via: chiavi esterne associate o derivate, tabelle di giunzione con colonne _pivot, regole di eliminazione, regole di denominazione e join multi-hop."
@@ -156,6 +156,10 @@ La colonna `sourceKey` deve essere univoca: un collegamento che indirizza più r
 
 `manyToMany` collega le righe tramite una tabella di giunzione creata da Corabase, dotata di una propria row-level security. La rimozione di un collegamento elimina la riga di giunzione, mai la destinazione.
 
+Un collegamento appartiene alla riga la cui relazione lo contiene. Aggiungerne uno, modificarne il `_pivot` o rimuoverlo, tramite `projects/1/members` o come parte di una `PATCH` del progetto, è un aggiornamento del progetto: richiede il diritto di aggiornarlo, ed esegue gli hook di salvataggio, i timbri di aggiornamento, il webhook e l'evento realtime del progetto. Un `beforeSave` che lancia un errore rifiuta il collegamento. Gli hook della destinazione vengono eseguiti solo quando la destinazione stessa viene creata o scritta, quindi rimuovere un collegamento non esegue mai i suoi hook di eliminazione.
+
+Un collegamento a una riga che non puoi vedere viene salvato; un id che non esiste viene rifiutato.
+
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
 import { users } from "./users";
@@ -271,6 +275,8 @@ Una catena può passare attraverso una tabella già presente nella lettura — u
 | `"set default"` | Imposta la colonna della chiave esterna sul suo valore predefinito |
 
 Quando `onDelete` non è impostato, un `belongsTo` nullable azzera il puntatore (`set null`), uno `NOT NULL` rifiuta l'eliminazione (`restrict`), e un collegamento `manyToMany` viene eliminato insieme a una qualsiasi delle due righe (`cascade`). `NOT NULL` indica che una riga non può esistere senza il rispettivo genitore; non implica che l'eliminazione del genitore debba eliminare la riga. Specifica `"cascade"` se questo è l'effetto desiderato: è l'unico valore che rimuove righe non espressamente indicate.
+
+Postgres applica queste regole da sé, e Corabase non vede le righe che toccano. Non eseguono hook, non registrano cronologia e non inviano webhook. Elimina prima le righe tramite l'API quando questo conta.
 
 ## Nomi
 

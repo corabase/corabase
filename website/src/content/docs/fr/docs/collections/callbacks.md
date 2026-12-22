@@ -1,5 +1,5 @@
 ---
-sourceHash: 17072ccc3889ed35
+sourceHash: 62d11b38502e3c02
 title: Hooks de table
 sidebar_label: Hooks de table
 description: "Exécutez du code côté serveur à chaque étape du cycle de vie d'une table avec les hooks : restreindre les lectures, masquer des champs, valider et compléter les écritures, réagir aux enregistrements et suppressions, et transformer des colonnes individuelles."
@@ -96,7 +96,7 @@ export const tickets = defineTable("tickets", {
 ```
 
 - **Il ne peut que restreindre.** `filter` prend les mêmes filtres de champs qu'une requête ; `logical` prend un groupe `or`/`and` pour une portée comme « les miens, ou partagés avec moi », toujours combiné dans l'ensemble par un AND.
-- **Il s'exécute sur chaque chemin de lecture** : le listing, un get unique, le count, l'agrégation, la recherche, la lecture vectorielle, un listing de chemin imbriqué, le réacheminement en temps réel derrière un `.listen()`, et les lignes chargées pour une relation ou un `?include=`, où c'est le hook de la table **cible** qui s'applique.
+- **Il s'exécute sur chaque chemin de lecture** : le listing, un get unique, le count, l'agrégation, la recherche, la lecture vectorielle, un listing de chemin imbriqué, le réacheminement en temps réel derrière un `.listen()`, et les lignes chargées pour une relation ou un `?include=`, où c'est le hook de la table **cible** qui s'applique. Sur un chemin imbriqué (`/tickets/2/labels`), le hook de la ligne du dessus s'exécute aussi : s'il masque le ticket 2, le chemin répond comme si le ticket n'existait pas, en lecture comme en écriture.
 - **Un filtre qu'il ne peut pas compiler refuse la requête.** Nommer une colonne que la table ne possède pas entraîne une erreur 400, jamais une condition ignorée.
 - **Une écriture sur une ligne qu'il exclut donne une erreur 404.** Une mise à jour ou une suppression visant une ligne hors du périmètre est refusée avant l'écriture. Refuser une écriture en fonction de son contenu relève de `beforeSave`.
 

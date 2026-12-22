@@ -1,5 +1,5 @@
 ---
-sourceHash: 82c2508b43a8a072
+sourceHash: ced7264e604e5b19
 title: Esecuzione di più istanze
 sidebar_label: Più istanze
 description: Ogni elemento di stato che un processo Corabase mantiene per sé e l'impostazione per condividerlo — cosa configurare prima che una seconda replica, un rolling deploy o un deployment frazionato riceva traffico.
@@ -19,7 +19,7 @@ Consulta l'elenco sottostante prima che la seconda istanza riceva traffico. Ness
 | --- | --- | --- |
 | Segreti di firma | Generati per processo in fase di sviluppo | `JWT_SECRET` e `CORABASE_SERVICE_KEY`, impostati esplicitamente e **identici** ovunque |
 | Contatori di rate-limit | In memoria | `CORABASE_RATE_LIMIT_STORE=sql` |
-| Indirizzo del client dietro un proxy | `TRUSTED_PROXY_HOPS=0` | Il numero di proxy a monte, uguale ovunque |
+| Indirizzo del client dietro un proxy | `TRUSTED_PROXY_HOPS=0`, o `rateLimit.trustedProxyHops` in un server scritto da te | Il numero di proxy a monte, uguale ovunque |
 | Sottoscrizioni alle tabelle | Condivise tramite il database quando il CDC è attivo | `REALTIME_CDC=auto` (impostazione predefinita) |
 | Canali broadcast e presenza | In memoria | `REALTIME_CHANNEL_BUS=postgres` |
 | File caricati, `STORAGE_TYPE=local` | Il disco locale dell'istanza | S3 o GCS, oppure un volume condiviso nella directory genitore di `STORAGE_PATH` |

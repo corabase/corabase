@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a5bae5c2045b81e
+sourceHash: d0a68ae51bb738a4
 title: Geração de Schema
 sidebar_label: Geração de Schema
 description: Gere schemas Drizzle ORM a partir das tabelas em backend/schema, crie migrações SQL, faça introspecção de um banco de dados existente em arquivos defineTable e mantenha seu banco de dados sincronizado com a Corabase CLI.
@@ -277,10 +277,7 @@ possui seu próprio `.gitignore` e nunca deve ser commitado.
 | `vector.sql` | Extensões pgvector e índices ANN |
 | `triggers.sql` | `cora.set_updated_at()` e os gatilhos `BEFORE UPDATE` que viabilizam `.onUpdateNow()` |
 
-O Atlas gerencia apenas o primeiro arquivo; o `db push` e a rotina de schema
-ensure na inicialização aplicam os outros quatro por conta própria. Implantações **baseadas exclusivamente em migrações** — que
-usam `db migrate` e nunca `db push` — precisam incluir esses quatro arquivos manualmente em uma
-migração; o `db generate` emite um aviso quando detecta alterações não rastreadas pelo Atlas.
+O Atlas gerencia apenas o primeiro arquivo; o `db push` e a rotina de schema ensure na inicialização aplicam os outros quatro por conta própria. O `db migrate` também aplica as políticas, depois que a última migração é executada. Implantações **baseadas exclusivamente em migrações** — que usam `db migrate` e nunca `db push` — incluem os outros três manualmente em uma migração; o `db generate` emite um aviso quando detecta alterações não rastreadas pelo Atlas.
 
 Projetos que comitaram esses arquivos em `drizzle/` em versões anteriores terão
 essas cópias excluídas na primeira execução, e o comando listará cada uma para que você
@@ -292,11 +289,11 @@ Uma regra sem uma propriedade `name` explícita compila para `<table>_<op>_<hash
 
 Antigamente isso era problemático: o Postgres avalia políticas `PERMISSIVE` usando operadores OR lógicos; assim, um antigo `USING (cora.uid() IS NOT NULL)` continuava permitindo amplo acesso, por mais restritiva que fosse a nova política que o substituiu. O endurecimento da regra não surtia efeito prático, e o push reportava sucesso.
 
-O `db push` agora soluciona esse problema: remove políticas geradas que não correspondam mais a nenhuma regra e aponta — sem remover — políticas com nomes personalizados não descritas nas tabelas, visto que estas não podem ser distinguidas de SQLs intencionalmente criados por humanos.
+O `db push`, o `db migrate` e uma inicialização agora solucionam esse problema: removem toda política escrita pelo Corabase que não corresponda mais a nenhuma regra, também uma à qual uma regra deu seu próprio `name`. Uma política escrita à mão é apontada, não removida. Quando uma política antiga não pode ser removida, o `db push` não aplica nenhuma e termina com código 1.
 
 Para verificar um banco atualizado antes desta implementação, execute `cora doctor --policies`. O comando serve como validação em pipelines de CI: encerra com código diferente de zero se houver drift, ou caso não consiga executar a checagem — ausência de `DATABASE_URL`, caminho `--schema-dir` inválido, ou permissões insuficientes na role de CI para ler `pg_policies`. Uma validação que não pôde inspecionar os dados não é considerada aprovada.
 
-O `doctor` e o `db push` diferenciam os dois tipos de políticas órfãs. Políticas com nomes gerados automaticamente tornaram-se obsoletas e o próximo push irá removê-las. Nomes manuais ou originados de outras ferramentas continuam em vigor: declare-os no `rls` da respectiva tabela para mantê-los (a interface de RLS do Studio permite importá-los) ou descarte-os usando `cora db push --prune-policies` caso não sejam mais necessários.
+O `doctor` e o `db push` diferenciam os dois tipos de políticas órfãs. Políticas com nomes gerados automaticamente, ou com a marca do Corabase no comentário, tornaram-se obsoletas e o próximo push irá removê-las. As demais, escritas à mão ou por outras ferramentas, continuam em vigor: declare-as no `rls` da respectiva tabela para mantê-las (a interface de RLS do Studio permite importá-las) ou descarte-as usando `cora db push --prune-policies` caso não sejam mais necessárias.
 :::
 
 :::caution

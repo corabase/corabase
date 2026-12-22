@@ -1,5 +1,5 @@
 ---
-sourceHash: fcb639c5f7849192
+sourceHash: 0e0621ff33478b9e
 title: Ambiente e configurazione
 sidebar_label: Configurazione
 description: Tutte le variabili d'ambiente e le opzioni di configurazione per i progetti Corabase.
@@ -164,7 +164,7 @@ di effettuare richieste autenticate verso il dev server con la sua sessione e le
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | Registrazione con conferma obbligatoria: nessun accesso tramite password finché l'indirizzo email non viene verificato. Richiede il servizio email; in assenza di esso l'avvio viene rifiutato. | `false` |
 | `CAPTCHA_PROVIDER` | Attiva la verifica captcha sulle route di autenticazione: `turnstile` o `hcaptcha`. Se non impostata, il captcha non è attivo. | — |
 | `CAPTCHA_SECRET` | Il segreto del provider, impiegato lato server per verificare il token trasmesso dal browser. Obbligatorio quando `CAPTCHA_PROVIDER` è configurato. | — |
-| `CAPTCHA_ROUTES` | Elenco separato da virgole delle route di autenticazione da proteggere (ad esempio `register,login`). Se non impostato, protegge il set predefinito del provider. | — |
+| `CAPTCHA_ROUTES` | Elenco separato da virgole delle route di autenticazione da proteggere, tra `register`, `login`, `forgotPassword`, `magicLink` e `emailOtp`. Se non impostato, le protegge tutte tranne `login`. Un altro nome blocca l'avvio. | — |
 
 ### Storage
 
@@ -281,7 +281,7 @@ Un progetto che ha eseguito l'eject gestisce invece queste decisioni direttament
 | `CORABASE_FUNCTIONS_MAX_TIMEOUT_MS` | Il timeout massimo che una funzione può dichiarare autonomamente con `defineFunction(…, { timeoutMs })`, in ms; una funzione che richiede un valore superiore riceverà questo limite. Numero positivo; qualsiasi altro valore viene interpretato come non impostato. | `300000` |
 | `CORABASE_EXIT_ON_UNHANDLED_REJECTION` | `true` fa sì che una unhandled promise rejection arresti il processo anziché registrarla solo nei log. Utile sotto un orchestratore che gestisce il riavvio; sconsigliato nei casi in cui un riavvio comporti impatti peggiori di un memory leak. | `false` |
 | `CORABASE_CRON_ALWAYS_ON` | Silenzia l'avviso di avvio su piattaforme rilevate dal runtime come con scalabilità a zero (scale-to-zero), dove un timer che scatta in un'istanza inattiva non scatterebbe in nessuna istanza. Non altera altri comportamenti: impostarlo se si mantiene attiva almeno un'istanza. | — |
-| `TRUSTED_PROXY_HOPS` | Numero di proxy anteposti a questo server, permettendo al rate limiter di rilevare il reale indirizzo del client da `X-Forwarded-For`. Predefinito fail-safe su `0`: senza proxy, fidarsi dell'header consentirebbe a qualsiasi chiamante di falsificare la propria identità. | `0` |
+| `TRUSTED_PROXY_HOPS` | Numero di proxy anteposti a questo server, permettendo al rate limiter di rilevare il reale indirizzo del client da `X-Forwarded-For`. Predefinito fail-safe su `0`: senza proxy, fidarsi dell'header consentirebbe a qualsiasi chiamante di falsificare la propria identità. In un server scritto da te, `rateLimit.trustedProxyHops` è la stessa impostazione. | `0` |
 
 :::note[Il provisioning all'avvio è additivo e non costituisce uno strumento di migrazione]
 Il passaggio di avvio viene eseguito in modo automatico senza alcun controllo umano sul diff; di conseguenza, non eliminerà mai una colonna, non restringerà mai un tipo e non riscriverà mai una tabella. È anche per questo che l'immagine rifiuta `CORABASE_MIGRATE_ON_BOOT=push`: un push completo calcola un diff e può eseguire senza problemi un `DROP COLUMN`, mentre il riavvio di un container non deve mai rischiare di distruggere una colonna di produzione come effetto collaterale della rischedulazione.

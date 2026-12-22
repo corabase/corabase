@@ -1,5 +1,5 @@
 ---
-sourceHash: 0aa1643da63441ed
+sourceHash: 30ffeb97dd5c30e7
 title: Inicio de sesión de dispositivos
 sidebar_label: Inicio de sesión de dispositivos
 description: "Permite que una terminal u otro dispositivo sin navegador inicie sesión a través de uno: un código corto, un enlace y la aprobación de un usuario autenticado. La concesión de autorización de dispositivos de RFC 8628, tal como la usa cora cloud login."
@@ -23,8 +23,9 @@ auth: {
 la aprueba o la deniega:
 
 ```ts
+// password: what the person typed on this page. Leave it out right after a sign-in.
 const request = await client.auth.describeDeviceLogin(code);   // device name, IP, status
-await client.auth.approveDeviceLogin(request.userCode);        // or denyDeviceLogin
+await client.auth.approveDeviceLogin(request.userCode, { password });   // or denyDeviceLogin
 ```
 
 El dispositivo inicia y realiza sondeos (polling):
@@ -55,10 +56,7 @@ for (;;) {
 
 Qué lo mantiene seguro:
 
-- **Aprobar requiere una sesión activa**, y el dispositivo obtiene esa cuenta. Muestra
-  el código, el nombre del dispositivo y desde dónde se solicitó en la página, e indica
-  que solo se apruebe un código que el propio dispositivo de la persona muestre: el ataque contra esta concesión
-  consiste en que un extraño envíe a alguien un enlace para aprobar el dispositivo del extraño.
+- **Aprobar requiere una sesión activa**, y un inicio de sesión en los últimos 10 minutos o la contraseña actual (si no, `403 REAUTHENTICATION_REQUIRED`). El dispositivo obtiene esa cuenta. Muestra el código, el nombre del dispositivo y desde dónde se solicitó en la página, e indica que solo se apruebe un código que el propio dispositivo de la persona muestre: el ataque contra esta concesión consiste en que un extraño envíe a alguien un enlace para aprobar el dispositivo del extraño.
 - **El segundo factor se transfiere.** Una cuenta con un factor verificado solo puede
   aprobar desde una sesión `aal2`, y la sesión del dispositivo tiene el nivel
   de la sesión que la aprobó.

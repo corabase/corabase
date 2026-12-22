@@ -1,5 +1,5 @@
 ---
-sourceHash: 920c1083e8ac6c31
+sourceHash: f796880ebc23aab6
 title: "Autenticazione a più fattori (MFA)"
 sidebar_label: "Autenticazione a più fattori (MFA)"
 description: "Fattori TOTP con l'SDK di Corabase: registrarne uno, il secondo passo di un accesso, i codici di recupero e la rimozione di un fattore."
@@ -11,12 +11,15 @@ Fattori TOTP — un'app di autenticazione — più la richiesta di verifica (cha
 
 ```typescript
 const { factor, totp, recoveryCodes } = await client.auth.mfa.enroll({
-    friendlyName: "Phone"
+    friendlyName: "Phone",
+    password             // the account's current one, for its first factor
 });
 
 showQrCode(totp.uri);        // otpauth://… — what the authenticator scans
 if (recoveryCodes) showRecoveryCodes(recoveryCodes);
 ```
+
+Il primo fattore richiede la password attuale dell'account o, su un account che non ne ha, un accesso negli ultimi 10 minuti. Altrimenti la chiamata viene rifiutata con `REAUTHENTICATION_REQUIRED` (403), e `details.needs` dice quale: `password` o `recent_sign_in`. Un altro fattore richiede una sessione `aal2` e nessuna password.
 
 **Mostra i codici di recupero una sola volta e mai più.** Vengono memorizzati solo i relativi hash, quindi nulla potrà mostrarli in seguito. Arrivano insieme al primo fattore dell'account.
 Aggiungere un altro fattore mantiene i codici che l'account già possiede, e

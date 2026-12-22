@@ -1,5 +1,5 @@
 ---
-sourceHash: 4f1210314d9d75c7
+sourceHash: c59ea7132ab09554
 title: Referencia de la CLI de Corabase
 sidebar_label: CLI
 description: cora, la CLI de Corabase — comandos para la inicialización de proyectos, generación de esquemas, migraciones de bases de datos y generación del SDK.
@@ -132,13 +132,7 @@ Las anulaciones (overrides) en `pnpm-workspace.yaml` y `package.json` también s
 `--drop-local-overrides` la elimina. `--dry-run` no escribe nada, `--no-install`
 omite la instalación y `--json` imprime un único documento.
 
-Un proyecto en una versión preliminar, como un canary, permanece en su canal a menos que `latest`
-sea más reciente. Un dist-tag que movería una versión fijada hacia atrás es rechazado
-(`downgrade_refused` bajo `--json`) a menos que pases `--allow-downgrade`; un `--to`
-exacto se aplica y se marca como una degradación. Un `--dry-run` de una actualización que
-la ejecución real rechazaría muestra lo que cambiaría y sale con código 0, y bajo `--json` su
-documento incluye el rechazo como `wouldRefuse` (`{ code, message, hint }`).
-Una vez instalado, también actualiza las [agent skills](/docs/ai/skills/#updating-the-skills) del proyecto a partir de la nueva CLI (`skills` en el documento `--json`). Otros comandos terminan con una línea en stderr cuando hay una versión más reciente disponible; [`CORABASE_NO_UPDATE_CHECK=1`](/docs/getting-started/configuration/) la oculta.
+Un proyecto en una versión preliminar, como un canary, permanece en su canal a menos que `latest` sea más reciente. Un dist-tag que movería una versión fijada hacia atrás es rechazado (`downgrade_refused` bajo `--json`) a menos que pases `--allow-downgrade`; un `--to` exacto se aplica y se marca como una degradación. Un `--dry-run` de una actualización que la ejecución real rechazaría muestra lo que cambiaría y sale con código 0, y bajo `--json` su documento incluye el rechazo como `wouldRefuse` (`{ code, message, hint }`). También renombra en tu código lo que la versión eliminó. El resultado empieza con `✓` cuando no queda nada y con `⚠` cuando queda algo, y entonces sus últimas líneas indican cada lugar como `archivo:línea` con lo que hay que escribir; el código de salida es 0 en ambos casos. Con `--json` son `removedNames` y `nameLeftovers`. Una vez instalado, también actualiza las [agent skills](/docs/ai/skills/#updating-the-skills) del proyecto a partir de la nueva CLI (`skills` en el documento `--json`). Otros comandos terminan con una línea en stderr cuando hay una versión más reciente disponible; [`CORABASE_NO_UPDATE_CHECK=1`](/docs/getting-started/configuration/) la oculta.
 
 ### `cora start`
 

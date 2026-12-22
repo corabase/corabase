@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e97a8cedce6374d
+sourceHash: ca17ca3a12d6bf8e
 title: Hooks Backend Globaux
 sidebar_label: Hooks globaux
 description: "Appliquez des hooks de cycle de vie transversaux à chaque table au niveau du serveur : exportez les hooks depuis backend/hooks.ts, selon la même structure TableHooks que celle utilisée par les hooks propres à une table."
@@ -11,7 +11,7 @@ Corabase exécute les hooks de table à deux niveaux, tous deux du type `TableHo
 `@corabase/server/schema` :
 
 - **[Hooks de table](/docs/collections/callbacks)** : la clé `hooks` d'un `defineTable`. Ils s'exécutent uniquement pour cette table.
-- **Hooks globaux** : exportés sous le nom `hooks` depuis `backend/hooks.ts`. Ils se déclenchent sur **chaque** table, sur chaque chemin de données (API REST, WebSocket / temps réel, MCP, `corabase.dataAsAdmin` côté serveur). Le seul système d'écriture qu'ils ne voient pas est le système d'authentification : l'inscription, la connexion OAuth et la gestion des utilisateurs par l'administrateur écrivent directement les lignes de l'utilisateur et exécutent à la place les [hooks d'authentification](/docs/backend/authentication/) (`afterUserCreate`, …).
+- **Hooks globaux** : exportés sous le nom `hooks` depuis `backend/hooks.ts`. Ils se déclenchent sur **chaque** table, sur chaque chemin de données (API REST, WebSocket / temps réel, MCP, `corabase.dataAsAdmin` côté serveur). Le seul système d'écriture qu'ils ne voient pas est le système d'authentification : l'inscription, la connexion OAuth et la gestion des utilisateurs par l'administrateur écrivent directement les lignes de l'utilisateur et exécutent à la place les [hooks d'authentification](/docs/backend/authentication/) (`afterUserCreate`, …). Un lien many-to-many exécute les hooks de la ligne à laquelle il appartient : voir [Relations](/docs/collections/relations/#manytomany--through-a-junction).
 
 Utilisez les hooks globaux pour :
 - **Le scoping de lignes** — `beforeQuery` sur chaque table, afin que les lectures d'un locataire (tenant) soient restreintes à un seul endroit plutôt que par table. Voir [`beforeQuery`](/docs/collections/callbacks#beforequery).

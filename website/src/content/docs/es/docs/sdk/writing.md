@@ -1,5 +1,5 @@
 ---
-sourceHash: 7b8d135a2052885d
+sourceHash: 815ae8e718eafcd8
 title: Escritura de datos
 sidebar_label: Escritura de datos
 description: create, upsert, update y delete con el SDK — operaciones de campo, escrituras condicionales, claves de idempotencia, escrituras por lotes y escritura entre tablas en una sola transacción.
@@ -328,6 +328,8 @@ const [saved] = await client.data.saves.updateWhere(
     { body, rev: { $inc: 1 } }
 );
 ```
+
+Las filas que quien llama no puede escribir se omiten y no se cuentan, en todas las tablas. Un hook que rechaza una de las filas rechaza toda la petición, y no se escribe nada.
 
 Un filtro sin condiciones se rechaza con `FILTER_REQUIRED` en lugar de ejecutarse (ya que
 afectaría a todas las filas), y un campo que no sea una columna se rechaza de la misma

@@ -1,5 +1,5 @@
 ---
-sourceHash: 8dbfc15be2db0b60
+sourceHash: a7cd37b1ca49158b
 title: Row-level security
 sidebar_label: Row-level security
 description: "Ogni tabella dichiara la propria postura rls — admin-only, inherit o un elenco di regole — e Corabase la compila in policy di row-level security di Postgres. Formati delle regole, condizioni sintetiche, defaultRls e cosa fallisce in sicurezza."
@@ -73,11 +73,13 @@ Le policy applicate a una tabella vanno oltre le sue sole regole:
 - **La baseline per l'admin.** Ogni tabella ottiene le policy `<table>_default_admin_read` e `<table>_default_admin_write` per insert, update e delete. Sono di tipo permissive e consentono l'accesso al contesto del server e al ruolo `admin`, così che gli admin possano leggere e scrivere ogni riga. Le policy permissive vengono combinate con OR, quindi la baseline amplia qualsiasi cosa le tue regole consentano; non le restringe mai.
 - **La tabella utenti.** Una tabella dichiarata con [`defineAuthTable`](/docs/schema/auth-table/) riceve anche una policy che consente a un utente autenticato di leggere la propria riga e un filtro restrittivo (restrictive gate) che permette solo a un admin di scrivere le colonne relative ai privilegi (`roles`), indipendentemente da cosa stabiliscano le sue regole.
 - **Tenancy.** Una tabella con [`tenant`](/docs/collections/tenancy/) riceve una policy restrittiva che confina ogni operazione al tenant del chiamante.
-- **Tabelle di giunzione.** La giunzione di una relazione [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction) riceve policy proprie.
+- **Tabelle di giunzione.** La giunzione di una relazione [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction) riceve policy proprie. Seguono le regole di aggiornamento della tabella che dichiara la relazione, compresi `pgRoles` e `check`: chi può aggiornare la riga può cambiarne i collegamenti.
 
 Impostare `defaultPolicies: false` su una tabella rimuove la baseline permissiva per l'admin e mantiene i vincoli restrittivi, facendo sì che la tabella applichi esattamente le regole che hai scritto. Viene rifiutato insieme ad `"admin-only"`, che rappresenta la baseline e nient'altro: la combinazione lascerebbe una tabella inaccessibile a qualsiasi chiamante, admin inclusi.
 
 Il DDL generato contrassegna ogni policy inserita e `cora db push` ripristina quelle eventualmente rimosse manualmente.
+
+Una regola che rimuovi, rinomini o modifichi porta con sé la sua vecchia policy al prossimo push, migrate o avvio.
 
 ## Formati delle regole
 

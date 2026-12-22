@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef7d3cb95489b4e
+sourceHash: 591aba23fe9a2488
 title: Relationen
 sidebar_label: Relationen
 description: "Tabellen verknüpfen mit rel.belongsTo, hasOne, hasMany, manyToMany und via: gebundene oder abgeleitete Fremdschlüssel, Junction-Tabellen mit _pivot-Spalten, Löschregeln, Benennungsregeln und Multi-Hop-Joins."
@@ -156,6 +156,10 @@ Die `sourceKey`-Spalte muss eindeutig sein: Eine Verknüpfung, die mehrere Quell
 
 `manyToMany` verknüpft Zeilen über eine Junction-Tabelle, die Corabase erstellt, mit eigener Row-Level Security. Das Entfernen einer Verknüpfung löscht die Junction-Zeile, niemals das Ziel.
 
+Eine Verknüpfung gehört zu der Zeile, deren Relation sie hält. Eine anzulegen, ihr `_pivot` zu bearbeiten oder sie zu entfernen, über `projects/1/members` oder als Teil eines `PATCH` des Projekts, ist eine Aktualisierung des Projekts: Sie erfordert das Recht, es zu aktualisieren, und führt die Save-Hooks, Update-Stempel, den Webhook und das Realtime-Ereignis des Projekts aus. Ein `beforeSave`, das wirft, lehnt die Verknüpfung ab. Die Hooks des Ziels laufen nur, wenn das Ziel selbst angelegt oder geschrieben wird; das Entfernen einer Verknüpfung führt also nie seine Delete-Hooks aus.
+
+Eine Verknüpfung zu einer Zeile, die Sie nicht sehen können, wird gespeichert; eine ID, die es nicht gibt, wird abgelehnt.
+
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
 import { users } from "./users";
@@ -271,6 +275,8 @@ Eine Kette kann eine Tabelle durchlaufen, die der Lesevorgang bereits enthält �
 | `"set default"` | Die Fremdschlüsselspalte auf ihren Standardwert setzen |
 
 Wenn `onDelete` nicht festgelegt ist, leert ein nullable `belongsTo` den Zeiger (`set null`), ein `NOT NULL`-Pointer lehnt das Löschen ab (`restrict`), und eine `manyToMany`-Verknüpfung wird mit jeder der beiden Zeilen gelöscht (`cascade`). `NOT NULL` besagt, dass eine Zeile ohne ihren übergeordneten Datensatz nicht existieren kann; es besagt nicht, dass das Löschen des übergeordneten Datensatzes auch die Zeile löschen soll. Geben Sie `"cascade"` an, wenn Sie genau das beabsichtigen: Es ist der einzige Wert, der Zeilen entfernt, die Sie nicht explizit benannt haben.
+
+Postgres führt diese Regeln selbst aus, und Corabase sieht die betroffenen Zeilen nicht. Für sie laufen keine Hooks, es wird kein Verlauf aufgezeichnet und kein Webhook gesendet. Löschen Sie die Zeilen zuerst über die API, wenn das wichtig ist.
 
 ## Namen
 

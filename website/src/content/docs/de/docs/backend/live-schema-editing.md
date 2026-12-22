@@ -1,5 +1,5 @@
 ---
-sourceHash: 05f4c58f92b20282
+sourceHash: d772c2b8455d5d57
 title: Live-Schema-Bearbeitung
 description: Erstellen und Ändern von Tabellen auf einem laufenden Backend – die Änderung wird in backend/schema geschrieben, zuerst in Ihr Repository committet und anschließend angewendet.
 ---
@@ -37,12 +37,12 @@ von Änderungen, die jeweils ihre Tabelle über den Slug benennen. Der Typ ist `
 | `createTable` | eine neue Datei `backend/schema/<name>.ts`, die die Tabelle enthält und aus `index.ts` exportiert wird |
 | `deleteTable` | entfernt die Datei und ihren Export |
 | `addColumn` `{ key, column, before? }` | eine Spalte, vor der durch `before` benannten Spalte oder am Ende |
-| `changeColumn` `{ key, column }` | schreibt die Builder-Chain einer Spalte neu; ein darauf definiertes `.transform()` bleibt erhalten |
+| `changeColumn` `{ key, column }` | schreibt die Aufrufe in der Builder-Chain einer Spalte neu, die sich ändern; alles andere darauf bleibt, `.transform()` und Kommentare eingeschlossen |
 | `renameColumn` `{ key, to, column }` | benennt den Schlüssel um, behält die SQL-Spalte bei |
 | `removeColumn` `{ key }`, `moveColumn` `{ key, before? }` | entfernt eine Spalte oder ändert ihre Reihenfolge |
 | `addRelation`, `changeRelation` `{ name, relation }`, `removeRelation` `{ name }` | ein `rel.*`-Eintrag; das `target` der Relation ist ein Slug |
 | `setRls` `{ rls }` | die Haltung: `"admin-only"`, `"external"`, `"unmanaged"`, `"inherit"` oder eine Liste von Regeln |
-| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule }`, `removeRule` `{ index }` | eine Regel aus der Liste |
+| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule, expected? }`, `removeRule` `{ index, expected? }` | eine Regel aus der Liste. Mit `expected`, der Regel, die Sie an dieser Position gesehen haben, wird die Bearbeitung abgelehnt, wenn dort inzwischen eine andere steht |
 | `setOption` `{ option, value }` | `description`, `tenant`, `softDelete`, `history`, `search`, `indexes`, `strictWrites`, `defaultPolicies` oder `metadata`; `null` entfernt die Option |
 
 Eine Spalte wird als ihre Definition übergeben – der Postgres-Typ als `{ kind: … }` und die
@@ -367,10 +367,7 @@ die die Bestätigung im Studio als Warnung anzeigt; starten Sie den Prozess neu,
 
 ## Wenn sich die Datei während der Bearbeitung geändert hat
 
-Eine Änderung wird auf Basis der Dateien in ihrem aktuellen Zustand vorbereitet. Ändert sich eine davon
-auf der Festplatte, bevor die Bearbeitung angewendet wird – durch Speichern in einer IDE, einen anderen Prozess –,
-schreibt das Apply nichts und antwortet mit 409 `SCHEMA_EDIT_STALE_FILE`. Nehmen Sie die Bearbeitung
-erneut auf Basis der Datei vor, wie sie jetzt vorliegt.
+Eine Änderung wird auf Basis der Dateien in ihrem aktuellen Zustand vorbereitet. Ändert sich eine davon auf der Festplatte, bevor die Bearbeitung angewendet wird – durch Speichern in einer IDE, einen anderen Prozess –, schreibt das Apply nichts und antwortet mit 409 `SCHEMA_EDIT_STALE_FILE`. Nehmen Sie die Bearbeitung erneut auf Basis der Datei vor, wie sie jetzt vorliegt. Eine Bearbeitung einer Regel, deren `expected` nicht mehr passt, wird genauso beantwortet.
 
 ## Wo dies funktioniert
 
@@ -385,6 +382,8 @@ stammt, bestimmt, wo sie ausgeführt werden kann:
   `CORABASE_LIVE_SCHEMA_REPOSITORY` für ein Bundle): Der Quellcode wird von
   GitHub gelesen und die Änderung dorthin zurückgecommittet, sodass dies überall funktioniert,
   einschließlich der Produktion. Dies ist das Opt-in für ein gebautes Bundle.
+
+Eine Live-Bearbeitung ändert nur die Standarddatenbank. Eine Änderung an einer Tabelle in einer anderen Datenbank wird abgelehnt und kann nur als Quellcode committet werden, damit der nächste Start sie anwendet.
 
 | Deployment | Funktioniert |
 |---|---|

@@ -1,5 +1,5 @@
 ---
-sourceHash: fcb639c5f7849192
+sourceHash: 0e0621ff33478b9e
 title: Entorno y Configuración
 sidebar_label: Configuración
 description: Todas las variables de entorno y opciones de configuración para proyectos de Corabase.
@@ -167,7 +167,7 @@ respuestas.
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | Registro con confirmación previa: no se permite el inicio de sesión con contraseña hasta verificar la dirección. Requiere servicio de email; de lo contrario, el arranque falla. | `false` |
 | `CAPTCHA_PROVIDER` | Habilita la verificación por captcha en las rutas de autenticación: `turnstile` o `hcaptcha`. Sin definir significa sin captcha. | — |
 | `CAPTCHA_SECRET` | Secreto del proveedor, utilizado en el servidor para verificar el token enviado por el navegador. Requerido una vez definido `CAPTCHA_PROVIDER`. | — |
-| `CAPTCHA_ROUTES` | Rutas de autenticación a proteger separadas por comas (por ejemplo `register,login`). Si no se define, protege el conjunto predeterminado del proveedor. | — |
+| `CAPTCHA_ROUTES` | Rutas de autenticación a proteger separadas por comas, de entre `register`, `login`, `forgotPassword`, `magicLink` y `emailOtp`. Si no se define, protege todas menos `login`. Otro nombre impide el arranque. | — |
 
 ### Almacenamiento
 
@@ -283,7 +283,7 @@ publicada. Un proyecto que ha hecho eject gestiona estas decisiones directamente
 | `CORABASE_FUNCTIONS_MAX_TIMEOUT_MS` | El tiempo de espera máximo que una función puede declarar para sí misma con `defineFunction(…, { timeoutMs })`, en ms; si solicita más, se le asigna este límite. Debe ser un número positivo; cualquier otro valor se interpreta como no definido. | `300000` |
 | `CORABASE_EXIT_ON_UNHANDLED_REJECTION` | `true` hace que un rechazo de promesa no controlado finalice el proceso en lugar de limitarse a registrarlo en los logs. Recomendado bajo un orquestador que reinicie el contenedor; desactivar si un reinicio es más perjudicial que una fuga. | `false` |
 | `CORABASE_CRON_ALWAYS_ON` | Silencia la advertencia de arranque en plataformas que el runtime detecta con escalado a cero, donde un temporizador activado en una instancia inactiva no se ejecutaría en ninguna. No modifica nada más: actívalo si mantienes al menos una instancia activa continuamente. | — |
-| `TRUSTED_PROXY_HOPS` | Cuántos proxies preceden a este servidor, permitiendo al limitador de tasa obtener la dirección IP real del cliente a partir de `X-Forwarded-For`. Valor por defecto a prueba de fallos `0`: sin proxies, confiar en la cabecera permitiría a cualquier cliente falsificar su identidad. | `0` |
+| `TRUSTED_PROXY_HOPS` | Cuántos proxies preceden a este servidor, permitiendo al limitador de tasa obtener la dirección IP real del cliente a partir de `X-Forwarded-For`. Valor por defecto a prueba de fallos `0`: sin proxies, confiar en la cabecera permitiría a cualquier cliente falsificar su identidad. En un servidor que escribes tú, `rateLimit.trustedProxyHops` es el mismo ajuste. | `0` |
 
 :::note[El aprovisionamiento al arrancar es aditivo y no es una herramienta de migración]
 El pase de arranque se ejecuta de forma desatendida y sin supervisión humana de las diferencias (diff), por lo que nunca eliminará

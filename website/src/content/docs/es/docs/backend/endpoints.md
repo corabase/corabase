@@ -1,5 +1,5 @@
 ---
-sourceHash: 06f8a34ca63c1aa1
+sourceHash: bbe2811d0daa87d1
 title: Índice de endpoints
 sidebar_label: Índice de endpoints
 description: Cada ruta HTTP que monta un backend de Corabase — datos, autenticación, almacenamiento, administración, meta — con el control de acceso en cada una y la página que la explica.
@@ -50,14 +50,20 @@ fija. `:slug` es el slug de una tabla (su nombre, a menos que `defineTable` defi
 | `PATCH` | `/api/data/:slug/bulk` | RLS | Actualiza múltiples filas por id — [API REST](/docs/backend/api/) |
 | `POST` | `/api/data/:slug/bulk/delete` | RLS | Elimina múltiples filas por id — [API REST](/docs/backend/api/) |
 | `POST` | `/api/data/_batch` | RLS | Escribe a través de múltiples tablas en una sola transacción — [Escritura a través de REST](/docs/backend/writes/#cross-table-batches) |
+| `GET` | `/api/data/:parent/:parentId/*` | RLS | Las filas de una relación, o una de ellas, bajo una fila que quien llama puede leer — [Rutas anidadas](/docs/backend/api/#nested-routes) |
+| `GET` | `/api/data/:parent/:parentId/*/count` | RLS | Cuántas filas tiene esa relación |
+| `POST` | `/api/data/:parent/:parentId/*` | RLS | Crea una fila en la relación, o vincula una |
+| `POST` | `/api/data/:parent/:parentId/*/query` | RLS | El listado anidado, con los parámetros de consulta en el cuerpo |
+| `POST` | `/api/data/:parent/:parentId/*/count` | RLS | El recuento anidado, con los parámetros de consulta en el cuerpo |
+| `PATCH` | `/api/data/:parent/:parentId/*` | RLS | Actualiza una fila de la relación, o las columnas propias de su vínculo |
+| `PUT` | `/api/data/:parent/:parentId/*` | RLS | Alias obsoleto de ese `PATCH` |
+| `DELETE` | `/api/data/:parent/:parentId/*` | RLS | Elimina una fila de la relación; en una many-to-many, quita el vínculo |
 | `GET` | `/api/data/:slug/:id/history` | RLS | [Historial de entidades](/docs/backend/history/) |
 | `POST` | `/api/data/:slug/:id/history/:historyId/revert` | RLS | [Historial de entidades](/docs/backend/history/) |
 
-`:id` es la clave de la fila. En una tabla con clave compuesta, es el valor de
-cada columna de la clave, en el orden de la clave, unidos por `:::` (cada parte
-codificada para URL): una tabla con clave en `(agency_id, id)` direcciona una fila
-como `/api/data/proposals/<agency_id>:::<id>`. Una dirección con un número incorrecto
-de partes se rechaza con `400 COMPOSITE_KEY_ADDRESS`, indicando las columnas de la clave.
+`:id` es la clave de la fila. En una tabla con clave compuesta, es el valor de cada columna de la clave, en el orden de la clave, unidos por `:::` (cada parte codificada para URL): una tabla con clave en `(agency_id, id)` direcciona una fila como `/api/data/proposals/<agency_id>:::<id>`. Una dirección con un número incorrecto de partes se rechaza con `400 COMPOSITE_KEY_ADDRESS`, indicando las columnas de la clave. Cuando una parte contiene `:::` o termina en dos puntos, empieza la dirección con `:::` y escribe dentro de las partes `~` como `~0` y `:` como `~1`: la clave `("a:", "b")` es `:::a~1:::b`.
+
+Una fila cuya clave es el nombre de una ruta, como `count`, no tiene dirección propia. Léela con un filtro sobre la clave: `?id=eq.count`.
 
 El recuento y la agregación son rutas independientes, registradas antes de `/:id`
 para que `aggregate` no se interprete como un id de entidad. `?select=` y `?groupBy=`
@@ -82,12 +88,12 @@ prefijo como un único error `404 NO_TABLES`. Consulta [Solo backend](/docs/gett
 | `GET` | `/api/auth/me` | session | [Endpoints de autenticación](/docs/backend/auth-endpoints/) |
 | `PATCH` | `/api/auth/me` | session | [Endpoints de autenticación](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/sessions` | session | [Endpoints de autenticación](/docs/backend/auth-endpoints/) |
-| `DELETE` | `/api/auth/sessions` | session | Revoca todas las demás sesiones |
+| `DELETE` | `/api/auth/sessions` | session | Revoca todas las sesiones, incluida esta |
 | `DELETE` | `/api/auth/sessions/:id` | session | Revoca una |
 | `POST` | `/api/auth/forgot-password` | none | [Autenticación](/docs/backend/authentication/) |
 | `POST` | `/api/auth/reset-password` | none (un token de restablecimiento) | [Autenticación](/docs/backend/authentication/) |
 | `POST` | `/api/auth/change-password` | session | [Autenticación](/docs/backend/authentication/) |
-| `POST` | `/api/auth/change-email` | session | Envía un enlace de confirmación por correo electrónico a la nueva dirección — [Cambiar una dirección de correo electrónico](/docs/backend/auth-endpoints/#changing-an-email-address) |
+| `POST` | `/api/auth/change-email` | session | Requiere la contraseña actual. Envía un enlace de confirmación por correo electrónico a la nueva dirección — [Cambiar una dirección de correo electrónico](/docs/backend/auth-endpoints/#changing-an-email-address) |
 | `POST` | `/api/auth/confirm-email-change` | none (un token de enlace) | Traslada la cuenta a la nueva dirección — [Cambiar una dirección de correo electrónico](/docs/backend/auth-endpoints/#changing-an-email-address) |
 | `POST` | `/api/auth/send-verification` | session | [Autenticación](/docs/backend/authentication/) |
 | `GET` | `/api/auth/verify-email` | none (un token de verificación) | [Autenticación](/docs/backend/authentication/) |
@@ -105,8 +111,9 @@ prefijo como un único error `404 NO_TABLES`. Consulta [Solo backend](/docs/gett
 | `POST` | `/api/auth/anonymous/link` | session (un invitado) | Convierte un invitado en una cuenta |
 | `POST` | `/api/auth/find-user` | session | Desactivado a menos que esté definido `AUTH_ALLOW_USER_LOOKUP` — es una superficie de enumeración |
 | `POST` | `/api/auth/:provider` | none | Uno por cada proveedor OAuth/OIDC configurado |
-| `POST` | `/api/auth/link/:provider` | session | Vincula un proveedor a la cuenta que ha iniciado sesión |
-| `POST` | `/api/auth/mfa/enroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/link/:provider/start` | session | Cuerpo `{ password? }`, responde `{ linkProof, expiresAt }` para el vínculo de abajo — [Endpoints de autenticación](/docs/backend/auth-endpoints/) |
+| `POST` | `/api/auth/link/:provider` | session | Vincula un proveedor a la cuenta que ha iniciado sesión. Requiere el `linkProof` de `/start` o, sin contraseña, un inicio de sesión en los últimos 10 minutos |
+| `POST` | `/api/auth/mfa/enroll` | session | El primer factor requiere la `password` actual — [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `POST` | `/api/auth/mfa/verify` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/mfa/factors` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `DELETE` | `/api/auth/mfa/unenroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
@@ -115,7 +122,7 @@ prefijo como un único error `404 NO_TABLES`. Consulta [Solo backend](/docs/gett
 | `POST` | `/api/auth/mfa/challenge/verify` | none (un id de challenge) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/scopes` | session | Cada scope que conoce este backend y los que posee el emisor — [Roles y scopes](/docs/backend/roles-and-scopes/) |
 | `GET` | `/api/auth/keys` | session (una cuenta) | Las [claves personales](/docs/backend/api-keys/#personal-keys) propias del emisor |
-| `POST` | `/api/auth/keys` | session (una cuenta) | La clave en texto plano se devuelve una sola vez. `403 PERSONAL_KEYS_DISABLED` a menos que la tabla de auth configure `auth.personalKeys` |
+| `POST` | `/api/auth/keys` | session (una cuenta) | Requiere un inicio de sesión en los últimos 10 minutos, o la `password` actual. La clave en texto plano se devuelve una sola vez. `403 PERSONAL_KEYS_DISABLED` a menos que la tabla de auth configure `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (una cuenta) | Revoca una de las claves propias del emisor |
 | `GET` | `/.well-known/jwks.json` | none | El JWKS público, cuando la [firma asimétrica](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) está configurada |
 
@@ -183,8 +190,8 @@ clave con alcance limitado a una tabla no accede a nada de esto. Consulta [Roles
 | `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Aplica un plan de reconciliación, únicamente si su `digest` coincide con el `confirm` enviado |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Reintrospecciona PostgreSQL y recarga REST, Realtime, OpenAPI, políticas de almacenamiento, webhooks, roles y trabajos programados en el lugar sin necesidad de reiniciar |
 | `GET` | `/api/admin/db/tables` | `database:read` | Lista las tablas de PostgreSQL del usuario con columnas, índices, políticas RLS y superposiciones `cora.table_meta` |
-| `POST` | `/api/admin/db/tables` | `database:write` | Crea una tabla de PostgreSQL con políticas RLS y metadatos iniciales opcionales (`dryRun: true` previsualiza el SQL), luego recarga en vivo |
-| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renombra una tabla, alterna Row Level Security (`rlsEnabled`) o actualiza la configuración de superposición de API `cora.table_meta` (`meta`: solo cambian las claves enviadas; `null`, `[]` o `{}` limpia un valor), luego recarga en vivo |
+| `POST` | `/api/admin/db/tables` | `database:write` | Crea una tabla de PostgreSQL con políticas RLS y metadatos iniciales opcionales (`dryRun: true` previsualiza el SQL), luego recarga en vivo. `meta` para una tabla declarada en código es `409` |
+| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renombra una tabla, alterna Row Level Security (`rlsEnabled`) o actualiza la configuración de superposición de API `cora.table_meta` (`meta`: solo cambian las claves enviadas; `null`, `[]` o `{}` limpia un valor), luego recarga en vivo. `meta` para una tabla declarada en código es `409`: su configuración está en la declaración |
 | `DELETE` | `/api/admin/db/tables/:table` | `database:write` | Elimina una tabla de PostgreSQL (requiere `{ confirm: "<table>" }` a menos que sea `dryRun: true`) |
 | `POST` | `/api/admin/db/tables/:table/columns` | `database:write` | Añade una columna a una tabla de PostgreSQL y recarga en vivo |
 | `PATCH` | `/api/admin/db/tables/:table/columns/:column` | `database:write` | Modifica una columna (nombre, tipo, nulabilidad, valor por defecto) y recarga en vivo |

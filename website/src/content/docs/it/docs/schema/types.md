@@ -1,5 +1,5 @@
 ---
-sourceHash: 5127612e4327ac4b
+sourceHash: ddb266a95f1a4e89
 title: Inferenza dei tipi
 sidebar_label: Inferenza dei tipi
 description: "InferRow, InferInsert e InferUpdate leggono le colonne e i modificatori di una tabella per tipizzare le righe restituite e le scritture accettate — negli hook, nel codice server e in un frontend che importa il tipo della tabella."
@@ -36,7 +36,7 @@ export type PostPatch = InferUpdate<typeof posts>;
 //   createdAt?: string | Date }
 ```
 
-Questi sono tipi di trasmissione (wire types): ciò che REST restituisce, ciò che l'SDK fornisce e ciò che gli hook ricevono. Un timestamp è una stringa ISO, un `bigint` è un `number` e una foreign key è la chiave stessa.
+Questi sono tipi di trasmissione (wire types): ciò che REST restituisce, ciò che l'SDK fornisce e ciò che gli hook ricevono. Un timestamp è una stringa ISO, un `bigint` è un `number` (oltre 2⁵³ − 1 il server invia una stringa delle sue cifre, cosa che il tipo non dice) e una foreign key è la chiave stessa.
 
 ## Le regole
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: a3b2b661d4a22e12
+sourceHash: 1a6f0b9d40f93cf1
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Aggiungi endpoint API Hono personalizzati insieme alle tue route CRUD di Corabase. Individuazione automatica da una directory, con accesso completo all'istanza backend.
@@ -218,7 +218,7 @@ export default defineFunction((app) => {
 });
 ```
 
-`getUser` restituisce un oggetto tipizzato in modo restrittivo: `uid` è una stringa e `roles` è sempre un array, indipendentemente dal metodo di autenticazione usato dal chiamante. `getUserId(c)` e `getRoles(c)` sono scorciatoie. `getScopes(c)` contiene tutto ciò che il chiamante è autorizzato a fare, espresso come stringhe di [scope](/docs/backend/roles-and-scopes/): per una persona, il data plane, gli scope propri dell'app e gli scope dei suoi ruoli; per una chiave API, esattamente ciò che la chiave include.
+`getUser` restituisce un oggetto tipizzato in modo restrittivo: `uid` è una stringa e `roles` è sempre un array, indipendentemente dal metodo di autenticazione usato dal chiamante. Il suo indirizzo è quello attuale dell'account e contiene i claim personalizzati del token, anche quando un amministratore agisce come quell'utente. `getUserId(c)` e `getRoles(c)` sono scorciatoie. `getScopes(c)` contiene tutto ciò che il chiamante è autorizzato a fare, espresso come stringhe di [scope](/docs/backend/roles-and-scopes/): per una persona, il data plane, gli scope propri dell'app e gli scope dei suoi ruoli; per una chiave API, esattamente ciò che la chiave include.
 
 ### L'account del chiamante
 
@@ -388,7 +388,7 @@ I valori sono quelli di Postgres, con due eccezioni formattate come in `/api/dat
 L'istruzione viene eseguita all'interno della transazione del chiamante, con il ruolo ristretto `cora_user` e la sua identità — la transazione aperta dal driver con scope utente — per cui le regole `rls` delle tue tabelle determinano ogni singola riga, esattamente come avviene tramite l'SDK. Una query che richiede tutte le righe otterrà solo quelle accessibili al chiamante.
 
 - **Di sola lettura per impostazione predefinita.** Passa `{ write: true }` per eseguire inserimenti, aggiornamenti o eliminazioni; i criteri di inserimento e aggiornamento continuano ad essere applicati.
-- **Il testo della query è definito da te; i valori vanno inseriti in `params`** (`$1`, `$2`, …). L'identità del chiamante risiede nelle impostazioni della transazione, che possono essere modificate tramite comandi SQL; pertanto, qualsiasi istruzione che potrebbe alterarle — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, o istruzioni multiple — viene rifiutata con `400 SQL_NOT_ALLOWED` prima dell'esecuzione. L'interpolazione dell'input utente nel testo della query metterebbe alla prova questo guard; evita di farlo.
+- **Il testo della query è definito da te; i valori vanno inseriti in `params`** (`$1`, `$2`, …). L'identità del chiamante risiede nelle impostazioni della transazione, che possono essere modificate tramite comandi SQL; pertanto, qualsiasi istruzione che potrebbe alterarle — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, o istruzioni multiple — viene rifiutata con `400 SQL_NOT_ALLOWED` prima dell'esecuzione. Lo stesso vale per un testo che Corabase non può leggere esattamente come farebbe Postgres. L'interpolazione dell'input utente nel testo della query metterebbe alla prova questo guard; evita di farlo.
 - **Cosa condivide con l'SDK.** I criteri e tre regole applicate da Postgres a entrambi: una [vista materializzata](/docs/collections/views/#materialized-views) restituisce le proprie righe solo ai relativi `roles`, una riga di una tabella che dichiara un `tenant` non può essere spostata in un altro tenant se non da un chiamante con permessi `bypassRoles` (`TENANT_IMMUTABLE`), e l'accesso alle funzioni interne del server (`cora.record_history`, `cora.enqueue_job`) viene negato. Una colonna che il chiamante non è autorizzato a leggere — definita come `.private()` o protetta da un vincolo `.access({ read })` non soddisfatto — viene rimossa dalle righe restituite, così come fa l'API, qualora sia un riferimento diretto alla colonna (`SELECT *`, `password_hash AS h`); un valore *calcolato* a partire da essa (`md5(password_hash)`) non viene rilevato, quindi evita di calcolarne il valore.
 - **Cosa non condivide.** `beforeQuery` e `afterRead`, validazione, hook di salvataggio e cronologia risiedono in Node e non vengono eseguiti.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 1b81667703774b15
+sourceHash: e7c1e419f965650f
 title: Campos de upload de arquivos
 sidebar_label: Uploads de arquivos
 description: "Como o CMS renderiza uma coluna col.storage() como um campo de upload: as regras que o servidor aplica à coluna, as funções exclusivas do navegador adicionadas pelo customizeTable, campos de arquivo único e múltiplos arquivos, e o que acontece com os arquivos armazenados."
@@ -99,16 +99,10 @@ limpa o campo.
 
 ## O que o servidor verifica
 
-`accept` e `maxBytes` são aplicados pelo servidor com base em **onde o arquivo é
-gravado**. O `path` de uma coluna é para onde seus arquivos vão, portanto é também onde seus
-limites se aplicam: qualquer upload cuja chave seja um arquivo diretamente sob esse caminho deve
-cumpri-los, seja a partir do CMS, `client.storage.putObject`, um upload retomável, o
-navegador de armazenamento do Studio ou `curl`, independentemente de especificar ou não a coluna, no
-próprio bucket da coluna. Os placeholders correspondem ao que o CMS preencheria:
-`{id}`, `{rand}`, `{file}` e similares representam um segmento de caminho, `{path}`
-para qualquer quantidade. O caminho de uma coluna `public: true` fica sob `public/`.
+`accept` e `maxBytes` são aplicados pelo servidor com base em **onde o arquivo é gravado**. O `path` de uma coluna é para onde seus arquivos vão, portanto é também onde seus limites se aplicam: qualquer upload cuja chave seja um arquivo diretamente sob esse caminho deve cumpri-los, seja a partir do CMS, `client.storage.putObject`, um upload retomável, o navegador de armazenamento do Studio ou `curl`, independentemente de especificar ou não a coluna, no próprio bucket da coluna. Os placeholders correspondem ao que o CMS preencheria: `{id}`, `{rand}`, `{file}` e similares representam um segmento de caminho, `{path}` para qualquer quantidade, e `{propertyKey}` para a chave da própria coluna. O caminho de uma coluna `public: true` fica sob `public/`.
 
-- Várias colunas compartilhando o mesmo caminho: um arquivo que uma delas aceite é aceito.
+- Várias colunas compartilhando o mesmo caminho: um arquivo que uma delas aceite é aceito. Uma coluna sem limites aceita qualquer arquivo em seu caminho, a menos que o caminho de outra coluna nomeie essa pasta com mais exatidão.
+- Quando uma chave se encaixa em dois caminhos, decide aquele que escreve por extenso uma parte maior dela.
 - Um upload que também especifica sua coluna, como fazem os uploads do CMS, fica sujeito a
   essa coluna também. Especificar uma coluna mais permissiva não desbloqueia o caminho de uma coluna mais restrita.
 - Uma função `storage.path` em `customizeTable` não pode ser lida pelo servidor,

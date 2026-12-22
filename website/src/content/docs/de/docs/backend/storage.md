@@ -1,5 +1,5 @@
 ---
-sourceHash: ab3c71f571077cdf
+sourceHash: d41630a7f529b416
 title: Speicher-Konfiguration
 sidebar_label: Speicher-Konfiguration
 description: Konfigurieren Sie lokales Dateisystem, S3-kompatible oder GCS/Firebase Storage-Backends für Datei-Uploads, Bilder und Medien.
@@ -37,7 +37,7 @@ const backend = await initializeCorabaseBackend({
 });
 ```
 
-Lokaler Speicher speichert die Metadaten jedes Objekts daneben als `<key>.metadata.json`. Daher wird ein Schlüssel, dessen letztes Segment auf `.metadata.json` endet, auf jeder Route mit `400 INVALID_STORAGE_KEY` abgelehnt. S3 und GCS speichern Metadaten am Objekt selbst und können beliebige Schlüssel speichern. Auf einem Dateisystem ohne Berücksichtigung der Groß-/Kleinschreibung (case-insensitive, standardmäßig unter macOS und Windows) sind `Avatar.png` und `avatar.png` dieselbe lokale Datei, aber zwei unterschiedliche Objekte auf S3, GCS oder einem Linux-Datenträger. Daher warnt der Server beim Booten, wenn sich der Speicherordner auf einem solchen Dateisystem befindet.
+Lokaler Speicher speichert die Metadaten jedes Objekts daneben als `<key>.metadata.json`. Daher wird ein Schlüssel, dessen letztes Segment auf `.metadata.json` endet, auf jeder Route mit `400 INVALID_STORAGE_KEY` abgelehnt. Ebenso ein Schlüssel mit einem Datei- oder Ordnernamen über 241 Byte, oder einer, der einen Ordner braucht, wo bereits eine Datei ist, oder umgekehrt. Ein Ordner ist kein Objekt: Löschen Sie seine Dateien, und er verschwindet mit der letzten. S3 und GCS speichern Metadaten am Objekt selbst und können beliebige Schlüssel speichern. Auf einem Dateisystem ohne Berücksichtigung der Groß-/Kleinschreibung (case-insensitive, standardmäßig unter macOS und Windows) sind `Avatar.png` und `avatar.png` dieselbe lokale Datei, aber zwei unterschiedliche Objekte auf S3, GCS oder einem Linux-Datenträger. Daher warnt der Server beim Booten, wenn sich der Speicherordner auf einem solchen Dateisystem befindet.
 
 ### S3-Speicher
 
@@ -152,14 +152,14 @@ GET /api/storage/file/products/laptop.jpg?width=300&format=webp
 
 ### Unterstützte Parameter
 
-- `width`, `height`: Größenbegrenzungen, `1`–`4096` (das Bild wird niemals vergrößert).
+- `width`, `height`: Größenbegrenzungen, `1`–`4096` (das Bild wird niemals vergrößert). Sie zählen das Foto so, wie man es sieht: Die EXIF-Ausrichtung der Kamera wird zuerst angewendet.
 - `quality`: `1`–`100`.
 - `format`: Konvertiert das Bildformat. Unterstützte Formate: `webp`, `jpeg`, `png`, `avif`.
 - `fit`: `cover`, `contain`, `fill`, `inside` oder `outside`.
 
 Ein Parameter außerhalb dieser Grenzen führt zu einem **400**, nicht zu einem stillschweigend begrenzten Wert — `?width=99999` lieferte früher ein 4096px-Bild und `?format=tiff` ein WebP-Bild zurück, ohne dass dies signalisiert wurde.
 
-Die Thumbnails des Admin-Panels für gespeicherte Bilder nutzen diesen Endpunkt: Eine Tabellen- oder Kartenvorschau fordert eine WebP-Version in etwa der doppelten gerenderten Größe (96–800px) anstelle des Originals an. SVG- und GIF-Dateien werden immer im Originalzustand angezeigt. `sharp` ist optional: Ohne dieses Paket liefert eine Transformationsanfrage das Original und das Backend warnt einmalig, `pnpm add sharp` in `backend/` auszuführen.
+Die Thumbnails des Admin-Panels für gespeicherte Bilder nutzen diesen Endpunkt: Eine Tabellen- oder Kartenvorschau fordert eine WebP-Version in etwa der doppelten gerenderten Größe (96–800px) anstelle des Originals an. SVG- und GIF-Dateien werden immer im Originalzustand angezeigt. Eine gespeicherte Datei, die beschädigt, leer, kein Bild oder größer als 50 Megapixel ist, ergibt `415 UNSUPPORTED_MEDIA_TYPE`. `sharp` ist optional: Ohne dieses Paket liefert eine Transformationsanfrage das Original und das Backend warnt einmalig, `pnpm add sharp` in `backend/` auszuführen.
 
 ### Performance & LRU-Caching
 
@@ -291,11 +291,13 @@ export const voice = bucket("voice", { engine: "s3", orphanSweep: { olderThanHou
 export const media = bucket("media", { orphanSweep: true }); // a week, daily at 04:17 UTC
 ```
 
-Jeder deklarierte Sweep ist ein Cron-Job namens `storage-orphan-sweep-<bucket>` (`storage-orphan-sweep-default` für den Standard-Bucket). Er führt den Scan hinter `cora storage orphans --delete` aus. Dieser Scan liest jede Zeile jeder Tabelle und jeden Verlaufseintrag und behält Folgendes:
+Jeder deklarierte Sweep ist ein Cron-Job namens `storage-orphan-sweep-<bucket>` (`storage-orphan-sweep-default` für den Standard-Bucket). Er führt den Scan hinter `cora storage orphans --delete` aus. Dieser Scan liest jede Zeile jeder Tabelle, auch derer, die das Backend nicht ausliefert, und der von Corabase, sowie jeden Verlaufseintrag und behält Folgendes:
 
-- eine Datei, die noch irgendwo referenziert wird;
+- eine Datei, die noch irgendwo referenziert wird, auch in JSON, Markdown, einer Liste oder einer URL;
 - eine Datei, die neuer ist als `olderThanHours` (mindestens 24, standardmäßig eine Woche);
-- alle Dateien, für diesen Lauf, wenn eine Tabelle nicht gelesen werden kann.
+- alle Dateien, für diesen Lauf, wenn eine Tabelle nicht gelesen werden kann. Der Lauf nennt die Tabelle.
+
+Er sieht nicht, was außerhalb dieser Datenbank liegt. Ein Gerät, das offline ist, kann einen Schreibvorgang enthalten, der eine neue Datei nennt; halten Sie `olderThanHours` also über der Zeit, die ein Gerät wegbleiben kann. Nutzt eine andere App oder ein Datenbank-Branch denselben Bucket, schalten Sie die Bereinigung nicht ein: Deren Dateien wirken von hier aus unbenutzt.
 
 Anschließend prüft er jede Datei unmittelbar vor dem Löschen erneut. Setzen Sie `schedule` auf einen Cron-Ausdruck (UTC), um zu ändern, wann er ausgeführt wird. Da es sich um einen Cron-Job handelt, läuft er auf einer Instanz pro Slot. Sein Ausführungsverlauf zeichnet auf, wie viele Dateien gelöscht und behalten wurden, und er kann über die Cron-Liste des Admins angehalten oder manuell gestartet werden. Er erfordert einen Bucket, den dieses Backend bedient: Ein Bucket mit `transport: "direct"` wird beim Booten mit einer Warnung abgewiesen.
 

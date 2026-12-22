@@ -1,5 +1,5 @@
 ---
-sourceHash: 49ceaa202fa0b7a3
+sourceHash: eed9ad07387f0758
 title: Autenticação
 sidebar_label: Autenticação
 description: Configure a autenticação JWT, provedores OAuth, e-mail SMTP, proteção contra bots e a tabela de usuários no backend do Corabase.
@@ -91,7 +91,7 @@ const backend = await initializeCorabaseBackend({
 | `requireAuth` | `boolean` | `true` | Exige uma sessão para a API de dados |
 | `allowRegistration` | `boolean` | `false` | Abre `POST /api/auth/register`. Fora de produção, o primeiro usuário em uma tabela vazia é aceito de qualquer forma; em produção, o admin é definido com `CORABASE_ADMIN_EMAIL` |
 | `disableSelfRegistration` | `boolean` | `false` | Kill switch: também fecha a janela de inicialização do primeiro usuário que `allowRegistration: false` deixa aberta |
-| `allowAnonymous` | `boolean` | `false` | Habilita `POST /api/auth/anonymous`. Deliberadamente não limitado por `allowRegistration` — um aplicativo público predominantemente de leitura pode querer sessões sem contas. Transformar um convidado em uma conta (`POST /api/auth/anonymous/link`) é um registro e também precisa de `allowRegistration` — além de `allowAnonymous` permanecer ativado: se desativado, também recusa os convidados que já estão logados, de modo que nenhum pode se tornar uma conta (`403 ANONYMOUS_AUTH_DISABLED`) |
+| `allowAnonymous` | `boolean` | `false` | Habilita `POST /api/auth/anonymous`. Deliberadamente não limitado por `allowRegistration` — um aplicativo público predominantemente de leitura pode querer sessões sem contas. Transformar um convidado em uma conta (`POST /api/auth/anonymous/link`) é um registro e também precisa de `allowRegistration` — além de `allowAnonymous` permanecer ativado: se desativado, também recusa os convidados que já estão logados, de modo que nenhum pode se tornar uma conta (`403 ANONYMOUS_AUTH_DISABLED`). Com `requireEmailVerification`, o convidado se torna a conta quando segue o link enviado por e-mail |
 | `allowUserLookup` | `boolean` | `false` | Monta `POST /api/auth/find-user` para fluxos de convite por e-mail |
 | `captcha` | `CaptchaConfig` | — | Proteção contra bots nas rotas que enviam e-mails — veja [Proteção contra bots](#proteção-contra-bots) |
 | `defaultRole` | `string` | — | Role atribuída a um usuário recém-registrado quando nenhuma é especificada. Não pode ser `admin`, nem uma role declarada que contenha um escopo do plano administrativo: a inicialização recusa ambos |
@@ -101,7 +101,7 @@ const backend = await initializeCorabaseBackend({
 | `emailOtp` | `boolean` | `false` | Habilita códigos de login de seis dígitos por e-mail — veja [Códigos de uso único por e-mail](#códigos-de-uso-único-por-e-mail). Mesma exigência de e-mail |
 | `deviceLogin` | `{ verificationUrl: string }` | — | Permite que um terminal ou outro dispositivo sem navegador faça login por meio de um — veja [Device sign-in](/docs/backend/device-sign-in/). Requer um banco de dados SQL |
 | `magicLinkCreatesUsers` | `boolean` | `false` | Cadastro sem senha: uma solicitação de magic link ou código por e-mail para um endereço sem conta cria uma (sem senha, não verificada até que o link ou código seja usado), enquanto `allowRegistration` estiver ativado. Executa `beforeUserCreate` e atribui a role padrão. Se desativado, essas solicitações não criam nada e respondem a um endereço desconhecido da mesma forma que respondem a um conhecido. `AUTH_MAGIC_LINK_CREATES_USERS` |
-| `requireEmailVerification` | `boolean` | `false` | Recusa o login por senha até que o endereço seja verificado e cadastra exigindo confirmação primeiro — veja [Verificação de e-mail](/docs/backend/email-verification/). Precisa de `email`; a inicialização recusa sem ele |
+| `requireEmailVerification` | `boolean` | `false` | Recusa o login por senha até que o endereço seja verificado e exige confirmação primeiro no cadastro e na conversão de um convidado — veja [Verificação de e-mail](/docs/backend/email-verification/). Precisa de `email`; a inicialização recusa sem ele |
 | `cookieAuth` | `CookieAuthConfig \| false` | ativado | Entrega o refresh token como um cookie `httpOnly` `Secure` `SameSite` em vez de no corpo JSON; `false` responde com ele no corpo — veja abaixo |
 | `providers` | `OAuthProvider[]` | `[]` | O array canônico de OAuth; os campos de provedores nomeados são resolvidos nele |
 | `allowedRedirectUris` | `string[]` | — | Restringe quais URIs de redirecionamento as rotas OAuth aceitam |
@@ -164,6 +164,8 @@ O cliente envia o token do widget como `captchaToken` no corpo JSON, ou no próp
 **O `login` não é protegido por padrão.** Um desafio a cada login penaliza todos os usuários legítimos, e credential stuffing é exatamente o que o rate limiter e o bloqueio de conta mitigam. Adicione-o a `routes` se desejar.
 
 `POST /auth/anonymous/link`, onde um convidado recebe um e-mail e uma senha, conta como cadastro: ele exige o desafio de `register` e executa `beforeUserCreate`, exatamente como `/auth/register`. O login de convidado em si (`POST /auth/anonymous`) não exige desafio.
+
+Um captcha que não pode funcionar impede a inicialização: um provedor sem segredo, ou um nome em `routes` ou `CAPTCHA_ROUTES` que não seja `register`, `login`, `forgotPassword`, `magicLink` ou `emailOtp`.
 
 #### Falha segura (fail closed)
 
@@ -340,7 +342,7 @@ Esse comportamento não é configurável — deliberadamente não existe opção
 
 ### Verificação de e-mail
 
-O cadastro envia um link de verificação por e-mail para a nova conta, e acessá-lo mantém apenas o que a pessoa que o acessa também comprova. `requireEmailVerification` faz com que o cadastro exija confirmação prévia. Veja [Verificação de e-mail](/docs/backend/email-verification/).
+O cadastro envia um link de verificação por e-mail para a nova conta, e acessá-lo mantém apenas o que a pessoa que o acessa também comprova. `requireEmailVerification` faz com que o cadastro, e a conversão de um convidado, exijam confirmação prévia. Veja [Verificação de e-mail](/docs/backend/email-verification/).
 
 ## Tabelas criadas automaticamente
 

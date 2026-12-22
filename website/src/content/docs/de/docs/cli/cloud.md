@@ -1,5 +1,5 @@
 ---
-sourceHash: 692b7d9fa18aa742
+sourceHash: 6118eb763aa683b9
 title: cora cloud
 sidebar_label: cora cloud
 description: Die Befehlsgruppen für Corabase Cloud in der CLI – Auth, Projektverknüpfung, Deploys, Benachrichtigungen, Konfiguration, Organisationen, Datenbanken, Ressourcen, Compute, Storage, Cluster, Abrechnung und Nutzung.
@@ -526,23 +526,7 @@ für ein Release weiter, mit einer Warnung bei jeder Antwort. Beträge in `--jso
 Stripe sie übermittelt. Entwurfsrechnungen (Draft Invoices) werden nicht aufgeführt; die Vorschau wird von
 Stripe berechnet und ihre verbrauchsabhängigen Zeilen wachsen weiter, bis der Abrechnungszeitraum endet.
 
-`usage` liest aus, was das verknüpfte Projekt (oder `--project`) in einem Kalendermonat
-verbraucht hat (in UTC): Anfragen im Vergleich zum enthaltenen Freikontingent, 5xx-Fehler, die bisherigen
-Mehrkosten (Overage) in Euro und für den laufenden Monat eine Hochrechnung bei aktuellem
-Verlauf (eine Schätzung). Die Overage entspricht der Berechnung des Overage-Berichts selbst – jener,
-die Stripe mitteilt, was abgerechnet werden soll, und die auf der Rechnung des Folgemonats landet.
-`usage org` listet jedes Projekt der mit `cora cloud use` ausgewählten Organisation sowie die
-Gesamtsumme auf. Jedes Mitglied der Organisation kann dies einsehen. Ein Token liest dies mit der
-`logs`-Berechtigung für das Projekt; `usage org` listet die Projekte auf, für die das
-Token diese Berechtigung besitzt.
-`--month` akzeptiert einen vergangenen Monat. Die Antwort enthält `caveats`, jeweils mit einem `code`: `storage_not_measured`
-(Objektspeicher zeigt 0 an), `multi_pod_undercount` (Anfragen, die bedient werden, während zwei oder
-mehr App-Pods laufen, werden nicht gezählt), `partial_days`, `metering_off`,
-`overage_billing_off`, `not_billed`, `billed_next_month`, `pre_claim_days` (ein
-von einem Agenten geclaimtes Projekt zählt nur die Tage ab dem Claim) und
-`autoscale_not_charged` (Pods liefen über `--replicas` und diese Plattform berechnet
-sie noch nicht). Die Antwort für ein automatisch skaliertes Projekt enthält zudem `autoscale`:
-`extraPodSeconds` über dem Mindestwert, `amountEur` zu den entsprechenden Tarifen und `charged`.
+`usage` liest aus, was das verknüpfte Projekt (oder `--project`) in einem Kalendermonat verbraucht hat (in UTC): Anfragen im Vergleich zum enthaltenen Freikontingent, 5xx-Fehler, die bisherigen Mehrkosten (Overage) in Euro und für den laufenden Monat eine Hochrechnung bei aktuellem Verlauf (eine Schätzung). Die Overage entspricht der Berechnung des Overage-Berichts selbst – jener, die Stripe mitteilt, was abgerechnet werden soll, und die auf der Rechnung des Folgemonats landet. `usage org` listet jedes Projekt der mit `cora cloud use` ausgewählten Organisation sowie die Gesamtsumme auf. Jedes Mitglied der Organisation kann dies einsehen. Ein Token liest dies mit der `logs`-Berechtigung für das Projekt; `usage org` listet die Projekte auf, für die das Token diese Berechtigung besitzt. `--month` akzeptiert einen vergangenen Monat. Die Antwort enthält `caveats`, jeweils mit einem `code`: `storage_not_measured` (Objektspeicher zeigt in einem Monat ohne Messung 0 an), `storage_not_charged` (die Overage wird angezeigt und nicht berechnet), `pre_transfer_days` (ein aus einer anderen Organisation übertragenes Projekt zählt nur die Tage seitdem), `multi_pod_undercount` (Anfragen, die bedient werden, während zwei oder mehr App-Pods laufen, werden nicht gezählt), `partial_days`, `metering_off`, `overage_billing_off`, `not_billed`, `billed_next_month`, `pre_claim_days` (ein von einem Agenten geclaimtes Projekt zählt nur die Tage ab dem Claim) und `autoscale_not_charged` (Pods liefen über `--replicas` und diese Plattform berechnet sie noch nicht). Die Antwort für ein automatisch skaliertes Projekt enthält zudem `autoscale`: `extraPodSeconds` über dem Mindestwert, `amountEur` zu den entsprechenden Tarifen und `charged`.
 
 ## Deploy hooks, alerts and the rest
 

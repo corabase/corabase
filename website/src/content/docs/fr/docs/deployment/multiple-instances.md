@@ -1,5 +1,5 @@
 ---
-sourceHash: 82c2508b43a8a072
+sourceHash: ced7264e604e5b19
 title: Exécuter plusieurs instances
 sidebar_label: Plusieurs instances
 description: Chaque élément d'état qu'un processus Corabase conserve pour lui-même, et le paramètre qui le partage — ce qu'il faut configurer avant qu'un second réplica, un déploiement progressif ou un déploiement scindé ne reçoive du trafic.
@@ -19,7 +19,7 @@ Passez en revue la liste ci-dessous avant que la deuxième instance ne commence 
 | --- | --- | --- |
 | Secrets de signature | Générés par processus en développement | `JWT_SECRET` et `CORABASE_SERVICE_KEY`, définis explicitement et **identiques** partout |
 | Compteurs de limitation de débit (rate limit) | En mémoire | `CORABASE_RATE_LIMIT_STORE=sql` |
-| Adresse client derrière un proxy | `TRUSTED_PROXY_HOPS=0` | Le nombre de proxys en amont, identique partout |
+| Adresse client derrière un proxy | `TRUSTED_PROXY_HOPS=0`, ou `rateLimit.trustedProxyHops` dans un serveur que vous écrivez | Le nombre de proxys en amont, identique partout |
 | Abonnements aux tables | Partagés via la base de données lorsque le CDC est activé | `REALTIME_CDC=auto` (par défaut) |
 | Canaux de diffusion (broadcast) et présence | En mémoire | `REALTIME_CHANNEL_BUS=postgres` |
 | Fichiers téléversés, `STORAGE_TYPE=local` | Le disque propre de l'instance | S3 ou GCS, ou un volume partagé sur le parent de `STORAGE_PATH` |

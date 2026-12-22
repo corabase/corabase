@@ -1,5 +1,5 @@
 ---
-sourceHash: 8dbfc15be2db0b60
+sourceHash: a7cd37b1ca49158b
 title: Segurança a nível de linha
 sidebar_label: Segurança a nível de linha
 description: "Cada tabela declara sua postura de rls — admin-only, inherit ou uma lista de regras — e o Corabase a compila em políticas de row-level security do Postgres. Formatos de regra, condições abreviadas, defaultRls e o que falha em modo fechado."
@@ -100,8 +100,7 @@ As políticas em uma tabela vão além de suas próprias regras:
   suas regras digam.
 - **Tenancy.** Uma tabela com [`tenant`](/docs/collections/tenancy/) recebe uma
   política restritiva que confina cada operação ao tenant do chamador.
-- **Tabelas de junção.** A junção de uma relação [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction)
-  recebe políticas próprias.
+- **Tabelas de junção.** A junção de uma relação [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction) recebe políticas próprias. Elas seguem as regras de atualização da tabela que declara a relação, incluindo `pgRoles` e `check`: quem pode atualizar a linha pode alterar seus vínculos.
 
 `defaultPolicies: false` em uma tabela remove a linha de base permissiva de admin e
 mantém as barreiras restritivas, de modo que a tabela passa a ter exatamente as regras
@@ -111,6 +110,8 @@ incluindo administradores.
 
 O DDL gerado marca cada política injetada, e o comando `cora db push` restaura
 qualquer uma que tenha sido removida manualmente.
+
+Uma regra que você remove, renomeia ou edita leva consigo sua política antiga no próximo push, migrate ou inicialização.
 
 ## Formatos de regras
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: dad3353bd5a55dbd
+sourceHash: 5bf9f6e85e6bee6a
 title: "Rezept: Webhook-Integration"
 sidebar_label: Webhooks
 description: Verwenden Sie Table Hooks, um Webhooks an externe Dienste zu senden, wenn sich Daten ändern, ohne die Transaktion des Schreibvorgangs offenzuhalten.
@@ -116,8 +116,7 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 
 Halten Sie den Dispatcher aus der Tabellendatei selbst heraus. `backend/schema` wird von jedem Befehl geladen, der das Schema einliest – `cora db push`, `generate-sdk`, `doctor` – und ein am Anfang der Datei erstellter Dispatcher würde von jedem dieser Befehle instanziiert werden. Binden Sie ihn stattdessen dort ein, wo das Backend erstellt wird, wie oben gezeigt.
 
-Ein Absturz oder ein Deployment zwischen dem Commit und der Zustellung führt zum Verlust des Ereignisses. Jeder Webhook verfügt über eine eigene Queue, sodass ein nicht erreichbarer Empfänger nur seine eigenen Zustellungen verzögert, niemals die eines anderen Webhooks.
-Die Queue jedes Webhooks fasst maximal 10.000 wartende Zustellungen. Ist sie voll, wird eine neue Zustellung abgelehnt und an `onDelivery` mit `success: false`, `statusCode: 0`, `attemptNumber: 0` und `responseBody: "queue full"` gemeldet, und das Server-Log gibt dies einmalig aus. Rufen Sie `await dispatcher.flush(10_000)` beim Herunterfahren auf: Dies wartet auf ausstehende Elemente in der Queue und gibt `false` zurück, falls das Zeitbudget zuerst erschöpft ist, da ein ausgefallener Empfänger jede seiner Zustellungen für bis zu ca. 36 Sekunden an Retry-Versuchen aufhalten kann.
+Ein Absturz oder ein Deployment zwischen dem Commit und der Zustellung führt zum Verlust des Ereignisses. Jeder Webhook verfügt über eine eigene Queue, sodass ein nicht erreichbarer Empfänger nur seine eigenen Zustellungen verzögert, niemals die eines anderen Webhooks. Die Queue jedes Webhooks fasst maximal 10.000 wartende Zustellungen. Ist sie voll, wird eine neue Zustellung abgelehnt und an `onDelivery` mit `success: false`, `statusCode: 0`, `attemptNumber: 0` und `responseBody: "queue full"` gemeldet, und das Server-Log gibt dies einmalig aus. Der Server gibt den im Studio angelegten Webhooks beim Stoppen bis zu fünf Sekunden zum Fertigwerden. Einen Dispatcher, den Sie selbst bauen, müssen Sie selbst abschließen: Rufen Sie `await dispatcher.flush(10_000)` beim Herunterfahren auf: Dies wartet auf ausstehende Elemente in der Queue und gibt `false` zurück, falls das Zeitbudget zuerst erschöpft ist, da ein ausgefallener Empfänger jede seiner Zustellungen für bis zu ca. 36 Sekunden an Retry-Versuchen aufhalten kann.
 
 ### Was der Empfänger erhält
 
@@ -131,6 +130,21 @@ Jede Zustellung ist ein `POST`-Request mit einem JSON-Body und diesen Headern:
 | `X-Webhook-Attempt` | Der wievielte Versuch dies ist, beginnend bei `1` |
 | `X-Webhook-Signature` | `sha256=` gefolgt vom hexadezimalen HMAC-SHA256 des rohen Request-Bodys, generiert mit dem `secret` des Webhooks (nur vorhanden, wenn ein Secret konfiguriert ist) |
 
+Der Body sagt, was sich geändert hat:
+
+```json
+{
+  "type": "UPDATE",
+  "table": "orders",
+  "record": { "id": 42, "status": "paid" },
+  "old_record": { "id": 42, "status": "new" },
+  "schema": "public",
+  "timestamp": "2026-12-22T09:14:00.000Z"
+}
+```
+
+`old_record` gibt es nur bei einem `UPDATE`.
+
 Die Zustellung erfolgt nach dem At-least-Once-Prinzip: Antwortet ein Empfänger zu langsam oder stürzt ein Worker nach dem `POST` ab, wird dieselbe Zustellung erneut gesendet. Führen Sie eine Deduplizierung anhand von `X-Webhook-Delivery` durch und prüfen Sie die Signatur über den Body exakt so, wie er eingetroffen ist – noch vor dem Parsen:
 
 ```typescript
@@ -142,6 +156,15 @@ export function isSignedByCorabase(rawBody: string, header: string | null, secre
     return received.length === expected.length && timingSafeEqual(received, expected);
 }
 ```
+
+### Im Studio angelegte Webhooks
+
+Die Ansicht **Webhooks** im Studio macht dieselben Zustellungen ohne Code. Ein Webhook dort nennt eine Tabelle oder „All tables“ (`*`), also jede Ihrer Tabellen. Benutzer, Sitzungen, API-Schlüssel und die übrigen Tabellen von Corabase gehen nur an einen Webhook, der sie nennt. Zwei Dinge, bevor Sie „All tables“ wählen:
+
+- Schreibt der Empfänger in Ihre API zurück, löst jede Zustellung die nächste aus. Nennen Sie stattdessen die Tabellen, von denen er erfahren soll.
+- Jeder Schreibvorgang liest zuerst die gespeicherte Zeile, um `old_record` zu füllen.
+
+Eine Registrierung oder Anbieter-Anmeldung schreibt den Benutzer direkt und sendet daher keinen Webhook. Verwenden Sie dafür die [Auth-Hooks](/docs/backend/authentication/), etwa `afterUserCreate`.
 
 ### Einen Endpunkt direkt aufrufen
 

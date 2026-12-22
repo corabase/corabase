@@ -1,5 +1,5 @@
 ---
-sourceHash: ab3c71f571077cdf
+sourceHash: d41630a7f529b416
 title: Configurazione dello storage
 sidebar_label: Configurazione dello storage
 description: Configura backend di storage su filesystem locale, compatibili con S3 o GCS/Firebase per il caricamento di file, immagini e contenuti multimediali.
@@ -37,7 +37,7 @@ const backend = await initializeCorabaseBackend({
 });
 ```
 
-Lo storage locale conserva i metadati di ciascun oggetto accanto ad esso, come `<key>.metadata.json`, quindi una chiave il cui ultimo segmento termina con `.metadata.json` viene rifiutata con `400 INVALID_STORAGE_KEY` su qualsiasi route. S3 e GCS conservano i metadati sull'oggetto e memorizzano qualsiasi chiave. Su un filesystem case-insensitive (macOS e Windows per impostazione predefinita) `Avatar.png` e `avatar.png` rappresentano un unico file locale ma due oggetti distinti su S3, GCS o su un disco Linux; pertanto, il server emette un avviso all'avvio se la cartella di storage si trova su uno di essi.
+Lo storage locale conserva i metadati di ciascun oggetto accanto ad esso, come `<key>.metadata.json`, quindi una chiave il cui ultimo segmento termina con `.metadata.json` viene rifiutata con `400 INVALID_STORAGE_KEY` su qualsiasi route. Lo stesso vale per una chiave con un nome di file o cartella oltre i 241 byte, o una che richiede una cartella dove c'è già un file, o viceversa. Una cartella non è un oggetto: elimina i suoi file, e scompare con l'ultimo. S3 e GCS conservano i metadati sull'oggetto e memorizzano qualsiasi chiave. Su un filesystem case-insensitive (macOS e Windows per impostazione predefinita) `Avatar.png` e `avatar.png` rappresentano un unico file locale ma due oggetti distinti su S3, GCS o su un disco Linux; pertanto, il server emette un avviso all'avvio se la cartella di storage si trova su uno di essi.
 
 ### Storage S3
 
@@ -152,14 +152,14 @@ GET /api/storage/file/products/laptop.jpg?width=300&format=webp
 
 ### Parametri supportati
 
-- `width`, `height`: Limiti di ridimensionamento, da `1` a `4096` (l'immagine non viene mai ingrandita).
+- `width`, `height`: Limiti di ridimensionamento, da `1` a `4096` (l'immagine non viene mai ingrandita). Contano la foto come si vede: l'orientamento EXIF della fotocamera viene applicato prima.
 - `quality`: Da `1` a `100`.
 - `format`: Converte il formato dell'immagine. Formati supportati: `webp`, `jpeg`, `png`, `avif`.
 - `fit`: `cover`, `contain`, `fill`, `inside` o `outside`.
 
 Un parametro al di fuori di questi intervalli restituisce **400**, e non un valore corretto silenziosamente — in precedenza `?width=99999` restituiva un'immagine a 4096px e `?format=tiff` una in formato webp, senza alcuna segnalazione.
 
-Le miniature delle immagini archiviate nel pannello di amministrazione utilizzano questo endpoint: l'anteprima di una tabella o di una scheda richiede una versione in formato webp grande circa il doppio delle dimensioni di rendering (96–800px) anziché l'originale. I file SVG e GIF vengono sempre mostrati così come sono. `sharp` è opzionale: in sua assenza, una richiesta di trasformazione restituisce l'originale e il backend mostra un avviso una tantum che invita a eseguire `pnpm add sharp` in `backend/`.
+Le miniature delle immagini archiviate nel pannello di amministrazione utilizzano questo endpoint: l'anteprima di una tabella o di una scheda richiede una versione in formato webp grande circa il doppio delle dimensioni di rendering (96–800px) anziché l'originale. I file SVG e GIF vengono sempre mostrati così come sono. Un file archiviato che è danneggiato, vuoto, non è un'immagine o supera i 50 megapixel risponde `415 UNSUPPORTED_MEDIA_TYPE`. `sharp` è opzionale: in sua assenza, una richiesta di trasformazione restituisce l'originale e il backend mostra un avviso una tantum che invita a eseguire `pnpm add sharp` in `backend/`.
 
 ### Prestazioni e caching LRU
 
@@ -291,11 +291,13 @@ export const voice = bucket("voice", { engine: "s3", orphanSweep: { olderThanHou
 export const media = bucket("media", { orphanSweep: true }); // a week, daily at 04:17 UTC
 ```
 
-Ogni pulizia dichiarata è un cron job, `storage-orphan-sweep-<bucket>` (`storage-orphan-sweep-default` per il bucket predefinito). Esegue la scansione sottostante a `cora storage orphans --delete`. Tale scansione analizza ogni riga di ogni tabella e ogni voce della cronologia, mantenendo:
+Ogni pulizia dichiarata è un cron job, `storage-orphan-sweep-<bucket>` (`storage-orphan-sweep-default` per il bucket predefinito). Esegue la scansione sottostante a `cora storage orphans --delete`. Tale scansione analizza ogni riga di ogni tabella, comprese quelle che il backend non serve e quelle di Corabase, e ogni voce della cronologia, mantenendo:
 
-- qualsiasi file a cui qualcosa faccia ancora riferimento;
+- qualsiasi file a cui qualcosa faccia ancora riferimento, anche dentro JSON, Markdown, un elenco o un URL;
 - qualsiasi file più recente di `olderThanHours` (minimo 24, per impostazione predefinita una settimana);
-- tutti i file, per quella specifica esecuzione, nel caso in cui una tabella non possa essere letta.
+- tutti i file, per quella specifica esecuzione, nel caso in cui una tabella non possa essere letta. L'esecuzione nomina la tabella.
+
+Non può vedere ciò che è fuori da questo database. Un dispositivo offline può avere una scrittura che nomina un nuovo file, quindi tieni `olderThanHours` sopra il tempo in cui un dispositivo può restare assente. Se un'altra app o un branch del database usa lo stesso bucket, non attivare la pulizia: da qui i suoi file sembrano inutilizzati.
 
 Verifica poi nuovamente ogni file subito prima di eliminarlo. Imposta `schedule` con un'espressione cron (UTC) per modificarne l'orario di esecuzione. Trattandosi di un cron job, viene eseguito su una sola istanza per intervallo. La cronologia delle esecuzioni registra quanti file sono stati eliminati e quanti conservati, e il job può essere sospeso o avviato manualmente dall'elenco cron dell'amministratore. Richiede un bucket gestito da questo backend: un bucket con `transport: "direct"` viene rifiutato all'avvio con un avviso.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 8b2c831696c64cf7
+sourceHash: 9a5963ffce47262d
 title: Columnas
 sidebar_label: Columnas
 description: "Cada constructor col.* y modificador: el tipo de Postgres que crea cada uno, el tipo que un cliente lee y escribe, y lo que la API impone: nulabilidad, valores por defecto, stamps, validación, conjuntos cerrados de valores, acceso y almacenamiento."
@@ -66,7 +66,7 @@ snake_case de la clave.
 | `pgEnum(name, values)`, luego `status()` | un tipo enum de Postgres con nombre | la unión de `values` | cada columna de este comparte el mismo tipo |
 | `col.smallint()` | `SMALLINT` | `number` | |
 | `col.integer()` | `INTEGER` | `number` | |
-| `col.bigint({ mode: "number" })` | `BIGINT` | `number` | se lee y se escribe como un número de JavaScript |
+| `col.bigint({ mode: "number" })` | `BIGINT` | `number` | se lee y se escribe como un número de JavaScript; por encima de 2⁵³ − 1 es una cadena con sus dígitos |
 | `col.smallserial()` | `SMALLSERIAL` | `number` | tiene un valor por defecto; es preferible usar `col.smallint().generatedByDefaultAsIdentity()` en un esquema nuevo |
 | `col.serial()` | `SERIAL` | `number` | tiene un valor por defecto; es preferible usar `col.integer().generatedByDefaultAsIdentity()` |
 | `col.bigserial({ mode: "number" })` | `BIGSERIAL` | `number` | tiene un valor por defecto; es preferible usar `col.bigint({ mode: "number" }).generatedByDefaultAsIdentity()` |
@@ -335,10 +335,7 @@ Los constructores serial (`col.smallserial()`, `col.serial()`,
 ya los utilizan; una columna que apunta a una clave serial es el entero simple del
 mismo ancho. Consulte [Claves primarias](/docs/schema/#primary-keys) para claves compuestas.
 
-`col.bigint({ mode: "number" })` se lee y se escribe como un `number` de JavaScript
-(el `mode: "bigint"` de Drizzle no compila), el cual es exacto hasta
-2⁵³ − 1. `col.numeric()` también es un `number`, por lo que transmite la precisión de un
-double en el wire, independientemente de la precisión que Postgres almacene.
+`col.bigint({ mode: "number" })` se lee y se escribe como un `number` de JavaScript (el `mode: "bigint"` de Drizzle no compila), el cual es exacto hasta 2⁵³ − 1. Un valor mayor se sirve como una cadena con sus dígitos, para que no se pierda ninguno, y se acepta de vuelta así. El tipo generado sigue diciendo `number`: comprueba con `typeof` en una columna que pueda contener uno. `col.numeric()` también es un `number`, por lo que transmite la precisión de un double en el wire, independientemente de la precisión que Postgres almacene.
 
 ## Quién puede leer y escribir una columna
 

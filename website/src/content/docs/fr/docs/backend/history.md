@@ -1,5 +1,5 @@
 ---
-sourceHash: 2347005ef0057d66
+sourceHash: 26a8424f67be7aa1
 title: Historique des entités
 sidebar_label: Historique des entités
 description: Suivez chaque modification apportée à vos entités avec une piste d'audit complète — qui a modifié quoi, quand, ainsi que l'entité complète avant/après.
@@ -187,14 +187,7 @@ rétablissement soit lui-même enregistré en tant qu'`update`. Il renvoie la li
 et `meta.reverted_from`, l'id de l'entrée. Un rétablissement n'écrit jamais une colonne que l'appelant
 ne peut pas lire : celles-ci conservent leur valeur actuelle.
 
-Les entrées écrites par des versions antérieures peuvent contenir des clés pour lesquelles la ligne n'a aucune colonne :
-un champ calculé par un `afterRead` (avant la version 0.24, un enregistrement stockait la ligne telle qu'`afterRead`
-la présentait), ou une relation stockée selon sa vue dans le panneau d'administration.
-Un rétablissement écrit les colonnes de la ligne et omet ces clés, une relation propriétaire étant réinjectée
-sous forme de sa clé étrangère, et liste les éléments omis dans `meta.dropped_fields`. Une valeur masquée par
-un ancien `afterRead` (`********`) possédant une colonne, elle est réécrite telle qu'elle avait été enregistrée.
-Il en va de même pour une entrée de la version 0.42 ou antérieure dont l'auteur reçoit une colonne masquée
-(`.access({ mask })`) : elle contient le masque. Vérifiez la valeur avant de rétablir une telle entrée.
+Les entrées écrites par des versions antérieures peuvent contenir des clés pour lesquelles la ligne n'a aucune colonne : un champ calculé par un `afterRead` (avant la version 0.24, un enregistrement stockait la ligne telle qu'`afterRead` la présentait), ou une relation stockée selon sa vue dans le panneau d'administration. Un rétablissement écrit les colonnes de la ligne et omet ces clés, une relation propriétaire étant réinjectée sous forme de sa clé étrangère, et liste les éléments omis dans `meta.dropped_fields`. Une colonne en lecture seule garde sa valeur actuelle et y est nommée quand l'entrée en contient une autre. Les colonnes générées, de rollup et horodatées gardent aussi la leur. Une valeur masquée par un ancien `afterRead` (`********`) possédant une colonne, elle est réécrite telle qu'elle avait été enregistrée. Il en va de même pour une entrée de la version 0.42 ou antérieure dont l'auteur reçoit une colonne masquée (`.access({ mask })`) : elle contient le masque. Vérifiez la valeur avant de rétablir une telle entrée.
 
 ## Configuration de la rétention
 

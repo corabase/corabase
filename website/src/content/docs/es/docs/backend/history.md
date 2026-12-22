@@ -1,5 +1,5 @@
 ---
-sourceHash: 2347005ef0057d66
+sourceHash: 26a8424f67be7aa1
 title: Historial de entidades
 sidebar_label: Historial de entidades
 description: Rastrea cada cambio en tus entidades con un registro de auditoría completo — quién cambió qué, cuándo y la entidad completa antes y después.
@@ -188,15 +188,7 @@ reversión en sí misma se registra como un `update`. Responde con la fila guard
 y `meta.reverted_from`, el id de la entrada. Una reversión nunca escribe una columna que el solicitante
 no pueda leer: esas mantienen su valor actual.
 
-Las entradas escritas por versiones anteriores pueden contener claves para las cuales la fila no tiene columna: un
-campo que un `afterRead` calculaba (antes de 0.24, un guardado registraba la fila tal como
-`afterRead` la mostraba), o una relación almacenada según la vista del panel de administración.
-Una reversión escribe las columnas de la fila y omite esas claves, volviendo una relación
-propietaria como su clave foránea, y lista lo omitido en
-`meta.dropped_fields`. Un valor que un `afterRead` antiguo enmascaró (`********`) tiene una
-columna, por lo que se vuelve a escribir tal como fue registrado. Lo mismo ocurre con una
-entrada de la versión 0.42 o anterior cuyo autor recibe una columna enmascarada
-(`.access({ mask })`): contiene la máscara. Mira el valor antes de revertir a una de ellas.
+Las entradas escritas por versiones anteriores pueden contener claves para las cuales la fila no tiene columna: un campo que un `afterRead` calculaba (antes de 0.24, un guardado registraba la fila tal como `afterRead` la mostraba), o una relación almacenada según la vista del panel de administración. Una reversión escribe las columnas de la fila y omite esas claves, volviendo una relación propietaria como su clave foránea, y lista lo omitido en `meta.dropped_fields`. Una columna de solo lectura conserva su valor actual y se nombra ahí cuando la entrada contiene otro. Las columnas generadas, de rollup y con sello también conservan el suyo. Un valor que un `afterRead` antiguo enmascaró (`********`) tiene una columna, por lo que se vuelve a escribir tal como fue registrado. Lo mismo ocurre con una entrada de la versión 0.42 o anterior cuyo autor recibe una columna enmascarada (`.access({ mask })`): contiene la máscara. Mira el valor antes de revertir a una de ellas.
 
 ## Configuración de retención
 

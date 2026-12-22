@@ -1,5 +1,5 @@
 ---
-sourceHash: 35838c1819cbab1c
+sourceHash: 86781d7ae63b78c7
 slug: es/docs/rls-check
 title: rls-check
 description: Audite la seguridad a nivel de fila en cualquier base de datos PostgreSQL — Supabase, Neon, RDS o su propio servidor. De solo lectura, sin registro y sin necesidad de Corabase.
@@ -280,10 +280,7 @@ silenciosa del servicio. Consulte [rls-enabled-no-policies](#rls-enabled-no-poli
 
 **La política otorga acceso incondicional.** Crítica.
 
-Una política permisiva cuya expresión `USING` o `WITH CHECK` es una verdad constante: `true`,
-`(true)`, `1 = 1`, `1 > 0`, `NOT false`, `true OR <anything>`, o una constante comparada con
-ella misma mediante un cast. Las políticas permisivas se combinan mediante OR, por lo que una sola de estas satisface
-el filtro de filas de la tabla sin importar cuán estricta sea cualquier otra política.
+Una política permisiva cuya expresión `USING` o `WITH CHECK` es siempre verdadera, se escriba como se escriba: `true`, `1 = 1`, `NOT false`, `true OR <anything>`, `COALESCE(true, false)`, o una constante comparada con ella misma mediante un cast. Las políticas permisivas se combinan mediante OR, por lo que una sola de estas satisface el filtro de filas de la tabla sin importar cuán estricta sea cualquier otra política.
 
 Como ocurre con cada comprobación, solo reporta una exposición cuando un rol al que aplica puede alcanzar la tabla:
 cuenta con el privilegio que su comando necesita y con `USAGE` en el esquema. `USING (true) TO anon` en una
@@ -297,11 +294,7 @@ WITH CHECK (true)`—, la gravedad es **high**: `USING` sigue decidiendo qué fi
 comprobación permite que una fila modificada se convierta en cualquier cosa, como en la de otro usuario. En una política `FOR ALL`,
 la misma comprobación también admite cualquier `INSERT`, por lo que se mantiene en crítica.
 
-Si las políticas de tipo `RESTRICTIVE` en el mismo comando (`ALL` para un `ALL` permisivo) se aplican a todos los
-roles expuestos que alcanza la política permisiva, esta se degrada a media y se informa como
-algo a verificar en lugar de una certeza, porque las políticas restrictivas se aplican con AND después de que las
-permisivas se evalúen con OR. Una política restrictiva que condicione a otros roles u otro comando no
-cuenta: deja la permisiva abierta para todos los que no contemple.
+Si las políticas de tipo `RESTRICTIVE` en el mismo comando (`ALL` para un `ALL` permisivo) se aplican a todos los roles expuestos que alcanza la política permisiva, esta se degrada a media y se informa como algo a verificar en lugar de una certeza, porque las políticas restrictivas se aplican con AND después de que las permisivas se evalúen con OR. Una política restrictiva que condicione a otros roles u otro comando, o que sea ella misma siempre verdadera, no cuenta: deja la permisiva abierta.
 
 ```sql
 ALTER POLICY "your_policy" ON "public"."your_table"
@@ -322,16 +315,9 @@ pero no delimita filas. Todo usuario autenticado accede a cada fila cubierta por
 
 La gravedad depende de la plataforma, y esta distinción es importante:
 
-- **En Supabase**, `auth.uid()` devuelve `NULL` para llamadores anónimos, por lo que es una comprobación válida
-  de solo autenticados. Se reporta como **low**: una brecha de delimitación de datos entre usuarios
-  autenticados, no un fallo de acceso anónimo. Esto aplica únicamente para `auth.uid()` (y el reclamo `sub`
-  que lee): una solicitud sin autenticar aún lleva la anon key del proyecto, por lo que `auth.role()`
-  es `'anon'` y `auth.jwt()` son los reclamos de esa clave. La misma forma construida sobre cualquiera de ellos
-  es *verdadera para llamadores no autenticados* y se reporta como **critical**.
-- **En Corabase o PostgREST**, donde un id de llamador en blanco se convierte en el valor
-  centinela `'anonymous'`, la expresión es *verdadera también para llamadores no autenticados*. Se reporta como **critical**.
-- **En una plataforma no reconocida**, se reporta como **medium**, ya que determinar si es una brecha
-  depende de si su stack utiliza dicho centinela.
+- **En Supabase**, `auth.uid()` devuelve `NULL` para llamadores anónimos, por lo que es una comprobación válida de solo autenticados. Se reporta como **low**: una brecha de delimitación de datos entre usuarios autenticados, no un fallo de acceso anónimo. Esto aplica únicamente para `auth.uid()`: una solicitud sin autenticar aún lleva la anon key del proyecto, por lo que `auth.role()` es `'anon'` y `auth.jwt()` son los reclamos de esa clave. La misma forma construida sobre cualquiera de ellos es *verdadera para llamadores no autenticados* y se reporta como **critical**.
+- **En Corabase o PostgREST**, donde un id de llamador en blanco se convierte en el valor centinela `'anonymous'`, la expresión es *verdadera también para llamadores no autenticados*. Se reporta como **critical**. `cora.uid()` se juzga así en cualquier base de datos, Supabase incluida.
+- **En una plataforma no reconocida**, se reporta como **medium**: depende de su stack.
 
 Una base de datos se considera Corabase cuando contiene el esquema `cora`, o `rebase` antes de 0.40; entonces una corrección escribe `rebase.uid()`. El rol `cora_user`
 no lo determina, porque los roles pertenecen a todo el servidor, y un servidor que aloja una

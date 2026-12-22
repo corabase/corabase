@@ -1,5 +1,5 @@
 ---
-sourceHash: 9df14417c08f2f57
+sourceHash: 63e5682d6b90a0c6
 title: Importación y exportación de datos
 sidebar_label: Importación y exportación de datos
 description: Importe datos desde archivos CSV, JSON y Excel a sus colecciones, y exporte datos de colecciones a CSV o JSON con campos calculados opcionales.
@@ -55,7 +55,7 @@ Una fecha sin hora corresponde a ese día en UTC. Para fechas escritas como `05/
 
 Una celda en blanco equivale a la ausencia de valor: no establece nada y se aplica el valor predeterminado que haya elegido para esa propiedad.
 
-Un archivo exportado de una colección se vuelve a importar con los mismos valores, ya sea CSV o JSON. Un mapa con campos declarados se lee a razón de una columna por campo (`address.street`), tal como lo escribe la exportación; cualquier otro valor, incluidos un geopoint o un mapa clave-valor, ocupa una columna. Un número de época entre -100,000,000,000 y 100,000,000,000 se lee como segundos, por lo que una fecha entre el 31 de octubre de 1966 y el 3 de marzo de 1973 exportada como marca de tiempo no se recupera: exporte esas fechas como texto. Un campo de hora del día lee un número inferior a un día (86,400,000) como los milisegundos transcurridos desde la medianoche que escribe la exportación.
+Un archivo exportado de una colección se vuelve a importar con los mismos valores, ya sea CSV o JSON. Un mapa con campos declarados se lee a razón de una columna por campo (`address.street`), tal como lo escribe la exportación; cualquier otro valor, incluidos un geopoint o un mapa clave-valor, ocupa una columna. Un número de época entre -10,000,000,000 y 10,000,000,000 se lee como segundos, por lo que una fecha entre el 7 de septiembre de 1969 y el 26 de abril de 1970 exportada como marca de tiempo no se recupera: exporte esas fechas como texto. Un campo de hora del día lee un número inferior a un día (86,400,000) como los milisegundos transcurridos desde la medianoche que escribe la exportación.
 
 ### Valores que no se pueden importar
 

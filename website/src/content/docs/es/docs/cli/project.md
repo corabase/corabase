@@ -1,5 +1,5 @@
 ---
-sourceHash: fdb252b0fb50fda4
+sourceHash: 2c632f6899ff6d47
 title: Una app en ejecución
 sidebar_label: Una app en ejecución
 description: Comandos de CLI que actúan sobre una app de Corabase en ejecución a través de su API — filas, usuarios, cron, logs, funciones, archivos, el simulador de RLS — en cora dev, un servidor que indiques o un proyecto de Corabase Cloud.
@@ -19,7 +19,7 @@ Estos comandos se comunican con una app en ejecución a través de su propia API
 | `--session` | Enviar la sesión de persona que `cora auth login` almacenó para ese servidor |
 | `--anon` | No enviar nada: lo que recibe un visitante |
 
-No se adivina nada más: sin `CORABASE_BASE_URL` y sin un `cora dev` en ejecución, un comando se rechaza en lugar de enviar la clave de servicio a lo que sea que esté escuchando en un puerto. El `cora dev` en ejecución es aquel cuyo proceso está activo, en el puerto anunciado por su backend (`.corabase/dev.json`, o el propio `.corabase/state.json` del backend); `.corabase-dev-url` es para tus scripts, y una ejecución cancelada lo deja atrás, por lo que ningún comando lo lee. Cada comando admite `--json` (y produce JSON siempre que stdout no sea un terminal, como ocurre con `cora cloud`) y `--yes`, que responde a la confirmación requerida por cualquier comando destructivo; sin un terminal, se rechaza con `confirmation_required` en lugar de solicitar confirmación interactiva.
+No se adivina nada más: sin `CORABASE_BASE_URL` y sin un `cora dev` en ejecución, un comando se rechaza en lugar de enviar la clave de servicio a lo que sea que esté escuchando en un puerto. El `cora dev` en ejecución es aquel cuyo proceso está activo, en el puerto anunciado por su backend (`.corabase/dev.json`, o el propio `.corabase/state.json` del backend); `.corabase-dev-url` es para tus scripts, y una ejecución cancelada lo deja atrás, por lo que ningún comando lo lee. Cada comando admite `--json` y `--yes`, que responde a la confirmación requerida por cualquier comando destructivo; sin un terminal, se rechaza con `confirmation_required` en lugar de solicitar confirmación interactiva.
 
 `cora api-keys`, `cora storage orphans|move` y `cora schema reconcile` aceptan los mismos flags.
 
@@ -34,7 +34,7 @@ cora api /api/admin/rls-audit --project acme
 cora api PATCH data/posts/42 --input change.json --include
 ```
 
-Una ruta sin una `/` inicial se encuentra bajo `/api`. `-f key=value` es un campo de texto (string) y `-F` uno tipado (`true`, `false`, `null`, números, JSON, `@file`); los campos componen la query string de un GET, HEAD o DELETE, y un cuerpo JSON en caso contrario. A diferencia de `gh api`, un campo por sí solo nunca convierte la petición en un POST: una escritura especifica su método o incluye `--input`. La respuesta se imprime tal como vino — con formato legible en JSON — y una respuesta que no sea 2xx se imprime y termina con código de salida 1. Se rechaza una cabecera `Authorization`; los flags de destino seleccionan la credencial.
+Una ruta sin una `/` inicial se encuentra bajo `/api`. `-f key=value` es un campo de texto (string) y `-F` uno tipado (`true`, `false`, `null`, números, JSON, `@file`); sus nombres largos son `--raw-field` y `--field`. Los campos componen la query string de un GET, HEAD o DELETE, y un cuerpo JSON en caso contrario. A diferencia de `gh api`, un campo por sí solo nunca convierte la petición en un POST: una escritura especifica su método o incluye `--input`. La respuesta se imprime tal como vino — con formato legible en JSON — y una respuesta que no sea 2xx se imprime y termina con código de salida 1. Se rechaza una cabecera `Authorization`; los flags de destino seleccionan la credencial.
 
 ## `cora data`
 

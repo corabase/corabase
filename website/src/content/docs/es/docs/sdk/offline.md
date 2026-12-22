@@ -1,5 +1,5 @@
 ---
-sourceHash: e670ec9bba453964
+sourceHash: 05687bd7064846a0
 title: Sincronización offline y local-first
 sidebar_label: Offline
 description: Habilite el motor de sincronización local-first del SDK tipado de Corabase — una base de datos local de filas, escrituras offline instantáneas con rollback y consultas en vivo reactivas.
@@ -74,6 +74,8 @@ Si el servidor asigna el suyo propio durante la reproducción, la fila local y c
 
 Las escrituras se reproducen en el orden en que se realizaron, a través de todas las tablas; por lo tanto, una creación en una tabla seguirá ejecutándose antes que la fila en otra tabla que hace referencia a ella.
 
+Una escritura hecha en línea mientras otra anterior a la misma fila, o a una fila a la que se refiere, sigue en cola no se le adelanta. Se encola detrás, y la llamada devuelve la fila local, que puede tener todavía un id temporal.
+
 Cada escritura en cola es una petición por defecto, por lo que 500 filas escritas offline requieren 500 viajes de ida y vuelta (*round trips*) para vaciarse. Con `replayBatchSize` configurado (hasta 1 000), una serie de creaciones offline consecutivas en una misma tabla se reproduce como un solo `createMany`. Solo se agrupan las creaciones con un id que el SDK generó como cadena, y nunca una que haga referencia a otra fila de la misma serie. Si el servidor rechaza o pospone la serie por cualquier motivo que no sea una pérdida de conexión, no se escribe nada (una escritura por lotes es una sola transacción), y la serie se reproduce una escritura a la vez, como lo haría por defecto.
 
 ### Escrituras puestas en cola por una versión anterior
@@ -142,7 +144,7 @@ const { online, pending, syncing, lastSyncedAt, lastError } = client.offline!.st
 | `sync()` | Reproducir ahora — se resuelve con `{ flushed, remaining }` |
 | `clear()` | Descarta las escrituras en cola del usuario actual **y** las filas locales. `clear({ orphaned: true })`: las encoladas mientras la sesión estaba cerrada |
 
-La reproducción ocurre por sí sola: cuando el navegador dispara el evento `online`, cuando el usuario inicia sesión y con un retroceso exponencial (*exponential backoff*, un segundo, duplicándose hasta un minuto) mientras haya algo en cola. `sync()` es para un botón de "reintentar ahora".
+La reproducción ocurre por sí sola: cuando se carga la página, cuando el navegador dispara el evento `online`, cuando el usuario inicia sesión, cerca de un minuto después de que otra pestaña encole algo y con un retroceso exponencial (*exponential backoff*, un segundo, duplicándose hasta un minuto) mientras haya algo en cola. `sync()` es para un botón de "reintentar ahora".
 
 ## Cuando el servidor dice que no
 
@@ -192,9 +194,9 @@ Un fallo meramente temporal —un 429, un 503, una conexión caída— no se con
 
 ## Múltiples pestañas
 
-Las pestañas de la misma aplicación comparten una única base de datos IndexedDB, por lo que comparten las filas locales y la bandeja de salida (*outbox*). Una escritura en una aparece en las demás, y solo una pestaña a la vez reproduce la cola. No hay nada que configurar.
+Las pestañas de la misma aplicación comparten una única base de datos IndexedDB, por lo que comparten las filas locales y la bandeja de salida (*outbox*). Una escritura en una aparece en las demás, y solo una pestaña a la vez reproduce la cola. Editar o eliminar una fila en una pestaña mientras otra envía su escritura en cola no pierde ninguna de las dos. No hay nada que configurar.
 
-Esta última garantía proviene de la [Web Locks API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) del navegador, que solo existe en un contexto seguro (HTTPS o `localhost`) y no en Safari anterior a la versión 15.4 ni en algunas webviews integradas. Sin ella, cada pestaña abierta reproduce la cola cuando sincroniza. Las creaciones, escrituras por lotes, actualizaciones y eliminaciones se reproducen bajo una clave de idempotencia, por lo que un servidor que almacene claves aplicará cada una de ellas una sola vez; lo que se podría observar es la misma escritura enviada desde dos pestañas.
+Esta última garantía proviene de la [Web Locks API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) del navegador, que solo existe en un contexto seguro (HTTPS o `localhost`) y no en Safari anterior a la versión 15.4 ni en algunas webviews integradas. Sin ella, cada pestaña abierta reproduce la cola cuando sincroniza. Las creaciones, escrituras por lotes, actualizaciones y eliminaciones se reproducen bajo una clave de idempotencia, por lo que un servidor que almacene claves aplicará cada una de ellas una sola vez; lo que se podría observar es la misma escritura enviada desde dos pestañas. Sin ella, dos pestañas que editan la misma escritura en cola en el mismo momento también pueden perder una de las ediciones.
 
 ## Usuarios
 
@@ -292,7 +294,7 @@ El cliente no es una réplica de su base de datos, y no pretende serlo:
 - **Los conflictos se resuelven mediante el principio de que la última escritura gana (*last-writer-wins*), por campo, a menos que pase `onConflict`.** Un `update` reproducido envía los campos que el usuario modificó y nada más, por lo que los campos que no modificó conservan lo que tenga el servidor. Para un campo que *sí* modificó, cualquier cambio que otra persona haya hecho en el servidor mientras estaba offline se sobrescribirá cuando la cola se reproduzca, sin notificar a ninguno de los dos usuarios. Con [`onConflict`](#conflictos), una edición cuya versión de fila se conoce se compara contra la del servidor, y la aplicación decide. Las creaciones, eliminaciones y escrituras por lotes nunca se comprueban.
 - **La reproducción es al menos una vez (*at-least-once*).** Una escritura que llega al servidor pero cuya respuesta se pierde puede volver a enviarse. Prefiera escrituras idempotentes (`createMany` con `upsert`) donde los duplicados pudieran ser un problema.
 - **La papelera requiere el servidor.** La base de datos local solo contiene filas activas, por lo que `trash.find()`, `trash.count()`, `trash.restore()` y `trash.purge()` (consulte [eliminación lógica (soft delete)](/docs/collections/soft-delete#from-the-sdk)) nunca se responden localmente ni se ponen en cola: en modo offline fallan con el error `OFFLINE`. Restaurar o purgar una fila con una escritura aún en cola primero sincroniza la cola, y se rechaza con `TRASH_PENDING_WRITE` si la escritura aún no se puede enviar.
-- **Un upsert en una clave natural requiere el servidor.** Determinar a qué fila apunta el objetivo de `onConflict` le corresponde al servidor, por lo que `upsert()` en una clave natural (o sin el id de la fila), y un `createMany()` con `onConflict` que nunca se envió, se rechazan mientras se esté offline con `OFFLINE_UPSERT_UNSUPPORTED`. Un upsert en la clave primaria, con la clave presente en cada fila, se pone en cola.
+- **Un upsert en una clave natural requiere el servidor.** Determinar a qué fila apunta el objetivo de `onConflict` le corresponde al servidor, por lo que `upsert()` en una clave natural (o sin el id de la fila), y un `createMany()` con `onConflict` que nunca se envió, se rechazan mientras se esté offline con `OFFLINE_UPSERT_UNSUPPORTED`. En línea, uno espera a la cola que tiene delante y se rechaza de la misma forma si esta no se puede enviar. Uno que se envió y cuya respuesta se perdió se encola y se intenta de nuevo. Un upsert en la clave primaria, con la clave presente en cada fila, se pone en cola.
 - **Las lecturas locales aplican la semántica de Postgres, no los datos de la base de datos.** Los filtros se evalúan como lo haría SQL —las comparaciones contra `NULL` son desconocidas (*unknown*), `ORDER BY` coloca los nulos al final de forma ascendente y resuelve los empates restantes por el id de fila en orden descendente, exactamente como lo hace el servidor—, pero sobre la copia de filas del cliente, la cual puede estar desactualizada.
 - **Un ordenamiento que el cliente no puede reproducir no se aplica.** La ordenación de texto le corresponde al servidor: PostgreSQL lo ordena según la intercalación (*collation*) de la *base de datos*, la cual este proceso desconoce, y bajo la intercalación C `Banana` se ordena antes que `apple` mientras que un cotejador de JavaScript indica lo contrario. Cuando una columna de ordenamiento no se puede comparar numéricamente, las filas conservan el orden que envió el servidor, y el resultado se marca como `partial` en lugar de presentarse como la página ordenada solicitada. Cada clave de un ordenamiento multicolumna debe ser reproducible, no solo la primera; un ordenamiento en el que la parte local solo coincide hasta su segunda columna es uno con el que no coincide.
 

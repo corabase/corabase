@@ -1,5 +1,5 @@
 ---
-sourceHash: 2293d54d01a089d4
+sourceHash: 5417db563ca6ea07
 title: Chiavi API
 sidebar_label: Chiavi API
 description: "Chiavi a lunga durata per script, CI, agenti e integrazioni: chiavi di servizio e chiavi personali, gli scope che detengono, come si integrano con la row-level security e le route che le gestiscono."
@@ -158,14 +158,16 @@ A quel punto, un account autenticato può gestire le proprie chiavi:
 const { key } = await client.personalKeys.createKey({
     name: "My laptop",
     scopes: ["data:read", "functions:invoke:export"]
-});
+}, { password });
 console.log(key.key); // shown once
 
 const { keys } = await client.personalKeys.listKeys();
 await client.personalKeys.revokeKey(keys[0].id);
 ```
 
-Lo stesso vale via REST. `$ACCESS_TOKEN` è il token di accesso dell'account ottenuto al momento dell'accesso:
+Una chiave sopravvive alla sessione in cui è stata creata, quindi crearla richiede un accesso negli ultimi 10 minuti o la password attuale (altrimenti `403 REAUTHENTICATION_REQUIRED`) e, su un account con un secondo fattore, una sessione che lo abbia usato. Accedere su un nuovo dispositivo con un codice da un altro conta come accesso.
+
+Lo stesso vale via REST, dove `password` va nel corpo. `$ACCESS_TOKEN` è il token di accesso dell'account ottenuto al momento dell'accesso:
 
 ```bash
 curl -X POST "$API_URL/api/auth/keys" \
@@ -176,7 +178,7 @@ curl -X POST "$API_URL/api/auth/keys" \
 
 Una chiave personale accetta `name`, `scopes` ed `expires_at`. Non include alcun parametro `roles`, poiché viene eseguita con i ruoli del suo proprietario, né `rate_limit`. L'invio di uno di questi due parametri genera un errore `400 INVALID_INPUT`.
 
-Ciò che una chiave personale detiene sono i suoi scope, limitati a quanto posseduto dal suo proprietario **in quel preciso momento**. Rimuovendo un ruolo dal proprietario, tutte le chiavi da lui create si riducono di conseguenza. Se si elimina l'account, le sue chiavi smettono di funzionare. Disattivando `personalKeys`, anche tutte le chiavi personali smettono di funzionare. Inoltre, per un account il cui indirizzo non è stato ancora verificato, la prima prova dell'indirizzo (un magic link, un codice via email, un ripristino, un provider che ne attesta la validità) revoca ogni chiave creata in precedenza: qualcun altro potrebbe aver registrato l'indirizzo. Consulta [Collegamento degli account (Account Linking)](/docs/backend/authentication/#account-linking-across-sign-in-methods).
+Ciò che una chiave personale detiene sono i suoi scope, limitati a quanto posseduto dal suo proprietario **in quel preciso momento**. Rimuovendo un ruolo dal proprietario, tutte le chiavi da lui create si riducono di conseguenza. Se si elimina l'account, le sue chiavi smettono di funzionare. Disattivando `personalKeys`, anche tutte le chiavi personali smettono di funzionare. Una nuova password termina le sessioni dell'account ma non le sue chiavi: revocale qui. Inoltre, per un account il cui indirizzo non è stato ancora verificato, la prima prova dell'indirizzo (un magic link, un codice via email, un ripristino, un provider che ne attesta la validità) revoca ogni chiave creata in precedenza: qualcun altro potrebbe aver registrato l'indirizzo. Consulta [Collegamento degli account (Account Linking)](/docs/backend/authentication/#account-linking-across-sign-in-methods).
 
 Solo un account può avere chiavi personali. Una chiave API, la chiave di servizio e una sessione guest vengono rifiutate: `403 API_KEY_SELF_MANAGEMENT_FORBIDDEN` per una chiave, `403 PERSONAL_KEY_NEEDS_ACCOUNT` per le altre due. Con la funzionalità disattivata, ogni route risponde con `403 PERSONAL_KEYS_DISABLED`.
 

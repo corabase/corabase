@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef0259d4c56a9f5
+sourceHash: 915d866a9a9e93f9
 title: REST API
 sidebar_label: REST API
 description: Automatisch generierte REST-API-Endpunkte für jede Tabelle mit Filterung, Sortierung, Paginierung und Einbindung von Relationen.
@@ -286,7 +286,7 @@ GET /api/data/articles?include=*
 GET /api/data/articles?include=comments.author
 ```
 
-Ein Name, der keine Relation der Tabelle ist, führt auf jeder Ebene zu einem **400 `UNKNOWN_RELATION`**. Früher wurde dies ignoriert, was mit 200 antwortete, wobei das Feld einfach fehlte — nicht zu unterscheiden von einer Zeile, die tatsächlich keine verknüpfte Zeile hat, sodass ein Tippfehler genau wie leere Daten aussah. Ein Pfad, der tiefer als drei Hops geht, führt zu `INCLUDE_TOO_DEEP`. Ein Name ist der exakte Schlüssel der Relation in den `relations` der Tabelle; die Schreibweisen als Slug oder snake_case, die ältere Versionen ebenfalls versuchten, sind es nicht. Verknüpfte Zeilen werden im deklarierten [`orderBy`](/docs/collections/relations/) der Relation zurückgegeben, wenn die Anfrage keines angibt, und ein Fremdschlüssel, den eine Relation auf einer `bigint`- oder `numeric`-Spalte generiert, wird als Zahl bereitgestellt.
+Ein Name, der keine Relation der Tabelle ist, führt auf jeder Ebene zu einem **400 `UNKNOWN_RELATION`**. Früher wurde dies ignoriert, was mit 200 antwortete, wobei das Feld einfach fehlte — nicht zu unterscheiden von einer Zeile, die tatsächlich keine verknüpfte Zeile hat, sodass ein Tippfehler genau wie leere Daten aussah. Ein Pfad, der tiefer als drei Hops geht, führt zu `INCLUDE_TOO_DEEP`. Ein Name ist der exakte Schlüssel der Relation in den `relations` der Tabelle; die Schreibweisen als Slug oder snake_case, die ältere Versionen ebenfalls versuchten, sind es nicht. Verknüpfte Zeilen werden im deklarierten [`orderBy`](/docs/collections/relations/) der Relation zurückgegeben, wenn die Anfrage keines angibt, und ein Fremdschlüssel, den eine Relation auf einer `bigint`- oder `numeric`-Spalte generiert, wird als Zahl bereitgestellt. Ein `bigint` jenseits von 2⁵³ − 1 wird hier wie überall sonst als String seiner Ziffern geliefert und so auch wieder angenommen.
 
 ### Eine Relation eingrenzen
 

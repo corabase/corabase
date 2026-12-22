@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a5bae5c2045b81e
+sourceHash: d0a68ae51bb738a4
 title: Generación de esquemas
 sidebar_label: Generación de esquemas
 description: Genera esquemas de Drizzle ORM a partir de las tablas en backend/schema, crea migraciones SQL, realiza introspección de una base de datos existente en archivos defineTable y mantén tu base de datos sincronizada con la CLI de Corabase.
@@ -281,10 +281,7 @@ leída por nada. El directorio tiene su propio `.gitignore` y nunca se incluye e
 | `vector.sql` | Extensiones de pgvector e índices ANN |
 | `triggers.sql` | `cora.set_updated_at()` y los disparadores `BEFORE UPDATE` detrás de `.onUpdateNow()` |
 
-Atlas gestiona el primero y nada más, por lo que `db push` y el aseguramiento del esquema
-en el arranque aplican los otros cuatro por sí mismos. Un despliegue **basado solo en migraciones** —uno
-que ejecuta `db migrate` y nunca `db push`— debe incorporar esos cuatro en una
-migración manualmente; `db generate` te avisa cuando un cambio es invisible para Atlas.
+Atlas gestiona el primero y nada más, por lo que `db push` y el aseguramiento del esquema en el arranque aplican los otros cuatro por sí mismos. `db migrate` también aplica las políticas, una vez ejecutada la última migración. Un despliegue **basado solo en migraciones** —uno que ejecuta `db migrate` y nunca `db push`— incorpora los otros tres en una migración manualmente; `db generate` te avisa cuando un cambio es invisible para Atlas.
 
 A un proyecto que haya incluido estos archivos en `drizzle/` en una versión anterior se le
 eliminarán esas copias en su primera ejecución, y el comando especificará cada una para que puedas
@@ -296,11 +293,11 @@ Una regla sin un `name` explícito compila a `<table>_<op>_<hash>`, donde el has
 
 Esto solía ser muy importante: Postgres combina las políticas `PERMISSIVE` mediante un operador OR, por lo que un `USING (cora.uid() IS NOT NULL)` reemplazado seguía otorgando acceso a todo sin importar cuán estricto fuera su sustituto. Restringir una regla no tenía efecto y el push reportaba éxito.
 
-Ahora `db push` concilia esto: elimina las políticas generadas que ya no coinciden con ninguna regla y reporta —sin eliminar— cualquier política con nombre personalizado que tus tablas no describan, ya que son indistinguibles de SQL escrito deliberadamente por alguien.
+Ahora `db push`, `db migrate` y un arranque concilian esto: eliminan toda política escrita por Corabase que ya no coincide con ninguna regla, también una a la que una regla dio su propio `name`. Una política escrita a mano se reporta, no se elimina. Cuando no se puede eliminar una política antigua, `db push` no aplica ninguna y termina con código 1.
 
 Para auditar una base de datos a la que se le aplicó push antes de esta mejora, ejecuta `cora doctor --policies`. Funciona como un filtro de CI: sale con un código distinto de cero si hay desfase (drift), y también cuando no pudo ejecutar la verificación en absoluto (falta de `DATABASE_URL`, una ruta de `--schema-dir` que no se resuelve o lectura de `pg_policies` no concedida al rol de CI). Un filtro que no pudo inspeccionar no ha pasado la comprobación.
 
-`doctor` y `db push` distinguen los dos tipos de elementos huérfanos. Una política con un nombre generado fue reemplazada y el siguiente push la elimina. Cualquier otro nombre fue escrito a mano o por otra herramienta y sigue en vigor: descríbela en el `rls` de su tabla para conservarla (la vista de RLS de Studio la importa) o elimínala con `cora db push --prune-policies` si está obsoleta.
+`doctor` y `db push` distinguen los dos tipos de elementos huérfanos. Una política con un nombre generado, o con la marca de Corabase en su comentario, fue reemplazada y el siguiente push la elimina. Cualquier otra fue escrita a mano o por otra herramienta y sigue en vigor: descríbela en el `rls` de su tabla para conservarla (la vista de RLS de Studio la importa) o elimínala con `cora db push --prune-policies` si está obsoleta.
 :::
 
 :::caution

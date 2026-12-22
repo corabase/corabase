@@ -1,5 +1,5 @@
 ---
-sourceHash: 8dbfc15be2db0b60
+sourceHash: a7cd37b1ca49158b
 title: Seguridad a nivel de fila
 sidebar_label: Seguridad a nivel de fila
 description: "Cada tabla declara su postura de rls — admin-only, inherit o una lista de reglas — y Corabase la compila en políticas de seguridad a nivel de fila de Postgres. Formas de reglas, condiciones abreviadas, defaultRls y qué falla de forma cerrada."
@@ -99,8 +99,7 @@ Las políticas en una tabla son más que sus propias reglas:
   administrador escribir en las columnas de privilegios (`roles`), independientemente de lo que digan sus reglas.
 - **Multiinquilino (Tenancy).** Una tabla con [`tenant`](/docs/collections/tenancy/) obtiene una
   política restrictiva que confina cada operación al inquilino (*tenant*) del llamador.
-- **Tablas de unión.** La unión de una relación [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction)
-  obtiene sus propias políticas.
+- **Tablas de unión.** La unión de una relación [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction) obtiene sus propias políticas. Siguen las reglas de actualización de la tabla que declara la relación, incluidos `pgRoles` y `check`: quien puede actualizar la fila puede cambiar sus vínculos.
 
 `defaultPolicies: false` en una tabla elimina la base permisiva de administración y
 mantiene las barreras restrictivas, de modo que la tabla tiene exactamente las reglas que escribiste. Se
@@ -109,6 +108,8 @@ la combinación dejaría una tabla a la que ningún llamador puede acceder, incl
 
 El DDL generado marca cada política inyectada, y `cora db push` restaura las que
 se hayan eliminado manualmente.
+
+Una regla que quitas, renombras o editas se lleva consigo su política antigua en el siguiente push, migrate o arranque.
 
 ## Formas de reglas
 

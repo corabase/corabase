@@ -1,5 +1,5 @@
 ---
-sourceHash: 49ceaa202fa0b7a3
+sourceHash: eed9ad07387f0758
 title: Authentification
 sidebar_label: Authentification
 description: Configurez l'authentification JWT, les fournisseurs OAuth, l'e-mail SMTP, la protection contre les bots et la table des utilisateurs sur le backend Corabase.
@@ -91,7 +91,7 @@ const backend = await initializeCorabaseBackend({
 | `requireAuth` | `boolean` | `true` | Exige une session pour l'API de données |
 | `allowRegistration` | `boolean` | `false` | Ouvre `POST /api/auth/register`. Hors production, le premier utilisateur sur une table vide est admis dans les deux cas ; en production, l'administrateur est désigné via `CORABASE_ADMIN_EMAIL` |
 | `disableSelfRegistration` | `boolean` | `false` | Coupe-circuit : ferme également la fenêtre de bootstrap du premier utilisateur laissée ouverte par `allowRegistration: false` |
-| `allowAnonymous` | `boolean` | `false` | Active `POST /api/auth/anonymous`. Délibérément non conditionné par `allowRegistration` — une application publique essentiellement en lecture peut nécessiter des sessions sans comptes. Transformer un invité en compte (`POST /api/auth/anonymous/link`) constitue une inscription et requiert également `allowRegistration` — ainsi qu'`allowAnonymous` toujours actif : s'il est désactivé, il refuse également les invités déjà connectés, empêchant toute conversion en compte (`403 ANONYMOUS_AUTH_DISABLED`) |
+| `allowAnonymous` | `boolean` | `false` | Active `POST /api/auth/anonymous`. Délibérément non conditionné par `allowRegistration` — une application publique essentiellement en lecture peut nécessiter des sessions sans comptes. Transformer un invité en compte (`POST /api/auth/anonymous/link`) constitue une inscription et requiert également `allowRegistration` — ainsi qu'`allowAnonymous` toujours actif : s'il est désactivé, il refuse également les invités déjà connectés, empêchant toute conversion en compte (`403 ANONYMOUS_AUTH_DISABLED`). Avec `requireEmailVerification`, l'invité devient le compte quand il suit le lien envoyé par e-mail |
 | `allowUserLookup` | `boolean` | `false` | Monte `POST /api/auth/find-user` pour les flux d'invitation par e-mail |
 | `captcha` | `CaptchaConfig` | — | Protection contre les bots sur les routes qui envoient des e-mails — voir [Protection contre les bots](#protection-contre-les-bots) |
 | `defaultRole` | `string` | — | Rôle attribué à un utilisateur nouvellement inscrit lorsqu'aucun n'est spécifié. Il ne peut pas s'agir de `admin` ni d'un rôle déclaré détenant une portée de niveau admin : le démarrage refusera les deux |
@@ -101,7 +101,7 @@ const backend = await initializeCorabaseBackend({
 | `emailOtp` | `boolean` | `false` | Active les codes de connexion à six chiffres par e-mail — voir [Codes à usage unique par e-mail](#codes-à-usage-unique-par-e-mail). Même prérequis d'e-mail |
 | `deviceLogin` | `{ verificationUrl: string }` | — | Permet à un terminal ou à un autre appareil sans navigateur de se connecter via un navigateur — voir [Connexion d'appareils](/docs/backend/device-sign-in/). Nécessite une base de données SQL |
 | `magicLinkCreatesUsers` | `boolean` | `false` | Inscription sans mot de passe : une demande de lien magique ou de code par e-mail pour une adresse sans compte en crée un (sans mot de passe, non vérifié jusqu'à l'utilisation du lien ou du code), tant qu'`allowRegistration` est actif. Exécute `beforeUserCreate` et applique le rôle par défaut. Si désactivé, ces requêtes ne créent rien et répondent pour une adresse inconnue de la même manière que pour une adresse connue. `AUTH_MAGIC_LINK_CREATES_USERS` |
-| `requireEmailVerification` | `boolean` | `false` | Refuse la connexion par mot de passe tant que l'adresse n'est pas vérifiée, et applique une confirmation préalable à l'inscription — voir [Email verification](/docs/backend/email-verification/). Nécessite `email` ; le démarrage le refuse sans cela |
+| `requireEmailVerification` | `boolean` | `false` | Refuse la connexion par mot de passe tant que l'adresse n'est pas vérifiée, et applique une confirmation préalable à l'inscription et à la conversion d'un invité — voir [Email verification](/docs/backend/email-verification/). Nécessite `email` ; le démarrage le refuse sans cela |
 | `cookieAuth` | `CookieAuthConfig \| false` | on | Transmet le jeton de rafraîchissement sous la forme d'un cookie `httpOnly` `Secure` `SameSite` plutôt que dans le corps JSON ; `false` le renvoie dans le corps — voir ci-dessous |
 | `providers` | `OAuthProvider[]` | `[]` | Tableau OAuth canonique ; les champs nommés de fournisseurs y sont résolus |
 | `allowedRedirectUris` | `string[]` | — | Restreint les URI de redirection acceptées par les routes OAuth |
@@ -165,6 +165,8 @@ Le client envoie le jeton du widget en tant que `captchaToken` dans le corps JSO
 **`login` n'est pas protégé par défaut.** Un challenge à chaque connexion pénalise chaque utilisateur réel, et le bourrage d'identifiants (credential stuffing) est déjà pris en charge par le limiteur de débit et le verrouillage de compte. Ajoutez-le à `routes` si vous le souhaitez.
 
 `POST /auth/anonymous/link`, où un invité obtient un e-mail et un mot de passe, compte comme une inscription : cette route applique le challenge `register` et exécute `beforeUserCreate`, tout comme `/auth/register`. La connexion invité elle-même (`POST /auth/anonymous`) ne nécessite aucun challenge.
+
+Un captcha qui ne peut pas fonctionner empêche le démarrage : un fournisseur sans secret, ou un nom dans `routes` ou `CAPTCHA_ROUTES` qui n'est ni `register`, ni `login`, ni `forgotPassword`, ni `magicLink`, ni `emailOtp`.
 
 #### Échec en mode fermé (fail-closed)
 
@@ -341,7 +343,7 @@ Ce comportement n'est pas configurable — il n'y a délibérément aucune optio
 
 ### Vérification de l'e-mail
 
-L'inscription envoie par e-mail un lien de vérification au nouveau compte, et le fait de le suivre ne conserve que ce que la personne qui le suit prouve également. `requireEmailVerification` impose une confirmation préalable à l'inscription. Voir [Email verification](/docs/backend/email-verification/).
+L'inscription envoie par e-mail un lien de vérification au nouveau compte, et le fait de le suivre ne conserve que ce que la personne qui le suit prouve également. `requireEmailVerification` impose une confirmation préalable à l'inscription et à la conversion d'un invité. Voir [Email verification](/docs/backend/email-verification/).
 
 ## Tables créées automatiquement
 

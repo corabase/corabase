@@ -1,5 +1,5 @@
 ---
-sourceHash: bc381737a21d93b9
+sourceHash: f63b4568d3d03e12
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: Corabase Cloud est le même Corabase, opéré pour vous. Présentation, association et déploiement d'un projet, et ce que la bêta privée n'inclut pas encore.
@@ -395,18 +395,7 @@ que la version restaurée soit en service avant d'indiquer le succès. Suivez-le
 
 ## Restaurer la base de données à un point dans le temps
 
-Une base de données gérée peut être restaurée à n'importe quelle minute comprise dans sa fenêtre de rétention,
-depuis **Database → Backups** dans la console ou avec la CLI :
-`cora cloud db pitr status | restore --target <ISO> | cutover | discard`.
-L'opération se déroule en deux étapes. D'abord, une copie restaurée est préparée (staged) aux côtés de la base de données en production ;
-votre application continue de tourner sur la base active, et le stockage de la copie est facturé jusqu'au
-basculement (cutover) ou à son abandon (discard).
-Ensuite, une fois la copie prête, le basculement redirige l'application vers celle-ci et la
-redémarre. Tout ce qui a été écrit après l'heure cible ne figure pas dans la copie. La base de données d'origine
-est conservée comme recours de secours et continue d'être facturée pour son stockage ; revenir en arrière,
-la supprimer ou procéder à une seconde restauration nécessite de contacter le support. Seul un propriétaire ou un administrateur
-peut préparer, basculer ou abandonner, et la console demande de confirmer le nom du projet
-avant d'effectuer le basculement.
+Une base de données gérée peut être restaurée à n'importe quelle minute comprise dans sa fenêtre de rétention, depuis **Database → Backups** dans la console ou avec la CLI : `cora cloud db pitr status | restore --target <ISO> | cutover | discard`. L'opération se déroule en deux étapes. D'abord, une copie restaurée est préparée (staged) aux côtés de la base de données en production ; votre application continue de tourner sur la base active jusqu'au basculement (cutover) ou à l'abandon (discard) de la copie. Ensuite, une fois la copie prête, le basculement redirige l'application vers celle-ci et la redémarre. Tout ce qui a été écrit après l'heure cible ne figure pas dans la copie. La base de données d'origine est conservée comme recours de secours ; revenir en arrière, la supprimer ou procéder à une seconde restauration nécessite de contacter le support. Seul un propriétaire ou un administrateur peut préparer, basculer ou abandonner, et la console demande de confirmer le nom du projet avant d'effectuer le basculement.
 
 ## Sécuriser votre compte
 

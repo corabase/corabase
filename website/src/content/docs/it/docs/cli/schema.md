@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a5bae5c2045b81e
+sourceHash: d0a68ae51bb738a4
 title: Generazione dello Schema
 sidebar_label: Generazione dello Schema
 description: Genera schemi Drizzle ORM dalle tabelle in backend/schema, crea migrazioni SQL, esegui l'introspezione di un database esistente in file defineTable e mantieni il tuo database sincronizzato con la CLI di Corabase.
@@ -280,10 +280,7 @@ da nulla. La directory include il proprio file `.gitignore` e non va mai committ
 | `vector.sql` | Estensioni pgvector e indici ANN |
 | `triggers.sql` | `cora.set_updated_at()` e i trigger `BEFORE UPDATE` alla base di `.onUpdateNow()` |
 
-Atlas gestisce solo il primo file e nient'altro, quindi `db push` e la procedura di verifica dello schema
-all'avvio applicano autonomamente gli altri quattro. Un deployment **basato solo su migrazioni** — che
-esegue `db migrate` e mai `db push` — deve integrare manualmente questi quattro file in una
-migrazione; `db generate` lo segnala quando una modifica risulta invisibile ad Atlas.
+Atlas gestisce solo il primo file e nient'altro, quindi `db push` e la procedura di verifica dello schema all'avvio applicano autonomamente gli altri quattro. `db migrate` applica anche le policy, una volta eseguita l'ultima migrazione. Un deployment **basato solo su migrazioni** — che esegue `db migrate` e mai `db push` — integra manualmente gli altri tre in una migrazione; `db generate` lo segnala quando una modifica risulta invisibile ad Atlas.
 
 In un progetto in cui questi file erano stati committati in `drizzle/` con una versione precedente,
 tali copie vengono rimosse alla prima esecuzione e il comando indica ciascun file per consentirti di
@@ -295,11 +292,11 @@ Una regola priva di `name` esplicito viene compilata come `<table>_<op>_<hash>`,
 
 In passato questo era un problema rilevante: Postgres valuta le policy `PERMISSIVE` in OR tra loro, quindi una policy obsoleta come `USING (cora.uid() IS NOT NULL)` continuava a concedere l'accesso a tutto, indipendentemente da quanto restrittiva fosse la sua sostituta. Rendere una regola più severa non aveva effetto e il comando push segnalava l'esito positivo.
 
-`db push` ora risolve questo disallineamento: elimina le policy generate che non corrispondono più ad alcuna regola e segnala — senza eliminarle — le policy con nomi personalizzati non descritte nelle tabelle, poiché indistinguibili da SQL scritto intenzionalmente a mano.
+`db push`, `db migrate` e un avvio ora risolvono questo disallineamento: eliminano ogni policy scritta da Corabase che non corrisponde più ad alcuna regola, anche una a cui una regola ha dato un proprio `name`. Una policy scritta a mano viene segnalata, non eliminata. Quando una vecchia policy non può essere eliminata, `db push` non ne applica nessuna ed esce con codice 1.
 
 Per verificare un database su cui è stato eseguito un push prima di questa modifica, esegui `cora doctor --policies`. Funziona come un gate di CI: termina con codice diverso da zero in caso di drift o qualora non sia stato possibile eseguire il controllo (assenza di `DATABASE_URL`, percorso `--schema-dir` non risolvibile, autorizzazione di lettura su `pg_policies` non concessa al ruolo di CI). Un gate che non è riuscito a verificare non viene considerato superato.
 
-`doctor` e `db push` distinguono i due tipi di policy orfane. Una policy con nome generato è considerata obsoleta e il successivo push la eliminerà. Qualsiasi altro nome è stato scritto a mano o da un altro strumento ed è ancora attivo: descrivilo nel blocco `rls` della rispettiva tabella per mantenerlo (la vista RLS di Studio lo importa), oppure eliminalo con `cora db push --prune-policies` se non è più necessario.
+`doctor` e `db push` distinguono i due tipi di policy orfane. Una policy con nome generato, o con il contrassegno di Corabase nel commento, è considerata obsoleta e il successivo push la eliminerà. Qualsiasi altra è stata scritta a mano o da un altro strumento ed è ancora attiva: descrivila nel blocco `rls` della rispettiva tabella per mantenerla (la vista RLS di Studio lo importa), oppure eliminala con `cora db push --prune-policies` se non è più necessaria.
 :::
 
 :::caution

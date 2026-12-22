@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef0259d4c56a9f5
+sourceHash: 915d866a9a9e93f9
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST gerados automaticamente para cada tabela, com filtragem, ordenação, paginação e inclusão de relações.
@@ -286,7 +286,7 @@ GET /api/data/articles?include=*
 GET /api/data/articles?include=comments.author
 ```
 
-Um nome que não seja uma relação da tabela resulta em um **400 `UNKNOWN_RELATION`**, em qualquer nível. Anteriormente isso era ignorado, o que retornava 200 com o campo simplesmente ausente — indistinguível de uma linha que genuinamente não possui linha relacionada, fazendo com que um erro de digitação parecesse dados vazios. Um caminho com mais de três saltos resulta em `INCLUDE_TOO_DEEP`. Um nome é a chave exata da relação em `relations` da tabela; grafias em slug e snake_case que versões mais antigas também tentavam usar não são aceitas. Linhas relacionadas retornam no [`orderBy`](/docs/collections/relations/) declarado da relação quando a requisição não especifica nenhum, e uma chave estrangeira gerada por uma relação em uma coluna `bigint` ou `numeric` é servida como um número.
+Um nome que não seja uma relação da tabela resulta em um **400 `UNKNOWN_RELATION`**, em qualquer nível. Anteriormente isso era ignorado, o que retornava 200 com o campo simplesmente ausente — indistinguível de uma linha que genuinamente não possui linha relacionada, fazendo com que um erro de digitação parecesse dados vazios. Um caminho com mais de três saltos resulta em `INCLUDE_TOO_DEEP`. Um nome é a chave exata da relação em `relations` da tabela; grafias em slug e snake_case que versões mais antigas também tentavam usar não são aceitas. Linhas relacionadas retornam no [`orderBy`](/docs/collections/relations/) declarado da relação quando a requisição não especifica nenhum, e uma chave estrangeira gerada por uma relação em uma coluna `bigint` ou `numeric` é servida como um número. Um `bigint` acima de 2⁵³ − 1 é servido como uma string com seus dígitos, aqui e em todo lugar, e é aceito de volta assim.
 
 ### Restringindo uma relação
 

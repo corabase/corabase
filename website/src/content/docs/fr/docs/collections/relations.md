@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef7d3cb95489b4e
+sourceHash: 591aba23fe9a2488
 title: Relations
 sidebar_label: Relations
 description: "Liez des tables avec rel.belongsTo, hasOne, hasMany, manyToMany et via : clés étrangères liées ou dérivées, tables de jonction avec colonnes _pivot, règles de suppression, règles de nommage et jointures multi-sauts."
@@ -156,6 +156,10 @@ La colonne `sourceKey` doit être unique : un lien qui adresse plusieurs lignes 
 
 `manyToMany` relie les lignes via une table de jonction créée par Corabase, disposant de sa propre sécurité au niveau des lignes (RLS). La suppression d'un lien supprime la ligne de jonction, jamais la cible.
 
+Un lien appartient à la ligne dont la relation le porte. En ajouter un, modifier son `_pivot` ou le retirer, par `projects/1/members` ou dans un `PATCH` du projet, est une mise à jour du projet : il faut le droit de le mettre à jour, et cela exécute les hooks d'enregistrement, les horodatages de mise à jour, le webhook et l'événement temps réel du projet. Un `beforeSave` qui lève une erreur refuse le lien. Les hooks de la cible ne s'exécutent que lorsque la cible elle-même est créée ou écrite : retirer un lien n'exécute donc jamais ses hooks de suppression.
+
+Un lien vers une ligne que vous ne pouvez pas voir est enregistré ; un id qui n'existe pas est refusé.
+
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
 import { users } from "./users";
@@ -271,6 +275,8 @@ Une chaîne peut traverser une table que la lecture contient déjà — un `via`
 | `"set default"` | Définit la colonne de clé étrangère à sa valeur par défaut |
 
 Lorsque `onDelete` n'est pas défini, un `belongsTo` nullable vide le pointeur (`set null`), un `belongsTo` `NOT NULL` refuse la suppression (`restrict`), et un lien `manyToMany` est supprimé avec l'une ou l'autre des lignes (`cascade`). `NOT NULL` indique qu'une ligne ne peut pas exister sans son parent ; cela ne signifie pas que supprimer le parent doit supprimer la ligne. Spécifiez `"cascade"` si c'est ce que vous souhaitez : c'est la seule valeur qui supprime des lignes que vous n'avez pas explicitement désignées.
+
+Postgres applique ces règles lui-même, et Corabase ne voit pas les lignes qu'elles touchent. Elles n'exécutent aucun hook, n'enregistrent aucun historique et n'envoient aucun webhook. Supprimez d'abord les lignes par l'API quand cela compte.
 
 ## Noms
 

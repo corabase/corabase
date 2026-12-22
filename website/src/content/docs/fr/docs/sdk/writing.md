@@ -1,5 +1,5 @@
 ---
-sourceHash: 7b8d135a2052885d
+sourceHash: 815ae8e718eafcd8
 title: Écriture de données
 sidebar_label: Écriture de données
 description: create, upsert, update et delete avec le SDK — opérations sur les champs, écritures conditionnelles, clés d'idempotence, écritures par lot et écriture sur plusieurs tables en une seule transaction.
@@ -322,6 +322,8 @@ const [saved] = await client.data.saves.updateWhere(
     { body, rev: { $inc: 1 } }
 );
 ```
+
+Les lignes que l'appelant ne peut pas écrire sont ignorées et non comptées, sur toutes les tables. Un hook qui refuse une des lignes refuse toute la requête, et rien n'est écrit.
 
 Un filtre sans condition est refusé avec l'erreur `FILTER_REQUIRED` plutôt que d'être exécuté —
 il ciblerait sinon toutes les lignes — et un champ qui n'est pas une colonne est rejeté comme lors d'une

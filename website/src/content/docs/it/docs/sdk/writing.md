@@ -1,5 +1,5 @@
 ---
-sourceHash: 7b8d135a2052885d
+sourceHash: 815ae8e718eafcd8
 title: Scrittura dei dati
 sidebar_label: Scrittura dei dati
 description: create, upsert, update e delete con l'SDK — operazioni sui campi, scritture condizionali, chiavi di idempotenza, scritture batch e scrittura tra tabelle in un'unica transazione.
@@ -320,6 +320,8 @@ const [saved] = await client.data.saves.updateWhere(
     { body, rev: { $inc: 1 } }
 );
 ```
+
+Le righe che il chiamante non può scrivere vengono saltate e non contate, su ogni tabella. Un hook che rifiuta una delle righe rifiuta l'intera richiesta, e non viene scritto nulla.
 
 Un filtro senza alcuna condizione viene rifiutato con `FILTER_REQUIRED` anziché essere eseguito —
 poiché modificherebbe ogni riga — e un campo che non corrisponde a una colonna viene rifiutato come avverrebbe

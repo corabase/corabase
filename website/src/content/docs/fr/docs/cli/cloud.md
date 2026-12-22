@@ -1,5 +1,5 @@
 ---
-sourceHash: 692b7d9fa18aa742
+sourceHash: 6118eb763aa683b9
 title: cora cloud
 sidebar_label: cora cloud
 description: Les groupes de commandes pour Corabase Cloud dans la CLI — auth, liaison de projet, déploiements, notifications, configuration, organisations, bases de données, ressources, calcul, stockage, clusters, facturation et utilisation.
@@ -524,23 +524,7 @@ fonctionner pendant une version, avec un avertissement sur chaque réponse. Les 
 Stripe les envoie. Les factures à l'état de brouillon ne sont pas listées ; l'aperçu est calculé par
 Stripe et ses lignes à l'usage continuent d'augmenter jusqu'à la clôture de la période.
 
-`usage` lit ce que le projet lié (ou `--project`) a consommé au cours d'un mois
-civil, en UTC : les requêtes par rapport au quota inclus, les erreurs 5xx, le dépassement
-actuel en euros et, pour le mois en cours, la projection à ce
-rythme (une estimation). Le dépassement correspond au calcul propre du rapport de dépassement,
-celui qui indique à Stripe ce qu'il faut facturer, et apparaît sur la facture du mois suivant.
-`usage org` liste tous les projets de l'organisation sélectionnée avec `cora cloud
-use`, ainsi que le total. Tout membre de l'organisation peut le lire. Un jeton le lit
-avec la capacité `logs` sur le projet ; `usage org` liste les projets pour lesquels le
-jeton détient cette capacité.
-`--month` prend un mois passé. La réponse comporte des `caveats` (avertissements), chacun associé à un `code` : `storage_not_measured`
-(le stockage d'objets indique 0), `multi_pod_undercount` (les requêtes traitées pendant que deux
-pods d'application ou plus s'exécutent ne sont pas comptabilisées), `partial_days`, `metering_off`,
-`overage_billing_off`, `not_billed`, `billed_next_month`, `pre_claim_days` (un
-projet réclamé auprès d'un agent ne comptabilise que les jours à partir de la réclamation) et
-`autoscale_not_charged` (des pods ont fonctionné au-delà de `--replicas` et cette plateforme ne les
-facture pas encore). La réponse d'un projet avec mise à l'échelle automatique (autoscale) comporte également `autoscale` :
-`extraPodSeconds` au-delà du seuil minimal, `amountEur` selon ses tarifs, et `charged`.
+`usage` lit ce que le projet lié (ou `--project`) a consommé au cours d'un mois civil, en UTC : les requêtes par rapport au quota inclus, les erreurs 5xx, le dépassement actuel en euros et, pour le mois en cours, la projection à ce rythme (une estimation). Le dépassement correspond au calcul propre du rapport de dépassement, celui qui indique à Stripe ce qu'il faut facturer, et apparaît sur la facture du mois suivant. `usage org` liste tous les projets de l'organisation sélectionnée avec `cora cloud use`, ainsi que le total. Tout membre de l'organisation peut le lire. Un jeton le lit avec la capacité `logs` sur le projet ; `usage org` liste les projets pour lesquels le jeton détient cette capacité. `--month` prend un mois passé. La réponse comporte des `caveats` (avertissements), chacun associé à un `code` : `storage_not_measured` (le stockage d'objets indique 0 pour un mois où il n'a pas été mesuré), `storage_not_charged` (le dépassement est affiché et non facturé), `pre_transfer_days` (un projet transféré depuis une autre organisation ne compte que les jours écoulés depuis), `multi_pod_undercount` (les requêtes traitées pendant que deux pods d'application ou plus s'exécutent ne sont pas comptabilisées), `partial_days`, `metering_off`, `overage_billing_off`, `not_billed`, `billed_next_month`, `pre_claim_days` (un projet réclamé auprès d'un agent ne comptabilise que les jours à partir de la réclamation) et `autoscale_not_charged` (des pods ont fonctionné au-delà de `--replicas` et cette plateforme ne les facture pas encore). La réponse d'un projet avec mise à l'échelle automatique (autoscale) comporte également `autoscale` : `extraPodSeconds` au-delà du seuil minimal, `amountEur` selon ses tarifs, et `charged`.
 
 ## Hooks de déploiement, alertes et le reste
 

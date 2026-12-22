@@ -1,5 +1,5 @@
 ---
-sourceHash: 17072ccc3889ed35
+sourceHash: 62d11b38502e3c02
 title: Hook di tabella
 sidebar_label: Hook di tabella
 description: "Esegui codice lato server in ogni fase del ciclo di vita di una tabella con gli hook: restringi le letture, maschera campi, convalida e completa le scritture, reagisci a salvataggi ed eliminazioni e trasforma singole colonne."
@@ -116,10 +116,7 @@ export const tickets = defineTable("tickets", {
 - **Può solo restringere.** `filter` accetta gli stessi filtri di campo di una query;
   `logical` accetta un gruppo `or`/`and` per un ambito come "i miei, o condivisi con
   me", comunque concatenato tramite AND nel suo complesso.
-- **Viene eseguito su ogni percorso di lettura**: l'elenco, un singolo get, il count,
-  l'aggregazione, la ricerca, la lettura vettoriale, un elenco di percorsi nidificati, il refetch realtime
-  alla base di un `.listen()`, e le righe caricate per una relazione o un
-  `?include=`, dove è l'hook della tabella di **destinazione** ad essere applicato.
+- **Viene eseguito su ogni percorso di lettura**: l'elenco, un singolo get, il count, l'aggregazione, la ricerca, la lettura vettoriale, un elenco di percorsi nidificati, il refetch realtime alla base di un `.listen()`, e le righe caricate per una relazione o un `?include=`, dove è l'hook della tabella di **destinazione** ad essere applicato. Su un percorso annidato (`/tickets/2/labels`) viene eseguito anche l'hook della riga superiore: se nasconde il ticket 2, il percorso risponde come se il ticket non esistesse, in lettura e in scrittura.
 - **Un filtro che non può essere compilato rifiuta la richiesta.** Indicare una colonna che la tabella
   non possiede produce un 400, mai una condizione ignorata.
 - **Una scrittura su una riga da esso esclusa è un 404.** Un aggiornamento o un'eliminazione indirizzati a

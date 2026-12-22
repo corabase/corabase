@@ -1,5 +1,5 @@
 ---
-sourceHash: fc8673b7a4572c4c
+sourceHash: 5926aba32c2d932b
 title: Límites de tasa en funciones
 sidebar_label: Límites de tasa en funciones
 description: "rateLimit y checkRateLimit para funciones personalizadas: respuestas 429 con Retry-After, contabilizadas en el propio almacén del backend para que las réplicas compartan una misma cuota."
@@ -19,6 +19,6 @@ export default defineFunction((app) => {
 });
 ```
 
-Los conteos residen donde el backend almacena los suyos: por proceso de forma predeterminada, compartidos entre réplicas con `CORABASE_RATE_LIMIT_STORE=sql` (consulta [Configuración](/docs/getting-started/configuration/) y [Ejecutar múltiples instancias](/docs/deployment/multiple-instances/)). Un `Map` en el ámbito del módulo solo cuenta por proceso. La clave predeterminada, `clientAddress(c)`, sigue a `TRUSTED_PROXY_HOPS`, nunca una cabecera escrita por quien realiza la llamada.
+Los conteos residen donde el backend almacena los suyos: por proceso de forma predeterminada, compartidos entre réplicas con `CORABASE_RATE_LIMIT_STORE=sql` (consulta [Configuración](/docs/getting-started/configuration/) y [Ejecutar múltiples instancias](/docs/deployment/multiple-instances/)). Un `Map` en el ámbito del módulo solo cuenta por proceso. La clave predeterminada, `clientAddress(c)`, sigue a `TRUSTED_PROXY_HOPS`, o a `rateLimit.trustedProxyHops` en un servidor que escribes tú, nunca una cabecera escrita por quien realiza la llamada. A quien llama por IPv6 se le cuenta por su red (los primeros 64 bits), ya que una persona la tiene entera.
 
 Para conocer el resto de posibilidades que ofrece una función, consulta [Funciones personalizadas](/docs/backend/custom-functions/).

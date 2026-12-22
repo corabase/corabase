@@ -1,5 +1,5 @@
 ---
-sourceHash: 2293d54d01a089d4
+sourceHash: 5417db563ca6ea07
 title: Chaves de API
 sidebar_label: Chaves de API
 description: "Chaves de longa duração para scripts, CI, agentes e integrações: chaves de serviço e chaves pessoais, os escopos que elas possuem, como elas se compõem com a segurança em nível de linha (RLS) e as rotas que as gerenciam."
@@ -214,15 +214,16 @@ Em seguida, uma conta autenticada gerencia suas próprias chaves:
 const { key } = await client.personalKeys.createKey({
     name: "My laptop",
     scopes: ["data:read", "functions:invoke:export"]
-});
+}, { password });
 console.log(key.key); // shown once
 
 const { keys } = await client.personalKeys.listKeys();
 await client.personalKeys.revokeKey(keys[0].id);
 ```
 
-O mesmo via REST. `$ACCESS_TOKEN` é o token de acesso da própria conta, obtido no
-login:
+Uma chave dura mais que a sessão em que foi criada. Por isso, criá-la exige um login nos últimos 10 minutos ou a senha atual (caso contrário, `403 REAUTHENTICATION_REQUIRED`) e, em uma conta com segundo fator, uma sessão que o tenha usado. Entrar em um novo dispositivo com um código de outro conta como login.
+
+O mesmo via REST, onde `password` vai no corpo. `$ACCESS_TOKEN` é o token de acesso da própria conta, obtido no login:
 
 ```bash
 curl -X POST "$API_URL/api/auth/keys" \
@@ -235,15 +236,7 @@ Uma chave pessoal aceita `name`, `scopes` e `expires_at`. Ela não recebe `roles
 pois é executada com os papéis de seu proprietário, e nenhum `rate_limit`.
 Enviar qualquer um desses gera um erro `400 INVALID_INPUT`.
 
-O que uma chave pessoal possui são seus escopos, restritos ao que seu proprietário
-possui **no momento**. Se você remover um papel do proprietário, todas as chaves
-que ele criou serão restringidas de acordo. Exclua a conta e suas chaves deixarão
-de funcionar. Desative `personalKeys` e todas as chaves pessoais também pararão de
-funcionar. E em uma conta cujo endereço de e-mail ainda não foi verificado, a
-primeira comprovação do endereço (um magic link, um código por e-mail, uma
-redefinição de senha ou um provedor que o valide) revoga todas as chaves criadas
-antes disso: outra pessoa pode ter registrado o endereço. Consulte
-[Vinculação de contas](/docs/backend/authentication/#account-linking-across-sign-in-methods).
+O que uma chave pessoal possui são seus escopos, restritos ao que seu proprietário possui **no momento**. Se você remover um papel do proprietário, todas as chaves que ele criou serão restringidas de acordo. Exclua a conta e suas chaves deixarão de funcionar. Desative `personalKeys` e todas as chaves pessoais também pararão de funcionar. Uma nova senha encerra as sessões da conta, mas não as suas chaves: revogue-as aqui. E em uma conta cujo endereço de e-mail ainda não foi verificado, a primeira comprovação do endereço (um magic link, um código por e-mail, uma redefinição de senha ou um provedor que o valide) revoga todas as chaves criadas antes disso: outra pessoa pode ter registrado o endereço. Consulte [Vinculação de contas](/docs/backend/authentication/#account-linking-across-sign-in-methods).
 
 Apenas uma conta pode ter chaves pessoais. Uma chave de API, a chave de serviço
 e uma sessão de convidado são recusadas: `403 API_KEY_SELF_MANAGEMENT_FORBIDDEN`

@@ -1,5 +1,5 @@
 ---
-sourceHash: 82c2508b43a8a072
+sourceHash: ced7264e604e5b19
 title: Ejecutar más de una instancia
 sidebar_label: Más de una instancia
 description: "Cada parte del estado que un proceso de Corabase mantiene para sí mismo y la configuración que lo comparte: qué configurar antes de que una segunda réplica, un despliegue progresivo o un despliegue dividido reciba tráfico."
@@ -19,7 +19,7 @@ Revisa la lista a continuación antes de que la segunda reciba tráfico. Ninguno
 | --- | --- | --- |
 | Secretos de firma | Generados por proceso en desarrollo | `JWT_SECRET` y `CORABASE_SERVICE_KEY`, configurados explícitamente e **idénticos** en todas partes |
 | Contadores de límite de tasa | En memoria | `CORABASE_RATE_LIMIT_STORE=sql` |
-| Dirección del cliente detrás de un proxy | `TRUSTED_PROXY_HOPS=0` | El número de proxies intermediarios, igual en todas partes |
+| Dirección del cliente detrás de un proxy | `TRUSTED_PROXY_HOPS=0`, o `rateLimit.trustedProxyHops` en un servidor que escribes tú | El número de proxies intermediarios, igual en todas partes |
 | Suscripciones a tablas | Compartidas a través de la base de datos cuando CDC está activado | `REALTIME_CDC=auto` (por defecto) |
 | Canales de difusión (broadcast) y presencia | En memoria | `REALTIME_CHANNEL_BUS=postgres` |
 | Archivos subidos, `STORAGE_TYPE=local` | El propio disco de la instancia | S3 o GCS, o un volumen compartido en el directorio superior de `STORAGE_PATH` |

@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef7d3cb95489b4e
+sourceHash: 591aba23fe9a2488
 title: Relations
 sidebar_label: Relations
 description: "Vincule tabelas com rel.belongsTo, hasOne, hasMany, manyToMany e via: chaves estrangeiras vinculadas ou derivadas, tabelas de junção com colunas _pivot, regras de exclusão, regras de nomenclatura e joins multi-hop."
@@ -199,6 +199,10 @@ O `manyToMany` vincula linhas por meio de uma tabela de junção criada pelo Cor
 segurança em nível de linha (RLS) própria. A remoção de um vínculo exclui a linha da junção, nunca
 o destino.
 
+Um vínculo pertence à linha cuja relação o contém. Adicionar um, editar seu `_pivot` ou removê-lo, por `projects/1/members` ou como parte de um `PATCH` do projeto, é uma atualização do projeto: exige o direito de atualizá-lo, e executa os hooks de salvamento, os carimbos de atualização, o webhook e o evento em tempo real do projeto. Um `beforeSave` que lança um erro recusa o vínculo. Os hooks do destino só são executados quando o próprio destino é criado ou escrito, então remover um vínculo nunca executa os hooks de exclusão dele.
+
+Um vínculo para uma linha que você não pode ver é armazenado; um id que não existe é recusado.
+
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
 import { users } from "./users";
@@ -345,6 +349,8 @@ vínculo `manyToMany` é excluído junto com qualquer uma das linhas (`cascade`)
 não pode existir sem seu registro pai; não significa que a exclusão do pai deve
 excluir a linha. Especifique `"cascade"` quando for esse o objetivo: é o único
 valor que remove linhas que você não nomeou explicitamente.
+
+O Postgres aplica essas regras por conta própria, e o Corabase não vê as linhas que elas afetam. Elas não executam hooks, não registram histórico e não enviam webhooks. Exclua as linhas pela API antes quando isso importar.
 
 ## Nomes
 

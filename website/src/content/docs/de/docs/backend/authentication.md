@@ -1,5 +1,5 @@
 ---
-sourceHash: 49ceaa202fa0b7a3
+sourceHash: eed9ad07387f0758
 title: Authentifizierung
 sidebar_label: Authentifizierung
 description: Konfigurieren Sie JWT-Authentifizierung, OAuth-Provider, SMTP-E-Mail, Bot-Schutz und die Users-Tabelle im Corabase-Backend.
@@ -91,7 +91,7 @@ const backend = await initializeCorabaseBackend({
 | `requireAuth` | `boolean` | `true` | Eine Session für die Data-API voraussetzen |
 | `allowRegistration` | `boolean` | `false` | Öffnet `POST /api/auth/register`. Außerhalb der Produktion wird der erste Benutzer bei leerer Tabelle in jedem Fall zugelassen; in der Produktion wird der Admin mit `CORABASE_ADMIN_EMAIL` benannt |
 | `disableSelfRegistration` | `boolean` | `false` | Kill-Switch: Schließt auch das Bootstrap-Fenster für den ersten Benutzer, das `allowRegistration: false` offen lässt |
-| `allowAnonymous` | `boolean` | `false` | Aktiviert `POST /api/auth/anonymous`. Bewusst nicht von `allowRegistration` abhängig — eine öffentliche Read-Mostly-App benötigt möglicherweise Sessions ohne Konten. Die Umwandlung eines Gasts in ein Konto (`POST /api/auth/anonymous/link`) ist eine Registrierung und erfordert zusätzlich `allowRegistration` — sowie weiterhin aktiviertes `allowAnonymous`: Ist es deaktiviert, werden auch bereits angemeldete Gäste abgewiesen, sodass keiner zu einem Konto werden kann (`403 ANONYMOUS_AUTH_DISABLED`) |
+| `allowAnonymous` | `boolean` | `false` | Aktiviert `POST /api/auth/anonymous`. Bewusst nicht von `allowRegistration` abhängig — eine öffentliche Read-Mostly-App benötigt möglicherweise Sessions ohne Konten. Die Umwandlung eines Gasts in ein Konto (`POST /api/auth/anonymous/link`) ist eine Registrierung und erfordert zusätzlich `allowRegistration` — sowie weiterhin aktiviertes `allowAnonymous`: Ist es deaktiviert, werden auch bereits angemeldete Gäste abgewiesen, sodass keiner zu einem Konto werden kann (`403 ANONYMOUS_AUTH_DISABLED`). Mit `requireEmailVerification` wird der Gast zum Konto, wenn er dem gemailten Link folgt |
 | `allowUserLookup` | `boolean` | `false` | Stellt `POST /api/auth/find-user` für Einladungsabläufe per E-Mail bereit |
 | `captcha` | `CaptchaConfig` | — | Bot-Schutz für die Routen, die E-Mails versenden — siehe [Bot-Schutz](#bot-schutz) |
 | `defaultRole` | `string` | — | Rolle, die einem neu registrierten Benutzer zugewiesen wird, wenn keine angegeben ist. Sie darf weder `admin` sein noch eine deklarierte Rolle, die einen Scope der Admin-Ebene enthält: Der Boot-Vorgang verweigert beides |
@@ -101,7 +101,7 @@ const backend = await initializeCorabaseBackend({
 | `emailOtp` | `boolean` | `false` | Sechsstellige Anmeldecodes per E-Mail aktivieren — siehe [Einmalcodes](#einmalcodes-per-e-mail). Gleiche E-Mail-Voraussetzung |
 | `deviceLogin` | `{ verificationUrl: string }` | — | Ermöglicht einem Terminal oder einem anderen Gerät ohne Browser, sich über einen solchen anzumelden — siehe [Geräte-Anmeldung](/docs/backend/device-sign-in/). Erfordert eine SQL-Datenbank |
 | `magicLinkCreatesUsers` | `boolean` | `false` | Passwortlose Registrierung: Eine Magic-Link- oder E-Mail-Code-Anfrage für eine Adresse ohne Konto erstellt eines (ohne Passwort, unbestätigt, bis der Link oder Code verwendet wird), solange `allowRegistration` aktiv ist. Führt `beforeUserCreate` und die Standardrolle aus. Deaktiviert erstellen diese Anfragen nichts und antworten bei einer unbekannten Adresse genauso wie bei einer bekannten. `AUTH_MAGIC_LINK_CREATES_USERS` |
-| `requireEmailVerification` | `boolean` | `false` | Passwort-Anmeldung verweigern, bis die Adresse bestätigt ist, und Registrierung im Confirm-First-Modus — siehe [E-Mail-Verifizierung](/docs/backend/email-verification/). Erfordert `email`; der Boot verweigert den Start ohne |
+| `requireEmailVerification` | `boolean` | `false` | Passwort-Anmeldung verweigern, bis die Adresse bestätigt ist, und Registrierung sowie Umwandlung von Gästen im Confirm-First-Modus — siehe [E-Mail-Verifizierung](/docs/backend/email-verification/). Erfordert `email`; der Boot verweigert den Start ohne |
 | `cookieAuth` | `CookieAuthConfig \| false` | on | Liefert den Refresh-Token als `httpOnly` `Secure` `SameSite`-Cookie anstelle im JSON-Body aus; `false` gibt ihn im Body zurück — siehe unten |
 | `providers` | `OAuthProvider[]` | `[]` | Das kanonische OAuth-Array; die benannten Provider-Felder werden darin aufgelöst |
 | `allowedRedirectUris` | `string[]` | — | Schränkt ein, welche Redirect-URIs die OAuth-Routen akzeptieren |
@@ -166,6 +166,8 @@ Der Client sendet das Token des Widgets als `captchaToken` im JSON-Body oder im 
 **`login` ist standardmäßig nicht geschützt.** Eine Challenge bei jeder Anmeldung belastet jeden echten Benutzer, und gegen Credential Stuffing sind der Rate Limiter und die Kontosperrung da. Fügen Sie es zu `routes` hinzu, wenn Sie es wünschen.
 
 `POST /auth/anonymous/link`, bei dem ein Gast eine E-Mail und ein Passwort erhält, gilt als Registrierung: Es erfordert die `register`-Challenge und führt `beforeUserCreate` aus, genau wie `/auth/register`. Die Gastanmeldung selbst (`POST /auth/anonymous`) erfordert keine Challenge.
+
+Ein Captcha, das nicht funktionieren kann, verhindert den Start: ein Anbieter ohne Secret oder ein Name in `routes` oder `CAPTCHA_ROUTES`, der nicht `register`, `login`, `forgotPassword`, `magicLink` oder `emailOtp` ist.
 
 #### Fail-Closed-Verhalten
 
@@ -342,7 +344,7 @@ Dieses Verhalten ist nicht konfigurierbar — es gibt bewusst keine Option, Verk
 
 ### E-Mail-Verifizierung
 
-Die Registrierung sendet dem neuen Konto einen Verifizierungslink per E-Mail, und das Aufrufen des Links behält nur das bei, was die Person, die ihm folgt, ebenfalls nachweist. `requireEmailVerification` macht die Registrierung zu einem Confirm-First-Prozess. Siehe [E-Mail-Verifizierung](/docs/backend/email-verification/).
+Die Registrierung sendet dem neuen Konto einen Verifizierungslink per E-Mail, und das Aufrufen des Links behält nur das bei, was die Person, die ihm folgt, ebenfalls nachweist. `requireEmailVerification` macht die Registrierung und die Umwandlung eines Gasts zu einem Confirm-First-Prozess. Siehe [E-Mail-Verifizierung](/docs/backend/email-verification/).
 
 ## Automatisch erstellte Tabellen
 

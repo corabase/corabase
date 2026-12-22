@@ -1,5 +1,5 @@
 ---
-sourceHash: 692b7d9fa18aa742
+sourceHash: 6118eb763aa683b9
 title: cora cloud
 sidebar_label: cora cloud
 description: Los grupos de comandos para Corabase Cloud en la CLI — autenticación, enlace de proyectos, despliegues, notificaciones, configuración, organizaciones, bases de datos, recursos, cómputo, almacenamiento, clústeres, facturación y uso.
@@ -526,23 +526,7 @@ durante una versión más, con una advertencia en cada respuesta. Los importes e
 los envía Stripe. Las facturas en borrador no se listan; la vista previa la calcula
 Stripe y sus líneas medidas continúan aumentando hasta que se cierre el periodo.
 
-`usage` lee lo que el proyecto vinculado (o `--project`) ha consumido en un mes
-natural, en UTC: solicitudes frente al límite incluido, errores 5xx, el exceso
-hasta el momento en euros y, para el mes en curso, hacia dónde se dirige a este
-ritmo (una estimación). El exceso es el cálculo propio del informe de excesos, el
-que indica a Stripe qué facturar, y aparece en la factura del mes siguiente.
-`usage org` enumera todos los proyectos de la organización seleccionada con `cora cloud
-use`, junto con el total. Cualquier miembro de la organización puede consultarlo. Un token lo lee
-con la capacidad `logs` en el proyecto; `usage org` lista los proyectos sobre los cuales el
-token tiene dicha capacidad.
-`--month` toma un mes anterior. La respuesta incluye `caveats`, cada una con un `code`: `storage_not_measured`
-(el almacenamiento de objetos marca 0), `multi_pod_undercount` (las solicitudes atendidas mientras se ejecutan dos o
-más pods de la aplicación no se cuentan), `partial_days`, `metering_off`,
-`overage_billing_off`, `not_billed`, `billed_next_month`, `pre_claim_days` (un
-proyecto reclamado desde un agente cuenta solo los días a partir de la reclamación) y
-`autoscale_not_charged` (los pods se ejecutaron por encima de `--replicas` y esta plataforma aún no
-los cobra). La respuesta de un proyecto con autoescalado también incluye `autoscale`:
-`extraPodSeconds` por encima del mínimo base, `amountEur` a sus tarifas y `charged`.
+`usage` lee lo que el proyecto vinculado (o `--project`) ha consumido en un mes natural, en UTC: solicitudes frente al límite incluido, errores 5xx, el exceso hasta el momento en euros y, para el mes en curso, hacia dónde se dirige a este ritmo (una estimación). El exceso es el cálculo propio del informe de excesos, el que indica a Stripe qué facturar, y aparece en la factura del mes siguiente. `usage org` enumera todos los proyectos de la organización seleccionada con `cora cloud use`, junto con el total. Cualquier miembro de la organización puede consultarlo. Un token lo lee con la capacidad `logs` en el proyecto; `usage org` lista los proyectos sobre los cuales el token tiene dicha capacidad. `--month` toma un mes anterior. La respuesta incluye `caveats`, cada una con un `code`: `storage_not_measured` (el almacenamiento de objetos marca 0 en un mes en que no se midió), `storage_not_charged` (el excedente se muestra y no se factura), `pre_transfer_days` (un proyecto trasladado desde otra organización cuenta solo los días desde entonces), `multi_pod_undercount` (las solicitudes atendidas mientras se ejecutan dos o más pods de la aplicación no se cuentan), `partial_days`, `metering_off`, `overage_billing_off`, `not_billed`, `billed_next_month`, `pre_claim_days` (un proyecto reclamado desde un agente cuenta solo los días a partir de la reclamación) y `autoscale_not_charged` (los pods se ejecutaron por encima de `--replicas` y esta plataforma aún no los cobra). La respuesta de un proyecto con autoescalado también incluye `autoscale`: `extraPodSeconds` por encima del mínimo base, `amountEur` a sus tarifas y `charged`.
 
 ## Deploy hooks, alerts and the rest
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: fc8673b7a4572c4c
+sourceHash: 5926aba32c2d932b
 title: Limites de taxa em funções
 sidebar_label: Limites de taxa em funções
 description: "rateLimit e checkRateLimit para funções customizadas: 429s com Retry-After, contabilizados no próprio armazenamento do backend para que réplicas compartilhem uma cota."
@@ -19,6 +19,6 @@ export default defineFunction((app) => {
 });
 ```
 
-As contagens ficam armazenadas onde o backend mantém as suas: por processo por padrão, compartilhadas entre réplicas com `CORABASE_RATE_LIMIT_STORE=sql` (consulte [Configuração](/docs/getting-started/configuration/) e [Executando múltiplas instâncias](/docs/deployment/multiple-instances/)). Um `Map` no escopo do módulo sempre conta apenas por processo. A chave padrão, `clientAddress(c)`, segue `TRUSTED_PROXY_HOPS`, nunca um cabeçalho definido pelo chamador.
+As contagens ficam armazenadas onde o backend mantém as suas: por processo por padrão, compartilhadas entre réplicas com `CORABASE_RATE_LIMIT_STORE=sql` (consulte [Configuração](/docs/getting-started/configuration/) e [Executando múltiplas instâncias](/docs/deployment/multiple-instances/)). Um `Map` no escopo do módulo sempre conta apenas por processo. A chave padrão, `clientAddress(c)`, segue `TRUSTED_PROXY_HOPS`, ou `rateLimit.trustedProxyHops` em um servidor que você escreve, nunca um cabeçalho definido pelo chamador. Um chamador IPv6 é contado pela sua rede (os primeiros 64 bits), já que uma pessoa a possui inteira.
 
 Para o restante do que uma função pode fazer, consulte [Funções customizadas](/docs/backend/custom-functions/).

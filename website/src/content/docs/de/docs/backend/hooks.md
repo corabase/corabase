@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e97a8cedce6374d
+sourceHash: ca17ca3a12d6bf8e
 title: Globale Backend-Hooks
 sidebar_label: Globale Hooks
 description: "Wenden Sie übergreifende Lifecycle-Hooks auf Serverebene auf jede Tabelle an: Exportieren Sie Hooks aus backend/hooks.ts in derselben TableHooks-Struktur, die auch die tabelleneigenen Hooks verwenden."
@@ -11,7 +11,7 @@ Corabase führt Tabellen-Hooks auf zwei Ebenen aus, beide vom Typ `TableHooks` a
 `@corabase/server/schema`:
 
 - **[Tabellen-Hooks](/docs/collections/callbacks)**: Der `hooks`-Schlüssel eines `defineTable`. Sie werden nur für diese Tabelle ausgeführt.
-- **Globale Hooks**: Exportiert als `hooks` aus `backend/hooks.ts`. Sie werden bei **jeder** Tabelle auf jedem Datenpfad ausgelöst (REST-API, WebSocket / Realtime, MCP, serverseitiges `corabase.dataAsAdmin`). Der einzige Writer, den sie nicht erfassen, ist das Auth-System: Registrierung (Sign-up), OAuth-Anmeldung und die Benutzerverwaltung des Admins schreiben Benutzerzeilen direkt und führen stattdessen die [Auth-Hooks](/docs/backend/authentication/) (`afterUserCreate`, …) aus.
+- **Globale Hooks**: Exportiert als `hooks` aus `backend/hooks.ts`. Sie werden bei **jeder** Tabelle auf jedem Datenpfad ausgelöst (REST-API, WebSocket / Realtime, MCP, serverseitiges `corabase.dataAsAdmin`). Der einzige Writer, den sie nicht erfassen, ist das Auth-System: Registrierung (Sign-up), OAuth-Anmeldung und die Benutzerverwaltung des Admins schreiben Benutzerzeilen direkt und führen stattdessen die [Auth-Hooks](/docs/backend/authentication/) (`afterUserCreate`, …) aus. Eine Many-to-many-Verknüpfung führt die Hooks der Zeile aus, der sie gehört: siehe [Relationen](/docs/collections/relations/#manytomany--through-a-junction).
 
 Verwenden Sie globale Hooks für:
 - **Row-Scoping** — `beforeQuery` auf jeder Tabelle, sodass Lesezugriffe eines Mandanten zentral an einer Stelle statt pro Tabelle eingegrenzt werden. Siehe [`beforeQuery`](/docs/collections/callbacks#beforequery).

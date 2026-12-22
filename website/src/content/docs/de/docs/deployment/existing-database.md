@@ -1,5 +1,5 @@
 ---
-sourceHash: 2346803487d40c4a
+sourceHash: fb029dec63827066
 title: Betrieb auf einer bestehenden oder geteilten Datenbank
 sidebar_label: Bestehende oder geteilte Datenbank
 description: Führen Sie Corabase auf einer PostgreSQL-Datenbank aus, die es nicht selbst besitzt – ein mit anderen Apps geteilter Cluster, ein zweites Corabase-Projekt, Supabase oder eine von einem DBA abgesicherte Datenbank – mit den rls-Einstellungen, cora doctor --database und cora db request-role migrate.
@@ -122,6 +122,10 @@ akzeptiert, der dieselben Einstellungen entgegennimmt. `policyTarget`, `adminPol
 `defaultPolicies` verändern das Policy-SQL, das `cora db generate` schreibt, und das CLI
 kann den Treibercode nicht lesen; setzen Sie diese daher in der Deklaration oder in der
 Umgebung. Ein Start, der sie nur im Treibercode vorfindet, verweigert die Ausführung.
+
+Unter `grants: "schema"` erreicht die Request-Rolle auch die Tabellen, die Sie nicht deklariert haben, Partitionen eingeschlossen, und Corabase schreibt für diese keine Row-Level Security. Keine API-Route liefert sie aus, aber SQL, das als Aufrufer läuft (`getSql`), liest sie. Aktivieren Sie dort selbst Row-Level Security, oder verwenden Sie `grants: "managed"`.
+
+Teilen sich zwei Backends eine Datenbank und deklarieren dieselbe Tabelle mit unterschiedlichen Regeln, entscheidet das zuletzt gestartete. Um eine Policy zu behalten, die Corabase geschrieben hat und die nicht mehr in Ihren Regeln steht, entfernen Sie ihre Markierung mit `COMMENT ON POLICY <policy> ON <table> IS NULL`: Von da an gehört sie Ihnen, und Corabase rührt sie nicht an.
 
 Beim Start listet die Zeile, die über die Isolierung von Anfragen berichtet, jede Einstellung
 auf, die nicht ihrem Standardwert entspricht. Eine Einstellung, die eine Aufgabe an Sie

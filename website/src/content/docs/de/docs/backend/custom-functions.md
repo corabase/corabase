@@ -1,5 +1,5 @@
 ---
-sourceHash: a3b2b661d4a22e12
+sourceHash: 1a6f0b9d40f93cf1
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Fügen Sie benutzerdefinierte Hono-API-Endpunkte neben Ihren Corabase-CRUD-Routen hinzu. Automatisch aus einem Verzeichnis erkannt, mit vollem Zugriff auf die Backend-Instanz.
@@ -210,7 +210,7 @@ export default defineFunction((app) => {
 });
 ```
 
-`getUser` gibt ein eingegrenztes Objekt zurück: `uid` ist ein String und `roles` ist immer ein Array, unabhängig davon, welche Auth-Methode der Aufrufer verwendet hat. `getUserId(c)` und `getRoles(c)` sind Kurzformen. `getScopes(c)` enthält alles, was der Aufrufer tun darf, als [Scope](/docs/backend/roles-and-scopes/)-Strings: für eine Person die Datenebene, die anwendungseigenen Scopes und die Scopes ihrer Rollen; für einen API-Schlüssel genau das, was der Schlüssel beinhaltet.
+`getUser` gibt ein eingegrenztes Objekt zurück: `uid` ist ein String und `roles` ist immer ein Array, unabhängig davon, welche Auth-Methode der Aufrufer verwendet hat. Seine Adresse ist die aktuelle des Kontos, und die eigenen Claims des Tokens sind enthalten, auch wenn ein Administrator als dieser Benutzer handelt. `getUserId(c)` und `getRoles(c)` sind Kurzformen. `getScopes(c)` enthält alles, was der Aufrufer tun darf, als [Scope](/docs/backend/roles-and-scopes/)-Strings: für eine Person die Datenebene, die anwendungseigenen Scopes und die Scopes ihrer Rollen; für einen API-Schlüssel genau das, was der Schlüssel beinhaltet.
 
 ### Das Konto des Aufrufers
 
@@ -380,7 +380,7 @@ Die Werte entsprechen denen von Postgres, wobei zwei so formatiert sind wie unte
 Die Anweisung wird in der eigenen Transaktion des Aufrufers als eingeschränkte Rolle `cora_user` mit dessen Identität ausgeführt – dieselbe Transaktion, die der benutzerspezifische Driver öffnet –, sodass die `rls`-Regeln Ihrer Tabellen über jede Zeile entscheiden, genau wie beim SDK. Eine Abfrage, die alle Zeilen anfordert, erhält nur die des Aufrufers.
 
 - **Standardmäßig schreibgeschützt.** Übergeben Sie `{ write: true }`, um Datensätze einzufügen, zu aktualisieren oder zu löschen; die Richtlinien für Insert und Update gelten weiterhin.
-- **Der Abfragetext gehört Ihnen; Werte gehören in `params`** (`$1`, `$2`, …). Die Identität des Aufrufers befindet sich in Transaktionseinstellungen, die durch SQL geändert werden könnten. Daher wird eine Anweisung, die dies tun könnte – `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, mehr als ein Statement –, bereits vor der Ausführung mit `400 SQL_NOT_ALLOWED` abgewiesen. Das Interpolieren von Benutzereingaben in den Abfragetext würde diesen Schutzmechanismus auf die Probe stellen; tun Sie dies nicht.
+- **Der Abfragetext gehört Ihnen; Werte gehören in `params`** (`$1`, `$2`, …). Die Identität des Aufrufers befindet sich in Transaktionseinstellungen, die durch SQL geändert werden könnten. Daher wird eine Anweisung, die dies tun könnte – `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, mehr als ein Statement –, bereits vor der Ausführung mit `400 SQL_NOT_ALLOWED` abgewiesen. Das gilt auch für Text, den Corabase nicht genau so lesen kann wie Postgres. Das Interpolieren von Benutzereingaben in den Abfragetext würde diesen Schutzmechanismus auf die Probe stellen; tun Sie dies nicht.
 - **Was es mit dem SDK teilt.** Die Richtlinien sowie drei Regeln, die Postgres für beide anwendet: Eine [Materialized View](/docs/collections/views/#materialized-views) liefert ihre Zeilen nur an ihre berechtigten `roles` aus; eine Zeile einer Tabelle, die `tenant` deklariert, kann nicht zu einem anderen Mandanten verschoben werden, außer durch einen Aufrufer mit `bypassRoles` (`TENANT_IMMUTABLE`); und servereigene Funktionen (`cora.record_history`, `cora.enqueue_job`) werden verweigert. Eine Spalte, die der Aufrufer nicht lesen darf – `.private()` oder ein `.access({ read })`, das ihm fehlt –, wird aus den Zeilen entfernt, so wie die API sie entfernt, sofern es sich um eine direkte Referenz auf die Spalte handelt (`SELECT *`, `password_hash AS h`); ein daraus *berechneter* Wert (`md5(password_hash)`) wird nicht erkannt, berechnen Sie also nichts daraus.
 - **Was es nicht teilt.** `beforeQuery` und `afterRead`, Validierung, Save-Hooks und Historie befinden sich in Node und werden nicht ausgeführt.
 

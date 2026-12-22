@@ -1,5 +1,5 @@
 ---
-sourceHash: 0ebbc96b763a48a4
+sourceHash: bbb5e1bc5039e30b
 title: Funzioni SQL come RPC
 sidebar_label: Funzioni SQL (RPC)
 description: "Esponi una funzione Postgres su POST /api/rpc/<name> con defineRpc: dichiarata per funzione, argomenti convalidati, eseguita come chiamante sotto row-level security, funzioni pubbliche con rate limiting."
@@ -130,8 +130,7 @@ La risposta segue il tipo di ritorno della funzione, come in PostgREST:
 | un valore singolo (`bigint`, `text`, `jsonb`, …) | il valore |
 | `void` | `null` |
 
-I valori sono formattati come in `/api/data`: un `timestamptz` in RFC 3339, un
-`bigint` come numero quando la dimensione lo consente.
+I valori sono formattati come in `/api/data`: un `timestamptz` in RFC 3339, un `bigint` come numero quando la dimensione lo consente, un `numeric` come numero, un array come array. `NaN` e un `numeric` troppo grande per un double sono `null`. Restituisci `text` dove ogni cifra conta. [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller) mantiene un `numeric` come testo.
 
 ## Con quale identità viene eseguita
 

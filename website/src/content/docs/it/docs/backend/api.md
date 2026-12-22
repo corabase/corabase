@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef0259d4c56a9f5
+sourceHash: 915d866a9a9e93f9
 title: REST API
 sidebar_label: REST API
 description: Endpoint API REST generati automaticamente per ogni tabella, con filtri, ordinamento, paginazione e inclusione delle relazioni.
@@ -285,7 +285,7 @@ GET /api/data/articles?include=*
 GET /api/data/articles?include=comments.author
 ```
 
-Un nome che non corrisponde a una relazione della tabella restituisce un errore **400 `UNKNOWN_RELATION`**, a qualunque livello di annidamento. In passato veniva ignorato, restituendo uno status 200 con il campo semplicemente assente — comportamento indistinguibile da una riga priva di dati correlati, per cui un refuso appariva identico a un dato vuoto. Un percorso più profondo di tre passaggi restituisce `INCLUDE_TOO_DEEP`. Il nome deve corrispondere esattamente alla chiave della relazione specificata in `relations` nella tabella; le varianti slug e snake_case supportate nelle versioni precedenti non sono valide. Le righe correlate vengono restituite secondo l'[`orderBy`](/docs/collections/relations/) dichiarato per la relazione quando la richiesta non ne specifica uno, e una foreign key generata da una relazione su una colonna `bigint` o `numeric` viene restituita sotto forma di numero.
+Un nome che non corrisponde a una relazione della tabella restituisce un errore **400 `UNKNOWN_RELATION`**, a qualunque livello di annidamento. In passato veniva ignorato, restituendo uno status 200 con il campo semplicemente assente — comportamento indistinguibile da una riga priva di dati correlati, per cui un refuso appariva identico a un dato vuoto. Un percorso più profondo di tre passaggi restituisce `INCLUDE_TOO_DEEP`. Il nome deve corrispondere esattamente alla chiave della relazione specificata in `relations` nella tabella; le varianti slug e snake_case supportate nelle versioni precedenti non sono valide. Le righe correlate vengono restituite secondo l'[`orderBy`](/docs/collections/relations/) dichiarato per la relazione quando la richiesta non ne specifica uno, e una foreign key generata da una relazione su una colonna `bigint` o `numeric` viene restituita sotto forma di numero. Un `bigint` oltre 2⁵³ − 1 viene servito come stringa delle sue cifre, qui e ovunque, e accettato di ritorno in questa forma.
 
 ### Filtrare una singola relazione
 

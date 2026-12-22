@@ -1,5 +1,5 @@
 ---
-sourceHash: 3fbdb14bff701d3d
+sourceHash: 649b01d762b88ea2
 title: Endpoints de autenticación y tokens
 sidebar_label: Endpoints de autenticación
 description: Las rutas de autenticación que monta el backend de Corabase, las estructuras de sus respuestas, autenticación multifactor, el contexto de base de datos que ve una política, JWKS y claves de servicio.
@@ -17,7 +17,8 @@ Todos los endpoints de autenticación están montados en `/api/auth/`:
 | `POST` | `/api/auth/login` | Iniciar sesión con correo/contraseña |
 | `POST` | `/api/auth/refresh` | Refrescar el token de acceso |
 | `POST` | `/api/auth/<provider>` | Inicio de sesión OAuth (por ej., `/api/auth/google`, `/api/auth/linkedin`) |
-| `POST` | `/api/auth/link/<provider>` | Vincular un proveedor OAuth a la cuenta autenticada. En un invitado esto cuenta como registro: requiere `allowRegistration`, toma la dirección del proveedor cuando este la avala y responde con una sesión para la cuenta en la que se convirtió el invitado |
+| `POST` | `/api/auth/link/<provider>` | Vincular un proveedor OAuth a la cuenta autenticada. Requiere el `linkProof` de `/start` o, en una cuenta sin contraseña, un inicio de sesión en los últimos 10 minutos; un invitado no necesita ninguno. En un invitado esto cuenta como registro: requiere `allowRegistration`, toma la dirección del proveedor cuando este la avala y responde con una sesión para la cuenta en la que se convirtió el invitado |
+| `POST` | `/api/auth/link/<provider>/start` | `{ password? }`: comprueba quién lo pide antes de vincular y responde `{ linkProof, expiresAt }`. La prueba vale 10 minutos, para esta cuenta, sesión y proveedor. `403 REAUTHENTICATION_REQUIRED` indica en `details.needs` lo que falta |
 | `POST` | `/api/auth/logout` | Revocar el token de actualización |
 | `POST` | `/api/auth/forgot-password` | Enviar correo para restablecer la contraseña |
 | `POST` | `/api/auth/reset-password` | Restablecer contraseña con token |
@@ -25,7 +26,7 @@ Todos los endpoints de autenticación están montados en `/api/auth/`:
 | `POST` | `/api/auth/change-password` | Cambiar la propia contraseña del emisor (autenticado). Finaliza todas las demás sesiones y responde con una nueva para el emisor |
 | `GET` | `/api/auth/me` | El propio perfil del emisor |
 | `PATCH` | `/api/auth/me` | Actualizar el propio perfil del emisor |
-| `POST` | `/api/auth/change-email` | `{ newEmail }`: mover la propia cuenta del emisor a otra dirección. Envía un enlace a la nueva dirección y una notificación a la antigua; nada cambia hasta que se sigue el enlace. Requiere `aal2` en una cuenta con un segundo factor. `409 EMAIL_EXISTS` o `UNDELIVERABLE_ADDRESS`, `400 EMAIL_UNCHANGED`, `403 ANONYMOUS_USER` para un invitado — ver [Cambiar una dirección de correo electrónico](#cambiar-una-dirección-de-correo-electrónico) |
+| `POST` | `/api/auth/change-email` | `{ newEmail, password }`: mover la propia cuenta del emisor a otra dirección. Envía un enlace a la nueva dirección y una notificación a la antigua; nada cambia hasta que se sigue el enlace. Requiere la contraseña actual o, en una cuenta sin ella, un inicio de sesión en los últimos 10 minutos (`403 REAUTHENTICATION_REQUIRED`), y `aal2` en una cuenta con un segundo factor. `409 EMAIL_EXISTS` o `UNDELIVERABLE_ADDRESS`, `400 EMAIL_UNCHANGED`, `403 ANONYMOUS_USER` para un invitado — ver [Cambiar una dirección de correo electrónico](#cambiar-una-dirección-de-correo-electrónico) |
 | `POST` | `/api/auth/confirm-email-change` | `{ token }` del enlace. No requiere sesión. Mueve la cuenta a la nueva dirección, verificada; `400 INVALID_TOKEN` para un enlace ya usado, reemplazado o expirado, `409 EMAIL_EXISTS` si la dirección fue tomada mientras esperaba |
 | `GET` | `/api/auth/config` | Lo que ofrece este backend a una pantalla de inicio de sesión: `needsSetup`, `registrationEnabled`, `passwordReset`, `emailVerification`, `magicLink`, `anonymousLogin`, `adminPasswordReset`, `enabledProviders` y `storage`, que indica si el backend sirve almacenamiento de archivos. No autenticado, y computado a partir de los mismos predicados que aplican las rutas, por lo que lo anunciado por la pantalla no puede diferir de lo que realmente puede hacer |
 | `POST` | `/api/auth/send-verification` | Enviar al emisor un enlace de verificación de correo |
@@ -36,16 +37,16 @@ Todos los endpoints de autenticación están montados en `/api/auth/`:
 | `POST` | `/api/auth/otp` | Enviar por correo un código de inicio de sesión de seis dígitos. Responde igual exista o no una cuenta con esa dirección |
 | `POST` | `/api/auth/otp/verify` | Canjear `{ email, code }` por una sesión |
 | `POST` | `/api/auth/anonymous` | Crear una sesión anónima (opcional — `ALLOW_ANONYMOUS`) |
-| `POST` | `/api/auth/anonymous/link` | Adjuntar credenciales reales a la cuenta anónima que ya ha iniciado sesión. Requiere tanto `allowAnonymous` como registro abierto: `403 ANONYMOUS_AUTH_DISABLED` una vez que el inicio de sesión anónimo está desactivado, incluidos los invitados que hayan iniciado sesión previamente, y `403 REGISTRATION_DISABLED` mientras el registro esté cerrado |
+| `POST` | `/api/auth/anonymous/link` | Adjuntar credenciales reales a la cuenta anónima que ya ha iniciado sesión. Requiere tanto `allowAnonymous` como registro abierto: `403 ANONYMOUS_AUTH_DISABLED` una vez que el inicio de sesión anónimo está desactivado, incluidos los invitados que hayan iniciado sesión previamente, y `403 REGISTRATION_DISABLED` mientras el registro esté cerrado. Con `requireEmailVerification` responde `{ confirmationRequired: true }` y envía un enlace, y el invitado se convierte en la cuenta cuando se sigue el enlace; una dirección que ya tiene cuenta recibe la misma respuesta |
 | `GET` | `/api/auth/sessions` | Listar las sesiones activas del emisor, una por inicio de sesión. La propia del emisor está marcada como `isCurrentSession` |
 | `DELETE` | `/api/auth/sessions` | Revocar todas las sesiones, incluida esta: cierre de sesión remoto en todos los dispositivos |
-| `DELETE` | `/api/auth/sessions/:id` | Revocar una sesión: su token de actualización y el token de acceso que contiene ese dispositivo |
+| `DELETE` | `/api/auth/sessions/:id` | Revocar una sesión: su token de actualización y el token de acceso que contiene ese dispositivo. También cancela un cambio de correo que espera su enlace |
 | `GET` | `/api/auth/scopes` | Cada [scope](/docs/backend/roles-and-scopes/) que este backend conoce, y los que posee el emisor |
 | `GET` | `/api/auth/keys` | Las propias [claves de API personales](/docs/backend/api-keys/#personal-keys) del emisor |
-| `POST` | `/api/auth/keys` | Crear una clave personal. `403 PERSONAL_KEYS_DISABLED` a menos que la tabla users establezca `auth.personalKeys` |
+| `POST` | `/api/auth/keys` | Crear una clave personal. Requiere un inicio de sesión en los últimos 10 minutos o la `password` actual, y `aal2` en una cuenta con segundo factor. `403 PERSONAL_KEYS_DISABLED` a menos que la tabla users establezca `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | Revocar una de las propias claves del emisor |
 | `GET` | `/.well-known/jwks.json` | El JWKS público: montado en la raíz, no bajo `basePath`, porque allí es donde busca un verificador. Se monta siempre que el backend genera sus propios tokens; es un conjunto de claves vacío hasta que se configure el [firmado asimétrico](#tokens-asimétricos-y-jwks) |
-| `POST` | `/api/auth/mfa/enroll` | Iniciar el registro de TOTP (devuelve el secreto y los códigos de recuperación) |
+| `POST` | `/api/auth/mfa/enroll` | Iniciar el registro de TOTP (devuelve el secreto y los códigos de recuperación). El primer factor requiere la `password` actual o, en una cuenta sin ella, un inicio de sesión en los últimos 10 minutos |
 | `POST` | `/api/auth/mfa/verify` | Confirmar un registro con un código de la app de autenticación |
 | `GET` | `/api/auth/mfa/factors` | Listar los factores registrados del emisor |
 | `POST` | `/api/auth/mfa/challenge` | Abrir un desafío contra un factor verificado |
@@ -66,7 +67,7 @@ los propios. Ver [Roles y scopes](/docs/backend/roles-and-scopes/).
 | `POST` | `/api/admin/users` | Crear un usuario. `invite: false` sin `password` lo crea sin contraseña y no envía nada |
 | `POST` | `/api/admin/users/import` | Importar cuentas desde otro sistema, manteniendo sus ids. Ver [Importar cuentas](#importar-cuentas) |
 | `GET` | `/api/admin/users/:uid` | Leer un usuario |
-| `PUT` | `/api/admin/users/:uid` | Actualizar un usuario. `{ disabled: true }` deshabilita la cuenta sin eliminarla: todo inicio de sesión y actualización es rechazado (`ACCOUNT_DISABLED`), sus sesiones finalizan y todo token que posea es rechazado; `false` la habilita nuevamente |
+| `PUT` | `/api/admin/users/:uid` | Actualizar un usuario. `{ disabled: true }` deshabilita la cuenta sin eliminarla: todo inicio de sesión y actualización es rechazado (`ACCOUNT_DISABLED`), sus sesiones finalizan y todo token que posea es rechazado; `false` la habilita nuevamente. Un `email` nuevo queda sin verificar salvo que la petición envíe también `emailVerified: true`: las invitaciones, los enlaces de restablecimiento y los códigos enviados a la dirección anterior dejan de funcionar, y se desvinculan los proveedores que esa dirección avalaba. Las sesiones se mantienen |
 | `DELETE` | `/api/admin/users/:uid` | Eliminar un usuario. Sus sesiones finalizan y todo token de acceso que posea es rechazado a partir de esa petición |
 | `POST` | `/api/admin/users/:uid/reset-password` | Restablecer la contraseña de un usuario sin requerir la actual. `cora auth reset-password` la invoca y escribe directamente en la base de datos solo cuando no se puede alcanzar el backend; de cualquier manera, las sesiones de la cuenta finalizan |
 | `DELETE` | `/api/admin/users/:uid/mfa` | Eliminar los segundos factores y códigos de recuperación de un usuario, y finalizar sus sesiones (para alguien que perdió ambos) |
@@ -229,17 +230,17 @@ pero no hay token de acceso" — el inicio de sesión fue correcto, el token est
 Un usuario autenticado
 mueve su propia cuenta a otra dirección en dos pasos:
 
-1. `POST /api/auth/change-email { newEmail }` registra el cambio y envía un
-   enlace, `<frontend>/confirm-email-change?token=…`, a la nueva dirección, y una
-   notificación sin enlace a la actual. El enlace dura 24 horas y una
-   nueva petición reemplaza a la anterior. `GET /api/auth/me` reporta la dirección
-   en espera como `pendingEmail`.
+1. `POST /api/auth/change-email { newEmail, password }` registra el cambio y envía un enlace, `<frontend>/confirm-email-change?token=…`, a la nueva dirección, y una notificación sin enlace a la actual. El enlace dura 24 horas y una nueva petición reemplaza a la anterior. `GET /api/auth/me` y `POST /api/auth/refresh` reportan la dirección en espera como `pendingEmail`.
 2. `POST /api/auth/confirm-email-change { token }` traslada la cuenta: la nueva
    dirección pasa a ser su dirección verificada. Cada identidad OAuth cuyo proveedor
    haya avalado la dirección anterior se desvincula (`removedProviders` las lista),
    porque quien controle la dirección anterior podría, de lo contrario, seguir iniciando sesión
    a través de ella, y cualquier enlace de restablecimiento enviado a la dirección anterior deja de funcionar.
    Las sesiones se conservan.
+
+El paso 1 requiere la contraseña actual. Una incorrecta es `401 INVALID_CREDENTIALS` y cuenta para el límite de un cambio de contraseña: 10 intentos en 15 minutos por cuenta. Una cuenta sin contraseña necesita un inicio de sesión en los últimos 10 minutos. Si no, la respuesta es `403 REAUTHENTICATION_REQUIRED`, con `details.needs` igual a `password` o `recent_sign_in`.
+
+Un cambio en espera se cancela cuando se revoca una sesión de la cuenta, cuando su contraseña cambia o se restablece, con «cerrar sesión en todas partes» y cuando un administrador deshabilita la cuenta o restablece su contraseña o su segundo factor. Cerrar sesión en el propio dispositivo lo deja en espera.
 
 La nueva dirección no se reserva mientras el enlace espera: retenerla permitiría a cualquier
 cuenta impedir que un extraño se registre con su propia dirección. Si otra
@@ -284,10 +285,7 @@ o un código de recuperación). Esta última llamada es la que genera los tokens
 en nivel `aal2`; el nivel se guarda en la sesión y se mantiene a lo largo de
 `POST /api/auth/refresh`.
 
-El registro de factores también está restringido. El primer factor en una cuenta puede registrarse desde
-una sesión ordinaria, pero una vez que uno esté verificado, `enroll`, `verify` y `unenroll`
-requerirán una sesión `aal2` — de lo contrario, una contraseña robada podría registrar un
-factor propio, elevar privilegios con él y eliminar el verdadero.
+El registro de factores también está restringido. El primer factor en una cuenta se registra desde una sesión ordinaria con la contraseña actual o, sin contraseña, en los 10 minutos siguientes al inicio de sesión. Una vez que uno esté verificado, `enroll`, `verify` y `unenroll` requerirán una sesión `aal2` — de lo contrario, una contraseña robada podría registrar un factor propio, elevar privilegios con él y eliminar el verdadero.
 
 La verificación está acotada en ambos ejes: un desafío expira tras cinco intentos
 fallidos, cada cuenta está limitada a diez intentos de verificación cada 15 minutos

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5127612e4327ac4b
+sourceHash: ddb266a95f1a4e89
 title: Inférence de types
 sidebar_label: Inférence de types
 description: "InferRow, InferInsert et InferUpdate lisent les colonnes et les modificateurs d'une table pour typer les lignes qu'elle renvoie et les écritures qu'elle accepte — dans les hooks, dans le code serveur et dans un frontend qui importe le type de la table."
@@ -37,9 +37,7 @@ export type PostPatch = InferUpdate<typeof posts>;
 //   createdAt?: string | Date }
 ```
 
-Ce sont des types de transfert : ce que REST renvoie, ce que le SDK retourne et ce que
-les hooks reçoivent. Un horodatage est une chaîne ISO, un `bigint` est un `number`, et une clé
-étrangère est la clé.
+Ce sont des types de transfert : ce que REST renvoie, ce que le SDK retourne et ce que les hooks reçoivent. Un horodatage est une chaîne ISO, un `bigint` est un `number` (au-delà de 2⁵³ − 1, le serveur envoie une chaîne de ses chiffres, ce que le type ne dit pas), et une clé étrangère est la clé.
 
 ## Les règles
 

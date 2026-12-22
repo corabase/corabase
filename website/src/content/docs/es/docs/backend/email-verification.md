@@ -1,5 +1,5 @@
 ---
-sourceHash: a636c0e2f47b6493
+sourceHash: 251114bfb7435f06
 title: Verificación de correo electrónico
 sidebar_label: Verificación de correo electrónico
 description: "Cómo una cuenta demuestra su dirección de correo electrónico: el enlace que se envía al registrarse, lo que seguirlo conserva y elimina, y el registro con confirmación previa con requireEmailVerification."
@@ -27,8 +27,7 @@ elimina una. El CMS pide la contraseña antes de verificar.
 
 ## Registro con confirmación previa
 
-`auth.requireEmailVerification: true` (o `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) cambia dos
-cosas:
+`auth.requireEmailVerification: true` (o `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) cambia tres cosas:
 
 - `POST /api/auth/register` no inicia la sesión de nadie. Responde `200 { confirmationRequired: true }`
   tanto si la dirección ya tiene una cuenta como si no, en el mismo tiempo, de modo que
@@ -38,6 +37,7 @@ cosas:
   y solo una vez que la contraseña es correcta, de modo que la respuesta no revela a nadie
   salvo a quien tiene la contraseña que la dirección no está confirmada. Envía el enlace de
   nuevo, como máximo una vez por minuto.
+- `POST /api/auth/anonymous/link`, con el que un invitado se convierte en cuenta, responde como `register` y envía el enlace. El invitado conserva su sesión y sus filas, y se convierte en la cuenta cuando se sigue el enlace. Pedirlo de nuevo reemplaza el enlace.
 
 Quien se registra sigue el enlace e introduce su contraseña
 (`POST /api/auth/verify-email { token, password }`), lo que verifica la dirección
@@ -52,19 +52,20 @@ proveedor no verificó la dirección), el usuario inicia sesión con su método
 existente y llama al endpoint de vinculación explícito:
 
 ```http
+POST /api/auth/link/google/start
+Authorization: Bearer <access token>
+
+{ "password": "..." }
+
 POST /api/auth/link/google
 Authorization: Bearer <access token>
 
-{ "idToken": "..." }
+{ "idToken": "...", "linkProof": "..." }
 ```
 
-La vinculación mientras se está autenticado intencionalmente **no** requiere un correo electrónico
-verificado, ni exige que los correos coincidan en absoluto — la dirección de Google de un usuario
-a menudo no es su dirección en la aplicación. La asimetría es deliberada: al iniciar sesión, el
-correo del proveedor es la única evidencia que vincula la identidad entrante con una cuenta,
-mientras que aquí el emisor ya ha demostrado la titularidad al contar con una sesión válida.
-Devuelve `409 IDENTITY_ALREADY_LINKED` si esa identidad de proveedor pertenece a otro usuario, y
-es idempotente si ya está vinculada al emisor.
+La primera llamada responde con el `linkProof` que recibe la segunda. Una cuenta sin contraseña la omite, y debe haber iniciado sesión en los últimos 10 minutos.
+
+La vinculación mientras se está autenticado intencionalmente **no** requiere un correo electrónico verificado, ni exige que los correos coincidan en absoluto — la dirección de Google de un usuario a menudo no es su dirección en la aplicación. La asimetría es deliberada: al iniciar sesión, el correo del proveedor es la única evidencia que vincula la identidad entrante con una cuenta, mientras que aquí el emisor ya ha demostrado la titularidad con una sesión y la contraseña. Devuelve `409 IDENTITY_ALREADY_LINKED` si esa identidad de proveedor pertenece a otro usuario, y es idempotente si ya está vinculada al emisor.
 
 #### La dirección inversa
 

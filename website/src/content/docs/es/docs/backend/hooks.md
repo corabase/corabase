@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e97a8cedce6374d
+sourceHash: ca17ca3a12d6bf8e
 title: Hooks globales del backend
 sidebar_label: Hooks globales
 description: "Aplica hooks de ciclo de vida transversales a cada tabla a nivel de servidor: exporta hooks desde backend/hooks.ts, con la misma estructura TableHooks que usan los propios hooks de una tabla."
@@ -11,7 +11,7 @@ Corabase ejecuta los hooks de tabla en dos niveles, ambos del tipo `TableHooks` 
 `@corabase/server/schema`:
 
 - **[Hooks de tabla](/docs/collections/callbacks)**: la clave `hooks` de un `defineTable`. Se ejecutan únicamente para esa tabla.
-- **Hooks globales**: exportados como `hooks` desde `backend/hooks.ts`. Se activan en **cada** tabla, en cada ruta de datos (API REST, WebSocket / tiempo real, MCP, `corabase.dataAsAdmin` en el servidor). El único escritor que no ven es el sistema de autenticación: el registro, el inicio de sesión OAuth y la administración de usuarios por parte del admin escriben filas de usuario directamente y ejecutan los [hooks de autenticación](/docs/backend/authentication/) (`afterUserCreate`, …) en su lugar.
+- **Hooks globales**: exportados como `hooks` desde `backend/hooks.ts`. Se activan en **cada** tabla, en cada ruta de datos (API REST, WebSocket / tiempo real, MCP, `corabase.dataAsAdmin` en el servidor). El único escritor que no ven es el sistema de autenticación: el registro, el inicio de sesión OAuth y la administración de usuarios por parte del admin escriben filas de usuario directamente y ejecutan los [hooks de autenticación](/docs/backend/authentication/) (`afterUserCreate`, …) en su lugar. Un vínculo many-to-many ejecuta los hooks de la fila a la que pertenece: consulta [Relaciones](/docs/collections/relations/#manytomany--through-a-junction).
 
 Usa hooks globales para:
 - **Restricción de filas (row scoping)** — `beforeQuery` en cada tabla, para que las lecturas de un tenant se delimiten en un solo lugar en vez de por tabla. Consulta [`beforeQuery`](/docs/collections/callbacks#beforequery).

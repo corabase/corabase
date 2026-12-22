@@ -1,5 +1,5 @@
 ---
-sourceHash: 8dbfc15be2db0b60
+sourceHash: a7cd37b1ca49158b
 title: Row-Level-Security
 sidebar_label: Row-Level-Security
 description: "Jede Tabelle deklariert ihre RLS-Grundhaltung – admin-only, inherit oder eine Liste von Regeln – und Corabase kompiliert sie zu Postgres-Row-Level-Security-Policies. Regelformen, Kurzschreibweisen für Bedingungen, defaultRls und was fail-closed ist."
@@ -73,11 +73,13 @@ Die Policies auf einer Tabelle umfassen mehr als nur ihre eigenen Regeln:
 - **Die Admin-Baseline.** Jede Tabelle erhält `<table>_default_admin_read`- und `<table>_default_admin_write`-Policies für Insert, Update und Delete. Sie sind permissiv und lassen den Serverkontext sowie die `admin`-Rolle zu, sodass Administratoren jede Zeile lesen und schreiben können. Permissive Policies werden mit ODER verknüpft, sodass die Baseline alles erweitert, was Ihre Regeln erlauben; sie schränkt sie niemals ein.
 - **Die Benutzertabelle.** Eine mit [`defineAuthTable`](/docs/schema/auth-table/) deklarierte Tabelle erhält außerdem eine Policy, die es angemeldeten Benutzern erlaubt, ihre eigene Zeile zu lesen, sowie eine restriktive Schranke, die unabhängig von ihren Regeln nur Administratoren das Schreiben der Berechtigungsspalten (`roles`) erlaubt.
 - **Mandantenfähigkeit (Tenancy).** Eine Tabelle mit [`tenant`](/docs/collections/tenancy/) erhält eine restriktive Policy, die jede Operation auf den Mandanten des Aufrufers beschränkt.
-- **Verbindungstabellen.** Die Verbindungstabelle einer [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction)-Beziehung erhält eigene Policies.
+- **Verbindungstabellen.** Die Verbindungstabelle einer [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction)-Beziehung erhält eigene Policies. Sie folgen den Update-Regeln der Tabelle, die die Relation deklariert, `pgRoles` und `check` eingeschlossen: Wer die Zeile aktualisieren darf, darf ihre Verknüpfungen ändern.
 
 `defaultPolicies: false` an einer Tabelle entfernt die permissive Admin-Baseline und behält die restriktiven Schranken bei, sodass die Tabelle genau die Regeln hat, die Sie definiert haben. In Kombination mit `"admin-only"` wird dies abgelehnt, da dies nur die Baseline und sonst nichts darstellt: Diese Kombination würde eine Tabelle hinterlassen, auf die kein Aufrufer zugreifen kann, Administratoren eingeschlossen.
 
 Das generierte DDL markiert jede injizierte Policy, und `cora db push` stellt manuell gelöschte Policies wieder her.
+
+Eine Regel, die Sie entfernen, umbenennen oder bearbeiten, nimmt ihre alte Policy beim nächsten Push, Migrate oder Start mit.
 
 ## Regelformen
 

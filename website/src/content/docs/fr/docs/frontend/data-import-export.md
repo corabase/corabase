@@ -1,5 +1,5 @@
 ---
-sourceHash: 9df14417c08f2f57
+sourceHash: 63e5682d6b90a0c6
 title: Importation et exportation de données
 sidebar_label: Importation et exportation de données
 description: Importez des données depuis des fichiers CSV, JSON et Excel dans vos collections, et exportez les données de vos collections au format CSV ou JSON avec des champs calculés optionnels.
@@ -55,7 +55,7 @@ Une date sans heure correspond à ce jour en UTC. Pour les dates écrites sous l
 
 Une cellule vide équivaut à aucune valeur : elle ne définit rien, et la valeur par défaut choisie pour cette propriété s'applique.
 
-Un fichier exporté depuis une collection se réimporte avec les mêmes valeurs, qu'il s'agisse d'un CSV ou d'un JSON. Une map avec des champs déclarés est lue à raison d'une colonne par champ (`address.street`), telle que générée par l'exportation ; toute autre valeur, y compris un geopoint ou une map clé-valeur, correspond à une seule colonne. Un nombre epoch compris entre -100 000 000 000 et 100 000 000 000 est lu comme des secondes, de sorte qu'une date comprise entre le 31 octobre 1966 et le 3 mars 1973 exportée sous forme d'horodatage ne revient pas à l'identique : exportez ces dates sous forme de texte. Un champ d'heure de la journée lit un nombre inférieur à un jour (86 400 000) comme le nombre de millisecondes depuis minuit tel qu'écrit par l'exportation.
+Un fichier exporté depuis une collection se réimporte avec les mêmes valeurs, qu'il s'agisse d'un CSV ou d'un JSON. Une map avec des champs déclarés est lue à raison d'une colonne par champ (`address.street`), telle que générée par l'exportation ; toute autre valeur, y compris un geopoint ou une map clé-valeur, correspond à une seule colonne. Un nombre epoch compris entre -10 000 000 000 et 10 000 000 000 est lu comme des secondes, de sorte qu'une date comprise entre le 7 septembre 1969 et le 26 avril 1970 exportée sous forme d'horodatage ne revient pas à l'identique : exportez ces dates sous forme de texte. Un champ d'heure de la journée lit un nombre inférieur à un jour (86 400 000) comme le nombre de millisecondes depuis minuit tel qu'écrit par l'exportation.
 
 ### Valeurs ne pouvant pas être importées
 

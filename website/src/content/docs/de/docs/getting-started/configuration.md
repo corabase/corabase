@@ -1,5 +1,5 @@
 ---
-sourceHash: fcb639c5f7849192
+sourceHash: 0e0621ff33478b9e
 title: Umgebung & Konfiguration
 sidebar_label: Konfiguration
 description: Alle Umgebungsvariablen und Konfigurationsoptionen für Corabase-Projekte.
@@ -167,7 +167,7 @@ mit dessen Sitzung authentifizierte Anfragen an den Dev-Server senden und die An
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | Bestätigung vor Registrierung: Keine Passwort-Anmeldung, bis die E-Mail-Adresse verifiziert wurde. Erfordert E-Mail-Konfiguration; der Start wird andernfalls verweigert. | `false` |
 | `CAPTCHA_PROVIDER` | Aktiviert die Captcha-Verifizierung für Auth-Routen: `turnstile` oder `hcaptcha`. Nicht gesetzt bedeutet kein Captcha. | — |
 | `CAPTCHA_SECRET` | Das Secret des Anbieters, das serverseitig verwendet wird, um das vom Browser gesendete Token zu überprüfen. Erforderlich, sobald `CAPTCHA_PROVIDER` gesetzt ist. | — |
-| `CAPTCHA_ROUTES` | Kommagetrennte Auth-Routen, die geschützt werden sollen (z. B. `register,login`). Nicht gesetzt schützt den Standard-Satz des Anbieters. | — |
+| `CAPTCHA_ROUTES` | Kommagetrennte Auth-Routen, die geschützt werden sollen, aus `register`, `login`, `forgotPassword`, `magicLink` und `emailOtp`. Nicht gesetzt schützt alle außer `login`. Ein anderer Name verhindert den Start. | — |
 
 ### Storage
 
@@ -284,7 +284,7 @@ Server-Image. Ein Projekt, bei dem ein Eject durchgeführt wurde, steuert diese 
 | `CORABASE_FUNCTIONS_MAX_TIMEOUT_MS` | Das maximale Timeout, das eine Funktion für sich selbst mit `defineFunction(…, { timeoutMs })` deklarieren darf, in ms; fordert sie mehr an, erhält sie diesen Wert. Eine positive Zahl; alles andere wird als nicht gesetzt interpretiert. | `300000` |
 | `CORABASE_EXIT_ON_UNHANDLED_REJECTION` | `true` bewirkt, dass eine unbehandelte Promise-Rejection den Prozess beendet, anstatt sie nur zu protokollieren. Sinnvoll unter einem Orchestrator, der den Prozess neu startet; deaktiviert lassen, wenn ein Neustart schlimmer wäre als ein Memory Leak. | `false` |
 | `CORABASE_CRON_ALWAYS_ON` | Unterdrückt die Startwarnung auf Plattformen, die von der Runtime als Scale-to-Zero erkannt werden, bei denen ein Timer, der in einer inaktiven Instanz ausgelöst wird, in keiner Instanz feuert. Ändert sonst nichts: Setzen Sie dies, wenn Sie mindestens eine Instanz dauerhaft ausführen. | — |
-| `TRUSTED_PROXY_HOPS` | Wie viele Proxys vor diesem Server geschaltet sind, damit der Rate-Limiter die echte Client-Adresse aus `X-Forwarded-For` auslesen kann. Ausfallsicherer Standardwert `0`: Ohne Proxy würde das Vertrauen in den Header jedem Aufrufer das Fälschen einer Identität erlauben. | `0` |
+| `TRUSTED_PROXY_HOPS` | Wie viele Proxys vor diesem Server geschaltet sind, damit der Rate-Limiter die echte Client-Adresse aus `X-Forwarded-For` auslesen kann. Ausfallsicherer Standardwert `0`: Ohne Proxy würde das Vertrauen in den Header jedem Aufrufer das Fälschen einer Identität erlauben. In einem selbst geschriebenen Server ist `rateLimit.trustedProxyHops` dieselbe Einstellung. | `0` |
 
 :::note[Boot-Provisioning ist additiv und kein Migrationswerkzeug]
 Der Boot-Durchlauf läuft unbeaufsichtigt ab, ohne dass jemand ein Diff prüft. Daher wird er niemals eine Spalte löschen, einen Typ einschränken oder eine Tabelle umschreiben. Aus diesem Grund verweigert das Image auch `CORABASE_MIGRATE_ON_BOOT=push`: Ein vollständiger Push berechnet ein Diff und führt bedenkenlos ein `DROP COLUMN` aus — und ein Container-Neustart darf niemals als Nebeneffekt eines Neu-Schedulings eine Produktionsspalte zerstören können.

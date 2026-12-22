@@ -1,5 +1,5 @@
 ---
-sourceHash: 2e97a8cedce6374d
+sourceHash: ca17ca3a12d6bf8e
 title: Hooks Globais de Backend
 sidebar_label: Hooks Globais
 description: "Aplique hooks de ciclo de vida transversais a todas as tabelas no nível do servidor: exporte hooks de backend/hooks.ts, no mesmo formato TableHooks que os hooks da própria tabela usam."
@@ -11,7 +11,7 @@ O Corabase executa hooks de tabela em dois níveis, ambos do tipo `TableHooks` d
 `@corabase/server/schema`:
 
 - **[Hooks de tabela](/docs/collections/callbacks)**: a chave `hooks` de um `defineTable`. Eles são executados apenas para essa tabela.
-- **Hooks globais**: exportados como `hooks` a partir de `backend/hooks.ts`. Eles são acionados em **todas** as tabelas, em todos os caminhos de dados (API REST, WebSocket / realtime, MCP, `corabase.dataAsAdmin` no lado do servidor). O único gravador que eles não veem é o sistema de autenticação: cadastro (sign-up), login via OAuth e o gerenciamento de usuários pelo admin gravam linhas de usuários diretamente e executam os [auth hooks](/docs/backend/authentication/) (`afterUserCreate`, …) em vez disso.
+- **Hooks globais**: exportados como `hooks` a partir de `backend/hooks.ts`. Eles são acionados em **todas** as tabelas, em todos os caminhos de dados (API REST, WebSocket / realtime, MCP, `corabase.dataAsAdmin` no lado do servidor). O único gravador que eles não veem é o sistema de autenticação: cadastro (sign-up), login via OAuth e o gerenciamento de usuários pelo admin gravam linhas de usuários diretamente e executam os [auth hooks](/docs/backend/authentication/) (`afterUserCreate`, …) em vez disso. Um vínculo many-to-many executa os hooks da linha à qual pertence: veja [Relações](/docs/collections/relations/#manytomany--through-a-junction).
 
 Use hooks globais para:
 - **Escopo de linhas (Row scoping)** — `beforeQuery` em todas as tabelas, para que as leituras de um tenant sejam restritas em um único lugar em vez de por tabela. Consulte [`beforeQuery`](/docs/collections/callbacks#beforequery).

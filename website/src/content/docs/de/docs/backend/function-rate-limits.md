@@ -1,5 +1,5 @@
 ---
-sourceHash: fc8673b7a4572c4c
+sourceHash: 5926aba32c2d932b
 title: Rate-Limits in Funktionen
 sidebar_label: Rate-Limits in Funktionen
 description: "rateLimit und checkRateLimit für benutzerdefinierte Funktionen: 429-Statuscodes mit Retry-After, gezählt im backend-eigenen Store, sodass Replikate ein gemeinsames Kontingent teilen."
@@ -19,6 +19,6 @@ export default defineFunction((app) => {
 });
 ```
 
-Zähler werden dort gespeichert, wo das Backend seine eigenen Daten verwaltet: standardmäßig pro Prozess, über Replikate hinweg geteilt mit `CORABASE_RATE_LIMIT_STORE=sql` (siehe [Konfiguration](/docs/getting-started/configuration/) und [Ausführen mehrerer Instanzen](/docs/deployment/multiple-instances/)). Eine `Map` im Modul-Scope zählt immer nur pro Prozess. Der Standardschlüssel `clientAddress(c)` folgt `TRUSTED_PROXY_HOPS`, niemals einem vom Aufrufer gesetzten Header.
+Zähler werden dort gespeichert, wo das Backend seine eigenen Daten verwaltet: standardmäßig pro Prozess, über Replikate hinweg geteilt mit `CORABASE_RATE_LIMIT_STORE=sql` (siehe [Konfiguration](/docs/getting-started/configuration/) und [Ausführen mehrerer Instanzen](/docs/deployment/multiple-instances/)). Eine `Map` im Modul-Scope zählt immer nur pro Prozess. Der Standardschlüssel `clientAddress(c)` folgt `TRUSTED_PROXY_HOPS` oder, in einem selbst geschriebenen Server, `rateLimit.trustedProxyHops`, niemals einem vom Aufrufer gesetzten Header. Ein IPv6-Aufrufer wird nach seinem Netzwerk (den ersten 64 Bit) gezählt, da eine Person es ganz besitzt.
 
 Für alles Weitere, was eine Funktion tun kann, siehe [Benutzerdefinierte Funktionen](/docs/backend/custom-functions/).

@@ -1,5 +1,5 @@
 ---
-sourceHash: de14fd7d4802c91b
+sourceHash: 38e91e57b8698ed0
 title: Authentifizierung
 sidebar_label: Authentifizierung
 description: Clientseitige Authentifizierung mit dem Corabase SDK — E-Mail/Passwort-Anmeldung, OAuth-Provider, Sitzungsverwaltung und Auth-Status-Listener.
@@ -178,15 +178,17 @@ Mit `linkAnonymous` ist das Konto kein Einwegkonto mehr. Der Benutzer **behält 
 alles, was er anonym erstellt hat, in seinem Besitz bleibt:
 
 ```typescript
-await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
+const { confirmationRequired } = await client.auth.linkAnonymous("user@example.com", "correct-horse-battery");
 ```
+
+Mit aktivem [`requireEmailVerification`](/docs/backend/email-verification/) lautet die Antwort wie bei `signUp()`: `confirmationRequired` ist `true`, `user` ist `null`, und der Gast bleibt als Gast angemeldet, bis dem Link in der Mail gefolgt wird. Eine Adresse, die bereits ein Konto hat, erhält dieselbe Antwort.
 
 | Fehler | Bedeutung |
 |--------|-----------|
 | `ANONYMOUS_AUTH_DISABLED` (403) | Das Backend hat die anonyme Authentifizierung nicht aktiviert oder seit der Anmeldung dieses Gastes deaktiviert: Ein Gast wird nur zu einem Konto, solange `allowAnonymous` aktiv ist |
 | `REGISTRATION_DISABLED` (403) | Die Registrierung ist im Backend deaktiviert, und die Umwandlung in ein Konto ist eine Registrierung |
 | `NOT_ANONYMOUS` (400) | Die aktuelle Sitzung gehört zu einem regulären Konto |
-| `EMAIL_EXISTS` (409) | Für die Adresse existiert bereits ein Konto — melden Sie sich stattdessen bei diesem an |
+| `EMAIL_EXISTS` (409) | Für die Adresse existiert bereits ein Konto — melden Sie sich stattdessen bei diesem an. Kommt nie vor, wenn `requireEmailVerification` aktiv ist |
 
 Ein Gast, der nie zurückkehrt, bleibt als Zeile bestehen. Ein Administrator bereinigt
 diese mit `client.admin.listGuests()`, `client.admin.deleteGuest(uid)` und
@@ -202,14 +204,12 @@ Provider-Identität mit dem bereits angemeldeten Konto, sodass dieselbe Person s
 über beide Wege anmelden kann:
 
 ```typescript
-await client.auth.linkProvider("google", { idToken });
+await client.auth.linkProvider("google", { idToken }, { password });
 ```
 
-Die Sitzung weist den Kontobesitz bereits nach. Im Gegensatz zur Anmeldung
-muss der Provider die E-Mail-Adresse daher nicht verifiziert haben, und die beiden Adressen müssen nicht
-übereinstimmen. Die Aktion ist idempotent erfolgreich (`alreadyLinked: true`), wenn diese Identität
-bereits mit diesem Konto verknüpft ist, und schlägt mit `IDENTITY_ALREADY_LINKED` (409) fehl, wenn
-sie zu einem anderen Konto gehört.
+Ein Konto mit Passwort gibt es an; eines ohne muss sich innerhalb der letzten 10 Minuten angemeldet haben, und ein Gast gibt nichts an. Andernfalls wird der Aufruf mit `REAUTHENTICATION_REQUIRED` (403) abgelehnt, und `details.needs` sagt, wonach zu fragen ist: `password` oder `recent_sign_in`. Ein Ablauf, der die Seite für den Anbieter verlässt, tauscht das Passwort zuerst gegen einen Nachweis, der 10 Minuten gilt: `const { linkProof } = await client.auth.startProviderLink("github", { password })`, dann `linkProvider("github", { code, redirectUri }, { linkProof })`.
+
+Im Gegensatz zur Anmeldung muss der Provider die E-Mail-Adresse nicht verifiziert haben, und die beiden Adressen müssen nicht übereinstimmen. Die Aktion ist idempotent erfolgreich (`alreadyLinked: true`), wenn diese Identität bereits mit diesem Konto verknüpft ist, und schlägt mit `IDENTITY_ALREADY_LINKED` (409) fehl, wenn sie zu einem anderen Konto gehört.
 
 ## Suchen eines Benutzers nach E-Mail
 
@@ -232,7 +232,7 @@ Registrieren eines Faktors, der zweite Schritt einer Anmeldung, Wiederherstellun
 await client.auth.signOut();
 ```
 
-Dies widerruft das Refresh-Token auf dem Server, löscht die lokale Sitzung und löst ein `SIGNED_OUT`-Event aus.
+Dies löscht die lokale Sitzung, löst `SIGNED_OUT` aus und widerruft die Sitzung auf dem Server. Ist der Server im Cookie-Modus nicht erreichbar, wird die Abmeldung im Speicher des Browsers vermerkt: Die Sitzung wird beim nächsten Laden nicht wiederhergestellt, und der Server erfährt es dann.
 
 ## Sitzungsverwaltung
 
@@ -385,11 +385,7 @@ Eine Wiederherstellung, die ein Refresh durchführt (bei einem abgelaufenen gesp
 nichts auslöst, ist nicht von einem noch laufenden Vorgang zu unterscheiden. Warten Sie bei dieser Frage auf `isInitialized()`
 und verwenden Sie den Listener für spätere Änderungen.
 
-`restoreOutcome()` gibt an, wie die Wiederherstellung endete, sobald `isInitialized()`
-aufgelöst wurde: `"restored"`, `"none"` (nichts zum Wiederherstellen), `"refused"` (der Server
-hat die Sitzung abgelehnt) oder `"unreachable"` (der Server konnte nicht erreicht werden, sodass
-die Sitzung weder bestätigt noch abgelehnt wurde). Im Cookie-Modus ist `"unreachable"`
-ohne Sitzung der einzige Fall, in dem "abgemeldet" nicht gesichert ist:
+`restoreOutcome()` gibt an, wie die Wiederherstellung endete, sobald `isInitialized()` aufgelöst wurde: `"restored"`, `"none"` (nichts zum Wiederherstellen), `"refused"` (der Server hat die Sitzung abgelehnt) oder `"unreachable"` (der Server konnte nicht erreicht werden, sodass die Sitzung weder bestätigt noch abgelehnt wurde). Nach einer Abmeldung, die der Server noch nicht bestätigt hat, ist es `"none"`. Im Cookie-Modus ist `"unreachable"` ohne Sitzung der einzige Fall, in dem "abgemeldet" nicht gesichert ist:
 
 ```typescript
 await client.auth.isInitialized();
@@ -415,9 +411,9 @@ unsubscribe();
 
 | Ereignis | Wann |
 |----------|------|
-| `SIGNED_IN` | Eine Anmeldung oder Registrierung wurde abgeschlossen |
+| `SIGNED_IN` | Eine Anmeldung oder Registrierung wurde abgeschlossen, oder im Cookie-Modus hat eine Aktualisierung ergeben, dass sich in einem anderen Tab ein anderes Konto angemeldet hat. Anfragen, die als vorheriges Konto gestellt wurden, werden abgelehnt, nicht erneut gesendet |
 | `TOKEN_REFRESHED` | Das Access-Token wurde erneuert — einschließlich der stillen Erneuerung, die eine Sitzung beim Laden der Seite wiederherstellt |
-| `USER_UPDATED` | `updateUser()` hat das Profil geändert, `linkAnonymous()` hat einen Gast in ein Konto umgewandelt, `changeEmail()` hat eine Adressänderung gestartet oder `confirmEmailChange()` hat dieses Konto auf seine neue Adresse umgestellt |
+| `USER_UPDATED` | `updateUser()` hat das Profil geändert, `linkAnonymous()` oder ein verknüpfter Anbieter hat einen Gast in ein Konto umgewandelt, `changeEmail()` hat eine Adressänderung gestartet oder `confirmEmailChange()` hat dieses Konto auf seine neue Adresse umgestellt |
 | `SIGNED_OUT` | Eine Abmeldung, `revokeAllSessions()` oder eine Aktualisierung, die endgültig fehlgeschlagen ist |
 
 ## Passwortverwaltung
@@ -493,11 +489,13 @@ Ein angemeldeter Benutzer überträgt sein Konto auf eine andere Adresse. Es
 
 ```typescript
 // Mails a link to the new address, and a notice to the current one
-const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example");
+const { pendingEmail, expiresAt } = await client.auth.changeEmail("jane@new.example", { password });
 
 // On the page the link opens (<frontend>/confirm-email-change?token=…):
 const { email, removedProviders } = await client.auth.confirmEmailChange(token);
 ```
+
+Das aktuelle Passwort ist nötig: Eine kürzliche Anmeldung ersetzt es nicht. Ein Konto ohne Passwort muss sich innerhalb der letzten 10 Minuten angemeldet haben.
 
 Der Link ist 24 Stunden lang gültig; `getUser()` meldet die ausstehende Adresse als
 `pendingEmail`. Die Bestätigung erfordert keine Sitzung, und ein als dieses
@@ -518,12 +516,7 @@ await client.auth.revokeSession(sessionId);
 await client.auth.revokeAllSessions();
 ```
 
-Jedes Access-Token benennt die Anmeldung, zu der es gehört, sodass genau ein Eintrag
-`isCurrentSession: true` aufweist: das anfragende Gerät. Das Widerrufen einer Sitzung beendet das
-Refresh-Token dieses Geräts und sein Access-Token zusammen, ab der nächsten Anfrage,
-über HTTP und über einen offenen Realtime-Socket. Das Abmelden (`signOut()`) bewirkt das
-Gleiche für das Gerät, das sich abmeldet. Ein vor dieser Version ausgestelltes Access-Token
-benennt keine Sitzung; es bleibt bis zu seinem Ablauf innerhalb einer Stunde gültig.
+Jedes Access-Token benennt die Anmeldung, zu der es gehört, sodass genau ein Eintrag `isCurrentSession: true` aufweist: das anfragende Gerät. Das Widerrufen einer Sitzung beendet das Refresh-Token dieses Geräts und sein Access-Token zusammen, ab der nächsten Anfrage, über HTTP und über einen offenen Realtime-Socket. Das Abmelden (`signOut()`) bewirkt das Gleiche für das Gerät, das sich abmeldet.
 
 ## Auth-Konfiguration
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 05f4c58f92b20282
+sourceHash: d772c2b8455d5d57
 title: Modification de schéma en direct
 description: Créez et modifiez des tables sur un backend en cours d'exécution — la modification est écrite dans backend/schema, d'abord commitée dans votre dépôt, puis appliquée.
 ---
@@ -37,12 +37,12 @@ de modifications, chacune désignant sa table par son slug. Le type est `TablePa
 | `createTable` | un nouveau fichier `backend/schema/<name>.ts` contenant la table, exporté depuis `index.ts` |
 | `deleteTable` | supprime le fichier et son export |
 | `addColumn` `{ key, column, before? }` | une colonne, avant celle désignée par `before`, ou en dernier |
-| `changeColumn` `{ key, column }` | réécrit la chaîne de constructeur d'une colonne ; un `.transform()` écrit dessus est conservé |
+| `changeColumn` `{ key, column }` | réécrit les appels qui changent dans la chaîne de constructeur d'une colonne ; tout le reste demeure, `.transform()` et commentaires compris |
 | `renameColumn` `{ key, to, column }` | renomme la clé, en conservant la colonne SQL |
 | `removeColumn` `{ key }`, `moveColumn` `{ key, before? }` | supprime ou réordonne une colonne |
 | `addRelation`, `changeRelation` `{ name, relation }`, `removeRelation` `{ name }` | une entrée `rel.*` ; le `target` de la relation est un slug |
 | `setRls` `{ rls }` | la posture : `"admin-only"`, `"external"`, `"unmanaged"`, `"inherit"` ou une liste de règles |
-| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule }`, `removeRule` `{ index }` | une règle de la liste |
+| `addRule` `{ rule, index? }`, `replaceRule` `{ index, rule, expected? }`, `removeRule` `{ index, expected? }` | une règle de la liste. Avec `expected`, la règle que vous avez vue à cette position, la modification est refusée quand une autre s'y trouve désormais |
 | `setOption` `{ option, value }` | `description`, `tenant`, `softDelete`, `history`, `search`, `indexes`, `strictWrites`, `defaultPolicies` ou `metadata` ; `null` la supprime |
 
 Une colonne transite sous forme de définition — le type Postgres sous forme de `{ kind: … }`, et les
@@ -366,10 +366,7 @@ modification.
 
 ## Quand le fichier a été modifié pendant l'édition
 
-Une modification est préparée par rapport aux fichiers tels qu'ils sont. Si l'un d'eux change sur
-le disque avant que la modification ne soit appliquée — enregistrement dans l'IDE, autre processus —, l'application
-n'écrit rien et répond 409 `SCHEMA_EDIT_STALE_FILE`. Effectuez à nouveau la modification
-sur le fichier dans son état actuel.
+Une modification est préparée par rapport aux fichiers tels qu'ils sont. Si l'un d'eux change sur le disque avant que la modification ne soit appliquée — enregistrement dans l'IDE, autre processus —, l'application n'écrit rien et répond 409 `SCHEMA_EDIT_STALE_FILE`. Effectuez à nouveau la modification sur le fichier dans son état actuel. Une modification d'une règle dont `expected` ne correspond plus reçoit la même réponse.
 
 ## Où cela fonctionne
 
@@ -384,6 +381,8 @@ source détermine où elle s'exécute :
   `CORABASE_LIVE_SCHEMA_REPOSITORY` pour un bundle) : la source est lue depuis
   GitHub et la modification y est commitée en retour, de sorte qu'elle s'exécute n'importe où,
   production comprise. C'est l'option d'activation pour un bundle compilé.
+
+Une modification à chaud ne change que la base de données par défaut. Un changement sur une table d'une autre base est refusé, et peut être commité comme source seule, pour que le prochain démarrage l'applique.
 
 | Déploiement | Fonctionne |
 |---|---|

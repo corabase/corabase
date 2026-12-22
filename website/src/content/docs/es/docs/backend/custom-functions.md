@@ -1,5 +1,5 @@
 ---
-sourceHash: a3b2b661d4a22e12
+sourceHash: 1a6f0b9d40f93cf1
 title: Funciones personalizadas
 sidebar_label: Funciones personalizadas
 description: Agrega endpoints de API de Hono personalizados junto con tus rutas CRUD de Corabase. Detección automática desde un directorio, con acceso completo a la instancia del backend.
@@ -216,7 +216,7 @@ export default defineFunction((app) => {
 });
 ```
 
-`getUser` devuelve un objeto delimitado: `uid` es un string y `roles` siempre es un array, independientemente del método de autenticación utilizado por el emisor. `getUserId(c)` y `getRoles(c)` son atajos. `getScopes(c)` representa todo lo que el emisor tiene permitido hacer, como strings de [scope](/docs/backend/roles-and-scopes/): para una persona, el plano de datos, los scopes propios de la aplicación y los scopes de sus roles; para una clave de API, exactamente lo que contiene la clave.
+`getUser` devuelve un objeto delimitado: `uid` es un string y `roles` siempre es un array, independientemente del método de autenticación utilizado por el emisor. Su dirección es la actual de la cuenta, y lleva los claims personalizados del token, también cuando un administrador actúa como ese usuario. `getUserId(c)` y `getRoles(c)` son atajos. `getScopes(c)` representa todo lo que el emisor tiene permitido hacer, como strings de [scope](/docs/backend/roles-and-scopes/): para una persona, el plano de datos, los scopes propios de la aplicación y los scopes de sus roles; para una clave de API, exactamente lo que contiene la clave.
 
 ### La cuenta del emisor
 
@@ -386,7 +386,7 @@ Los valores son los de Postgres, con dos expresados como los expresa `/api/data`
 La sentencia se ejecuta en la propia transacción del emisor, como el rol restringido `cora_user` con su identidad — la transacción que abre el driver con alcance de usuario —, por lo que las reglas `rls` de tus tablas determinan cada fila, exactamente igual que lo hacen para el SDK. Una consulta que pida todas las filas obtendrá únicamente las del emisor.
 
 - **De solo lectura de forma predeterminada.** Pasa `{ write: true }` para insertar, actualizar o eliminar; las políticas de inserción y actualización siguen aplicando.
-- **El texto de la consulta es tuyo; los valores van en `params`** (`$1`, `$2`, …). La identidad del emisor reside en la configuración de la transacción, la cual puede ser modificada por SQL, por lo que una sentencia que pueda hacerlo — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, más de una sentencia — es rechazada con `400 SQL_NOT_ALLOWED` antes de ejecutarse. Interpolar la entrada del usuario en el texto es la forma en que se pondría a prueba ese control; no lo hagas.
+- **El texto de la consulta es tuyo; los valores van en `params`** (`$1`, `$2`, …). La identidad del emisor reside en la configuración de la transacción, la cual puede ser modificada por SQL, por lo que una sentencia que pueda hacerlo — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, más de una sentencia — es rechazada con `400 SQL_NOT_ALLOWED` antes de ejecutarse. También se rechaza el texto que Corabase no puede leer exactamente como lo haría Postgres. Interpolar la entrada del usuario en el texto es la forma en que se pondría a prueba ese control; no lo hagas.
 - **Lo que comparte con el SDK.** Las políticas y tres reglas que Postgres mantiene para ambos: una [vista materializada](/docs/collections/views/#materialized-views) entrega sus filas únicamente a sus `roles`, una fila de una tabla que declara `tenant` no puede moverse a otro tenant excepto por un emisor con `bypassRoles` (`TENANT_IMMUTABLE`), y las funciones propias del servidor (`cora.record_history`, `cora.enqueue_job`) son rechazadas. Una columna que el emisor no tenga permiso de leer — `.private()`, o un `.access({ read })` del que carezca — se descarta de las filas, tal como la API la descarta, cuando es una referencia simple a la columna (`SELECT *`, `password_hash AS h`); un valor *calculado* a partir de ella (`md5(password_hash)`) no se reconoce, así que no realices cálculos a partir de ella.
 - **Lo que no comparte.** `beforeQuery` y `afterRead`, validación, hooks de guardado e historial residen en Node y no se ejecutan.
 

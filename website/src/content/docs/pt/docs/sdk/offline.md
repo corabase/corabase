@@ -1,5 +1,5 @@
 ---
-sourceHash: e670ec9bba453964
+sourceHash: 05687bd7064846a0
 title: Sincronização Offline e Local-First
 sidebar_label: Offline
 description: Ative o motor de sincronização local-first do SDK tipado do Corabase — um banco de dados local de linhas, gravações offline instantâneas com reversão e consultas reativas em tempo real.
@@ -74,6 +74,8 @@ Se o servidor atribuir seu próprio ID durante a reprodução da fila, a linha l
 
 As gravações são reproduzidas na ordem em que foram feitas, entre tabelas — portanto, a criação em uma tabela ainda ocorre antes da linha em outra que faz referência a ela.
 
+Uma escrita feita online enquanto uma anterior à mesma linha, ou a uma linha à qual ela se refere, ainda está na fila não passa na frente. Ela é enfileirada atrás, e a chamada retorna a linha local, que ainda pode ter um id temporário.
+
 Cada gravação enfileirada é uma requisição por padrão; portanto, 500 linhas digitadas offline levam 500 idas e voltas (round trips) para serem esvaziadas. Com `replayBatchSize` configurado (até 1.000), uma sequência de criações consecutivas offline em uma mesma tabela é reproduzida como um único `createMany`. Apenas criações com um ID gerado pelo SDK como string são agrupadas, e nunca uma que faça referência a outra linha da mesma sequência. Se o servidor recusar ou adiar a sequência por qualquer motivo que não seja perda de conexão, nada é gravado (uma gravação em lote é uma transação única), e a sequência é reproduzida uma gravação por vez, como faria por padrão.
 
 ### Gravações enfileiradas por uma versão anterior
@@ -142,7 +144,7 @@ const { online, pending, syncing, lastSyncedAt, lastError } = client.offline!.st
 | `sync()` | Reproduz a fila agora — resolve com `{ flushed, remaining }` |
 | `clear()` | Descarta as gravações enfileiradas **e** as linhas locais do usuário atual. `clear({ orphaned: true })`: em vez disso, descarta as que foram enfileiradas enquanto desconectado |
 
-A reprodução ocorre automaticamente: quando o navegador dispara o evento `online`, quando o usuário faz login e em recuo exponencial (exponential backoff de um segundo, dobrando até um minuto) enquanto houver itens enfileirados. `sync()` serve para um botão de "tentar novamente agora".
+A reprodução ocorre automaticamente: quando a página carrega, quando o navegador dispara o evento `online`, quando o usuário faz login, cerca de um minuto depois que outra aba enfileira algo e em recuo exponencial (exponential backoff de um segundo, dobrando até um minuto) enquanto houver itens enfileirados. `sync()` serve para um botão de "tentar novamente agora".
 
 ## Quando o servidor recusa
 
@@ -192,9 +194,9 @@ Uma falha puramente temporária — um 429, 503 ou queda de conexão — não é
 
 ## Múltiplas abas
 
-Abas da mesma aplicação compartilham o mesmo banco de dados IndexedDB, logo compartilham as linhas locais e a caixa de saída (outbox). Uma gravação em uma aba aparece nas outras, e apenas uma aba por vez reproduz a fila. Não há nada a configurar.
+Abas da mesma aplicação compartilham o mesmo banco de dados IndexedDB, logo compartilham as linhas locais e a caixa de saída (outbox). Uma gravação em uma aba aparece nas outras, e apenas uma aba por vez reproduz a fila. Editar ou excluir uma linha em uma aba enquanto outra envia a escrita dela que estava na fila não perde nenhuma das duas. Não há nada a configurar.
 
-Essa última garantia provém da [Web Locks API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) do navegador, que existe apenas em contextos seguros (HTTPS ou `localhost`) e não está presente no Safari antes da versão 15.4 ou em algumas webviews embarcadas. Sem ela, todas as abas abertas reproduzem a fila ao sincronizar. Criações, gravações em lote, atualizações e exclusões são todas reproduzidas com uma chave de idempotência; assim, um servidor que armazena chaves aplica cada uma apenas uma vez. O que você poderá observar é a mesma gravação sendo enviada a partir de duas abas.
+Essa última garantia provém da [Web Locks API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) do navegador, que existe apenas em contextos seguros (HTTPS ou `localhost`) e não está presente no Safari antes da versão 15.4 ou em algumas webviews embarcadas. Sem ela, todas as abas abertas reproduzem a fila ao sincronizar. Criações, gravações em lote, atualizações e exclusões são todas reproduzidas com uma chave de idempotência; assim, um servidor que armazena chaves aplica cada uma apenas uma vez. O que você poderá observar é a mesma gravação sendo enviada a partir de duas abas. Sem ela, duas abas que editam a mesma escrita enfileirada no mesmo momento também podem perder uma das edições.
 
 ## Usuários
 
@@ -292,7 +294,7 @@ O cliente não é uma réplica integral do seu banco de dados, nem finge ser:
 - **Conflitos são resolvidos com a vitória da última gravação (last-writer-wins), por campo, a menos que você passe `onConflict`.** Um `update` reproduzido envia os campos alterados pelo usuário e nada mais; portanto, campos não tocados por ele mantêm os valores que o servidor já possui. Para um campo que ele *de fato* alterou, uma modificação feita por outra pessoa no servidor enquanto ele esteve offline é sobrescrita quando a fila é reproduzida, e nenhum dos usuários é notificado. Com [`onConflict`](#conflitos), uma edição cuja versão de linha seja conhecida é verificada contra a do servidor, e o aplicativo toma a decisão. Criações, exclusões e gravações em lote nunca são verificadas.
 - **A reprodução é do tipo at-least-once (ao menos uma vez).** Uma gravação que alcança o servidor mas cuja resposta é perdida pode ser reenviada. Prefira gravações idempotentes (`createMany` com `upsert`) onde duplicidades forem problemáticas.
 - **A lixeira exige o servidor.** O banco de dados local mantém apenas linhas ativas; portanto, `trash.find()`, `trash.count()`, `trash.restore()` e `trash.purge()` (consulte [soft delete](/docs/collections/soft-delete#from-the-sdk)) nunca são respondidos localmente nem enfileirados: offline, falham com o erro `OFFLINE`. A restauração ou expurgo de uma linha que ainda possua uma gravação enfileirada sincroniza a fila primeiro e é recusada com `TRASH_PENDING_WRITE` caso a gravação ainda não possa ser enviada.
-- **Um upsert com chave natural exige o servidor.** Descobrir qual linha o alvo de `onConflict` referencia cabe ao servidor; portanto, `upsert()` em uma chave natural (ou sem o ID da linha), e um `createMany()` com `onConflict` que nunca tenha sido enviado, são recusados quando offline com `OFFLINE_UPSERT_UNSUPPORTED`. Um upsert sobre a chave primária, com a chave presente em cada linha, é devidamente enfileirado.
+- **Um upsert com chave natural exige o servidor.** Descobrir qual linha o alvo de `onConflict` referencia cabe ao servidor; portanto, `upsert()` em uma chave natural (ou sem o ID da linha), e um `createMany()` com `onConflict` que nunca tenha sido enviado, são recusados quando offline com `OFFLINE_UPSERT_UNSUPPORTED`. Online, um deles espera a fila à sua frente e é recusado da mesma forma se ela não puder ser enviada. Um que foi enviado e cuja resposta se perdeu é enfileirado e tentado de novo. Um upsert sobre a chave primária, com a chave presente em cada linha, é devidamente enfileirado.
 - **Leituras locais aplicam a semântica do Postgres, não os dados originais do banco.** Filtros são avaliados como o SQL faria — comparações com `NULL` resultam em desconhecido (unknown), `ORDER BY` posiciona nulos por último na ordem ascendente e desempata pelo ID da linha em ordem descendente, exatamente como o servidor opera —, porém sobre a cópia local das linhas mantida pelo cliente, que pode estar desatualizada.
 - **Uma ordenação que o cliente não consiga reproduzir não é aplicada.** Ordenar texto é responsabilidade do servidor: o PostgreSQL realiza a ordenação com base na collation do *banco de dados*, a qual este processo desconhece; e, sob a collation C, `Banana` vem antes de `apple`, enquanto um collator em JavaScript define o contrário. Quando uma coluna de ordenação não puder ser comparada numericamente, as linhas mantêm a ordem enviada pelo servidor, e o resultado é marcado como `partial` em vez de ser apresentado como a página ordenada solicitada. Cada chave de uma ordenação multicoluna precisa ser reproduzível, não apenas a primeira — uma ordenação com a qual o lado local só consegue concordar até a segunda coluna é considerada divergente.
 

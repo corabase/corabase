@@ -1,5 +1,5 @@
 ---
-sourceHash: 49ceaa202fa0b7a3
+sourceHash: eed9ad07387f0758
 title: Autenticación
 sidebar_label: Autenticación
 description: Configura autenticación JWT, proveedores OAuth, correo SMTP, protección contra bots y la tabla de usuarios en el backend de Corabase.
@@ -91,7 +91,7 @@ const backend = await initializeCorabaseBackend({
 | `requireAuth` | `boolean` | `true` | Requiere una sesión para la API de datos |
 | `allowRegistration` | `boolean` | `false` | Abre `POST /api/auth/register`. Fuera de producción, el primer usuario en una tabla vacía es admitido en cualquier caso; en producción, el administrador se define con `CORABASE_ADMIN_EMAIL` |
 | `disableSelfRegistration` | `boolean` | `false` | Interruptor general (kill switch): también cierra la ventana de inicialización del primer usuario que `allowRegistration: false` deja abierta |
-| `allowAnonymous` | `boolean` | `false` | Habilita `POST /api/auth/anonymous`. Deliberadamente no está condicionado por `allowRegistration` — una aplicación pública mayormente de lectura puede requerir sesiones sin cuentas. Convertir un invitado en una cuenta (`POST /api/auth/anonymous/link`) se considera registro y también necesita `allowRegistration` — y que `allowAnonymous` siga activo: si se desactiva, también rechaza a los invitados que ya han iniciado sesión, de modo que ninguno puede convertirse en cuenta (`403 ANONYMOUS_AUTH_DISABLED`) |
+| `allowAnonymous` | `boolean` | `false` | Habilita `POST /api/auth/anonymous`. Deliberadamente no está condicionado por `allowRegistration` — una aplicación pública mayormente de lectura puede requerir sesiones sin cuentas. Convertir un invitado en una cuenta (`POST /api/auth/anonymous/link`) se considera registro y también necesita `allowRegistration` — y que `allowAnonymous` siga activo: si se desactiva, también rechaza a los invitados que ya han iniciado sesión, de modo que ninguno puede convertirse en cuenta (`403 ANONYMOUS_AUTH_DISABLED`). Con `requireEmailVerification`, el invitado se convierte en la cuenta cuando sigue el enlace enviado por correo |
 | `allowUserLookup` | `boolean` | `false` | Monta `POST /api/auth/find-user` para flujos de invitación por correo electrónico |
 | `captcha` | `CaptchaConfig` | — | Protección contra bots en las rutas que envían correos — consulta [Protección contra bots](#protección-contra-bots) |
 | `defaultRole` | `string` | — | Rol asignado a un usuario recién registrado cuando no se especifica ninguno. No puede ser `admin` ni un rol declarado que contenga un alcance del plano de administración: el inicio (boot) rechaza ambos |
@@ -101,7 +101,7 @@ const backend = await initializeCorabaseBackend({
 | `emailOtp` | `boolean` | `false` | Habilita códigos de inicio de sesión de seis dígitos por correo electrónico — consulta [Códigos de un solo uso](#códigos-de-un-solo-uso-por-correo-electrónico). Mismo requisito de correo |
 | `deviceLogin` | `{ verificationUrl: string }` | — | Permite que una terminal u otro dispositivo sin navegador inicie sesión a través de uno — consulta [Inicio de sesión en dispositivos](/docs/backend/device-sign-in/). Requiere una base de datos SQL |
 | `magicLinkCreatesUsers` | `boolean` | `false` | Registro sin contraseña: una solicitud de magic link o código por correo para una dirección sin cuenta crea una nueva (sin contraseña, sin verificar hasta que se utilice el enlace o código), siempre que `allowRegistration` esté activo. Ejecuta `beforeUserCreate` y asigna el rol por defecto. Desactivado, esas solicitudes no crean nada y responden a una dirección desconocida de la misma manera que a una conocida. `AUTH_MAGIC_LINK_CREATES_USERS` |
-| `requireEmailVerification` | `boolean` | `false` | Rechaza el inicio de sesión con contraseña hasta que se verifique la dirección, y registra requiriendo confirmación previa — consulta [Verificación de correo electrónico](/docs/backend/email-verification/). Requiere `email`; el inicio lo rechaza si falta |
+| `requireEmailVerification` | `boolean` | `false` | Rechaza el inicio de sesión con contraseña hasta que se verifique la dirección, y exige confirmación previa al registrar y al convertir a un invitado — consulta [Verificación de correo electrónico](/docs/backend/email-verification/). Requiere `email`; el inicio lo rechaza si falta |
 | `cookieAuth` | `CookieAuthConfig \| false` | activo | Entrega el token de actualización como una cookie `httpOnly`, `Secure` y `SameSite` en lugar de en el cuerpo JSON; `false` lo responde en el cuerpo — ver más abajo |
 | `providers` | `OAuthProvider[]` | `[]` | El array canónico de OAuth; los campos de proveedores nombrados se resuelven en él |
 | `allowedRedirectUris` | `string[]` | — | Restringe qué URIs de redirección aceptan las rutas OAuth |
@@ -164,6 +164,8 @@ El cliente envía el token del widget como `captchaToken` en el cuerpo JSON, o e
 **`login` no está protegido por defecto.** Un desafío (challenge) en cada inicio de sesión penaliza a cada usuario real, y el relleno de credenciales (credential stuffing) es precisamente para lo que sirven el limitador de tasa y el bloqueo de cuentas. Agrégalo a `routes` si lo deseas.
 
 `POST /auth/anonymous/link`, donde un invitado obtiene un correo y una contraseña, cuenta como registro: requiere el desafío de `register` y ejecuta `beforeUserCreate`, al igual que `/auth/register`. El inicio de sesión de invitados en sí (`POST /auth/anonymous`) no requiere ningún desafío.
+
+Un captcha que no puede funcionar impide el arranque: un proveedor sin secreto, o un nombre en `routes` o `CAPTCHA_ROUTES` que no sea `register`, `login`, `forgotPassword`, `magicLink` ni `emailOtp`.
 
 #### Falla en modo cerrado (fail-closed)
 
@@ -340,7 +342,7 @@ Este comportamiento no es configurable — deliberadamente no existe ninguna opc
 
 ### Verificación de correo electrónico
 
-Al registrarse, se envía por correo un enlace de verificación a la nueva cuenta, y abrirlo conserva únicamente lo que la persona que lo sigue también demuestre. `requireEmailVerification` hace que el registro requiera confirmación previa. Consulta [Verificación de correo electrónico](/docs/backend/email-verification/).
+Al registrarse, se envía por correo un enlace de verificación a la nueva cuenta, y abrirlo conserva únicamente lo que la persona que lo sigue también demuestre. `requireEmailVerification` hace que el registro, y la conversión de un invitado, requieran confirmación previa. Consulta [Verificación de correo electrónico](/docs/backend/email-verification/).
 
 ## Tablas creadas automáticamente
 

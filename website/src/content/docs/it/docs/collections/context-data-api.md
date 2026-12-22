@@ -1,5 +1,5 @@
 ---
-sourceHash: 01f61888e06fe309
+sourceHash: db17cd71cc4ad0a7
 title: L'API context.data
 sidebar_label: API context.data
 description: Leggi e scrivi su altre tabelle dall'interno di un hook di tabella con context.data — i suoi metodi, i privilegi con cui viene eseguito, la semantica delle transazioni e la connessione trattenuta da un hook.
@@ -163,9 +163,11 @@ Di conseguenza, la scrittura scatenante e tutto ciò che i suoi hook hanno scrit
 - Un hook mantiene la transazione aperta durante la propria esecuzione, quindi un hook lento comporta un lock trattenuto e una connessione del pool occupata — tanto per `beforeSave` e `beforeDelete` quanto per gli hook `after`. Consulta [Un hook trattiene una connessione](#un-hook-trattiene-una-connessione).
 - Una scrittura tramite `context.data` esegue anche gli hook della tabella di destinazione, quindi un `afterSave` che aggiorna la propria stessa riga eseguirà nuovamente se stesso. Le scritture nidificate per più di 16 livelli vengono rifiutate con **500 `CALLBACK_RECURSION`**, indicando l'hook e la tabella, e l'intera scrittura viene annullata con un rollback. Rendi tale scrittura condizionale, come mostrato nell'esempio seguente.
 
-Lascia che un fallimento generi un errore quando la scrittura scatenante non deve sopravvivere ad esso. Intercettalo (catch) quando invece deve sopravvivere, ma solo attorno a una **scrittura** di `context.data`: una creazione, un aggiornamento o un'eliminazione rifiutata dal database (una violazione di chiave univoca o di chiave esterna, un trigger) viene annullata singolarmente, e il resto esegue il commit.
+Lascia che un fallimento generi un errore quando la scrittura scatenante non deve sopravvivere ad esso. Intercettalo (catch) quando invece deve sopravvivere, ma solo attorno a una **scrittura** di `context.data`: una creazione, un aggiornamento o un'eliminazione rifiutata, dal database (una violazione di chiave univoca o di chiave esterna, un trigger) o da un hook della sua stessa tabella, viene annullata singolarmente: la sua riga, la sua cronologia, i suoi job, i suoi webhook e i suoi eventi realtime. Il resto esegue il commit.
 
-Qualsiasi altra istruzione che fallisce sulla transazione della scrittura — una ricerca, la lettura effettuata da un aggiornamento o da un'eliminazione per individuare la propria riga (un id che la colonna chiave non può contenere), l'accodamento di un job rifiutato dal database — interrompe tale transazione in Postgres, e intercettare l'errore in JavaScript non annulla tale interruzione. La scrittura viene rifiutata con **500 `TRANSACTION_ABORTED`** e non viene salvato nulla, invece di restituire successo per una scrittura per cui è stato eseguito il rollback. Lascia che tale fallimento generi un errore, oppure verifica la condizione prima di eseguire l'istruzione.
+Le scritture che un hook avvia insieme, come con `Promise.all`, vengono eseguite una dopo l'altra, e una che fallisce non annulla le altre. Non far attendere una dall'altra: nessuna potrebbe finire, e dopo un minuto la seconda viene rifiutata con **500 `WRITES_WAIT_FOR_EACH_OTHER`**.
+
+Qualsiasi altra istruzione che fallisce sulla transazione della scrittura — una ricerca, l'accodamento di un job rifiutato dal database — interrompe tale transazione in Postgres, e intercettare l'errore in JavaScript non annulla tale interruzione. La scrittura viene rifiutata con **500 `TRANSACTION_ABORTED`** e non viene salvato nulla, invece di restituire successo per una scrittura per cui è stato eseguito il rollback. Lascia che tale fallimento generi un errore, oppure verifica la condizione prima di eseguire l'istruzione.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

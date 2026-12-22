@@ -1,5 +1,5 @@
 ---
-sourceHash: 0aa1643da63441ed
+sourceHash: 30ffeb97dd5c30e7
 title: Connexion d'appareil
 sidebar_label: Connexion d'appareil
 description: "Permettez à un terminal ou à un autre appareil sans navigateur de se connecter via un navigateur : un code court, un lien et une approbation par un utilisateur connecté. Le flux d'autorisation d'appareil de la RFC 8628, tel qu'utilisé par cora cloud login."
@@ -24,8 +24,9 @@ sous la forme `?code=BCDF-GHJK`, et montre à l'utilisateur connecté la nature 
 la demande afin qu'il l'approuve ou la refuse :
 
 ```ts
+// password: what the person typed on this page. Leave it out right after a sign-in.
 const request = await client.auth.describeDeviceLogin(code);   // device name, IP, status
-await client.auth.approveDeviceLogin(request.userCode);        // or denyDeviceLogin
+await client.auth.approveDeviceLogin(request.userCode, { password });   // or denyDeviceLogin
 ```
 
 L'appareil démarre et interroge régulièrement l'API :
@@ -56,11 +57,7 @@ for (;;) {
 
 Ce qui garantit la sécurité :
 
-- **L'approbation nécessite une session active**, et l'appareil accède à ce
-  compte. Affichez le code, le nom de l'appareil et l'origine de la demande sur la
-  page, et indiquez de n'approuver qu'un code affiché par l'appareil de la
-  personne elle-même : l'attaque visant ce mécanisme consiste pour un tiers
-  malveillant à envoyer un lien pour faire approuver son propre appareil.
+- **L'approbation nécessite une session active**, et une connexion datant de moins de 10 minutes ou le mot de passe actuel (sinon `403 REAUTHENTICATION_REQUIRED`). L'appareil accède à ce compte. Affichez le code, le nom de l'appareil et l'origine de la demande sur la page, et indiquez de n'approuver qu'un code affiché par l'appareil de la personne elle-même : l'attaque visant ce mécanisme consiste pour un tiers malveillant à envoyer un lien pour faire approuver son propre appareil.
 - **Le second facteur est transmis.** Un compte disposant d'un facteur vérifié
   ne peut approuver qu'à partir d'une session `aal2`, et la session de l'appareil
   hérite du niveau de la session qui l'a approuvée.

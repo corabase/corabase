@@ -1,5 +1,5 @@
 ---
-sourceHash: fcb639c5f7849192
+sourceHash: 0e0621ff33478b9e
 title: Environnement & Configuration
 sidebar_label: Configuration
 description: Toutes les variables d'environnement et options de configuration pour les projets Corabase.
@@ -168,7 +168,7 @@ les réponses.
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | Inscription avec confirmation préalable : aucune connexion par mot de passe tant que l'adresse n'est pas vérifiée. Nécessite l'email ; le démarrage le refuse sans cela. | `false` |
 | `CAPTCHA_PROVIDER` | Active la vérification par captcha sur les routes d'authentification : `turnstile` ou `hcaptcha`. Non défini signifie aucun captcha. | — |
 | `CAPTCHA_SECRET` | Secret du fournisseur, utilisé côté serveur pour vérifier le jeton envoyé par le navigateur. Requis dès que `CAPTCHA_PROVIDER` est défini. | — |
-| `CAPTCHA_ROUTES` | Liste séparée par des virgules des routes d'authentification à protéger (par exemple `register,login`). Non défini protège l'ensemble par défaut du fournisseur. | — |
+| `CAPTCHA_ROUTES` | Liste séparée par des virgules des routes d'authentification à protéger, parmi `register`, `login`, `forgotPassword`, `magicLink` et `emailOtp`. Non défini les protège toutes sauf `login`. Un autre nom empêche le démarrage. | — |
 
 ### Stockage (Storage)
 
@@ -285,7 +285,7 @@ Un projet éjecté prend ces décisions dans son propre code.
 | `CORABASE_FUNCTIONS_MAX_TIMEOUT_MS` | Le délai d'expiration le plus long qu'une fonction peut déclarer pour elle-même avec `defineFunction(…, { timeoutMs })`, en ms ; une fonction demandant davantage recevra cette valeur. Un nombre positif ; toute autre valeur est interprétée comme non définie. | `300000` |
 | `CORABASE_EXIT_ON_UNHANDLED_REJECTION` | `true` fait en sorte qu'un rejet de promesse non géré termine le processus au lieu de simplement le journaliser. Activé sous un orchestrateur qui assure le redémarrage ; désactivé là où un redémarrage est pire qu'une fuite. | `false` |
 | `CORABASE_CRON_ALWAYS_ON` | Masque l'avertissement de démarrage sur une plateforme que le runtime détecte comme étant à dimensionnement à zéro (scale-to-zero), où un timer qui se déclenche dans une instance inactive ne s'exécute dans aucune instance. Cela ne change rien d'autre : activez-le lorsque vous maintenez au moins une instance en fonctionnement continu. | — |
-| `TRUSTED_PROXY_HOPS` | Nombre de proxys en amont de ce serveur, pour que le limiteur de débit puisse lire la véritable adresse client dans `X-Forwarded-For`. Valeur par défaut sécurisée à `0` : sans proxy, faire confiance à l'en-tête permettrait à tout appelant d'usurper une identité. | `0` |
+| `TRUSTED_PROXY_HOPS` | Nombre de proxys en amont de ce serveur, pour que le limiteur de débit puisse lire la véritable adresse client dans `X-Forwarded-For`. Valeur par défaut sécurisée à `0` : sans proxy, faire confiance à l'en-tête permettrait à tout appelant d'usurper une identité. Dans un serveur que vous écrivez, `rateLimit.trustedProxyHops` est le même réglage. | `0` |
 
 :::note[Le provisionnement au démarrage est additif et n'est pas un outil de migration]
 La passe de démarrage s'exécute de manière automatisée sans relecture humaine d'un diff, elle ne supprimera donc jamais

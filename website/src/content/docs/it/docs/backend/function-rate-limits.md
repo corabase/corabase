@@ -1,5 +1,5 @@
 ---
-sourceHash: fc8673b7a4572c4c
+sourceHash: 5926aba32c2d932b
 title: Rate limit nelle funzioni
 sidebar_label: Rate limit nelle funzioni
 description: "rateLimit e checkRateLimit per le funzioni personalizzate: risposte 429 con Retry-After, conteggiate nello store del backend in modo che le repliche condividano una singola soglia."
@@ -19,6 +19,6 @@ export default defineFunction((app) => {
 });
 ```
 
-I conteggi risiedono dove il backend memorizza i propri: per processo per impostazione predefinita, condivisi tra le repliche con `CORABASE_RATE_LIMIT_STORE=sql` (vedere [Configurazione](/docs/getting-started/configuration/) ed [Esecuzione di istanze multiple](/docs/deployment/multiple-instances/)). Una `Map` nell'ambito del modulo conta sempre e solo per processo. La chiave predefinita, `clientAddress(c)`, segue `TRUSTED_PROXY_HOPS`, mai un header specificato dal chiamante.
+I conteggi risiedono dove il backend memorizza i propri: per processo per impostazione predefinita, condivisi tra le repliche con `CORABASE_RATE_LIMIT_STORE=sql` (vedere [Configurazione](/docs/getting-started/configuration/) ed [Esecuzione di istanze multiple](/docs/deployment/multiple-instances/)). Una `Map` nell'ambito del modulo conta sempre e solo per processo. La chiave predefinita, `clientAddress(c)`, segue `TRUSTED_PROXY_HOPS`, o `rateLimit.trustedProxyHops` in un server scritto da te, mai un header specificato dal chiamante. Un chiamante IPv6 viene contato per la sua rete (i primi 64 bit), perché una persona la possiede per intero.
 
 Per scoprire tutto ciò che può fare una funzione, consultare [Funzioni personalizzate](/docs/backend/custom-functions/).

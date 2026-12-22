@@ -1,5 +1,5 @@
 ---
-sourceHash: 7b8d135a2052885d
+sourceHash: 815ae8e718eafcd8
 title: Daten schreiben
 sidebar_label: Daten schreiben
 description: create, upsert, update und delete mit dem SDK — Feldoperationen, bedingte Schreibvorgänge, Idempotenzschlüssel, Batch-Schreibvorgänge und tabellenübergreifendes Schreiben in einer einzigen Transaktion.
@@ -322,6 +322,8 @@ const [saved] = await client.data.saves.updateWhere(
     { body, rev: { $inc: 1 } }
 );
 ```
+
+Zeilen, die der Aufrufer nicht schreiben darf, werden auf jeder Tabelle übersprungen und nicht gezählt. Ein Hook, der eine der Zeilen ablehnt, lehnt die gesamte Anfrage ab, und nichts wird geschrieben.
 
 Ein Filter ohne Bedingung wird mit `FILTER_REQUIRED` abgewiesen, anstatt ausgeführt zu werden —
 er würde sonst jede Zeile betreffen — und ein Feld, das keine Spalte ist, wird wie bei einem Lesevorgang abgewiesen,

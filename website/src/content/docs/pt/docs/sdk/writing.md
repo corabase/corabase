@@ -1,5 +1,5 @@
 ---
-sourceHash: 7b8d135a2052885d
+sourceHash: 815ae8e718eafcd8
 title: Gravação de dados
 sidebar_label: Gravação de dados
 description: create, upsert, update e delete com o SDK — operações de campo, gravações condicionais, chaves de idempotência, gravações em lote e gravação entre tabelas em uma única transação.
@@ -322,6 +322,8 @@ const [saved] = await client.data.saves.updateWhere(
     { body, rev: { $inc: 1 } }
 );
 ```
+
+As linhas que quem chama não pode escrever são ignoradas e não contadas, em todas as tabelas. Um hook que recusa uma das linhas recusa a requisição inteira, e nada é escrito.
 
 Um filtro sem condições é recusado com `FILTER_REQUIRED` em vez de ser executado —
 caso contrário, afetaria todas as linhas — e um campo que não seja uma coluna é recusado assim como

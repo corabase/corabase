@@ -1,5 +1,5 @@
 ---
-sourceHash: 82c2508b43a8a072
+sourceHash: ced7264e604e5b19
 title: Executando mais de uma instância
 sidebar_label: Mais de uma instância
 description: Cada parte do estado que um processo do Corabase mantém para si e a configuração que a compartilha — o que configurar antes que uma segunda réplica, um rolling deploy ou uma implantação dividida receba tráfego.
@@ -19,7 +19,7 @@ Analise a lista abaixo antes que o segundo receba tráfego. Nada nela falha de f
 | --- | --- | --- |
 | Segredos de assinatura | Gerados por processo em desenvolvimento | `JWT_SECRET` e `CORABASE_SERVICE_KEY`, definidos explicitamente e **idênticos** em todos os lugares |
 | Contadores de limite de taxa | Na memória | `CORABASE_RATE_LIMIT_STORE=sql` |
-| Endereço do cliente atrás de um proxy | `TRUSTED_PROXY_HOPS=0` | O número de proxies à frente, o mesmo em todos os lugares |
+| Endereço do cliente atrás de um proxy | `TRUSTED_PROXY_HOPS=0`, ou `rateLimit.trustedProxyHops` em um servidor que você escreve | O número de proxies à frente, o mesmo em todos os lugares |
 | Inscrições em tabelas | Compartilhadas através do banco de dados quando o CDC está ativo | `REALTIME_CDC=auto` (o padrão) |
 | Canais de transmissão e presença | Na memória | `REALTIME_CHANNEL_BUS=postgres` |
 | Arquivos enviados, `STORAGE_TYPE=local` | O próprio disco da instância | S3 ou GCS, ou um volume compartilhado no diretório pai de `STORAGE_PATH` |

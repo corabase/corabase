@@ -1,5 +1,5 @@
 ---
-sourceHash: 17072ccc3889ed35
+sourceHash: 62d11b38502e3c02
 title: Hooks de tabla
 sidebar_label: Hooks de tabla
 description: "Ejecute código del lado del servidor en cada paso del ciclo de vida de una tabla con hooks: restrinja lecturas, enmascare campos, valide y complete escrituras, reaccione a guardados y eliminaciones, y transforme columnas individuales."
@@ -96,7 +96,7 @@ export const tickets = defineTable("tickets", {
 ```
 
 - **Solo puede restringir.** `filter` toma los mismos filtros de campo que una consulta; `logical` toma un grupo `or`/`and` para un alcance como "mío, o compartido conmigo", aún combinado con AND como un todo.
-- **Se ejecuta en cada ruta de lectura**: el listado, una obtención individual (get), el recuento, la agregación, la búsqueda, la lectura vectorial, un listado de ruta anidada, la recarga en tiempo real detrás de un `.listen()`, y las filas cargadas para una relación o un `?include=`, donde se aplica el hook de la tabla de **destino**.
+- **Se ejecuta en cada ruta de lectura**: el listado, una obtención individual (get), el recuento, la agregación, la búsqueda, la lectura vectorial, un listado de ruta anidada, la recarga en tiempo real detrás de un `.listen()`, y las filas cargadas para una relación o un `?include=`, donde se aplica el hook de la tabla de **destino**. En una ruta anidada (`/tickets/2/labels`) también se ejecuta el hook de la fila superior: si oculta el ticket 2, la ruta responde como si el ticket no existiera, en lecturas y escrituras.
 - **Un filtro que no se puede compilar rechaza la solicitud.** Nombrar una columna que la tabla no tiene devuelve un 400, nunca una condición descartada.
 - **Una escritura en una fila que excluye devuelve un 404.** Una actualización o una eliminación dirigida a una fila fuera del alcance se rechaza antes de la escritura. Rechazar una escritura por su contenido corresponde a `beforeSave`.
 

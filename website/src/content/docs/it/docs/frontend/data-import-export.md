@@ -1,5 +1,5 @@
 ---
-sourceHash: 9df14417c08f2f57
+sourceHash: 63e5682d6b90a0c6
 title: Importazione ed esportazione dati
 sidebar_label: Importazione ed esportazione dati
 description: Importa dati da file CSV, JSON ed Excel nelle tue collezioni ed esporta i dati delle collezioni in formato CSV o JSON con campi calcolati opzionali.
@@ -55,7 +55,7 @@ Una data priva di orario corrisponde a quel giorno in UTC. Per le date scritte n
 
 Una cella vuota equivale all'assenza di valore: non imposta nulla e viene applicato il valore predefinito specificato per tale proprietà.
 
-Un file esportato da una collezione viene reimportato mantenendo gli stessi valori, sia in formato CSV che JSON. Una mappa con campi dichiarati viene letta allocando una colonna per campo (`address.street`), esattamente come viene scritta dall'esportazione; qualsiasi altro valore, compresi geopoint o mappe chiave-valore, occupa una sola colonna. Un numero epoch compreso tra -100.000.000.000 e 100.000.000.000 viene interpretato in secondi, pertanto una data tra il 31 ottobre 1966 e il 3 marzo 1973 esportata come timestamp non viene ripristinata: esporta tali date come testo. Un campo relativo all'ora del giorno interpreta un numero inferiore a un giorno (86.400.000) come i millisecondi trascorsi dalla mezzanotte generati dall'esportazione.
+Un file esportato da una collezione viene reimportato mantenendo gli stessi valori, sia in formato CSV che JSON. Una mappa con campi dichiarati viene letta allocando una colonna per campo (`address.street`), esattamente come viene scritta dall'esportazione; qualsiasi altro valore, compresi geopoint o mappe chiave-valore, occupa una sola colonna. Un numero epoch compreso tra -10.000.000.000 e 10.000.000.000 viene interpretato in secondi, pertanto una data tra il 7 settembre 1969 e il 26 aprile 1970 esportata come timestamp non viene ripristinata: esporta tali date come testo. Un campo relativo all'ora del giorno interpreta un numero inferiore a un giorno (86.400.000) come i millisecondi trascorsi dalla mezzanotte generati dall'esportazione.
 
 ### Valori che non possono essere importati
 

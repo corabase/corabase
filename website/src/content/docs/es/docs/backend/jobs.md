@@ -1,5 +1,5 @@
 ---
-sourceHash: b3bb3de6f99555dd
+sourceHash: 22a2d5a9a2d660a3
 title: Trabajos en segundo plano
 sidebar_label: Trabajos en segundo plano
 description: Una cola de trabajos duradera respaldada por Postgres — trabajo que sobrevive a un reinicio, se reintenta con backoff y conserva los fallos en lugar de descartarlos.
@@ -57,13 +57,7 @@ proceso esté activo, lo cual no es un comportamiento predeterminado que nadie h
 pueda ejecutar SQL; en uno que no pueda, la cola no estará disponible y se te notificará
 al arrancar en lugar de al realizar el primer encolado.
 
-Un worker inactivo no realiza sondeos (polling) cada dos segundos. Cada encolado envía un
-`NOTIFY` en el canal `cora_jobs` cuando se confirma la transacción (commit), y un worker que mantenga un
-`LISTEN` sobre él lo reclama de inmediato: un trabajo encolado por otro proceso (el rol `api`,
-otra réplica) comienza en cuestión de milisegundos, y uno diferido, cuando llegue su
-vencimiento. Además de eso, comprueba cada 30 segundos de todos modos. Un trabajo que este proceso
-encole, un reintento que haya programado y un trabajo que haya recuperado lo despiertan sin
-necesidad de notificación.
+Un worker inactivo no realiza sondeos (polling) cada dos segundos. Cada encolado envía un `NOTIFY` en el canal `cora_jobs` cuando se confirma la transacción (commit), y un worker que mantenga un `LISTEN` sobre él lo reclama de inmediato: un trabajo encolado por otro proceso (el rol `api`, otra réplica) comienza en cuestión de milisegundos, y uno diferido, cuando llegue su vencimiento: al arrancar y al quedar inactivo, un worker pregunta a la base de datos cuándo vence el siguiente trabajo guardado. Además de eso, comprueba cada 30 segundos de todos modos. Un trabajo que este proceso encole, un reintento que haya programado y un trabajo que haya recuperado lo despiertan sin necesidad de notificación.
 
 El `LISTEN` necesita una conexión propia, encontrada del mismo modo en que realtime encuentra una:
 `DATABASE_DIRECT_URL` si está configurada, o `DATABASE_URL` en caso contrario. Detrás de un pooler en modo transacción

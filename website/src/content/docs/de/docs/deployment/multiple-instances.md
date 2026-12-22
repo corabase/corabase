@@ -1,5 +1,5 @@
 ---
-sourceHash: 82c2508b43a8a072
+sourceHash: ced7264e604e5b19
 title: Mehrere Instanzen betreiben
 sidebar_label: Mehrere Instanzen
 description: Jeder Zustand, den ein Corabase-Prozess für sich behält, und die Einstellung, die ihn teilt – was konfiguriert werden muss, bevor ein zweites Replikat, ein Rolling Deployment oder ein Split Deployment Traffic empfängt.
@@ -19,7 +19,7 @@ Gehen Sie die folgende Liste durch, bevor die zweite Instanz Traffic übernimmt.
 | --- | --- | --- |
 | Signaturgeheimnisse | In der Entwicklung pro Prozess generiert | `JWT_SECRET` und `CORABASE_SERVICE_KEY`, explizit gesetzt und überall **identisch** |
 | Rate-Limit-Zähler | Im Speicher | `CORABASE_RATE_LIMIT_STORE=sql` |
-| Client-Adresse hinter einem Proxy | `TRUSTED_PROXY_HOPS=0` | Die Anzahl der vorgeschalteten Proxys, überall identisch |
+| Client-Adresse hinter einem Proxy | `TRUSTED_PROXY_HOPS=0`, oder `rateLimit.trustedProxyHops` in einem selbst geschriebenen Server | Die Anzahl der vorgeschalteten Proxys, überall identisch |
 | Tabellen-Abonnements | Über die Datenbank geteilt, wenn CDC aktiv ist | `REALTIME_CDC=auto` (Standard) |
 | Broadcast-Kanäle und Presence | Im Speicher | `REALTIME_CHANNEL_BUS=postgres` |
 | Hochgeladene Dateien, `STORAGE_TYPE=local` | Die eigene Festplatte der Instanz | S3 oder GCS, oder ein gemeinsames Volume auf dem übergeordneten Verzeichnis von `STORAGE_PATH` |

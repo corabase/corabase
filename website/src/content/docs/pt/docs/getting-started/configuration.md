@@ -1,5 +1,5 @@
 ---
-sourceHash: fcb639c5f7849192
+sourceHash: 0e0621ff33478b9e
 title: Ambiente & Configuração
 sidebar_label: Configuração
 description: Todas as variáveis de ambiente e opções de configuração para projetos Corabase.
@@ -168,7 +168,7 @@ respostas.
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | Registro com confirmação prévia: nenhum login por senha é permitido até que o endereço de e-mail seja verificado. Requer e-mail configurado; a inicialização será recusada sem isso. | `false` |
 | `CAPTCHA_PROVIDER` | Habilita a verificação por captcha nas rotas de autenticação: `turnstile` ou `hcaptcha`. Deixar em branco desativa o captcha. | — |
 | `CAPTCHA_SECRET` | O segredo do provedor, utilizado pelo servidor para validar o token enviado pelo navegador. Obrigatório quando `CAPTCHA_PROVIDER` for configurado. | — |
-| `CAPTCHA_ROUTES` | Rotas de autenticação (separadas por vírgula) que devem ser protegidas (por exemplo, `register,login`). Se não definido, protege o conjunto padrão do provedor. | — |
+| `CAPTCHA_ROUTES` | Rotas de autenticação (separadas por vírgula) que devem ser protegidas, entre `register`, `login`, `forgotPassword`, `magicLink` e `emailOtp`. Se não definido, protege todas menos `login`. Outro nome impede a inicialização. | — |
 
 ### Armazenamento
 
@@ -285,7 +285,7 @@ Um projeto que passou por eject gerencia essas decisões diretamente em seu pró
 | `CORABASE_FUNCTIONS_MAX_TIMEOUT_MS` | O timeout mais longo que uma função pode declarar para si mesma via `defineFunction(…, { timeoutMs })`, em ms; uma função que solicite mais receberá este teto. Deve ser um número positivo; qualquer outro valor é interpretado como indefinido. | `300000` |
 | `CORABASE_EXIT_ON_UNHANDLED_REJECTION` | `true` faz com que uma rejeição de promise não tratada encerre o processo em vez de apenas registrá-la em log. Recomendado sob orquestradores que realizem o reinício do processo; desative onde uma reinicialização for mais prejudicial do que um vazamento. | `false` |
 | `CORABASE_CRON_ALWAYS_ON` | Silencia o aviso de inicialização em plataformas identificadas pelo runtime como scale-to-zero, onde um timer acionado em uma instância inativa seria disparado em nenhuma instância. Não altera nenhum outro comportamento: ative se mantiver pelo menos uma instância sempre ativa. | — |
-| `TRUSTED_PROXY_HOPS` | Quantidade de proxies à frente deste servidor, permitindo que o rate limiter extraia o endereço IP real do cliente a partir do cabeçalho `X-Forwarded-For`. Padrão seguro `0`: sem nenhum proxy intermediário, confiar nesse cabeçalho permitiria a qualquer chamador forjar sua identidade. | `0` |
+| `TRUSTED_PROXY_HOPS` | Quantidade de proxies à frente deste servidor, permitindo que o rate limiter extraia o endereço IP real do cliente a partir do cabeçalho `X-Forwarded-For`. Padrão seguro `0`: sem nenhum proxy intermediário, confiar nesse cabeçalho permitiria a qualquer chamador forjar sua identidade. Em um servidor que você escreve, `rateLimit.trustedProxyHops` é a mesma configuração. | `0` |
 
 :::note[O provisionamento de inicialização é aditivo e não uma ferramenta de migração]
 A etapa de inicialização executa de forma desacompanhada sem que ninguém avalie um diff, portanto nunca

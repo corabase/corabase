@@ -1,5 +1,5 @@
 ---
-sourceHash: 06f8a34ca63c1aa1
+sourceHash: bbe2811d0daa87d1
 title: Endpunkt-Index
 sidebar_label: Endpunkt-Index
 description: Jede HTTP-Route, die ein Corabase-Backend bereitstellt – Daten, Auth, Speicher, Admin, Meta – mit dem jeweiligen Gate und der Seite, die sie erklärt.
@@ -50,14 +50,20 @@ Liste enthalten. `:slug` ist der Slug einer Tabelle (ihr Name, es sei denn, `def
 | `PATCH` | `/api/data/:slug/bulk` | RLS | Mehrere Zeilen anhand der ID aktualisieren – [REST-API](/docs/backend/api/) |
 | `POST` | `/api/data/:slug/bulk/delete` | RLS | Mehrere Zeilen anhand der ID löschen – [REST-API](/docs/backend/api/) |
 | `POST` | `/api/data/_batch` | RLS | Tabellenübergreifendes Schreiben in einer einzigen Transaktion – [Schreiben über REST](/docs/backend/writes/#cross-table-batches) |
+| `GET` | `/api/data/:parent/:parentId/*` | RLS | Die Zeilen einer Relation oder eine davon, unter einer Zeile, die der Aufrufer lesen darf — [Verschachtelte Routen](/docs/backend/api/#nested-routes) |
+| `GET` | `/api/data/:parent/:parentId/*/count` | RLS | Wie viele Zeilen diese Relation hat |
+| `POST` | `/api/data/:parent/:parentId/*` | RLS | Eine Zeile in der Relation anlegen oder eine verknüpfen |
+| `POST` | `/api/data/:parent/:parentId/*/query` | RLS | Die verschachtelte Auflistung, Abfrageparameter im Body |
+| `POST` | `/api/data/:parent/:parentId/*/count` | RLS | Die verschachtelte Anzahl, Abfrageparameter im Body |
+| `PATCH` | `/api/data/:parent/:parentId/*` | RLS | Eine Zeile der Relation aktualisieren, oder die eigenen Spalten ihrer Verknüpfung |
+| `PUT` | `/api/data/:parent/:parentId/*` | RLS | Veralteter Alias dieses `PATCH` |
+| `DELETE` | `/api/data/:parent/:parentId/*` | RLS | Eine Zeile der Relation löschen; bei many-to-many die Verknüpfung entfernen |
 | `GET` | `/api/data/:slug/:id/history` | RLS | [Entitätshistorie](/docs/backend/history/) |
 | `POST` | `/api/data/:slug/:id/history/:historyId/revert` | RLS | [Entitätshistorie](/docs/backend/history/) |
 
-`:id` ist der Schlüssel der Zeile. Bei einer Tabelle mit zusammengesetztem Schlüssel entspricht dies
-dem Wert jeder Schlüsselspalte in der Reihenfolge des Schlüssels, verbunden durch `:::` (jeder Teil URL-kodiert):
-Eine Tabelle mit dem Primärschlüssel `(agency_id, id)` adressiert eine Zeile als
-`/api/data/proposals/<agency_id>:::<id>`. Eine Adresse mit der falschen Anzahl von
-Teilen wird mit `400 COMPOSITE_KEY_ADDRESS` unter Nennung der Schlüsselspalten abgelehnt.
+`:id` ist der Schlüssel der Zeile. Bei einer Tabelle mit zusammengesetztem Schlüssel entspricht dies dem Wert jeder Schlüsselspalte in der Reihenfolge des Schlüssels, verbunden durch `:::` (jeder Teil URL-kodiert): Eine Tabelle mit dem Primärschlüssel `(agency_id, id)` adressiert eine Zeile als `/api/data/proposals/<agency_id>:::<id>`. Eine Adresse mit der falschen Anzahl von Teilen wird mit `400 COMPOSITE_KEY_ADDRESS` unter Nennung der Schlüsselspalten abgelehnt. Enthält ein Teil `:::` oder endet er auf einen Doppelpunkt, beginnen Sie die Adresse mit `:::` und schreiben in den Teilen `~` als `~0` und `:` als `~1`: Der Schlüssel `("a:", "b")` ist `:::a~1:::b`.
+
+Eine Zeile, deren Schlüssel der Name einer Route ist, etwa `count`, hat keine eigene Adresse. Lesen Sie sie mit einem Filter auf den Schlüssel: `?id=eq.count`.
 
 Zählen und Aggregation sind eigene Routen, die vor `/:id` registriert sind,
 damit `aggregate` nicht als Entitäts-ID interpretiert wird. `?select=` und `?groupBy=` sind
@@ -82,12 +88,12 @@ Präfix ein einziges `404 NO_TABLES` aus. Siehe [Nur Backend](/docs/getting-star
 | `GET` | `/api/auth/me` | session | [Auth-Endpunkte](/docs/backend/auth-endpoints/) |
 | `PATCH` | `/api/auth/me` | session | [Auth-Endpunkte](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/sessions` | session | [Auth-Endpunkte](/docs/backend/auth-endpoints/) |
-| `DELETE` | `/api/auth/sessions` | session | Widerruft jede andere Sitzung |
+| `DELETE` | `/api/auth/sessions` | session | Widerruft jede Sitzung, auch diese |
 | `DELETE` | `/api/auth/sessions/:id` | session | Widerruft eine Sitzung |
 | `POST` | `/api/auth/forgot-password` | none | [Authentifizierung](/docs/backend/authentication/) |
 | `POST` | `/api/auth/reset-password` | none (ein Reset-Token) | [Authentifizierung](/docs/backend/authentication/) |
 | `POST` | `/api/auth/change-password` | session | [Authentifizierung](/docs/backend/authentication/) |
-| `POST` | `/api/auth/change-email` | session | Sendet einen Bestätigungslink an die neue Adresse – [Ändern einer E-Mail-Adresse](/docs/backend/auth-endpoints/#changing-an-email-address) |
+| `POST` | `/api/auth/change-email` | session | Erfordert das aktuelle Passwort. Sendet einen Bestätigungslink an die neue Adresse – [Ändern einer E-Mail-Adresse](/docs/backend/auth-endpoints/#changing-an-email-address) |
 | `POST` | `/api/auth/confirm-email-change` | none (ein Link-Token) | Überträgt das Konto auf die neue Adresse – [Ändern einer E-Mail-Adresse](/docs/backend/auth-endpoints/#changing-an-email-address) |
 | `POST` | `/api/auth/send-verification` | session | [Authentifizierung](/docs/backend/authentication/) |
 | `GET` | `/api/auth/verify-email` | none (ein Verifizierungstoken) | [Authentifizierung](/docs/backend/authentication/) |
@@ -105,8 +111,9 @@ Präfix ein einziges `404 NO_TABLES` aus. Siehe [Nur Backend](/docs/getting-star
 | `POST` | `/api/auth/anonymous/link` | session (ein Gast) | Wandelt einen Gast in ein reguläres Konto um |
 | `POST` | `/api/auth/find-user` | session | Deaktiviert, außer bei `AUTH_ALLOW_USER_LOOKUP` – stellt eine Angriffsfläche für Aufzählung (Enumeration) dar |
 | `POST` | `/api/auth/:provider` | none | Einer pro konfiguriertem OAuth/OIDC-Provider |
-| `POST` | `/api/auth/link/:provider` | session | Verknüpft einen Provider mit dem angemeldeten Konto |
-| `POST` | `/api/auth/mfa/enroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/link/:provider/start` | session | Body `{ password? }`, antwortet mit `{ linkProof, expiresAt }` für die Verknüpfung darunter — [Auth-Endpunkte](/docs/backend/auth-endpoints/) |
+| `POST` | `/api/auth/link/:provider` | session | Verknüpft einen Provider mit dem angemeldeten Konto. Erfordert den `linkProof` von `/start` oder, ohne Passwort, eine Anmeldung innerhalb der letzten 10 Minuten |
+| `POST` | `/api/auth/mfa/enroll` | session | Der erste Faktor erfordert das aktuelle `password` — [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `POST` | `/api/auth/mfa/verify` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/mfa/factors` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `DELETE` | `/api/auth/mfa/unenroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
@@ -115,7 +122,7 @@ Präfix ein einziges `404 NO_TABLES` aus. Siehe [Nur Backend](/docs/getting-star
 | `POST` | `/api/auth/mfa/challenge/verify` | none (eine Challenge-ID) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/scopes` | session | Jeder Scope, den dieses Backend kennt, und diejenigen, über die der Aufrufer verfügt – [Rollen und Scopes](/docs/backend/roles-and-scopes/) |
 | `GET` | `/api/auth/keys` | session (ein Konto) | Die eigenen [persönlichen Schlüssel](/docs/backend/api-keys/#personal-keys) des Aufrufers |
-| `POST` | `/api/auth/keys` | session (ein Konto) | Der Klartextschlüssel wird nur einmal zurückgegeben. `403 PERSONAL_KEYS_DISABLED`, es sei denn, die Auth-Tabelle setzt `auth.personalKeys` |
+| `POST` | `/api/auth/keys` | session (ein Konto) | Erfordert eine Anmeldung innerhalb der letzten 10 Minuten oder das aktuelle `password`. Der Klartextschlüssel wird nur einmal zurückgegeben. `403 PERSONAL_KEYS_DISABLED`, es sei denn, die Auth-Tabelle setzt `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (ein Konto) | Widerruft einen der eigenen Schlüssel des Aufrufers |
 | `GET` | `/.well-known/jwks.json` | none | Das öffentliche JWKS, wenn [asymmetrisches Signieren](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) konfiguriert ist |
 
@@ -183,8 +190,8 @@ eine Tabelle beschränkter Schlüssel erreicht hiervon nichts. Siehe [Rollen und
 | `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Wendet einen Reconcile-Plan nur an, wenn dessen `digest` mit dem gesendeten `confirm` übereinstimmt |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Introspektiert PostgreSQL erneut und lädt REST, Realtime, OpenAPI, Speicherrichtlinien, Webhooks, Rollen und geplante Jobs direkt ohne Neustart neu |
 | `GET` | `/api/admin/db/tables` | `database:read` | Listet Benutzer-PostgreSQL-Tabellen mit Spalten, Indizes, RLS-Policies und `cora.table_meta`-Overlays auf |
-| `POST` | `/api/admin/db/tables` | `database:write` | Erstellt eine PostgreSQL-Tabelle mit optionalen anfänglichen RLS-Policies und Metadaten (`dryRun: true` liefert eine SQL-Vorschau), lädt anschließend live neu |
-| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Benennt eine Tabelle um, schaltet Row Level Security um (`rlsEnabled`) oder aktualisiert `cora.table_meta` API-Overlay-Einstellungen (`meta`: nur die gesendeten Schlüssel ändern sich; `null`, `[]` oder `{}` leert einen Wert), lädt anschließend live neu |
+| `POST` | `/api/admin/db/tables` | `database:write` | Erstellt eine PostgreSQL-Tabelle mit optionalen anfänglichen RLS-Policies und Metadaten (`dryRun: true` liefert eine SQL-Vorschau), lädt anschließend live neu. `meta` für eine im Code deklarierte Tabelle ergibt `409` |
+| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Benennt eine Tabelle um, schaltet Row Level Security um (`rlsEnabled`) oder aktualisiert `cora.table_meta` API-Overlay-Einstellungen (`meta`: nur die gesendeten Schlüssel ändern sich; `null`, `[]` oder `{}` leert einen Wert), lädt anschließend live neu. `meta` für eine im Code deklarierte Tabelle ergibt `409`: Ihre Einstellungen stehen in der Deklaration |
 | `DELETE` | `/api/admin/db/tables/:table` | `database:write` | Löscht eine PostgreSQL-Tabelle (erfordert `{ confirm: "<table>" }`, es sei denn, `dryRun: true` ist gesetzt) |
 | `POST` | `/api/admin/db/tables/:table/columns` | `database:write` | Fügt einer PostgreSQL-Tabelle eine Spalte hinzu und lädt live neu |
 | `PATCH` | `/api/admin/db/tables/:table/columns/:column` | `database:write` | Ändert eine Spalte (Umbenennung, Typ, Nullable-Status, Standardwert) und lädt live neu |

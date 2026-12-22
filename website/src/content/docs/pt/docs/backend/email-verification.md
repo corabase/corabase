@@ -1,5 +1,5 @@
 ---
-sourceHash: a636c0e2f47b6493
+sourceHash: 251114bfb7435f06
 title: Verificação de e-mail
 sidebar_label: Verificação de e-mail
 description: "Como uma conta comprova seu endereço de e-mail: o link enviado no registro, o que segui-lo mantém e remove, e o registro confirm-first com requireEmailVerification."
@@ -27,8 +27,7 @@ removeu uma. O CMS pede a senha antes de verificar.
 
 ## Registro confirm-first
 
-`auth.requireEmailVerification: true` (ou `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) altera duas
-coisas:
+`auth.requireEmailVerification: true` (ou `AUTH_REQUIRE_EMAIL_VERIFICATION=true`) altera três coisas:
 
 - `POST /api/auth/register` não conecta ninguém. Ele responde `200 { confirmationRequired: true }`
   independentemente de o endereço já ter uma conta, no mesmo tempo, então
@@ -38,6 +37,7 @@ coisas:
   e somente depois que a senha estiver correta, então a resposta não revela a ninguém além do
   titular da senha que o endereço não está confirmado. Ela envia o link novamente, no
   máximo uma vez por minuto.
+- `POST /api/auth/anonymous/link`, com o qual um convidado se torna uma conta, responde como `register` e envia o link. O convidado mantém sua sessão e suas linhas, e se torna a conta quando o link é seguido. Pedir de novo substitui o link.
 
 Quem se registrou segue o link e informa sua senha
 (`POST /api/auth/verify-email { token, password }`), o que verifica o endereço
@@ -51,20 +51,20 @@ não verificou o endereço), o usuário entra com seu método existente e chama 
 endpoint explícito de vinculação:
 
 ```http
+POST /api/auth/link/google/start
+Authorization: Bearer <access token>
+
+{ "password": "..." }
+
 POST /api/auth/link/google
 Authorization: Bearer <access token>
 
-{ "idToken": "..." }
+{ "idToken": "...", "linkProof": "..." }
 ```
 
-A vinculação enquanto autenticado intencionalmente **não** exige um e-mail
-verificado, e não exige que os e-mails coincidam — o endereço do Google de um
-usuário frequentemente não é o endereço dele no aplicativo. A assimetria é
-deliberada: no login, o e-mail do provedor é a única evidência que vincula a
-identidade recebida a uma conta, enquanto aqui o solicitante já comprovou a posse
-da conta por possuir uma sessão válida. Retorna `409 IDENTITY_ALREADY_LINKED` se
-essa identidade do provedor pertencer a outro usuário, e é idempotente se já
-estiver vinculada ao solicitante.
+A primeira chamada responde com o `linkProof` que a segunda recebe. Uma conta sem senha a dispensa, e precisa ter feito login nos últimos 10 minutos.
+
+A vinculação enquanto autenticado intencionalmente **não** exige um e-mail verificado, e não exige que os e-mails coincidam — o endereço do Google de um usuário frequentemente não é o endereço dele no aplicativo. A assimetria é deliberada: no login, o e-mail do provedor é a única evidência que vincula a identidade recebida a uma conta, enquanto aqui o solicitante já comprovou a posse da conta com uma sessão e a senha. Retorna `409 IDENTITY_ALREADY_LINKED` se essa identidade do provedor pertencer a outro usuário, e é idempotente se já estiver vinculada ao solicitante.
 
 #### A direção inversa
 

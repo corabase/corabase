@@ -1,5 +1,5 @@
 ---
-sourceHash: 920c1083e8ac6c31
+sourceHash: f796880ebc23aab6
 title: "Autenticación multifactor"
 sidebar_label: "Autenticación multifactor"
 description: "Factores TOTP con el SDK de Corabase: registrar uno, el segundo paso de un inicio de sesión, los códigos de recuperación y quitar un factor."
@@ -11,12 +11,15 @@ Factores TOTP — una aplicación de autenticación — más el desafío que ele
 
 ```typescript
 const { factor, totp, recoveryCodes } = await client.auth.mfa.enroll({
-    friendlyName: "Phone"
+    friendlyName: "Phone",
+    password             // the account's current one, for its first factor
 });
 
 showQrCode(totp.uri);        // otpauth://… — what the authenticator scans
 if (recoveryCodes) showRecoveryCodes(recoveryCodes);
 ```
+
+El primer factor requiere la contraseña actual de la cuenta o, en una cuenta sin ella, un inicio de sesión en los últimos 10 minutos. Si no, la llamada se rechaza con `REAUTHENTICATION_REQUIRED` (403), y `details.needs` dice cuál: `password` o `recent_sign_in`. Otro factor requiere una sesión `aal2` y ninguna contraseña.
 
 **Muestra los códigos de recuperación una sola vez y nunca más.** Solo se almacenan sus hashes, por lo que nada podrá mostrarlos más tarde. Vienen con el
 primer factor de la cuenta. Añadir otro factor conserva los códigos que la

@@ -1,5 +1,5 @@
 ---
-sourceHash: dad3353bd5a55dbd
+sourceHash: 5bf9f6e85e6bee6a
 title: "Ricetta: Integrazione webhook"
 sidebar_label: Webhooks
 description: Usa gli hook di tabella per inviare webhook a servizi esterni quando i dati cambiano, senza mantenere aperta la transazione di scrittura.
@@ -116,7 +116,7 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 
 Mantieni il dispatcher fuori dal file della tabella stesso. `backend/schema` viene caricato da ogni comando che legge lo schema — `cora db push`, `generate-sdk`, `doctor` — e un dispatcher istanziato in cima al file verrebbe creato da ciascuno di essi. Collegalo dove viene creato il backend, come mostrato sopra.
 
-Un crash o un deploy tra il commit e la consegna comporterà la perdita dell'evento. Ogni webhook ha la propria coda, quindi un ricevitore offline ritarderà solo le proprie consegne, mai quelle di un altro webhook. La coda di ciascun webhook può contenere al massimo 10.000 consegne in attesa; quando è piena, una nuova consegna viene rifiutata e segnalata a `onDelivery` con `success: false`, `statusCode: 0`, `attemptNumber: 0` e `responseBody: "queue full"`, e il log del server lo segnalerà una volta. Chiama `await dispatcher.flush(10_000)` allo spegnimento: attende ciò che è in coda e si risolve in `false` se il tempo a disposizione si esaurisce prima, poiché un ricevitore offline può trattenere ciascuna delle sue consegne per un massimo di circa 36 secondi di tentativi.
+Un crash o un deploy tra il commit e la consegna comporterà la perdita dell'evento. Ogni webhook ha la propria coda, quindi un ricevitore offline ritarderà solo le proprie consegne, mai quelle di un altro webhook. La coda di ciascun webhook può contenere al massimo 10.000 consegne in attesa; quando è piena, una nuova consegna viene rifiutata e segnalata a `onDelivery` con `success: false`, `statusCode: 0`, `attemptNumber: 0` e `responseBody: "queue full"`, e il log del server lo segnalerà una volta. Il server concede ai webhook creati in Studio fino a cinque secondi per finire quando si arresta. Un dispatcher che costruisci tu va terminato da te: chiama `await dispatcher.flush(10_000)` allo spegnimento: attende ciò che è in coda e si risolve in `false` se il tempo a disposizione si esaurisce prima, poiché un ricevitore offline può trattenere ciascuna delle sue consegne per un massimo di circa 36 secondi di tentativi.
 
 ### Cosa riceve il destinatario
 
@@ -130,6 +130,21 @@ Ogni consegna è una `POST` con un body JSON e questi header:
 | `X-Webhook-Attempt` | Il numero del tentativo corrente, a partire da `1` |
 | `X-Webhook-Signature` | `sha256=` e l'HMAC-SHA256 esadecimale del body grezzo, con chiave il `secret` del webhook (solo se configurato) |
 
+Il corpo dice che cosa è cambiato:
+
+```json
+{
+  "type": "UPDATE",
+  "table": "orders",
+  "record": { "id": 42, "status": "paid" },
+  "old_record": { "id": 42, "status": "new" },
+  "schema": "public",
+  "timestamp": "2026-12-22T09:14:00.000Z"
+}
+```
+
+`old_record` c'è solo per un `UPDATE`.
+
 Le consegne sono at-least-once (almeno una volta): un ricevitore che risponde troppo lentamente, o un worker che si arresta in modo anomalo dopo la `POST`, comporta che la stessa consegna arrivi nuovamente. Esegui la deduplicazione su `X-Webhook-Delivery` e verifica la firma sul body esattamente come è stato ricevuto — prima di effettuarne il parsing:
 
 ```typescript
@@ -141,6 +156,15 @@ export function isSignedByCorabase(rawBody: string, header: string | null, secre
     return received.length === expected.length && timingSafeEqual(received, expected);
 }
 ```
+
+### Webhook creati in Studio
+
+La vista **Webhooks** di Studio fa le stesse consegne senza codice. Un webhook lì nomina una tabella, o «All tables» (`*`), cioè tutte le tue tabelle. Utenti, sessioni, chiavi API e le altre tabelle di Corabase vengono inviati solo a un webhook che le nomina. Due cose da sapere prima di scegliere «All tables»:
+
+- Se il ricevitore riscrive nella tua API, ogni consegna causa la successiva. Nomina invece le tabelle di cui deve essere informato.
+- Ogni scrittura legge prima la riga archiviata, per riempire `old_record`.
+
+Una registrazione o un accesso tramite provider scrive l'utente direttamente, quindi non invia alcun webhook. Usa per questo gli [hook di autenticazione](/docs/backend/authentication/), come `afterUserCreate`.
 
 ### Chiamare direttamente un endpoint
 

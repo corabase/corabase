@@ -1,5 +1,5 @@
 ---
-sourceHash: a3b2b661d4a22e12
+sourceHash: 1a6f0b9d40f93cf1
 title: Funções Personalizadas
 sidebar_label: Funções Personalizadas
 description: Adicione endpoints de API Hono personalizados junto às suas rotas CRUD do Corabase. Descoberta automática a partir de um diretório, com acesso total à instância do backend.
@@ -218,7 +218,7 @@ export default defineFunction((app) => {
 });
 ```
 
-`getUser` retorna um objeto restrito: `uid` é uma string e `roles` é sempre um array, independentemente do método de autenticação utilizado pelo chamador. `getUserId(c)` e `getRoles(c)` são atalhos. `getScopes(c)` é tudo o que o chamador pode fazer, na forma de strings de [escopo](/docs/backend/roles-and-scopes/): para uma pessoa, o plano de dados, os escopos do próprio app e os escopos das suas roles; para uma chave de API, exatamente o que a chave contém.
+`getUser` retorna um objeto restrito: `uid` é uma string e `roles` é sempre um array, independentemente do método de autenticação utilizado pelo chamador. O endereço é o atual da conta, e os claims personalizados do token estão nele, também quando um administrador age como esse usuário. `getUserId(c)` e `getRoles(c)` são atalhos. `getScopes(c)` é tudo o que o chamador pode fazer, na forma de strings de [escopo](/docs/backend/roles-and-scopes/): para uma pessoa, o plano de dados, os escopos do próprio app e os escopos das suas roles; para uma chave de API, exatamente o que a chave contém.
 
 ### A conta do chamador
 
@@ -388,7 +388,7 @@ Os valores são os do Postgres, com dois formatados como `/api/data` os formata:
 A instrução é executada na própria transação do chamador, como a role restrita `cora_user` com a identidade dele — a transação que o driver com escopo de usuário abre — de modo que as regras de `rls` das suas tabelas decidem cada linha, exatamente como fazem para o SDK. Uma consulta que solicita todas as linhas obtém as do chamador.
 
 - **Somente leitura por padrão.** Passe `{ write: true }` para inserir, atualizar ou excluir; as políticas de inserção e atualização ainda se aplicam.
-- **O texto da consulta é seu; os valores vão em `params`** (`$1`, `$2`, …). A identidade do chamador reside nas configurações de transação, que o SQL pode alterar; portanto, uma instrução que poderia fazê-lo — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, mais de uma instrução — é recusada com `400 SQL_NOT_ALLOWED` antes de ser executada. Interpolar entradas do usuário no texto é como essa proteção seria testada; não faça isso.
+- **O texto da consulta é seu; os valores vão em `params`** (`$1`, `$2`, …). A identidade do chamador reside nas configurações de transação, que o SQL pode alterar; portanto, uma instrução que poderia fazê-lo — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, mais de uma instrução — é recusada com `400 SQL_NOT_ALLOWED` antes de ser executada. O mesmo vale para um texto que o Corabase não consegue ler exatamente como o Postgres leria. Interpolar entradas do usuário no texto é como essa proteção seria testada; não faça isso.
 - **O que ele compartilha com o SDK.** As políticas e três regras que o Postgres mantém para ambos: uma [view materializada](/docs/collections/views/#materialized-views) serve suas linhas apenas para suas `roles`, uma linha de uma tabela que declara `tenant` não pode ser movida para outro tenant, exceto por um chamador com `bypassRoles` (`TENANT_IMMUTABLE`), e as próprias funções do servidor (`cora.record_history`, `cora.enqueue_job`) são recusadas. Uma coluna que o chamador não pode ler — `.private()` ou um `.access({ read })` do qual ele não dispõe — é removida das linhas, assim como a API a remove, quando for uma referência simples à coluna (`SELECT *`, `password_hash AS h`); um valor *computado* a partir dela (`md5(password_hash)`) não é reconhecido, portanto não faça computações a partir dele.
 - **O que ele não compartilha.** `beforeQuery` e `afterRead`, validação, hooks de salvamento e histórico residem no Node e não são executados.
 

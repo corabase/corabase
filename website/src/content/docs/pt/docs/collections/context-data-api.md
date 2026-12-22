@@ -1,5 +1,5 @@
 ---
-sourceHash: 01f61888e06fe309
+sourceHash: db17cd71cc4ad0a7
 title: A API context.data
 sidebar_label: API context.data
 description: Leia e escreva em outras tabelas a partir de um table hook com context.data — seus métodos, os privilégios com os quais é executado, semântica de transações e a conexão que um hook mantém.
@@ -163,9 +163,11 @@ Portanto, a escrita disparadora e tudo o que seus hooks escreveram são comitado
 - Um hook mantém a transação aberta enquanto é executado, de modo que um hook lento significa um lock retido e uma conexão do pool ocupada — tanto no `beforeSave` e `beforeDelete` quanto nos hooks `after`. Consulte [Um hook mantém uma conexão](#um-hook-mantém-uma-conexão).
 - Uma escrita com `context.data` também executa os hooks da tabela de destino, portanto um `afterSave` que atualiza sua própria linha executará a si mesmo novamente. Escritas aninhadas com mais de 16 níveis de profundidade são recusadas com **500 `CALLBACK_RECURSION`**, identificando o hook e a tabela, e toda a escrita sofre rollback. Torne essa escrita condicional, como no exemplo abaixo.
 
-Deixe uma falha lançar um erro quando a escrita disparadora não deva prosseguir após ela. Trate o erro com `catch` quando ela deva prosseguir, mas apenas em torno de uma **escrita** com `context.data`: uma criação, atualização ou exclusão recusada pelo banco de dados (violação de chave única ou estrangeira, uma trigger) é desfeita isoladamente, e o restante é comitado.
+Deixe uma falha lançar um erro quando a escrita disparadora não deva prosseguir após ela. Trate o erro com `catch` quando ela deva prosseguir, mas apenas em torno de uma **escrita** com `context.data`: uma criação, atualização ou exclusão recusada, pelo banco de dados (violação de chave única ou estrangeira, uma trigger) ou por um hook da própria tabela, é desfeita isoladamente: sua linha, seu histórico, seus jobs, seus webhooks e seus eventos em tempo real. O restante é comitado.
 
-Qualquer outra instrução que falhe na transação da escrita — uma consulta (lookup), a leitura que um update ou delete faz para encontrar sua linha (um id incompatível com a coluna de chave), o enfileiramento de um job recusado pelo banco de dados — aborta essa transação no Postgres, e capturar o erro em JavaScript não desfaz isso. A escrita é recusada com **500 `TRANSACTION_ABORTED`** e nada é armazenado, em vez de responder com sucesso para uma escrita que sofreu rollback. Deixe essa falha lançar uma exceção ou verifique a condição antes de executar a instrução.
+As escritas que um hook inicia juntas, como com `Promise.all`, são executadas uma após a outra, e uma que falha não desfaz as demais. Não faça uma delas esperar por outra: nenhuma poderia terminar, e após um minuto a segunda é recusada com **500 `WRITES_WAIT_FOR_EACH_OTHER`**.
+
+Qualquer outra instrução que falhe na transação da escrita — uma consulta (lookup), o enfileiramento de um job recusado pelo banco de dados — aborta essa transação no Postgres, e capturar o erro em JavaScript não desfaz isso. A escrita é recusada com **500 `TRANSACTION_ABORTED`** e nada é armazenado, em vez de responder com sucesso para uma escrita que sofreu rollback. Deixe essa falha lançar uma exceção ou verifique a condição antes de executar a instrução.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

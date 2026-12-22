@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef7d3cb95489b4e
+sourceHash: 591aba23fe9a2488
 title: Relaciones
 sidebar_label: Relaciones
 description: "Vincula tablas con rel.belongsTo, hasOne, hasMany, manyToMany y via: claves foráneas vinculadas o derivadas, tablas de unión con columnas _pivot, reglas de eliminación, reglas de nomenclatura y uniones de múltiples saltos."
@@ -156,6 +156,10 @@ La columna `sourceKey` debe ser única: un enlace que apunte a varias filas de o
 
 `manyToMany` vincula filas a través de una tabla de unión que Corabase crea, con su propia seguridad a nivel de fila. Eliminar un enlace borra la fila de la unión, nunca el destino.
 
+Un vínculo pertenece a la fila cuya relación lo contiene. Añadir uno, editar su `_pivot` o quitarlo, mediante `projects/1/members` o como parte de un `PATCH` del proyecto, es una actualización del proyecto: exige el derecho a actualizarlo, y ejecuta los hooks de guardado, los sellos de actualización, el webhook y el evento en tiempo real del proyecto. Un `beforeSave` que lanza un error rechaza el vínculo. Los hooks del destino solo se ejecutan cuando se crea o se escribe el propio destino, así que quitar un vínculo nunca ejecuta sus hooks de eliminación.
+
+Un vínculo a una fila que no puedes ver se guarda; un id que no existe se rechaza.
+
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
 import { users } from "./users";
@@ -271,6 +275,8 @@ Una cadena puede pasar a través de una tabla que la lectura ya contenga — un 
 | `"set default"` | Establecer la columna de clave foránea en su valor por defecto |
 
 Cuando `onDelete` no está configurado, un `belongsTo` que admite nulos vacía el puntero (`set null`), uno `NOT NULL` rechaza la eliminación (`restrict`) y un enlace `manyToMany` se elimina con cualquiera de las filas (`cascade`). `NOT NULL` indica que una fila no puede existir sin su padre; no indica que eliminar el padre deba eliminar la fila. Solicita `"cascade"` cuando eso sea lo que buscas: es el único valor que elimina filas que no especificaste.
+
+Postgres aplica estas reglas por sí mismo, y Corabase no ve las filas que tocan. No ejecutan hooks, no registran historial ni envían webhooks. Elimina antes las filas a través de la API cuando eso importe.
 
 ## Nombres
 

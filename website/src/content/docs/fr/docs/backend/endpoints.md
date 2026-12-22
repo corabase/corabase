@@ -1,5 +1,5 @@
 ---
-sourceHash: 06f8a34ca63c1aa1
+sourceHash: bbe2811d0daa87d1
 title: Index des points de terminaison
 sidebar_label: Index des points de terminaison
 description: Toutes les routes HTTP montées par un backend Corabase — données, authentification, stockage, administration, méta — avec les conditions d'accès (gates) de chacune et la page associée.
@@ -42,10 +42,20 @@ Généré par table, de sorte que les chemins utilisent vos slugs plutôt qu'une
 | `PATCH` | `/api/data/:slug/bulk` | RLS | Mettre à jour plusieurs lignes par identifiant — [API REST](/docs/backend/api/) |
 | `POST` | `/api/data/:slug/bulk/delete` | RLS | Supprimer plusieurs lignes par identifiant — [API REST](/docs/backend/api/) |
 | `POST` | `/api/data/_batch` | RLS | Écriture multi-tables dans une seule transaction — [Écriture via REST](/docs/backend/writes/#cross-table-batches) |
+| `GET` | `/api/data/:parent/:parentId/*` | RLS | Les lignes d'une relation, ou l'une d'elles, sous une ligne que l'appelant peut lire — [Routes imbriquées](/docs/backend/api/#nested-routes) |
+| `GET` | `/api/data/:parent/:parentId/*/count` | RLS | Combien de lignes compte cette relation |
+| `POST` | `/api/data/:parent/:parentId/*` | RLS | Crée une ligne dans la relation, ou en lie une |
+| `POST` | `/api/data/:parent/:parentId/*/query` | RLS | La liste imbriquée, paramètres de requête dans le corps |
+| `POST` | `/api/data/:parent/:parentId/*/count` | RLS | Le décompte imbriqué, paramètres de requête dans le corps |
+| `PATCH` | `/api/data/:parent/:parentId/*` | RLS | Met à jour une ligne de la relation, ou les colonnes propres à son lien |
+| `PUT` | `/api/data/:parent/:parentId/*` | RLS | Alias obsolète de ce `PATCH` |
+| `DELETE` | `/api/data/:parent/:parentId/*` | RLS | Supprime une ligne de la relation ; sur une many-to-many, retire le lien |
 | `GET` | `/api/data/:slug/:id/history` | RLS | [Historique des entités](/docs/backend/history/) |
 | `POST` | `/api/data/:slug/:id/history/:historyId/revert` | RLS | [Historique des entités](/docs/backend/history/) |
 
-`:id` est la clé de la ligne. Sur une table avec une clé composite, il s'agit de la valeur de chaque colonne clé, dans l'ordre de la clé, jointe par `:::` (chaque partie étant encodée dans l'URL) : une table dont la clé est `(agency_id, id)` adresse une ligne sous la forme `/api/data/proposals/<agency_id>:::<id>`. Une adresse contenant un nombre incorrect de parties est rejetée avec l'erreur `400 COMPOSITE_KEY_ADDRESS`, mentionnant les colonnes clés.
+`:id` est la clé de la ligne. Sur une table avec une clé composite, il s'agit de la valeur de chaque colonne clé, dans l'ordre de la clé, jointe par `:::` (chaque partie étant encodée dans l'URL) : une table dont la clé est `(agency_id, id)` adresse une ligne sous la forme `/api/data/proposals/<agency_id>:::<id>`. Une adresse contenant un nombre incorrect de parties est rejetée avec l'erreur `400 COMPOSITE_KEY_ADDRESS`, mentionnant les colonnes clés. Quand une partie contient `:::` ou finit par un deux-points, commencez l'adresse par `:::` et écrivez dans les parties `~` comme `~0` et `:` comme `~1` : la clé `("a:", "b")` est `:::a~1:::b`.
+
+Une ligne dont la clé est le nom d'une route, comme `count`, n'a pas d'adresse à elle. Lisez-la avec un filtre sur la clé : `?id=eq.count`.
 
 Le comptage et l'agrégation sont des routes à part entière, enregistrées avant `/:id` pour éviter qu'`aggregate` ne soit interprété comme un identifiant d'entité. `?select=` et `?groupBy=` sont leurs paramètres, et `select` est requis sur `/aggregate`.
 
@@ -65,12 +75,12 @@ Un projet qui ne déclare aucune table et n'en inspecte aucune sert ce préfixe 
 | `GET` | `/api/auth/me` | session | [Points de terminaison d'authentification](/docs/backend/auth-endpoints/) |
 | `PATCH` | `/api/auth/me` | session | [Points de terminaison d'authentification](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/sessions` | session | [Points de terminaison d'authentification](/docs/backend/auth-endpoints/) |
-| `DELETE` | `/api/auth/sessions` | session | Révoque toutes les autres sessions |
+| `DELETE` | `/api/auth/sessions` | session | Révoque toutes les sessions, celle-ci comprise |
 | `DELETE` | `/api/auth/sessions/:id` | session | En révoque une |
 | `POST` | `/api/auth/forgot-password` | none | [Authentification](/docs/backend/authentication/) |
 | `POST` | `/api/auth/reset-password` | none (un jeton de réinitialisation) | [Authentification](/docs/backend/authentication/) |
 | `POST` | `/api/auth/change-password` | session | [Authentification](/docs/backend/authentication/) |
-| `POST` | `/api/auth/change-email` | session | Envoie un lien de confirmation à la nouvelle adresse — [Changer d'adresse e-mail](/docs/backend/auth-endpoints/#changing-an-email-address) |
+| `POST` | `/api/auth/change-email` | session | Demande le mot de passe actuel. Envoie un lien de confirmation à la nouvelle adresse — [Changer d'adresse e-mail](/docs/backend/auth-endpoints/#changing-an-email-address) |
 | `POST` | `/api/auth/confirm-email-change` | none (un jeton de lien) | Bascule le compte sur la nouvelle adresse — [Changer d'adresse e-mail](/docs/backend/auth-endpoints/#changing-an-email-address) |
 | `POST` | `/api/auth/send-verification` | session | [Authentification](/docs/backend/authentication/) |
 | `GET` | `/api/auth/verify-email` | none (un jeton de vérification) | [Authentification](/docs/backend/authentication/) |
@@ -88,8 +98,9 @@ Un projet qui ne déclare aucune table et n'en inspecte aucune sert ce préfixe 
 | `POST` | `/api/auth/anonymous/link` | session (un invité) | Transforme un invité en compte |
 | `POST` | `/api/auth/find-user` | session | Désactivé sauf si `AUTH_ALLOW_USER_LOOKUP` — il s'agit d'une surface d'énumération |
 | `POST` | `/api/auth/:provider` | none | Un par fournisseur OAuth/OIDC configuré |
-| `POST` | `/api/auth/link/:provider` | session | Associe un fournisseur au compte connecté |
-| `POST` | `/api/auth/mfa/enroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/link/:provider/start` | session | Corps `{ password? }`, répond `{ linkProof, expiresAt }` pour la liaison ci-dessous — [Endpoints d'authentification](/docs/backend/auth-endpoints/) |
+| `POST` | `/api/auth/link/:provider` | session | Associe un fournisseur au compte connecté. Demande le `linkProof` de `/start` ou, sans mot de passe, une connexion datant de moins de 10 minutes |
+| `POST` | `/api/auth/mfa/enroll` | session | Le premier facteur demande le `password` actuel — [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `POST` | `/api/auth/mfa/verify` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/mfa/factors` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `DELETE` | `/api/auth/mfa/unenroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
@@ -98,7 +109,7 @@ Un projet qui ne déclare aucune table et n'en inspecte aucune sert ce préfixe 
 | `POST` | `/api/auth/mfa/challenge/verify` | none (un identifiant de challenge) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/scopes` | session | Tous les scopes connus de ce backend, et ceux détenus par l'appelant — [Rôles et scopes](/docs/backend/roles-and-scopes/) |
 | `GET` | `/api/auth/keys` | session (un compte) | Les [clés personnelles](/docs/backend/api-keys/#personal-keys) de l'appelant |
-| `POST` | `/api/auth/keys` | session (un compte) | La clé en clair n'est retournée qu'une seule fois. `403 PERSONAL_KEYS_DISABLED` sauf si la table d'authentification définit `auth.personalKeys` |
+| `POST` | `/api/auth/keys` | session (un compte) | Demande une connexion datant de moins de 10 minutes, ou le `password` actuel. La clé en clair n'est retournée qu'une seule fois. `403 PERSONAL_KEYS_DISABLED` sauf si la table d'authentification définit `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (un compte) | Révoque l'une des clés personnelles de l'appelant |
 | `GET` | `/.well-known/jwks.json` | none | Le JWKS public, lorsque la [signature asymétrique](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) est configurée |
 
@@ -162,8 +173,8 @@ Tout ce qui se trouve sous `/api/admin` nécessite un scope du plan d'administra
 | `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Applique un plan de réconciliation, uniquement si son `digest` correspond au `confirm` envoyé |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Ré-inspecte PostgreSQL et recharge REST, Realtime, OpenAPI, les politiques de stockage, les webhooks, les rôles et les tâches planifiées à chaud, sans redémarrage |
 | `GET` | `/api/admin/db/tables` | `database:read` | Liste les tables PostgreSQL utilisateur avec colonnes, index, politiques RLS et surcharges `cora.table_meta` |
-| `POST` | `/api/admin/db/tables` | `database:write` | Crée une table PostgreSQL avec d'éventuelles politiques RLS et métadonnées initiales (`dryRun: true` prévisualise le SQL), puis recharge à chaud |
-| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renomme une table, active/désactive le Row Level Security (`rlsEnabled`), ou met à jour les paramètres de surcharge API `cora.table_meta` (`meta` : seules les clés envoyées changent ; `null`, `[]` ou `{}` en efface une), puis recharge à chaud |
+| `POST` | `/api/admin/db/tables` | `database:write` | Crée une table PostgreSQL avec d'éventuelles politiques RLS et métadonnées initiales (`dryRun: true` prévisualise le SQL), puis recharge à chaud. `meta` pour une table déclarée dans le code donne `409` |
+| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renomme une table, active/désactive le Row Level Security (`rlsEnabled`), ou met à jour les paramètres de surcharge API `cora.table_meta` (`meta` : seules les clés envoyées changent ; `null`, `[]` ou `{}` en efface une), puis recharge à chaud. `meta` pour une table déclarée dans le code donne `409` : ses réglages sont dans la déclaration |
 | `DELETE` | `/api/admin/db/tables/:table` | `database:write` | Supprime une table PostgreSQL (requiert `{ confirm: "<table>" }` sauf si `dryRun: true`) |
 | `POST` | `/api/admin/db/tables/:table/columns` | `database:write` | Ajoute une colonne à une table PostgreSQL et recharge à chaud |
 | `PATCH` | `/api/admin/db/tables/:table/columns/:column` | `database:write` | Modifie une colonne (renommage, type, possibilité de valeurs nulles, valeur par défaut) et recharge à chaud |

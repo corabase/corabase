@@ -1,5 +1,5 @@
 ---
-sourceHash: 17072ccc3889ed35
+sourceHash: 62d11b38502e3c02
 title: Hooks de tabela
 sidebar_label: Hooks de tabela
 description: "Execute código no servidor em cada etapa do ciclo de vida de uma tabela com hooks: restrinja leituras, mascare campos, valide e complete gravações, reaja a salvamentos e exclusões e transforme colunas individuais."
@@ -118,11 +118,7 @@ export const tickets = defineTable("tickets", {
 - **Ele só pode restringir.** `filter` aceita os mesmos filtros de campo que uma
   consulta aceita; `logical` aceita um grupo `or`/`and` para um escopo como
   "meu, ou compartilhado comigo", ainda aplicado com AND como um todo.
-- **Ele é executado em todos os caminhos de leitura**: listagem, uma busca única
-  (get), contagem (count), agregação, busca textual, leitura vetorial, listagem de
-  caminho aninhado, a re-busca em tempo real por trás de um `.listen()` e as
-  linhas carregadas para uma relação ou um `?include=`, onde é o hook da tabela
-  de **destino** que se aplica.
+- **Ele é executado em todos os caminhos de leitura**: listagem, uma busca única (get), contagem (count), agregação, busca textual, leitura vetorial, listagem de caminho aninhado, a re-busca em tempo real por trás de um `.listen()` e as linhas carregadas para uma relação ou um `?include=`, onde é o hook da tabela de **destino** que se aplica. Em um caminho aninhado (`/tickets/2/labels`), o hook da linha acima também é executado: se ele oculta o ticket 2, o caminho responde como se o ticket não existisse, em leituras e escritas.
 - **Um filtro que não puder ser compilado recusa a requisição.** Informar uma
   coluna que a tabela não possui resulta em um 400, nunca em uma condição
   descartada.

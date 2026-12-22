@@ -1,5 +1,5 @@
 ---
-sourceHash: 0aa1643da63441ed
+sourceHash: 30ffeb97dd5c30e7
 title: Accesso da dispositivo
 sidebar_label: Accesso da dispositivo
 description: "Consenti a un terminale o a un altro dispositivo privo di browser di accedere tramite uno con browser: un codice breve, un link e l'approvazione di un utente autenticato. Il Device Authorization Grant di RFC 8628, come utilizzato da cora cloud login."
@@ -16,8 +16,9 @@ auth: {
 `verificationUrl` è una pagina della tua app. Viene aperta passando il codice come `?code=BCDF-GHJK` e, con l'utente autenticato, mostra i dettagli della richiesta permettendo di approvarla o rifiutarla:
 
 ```ts
+// password: what the person typed on this page. Leave it out right after a sign-in.
 const request = await client.auth.describeDeviceLogin(code);   // device name, IP, status
-await client.auth.approveDeviceLogin(request.userCode);        // or denyDeviceLogin
+await client.auth.approveDeviceLogin(request.userCode, { password });   // or denyDeviceLogin
 ```
 
 Il dispositivo avvia la procedura ed esegue il polling:
@@ -48,7 +49,7 @@ for (;;) {
 
 Cosa garantisce la sicurezza:
 
-- **L'approvazione richiede una sessione attiva** e il dispositivo ottiene quell'account. Mostra sulla pagina il codice, il nome del dispositivo e l'origine della richiesta, e consiglia di approvare solo un codice mostrato dal proprio dispositivo: l'attacco tipico contro questo flusso consiste in un malintenzionato che invia a qualcuno un link per approvare il dispositivo del malintenzionato stesso.
+- **L'approvazione richiede una sessione attiva** e un accesso negli ultimi 10 minuti o la password attuale (altrimenti `403 REAUTHENTICATION_REQUIRED`). Il dispositivo ottiene quell'account. Mostra sulla pagina il codice, il nome del dispositivo e l'origine della richiesta, e consiglia di approvare solo un codice mostrato dal proprio dispositivo: l'attacco tipico contro questo flusso consiste in un malintenzionato che invia a qualcuno un link per approvare il dispositivo del malintenzionato stesso.
 - **Il secondo fattore viene mantenuto.** Un account con un fattore verificato può approvare solo da una sessione `aal2`, e la sessione del dispositivo eredita il livello della sessione che l'ha approvata.
 - **Dieci minuti, deciso una sola volta, rilasciato una sola volta.** Il codice del dispositivo viene memorizzato sotto forma di hash in `cora.auth_device_logins`, inaccessibile al ruolo RLS.
 - **Un'approvazione termina insieme alle sessioni dell'account.** Finché il dispositivo non la recupera, un'approvazione è una credenziale. La disconnessione da tutte le sessioni, una modifica o reimpostazione della password e la prima verifica di un indirizzo non verificato da parte del proprietario terminano ciascuna ogni sessione; un'approvazione effettuata prima di tali eventi non restituisce nulla al dispositivo (`invalid_grant`): dovrà ripartire da capo.

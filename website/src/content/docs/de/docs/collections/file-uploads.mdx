@@ -1,5 +1,5 @@
 ---
-sourceHash: 1b81667703774b15
+sourceHash: e7c1e419f965650f
 title: Datei-Upload-Felder
 sidebar_label: Datei-Uploads
 description: "Wie das CMS eine col.storage()-Spalte als Upload-Feld darstellt: die Regeln, die der Server für die Spalte erzwingt, die reinen Browser-Funktionen, die customizeTable hinzufügt, Einzel- und Mehrdatei-Felder und was mit gespeicherten Dateien passiert."
@@ -101,17 +101,10 @@ fügt ein Steuerelement hinzu, das das Feld leert.
 
 ## Was der Server prüft
 
-`accept` und `maxBytes` werden vom Server anhand dessen erzwungen, **wo die Datei
-abgelegt wird**. Der `path` einer Spalte ist der Ort, an den ihre Dateien gelangen,
-daher gelten dort auch ihre Beschränkungen: Jeder Upload, dessen Schlüssel eine Datei
-direkt unter diesem Pfad ist, muss diese erfüllen – sei es über das CMS,
-`client.storage.putObject`, einen fortsetzbaren Upload, den Storage-Browser des
-Studios oder `curl`, unabhängig davon, ob die Spalte angegeben wird oder nicht, im
-Bucket der Spalte selbst. Platzhalter entsprechen dem, was das CMS einsetzen würde:
-`{id}`, `{rand}`, `{file}` und Ähnliches stehen für ein einzelnes Pfadsegment, `{path}`
-für eine beliebige Anzahl. Der Pfad einer Spalte mit `public: true` liegt unter `public/`.
+`accept` und `maxBytes` werden vom Server anhand dessen erzwungen, **wo die Datei abgelegt wird**. Der `path` einer Spalte ist der Ort, an den ihre Dateien gelangen, daher gelten dort auch ihre Beschränkungen: Jeder Upload, dessen Schlüssel eine Datei direkt unter diesem Pfad ist, muss diese erfüllen – sei es über das CMS, `client.storage.putObject`, einen fortsetzbaren Upload, den Storage-Browser des Studios oder `curl`, unabhängig davon, ob die Spalte angegeben wird oder nicht, im Bucket der Spalte selbst. Platzhalter entsprechen dem, was das CMS einsetzen würde: `{id}`, `{rand}`, `{file}` und Ähnliches stehen für ein einzelnes Pfadsegment, `{path}` für eine beliebige Anzahl und `{propertyKey}` für den eigenen Schlüssel der Spalte. Der Pfad einer Spalte mit `public: true` liegt unter `public/`.
 
-- Mehrere Spalten, die denselben Pfad teilen: Eine Datei, die von einer davon akzeptiert wird, wird akzeptiert.
+- Mehrere Spalten, die denselben Pfad teilen: Eine Datei, die von einer davon akzeptiert wird, wird akzeptiert. Eine Spalte ohne Beschränkungen akzeptiert jede Datei in ihrem Pfad, außer der Pfad einer anderen Spalte benennt diesen Ordner genauer.
+- Passt ein Schlüssel zu zwei Pfaden, entscheidet der, der mehr davon ausschreibt.
 - Ein Upload, der auch seine Spalte benennt (wie es die Uploads des CMS tun), wird
   auch an dieser Spalte gemessen. Die Angabe einer weniger restriktiven Spalte schaltet
   nicht den Pfad einer strikteren Spalte frei.

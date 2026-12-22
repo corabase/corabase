@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a5bae5c2045b81e
+sourceHash: d0a68ae51bb738a4
 title: Génération de schéma
 sidebar_label: Génération de schéma
 description: Générez des schémas Drizzle ORM à partir des tables dans backend/schema, créez des migrations SQL, introspectez une base de données existante dans des fichiers defineTable, et maintenez votre base de données synchronisée avec la CLI Corabase.
@@ -281,10 +281,7 @@ rien. Le répertoire possède son propre `.gitignore` et n'est jamais commité.
 | `vector.sql` | Extensions pgvector et index ANN |
 | `triggers.sql` | `cora.set_updated_at()` et les déclencheurs `BEFORE UPDATE` derrière `.onUpdateNow()` |
 
-Atlas ne gère que le premier et rien d'autre, donc `db push` et la vérification du schéma au
-démarrage appliquent eux-mêmes les quatre autres. Un déploiement **basé uniquement sur des migrations** — qui
-exécute `db migrate` et jamais `db push` — doit intégrer manuellement ces quatre fichiers dans
-une migration ; `db generate` le signale lorsqu'une modification est invisible pour Atlas.
+Atlas ne gère que le premier et rien d'autre, donc `db push` et la vérification du schéma au démarrage appliquent eux-mêmes les quatre autres. `db migrate` applique aussi les politiques, une fois la dernière migration passée. Un déploiement **basé uniquement sur des migrations** — qui exécute `db migrate` et jamais `db push` — intègre manuellement les trois autres dans une migration ; `db generate` le signale lorsqu'une modification est invisible pour Atlas.
 
 Un projet ayant commité ces fichiers dans `drizzle/` sous une version antérieure voit
 ces copies supprimées lors de sa première exécution, et la commande nomme chacune d'elles afin que vous puissiez
@@ -296,11 +293,11 @@ Une règle sans `name` explicite compile en `<table>_<op>_<hash>`, où le hash c
 
 Cela avait autrefois un impact majeur : Postgres combine les politiques `PERMISSIVE` avec un opérateur OR, de sorte qu'un `USING (cora.uid() IS NOT NULL)` obsolète continuait à accorder tous les accès, peu importe le niveau de restriction de son remplaçant. Durcir une règle n'avait aucun effet, et push indiquait pourtant un succès.
 
-`db push` réconcilie désormais cela : il supprime les politiques générées qui ne correspondent plus à aucune règle, et signale — sans les supprimer — les politiques dotées d'un nom personnalisé que vos tables ne décrivent pas, car elles ne peuvent être distinguées de code SQL écrit délibérément à la main.
+`db push`, `db migrate` et un démarrage réconcilient désormais cela : ils suppriment toute politique écrite par Corabase qui ne correspond plus à une règle, y compris celle à laquelle une règle a donné son propre `name`. Une politique écrite à la main est signalée, pas supprimée. Quand une ancienne politique ne peut pas être supprimée, `db push` n'en applique aucune et se termine avec le code 1.
 
 Pour auditer une base de données sur laquelle un push a été effectué avant l'introduction de cette fonctionnalité, exécutez `cora doctor --policies`. Elle fonctionne comme une étape bloquante en CI : elle quitte avec un code non nul en cas d'écart, mais aussi lorsqu'elle n'a pas pu exécuter la vérification — pas de `DATABASE_URL`, un chemin `--schema-dir` introuvable, une lecture de `pg_policies` non autorisée pour le rôle CI. Un contrôle qui n'a pas pu vérifier n'est pas validé.
 
-`doctor` et `db push` font la distinction entre les deux types d'orphelines. Une politique avec un nom généré est obsolète, et le push suivant la supprime. Tout autre nom a été écrit à la main ou par un autre outil et reste en vigueur : décrivez-la dans le `rls` de sa table pour la conserver (la vue RLS du Studio l'importe), ou supprimez-la avec `cora db push --prune-policies` si elle est obsolète.
+`doctor` et `db push` font la distinction entre les deux types d'orphelines. Une politique avec un nom généré, ou avec la marque de Corabase dans son commentaire, est obsolète, et le push suivant la supprime. Toute autre a été écrite à la main ou par un autre outil et reste en vigueur : décrivez-la dans le `rls` de sa table pour la conserver (la vue RLS du Studio l'importe), ou supprimez-la avec `cora db push --prune-policies` si elle est obsolète.
 :::
 
 :::caution

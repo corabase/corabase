@@ -1,5 +1,5 @@
 ---
-sourceHash: 9df14417c08f2f57
+sourceHash: 63e5682d6b90a0c6
 title: Importação e Exportação de Dados
 sidebar_label: Importação e Exportação de Dados
 description: Importe dados de arquivos CSV, JSON e Excel para suas coleções e exporte dados de coleções para CSV ou JSON com campos computados opcionais.
@@ -55,7 +55,7 @@ Uma data sem horário corresponde àquele dia em UTC. Para datas escritas como `
 
 Uma célula vazia equivale a nenhum valor: ela não define nada, e o valor padrão escolhido para essa propriedade é aplicado.
 
-Um arquivo exportado de uma coleção é importado novamente com os mesmos valores, seja CSV ou JSON. Um map com campos declarados é lido como uma coluna por campo (`address.street`), conforme a exportação o grava; qualquer outro valor, incluindo um geopoint ou um map chave-valor, é uma coluna. Um número de época entre -100.000.000.000 e 100.000.000.000 é lido como segundos, portanto uma data entre 31 de outubro de 1966 e 3 de março de 1973 exportada como timestamp não é restaurada: exporte essas datas como texto. Um campo de hora do dia lê um número menor que um dia (86.400.000) como os milissegundos desde a meia-noite gravados pela exportação.
+Um arquivo exportado de uma coleção é importado novamente com os mesmos valores, seja CSV ou JSON. Um map com campos declarados é lido como uma coluna por campo (`address.street`), conforme a exportação o grava; qualquer outro valor, incluindo um geopoint ou um map chave-valor, é uma coluna. Um número de época entre -10.000.000.000 e 10.000.000.000 é lido como segundos, portanto uma data entre 7 de setembro de 1969 e 26 de abril de 1970 exportada como timestamp não é restaurada: exporte essas datas como texto. Um campo de hora do dia lê um número menor que um dia (86.400.000) como os milissegundos desde a meia-noite gravados pela exportação.
 
 ### Valores que não podem ser importados
 

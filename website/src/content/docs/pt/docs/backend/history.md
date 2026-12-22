@@ -1,5 +1,5 @@
 ---
-sourceHash: 2347005ef0057d66
+sourceHash: 26a8424f67be7aa1
 title: Histórico de Entidades
 sidebar_label: Histórico de Entidades
 description: Rastreie cada alteração em suas entidades com uma trilha de auditoria completa — quem alterou o quê, quando e a entidade completa antes/depois.
@@ -188,15 +188,7 @@ reversão é ela própria registrada como um `update`. Ela responde a linha salv
 e `meta.reverted_from`, o id da entrada. Uma reversão nunca grava uma coluna que o chamador
 não possa ler: essas mantêm seu valor atual.
 
-Entradas gravadas por versões mais antigas podem conter chaves para as quais a linha não tem coluna: um
-campo computado por um `afterRead` (antes de 0.24, um salvamento registrava a linha conforme
-o `afterRead` a exibia), ou uma relação armazenada como a visualização dela no painel administrativo.
-Uma reversão grava as colunas da linha e omite essas chaves, com uma relação proprietária
-retornando como sua chave estrangeira, e indica o que foi omitido em
-`meta.dropped_fields`. Um valor mascarado por um `afterRead` antigo (`********`) possui uma
-coluna, portanto é gravado de volta como foi registrado. O mesmo vale para uma entrada da
-versão 0.42 ou anterior cujo autor recebe uma coluna mascarada (`.access({ mask })`): ela
-contém a máscara. Verifique o valor antes de reverter para uma delas.
+Entradas gravadas por versões mais antigas podem conter chaves para as quais a linha não tem coluna: um campo computado por um `afterRead` (antes de 0.24, um salvamento registrava a linha conforme o `afterRead` a exibia), ou uma relação armazenada como a visualização dela no painel administrativo. Uma reversão grava as colunas da linha e omite essas chaves, com uma relação proprietária retornando como sua chave estrangeira, e indica o que foi omitido em `meta.dropped_fields`. Uma coluna somente leitura mantém seu valor atual e é citada ali quando a entrada contém outro. Colunas geradas, de rollup e carimbadas também mantêm o seu. Um valor mascarado por um `afterRead` antigo (`********`) possui uma coluna, portanto é gravado de volta como foi registrado. O mesmo vale para uma entrada da versão 0.42 ou anterior cujo autor recebe uma coluna mascarada (`.access({ mask })`): ela contém a máscara. Verifique o valor antes de reverter para uma delas.
 
 ## Configuração de Retenção
 

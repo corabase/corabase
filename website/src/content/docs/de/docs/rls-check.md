@@ -1,5 +1,5 @@
 ---
-sourceHash: 35838c1819cbab1c
+sourceHash: 86781d7ae63b78c7
 slug: de/docs/rls-check
 title: rls-check
 description: Überprüfen Sie Row-Level Security auf jeder PostgreSQL-Datenbank – Supabase, Neon, RDS oder Ihrem eigenen Server. Schreibgeschützt, keine Registrierung, kein Corabase erforderlich.
@@ -295,10 +295,7 @@ einen stillen Ausfall eingetauscht. Siehe [rls-enabled-no-policies](#rls-enabled
 
 **Policy gewährt bedingungslosen Zugriff.** Kritisch.
 
-Eine permissive Policy, deren `USING`- oder `WITH CHECK`-Ausdruck eine konstante Wahrheit ist: `true`,
-`(true)`, `1 = 1`, `1 > 0`, `NOT false`, `true OR <anything>` oder eine Konstante, die über einen Cast
-mit sich selbst verglichen wird. Permissive Policies werden mit ODER verknüpft, sodass eine einzige
-dieser Bedingungen den Zeilenfilter der Tabelle erfüllt, unabhängig davon, wie streng jede andere Policy ist.
+Eine permissive Policy, deren `USING`- oder `WITH CHECK`-Ausdruck immer wahr ist, wie auch immer er geschrieben ist: `true`, `1 = 1`, `NOT false`, `true OR <anything>`, `COALESCE(true, false)` oder eine Konstante, die über einen Cast mit sich selbst verglichen wird. Permissive Policies werden mit ODER verknüpft, sodass eine einzige dieser Bedingungen den Zeilenfilter der Tabelle erfüllt, unabhängig davon, wie streng jede andere Policy ist.
 
 Wie jede Prüfung meldet sie eine Gefährdung nur dann, wenn eine Rolle, auf die sie zutrifft, die Tabelle
 auch erreichen kann: das für ihren Befehl erforderliche Privileg besitzt sowie `USAGE` auf dem Schema.
@@ -314,12 +311,7 @@ verändert werden dürfen, aber die Prüfung erlaubt es, dass eine veränderte Z
 annimmt, wie etwa den eines anderen Benutzers. Bei einer `FOR ALL`-Policy lässt dieselbe Prüfung auch
 jedes `INSERT` zu, weshalb dies kritisch bleibt.
 
-Wenn `RESTRICTIVE`-Policies für denselben Befehl (`ALL` bei einem permissiven `ALL`) für jede exponierte
-Rolle gelten, die die permissive Policy erreicht, wird dies auf „mittel“ herabgestuft und als etwas
-gemeldet, das überprüft werden sollte, anstatt als Gewissheit, da restriktive Policies mit UND verknüpft
-werden, nachdem die permissiven mit ODER ausgewertet wurden. Eine restriktive Policy, die andere Rollen
-oder einen anderen Befehl betrifft, zählt nicht: Sie lässt die permissive Policy für alle offen, die sie
-nicht abdeckt.
+Wenn `RESTRICTIVE`-Policies für denselben Befehl (`ALL` bei einem permissiven `ALL`) für jede exponierte Rolle gelten, die die permissive Policy erreicht, wird dies auf „mittel“ herabgestuft und als etwas gemeldet, das überprüft werden sollte, anstatt als Gewissheit, da restriktive Policies mit UND verknüpft werden, nachdem die permissiven mit ODER ausgewertet wurden. Eine restriktive Policy, die andere Rollen oder einen anderen Befehl betrifft oder selbst immer wahr ist, zählt nicht: Sie lässt die permissive Policy offen.
 
 ```sql
 ALTER POLICY "your_policy" ON "public"."your_table"
@@ -340,17 +332,9 @@ grenzt jedoch keine Zeilen ein. Jeder angemeldete Benutzer erreicht jede Zeile, 
 
 Der Schweregrad ist plattformabhängig, und diese Unterscheidung ist wichtig:
 
-- **Auf Supabase** gibt `auth.uid()` für anonyme Aufrufer `NULL` zurück, sodass dies eine funktionierende
-  Prüfung darstellt, die nur für authentifizierte Benutzer gilt. Gemeldet als **niedrig** – eine Lücke
-  bei der Datenabgrenzung zwischen angemeldeten Benutzern, keine Lücke für anonymen Zugriff. Dies gilt nur
-  für `auth.uid()` (und den `sub`-Claim, den es liest): Eine nicht angemeldete Anfrage trägt immer noch den
-  Anon-Key des Projekts, sodass `auth.role()` gleich `'anon'` ist und `auth.jwt()` den Claims dieses
-  Schlüssels entspricht. Die gleiche Form, aufgebaut auf einem von beiden, ist *für nicht angemeldete
-  Aufrufer wahr* und wird als **kritisch** gemeldet.
-- **Auf Corabase oder PostgREST**, wo eine leere Aufrufer-ID in einen `'anonymous'`-Sentinel umgewandelt
-  wird, ist der Ausdruck *auch für nicht angemeldete Aufrufer wahr*. Gemeldet als **kritisch**.
-- **Auf einer nicht erkannten Plattform** wird dies als **mittel** gemeldet, da die Frage, ob es sich
-  um eine Lücke handelt, davon abhängt, ob Ihr Stack einen solchen Sentinel verwendet.
+- **Auf Supabase** gibt `auth.uid()` für anonyme Aufrufer `NULL` zurück, sodass dies eine funktionierende Prüfung darstellt, die nur für authentifizierte Benutzer gilt. Gemeldet als **niedrig** – eine Lücke bei der Datenabgrenzung zwischen angemeldeten Benutzern, keine Lücke für anonymen Zugriff. Dies gilt nur für `auth.uid()`: Eine nicht angemeldete Anfrage trägt immer noch den Anon-Key des Projekts, sodass `auth.role()` gleich `'anon'` ist und `auth.jwt()` den Claims dieses Schlüssels entspricht. Die gleiche Form, aufgebaut auf einem von beiden, ist *für nicht angemeldete Aufrufer wahr* und wird als **kritisch** gemeldet.
+- **Auf Corabase oder PostgREST**, wo eine leere Aufrufer-ID in einen `'anonymous'`-Sentinel umgewandelt wird, ist der Ausdruck *auch für nicht angemeldete Aufrufer wahr*. Gemeldet als **kritisch**. `cora.uid()` wird auf jeder Datenbank so beurteilt, Supabase eingeschlossen.
+- **Auf einer nicht erkannten Plattform** wird dies als **mittel** gemeldet: Es hängt von Ihrem Stack ab.
 
 Eine Datenbank gilt als Corabase-Datenbank, wenn sie das `cora`-Schema besitzt, oder vor 0.40 das `rebase`-Schema – ein Fix schreibt dann `rebase.uid()`. Die Rolle `cora_user`
 entscheidet dies nicht, da Rollen dem gesamten Server gehören und ein Server, der eine Corabase-App hostet,

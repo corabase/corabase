@@ -1,5 +1,5 @@
 ---
-sourceHash: 9df14417c08f2f57
+sourceHash: 63e5682d6b90a0c6
 title: Datenimport & -export
 sidebar_label: Datenimport & -export
 description: Importieren Sie Daten aus CSV-, JSON- und Excel-Dateien in Ihre Collections und exportieren Sie Collection-Daten nach CSV oder JSON mit optionalen berechneten Feldern.
@@ -55,7 +55,7 @@ Ein Datum ohne Uhrzeit entspricht diesem Tag in UTC. Bei Daten im Format `05/01/
 
 Eine leere Zelle bedeutet kein Wert: Sie setzt nichts, und es gilt der Standardwert, den Sie für diese Eigenschaft festgelegt haben.
 
-Eine aus einer Collection exportierte Datei wird wieder in dieselben Werte importiert, egal ob CSV oder JSON. Eine Map mit deklarierten Feldern wird mit einer Spalte pro Feld (`address.street`) gelesen, so wie der Export sie schreibt; jeder andere Wert, einschließlich eines Geopoints oder einer Key-Value-Map, belegt eine Spalte. Eine Epoch-Zahl zwischen -100.000.000.000 und 100.000.000.000 wird als Sekunden interpretiert, sodass ein Datum zwischen dem 31. Oktober 1966 und dem 3. März 1973, das als Zeitstempel exportiert wurde, nicht wiederhergestellt werden kann: Exportieren Sie solche Daten als Text. Ein Feld für die Tageszeit liest eine Zahl unter einem Tag (86.400.000) als die Millisekunden seit Mitternacht, die der Export schreibt.
+Eine aus einer Collection exportierte Datei wird wieder in dieselben Werte importiert, egal ob CSV oder JSON. Eine Map mit deklarierten Feldern wird mit einer Spalte pro Feld (`address.street`) gelesen, so wie der Export sie schreibt; jeder andere Wert, einschließlich eines Geopoints oder einer Key-Value-Map, belegt eine Spalte. Eine Epoch-Zahl zwischen -10.000.000.000 und 10.000.000.000 wird als Sekunden interpretiert, sodass ein Datum zwischen dem 7. September 1969 und dem 26. April 1970, das als Zeitstempel exportiert wurde, nicht wiederhergestellt werden kann: Exportieren Sie solche Daten als Text. Ein Feld für die Tageszeit liest eine Zahl unter einem Tag (86.400.000) als die Millisekunden seit Mitternacht, die der Export schreibt.
 
 ### Werte, die nicht importiert werden können
 
