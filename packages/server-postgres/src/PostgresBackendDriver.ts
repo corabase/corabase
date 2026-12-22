@@ -1,4 +1,5 @@
 import { DataService } from "./services/dataService";
+import { rememberStoredSortValues, sortValuesOf } from "./services/FetchService";
 import { filterRequired, RowLeftFilterError, type ConflictRule, type RowFilter } from "./services/PersistService";
 import { BranchService } from "./services/BranchService";
 import { RealtimeService, type SubscriptionAuthContext } from "./services/realtimeService";
@@ -757,7 +758,16 @@ export class PostgresBackendDriver implements DataDriver {
         return {
             fetchCollectionForRest: async (collectionPath, options, include) => {
                 const rows = await raw.fetchCollectionForRest(collectionPath, options, include);
-                return this.applyAfterReadForRest(rows, collectionPath);
+                const sortKeys = options?.orderBy;
+                if (rows.length === 0 || !sortKeys || !hasAfterRead(this.hooksAt(collectionPath))) {
+                    return this.applyAfterReadForRest(rows, collectionPath);
+                }
+                // The sort values as stored, taken before a hook can edit the
+                // rows in place: `cursorFor` tells from them which it may state.
+                const stored = rows.map(row => sortValuesOf(row, sortKeys));
+                const served = await this.applyAfterReadForRest(rows, collectionPath);
+                served.forEach((row, i) => rememberStoredSortValues(row, stored[i]));
+                return served;
             },
             fetchOneForRest: async (collectionPath, id, include, databaseId, options) => {
                 const row = await raw.fetchOneForRest(collectionPath, id, include, databaseId, options);
@@ -791,7 +801,8 @@ export class PostgresBackendDriver implements DataDriver {
             // keyset pagination could not be started by any client.
             //
             // No transaction and no afterRead: it derives a string from a row
-            // that has already been fetched and authorized.
+            // that has already been fetched and authorized. A sort value a
+            // hook replaced is left out of it — see `rememberStoredSortValues`.
             cursorFor: (collectionPath, row, orderBy) => raw.cursorFor(collectionPath, row, orderBy)
         };
     }

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, getTableColumns, gt, is, isNotNull, isNull, lt, or, sql, SQL } from "drizzle-orm";
+import { and, asc, Column, count, desc, eq, getTableColumns, gt, is, isNotNull, isNull, lt, or, sql, SQL } from "drizzle-orm";
 import { AnyPgColumn, PgTable, PgTimestamp, PgTimestampString } from "drizzle-orm/pg-core";
 import { FilterValues, INCLUDE_COUNT_KEY, isPercentileFraction, JUNCTION_PIVOT_KEY, MAX_INCLUDE_DEPTH, OrderByTuple, type RelationDescriptor, LogicalCondition, type FilterCondition, parseRelationAggregateSort } from "@corabase/types";
 import { isTimeZoneName } from "@corabase/types";
@@ -38,6 +38,7 @@ import { relatedRowsOrder } from "./relation-tables";
 // One rule, one place. See `soft-delete.ts` for why every read has to ask.
 import { andSoftDelete, withSoftDelete, type WithDeleted } from "./soft-delete";
 import { beforeQueryCondition, beforeQueryConditions, hasBeforeQuery, type ReadCallContextProvider } from "./read-scope";
+import { hasAfterRead, resolveTableHooks } from "./table-hooks";
 import { ApiError, logger } from "@corabase/server";
 import { reachedDatabase } from "../utils/pg-error-utils";
 
@@ -47,7 +48,8 @@ import { reachedDatabase } from "../utils/pg-error-utils";
  *
  * `cursorTarget` is the same expression pinned to the cursor row instead of the
  * outer one, and is set only for a key that has no stored value to compare a
- * later page against — an aggregate over a relation. Where it is present the
+ * later page against — an aggregate over a relation, or one the cursor leaves
+ * to its row (see {@link rememberStoredSortValues}). Where it is present the
  * keyset comparison recomputes the cursor row's value in SQL rather than
  * reading it off the cursor; see {@link FetchService.buildKeysetComparison}.
  */
@@ -191,6 +193,44 @@ function assertPercentileComputable(aggregate: DriverAggregate, column: AnyPgCol
             "INVALID_AGGREGATE_SELECT"
         );
     }
+}
+
+/** The values of a listing's sort keys on `row`, the keys it does not carry left out. */
+export function sortValuesOf(row: Record<string, unknown>, orderBy: string | OrderByTuple[]): Record<string, unknown> {
+    const keys = typeof orderBy === "string" ? [orderBy] : orderBy.map(([field]) => field);
+    return Object.fromEntries(keys.filter(field => field in row).map(field => [field, row[field]]));
+}
+
+/** See {@link rememberStoredSortValues}. Keyed by the served row, and gone with it. */
+const storedSortValues = new WeakMap<object, Record<string, unknown>>();
+
+/**
+ * Note what a row stores under its listing's sort keys, for a row `afterRead`
+ * has been over. {@link FetchService.cursorFor} is handed the row as served,
+ * and a cursor is base64 its holder can read: a value the hook replaced is
+ * not put in one, and the value it put there is no place to continue from.
+ */
+export function rememberStoredSortValues(served: Record<string, unknown>, stored: Record<string, unknown>): void {
+    storedSortValues.set(served, stored);
+}
+
+/** Whether a served value is the stored one, as a cursor would write both down. */
+function statesTheSame(served: unknown, stored: unknown): boolean {
+    return Object.is(served, stored) || JSON.stringify(served) === JSON.stringify(stored);
+}
+
+/**
+ * A number column whose stored value a JS number may only approximate, so what
+ * was served can differ from what the `ORDER BY` compared. A `numeric` declared
+ * with 15 digits or fewer survives the round trip, and so does a safe integer.
+ */
+function servedApproximately(column: AnyPgColumn, value: unknown): value is number {
+    if (typeof value !== "number") return false;
+    const type = column.getSQLType();
+    if (type === "bigint" || type === "bigserial") return !Number.isSafeInteger(value);
+    if (!type.startsWith("numeric")) return false;
+    const digits = /^numeric\((\d+)/.exec(type);
+    return !digits || Number(digits[1]) > 15;
 }
 
 export class FetchService {
@@ -1149,7 +1189,17 @@ target });
             // it came; a composite key's whole address, because the keyset
             // comparison ends on every key column and the first alone ties
             // every row that shares it.
-            return encodeCursor(orderBy, row, pks.length === 1 ? row[pks[0].fieldName] : address);
+            const stored = storedSortValues.get(row);
+            const rewrites = hasAfterRead(resolveTableHooks(this.registry, collectionPath));
+            const unstated = new Set((orderBy ?? []).map(([field]) => field).filter(field => {
+                if (!(field in row)) return false;
+                // An included relation's row stands under the name its key sorts by.
+                if (runtime.relations.has(field)) return true;
+                // JSON has no spelling for these, and `null` is another place in the order.
+                if (typeof row[field] === "number" && !Number.isFinite(row[field])) return true;
+                return rewrites && !(stored && field in stored && statesTheSame(row[field], stored[field]));
+            }));
+            return encodeCursor(orderBy, row, pks.length === 1 ? row[pks[0].fieldName] : address, unstated);
         } catch {
             // A path with no registered collection — a nested or derived one.
             // No cursor is the honest answer; the listing pages by offset.
@@ -1206,18 +1256,25 @@ target });
             );
 
             if (resolved.length > 0 && cursorKey) {
-                const cursorValues = cursor.values as Record<string, unknown> | undefined;
+                const cursorValues = FetchService.storedCursorValues(cursor, this.registry, collectionPath);
                 // `in`, not `??`: a cursor row whose sort value is genuinely
                 // NULL is a row this has to be able to page past, and `??`
                 // read it as "the cursor did not carry this key" and dropped
                 // the whole condition.
+                for (const key of resolved) {
+                    // Not stated by the cursor: read off its row, in SQL, as an
+                    // aggregate's is. The row is there — see `assertCursorRow`.
+                    if (!key.cursorTarget && !(key.field in cursorValues) && is(key.target, Column)) {
+                        key.cursorTarget = FetchService.onCursorRow(table, key.target, keyColumns, cursorKey);
+                    }
+                }
                 const values = resolved.map(({ field, cursorTarget }) => cursorTarget
                     // An aggregate is not stored on the row, so the cursor
                     // never carried it and never could. Its value is recomputed
                     // from the cursor id instead, in SQL, by `cursorTarget` —
                     // there is nothing for this list to supply.
                     ? null
-                    : (cursorValues && field in cursorValues) ? cursorValues[field] : cursor[field]);
+                    : cursorValues[field]);
                 // Every key needs a value from the cursor row. A missing one
                 // cannot be guessed, and a comparison built from the keys that
                 // happen to be present is not the same comparison — so this
@@ -1324,16 +1381,90 @@ target });
         cursorKey: unknown[]
     ): unknown {
         if (value === null || value === undefined) return value;
+        if (is(target, Column) && servedApproximately(target, value)) {
+            const carried = sql`CAST(${String(value)} AS numeric)`;
+            // The double nearest the largest bigint is one past it.
+            const held = target.getSQLType().startsWith("big")
+                ? sql`CAST(LEAST(${carried}, 9223372036854775807) AS bigint)`
+                : carried;
+            const exact = FetchService.onCursorRow(table, target, keyColumns, cursorKey, column =>
+                sql`CAST(${column} AS double precision) = CAST(${String(value)} AS double precision)`);
+            return sql`COALESCE(${exact}, ${held})`;
+        }
         if (!is(target, PgTimestamp) && !is(target, PgTimestampString)) return value;
         // A column that keeps no more than milliseconds is served whole.
         if (target.precision !== undefined && target.precision <= 3) return value;
 
         const stored = sql`CAST(${value instanceof Date ? value.toISOString() : String(value)} AS ${sql.raw(target.getSQLType())})`;
+        const exact = FetchService.onCursorRow(table, target, keyColumns, cursorKey, column =>
+            sql`${column} >= ${stored} AND ${column} < ${stored} + INTERVAL '1 millisecond'`);
+        return sql`COALESCE(${exact}, ${stored})`;
+    }
+
+    /** The cursor row's own value of `target`, by its key — NULL when no such row holds what `when` asks. */
+    private static onCursorRow(
+        table: PgTable<any>,
+        target: AnyPgColumn,
+        keyColumns: AnyPgColumn[],
+        cursorKey: unknown[],
+        when?: (column: SQL) => SQL
+    ): SQL {
         const alias = sql.identifier("__cursor_row");
         const column = sql`${alias}.${sql.identifier(target.name)}`;
-        const cursorRow = sql.join(keyColumns.map((key, i) =>
-            sql`${alias}.${sql.identifier(key.name)} = ${sql.param(cursorKey[i], key)}`), sql` AND `);
-        return sql`COALESCE((SELECT ${column} FROM ${table} AS ${alias} WHERE ${cursorRow} AND ${column} >= ${stored} AND ${column} < ${stored} + INTERVAL '1 millisecond' LIMIT 1), ${stored})`;
+        const cursorRow = sql.join([
+            ...keyColumns.map((key, i) => sql`${alias}.${sql.identifier(key.name)} = ${sql.param(cursorKey[i], key)}`),
+            ...(when ? [when(column)] : [])
+        ], sql` AND `);
+        return sql`(SELECT ${column} FROM ${table} AS ${alias} WHERE ${cursorRow} LIMIT 1)`;
+    }
+
+    /**
+     * The sort values a cursor states, as the row stores them.
+     *
+     * A cursor that does not say its values are the stored ones — one from
+     * before they said so, or a row a client hands back as a socket
+     * `startAfter` — may hold what `afterRead` served instead. On a table
+     * where that runs, none of them is taken.
+     */
+    private static storedCursorValues(
+        cursor: Record<string, unknown>,
+        registry: PostgresTableRegistry,
+        collectionPath: string
+    ): Record<string, unknown> {
+        if (cursor.stored !== true && hasAfterRead(resolveTableHooks(registry, collectionPath))) return {};
+        const { values } = cursor;
+        if (!values || typeof values !== "object") return cursor;
+        return cursor.stored === true ? { ...values } : { ...cursor, ...values };
+    }
+
+    /**
+     * Refuse a cursor that leaves a sort value to its row when that row is
+     * gone, or is not one this caller reads: where the listing stood is then
+     * unknown, and a guess repeats rows or skips them.
+     */
+    private async assertCursorRow(
+        table: PgTable<any>,
+        idInfoArray: PrimaryKeyInfo[],
+        options: { orderBy?: string | OrderByTuple[]; order?: "desc" | "asc"; startAfter?: Record<string, unknown> },
+        collectionPath: string,
+        scope: SQL[]
+    ): Promise<void> {
+        const cursor = options.startAfter;
+        const keys = normalizeDriverOrderBy(options.orderBy, options.order);
+        if (!cursor || !keys) return;
+        const values = FetchService.storedCursorValues(cursor, this.registry, collectionPath);
+        if (keys.every(([field]) => field in values || field === FetchService.SCORE_FIELD || parseRelationAggregateSort(field))) return;
+        const cursorKey = FetchService.cursorKey(cursor, idInfoArray, collectionPath);
+        if (!cursorKey) return;
+        const keyColumns = FetchService.keyColumns(table, idInfoArray, collectionPath);
+        const [row] = await this.db.select({ present: sql`1` }).from(table)
+            .where(and(...keyColumns.map((column, i) => eq(column, cursorKey[i])), ...scope)).limit(1);
+        if (row) return;
+        throw ApiError.badRequest(
+            `Invalid cursor: the row of '${collectionPath}' it continues after is no longer there. ` +
+            "Drop `after` to start the listing over.",
+            "INVALID_CURSOR"
+        );
     }
 
     /**
@@ -2460,9 +2591,10 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
         // This is the one place this pipeline builds a WHERE, so it is the one
         // place the hook has to be applied for the listing, the search, the
         // vector read, the nested-path listing and the realtime refetch.
-        allConditions.push(...await this.narrowRead(
+        const scope = await this.narrowRead(
             collectionPath, runtime, table, "list", FetchService.describeRead(options)
-        ));
+        );
+        allConditions.push(...scope);
 
         // A vector `threshold` is not a WHERE condition here. The rows come
         // back closest first whatever the plan, so the ones within it are the
@@ -2522,6 +2654,7 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
             // `?after=` reached the driver and paged nothing: the cursor was
             // decoded, handed over, and dropped one function short of the
             // comparison built to consume it.
+            await this.assertCursorRow(table, idInfoArray, options, collectionPath, scope);
             const cursorConditions = this.buildCursorConditions(table, idInfoArray, options, collectionPath, context.relatedRows);
             if (cursorConditions.length > 0) {
                 allConditions.push(...cursorConditions);
