@@ -93,6 +93,9 @@ function harness(options: {
             return holder ? fakeUser({ id: holder, email }) : null;
         },
         createPasswordResetToken: async () => undefined,
+        // What an account given another address leaves behind.
+        deleteAllPasswordResetTokensForUser: async () => undefined,
+        getUserById: async () => null,
         deleteAllRefreshTokensForUser
     });
     const emailService: EmailService = {

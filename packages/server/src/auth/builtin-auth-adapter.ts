@@ -25,6 +25,7 @@ import type {
 import { Hono } from "hono";
 import { hasAdminRole } from "@corabase/types";
 import { accessTokenRefusalError, judgeAccessToken, replaceUserPassword, type AccessTokenRefusal, type AccessTokenVerdict } from "./token-revocation";
+import { leavePreviousAddress } from "./address-ownership";
 import { customClaimsOf, processJwtService, type JwtService } from "./jwt";
 import type { AccessTokenPayload } from "./jwt";
 import type { AuthLimiters } from "./rate-limiter";
@@ -596,12 +597,15 @@ function createUserManagementFromRepo(repo: AuthRepository, resolvedOps: Resolve
 
         async updateUser(id: string, data: Partial<AuthCreateUserData>): Promise<AuthUserData | null> {
             const updateData: Record<string, unknown> = {};
+            const moved = data.email !== undefined && (await repo.getUserByEmail(data.email))?.id !== id;
             if (data.email !== undefined) updateData.email = data.email;
+            if (moved) updateData.emailVerified = data.emailVerified ?? false;
             if (data.displayName !== undefined) updateData.displayName = data.displayName;
             if (data.photoUrl !== undefined) updateData.photoUrl = data.photoUrl;
             if (data.metadata !== undefined) updateData.metadata = data.metadata;
             const passwordHash = data.password ? await resolvedOps.hashPassword(data.password) : undefined;
             const user = await repo.updateUser(id, updateData);
+            if (user && moved) await leavePreviousAddress(repo, id, { verified: data.emailVerified === true });
             // A new password ends the account's sessions, whichever door set
             // it — so it goes through the same helper as every route does,
             // rather than riding along in `updateData`.

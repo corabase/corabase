@@ -199,6 +199,43 @@ async function removeMfa(
     return factors.length;
 }
 
+/**
+ * After an administrator moved an account to another address: void what was
+ * mailed to the old one, and forget that it was proven.
+ *
+ * The old address may never have been this person's (an invitation sent to a
+ * typo), or may not be any more. A reset link or an invitation still in that
+ * inbox would set the account's password, a magic link or an email code would
+ * sign in to it, and the verification link would mark the *new* address
+ * verified. A change of address the user had asked for goes too: the
+ * administrator's answer is the one that stands.
+ *
+ * Nobody has proven the new address, so the account is unverified until
+ * someone does, unless the administrator vouched for it in the same request
+ * (`verified`). Each write is made only where there is something to undo, so
+ * a row the door has just answered with stays the stored one.
+ *
+ * A self-service change is not this: its link proves the new address. See
+ * `POST /auth/confirm-email-change`.
+ */
+export async function leavePreviousAddress(
+    authRepo: AuthRepository,
+    uid: string,
+    { verified }: { verified: boolean }
+): Promise<void> {
+    await authRepo.deleteAllPasswordResetTokensForUser(uid);
+    await authRepo.deleteAllMagicLinkTokensForUser?.(uid);
+    await cancelEmailChange(authRepo, uid);
+    const user = await authRepo.getUserById(uid);
+    if (!user) return;
+    if (user.emailVerified && !verified) {
+        // Drops the verification link with it.
+        await authRepo.setEmailVerified(uid, false);
+    } else if (user.emailVerificationToken) {
+        await authRepo.setVerificationToken(uid, null);
+    }
+}
+
 /** What a first proof of address took off the account. */
 export interface AddressProofOutcome {
     /** A password was on the account, nobody proved it, and it is gone. */

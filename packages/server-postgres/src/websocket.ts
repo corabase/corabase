@@ -1896,6 +1896,9 @@ colors: true }));
                             ? await createUserThroughAuthTable(authAdapter, usersCollection, (values ?? {}) as Record<string, unknown>, caller, write)
                             : undefined;
                         const row = created ? { ...created.row, ...created.delivery } : await write(values);
+                        if (userAdmin?.prepareUserUpdates) {
+                            await userAdmin.finalizeUserUpdates?.([{ uid: String(request.id), values: values as Record<string, unknown> }]);
+                        }
                         wsDebug("💾 [WebSocket Server] SAVE_ENTITY result:", inspect(row, { depth: null,
 colors: true }));
                         const response = {

@@ -74,6 +74,9 @@ function harness(options: {
         return holder ? user : null;
     });
     repo.deleteAllRefreshTokensForUser.mockImplementation(deleteAllRefreshTokensForUser);
+    // What an account given another address leaves behind.
+    repo.deleteAllPasswordResetTokensForUser.mockImplementation(async (uid: string) => { order.push(`mailed-links:${uid}`); });
+    repo.setEmailVerified.mockImplementation(async () => undefined);
     const authAdapter = createBuiltinAuthAdapter({ authRepository: repo, authHooks: options.hooks?.(order), authTableHooks: options.authTableHooks });
 
     // `withAuth` is the RLS scoping a Postgres driver adds to the interface.
@@ -185,6 +188,14 @@ describe("update_row on the auth collection", () => {
 
         expect(result.isError).toBeUndefined();
         expect((writes()[0].props.values as Record<string, unknown>).email).toBe("ann.smith@example.com");
+    });
+
+    it("ends the links mailed to the address it replaces, once the write is made", async () => {
+        const { call, order } = harness({ admins: ["admin-1"] });
+
+        await call("update_row", { table: "users", id: "editor-1", data: { email: "new@example.com" } });
+
+        expect(order).toEqual(["save", "mailed-links:editor-1"]);
     });
 
     it("refuses an email another account holds", async () => {

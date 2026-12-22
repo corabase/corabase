@@ -2,12 +2,13 @@ import { Hono, type Context } from "hono";
 import { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
 import { resolveListLimitParam } from "../api/rest/query-parser";
-import { DataDriver, scopeGrants, type EntityHistoryEntry, type TableDescriptor } from "@corabase/types";
+import { DataDriver, scopeGrants, type AuthAdapter, type EntityHistoryEntry, type TableDescriptor } from "@corabase/types";
 import { httpMethodToOperation } from "../auth/api-keys/http-operation";
 import { refuseSimulatedWrite } from "../auth/simulation-read-only";
 import { type FieldViewer, maskedColumns, restrictedKeys } from "@corabase/common";
 import { requestViewer } from "../api/rest/field-access-query";
 import { assertNoClosedFields } from "../api/rest/write-validation";
+import { updatingAuthTableUsers } from "../api/rest/auth-table-writes";
 import type { RestTables, ServedTable } from "../api/rest/served-table";
 
 /**
@@ -326,8 +327,13 @@ export function createHistoryRoutes(params: {
      * see {@link authorizeEntityRead}.
      */
     driver: DataDriver;
+    /**
+     * Whose rules a revert of a user is held to, as every other write to the
+     * auth table is. See `api/rest/auth-table-writes.ts`.
+     */
+    authAdapter?: AuthAdapter;
 }): Hono<HonoEnv> {
-    const { historyService } = params;
+    const { historyService, authAdapter } = params;
 
     /** The served table at this slug, with history on; a 404 or a 400 otherwise. */
     const historyTable = (slug: string): ServedTable => {
@@ -513,12 +519,12 @@ export function createHistoryRoutes(params: {
         // one it returned.
         const path = table.slug;
 
-        const savedEntity = await scoped.save({
+        const savedEntity = await updatingAuthTableUsers(authAdapter, table, [{ uid: String(id), values }], ([toWrite]) => scoped.save({
             path,
             id: String(id),
-            values,
+            values: toWrite,
             status: "existing"
-        });
+        }));
 
         return c.json({
             data: savedEntity,

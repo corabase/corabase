@@ -37,6 +37,7 @@ import {
     normalizeUserEmailChange,
     runAfterUserDelete
 } from "./admin-user-ops";
+import { leavePreviousAddress } from "./address-ownership";
 import { replaceUserPassword, revokeAllSessions } from "./token-revocation";
 import { importUsers, readImportRequest } from "./import-users";
 import type { EmailService, EmailConfig } from "../email";
@@ -507,8 +508,12 @@ values: prepResult.values },
         }
 
         const updates: Record<string, unknown> = {};
+        let moved = false;
         if (email !== undefined) {
-            updates.email = await normalizeUserEmailChange(authRepo, uid, email);
+            const change = await normalizeUserEmailChange(authRepo, uid, email);
+            updates.email = change.email;
+            moved = change.moved;
+            if (moved) updates.emailVerified = false;
         }
         if (displayName !== undefined) updates.displayName = displayName;
 
@@ -524,6 +529,7 @@ values: prepResult.values },
         if (Object.keys(updates).length > 0) {
             await authRepo.updateUser(uid, updates);
         }
+        if (moved) await leavePreviousAddress(authRepo, uid, { verified: false });
         // Not folded into `updates`: an administrator setting someone's password
         // is a reset, and a reset ends that account's sessions. Writing the hash
         // through `updateUser` is how this route used to skip that.

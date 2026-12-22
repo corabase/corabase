@@ -23,8 +23,8 @@ import {
     createUserThroughAuthTable,
     createsUsers,
     deletingAuthTableUsers,
+    updatingAuthTableUsers,
     isAuthTable,
-    prepareAuthTableUpdates,
     prepareUserCreations,
     type UserCreatingAdapter
 } from "./auth-table-writes";
@@ -455,15 +455,8 @@ export class RestApiGenerator {
                     if (operation.op === "update" && operation.values) userUpdates.push(operation);
                     if (operation.op === "delete") userDeletes.push(String(operation.id));
                 }
-                if (usersTable && userUpdates.length > 0) {
-                    const prepared = await this.prepareUserUpdates(usersTable, userUpdates.map(operation => ({
-                        uid: String(operation.id),
-                        values: operation.values!
-                    })));
-                    userUpdates.forEach((operation, index) => { operation.values = prepared[index]; });
-                }
                 const creations: UserCreationPrepareResult[] = [];
-                const written = await this.deletingUsers(usersTable, userDeletes, async () => {
+                const write = () => this.deletingUsers(usersTable, userDeletes, async () => {
                     // The user creations' own step (a create hook among it)
                     // last, once every check that can refuse the batch has.
                     for (const creation of userCreations) {
@@ -483,6 +476,13 @@ export class RestApiGenerator {
                         })),
                         ...(prefersMinimal(c) && userCreations.length === 0 ? { returning: false } : {})
                     });
+                });
+                const written = await this.updatingUsers(usersTable, userUpdates.map(operation => ({
+                    uid: String(operation.id),
+                    values: operation.values!
+                })), (prepared) => {
+                    userUpdates.forEach((operation, index) => { operation.values = prepared[index]; });
+                    return write();
                 });
                 // After the commit, so a batch that rolled back invites nobody.
                 const deliveries = new Map<number, UserCreationFinalizeResult>();
@@ -926,24 +926,27 @@ export class RestApiGenerator {
     }
 
     /**
-     * Updates to rows of the auth collection, checked and put in stored form
-     * by the auth adapter — `AuthAdapter.prepareUserUpdates`. Those rows are
-     * the users, so an update is user administration and holds to what
-     * `/admin/users` holds to: the last administrator stays one, an email is
-     * stored the way sign-in looks it up. Any other collection's values, and
-     * an adapter with no such step, pass through unchanged.
+     * Update rows of the auth collection as user administration: the values
+     * checked and put in stored form by the auth adapter before `write` is
+     * handed them (`AuthAdapter.prepareUserUpdates`), and its
+     * `finalizeUserUpdates` after. Those rows are the users, so an update holds
+     * to what `/admin/users` holds to: the last administrator stays one, an
+     * email is stored the way sign-in looks it up, and what was mailed to the
+     * address it replaces stops working. Any other collection's values, and an
+     * adapter with no such step, pass through unchanged.
      */
-    private async prepareUserUpdates(
-        table: TableDescriptor,
-        updates: { uid: string; values: Record<string, unknown> }[]
-    ): Promise<Record<string, unknown>[]> {
-        return prepareAuthTableUpdates(this.authAdapter, table, updates);
+    private async updatingUsers<T>(
+        table: TableDescriptor | undefined,
+        updates: { uid: string; values: Record<string, unknown> }[],
+        write: (values: Record<string, unknown>[]) => Promise<T>
+    ): Promise<T> {
+        return updatingAuthTableUsers(this.authAdapter, table, updates, write);
     }
 
     /**
      * Delete rows of the auth collection as user administration: the adapter's
      * checks and `beforeUserDelete` before (either may refuse), its session
-     * cleanup and `afterUserDelete` after. See {@link prepareUserUpdates}.
+     * cleanup and `afterUserDelete` after. See {@link updatingUsers}.
      */
     private async deletingUsers<T>(
         table: TableDescriptor | undefined,
@@ -1319,14 +1322,13 @@ export class RestApiGenerator {
             const ifMatch = c.req.header(IF_MATCH_HEADER);
             const precondition = await this.storedRowPrecondition(driver, address, id, restoring, ifMatch);
 
-            const [values] = await this.prepareUserUpdates(table, [{ uid: id, values: body }]);
-            const entity = await driver.save({
+            const entity = await this.updatingUsers(table, [{ uid: id, values: body }], ([values]) => driver.save({
                 path,
                 id,
                 values,
                 status: "existing",
                 ...(precondition ? { precondition } : {})
-            });
+            }));
             // The version just written, so the caller's next conditional
             // write can name it without reading the row back. Hashed from the
             // row this write answers with, which is the rendering a `GET`
@@ -1872,17 +1874,16 @@ export class RestApiGenerator {
             });
 
             return this.runIdempotent(c, body, async () => {
-                const values = await this.prepareUserUpdates(table, updates.map((entry) => ({
+                const written = await this.updatingUsers(table, updates.map((entry) => ({
                     uid: String(entry.id),
                     values: entry.data as Record<string, unknown>
-                })));
-                const written = await driver.updateMany!({
+                })), (values) => driver.updateMany!({
                     path,
                     updates: updates.map((entry, index) => ({
                         id: entry.id as string | number,
                         values: values[index]
                     })),
-                });
+                }));
                 return {
                     data: written.map((row) => this.formatResponse(row)),
                     meta: { written: written.length }

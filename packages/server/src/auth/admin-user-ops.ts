@@ -27,6 +27,7 @@ import type {
 } from "@corabase/types";
 import { ApiError } from "../api/errors";
 import { readRoleNames } from "./access";
+import { leavePreviousAddress } from "./address-ownership";
 import { getUserInvitationTemplate, resolveEmailBranding, USER_INVITATION_LINK_TTL_MS } from "../email/templates";
 import { resolveEmailLinkBase } from "../email/link-base";
 import { logger } from "../utils/logger";
@@ -408,8 +409,9 @@ export async function assertRoleChangesAllowed(
 }
 
 /**
- * A user's new email, in the form sign-in looks it up by — or a 409 when
- * another account holds it.
+ * A user's new email, in the form sign-in looks it up by, and whether it is
+ * another address than the one they have — or a 409 when another account holds
+ * it.
  *
  * Sign-in, password reset and magic links all find the account by
  * `normalizeEmail(input)`. An address stored as typed is one those lookups
@@ -420,7 +422,7 @@ export async function normalizeUserEmailChange(
     authRepo: AuthRepository,
     uid: string,
     email: string
-): Promise<string> {
+): Promise<{ email: string; moved: boolean }> {
     const normalized = normalizeEmail(email);
     // The same 409 `POST /users` and registration give. Both engines also map
     // the unique index behind it, which covers the race; the check is what
@@ -430,7 +432,7 @@ export async function normalizeUserEmailChange(
     if (holder && holder.id !== uid) {
         throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
     }
-    return normalized;
+    return { email: normalized, moved: !holder };
 }
 
 /**
@@ -454,8 +456,12 @@ export function runAfterUserDelete(resolvedHooks: ResolvedAuthHooks, uid: string
 export function authCollectionUserAdmin(ctx: {
     authRepo: AuthRepository;
     resolvedHooks: ResolvedAuthHooks;
-}): Required<Pick<AuthAdapter, "prepareUserUpdates" | "prepareUserDeletions" | "finalizeUserDeletions">> {
+}): Required<Pick<AuthAdapter, "prepareUserUpdates" | "finalizeUserUpdates" | "prepareUserDeletions" | "finalizeUserDeletions">> {
     const { authRepo, resolvedHooks } = ctx;
+    // The prepared values that give their account another address, for
+    // `finalizeUserUpdates` to recognise once they are written: by then the
+    // address they replaced is gone.
+    const moving = new WeakSet<Record<string, unknown>>();
     return {
         async prepareUserUpdates(updates) {
             for (const { values } of updates) {
@@ -467,11 +473,29 @@ export function authCollectionUserAdmin(ctx: {
             );
             const prepared: Record<string, unknown>[] = [];
             for (const { uid, values } of updates) {
-                prepared.push(typeof values.email === "string"
-                    ? { ...values, email: await normalizeUserEmailChange(authRepo, uid, values.email) }
-                    : values);
+                if (typeof values.email !== "string") {
+                    prepared.push(values);
+                    continue;
+                }
+                const { email, moved } = await normalizeUserEmailChange(authRepo, uid, values.email);
+                const stored: Record<string, unknown> = { ...values, email };
+                if (moved) {
+                    // In the same write, so the row this answers with says so.
+                    if (values.emailVerified === undefined && values.email_verified === undefined) stored.emailVerified = false;
+                    moving.add(stored);
+                }
+                prepared.push(stored);
             }
             return prepared;
+        },
+
+        async finalizeUserUpdates(updates) {
+            for (const { uid, values } of updates) {
+                if (!moving.has(values)) continue;
+                await leavePreviousAddress(authRepo, uid, {
+                    verified: values.emailVerified === true || values.email_verified === true
+                });
+            }
         },
 
         async prepareUserDeletions(uids) {

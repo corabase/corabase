@@ -931,6 +931,18 @@ export interface AuthAdapter {
     ): Promise<Record<string, unknown>[]>;
 
     /**
+     * After those updates are written: what a change to a user has to undo
+     * elsewhere. An account given another address leaves the old one behind,
+     * so the links and codes mailed there stop working.
+     *
+     * Each entry's `values` is the object {@link prepareUserUpdates} returned
+     * for it, not a copy. Not called when the write is refused.
+     */
+    finalizeUserUpdates?(
+        updates: ReadonlyArray<{ uid: string; values: Record<string, unknown> }>
+    ): Promise<void>;
+
+    /**
      * Check a deletion of these users through the data API before any row goes,
      * and run the hooks that may veto it (`beforeUserDelete`). Throws to
      * refuse — for one that would leave the project without an administrator,

@@ -47,7 +47,7 @@ import {
     createUserThroughAuthTable,
     createsUsers,
     deletingAuthTableUsers,
-    prepareAuthTableUpdates
+    updatingAuthTableUsers
 } from "../api/rest/auth-table-writes.js";
 import { logger } from "../utils/logger.js";
 import type { McpScope } from "./oauth-metadata.js";
@@ -1514,16 +1514,15 @@ const TOOLS: McpToolDefinition[] = [
             await assertRowExists(driver, resolved, id, isSoftDeleteRestore(served.table, body) ? true : undefined);
             // On the auth table, the adapter's check and stored form: no
             // demoting the last administrator, the email as sign-in looks it up.
-            const [values] = await prepareAuthTableUpdates(ctx.authAdapter, served.table, [{
+            const saved = await updatingAuthTableUsers(ctx.authAdapter, served.table, [{
                 uid: id,
                 values: body
-            }]);
-            const saved = await driver.save({
+            }], ([values]) => driver.save({
                 path: served.table.slug,
                 values,
                 id,
                 status: "existing"
-            });
+            }));
             logger.info("[mcp] Row updated", {
                 table: descriptor.slug, id, uid: ctx.caller.uid, clientId: ctx.caller.clientId
             });

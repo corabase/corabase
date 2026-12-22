@@ -59,10 +59,14 @@ export async function identityWorld(overrides: Partial<BuiltinAuthAdapterConfig>
         asAdmin: (method: string, path: string, body?: unknown) => call(method, path, body, adminToken),
         /** The token in the last link to `screen` mailed to `to`. */
         async linkTo(to: string, screen: "reset-password" | "verify-email" | "confirm-email-change"): Promise<string | undefined> {
-            // Some mail is sent behind the answer.
-            await new Promise(resolve => setTimeout(resolve, 5));
             const link = new RegExp(`${screen}\\?token=([A-Za-z0-9_-]+)`);
-            return [...mails].reverse().filter(mail => mail.to === to).map(mail => link.exec(mail.text ?? "")?.[1]).find(Boolean);
+            // Some mail is sent behind the answer.
+            for (let waited = 0; waited < 1000; waited += 5) {
+                const token = [...mails].reverse().filter(mail => mail.to === to).map(mail => link.exec(mail.text ?? "")?.[1]).find(Boolean);
+                if (token) return token;
+                await new Promise(resolve => setTimeout(resolve, 5));
+            }
+            return undefined;
         },
         /** An account whose address is proven, signed in. */
         async member(email: string): Promise<SignedIn> {

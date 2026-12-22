@@ -561,7 +561,7 @@ describe("a socket write to the auth collection", () => {
 
     let writes: unknown[];
     let failWrites: boolean;
-    type UserAdminMethod = "prepareUserUpdates" | "prepareUserDeletions" | "finalizeUserDeletions"
+    type UserAdminMethod = "prepareUserUpdates" | "finalizeUserUpdates" | "prepareUserDeletions" | "finalizeUserDeletions"
         | "prepareUserCreation" | "describeUserCreationContract" | "finalizeUserCreation";
     let userAdmin: { [K in UserAdminMethod]: jest.Mock<NonNullable<AuthAdapter[K]>> };
 
@@ -602,6 +602,7 @@ describe("a socket write to the auth collection", () => {
                 clearPassword ? { temporaryPassword: clearPassword, invitationSent: false } : { invitationSent: false }),
             prepareUserUpdates: jest.fn<NonNullable<AuthAdapter["prepareUserUpdates"]>>(async (updates) =>
                 updates.map(({ values }) => typeof values.email === "string" ? { ...values, email: values.email.toLowerCase() } : values)),
+            finalizeUserUpdates: jest.fn<NonNullable<AuthAdapter["finalizeUserUpdates"]>>(async () => undefined),
             prepareUserDeletions: jest.fn<NonNullable<AuthAdapter["prepareUserDeletions"]>>(async (uids) => {
                 if (uids.includes("admin-1")) {
                     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -635,6 +636,28 @@ describe("a socket write to the auth collection", () => {
 
         expect(userAdmin.prepareUserUpdates).toHaveBeenCalledWith([{ uid: "u-2", values: { email: "Ann@Example.COM" } }]);
         expect(writes).toEqual([expect.objectContaining({ values: { email: "ann@example.com" } })]);
+    });
+
+    it("finalizes an update with the very values the adapter prepared, once they are written", async () => {
+        const { send } = await connect();
+
+        await send({ type: "SAVE", requestId: "s", payload: { path: "users", id: "u-2", status: "existing", values: { email: "Ann@Example.COM" } } });
+
+        const [prepared] = await userAdmin.prepareUserUpdates.mock.results[0].value;
+        expect(writes).toHaveLength(1);
+        expect(userAdmin.finalizeUserUpdates).toHaveBeenCalledTimes(1);
+        const [[finalized]] = userAdmin.finalizeUserUpdates.mock.calls[0];
+        expect(finalized.uid).toBe("u-2");
+        expect(finalized.values).toBe(prepared);
+    });
+
+    it("does not finalize an update whose write failed", async () => {
+        failWrites = true;
+        const { send } = await connect();
+
+        await send({ type: "SAVE", requestId: "s", payload: { path: "users", id: "u-2", status: "existing", values: { email: "Ann@Example.COM" } } });
+
+        expect(userAdmin.finalizeUserUpdates).not.toHaveBeenCalled();
     });
 
     it("refuses a delete the auth adapter refuses, and deletes nothing", async () => {
