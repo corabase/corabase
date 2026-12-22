@@ -72,7 +72,7 @@ import { planSchema } from "./plan/plan-schema";
 import { plannedColumnEntries } from "./plan/column-order";
 import { renderPgType } from "./plan/render-ddl";
 import { typesAgree } from "./column-type-drift";
-import type { ColumnPlan, ForeignKeyPlan, SchemaPlan, TablePlan } from "./plan/types";
+import type { ColumnPlan, ForeignKeyPlan, SchemaPlan, TablePlan, ViewPlan } from "./plan/types";
 
 /**
  * The vocabulary lives in `@corabase/types` so that `@corabase/server`, which
@@ -374,7 +374,9 @@ export function classifyTableChanges(
                 kind: "add-collection",
                 verdict: "safe",
                 collection: slug,
-                detail: `New table "${slug}" — creates table "${table.table}".`
+                detail: table.kind === "view"
+                    ? `New view "${slug}" — creates view "${table.table}".`
+                    : `New table "${slug}" — creates table "${table.table}".`
             });
             continue;
         }
@@ -400,6 +402,16 @@ export function classifyTableChanges(
         classifyFields(was, table, previous, next, changes, facts, plans);
         if (plans) {
             classifyTable(was, table, servedTableOf(plans.before, slug), servedTableOf(plans.after, slug), changes, facts);
+            const view = plans.before && changedViews(plans.before, plans.after).find(v => v.qualified === qualifiedTable(table));
+            if (view) {
+                changes.push({
+                    kind: "change-constraint",
+                    verdict: "safe",
+                    collection: slug,
+                    detail: `View "${view.qualified}" is created again from its new definition` +
+                        (view.materialized ? ", and its stored rows are computed again." : ".")
+                });
+            }
         }
     }
 
@@ -428,12 +440,22 @@ export function classifyTableChanges(
         Object.assign(change, sourceOnlyOf(change, previous.get(change.collection)));
     }
 
+    return classificationOf(changes);
+}
+
+/** The changes with their worst verdict. */
+export function classificationOf(changes: SchemaChange[]): ClassifiedChanges {
     const verdict = changes.reduce<ChangeVerdict>(
         (worst, change) => (VERDICT_RANK[change.verdict] > VERDICT_RANK[worst] ? change.verdict : worst),
         "safe"
     );
 
     return { changes, verdict, applicable: verdict === "safe" };
+}
+
+/** The views `after` has that `before` had not, or had with another query, key, roles or indexes. */
+export function changedViews(before: SchemaPlan, after: SchemaPlan): ViewPlan[] {
+    return after.views.filter(view => !before.views.some(was => was.qualified === view.qualified && was.hash === view.hash));
 }
 
 /**

@@ -48,6 +48,36 @@ afterEach(async () => {
 
 const project = (files: Record<string, string>, options?: StandOptions) => liveApplyProject(files, cleanups, options);
 
+describe("a view written by hand comes with the next live apply", () => {
+    it.each([
+        ["a view", ""],
+        ["a materialized view", "materialized: true"]
+    ])("creates %s, and serves it", async (_name, extra) => {
+        const p = await project(FILES);
+        await p.seed();
+        p.editByHand({ "index.ts": index("posts", "tags", "titles"), "titles.ts": view("SELECT id, title FROM posts", extra) });
+        const applied = await p.apply({ op: "addColumn", table: "tags", key: "color", column: { type: { kind: "text" } } });
+        const live = { structure: await p.structure(), grants: await p.grants(), rows: await p.get("admin", "/api/data/titles") };
+        expect(live.rows.status).toBe(200);
+        expect(live.rows.titles).toHaveLength(2);
+        expect(applied.serving).toEqual({ status: "now" });
+        expect(applied.classified.changes.map(change => change.detail).join("\n")).toContain("view \"titles\"");
+        await p.restart();
+        expect({ structure: await p.structure(), grants: await p.grants(), rows: await p.get("admin", "/api/data/titles") }).toEqual(live);
+    }, TIMEOUT);
+
+    it("recreates one whose query changed, with its grant", async () => {
+        const p = await project({ ...FILES, "index.ts": index("posts", "tags", "titles"), "titles.ts": view("SELECT id, title FROM posts") });
+        await p.seed();
+        p.editByHand({ "titles.ts": view("SELECT id, title FROM posts WHERE title = 'a'") });
+        await p.apply({ op: "addColumn", table: "tags", key: "color", column: { type: { kind: "text" } } });
+        const live = { structure: await p.structure(), grants: await p.grants(), rows: await p.get("orgA", "/api/data/titles") };
+        expect(live.rows).toEqual({ status: 200, titles: ["[\"a\",null]"] });
+        await p.restart();
+        expect({ structure: await p.structure(), grants: await p.grants(), rows: await p.get("orgA", "/api/data/titles") }).toEqual(live);
+    }, TIMEOUT);
+});
+
 /** Postgres refuses every ALTER of `ledger`, `ENABLE ROW LEVEL SECURITY` among them. */
 const REFUSE_ALTER_LEDGER = `
     CREATE TABLE ledger (id serial PRIMARY KEY, title text);

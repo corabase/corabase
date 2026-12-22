@@ -49,7 +49,9 @@ import {
     type ExistingSchema,
     type WithheldConstraint
 } from "./ensure-tables";
-import { classifyTableChanges, defaultChangeStatements, type ClassifiedChanges, type SchemaFacts } from "./classify-change";
+import { planSchema } from "./plan/plan-schema";
+import { renderViewsDdl } from "./plan/render-ddl";
+import { changedViews, classifyTableChanges, defaultChangeStatements, type ClassifiedChanges, type SchemaFacts } from "./classify-change";
 
 /**
  * Re-exported from the shared kernel. `@corabase/server` derives these for a
@@ -161,6 +163,17 @@ export function additiveStatements(
 }
 
 /**
+ * The statement that creates the views an edit adds and recreates the ones it
+ * changes: the block every start runs, without the header of the file `db push`
+ * writes it to. None when no view changes.
+ */
+function viewStatements(before: readonly CompiledTable[], after: readonly CompiledTable[]): string[] {
+    const next = planSchema(after);
+    if (changedViews(planSchema(before), next).length === 0) return [];
+    return [renderViewsDdl(next).replace(/^(?:--[^\n]*\n|\n)+/, "")];
+}
+
+/**
  * The commit of an "Edit source only": what changed in the source, and what
  * the database keeps — `chore(schema): remove sku from products (source only —
  * column products.sku kept)`. The body lists what each change leaves behind.
@@ -215,8 +228,7 @@ export async function generateSchemaCommit(input: SchemaCommitInput): Promise<Sc
     // not get the same latitude.
     const options: EnsureOptions = { constraints: "converge" };
     const classified = classifyTableChanges(input.before, input.after, input.existing);
-    const after = (): readonly CompiledTable[] => input.after;
-    const beforeTables = (): readonly CompiledTable[] => input.before;
+    const { before, after } = input;
 
     if (input.sourceOnly) {
         // A change with no account of what it leaves behind is one that may
@@ -232,7 +244,7 @@ export async function generateSchemaCommit(input: SchemaCommitInput): Promise<Sc
         // Nothing runs: the source is committed, the database is left as it
         // is, and the message says what it keeps.
         return {
-            files: [...(input.sourceFiles ?? []), { path: paths.schemaFile, contents: generateSchema(after()) }],
+            files: [...(input.sourceFiles ?? []), { path: paths.schemaFile, contents: generateSchema(input.after) }],
             statements: [],
             classified,
             message: sourceOnlyCommitMessage(classified),
@@ -257,7 +269,7 @@ export async function generateSchemaCommit(input: SchemaCommitInput): Promise<Sc
     // commit would be read by nothing — and was worse than dead weight, since
     // it landed at the project root while the CLI writes beside the backend.
     const generated: SchemaCommitFile[] = [
-        { path: paths.schemaFile, contents: generateSchema(after()) }
+        { path: paths.schemaFile, contents: generateSchema(input.after) }
     ];
 
     // Both sides planned once, here, rather than through `additiveStatements` —
@@ -265,15 +277,17 @@ export async function generateSchemaCommit(input: SchemaCommitInput): Promise<Sc
     // planner is pure, so a second call is only wasted work rather than a
     // correctness problem, but this runs on every `/plan` — every change the
     // panel reviews — and again on `/apply`.
-    const previous = planTableSchemaEnsure(beforeTables(), existing, options);
-    const next = planTableSchemaEnsure(after(), existing, options);
+    const previous = planTableSchemaEnsure(before, existing, options);
+    const next = planTableSchemaEnsure(after, existing, options);
     const already = new Set(previous.statements);
     const statements = next.statements.filter(statement => !already.has(statement));
     // A changed or dropped DEFAULT, which the additive ensure never makes and
     // the classifier calls safe — it binds future writes and touches no row.
-    for (const statement of defaultChangeStatements(beforeTables(), after(), existing.tables)) {
+    for (const statement of defaultChangeStatements(before, after, existing.tables)) {
         if (!statements.includes(statement)) statements.push(statement);
     }
+    // Last, as at boot: a view reads what everything above creates.
+    statements.push(...viewStatements(before, after));
 
     return {
         files: [...(input.sourceFiles ?? []), ...generated],
