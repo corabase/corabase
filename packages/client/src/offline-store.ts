@@ -317,6 +317,8 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
  */
 export class IndexedDBOfflineStore implements OfflineStore {
     private dbPromise?: Promise<IDBDatabase>;
+    /** The connection {@link dbPromise} opened, once it has. */
+    private connection?: IDBDatabase;
     /**
      * Where everything goes once the database turns out to belong to a newer
      * version of the SDK — see {@link backend}.
@@ -379,8 +381,12 @@ export class IndexedDBOfflineStore implements OfflineStore {
                     // connection out of the way, or its upgrade blocks forever.
                     db.onversionchange = () => {
                         db.close();
-                        this.dbPromise = undefined;
+                        this.forget(db);
                     };
+                    // Closed by the browser: site data cleared, or the storage
+                    // under it failed. The next call opens it again.
+                    db.onclose = () => this.forget(db);
+                    this.connection = db;
                     resolve(db);
                 };
                 // Reset so a transient failure (private browsing quota, a
@@ -399,8 +405,22 @@ export class IndexedDBOfflineStore implements OfflineStore {
         return this.dbPromise;
     }
 
+    /** Open again at the next call, unless something already has. */
+    private forget(db: IDBDatabase): void {
+        if (this.connection !== db) return;
+        this.connection = undefined;
+        this.dbPromise = undefined;
+    }
+
     private async store(db: IDBDatabase, name: string, mode: IDBTransactionMode): Promise<IDBObjectStore> {
-        return db.transaction(name, mode).objectStore(name);
+        try {
+            return db.transaction(name, mode).objectStore(name);
+        } catch (error) {
+            // The connection is closed, and its `close` event has yet to say so.
+            if (!(error instanceof Error) || error.name !== "InvalidStateError") throw error;
+            this.forget(db);
+            return (await this.open()).transaction(name, mode).objectStore(name);
+        }
     }
 
     async getCache(key: string): Promise<OfflineCacheEntry | undefined> {

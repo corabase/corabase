@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { jest } from "@jest/globals";
 import { IDBFactory } from "fake-indexeddb";
 import { IndexedDBOfflineStore, PendingMutation } from "./offline-store";
 import { OfflineManager } from "./offline";
@@ -145,6 +146,41 @@ describe("row codec round-trip", () => {
 
         expect(Object.prototype.toString.call(back.at)).toBe("[object Date]");
         expect({ ...back, at: undefined }).toEqual({ ...row, at: undefined });
+    });
+});
+
+/**
+ * A browser closes a connection on its own when the user clears site data, or
+ * the storage fails. Every read and write after it threw `InvalidStateError`
+ * for the life of the page, so nothing could be queued again until a reload.
+ */
+describe("a connection the browser closed", () => {
+    /** Every connection the store opens while `run` runs. */
+    async function connections(run: () => Promise<unknown>): Promise<IDBDatabase[]> {
+        const opened: IDBDatabase[] = [];
+        const open = jest.spyOn(indexedDB, "open").mockImplementation((name, version) => {
+            const request = FDBFactoryOpen(name, version);
+            request.addEventListener("success", () => opened.push(request.result));
+            return request;
+        });
+        const FDBFactoryOpen = IDBFactory.prototype.open.bind(indexedDB);
+        await run();
+        open.mockRestore();
+        return opened;
+    }
+
+    it.each([
+        ["and said so", true],
+        ["whose `close` event has yet to arrive", false]
+    ])("%s is opened again", async (_name, announced) => {
+        const store = new IndexedDBOfflineStore();
+        const [db] = await connections(() => store.setCache("closed|a", { value: 1, cachedAt: 1 }));
+        db.close();
+        if (announced) db.onclose?.(new Event("close"));
+
+        await store.setCache("closed|b", { value: 2, cachedAt: 2 });
+        expect((await store.getCache("closed|a"))?.value).toBe(1);
+        expect((await store.getCache("closed|b"))?.value).toBe(2);
     });
 });
 
