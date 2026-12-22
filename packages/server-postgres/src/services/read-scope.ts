@@ -49,7 +49,9 @@
  */
 import { and, SQL } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
+import { toFilterTuples } from "@corabase/common";
 import type {
+    LogicalCondition,
     QueryNarrowing,
     ReadOperation,
     ReadQuery,
@@ -125,6 +127,35 @@ export function hasBeforeQuery(
 export interface ReadQueryDescription {
     operation: ReadOperation;
     query: ReadQuery;
+}
+
+/**
+ * Refuse a narrowing with a part that compiles to no condition: a field whose
+ * filter is not an `[op, value]` tuple, or an `or`/`and`/`not` of nothing.
+ *
+ * The builder adds nothing for either, so the scope would be served without
+ * it — `{ tenant: "t1" }`, from a hook in plain JavaScript, was the whole
+ * table.
+ */
+function assertStatesConditions(narrowing: QueryNarrowing, slug: string): void {
+    for (const [field, param] of Object.entries(narrowing.filter ?? {})) {
+        const tuples = toFilterTuples(param);
+        if (tuples.length > 0 && tuples.every(tuple => Array.isArray(tuple) && typeof tuple[0] === "string")) continue;
+        throw new Error(
+            `[beforeQuery] The \`beforeQuery\` hook of "${slug}" returned a filter on "${field}" that states no condition. ` +
+            `Write it as a tuple, \`{ ${field}: ["==", value] }\`, or a list of them; leave the key out to add none.`
+        );
+    }
+    const assertGroup = (group: LogicalCondition): void => {
+        if (group.conditions.length === 0) {
+            throw new Error(
+                `[beforeQuery] The \`beforeQuery\` hook of "${slug}" returned an empty \`${group.type}\` group, which states no condition. ` +
+                "To match no row, filter on `[\"in\", []]`; to add no conditions, return nothing."
+            );
+        }
+        for (const condition of group.conditions) if ("conditions" in condition) assertGroup(condition);
+    };
+    if (narrowing.logical) assertGroup(narrowing.logical);
 }
 
 /** Everything `beforeQueryConditions` needs that is not about this one read. */
@@ -212,6 +243,8 @@ export async function beforeQueryConditions(
                 "meant to be built and was not."
             );
         }
+
+        assertStatesConditions(narrowing, runtime.slug);
 
         if (narrowing.filter) {
             conditions.push(...DrizzleConditionBuilder.buildFilterConditions(
