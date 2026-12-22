@@ -1096,7 +1096,7 @@ const TOOLS: McpToolDefinition[] = [
                     type: "table",
                     table: descriptor.slug,
                     ...(mode && { view: mode }),
-                    ...pick(readArgs, ["where", "orderBy", "searchString", "limit"])
+                    ...pick(readArgs, ["where", "orderBy", "searchString", "deleted", "limit"])
                 }
             };
             const { title } = presentationOf(descriptor, await composedPreferences(ctx, descriptor.slug));
@@ -1104,6 +1104,10 @@ const TOOLS: McpToolDefinition[] = [
                 table: descriptor.slug,
                 ...(title && { title }),
                 ...page,
+                // The admin panel pages from its first row, and has no place to open in the middle.
+                ...(Number(readArgs.offset) > 0 && {
+                    shown: `The view opens at the first row, not at offset ${Number(readArgs.offset)}: the user pages to these rows themselves.`
+                }),
                 view: await viewPayload(block, ctx, undefined, readAt)
             };
         }

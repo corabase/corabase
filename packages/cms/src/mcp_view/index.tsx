@@ -115,11 +115,13 @@ function embedHost(bridge: ViewBridge, screen: Screen): CorabaseEmbedHost {
     let drawn: readonly AdminCollection[] = [];
     const collectionOf = (name: string): AdminCollection | undefined =>
         findCollection(drawn, name) ?? findCollection(projected, name);
+    const shown = screen.blocks[0];
     const tools: ToolDriver = createToolDriver({
         callTool: (name, args) => bridge.callTool(name, args),
         actions: screen.actions,
         ...(screen.firstPage && { seed: screen.firstPage }),
         ...(screen.seeds && { seeds: screen.seeds }),
+        ...(shown.type === "table" && shown.deleted && { withDeleted: { collection: shown.table, rows: shown.deleted } }),
         // A table's collection by its slug: the name the tools, the model and
         // the admin panel all use.
         collection: collectionOf,

@@ -90,6 +90,7 @@ function driverWith(answer: (name: string, args: Record<string, unknown>) => Too
     rowLabel?: (collection: string, id: string, row: Record<string, unknown> | undefined) => string | undefined;
     onWriteFailed?: (failure: WriteFailure) => void;
     onWritten?: (intent: WriteIntent) => void;
+    withDeleted?: { collection: string; rows: "include" | "only" };
 } = {}) {
     const calls: { name: string; args: Record<string, unknown> }[] = [];
     const callTool: CallTool = async (name, args) => {
@@ -107,7 +108,8 @@ function driverWith(answer: (name: string, args: Record<string, unknown>) => Too
         ...(options.rowLabel && { rowLabel: options.rowLabel }),
         ...(options.onWriteFailed && { onWriteFailed: options.onWriteFailed }),
         ...(options.onWritten && { onWritten: options.onWritten }),
-        ...(options.collection && { collection: options.collection })
+        ...(options.collection && { collection: options.collection }),
+        ...(options.withDeleted && { withDeleted: options.withDeleted })
     });
     // What an app's row hooks read and write: the confirming driver through
     // the flat layer, rows as the wire has them.
@@ -820,7 +822,7 @@ describe("the page a show_table result carries", () => {
             meta: { limit: 50, offset: 0, hasMore: false },
             view: {
                 version: 3,
-                blocks: [{ key: "rows", type: "table", table: "orders", where: { status: ["==", "paid"] }, orderBy: "placed:desc" }],
+                blocks: [{ key: "rows", type: "table", table: "orders", where: { status: ["==", "paid"] }, orderBy: "placed:desc", deleted: "only" }],
                 tables: [],
                 grants: {},
                 viewer: { uid: "u1", roles: [] }
@@ -829,7 +831,7 @@ describe("the page a show_table result carries", () => {
         if (parsed.kind !== "screen") throw new Error(`parsed as ${parsed.kind}`);
         expect(parsed.screen.firstPage).toEqual({
             collection: "orders",
-            args: { where: { status: ["==", "paid"] }, orderBy: "placed:desc", limit: 50, offset: 0 },
+            args: { where: { status: ["==", "paid"] }, orderBy: "placed:desc", deleted: "only", limit: 50, offset: 0 },
             rows: [{ id: "o1" }]
         });
     });
@@ -948,6 +950,21 @@ describe("what the driver sends, and refuses to", () => {
         await driver.fetchCollection({ path: "orders", withDeleted: true });
         await driver.fetchOne({ path: "orders", id: "o1" });
         expect(calls.map(call => call.name)).toEqual(["query_table", "get_row"]);
+    });
+
+    it("lists the deleted rows of the collection it is told to, opens them, and still opens one that was restored", async () => {
+        const { driver, calls } = driverWith(name => name === "count_rows" ? ok({ count: 1 }) : page, {
+            collection: name => name === "orders" ? orders : undefined,
+            withDeleted: { collection: "orders", rows: "only" }
+        });
+        await driver.fetchCollection({ path: "orders" });
+        await driver.count!({ path: "orders" });
+        await driver.fetchCollection({ path: "orders", withDeleted: false });
+        await driver.fetchCollection({ path: "customers" });
+        await driver.fetchOne({ path: "orders", id: "o9" });
+        expect(calls.map(call => [call.args.table, call.args.deleted])).toEqual([
+            ["orders", "only"], ["orders", "only"], ["orders", undefined], ["customers", undefined], ["orders", "include"]
+        ]);
     });
 
     it("caps an aggregate's limit at the read tools' ceiling", async () => {

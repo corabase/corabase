@@ -35,6 +35,8 @@ export interface TableBlock {
     where?: Record<string, unknown>;
     orderBy?: unknown;
     searchString?: string;
+    /** Trashed rows too (`include`) or alone (`only`), of a table that keeps deleted rows. */
+    deleted?: "include" | "only";
     limit?: number;
 }
 
@@ -208,6 +210,7 @@ function firstPageOf(block: Block, content: Record<string, unknown>): SeedPage |
             ...(block.where && { where: block.where }),
             ...(block.orderBy !== undefined && { orderBy: block.orderBy }),
             ...(block.searchString && { searchString: block.searchString }),
+            ...(block.deleted && { deleted: block.deleted }),
             ...(limit !== undefined && { limit }),
             ...(typeof meta.offset === "number" && { offset: meta.offset })
         },
@@ -283,15 +286,16 @@ function conditionOf(raw: unknown): [WhereFilterOp, unknown] | undefined {
     return op ? [op, raw[1]] : undefined;
 }
 
-/** A sort as the collection view takes it: its first key. */
-export function orderOf(raw: unknown): [string, "asc" | "desc"] | undefined {
+/** A sort as the collection view takes it: its keys, in order. */
+export function orderOf(raw: unknown): [string, "asc" | "desc"][] | undefined {
     if (typeof raw === "string" && raw !== "") {
         const [field, direction] = raw.split(":");
-        return [field, direction === "desc" ? "desc" : "asc"];
+        return [[field, direction === "desc" ? "desc" : "asc"]];
     }
-    if (Array.isArray(raw) && raw.length > 0) {
-        const first: unknown[] = Array.isArray(raw[0]) ? raw[0] : raw;
-        if (typeof first[0] === "string") return [first[0], first[1] === "desc" ? "desc" : "asc"];
-    }
-    return undefined;
+    if (!Array.isArray(raw)) return undefined;
+    const entries: unknown[] = Array.isArray(raw[0]) ? raw : [raw];
+    const keys = entries.flatMap((entry): [string, "asc" | "desc"][] => Array.isArray(entry) && typeof entry[0] === "string"
+        ? [[entry[0], entry[1] === "desc" ? "desc" : "asc"]]
+        : []);
+    return keys.length > 0 ? keys : undefined;
 }

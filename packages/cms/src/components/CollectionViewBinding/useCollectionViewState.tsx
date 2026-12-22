@@ -11,7 +11,7 @@ import {
 import { serializeSelectionQuery } from "../../selection";
 import type { UiFieldPreferences, UiTablePreferences } from "@corabase/types";
 import { userPreferencesOverlay } from "../../hooks/navigation/user_preferences_overlay";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { deepEqual as equal, shallowEqual } from "fast-equals"
@@ -65,6 +65,7 @@ import { useSelectionDialog } from "../../hooks/useSelectionDialog";
 import { EntityIdHeaderWidget } from "./EntityIdHeaderWidget";
 import { EMPTY_ARRAY, HeaderActionsScope, PluginAddColumnComponents } from "./PluginColumnSlots";
 import type { CollectionViewBindingProps } from "./CollectionViewBinding";
+import { InitialSearchContext } from "./InitialSearch";
 import { columnsForFields, restrictCollectionToFields, savedColumnOrder } from "./fields";
 import type { EntityActionsScope } from "./CollectionEntityActions";
 import { adminRowOfRow, adminSelectionControllerOf, rowOfAdminRow, selectionControllerOf, tableControllerOf } from "@corabase/app";
@@ -394,6 +395,15 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
         // more subscription nothing draws.
         enabled: viewMode !== "kanban"
     });
+
+    // Set in the first render, before its effects read, so the first read is
+    // already the search's.
+    const initialSearch = useContext(InitialSearchContext);
+    const [initialSearchSet, setInitialSearchSet] = useState(false);
+    if (initialSearch && initialSearch.path === path && !initialSearchSet) {
+        setInitialSearchSet(true);
+        tableController.setSearchString?.(initialSearch.searchString);
+    }
 
     const tableKey = React.useRef<string>(Math.random().toString(36));
     const popupCell = tableController.popupCell as {

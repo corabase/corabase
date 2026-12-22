@@ -56,6 +56,7 @@ export interface McpTableBlock {
     where?: Record<string, unknown>;
     orderBy?: unknown;
     searchString?: string;
+    deleted?: "include" | "only";
     limit?: number;
 }
 

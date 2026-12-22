@@ -291,6 +291,36 @@ describe("show_table", () => {
         expect(view.grants).toEqual({ candidates: { read: true, write: false, delete: false } });
     });
 
+    it("opens on the rows the model read: its filter, sort and search", async () => {
+        const asked = { where: { stage: ["==", "offer"] }, orderBy: [["stage", "asc"], ["name", "desc"]], searchString: "Ada", limit: 10 };
+        const { result } = await show("data:read", asked);
+        const content = result?.structuredContent as { view: ViewPayload } & Record<string, unknown>;
+        expect(content.view.blocks).toEqual([{ key: "rows", type: "table", table: "candidates", ...asked }]);
+        expect(content).not.toHaveProperty("shown");
+    });
+
+    it("opens on the deleted rows the model read, of a table that keeps them", async () => {
+        const kept = schemaOf([defineTable("candidates", {
+            columns: { id: col.text().primaryKey(), name: col.text(), deletedAt: col.timestamp({ withTimezone: true }) },
+            softDelete: { field: "deletedAt" },
+            rls: [{ operation: "all", roles: ["recruiter"] }]
+        })]);
+        const { app } = buildApp({ apps: withViews, driver: stubDriver().driver, ...kept });
+        const res = await call(app, await token("data:read"), "tools/call", {
+            name: "show_table", arguments: { table: "candidates", deleted: "only" }
+        });
+        const { view } = res.result?.structuredContent as { view: ViewPayload };
+        expect(view.blocks).toEqual([{ key: "rows", type: "table", table: "candidates", deleted: "only" }]);
+    });
+
+    it("tells the model the panel opens at the first row where it read from an offset", async () => {
+        const { result } = await show("data:read", { offset: 20 });
+        const content = result?.structuredContent as { view: ViewPayload } & Record<string, unknown>;
+        expect(content.view.blocks[0]).not.toHaveProperty("offset");
+        expect(content.shown).toMatch(/first row/);
+        expect(JSON.stringify(result?.content)).toContain("first row");
+    });
+
     it("is offered to a read-only connection, whose edits from the view are refused as out of scope", async () => {
         const stub = stubDriver();
         const { app } = buildApp({ apps: withViews, driver: stub.driver, ...SCHEMA });
