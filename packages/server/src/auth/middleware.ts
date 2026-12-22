@@ -581,7 +581,10 @@ export const publicObjectAuth: MiddlewareHandler<HonoEnv> = async (c, next) => {
 
 /**
  * Helper to match paths for scoped file tokens.
- * Matches exact paths or prefixes (exact folder prefixes or ending with /).
+ * A grant ending in `/` covers everything under it; any other names one object,
+ * and nothing under that name. On an object store `docs/private` and
+ * `docs/private/secret.txt` are two objects, and the authorize hook was asked
+ * about the first alone.
  *
  * The traversal check is defence in depth, not the load-bearing defence.
  *
@@ -602,10 +605,7 @@ export const publicObjectAuth: MiddlewareHandler<HonoEnv> = async (c, next) => {
 export function isPathMatch(requested: string, allowed: string): boolean {
     if (requested.split("/").some((seg) => seg === "..")) return false;
     if (requested === allowed) return true;
-    if (allowed.endsWith("/")) {
-        return requested.startsWith(allowed);
-    }
-    return requested.startsWith(allowed + "/");
+    return allowed.endsWith("/") && requested.startsWith(allowed);
 }
 
 /**

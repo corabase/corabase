@@ -299,8 +299,9 @@ export interface JwtService {
     verifyMfaPendingToken(token: string): Promise<{ uid: string; iat?: number } | null>;
 
     /**
-     * Generate a short-lived download token scoped to a specific file path or
-     * prefix *within one storage source*.
+     * Generate a short-lived download token scoped to one file path — or, when
+     * it ends in `/`, to everything under that folder — *within one storage
+     * source*.
      *
      * Both halves of that scope are load-bearing. A key is only unique inside
      * its own bucket, and a project with more than one source routinely holds
