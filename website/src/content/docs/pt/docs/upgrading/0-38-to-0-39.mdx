@@ -1,5 +1,5 @@
 ---
-sourceHash: 372d92af00fa9f1b
+sourceHash: dc8bd780555209dc
 slug: pt/docs/upgrading/0-38-to-0-39
 title: Atualizando de 0.38 para 0.39
 sidebar_label: 0.38 → 0.39
@@ -9,6 +9,10 @@ description: As breaking changes trazidas pela versão 0.39 para um app na 0.38 
 # Atualizando 0.38 → 0.39
 
 Estas são as entradas `### Breaking` que a versão 0.39 traz para um app na 0.38.
+
+Se você vai da 0.38 para uma versão atual de uma só vez, leia
+[a ordem em que fazer isso](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production) antes de tocar no banco
+de produção.
 
 ---
 
@@ -23,19 +27,22 @@ primeira versão publicada com os novos nomes.
 `@rebasepro/*` estão obsoletos e sua última versão é a 0.38.x, portanto um
 projeto que os mantiver permanece na 0.38.
 
-Nada mais precisa mudar de imediato. Os nomes antigos continuam funcionando:
+Na 0.39, nada mais precisa mudar de imediato. Os nomes antigos continuam funcionando:
 
 - `corabase` e `rebase` executam a mesma CLI que `cora`;
 - `rebase.json` é lido quando não existe `corabase.json`, e sua chave `"rebase"`
   quando não há chave `"corabase"`;
 - uma variável `REBASE_*` é lida quando sua equivalente `CORABASE_*` não está definida;
 - todo export `Rebase*` (`createRebaseClient`, `initializeRebaseBackend`,
-  `<Rebase>`, `RebaseCMS`, …) é um alias obsoleto do seu nome `Corabase*`;
+  `<Rebase>`, `RebaseCMS`, …) é um alias obsoleto do seu nome `Corabase*`,
+  **até a 0.42**. A 0.43 remove todos;
 - o runtime gerenciado vincula `@rebasepro/*` a `@corabase/*`, então um bundle
   gerado antes da renomeação continua inicializando.
 
 O schema `rebase`, os papéis `rebase_user` e `rebase_admin`, os cabeçalhos
-`X-Rebase-*` e o singleton `rebase` mantêm seus nomes.
+`X-Rebase-*` e o singleton `rebase` mantêm seus nomes na 0.39. O schema e os papéis são
+renomeados na [0.40](/docs/upgrading/0-39-to-0-40/), e o singleton é `corabase` na
+[0.43](/docs/upgrading/0-42-to-0-43/).
 
 **O sintoma que você veria:** `pnpm update` deixa toda dependência `@rebasepro/*`
 na 0.38, e pedir `@rebasepro/server@0.39.0` responde que essa versão não
@@ -49,9 +56,13 @@ pnpm dlx @corabase/cli upgrade
 
 Ele move cada dependência `@rebasepro/*` para `@corabase/*` na nova versão,
 reescreve os imports e os caminhos do tsconfig que citam o escopo antigo, e
-instala. Depois, execute `cora dev`. Renomeie `rebase.json`, as variáveis
-`REBASE_*` e os nomes `Rebase*` no seu próprio código quando for conveniente; seu
-editor marca os exports antigos como obsoletos.
+instala. Depois, execute `cora dev`. Renomeie `rebase.json` e as variáveis
+`REBASE_*` quando for conveniente.
+
+Com os nomes `Rebase*` no seu próprio código é diferente: eles precisam ter sumido antes de você
+compilar na 0.43. Quando a versão de destino é a 0.43 ou posterior, `cora upgrade` também os
+renomeia, e lista por arquivo e linha o que não conseguiu. Se ele listar algo, o projeto ainda não
+compila.
 
 Veja [`cora upgrade`](/docs/cli/#cora-upgrade) para as opções.
 
@@ -79,3 +90,90 @@ e escreve as novas. Com `CORABASE_PROVISION=false`, execute `cora db push`
 uma vez contra o banco de dados após a atualização.
 
 Veja [Segurança em nível de linha](/docs/collections/security-rules/) para saber como as políticas são escritas.
+
+---
+
+## Uma chave de API limitada a algumas tabelas para nas suas tabelas
+
+**A quem isso afeta:** uma chave de API ou um token MCP com um escopo para uma só tabela, como
+`data:read:projects`, que lê ou escreve outras tabelas por meio dela. A sessão de uma pessoa e uma
+chave com `data:read` simples não são afetadas.
+
+**O que mudou:** a chave precisa do escopo em cada tabela que a requisição alcança. Isso vale para
+`include`, para um filtro como `author.email`, para uma ordenação como `count(comments)` e para uma
+escrita que define linhas ou vínculos de outra tabela. Antes, só a primeira tabela era verificada. O
+changelog traz isso em Security, não em Breaking.
+
+**O sintoma que você veria:** `403 SCOPE_MISSING` numa requisição que funcionava. A mensagem nomeia
+a tabela e a relação:
+
+```text
+This credential does not hold "data:read" for table "labels", which this request reaches through the relation 'projects.labels'.
+```
+
+**O que fazer:** dê à chave também `data:read:labels`, ou tire o `include` da requisição. Anote o que
+cada chave inclui antes de implantar: o servidor as recusa desde a primeira requisição.
+
+---
+
+<a id="from-038-to-a-current-release-in-production"></a>
+
+## Da 0.38 para uma versão atual, em produção
+
+Isto é para um servidor que você mesmo opera. No Corabase Cloud você implanta como sempre.
+
+O banco é movido uma única vez, quando a nova versão o provisiona pela primeira vez
+([seção 144](/docs/upgrading/0-39-to-0-40/)). Nesse momento, duas coisas acontecem com as instâncias
+que ainda rodam a 0.38:
+
+- Elas continuam atendendo. Leituras, escritas e login seguem funcionando.
+- **O `/health` delas responde 503.** Elas veem um schema de autenticação mais novo que o seu. Um
+  balanceador de carga que verifica `/health` tira todas de uma vez, antes de as novas estarem no ar.
+
+Elas também não conseguem iniciar de novo. Uma instância da 0.38 que reinicia depois da mudança para
+com um erro.
+
+Nesta ordem, sempre há algo atendendo:
+
+1. **Faça um backup.** Teste antes toda a atualização numa cópia do banco.
+2. **Crie as novas roles**, como administrador do banco de dados. O SQL está na
+   [seção 144](/docs/upgrading/0-39-to-0-40/). O próprio `docker-compose.yml` do scaffold precisa
+   deste passo. A versão em execução não percebe nada.
+3. **Aponte a verificação de saúde das instâncias antigas para `/livez`.** Ele responde 200 enquanto
+   o processo estiver rodando, diga o banco o que disser. No Kubernetes é a readiness probe, e
+   alterá-la reinicia os pods, então faça isso enquanto eles ainda conseguem.
+4. **Pare tudo o que reinicia ou adiciona instâncias antigas**: autoscaling, um reinício noturno, uma
+   implantação em andamento.
+5. **Mova o banco**: execute `cora db push` a partir do projeto atualizado, com `DATABASE_URL`
+   apontando para o banco de produção. Ou deixe que uma instância nova com o provisionamento ligado
+   faça isso ao iniciar.
+6. **Inicie as novas instâncias**, com a verificação delas em `/health`. Espere até que respondam
+   200.
+7. **Pare as instâncias antigas.**
+
+Se você não puder mudar a verificação de saúde, há um intervalo entre o passo 5 e o momento em que a
+primeira instância nova responde. Tenha as novas instâncias compiladas e prontas para iniciar, e faça
+isso num horário tranquilo.
+
+### O que uma instância antiga diz quando inicia tarde demais
+
+Um processo da 0.38 que inicia num banco já movido imprime um destes dois erros. Nenhum diz que o
+banco foi atualizado.
+
+Com o provisionamento desligado (`REBASE_PROVISION=false`):
+
+```text
+AppRoleSetupError: This database's requests run as "cora_user", but this server is configured for "rebase_user"
+```
+
+Em seguida ele sugere `rebase db request-role migrate --to rebase_user`. **Não execute.** As novas
+instâncias estão usando `cora_user`.
+
+Com o provisionamento ligado:
+
+```text
+Failed to create-trigger rebase.users.users_updated_at_touch: "users" is a view [42809]
+```
+
+Os dois significam o mesmo: este banco agora é da nova versão. Inicie a nova versão, ou
+[volte atrás](/docs/upgrading/0-39-to-0-40/#rolling-back) primeiro.

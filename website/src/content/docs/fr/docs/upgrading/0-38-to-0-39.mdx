@@ -1,5 +1,5 @@
 ---
-sourceHash: 372d92af00fa9f1b
+sourceHash: dc8bd780555209dc
 slug: fr/docs/upgrading/0-38-to-0-39
 title: Mise à niveau de 0.38 à 0.39
 sidebar_label: 0.38 → 0.39
@@ -10,6 +10,10 @@ description: Les changements cassants apportés par la version 0.39 pour une app
 
 Voici les entrées `### Breaking` introduites par la version 0.39 pour une application sous 0.38.
 
+Si vous passez de la 0.38 à une version actuelle en une seule fois, lisez
+[l'ordre à suivre](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production) avant de toucher à la base de
+données de production.
+
 ---
 
 ## 142. Les paquets sont `@corabase/*`, et la commande est `cora`
@@ -18,15 +22,15 @@ Voici les entrées `### Breaking` introduites par la version 0.39 pour une appli
 
 **Ce qui a changé :** les paquets du framework sont `@corabase/*` (`@corabase/server`, `@corabase/client`, `@corabase/cms`, …), la commande est `cora`, le manifeste est `corabase.json` et les variables d'environnement sont `CORABASE_*`. Les paquets `@rebasepro/*` sont dépréciés et leur dernière version est la 0.38.x : un projet qui les conserve reste donc en 0.38.
 
-Rien d'autre ne doit changer dans l'immédiat. Les anciens noms continuent de fonctionner :
+En 0.39, rien d'autre ne doit changer dans l'immédiat. Les anciens noms continuent de fonctionner :
 
 - `corabase` et `rebase` lancent la même CLI que `cora` ;
 - `rebase.json` est lu en l'absence de `corabase.json`, et sa clé `"rebase"` en l'absence de clé `"corabase"` ;
 - une variable `REBASE_*` est lue lorsque son équivalent `CORABASE_*` n'est pas défini ;
-- chaque export `Rebase*` (`createRebaseClient`, `initializeRebaseBackend`, `<Rebase>`, `RebaseCMS`, …) est un alias déprécié de son nom `Corabase*` ;
+- chaque export `Rebase*` (`createRebaseClient`, `initializeRebaseBackend`, `<Rebase>`, `RebaseCMS`, …) est un alias déprécié de son nom `Corabase*`, **jusqu'à la 0.42**. La 0.43 les supprime tous ;
 - le runtime managé relie `@rebasepro/*` à `@corabase/*`, de sorte qu'un bundle construit avant le renommage démarre toujours.
 
-Le schéma `rebase`, les rôles `rebase_user` et `rebase_admin`, les en-têtes `X-Rebase-*` et le singleton `rebase` conservent leurs noms.
+Le schéma `rebase`, les rôles `rebase_user` et `rebase_admin`, les en-têtes `X-Rebase-*` et le singleton `rebase` conservent leurs noms en 0.39. Le schéma et les rôles sont renommés dans la [0.40](/docs/upgrading/0-39-to-0-40/), et le singleton s'appelle `corabase` dans la [0.43](/docs/upgrading/0-42-to-0-43/).
 
 **Le symptôme constaté :** `pnpm update` laisse toutes les dépendances `@rebasepro/*` en 0.38, et une demande de `@rebasepro/server@0.39.0` répond que cette version n'existe pas.
 
@@ -36,7 +40,9 @@ Le schéma `rebase`, les rôles `rebase_user` et `rebase_admin`, les en-têtes `
 pnpm dlx @corabase/cli upgrade
 ```
 
-Cette commande fait passer chaque dépendance `@rebasepro/*` à `@corabase/*` dans la nouvelle version, réécrit les imports et les chemins tsconfig qui nomment l'ancien scope, puis lance l'installation. Exécutez ensuite `cora dev`. Renommez `rebase.json`, les variables `REBASE_*` et les noms `Rebase*` de votre propre code quand cela vous convient ; votre éditeur signale les anciens exports comme dépréciés.
+Cette commande fait passer chaque dépendance `@rebasepro/*` à `@corabase/*` dans la nouvelle version, réécrit les imports et les chemins tsconfig qui nomment l'ancien scope, puis lance l'installation. Exécutez ensuite `cora dev`. Renommez `rebase.json` et les variables `REBASE_*` quand cela vous convient.
+
+Les noms `Rebase*` de votre propre code, eux, doivent avoir disparu avant que vous ne construisiez avec la 0.43. Quand la version visée est la 0.43 ou une version ultérieure, `cora upgrade` les renomme aussi, et liste par fichier et par ligne ce qu'il n'a pas pu traiter. S'il liste quelque chose, le projet ne se construit pas encore.
 
 Voir [`cora upgrade`](/docs/cli/#cora-upgrade) pour ses options.
 
@@ -53,3 +59,93 @@ Voir [`cora upgrade`](/docs/cli/#cora-upgrade) pour ses options.
 **Que faire :** rien à la main. Le prochain démarrage qui provisionne, ou `cora db push`, supprime les quatre anciennes politiques par leur nom (`DROP POLICY IF EXISTS`) et écrit les nouvelles. Avec `CORABASE_PROVISION=false`, exécutez `cora db push` une fois sur la base de données après la mise à niveau.
 
 Voir [Sécurité au niveau des lignes](/docs/collections/security-rules/) pour la façon dont les politiques sont écrites.
+
+---
+
+## Une clé d'API limitée à certaines tables s'arrête à ses tables
+
+**Qui est concerné :** une clé d'API ou un jeton MCP dont le scope porte sur une seule table,
+comme `data:read:projects`, et qui lit ou écrit d'autres tables à travers elle. La session d'une
+personne et une clé avec un simple `data:read` ne sont pas concernées.
+
+**Ce qui a changé :** la clé a besoin du scope sur chaque table que la requête atteint. Cela
+vaut pour `include`, pour un filtre comme `author.email`, pour un tri comme `count(comments)` et
+pour une écriture qui définit les lignes ou les liens d'une autre table. Auparavant, seule la
+première table était vérifiée. Le changelog le range sous Security, pas sous Breaking.
+
+**Le symptôme constaté :** `403 SCOPE_MISSING` sur une requête qui fonctionnait. Le message
+nomme la table et la relation :
+
+```text
+This credential does not hold "data:read" for table "labels", which this request reaches through the relation 'projects.labels'.
+```
+
+**Que faire :** donnez aussi `data:read:labels` à la clé, ou retirez l'`include` de la requête.
+Relevez ce que chaque clé inclut avant de déployer : le serveur les refuse dès la première
+requête.
+
+---
+
+<a id="from-038-to-a-current-release-in-production"></a>
+
+## De la 0.38 à une version actuelle, en production
+
+Ceci concerne un serveur que vous gérez vous-même. Sur Corabase Cloud, vous déployez comme
+d'habitude.
+
+La base de données est déplacée une seule fois, quand la nouvelle version la provisionne pour la
+première fois ([section 144](/docs/upgrading/0-39-to-0-40/)). À ce moment, deux choses arrivent
+aux instances encore en 0.38 :
+
+- Elles continuent de servir. Les lectures, les écritures et la connexion fonctionnent.
+- **Leur `/health` répond 503.** Elles voient un schéma d'authentification plus récent que le
+  leur. Un répartiteur de charge qui vérifie `/health` les retire toutes d'un coup, avant que
+  les nouvelles soient prêtes.
+
+Elles ne peuvent pas non plus redémarrer. Une instance de la 0.38 qui redémarre après le
+déplacement s'arrête sur une erreur.
+
+Dans cet ordre, il y a toujours quelque chose qui sert :
+
+1. **Faites une sauvegarde.** Essayez d'abord toute la mise à niveau sur une copie de la base.
+2. **Créez les nouveaux rôles**, en tant qu'administrateur de la base de données. Le SQL se
+   trouve dans la [section 144](/docs/upgrading/0-39-to-0-40/). Le `docker-compose.yml` du
+   scaffold a besoin de cette étape. La version en cours ne remarque rien.
+3. **Dirigez le contrôle de santé des anciennes instances vers `/livez`.** Il répond 200 tant
+   que le processus tourne, quoi que dise la base. Sur Kubernetes, c'est la sonde de readiness,
+   et la modifier redémarre les pods : faites-le tant qu'ils le peuvent encore.
+4. **Arrêtez tout ce qui redémarre ou ajoute d'anciennes instances** : la mise à l'échelle
+   automatique, un redémarrage nocturne, un déploiement en cours.
+5. **Déplacez la base de données** : exécutez `cora db push` depuis le projet mis à niveau, avec
+   `DATABASE_URL` pointant sur la base de production. Ou laissez une nouvelle instance, avec le
+   provisionnement activé, le faire à son démarrage.
+6. **Démarrez les nouvelles instances**, avec leur contrôle sur `/health`. Attendez qu'elles
+   répondent 200.
+7. **Arrêtez les anciennes instances.**
+
+Si vous ne pouvez pas modifier le contrôle de santé, il y a une coupure entre l'étape 5 et le
+moment où la première nouvelle instance répond. Ayez les nouvelles instances construites et
+prêtes à démarrer, et faites-le à une heure calme.
+
+### Ce que dit une ancienne instance qui démarre trop tard
+
+Un processus de la 0.38 qui démarre sur une base déplacée affiche l'une de ces deux erreurs.
+Aucune ne dit que la base a été mise à niveau.
+
+Avec le provisionnement désactivé (`REBASE_PROVISION=false`) :
+
+```text
+AppRoleSetupError: This database's requests run as "cora_user", but this server is configured for "rebase_user"
+```
+
+Il suggère ensuite `rebase db request-role migrate --to rebase_user`. **Ne l'exécutez pas.** Les
+nouvelles instances utilisent `cora_user`.
+
+Avec le provisionnement activé :
+
+```text
+Failed to create-trigger rebase.users.users_updated_at_touch: "users" is a view [42809]
+```
+
+Les deux veulent dire la même chose : cette base appartient désormais à la nouvelle version.
+Démarrez la nouvelle version, ou [revenez d'abord en arrière](/docs/upgrading/0-39-to-0-40/#rolling-back).

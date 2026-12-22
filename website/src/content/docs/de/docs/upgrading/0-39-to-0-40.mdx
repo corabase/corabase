@@ -1,5 +1,5 @@
 ---
-sourceHash: 62206980f1ebf41f
+sourceHash: c958d2b4b27206cd
 slug: de/docs/upgrading/0-39-to-0-40
 title: Upgrade von 0.39 auf 0.40
 sidebar_label: 0.39 → 0.40
@@ -52,13 +52,18 @@ er etwas umbenennt – und gibt das SQL unten aus.
 
 **Was zu tun ist:**
 
-- **Die meisten Projekte: nichts.** Eine Verbindung, die Rollen anlegen darf (die
-  scaffoldete Datenbank, ein Superuser, eine Rolle mit `CREATEROLE`), bekommt die neuen
-  Rollen beim ersten Boot. Auf Corabase Cloud legt die Control Plane sie an, bevor Ihr
-  Projekt die 0.40-Runtime erhält.
-- **Eine selbst gehostete Datenbank, deren Verbindungsrolle keine Rollen anlegen darf:**
-  Lassen Sie zuerst einen Administrator dies ausführen (ersetzen Sie `your_app_role` durch die
-  Rolle in Ihrem Verbindungsstring) und deployen Sie dann:
+- **Auf Corabase Cloud und für `cora dev` mit seiner eigenen Datenbank: nichts.** Die Control
+  Plane legt die Rollen an, bevor Ihr Projekt die 0.40-Runtime erhält, und die
+  Entwicklungsdatenbank legt sie selbst an. Dasselbe gilt für eine Verbindung, die Rollen
+  anlegen darf: einen Superuser oder eine Rolle mit `CREATEROLE`.
+- **Mit der `docker-compose.yml` eines Scaffolds und mit jeder anderen Datenbank, deren
+  Verbindungsrolle keine Rollen anlegen darf: Legen Sie sie vorher an.** Die App-Rolle des
+  Scaffolds (`rebase_app`) wird absichtlich mit `NOCREATEROLE` angelegt, das ist beim
+  Selbsthosten also der Normalfall. Führen Sie dies als Datenbankadministrator aus, mit der
+  Rolle aus Ihrem Verbindungsstring anstelle von `your_app_role`, und deployen Sie dann. In der
+  Compose-Datei des Scaffolds ist `postgres` der Administrator, erreichbar im Container:
+  `docker compose exec -T db psql -U postgres -d rebase < roles.sql`. Das laufende Release
+  bemerkt die neuen Rollen nicht:
 
   ```sql
   DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cora_user') THEN CREATE ROLE cora_user NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT; END IF; END $$;
@@ -105,12 +110,25 @@ Prozesse von 0.39, die noch bedienen, während 0.40 übernimmt, funktionieren we
 nennen `rebase.users` und die anderen Tabellen, die jetzt Views auf `cora` sind; sie wechseln
 zu `rebase_user`, das seine Berechtigungen noch hält; und ab PostgreSQL 16 bestehen ihre
 Admin-Anfragen die neuen Richtlinien, weil `rebase_admin` und `rebase_admin_request` von
-`cora_admin` und `cora_admin_request` erben. Was 0.39 nicht kann, ist **booten**: Es liest
-den Auth-Stempel über `rebase.schema_meta`, findet 3 und verweigert, bevor es irgendetwas
-anlegt.
+`cora_admin` und `cora_admin_request` erben.
+
+Zwei Dinge ändern sich für sie, und beide kosten Sie Kapazität, wenn Sie sie nicht einplanen:
+
+- **`/health` antwortet mit 503** auf jeder laufenden Instanz von 0.39 oder älter, sobald die
+  Datenbank umgezogen ist, obwohl sie weiter bedient. Ein Load Balancer, der `/health` prüft,
+  nimmt sie alle auf einmal heraus. Richten Sie den Check der alten Instanzen vor dem Umzug auf
+  `/livez`.
+- **Sie können nicht booten.** Ein alter Prozess, der auf der umgezogenen Datenbank neu
+  startet, verweigert den Start. Stoppen Sie also Autoscaling und geplante Neustarts, bis die
+  neuen Instanzen laufen.
+
+[Die Reihenfolge, in der immer etwas bedient](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production)
+enthält jeden Schritt und die Fehler, die ein alter Prozess ausgibt.
 
 Rollen gehören dem ganzen Server, daher löscht oder ändert nichts die `rebase_*`-Rollen: Eine
 Preview oder eine andere Datenbank auf demselben Server läuft vielleicht noch mit 0.39.
+
+<a id="rolling-back"></a>
 
 ### Zurückrollen
 
@@ -125,6 +143,12 @@ einem seiner Wrapper abhängt, hält es auf und wird im Fehler genannt –, bene
 in `rebase`, senkt den Auth-Stempel auf 2 und stellt die Anfragerollen wieder her, die 0.39
 aufgezeichnet hatte. Eine Transaktion: Eine Verweigerung ändert nichts. 0.39 kompiliert seine
 Richtlinien dann beim Boot neu.
+Mit ausgeschalteter Provisionierung schreibt sie kein Boot: Führen Sie nach dem Zurückziehen
+`db push` mit der CLI des alten Releases aus, sonst sehen Administratoren bis dahin weniger, als
+sie sollten.
+
+Auf Ihrem eigenen Rechner muss auch der Datenordner zurück, sonst startet das alte Release mit
+einer leeren Datenbank: [Rollback eines Releases](/docs/upgrading/#rolling-back-a-release).
 
 Eine eigene Funktion, deren Rumpf `cora.` nennt, funktioniert nach dem Zurückrollen nicht mehr:
 ein Rumpf ist Text, und nichts benennt ihn um. Schreiben Sie solche Rümpfe unqualifiziert, mit

@@ -1,0 +1,77 @@
+---
+slug: docs/upgrading/0-43-to-1-0
+title: Upgrading 0.43 to 1.0
+sidebar_label: 0.43 → 1.0
+description: What 1.0 changes for an app on 0.43 — a running server stays healthy when a newer release moves the auth schema, and cora upgrade no longer reports success while your source has places left to finish.
+---
+
+# Upgrading 0.43 → 1.0
+
+These are the changes 1.0 carries for an app on 0.43 that you may notice.
+
+---
+
+### A running server stays healthy when the auth schema is newer
+
+**Who this hits:** a monitor or a script that reads the body of `/health`, or that
+counted on a 503 there to take old instances out during an upgrade.
+
+**What changed:** when a newer release moves the auth schema, the instances that are
+already running go on serving, and `/health` now says so: 200, with
+`"notices": ["auth_schema_newer"]` in the body and one warning in the log. It used to
+answer 503, so a load balancer dropped every old instance at once. An old release
+that **starts** on a newer database still refuses.
+
+This is in the process that runs, not in the one that arrives. While you upgrade
+**from** 0.43, the old instances still answer 503 if the auth schema moves. From 1.0
+on they do not.
+
+**The symptom you would see:** none in the app. Old instances stay in rotation until you
+stop them.
+
+**What to do:** nothing, unless your deploy waited for the 503. Then stop the old
+instances yourself once the new ones answer 200, and watch `notices` if you want to know
+that one was left running.
+
+### `cora upgrade` ends in ✓ only when nothing is left to do
+
+**Who this hits:** a script that runs `cora upgrade` and looks for `✓ Moved`, or that
+reads its `--json` output.
+
+**What changed:** the command renames everything 0.43 removed, where it only renamed part
+of it. When it leaves something to you, the first line of the result starts with `⚠`, and
+the last lines list each place as `file:line` with what to write. The exit code is 0 in
+both cases. `--json` has two more keys: `removedNames`, the files it changed, and
+`nameLeftovers`, the places it left (`file`, `line`, `message`).
+
+An upgrade to a release before 0.43 (`--to 0.42.0`) keeps the names that release has.
+It used to write the newer ones.
+
+**The symptom you would see:** `⚠ Moved 14 entries …` where you expected a `✓`.
+
+**What to do:** finish the places it lists and run it again. In a script, fail when
+`nameLeftovers` or `slotLeftovers` is not empty.
+
+### `cora doctor` says what to do about a rule that lets everyone in
+
+**Who this hits:** a project where `cora doctor --policies` or `cora db push` warns that
+a policy is `uid() IS NOT NULL`, which is true for signed-out visitors too.
+
+**What changed:** the advice was always to run `cora db push` again. When the table's own
+`rls` has that raw SQL, a push writes the same policy and the warning comes back. Now the
+warning says which case you are in: change the rule, push, or change by hand a policy
+that no table declares.
+
+**The symptom you would see:** the same warning, with a different second half.
+
+**What to do:** where it says to change the rule, replace the raw SQL with the condition
+that means signed in, then push:
+
+```typescript no-verify
+rls: [{ operation: "select", condition: policy.authenticated() }]
+```
+
+See [`cora upgrade`](/docs/cli/#cora-upgrade) and [`cora doctor`](/docs/cli/) for the
+commands, [Row-level security](/docs/collections/security-rules/) for the conditions a
+rule can take, and [Troubleshooting](/docs/troubleshooting/) for what `/health` and
+`/livez` answer.

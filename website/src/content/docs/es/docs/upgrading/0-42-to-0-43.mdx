@@ -1,5 +1,5 @@
 ---
-sourceHash: d24d6bc05ad4418f
+sourceHash: 29c926982dc413a6
 slug: es/docs/upgrading/0-42-to-0-43
 title: Actualizar de 0.42 a 0.43
 sidebar_label: 0.42 → 0.43
@@ -9,8 +9,13 @@ description: Los cambios incompatibles que trae la 0.43 para una aplicación en 
 # Actualizar de 0.42 → 0.43
 
 La 0.43 cierra la API pública antes de la 1.0, así que la mayoría de estos cambios son cambios
-de nombre. Ejecuta primero `cora upgrade`: reescribe los que son mecánicos (secciones 170,
-192 y 193) y enumera los que no pudo.
+de nombre. Ejecuta primero `cora upgrade`. Reescribe los que son mecánicos (secciones 154, 158, 170,
+190, 192 y 193) y enumera el resto por archivo y línea, con lo que hay que escribir.
+
+Lee sus últimas líneas. **Si enumera algo, puede que el proyecto todavía no compile**: termina
+esos sitios y comprueba después los tipos del backend y del frontend. El `cora upgrade` que
+trae la propia 0.43.0 hace menos: te deja las secciones 154, 158 y 190 y aun así termina en
+"✓ Moved …". Si tu salida no dice "Renamed what 0.43 removed", recorre esas secciones a mano.
 
 ---
 
@@ -56,16 +61,19 @@ los nombres de herramientas MCP `rebase_*` y las referencias `rebase-storage:` s
 durante toda la 1.x.
 
 **Qué cambió:** desaparece todo export, prop, opción y miembro marcado como `@deprecated`.
-`cora upgrade` cambia el scope de los paquetes de `@rebasepro/*` a
-`@corabase/*`, pero no renombra identificadores, así que un proyecto que conservó los nombres
-antiguos después de ese paso todavía los tiene.
+Un proyecto generado antes de la 0.39 tiene estos nombres en sus propios archivos: al menos
+en `App.tsx`, `vite.config.ts` y `backend/functions/hello.ts`.
 
 **El síntoma que verías:** un error de compilación que nombra el export o la
 propiedad que falta, como `Module '"@corabase/server"' has no exported member
 'initializeRebaseBackend'`, o `Property 'rebase' does not exist`. En JavaScript
 puro, `undefined is not a function` donde se llama al nombre antiguo.
 
-**Qué hacer:** renombra cada uno. Cada nombre `Rebase*` es lo mismo bajo
+**Qué hacer:** ejecuta `cora upgrade`. Renombra cada import que tiene un nombre nuevo, con sus
+usos, y `rebase` en `backend` y en el contexto de una función o de un cron job. Mira de dónde
+se importó cada nombre, así que un `RebaseAlgo` tuyo se queda. Enumera lo que deja.
+
+A mano, renombra cada uno. Cada nombre `Rebase*` es lo mismo bajo
 su grafía `Corabase*`; el CHANGELOG enumera los 147. Estos son los más comunes, y las
 API que se sustituyeron por un reemplazo con otra forma:
 
@@ -97,11 +105,23 @@ API que se sustituyeron por un reemplazo con otra forma:
 | `rewriteRebaseRlsFunctions`, `usesRebaseRlsFunctions` (`@corabase/types`) | `rewriteLegacySchemaRlsFunctions`, `usesLegacySchemaRlsFunctions` |
 
 Qué sigue leyendo los nombres antiguos, y hasta cuándo, está en [Compatibilidad](/docs/compatibility/#names-from-before-the-rename);
-el [registro de cambios](/docs/changelog/) enumera todos los nombres eliminados. Para encontrar lo que queda, busca la grafía antigua en el proyecto:
+el [registro de cambios](/docs/changelog/) enumera todos los nombres eliminados. Para ver lo que queda, deja que te lo diga el compilador, en el backend y en el frontend:
 
 ```bash
-grep -rnE "\bRebase[A-Z]?[A-Za-z]*\b|\brebase\b|loadFunctionsFromDirectory|loadCronJobsFromDirectory|EntityFormPanel" --include="*.ts" --include="*.tsx" src backend frontend
+(cd backend && pnpm exec tsc --noEmit)
+(cd frontend && pnpm exec tsc --noEmit)
 ```
+
+No lee JavaScript puro, ni una carpeta que ningún `tsconfig.json` incluye, como `scripts/`. Para
+eso, busca en todo el proyecto, sin importar las mayúsculas:
+
+```bash
+git grep -nIiE "rebase|EntityFormPanel|loadFunctionsWithDiagnostics|loadCronJobs(FromDirectory|WithDiagnostics)|loadFunctionsFromDirectory" -- "*.ts" "*.tsx" "*.js" "*.jsx" "*.mjs" "*.cjs" "*.mts" "*.vue" "*.svelte"
+```
+
+También encuentra texto que puede quedarse: comentarios, variables `REBASE_*`, `rebase.json`. Lo
+que tiene que cambiar es un nombre que importas de `@corabase/*`, y `rebase` leído de algo que
+te entrega Corabase.
 
 ---
 
@@ -147,7 +167,8 @@ ruta con `requireAdmin` que respondía 401 «requireAuth middleware is missing?�
 y ahora deja pasar el token de un administrador; o un 500
 `AUTH_MIDDLEWARE_MISSING` donde un proceso sin clave de firma respondía 401.
 
-**Qué hacer:** sustituye `callerScopes(c)` por `getScopes(c) ?? []`:
+**Qué hacer:** sustituye `callerScopes(c)` por `getScopes(c) ?? []`. `cora upgrade` enumera cada sitio
+y te lo deja a ti:
 
 ```typescript
 import { getScopes } from "@corabase/server/functions";
@@ -196,7 +217,7 @@ nada que ya funcione se rompe.
 **El síntoma que verías:** `Module '"@corabase/server"' has no exported
 member '_setCorabaseMock'` (TS2305) cuando se comprueban los tipos de tus pruebas.
 
-**Qué hacer:** cambia el import.
+**Qué hacer:** ejecuta `cora upgrade`, o cambia el import.
 
 ```ts
 import { _setCorabaseMock, _resetCorabaseMock } from "@corabase/server/testing";
@@ -285,7 +306,8 @@ parameter of type 'PostgresConnectionOptions'` (TS2345) cuando se comprueban los
 código, o, en JavaScript puro, `connectionString` undefined en la primera
 consulta.
 
-**Qué hacer:** pasa el objeto.
+**Qué hacer:** ejecuta `cora upgrade`, que escribe el objeto alrededor de los argumentos que
+tienes. A mano:
 
 ```typescript
 import { createPostgresDatabaseConnection } from "@corabase/server-postgres";
@@ -374,7 +396,21 @@ props de elementos o `useComponentOverride`. En JavaScript puro no hay error: se
 la pieza integrada en lugar de la tuya.
 
 **Qué hacer:** ejecuta `cora upgrade`. Los reescribe y enumera, con la línea,
-lo que no pudo. A mano:
+lo que no pudo.
+
+Un slot comprueba las props de tu componente, cosa que una sobrescritura no hacía. Si
+escribiste tú el tipo de `OriginalComponent`, la compilación dice `Type '…' is not assignable to type 'ComponentType<…>'`
+(TS2322) donde usas el componente. Toma el tipo del propio slot:
+
+```tsx no-verify
+import type { SlotComponentProps } from "@corabase/cms";
+
+export function ProjectsEmpty({ OriginalComponent, ...props }: SlotComponentProps<"collection.empty-state">) {
+    return <OriginalComponent {...props}/>;
+}
+```
+
+A mano:
 
 ```tsx no-verify
 // Before

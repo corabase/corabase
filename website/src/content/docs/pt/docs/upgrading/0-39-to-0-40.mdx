@@ -1,5 +1,5 @@
 ---
-sourceHash: 62206980f1ebf41f
+sourceHash: c958d2b4b27206cd
 slug: pt/docs/upgrading/0-39-to-0-40
 title: Atualizando da 0.39 para a 0.40
 sidebar_label: 0.39 → 0.40
@@ -52,12 +52,16 @@ imprime o SQL abaixo.
 
 **O que fazer:**
 
-- **A maioria dos projetos: nada.** Uma conexão que pode criar roles (o banco gerado pelo
-  scaffold, um superusuário, uma role com `CREATEROLE`) recebe as novas roles no primeiro boot.
-  No Corabase Cloud, o plano de controle as cria antes de o seu projeto receber o runtime 0.40.
-- **Um banco auto-hospedado cuja role de conexão não pode criar roles:** peça a um administrador
-  que execute isto primeiro (troque `your_app_role` pela role da sua string de conexão) e depois
-  faça o deploy:
+- **No Corabase Cloud, e para `cora dev` com o próprio banco: nada.** O plano de controle cria as
+  roles antes de o seu projeto receber o runtime 0.40, e o banco de desenvolvimento as cria sozinho.
+  O mesmo vale para uma conexão que pode criar roles: um superusuário ou uma role com `CREATEROLE`.
+- **Com o `docker-compose.yml` de um scaffold, e com qualquer outro banco cuja role de conexão não
+  pode criar roles: crie-as antes.** A role de aplicação do scaffold (`rebase_app`) é criada com
+  `NOCREATEROLE` de propósito, então este é o caso comum quando você mesmo hospeda. Execute isto como
+  administrador do banco de dados, com a role da sua string de conexão no lugar de `your_app_role`, e
+  depois faça o deploy. No arquivo compose do scaffold o administrador é `postgres`, acessível de
+  dentro do contêiner: `docker compose exec -T db psql -U postgres -d rebase < roles.sql`. A versão em
+  execução não percebe as novas roles:
 
   ```sql
   DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cora_user') THEN CREATE ROLE cora_user NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT; END IF; END $$;
@@ -103,12 +107,23 @@ Processos da 0.39 que ainda atendem enquanto a 0.40 assume continuam funcionando
 `rebase.users` e as outras tabelas, que agora são views sobre `cora`; trocam para
 `rebase_user`, que ainda tem as suas permissões; e, a partir do PostgreSQL 16, as requisições de
 administração deles passam pelas novas políticas, porque `rebase_admin` e `rebase_admin_request`
-herdam de `cora_admin` e `cora_admin_request`. O que a 0.39 não consegue é **iniciar**: ela lê o
-selo de autenticação por `rebase.schema_meta`, encontra 3 e se recusa antes de criar qualquer
-coisa.
+herdam de `cora_admin` e `cora_admin_request`.
+
+Duas coisas mudam para eles, e as duas custam capacidade se você não as prever:
+
+- **`/health` responde 503** em toda instância em execução da 0.39 ou anterior assim que o banco é
+  movido, embora ela continue atendendo. Um balanceador de carga que verifica `/health` tira todas de
+  uma vez. Aponte a verificação das instâncias antigas para `/livez` antes da mudança.
+- **Eles não conseguem iniciar.** Um processo antigo que reinicia no banco movido se recusa a subir,
+  então pare o autoscaling e os reinícios programados até que as novas instâncias estejam no ar.
+
+[A ordem que mantém sempre algo atendendo](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production)
+traz cada passo e os erros que um processo antigo imprime.
 
 As roles pertencem ao servidor inteiro, então nada apaga nem altera as roles `rebase_*`: uma
 preview, ou outro banco no mesmo servidor, pode ainda rodar a 0.39.
+
+<a id="rolling-back"></a>
 
 ### Voltando atrás
 
@@ -123,6 +138,11 @@ dependa de um dos seus wrappers o interrompe, e o erro a nomeia —, renomeia `c
 `rebase`, baixa o selo de autenticação para 2 e restaura as roles de requisição que a 0.39 havia
 registrado. Uma única transação: uma recusa não muda nada. A 0.39 então recompila as suas
 políticas no boot.
+Com o provisionamento desligado nenhum boot as escreve: execute `db push` com a CLI da versão antiga
+depois de reverter, ou os administradores verão menos do que deveriam até você fazer isso.
+
+Na sua própria máquina a pasta de dados também precisa voltar, ou a versão antiga inicia com um banco
+vazio: [Revertendo um release](/docs/upgrading/#rolling-back-a-release).
 
 Uma função sua cujo corpo nomeia `cora.` deixa de funcionar depois de voltar atrás: um corpo é
 texto, e nada o renomeia. Escreva esses corpos sem qualificar, com

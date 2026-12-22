@@ -6,14 +6,16 @@ description: What breaks when you move an existing app to the current release, a
 
 # Upgrading an existing app
 
-Sixteen hops, newest first. Start at the one above the version you are on and work
-downwards — or, if you are coming from 0.12, start at the bottom and work up.
+Nineteen hops, newest first. Find the row of the version you are on, do that hop, then
+the one above it, and so on up to the top.
 
 | You are on | Read | What it does to you |
 |---|---|---|
+| **0.42** | [0.42 → 0.43](/docs/upgrading/0-42-to-0-43/) | The largest hop for your code since 0.31. Every deprecated name is gone, all the `Rebase*` ones included; the admin panel's Entity and Record names are Row names; overrides and element props are slots; the Postgres factories take one options object. `cora upgrade` rewrites these and lists by file and line what it leaves to you. The CLI prints JSON only when asked, every `?or=`, `?and=` and `?not=` group in a request applies, and `trim`, `lowercase` and `uppercase` apply to API writes. |
+| **0.41** | [0.41 → 0.42](/docs/upgrading/0-41-to-0-42/) | More names say `corabase`: the metrics, the MCP tools, rls-check's JSON, the OpenAPI extensions and the service user, `service@corabase.internal`. A dashboard, an allowlist or an email comparison that has the old name stops matching without an error. The runtime image is `corabase/server`; `rebasepro/server` can no longer be pulled. |
 | **0.40** | [0.40 → 0.41](/docs/upgrading/0-40-to-0-41/) | The runtime contract number restarts at 1: a self-hosted runtime image and the bundle built with the same release move together, and a 0.40.0 bundle still boots on the new image. Nothing to do on Corabase Cloud. |
-| **0.39** | [0.39 → 0.40](/docs/upgrading/0-39-to-0-40/) | The database side is `cora` too: the first provisioning boot (or `cora db push`) renames the `rebase` schema to `cora` in place, the helpers are `cora.uid()` and friends, and requests run as `cora_user`. The old names keep working through a `rebase` compatibility schema, and 0.39 refuses to boot on the moved database. A connection that cannot create roles needs `cora_user` created first. A bundle built before 0.40 is refused by the 0.40 runtime, so rebuild and deploy; on Corabase Cloud a project stays on its current runtime until you do. |
-| **0.32 – 0.38** | [0.38 → 0.39](/docs/upgrading/0-38-to-0-39/) | Rebase is now Corabase: the packages are `@corabase/*` and the command is `cora`, so run `pnpm dlx @corabase/cli upgrade` to move the dependencies and rewrite the imports; the old names keep working. The users table's admin policies are written `TO public`, and the next provisioning boot or `cora db push` swaps them. 0.32 to 0.38 declare no breaking change of their own. |
+| **0.39** | [0.39 → 0.40](/docs/upgrading/0-39-to-0-40/) | The database side is `cora` too: the first provisioning boot (or `cora db push`) renames the `rebase` schema to `cora` in place, the helpers are `cora.uid()` and friends, and requests run as `cora_user`. The old names keep working through a `rebase` compatibility schema, and 0.39 refuses to boot on the moved database. A connection that cannot create roles needs `cora_user` created first, and the scaffold's own `docker-compose.yml` makes such a connection. A bundle built before 0.40 is refused by the 0.40 runtime, so rebuild and deploy; on Corabase Cloud a project stays on its current runtime until you do. |
+| **0.32 – 0.38** | [0.38 → 0.39](/docs/upgrading/0-38-to-0-39/) | Rebase is now Corabase: the packages are `@corabase/*` and the command is `cora`, so run `pnpm dlx @corabase/cli upgrade` to move the dependencies and rewrite the imports. The old names in your code work up to 0.42 and are gone in 0.43. In production, [read the order first](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production): your running instances leave the load balancer the moment the database moves. An API key limited to some tables needs `data:read` on the tables it reaches through a relation. The users table's admin policies are written `TO public`, and the next provisioning boot or `cora db push` swaps them. 0.32 to 0.38 declare no breaking change of their own. |
 | **0.31** | [the 0.32.0 changelog](/docs/changelog/) | 0.32 declares no breaking change: bump every `@corabase` package. Two things a script notices: a destructive CLI command (`api-keys revoke`, `db branch delete`, `cloud env unset`, `cloud compute set`, …) asks first, and with no terminal or under `--json` it refuses with `confirmation_required` until you pass `--yes`; and the local MCP server's `rebase_cloud_deploy`, `rebase_cloud_env_set`, `rebase_cloud_rollback` and `rebase_cloud_provision` act only with `confirm: true`. `REALTIME_CDC=auto` now reads the write-ahead log where the database allows it; set `REALTIME_CDC=trigger` to keep trigger capture. |
 | **0.30** | [0.30 → 0.31](/docs/upgrading/0-30-to-0-31/) | Tables in `backend/schema` (`defineTable`) replace `config/collections`, and there is no config package: run `cora migrate collections-to-tables`, which moves the project and proves the generated SQL unchanged. The admin panel renders the tables the server serves, customized from `frontend/src/cms`; the SDK says `data.table(slug)` and `tables: tablesDictionary`; bundles are format 3, so rebuild before deploying; MongoDB is retired. |
 | **0.29** | [0.29 → 0.30](/docs/upgrading/0-29-to-0-30/) | A backend booted with `initializeCorabaseBackend` keeps the refresh token in a cookie unless it sets `cookieAuth: false`, so a caller that reads it from the body without `x-rebase-auth-flow: json` gets `""`. |
@@ -99,7 +101,30 @@ Then, whichever hop you made:
 --- 0.38 → 0.39 ---
 [ ] pnpm dlx @corabase/cli upgrade — @rebasepro/* → @corabase/*, imports rewritten
 [ ] cora dev; with CORABASE_PROVISION=false, cora db push once
-[ ] rename rebase.json, REBASE_* and Rebase* names when it suits you
+[ ] rename rebase.json and REBASE_* when it suits you; Rebase* names are gone in 0.43
+[ ] give an API key limited to some tables data:read on the tables it includes
+
+--- 0.39 → 0.40 ---
+[ ] create the cora_* roles as a database administrator, unless your connection
+    role may create roles — the scaffold's docker-compose role may not
+[ ] point the load balancer's check at /livez on the old instances, then push
+[ ] make psql scripts and hand-written functions say cora. instead of rebase.
+[ ] rebuild the bundle — one built before 0.40 is refused
+
+--- 0.40 → 0.41 ---
+[ ] deploy the runtime image and the bundle of the same release together
+
+--- 0.41 → 0.42 ---
+[ ] grep for service@rebase.internal — a comparison with it is always false now
+[ ] rename rebase_* series in dashboards and alerts
+[ ] rename rebase_* tools in agent allowlists
+[ ] point image: rebasepro/server at corabase/server
+
+--- 0.42 → 0.43 ---
+[ ] cora upgrade; finish every file:line it lists at the end
+[ ] type-check the backend and the frontend, then build
+[ ] pass --json to every cora command a script parses
+[ ] grep for two of ?or= ?and= ?not= in one request — all of them filter now
 ```
 
 `cora doctor --policies` is the one to wire into CI: it exits non-zero on a
@@ -111,6 +136,33 @@ packages nor the type system will tell you: the change lives in the database, an
 `db push` is the only thing that puts it there.
 
 ## Rolling back a release
+
+### On your own machine
+
+`cora upgrade` renames `.rebase/`, where the development database lives, to
+`.corabase/`. Going back to the old commit does not rename it back, because git
+ignores the folder. A release before 0.42 looks for `.rebase/`, finds nothing and
+starts with an **empty database**. Your data is still in `.corabase/`.
+
+Do this before you check out the old commit, with `cora dev` stopped:
+
+1. Only to go back to 0.39 or older, move the database back:
+   `pnpm exec cora db schema-rename --revert`.
+2. Stop the development database: `pnpm exec cora db stop`.
+3. Put the folder back. If the old release already made an empty `.rebase/`, the first
+   line deletes it:
+
+   ```bash
+   rm -rf .rebase
+   mv .corabase .rebase
+   ```
+
+Then check out the old commit, install and start it.
+
+### In production
+
+To go back to 0.39 or older, move the database back first:
+[Rolling back](/docs/upgrading/0-39-to-0-40/#rolling-back).
 
 Before you roll back to a release older than the one that introduced admin-request companions (see the [changelog](/docs/changelog/)), make them inert. An older runtime never drops a companion, so a rule you change after the rollback would keep admitting every admin to every row. Run `REVOKE cora_admin_request FROM cora_user_admin;` once per admin request role, or drop the `_ar_` policies. [Admin reads use the owner's indexes](/docs/deployment/existing-database/#admin-reads-use-the-owners-indexes) explains them.
 

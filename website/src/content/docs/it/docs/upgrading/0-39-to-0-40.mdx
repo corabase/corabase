@@ -1,5 +1,5 @@
 ---
-sourceHash: 62206980f1ebf41f
+sourceHash: c958d2b4b27206cd
 slug: it/docs/upgrading/0-39-to-0-40
 title: Aggiornare dalla 0.39 alla 0.40
 sidebar_label: 0.39 → 0.40
@@ -52,13 +52,18 @@ qualsiasi cosa — e stampa l'SQL qui sotto.
 
 **Cosa fare:**
 
-- **La maggior parte dei progetti: niente.** Una connessione che può creare ruoli (il database
-  generato dallo scaffold, un superuser, un ruolo con `CREATEROLE`) ottiene i nuovi ruoli al
-  primo avvio. Su Corabase Cloud il control plane li crea prima che il tuo progetto riceva il
-  runtime 0.40.
-- **Un database self-hosted il cui ruolo di connessione non può creare ruoli:** fai eseguire
-  prima questo a un amministratore (sostituisci `your_app_role` con il ruolo della tua stringa
-  di connessione), poi esegui il deploy:
+- **Su Corabase Cloud, e per `cora dev` con il proprio database: niente.** Il control plane crea i
+  ruoli prima che il tuo progetto riceva il runtime 0.40, e il database di sviluppo li crea da
+  solo. Lo stesso vale per una connessione che può creare ruoli: un superuser o un ruolo con
+  `CREATEROLE`.
+- **Con il `docker-compose.yml` di uno scaffold, e con qualsiasi altro database il cui ruolo di
+  connessione non può creare ruoli: creali prima.** Il ruolo applicativo dello scaffold
+  (`rebase_app`) viene creato con `NOCREATEROLE` di proposito, quindi è il caso normale quando sei
+  self-hosted. Esegui questo come amministratore del database, con il ruolo della tua stringa di
+  connessione al posto di `your_app_role`, poi esegui il deploy. Nel file compose dello scaffold
+  l'amministratore è `postgres`, raggiungibile da dentro il container:
+  `docker compose exec -T db psql -U postgres -d rebase < roles.sql`. La versione in esecuzione non
+  si accorge dei nuovi ruoli:
 
   ```sql
   DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cora_user') THEN CREATE ROLE cora_user NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT; END IF; END $$;
@@ -104,12 +109,25 @@ I processi della 0.39 che servono ancora mentre la 0.40 prende il posto continua
 Nominano `rebase.users` e le altre tabelle, che ora sono viste su `cora`; passano a
 `rebase_user`, che conserva i suoi permessi; e da PostgreSQL 16 le loro richieste di
 amministrazione superano le nuove policy, perché `rebase_admin` e `rebase_admin_request`
-ereditano da `cora_admin` e `cora_admin_request`. Ciò che la 0.39 non può fare è **avviarsi**:
-legge il timbro di autenticazione tramite `rebase.schema_meta`, trova 3 e si rifiuta prima di
-creare qualsiasi cosa.
+ereditano da `cora_admin` e `cora_admin_request`.
+
+Due cose però cambiano per loro, ed entrambe ti costano capacità se non le prevedi:
+
+- **`/health` risponde 503** su ogni istanza in esecuzione della 0.39 o precedente appena il
+  database si è spostato, anche se continua a servire. Un load balancer che controlla `/health` le
+  toglie tutte insieme. Punta il controllo delle vecchie istanze su `/livez` prima dello
+  spostamento.
+- **Non possono avviarsi.** Un vecchio processo che si riavvia sul database spostato si rifiuta di
+  partire, quindi ferma l'autoscaling e i riavvii programmati finché le nuove istanze non sono
+  pronte.
+
+[L'ordine che mantiene sempre qualcosa in servizio](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production)
+ha tutti i passi e gli errori che stampa un vecchio processo.
 
 I ruoli appartengono all'intero server, quindi nulla elimina o modifica i ruoli `rebase_*`: una
 preview, o un altro database sullo stesso server, potrebbe ancora girare con la 0.39.
+
+<a id="rolling-back"></a>
 
 ### Tornare indietro
 
@@ -124,6 +142,13 @@ dipenda da uno dei suoi wrapper lo blocca, ed è nominata nell'errore —, rinom
 in `rebase`, abbassa il timbro di autenticazione a 2 e ripristina i ruoli di richiesta che la
 0.39 aveva registrato. Un'unica transazione: un rifiuto non cambia nulla. La 0.39 ricompila poi
 le sue policy all'avvio.
+Con il provisioning disattivato nessun avvio le scrive: esegui `db push` con la CLI della vecchia
+versione dopo il ritorno, altrimenti gli amministratori vedono meno di quanto dovrebbero finché non
+lo fai.
+
+Sul tuo computer deve tornare indietro anche la cartella dei dati, altrimenti la vecchia versione
+si avvia con un database vuoto:
+[Ripristino di una versione precedente](/docs/upgrading/#rolling-back-a-release).
 
 Una tua funzione il cui corpo nomina `cora.` smette di funzionare dopo il ritorno indietro: un
 corpo è testo, e niente lo rinomina. Scrivi questi corpi senza qualificarli, con

@@ -1,5 +1,5 @@
 ---
-sourceHash: d24d6bc05ad4418f
+sourceHash: 29c926982dc413a6
 slug: de/docs/upgrading/0-42-to-0-43
 title: Upgrade von 0.42 auf 0.43
 sidebar_label: 0.42 → 0.43
@@ -9,9 +9,15 @@ description: Die Breaking Changes, die 0.43 für eine App auf 0.42 mit sich brin
 # Upgrade von 0.42 → 0.43
 
 0.43 legt die öffentliche API im Vorfeld von 1.0 fest, daher sind das meiste
-Umbenennungen. Führen Sie zuerst `cora upgrade` aus: Es schreibt die
-mechanischen davon um (Abschnitte 170, 192 und 193) und listet auf, was es
-nicht konnte.
+Umbenennungen. Führen Sie zuerst `cora upgrade` aus. Es schreibt die
+mechanischen davon um (Abschnitte 154, 158, 170, 190, 192 und 193) und listet den Rest nach
+Datei und Zeile auf, mit dem, was dort stehen muss.
+
+Lesen Sie seine letzten Zeilen. **Listet es etwas auf, baut das Projekt vielleicht noch
+nicht**: Erledigen Sie diese Stellen und prüfen Sie danach die Typen von Backend und Frontend.
+Das `cora upgrade`, das 0.43.0 selbst mitbringt, tut weniger: Es überlässt Ihnen die Abschnitte
+154, 158 und 190 und endet trotzdem mit "✓ Moved …". Steht in Ihrer Ausgabe nicht "Renamed what
+0.43 removed", gehen Sie diese Abschnitte von Hand durch.
 
 ---
 
@@ -60,17 +66,21 @@ Umgebungsvariablen oder in Dateien begegnet, ist nicht betroffen:
 gesamten 1.x-Reihe weiterhin gelesen.
 
 **Was sich geändert hat:** Jeder mit `@deprecated` markierte Export, jede Prop,
-Option und jedes Member ist entfernt. `cora upgrade` verschiebt den Paket-Scope
-von `@rebasepro/*` nach `@corabase/*`, benennt aber keine Bezeichner um. Ein
-Projekt, das nach diesem Schritt die alten Namen behalten hat, hat sie also
-noch.
+Option und jedes Member ist entfernt. Ein Projekt, dessen Scaffold von vor 0.39
+stammt, hat diese Namen in seinen eigenen Dateien: mindestens in `App.tsx`, `vite.config.ts`
+und `backend/functions/hello.ts`.
 
 **Das Symptom, das Sie sehen würden:** ein Compile-Fehler, der den fehlenden
 Export oder die fehlende Eigenschaft nennt, etwa `Module '"@corabase/server"' has no exported member
 'initializeRebaseBackend'` oder `Property 'rebase' does not exist`. In reinem
 JavaScript `undefined is not a function`, wo der alte Name aufgerufen wird.
 
-**Was zu tun ist:** Benennen Sie jeden um. Jeder `Rebase*`-Name ist dasselbe
+**Was zu tun ist:** Führen Sie `cora upgrade` aus. Es benennt jeden Import um, der einen neuen
+Namen hat, samt seinen Verwendungen, dazu `rebase` auf `backend` und auf dem Kontext einer
+Funktion oder eines Cron-Jobs. Es achtet darauf, woher ein Name importiert wurde, ein
+`RebaseIrgendwas` von Ihnen bleibt also. Was es stehen lässt, listet es auf.
+
+Von Hand benennen Sie jeden um. Jeder `Rebase*`-Name ist dasselbe
 unter seiner `Corabase*`-Schreibweise; das CHANGELOG listet alle 147 auf. Die
 gängigen und die APIs, deren Ersatz eine andere Form hat:
 
@@ -102,11 +112,24 @@ gängigen und die APIs, deren Ersatz eine andere Form hat:
 | `rewriteRebaseRlsFunctions`, `usesRebaseRlsFunctions` (`@corabase/types`) | `rewriteLegacySchemaRlsFunctions`, `usesLegacySchemaRlsFunctions` |
 
 Was die alten Namen noch liest und bis wann, steht unter [Kompatibilität](/docs/compatibility/#names-from-before-the-rename);
-das [Changelog](/docs/changelog/) listet jeden entfernten Namen auf. Um zu finden, was noch übrig ist, durchsuchen Sie das Projekt nach der alten Schreibweise:
+das [Changelog](/docs/changelog/) listet jeden entfernten Namen auf. Was noch übrig ist, sagt Ihnen der Compiler, im Backend und im Frontend:
 
 ```bash
-grep -rnE "\bRebase[A-Z]?[A-Za-z]*\b|\brebase\b|loadFunctionsFromDirectory|loadCronJobsFromDirectory|EntityFormPanel" --include="*.ts" --include="*.tsx" src backend frontend
+(cd backend && pnpm exec tsc --noEmit)
+(cd frontend && pnpm exec tsc --noEmit)
 ```
+
+Reines JavaScript liest er nicht, und auch keinen Ordner, den keine `tsconfig.json` einschließt,
+etwa `scripts/`. Durchsuchen Sie dafür das ganze Projekt, ohne auf Groß- und Kleinschreibung zu
+achten:
+
+```bash
+git grep -nIiE "rebase|EntityFormPanel|loadFunctionsWithDiagnostics|loadCronJobs(FromDirectory|WithDiagnostics)|loadFunctionsFromDirectory" -- "*.ts" "*.tsx" "*.js" "*.jsx" "*.mjs" "*.cjs" "*.mts" "*.vue" "*.svelte"
+```
+
+Das findet auch Text, der bleiben darf: Kommentare, `REBASE_*`-Variablen, `rebase.json`. Ändern
+müssen sich ein Name, den Sie aus `@corabase/*` importieren, und `rebase`, gelesen aus etwas,
+das Corabase Ihnen übergibt.
 
 ---
 
@@ -157,7 +180,8 @@ is missing?“ antwortete und jetzt das Token eines Administrators durchlässt;
 oder ein 500 `AUTH_MIDDLEWARE_MISSING`, wo ein Prozess ohne Signierschlüssel mit
 401 antwortete.
 
-**Was zu tun ist:** Ersetzen Sie `callerScopes(c)` durch `getScopes(c) ?? []`:
+**Was zu tun ist:** Ersetzen Sie `callerScopes(c)` durch `getScopes(c) ?? []`. `cora upgrade` listet
+jede Stelle auf und überlässt sie Ihnen:
 
 ```typescript
 import { getScopes } from "@corabase/server/functions";
@@ -208,7 +232,7 @@ exportiert sie sie weiterhin, sodass nichts, was bereits läuft, kaputtgeht.
 **Das Symptom, das Sie sehen würden:** `Module '"@corabase/server"' has no exported
 member '_setCorabaseMock'` (TS2305) beim Typecheck Ihrer Tests.
 
-**Was zu tun ist:** Ändern Sie den Import.
+**Was zu tun ist:** Führen Sie `cora upgrade` aus, oder ändern Sie den Import.
 
 ```ts
 import { _setCorabaseMock, _resetCorabaseMock } from "@corabase/server/testing";
@@ -301,7 +325,8 @@ parameter of type 'PostgresConnectionOptions'` (TS2345) beim Typecheck Ihres
 Codes oder, in reinem JavaScript, ein `connectionString`, der bei der ersten
 Abfrage undefined ist.
 
-**Was zu tun ist:** Übergeben Sie das Objekt.
+**Was zu tun ist:** Führen Sie `cora upgrade` aus, das das Objekt um Ihre vorhandenen
+Argumente schreibt. Von Hand:
 
 ```typescript
 import { createPostgresDatabaseConnection } from "@corabase/server-postgres";
@@ -393,7 +418,21 @@ eine der Element-Props oder `useComponentOverride` nennt. In reinem JavaScript
 gibt es keinen Fehler: Statt Ihrem wird der integrierte Teil gerendert.
 
 **Was zu tun ist:** Führen Sie `cora upgrade` aus. Es schreibt diese um und
-listet mit Zeilenangabe auf, was es nicht konnte. Von Hand:
+listet mit Zeilenangabe auf, was es nicht konnte.
+
+Ein Slot prüft die Props Ihrer Komponente, ein Override tat das nicht. Haben Sie den Typ von
+`OriginalComponent` selbst geschrieben, meldet der Build `Type '…' is not assignable to type 'ComponentType<…>'`
+(TS2322), wo Sie die Komponente verwenden. Nehmen Sie den Typ des Slots:
+
+```tsx no-verify
+import type { SlotComponentProps } from "@corabase/cms";
+
+export function ProjectsEmpty({ OriginalComponent, ...props }: SlotComponentProps<"collection.empty-state">) {
+    return <OriginalComponent {...props}/>;
+}
+```
+
+Von Hand:
 
 ```tsx no-verify
 // Before
