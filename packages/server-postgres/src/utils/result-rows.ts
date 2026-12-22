@@ -22,15 +22,32 @@ const TIMESTAMPTZ_OID = 1184;
 /**
  * An instant as `GET /api/data` returns one: RFC 3339, in UTC
  * (`2026-11-18T10:52:23.500Z`). Postgres's own text (`2026-11-18 10:52:23.5+00`)
- * is not something every browser's `Date` parses. A value that is not an
- * instant (`infinity`) is returned as it came.
+ * is not something every browser's `Date` parses, and `Date` reads a year
+ * below 100 in it as one of ours. A value RFC 3339 cannot spell — `infinity`,
+ * a year before 1 or after 9999 — is returned as it came, which is also a
+ * spelling Postgres reads back.
  */
 export function rfc3339Instant(value: unknown): unknown {
     if (value instanceof Date) return Number.isNaN(value.getTime()) ? value : value.toISOString();
     if (typeof value !== "string") return value;
-    const iso = value.trim().replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00").replace(/([+-]\d\d)(\d\d)$/, "$1:$2");
-    const date = new Date(iso);
-    return Number.isNaN(date.getTime()) ? value : date.toISOString();
+    const date = instantOfText(value.trim());
+    if (Number.isNaN(date.getTime())) return value;
+    const iso = date.toISOString();
+    return /^\d/.test(iso) && !iso.startsWith("0000") ? iso : value;
+}
+
+/** Postgres's text of a `timestamptz`: any year, `BC`, an offset to the second as zones had before 1900. */
+const PG_INSTANT = /^(\d{4,6})(-\d\d-\d\d)[ T](\d\d:\d\d:\d\d(?:\.\d+)?)([+-])(\d\d):?(\d\d)?:?(\d\d)?( BC)?$/;
+
+function instantOfText(text: string): Date {
+    const parts = PG_INSTANT.exec(text);
+    if (!parts) return new Date(text.replace(" ", "T"));
+    const [, digits, day, time, sign, hours, minutes = "0", seconds = "0", bc] = parts;
+    const year = bc ? 1 - Number(digits) : Number(digits);
+    // The year with a sign and six digits: `Date` reads any other as a guess.
+    const utc = Date.parse(`${year < 0 ? "-" : "+"}${String(Math.abs(year)).padStart(6, "0")}${day}T${time}Z`);
+    const offset = (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000;
+    return new Date(sign === "-" ? utc + offset : utc - offset);
 }
 
 /** `bigint`'s type oid. */

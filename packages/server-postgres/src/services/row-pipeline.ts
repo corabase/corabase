@@ -3,6 +3,7 @@ import { arrayElementType, canReadRelation as canReadRelationFor, hasColumnAcces
 import { masksOf, putBackMasked } from "./column-masks";
 import type { RelationDescriptor, TableDescriptor } from "@corabase/types";
 import { currentFieldViewer } from "./field-viewer";
+import { rfc3339Instant } from "../utils/result-rows";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
 
@@ -81,6 +82,9 @@ function unwrapJunctionRow(
  */
 function coerceDeclaredNumber(value: unknown): unknown {
     if (typeof value !== "string") return value;
+    // The number `NaN`, not `null`: JSON writes both the same, and `cursorFor`
+    // has to know the row holds one, since the two sort apart.
+    if (value === "NaN") return NaN;
     const parsed = parseFloat(value);
     return isNaN(parsed) ? null : parsed;
 }
@@ -95,18 +99,19 @@ function coerceDeclaredNumber(value: unknown): unknown {
  * `new Date()` does not have to, and the spec never promised it. A column whose
  * documented type only parses in some browsers is not a contract.
  *
- * A `date` column (`format: "date"` in the spec) is already RFC 3339 as
- * `YYYY-MM-DD` and is left alone — widening it to a timestamp would
- * invent a time of day and a timezone the column does not have.
  */
-function toRestDate(value: unknown): unknown {
+function toRestInstant(value: unknown): unknown {
     if (value instanceof Date) return isNaN(value.getTime()) ? null : value.toISOString();
-    if (typeof value !== "string" && typeof value !== "number") return value;
-    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-    const date = new Date(value);
-    // Unparseable is left exactly as it arrived: inventing `null` would erase a
-    // value the database holds, and this is a rendering, not a validator.
-    return isNaN(date.getTime()) ? value : date.toISOString();
+    return rfc3339Instant(typeof value === "number" ? new Date(value) : value);
+}
+
+/**
+ * A `date` column (`format: "date"` in the spec) or a `time` one, as Postgres
+ * writes it: widening it to a timestamp would invent a time of day and a
+ * timezone the column does not have, and move the day with it.
+ */
+function toRestDay(value: unknown): unknown {
+    return typeof value === "string" ? value : toRestInstant(value);
 }
 
 /**
@@ -141,9 +146,9 @@ function restRowPlan(table: TableDescriptor): RestRowPlan {
 function restCodecStep(codec: RestCodec): ((value: unknown) => unknown) | null {
     switch (codec) {
         case "number": return coerceDeclaredNumber;
-        case "timestamp":
+        case "timestamp": return toRestInstant;
         case "date":
-        case "time": return toRestDate;
+        case "time": return toRestDay;
         case "passthrough": return null;
     }
 }
@@ -346,7 +351,7 @@ function renderTarget(targetRow: Record<string, unknown>, target: RuntimeTable):
  * column's type: a numeric column is served as a number (see
  * {@link coerceDeclaredNumber}) and a temporal one as RFC 3339, which is what
  * this server's own OpenAPI document says such a column is (see
- * {@link toRestDate}).
+ * {@link toRestInstant}).
  *
  * Keyed by the row rather than by the relation list — a REST fetch only loads
  * the relations `include` asked for, so the row is the authority on which are
