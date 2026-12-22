@@ -54,9 +54,10 @@ import { DEFAULT_DATA_SOURCE_KEY, declaredDatabaseRls } from "@corabase/types";
 import { viaJoinTableNames } from "@corabase/common";
 import { toPostgresIdentifier } from "@corabase/utils";
 import { logger } from "@corabase/server";
-import { planTablePolicies, quoteSqlLiteral } from "../schema/generate-postgres-ddl-logic";
+import { planTablePolicies, quoteSqlLiteral, type TablePolicyPlan } from "../schema/generate-postgres-ddl-logic";
 import { planSchema } from "../schema/plan/plan-schema";
 import { schemaOfTable } from "../schema/catalogue-schema";
+import { LIVE_POLICY_HASH_SQL, policyStampStates } from "../schema/ensure-policies";
 import { isPolicyStamp, isWrittenByCorabase } from "./policy-drift";
 import type { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
@@ -122,6 +123,21 @@ export interface ServedTableProtection {
      * what the request role is not to be granted.
      */
     ungranted: ManagedTable[];
+    /**
+     * Policies there by name whose stamp does not vouch for what they say now.
+     * Only with `compareDefinitions`; empty otherwise.
+     */
+    unconfirmed: UnconfirmedPolicies[];
+}
+
+/** One table's {@link ServedTableProtection.unconfirmed} policies. */
+export interface UnconfirmedPolicies {
+    /** `schema.table`. */
+    qualified: string;
+    /** Stamped, and the policy or its rule has changed since. */
+    changed: string[];
+    /** Without a stamp of Corabase's. */
+    unstamped: string[];
 }
 
 /** One table's {@link ServedTableProtection.superseded} policies. */
@@ -153,6 +169,11 @@ export interface ServedTableProtectionOptions {
      * their relations point at is planned from it.
      */
     schema?: readonly CompiledTable[];
+    /**
+     * Whether to read what each policy says too, for a boot that did not write
+     * them. One that did has compared them already.
+     */
+    compareDefinitions?: boolean;
 }
 
 /**
@@ -179,13 +200,13 @@ export async function findServedTableProtection(
     options: ServedTableProtectionOptions = {}
 ): Promise<ServedTableProtection> {
     const served = tables.filter(table => table.descriptor.kind === "table");
-    if (served.length === 0) return { unprotected: [], narrowed: [], servedUnprotected: [], superseded: [], ungranted: [] };
+    if (served.length === 0) return { unprotected: [], narrowed: [], servedUnprotected: [], superseded: [], ungranted: [], unconfirmed: [] };
     // The tables whose declaration does not require the database to protect
     // them: served whatever the catalogue says, and named.
     const optedOut = new Set(served.filter(({ descriptor }) => !rlsRequiredFor(descriptor)).map(({ descriptor }) => descriptor.slug));
     // Planned with everything a relation may point at: a view, and a table
     // this check does not judge because the database does not have it.
-    const { schema = tables, ...policyOptions } = options;
+    const { schema = tables, compareDefinitions = false, ...policyOptions } = options;
     const planned = planTablePolicies(schema, policyOptions);
     const plans = new Map(planned.map(plan => [plan.qualified, plan]));
     // All planned junctions (including `"external"` and `"unmanaged"` ones that
@@ -248,7 +269,7 @@ export async function findServedTableProtection(
     const rows = await run(
         `SELECT w.slug, n.nspname AS schema, c.relname AS name, c.relrowsecurity AS rls,
                 (SELECT coalesce(jsonb_agg(jsonb_build_object('name', p.polname::text, 'permissive', p.polpermissive,
-                                                       'comment', obj_description(p.oid, 'pg_policy'))), '[]'::jsonb)
+                                                       'comment', obj_description(p.oid, 'pg_policy')${compareDefinitions ? `, 'live', ${LIVE_POLICY_HASH_SQL}` : ""})), '[]'::jsonb)
                    FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
            FROM jsonb_to_recordset(${quoteSqlLiteral(JSON.stringify(wanted))}::jsonb) AS w(slug text, schema text, name text)
            JOIN pg_namespace n ON n.nspname = w.schema
@@ -258,6 +279,15 @@ export async function findServedTableProtection(
     const unprotected: UnprotectedServedTable[] = [];
     const narrowed: NarrowedServedTable[] = [];
     const superseded: SupersededPolicies[] = [];
+    const unconfirmed: UnconfirmedPolicies[] = [];
+    // Where the server-or-admin policies go follows from the login that wrote
+    // them, and one written for the other answer is what its rule makes too.
+    let elsewhere: Map<string, TablePolicyPlan> | undefined;
+    const otherPlan = (qualified: string): TablePolicyPlan | undefined => {
+        elsewhere ??= new Map(planTablePolicies(schema, { ...policyOptions, adminRoleAvailable: policyOptions.adminRoleAvailable === false })
+            .map(other => [other.qualified, other]));
+        return elsewhere.get(qualified);
+    };
     // With the admin companions, whether or not this server would write them:
     // one it finds is a boot's, not a leftover.
     const made = new Map(planTablePolicies(schema, { ...policyOptions, adminRequestRoleAvailable: true })
@@ -284,6 +314,17 @@ export async function findServedTableProtection(
         const left = [...existing].filter(([name, { comment }]) => made.get(qualified)?.has(name) === false
             && isWrittenByCorabase({ name, table: String(row.name), stamped: isPolicyStamp(comment) })).map(([name]) => name);
         if (left.length > 0) superseded.push({ qualified, policies: left.sort() });
+        if (compareDefinitions && plan) {
+            const states = [...policyStampStates(plan, existing)];
+            const unstamped = states.filter(([, state]) => state === "unstamped").map(([name]) => name).sort();
+            let changed = states.filter(([, state]) => state === "stale").map(([name]) => name).sort();
+            const other = changed.length > 0 ? otherPlan(qualified) : undefined;
+            if (other) {
+                const there = policyStampStates(other, existing);
+                changed = changed.filter(name => there.get(name) !== "current");
+            }
+            if (changed.length + unstamped.length > 0) unconfirmed.push({ qualified, changed, unstamped });
+        }
         // By the name Postgres stores: a long table name leaves a policy's cut.
         const stored = (policy: { name: string }) => existing.get(toPostgresIdentifier(policy.name));
         const present = declared.filter(policy => stored(policy) !== undefined);
@@ -335,6 +376,7 @@ export async function findServedTableProtection(
         servedUnprotected: withViaOwners(unprotected, withJunctionOwners(unprotected, owners), viaSteps, tableOf)
             .filter(table => optedOut.has(table.slug)),
         superseded,
+        unconfirmed,
         ungranted: failing.map(({ qualified }) => names.get(qualified)).filter(table => table !== undefined)
     };
 }
@@ -410,15 +452,23 @@ function withJunctionOwners(found: readonly UnprotectedServedTable[], owners: Re
 }
 
 /** The policies the catalogue read found on a table, by name. */
-function existingPolicies(value: unknown): Map<string, { permissive: boolean; comment: string | null }> {
-    const out = new Map<string, { permissive: boolean; comment: string | null }>();
+interface ExistingPolicy {
+    permissive: boolean;
+    comment: string | null;
+    /** The hash of its definition, or empty when it was not read. */
+    live: string;
+}
+
+function existingPolicies(value: unknown): Map<string, ExistingPolicy> {
+    const out = new Map<string, ExistingPolicy>();
     const list: unknown = typeof value === "string" ? JSON.parse(value) : value;
     if (!Array.isArray(list)) return out;
     for (const entry of list) {
         if (typeof entry !== "object" || entry === null || !("name" in entry) || typeof entry.name !== "string") continue;
         out.set(entry.name, {
             permissive: !("permissive" in entry) || entry.permissive !== false,
-            comment: "comment" in entry && typeof entry.comment === "string" ? entry.comment : null
+            comment: "comment" in entry && typeof entry.comment === "string" ? entry.comment : null,
+            live: "live" in entry && typeof entry.live === "string" ? entry.live : ""
         });
     }
     return out;
@@ -527,6 +577,31 @@ export function describeSuperseded(found: SupersededPolicies): string {
         `of this server's schema makes ${one ? "it" : "them"} any more: ${one ? "it goes" : "they go"} on deciding who reaches the rows beside the declared ` +
         "policies. This boot changes nothing in the database. Run `cora db migrate` or `cora db push`, which drop " +
         `${one ? "it" : "them"}, as part of your change process.`;
+}
+
+/** How many policies {@link describeUnconfirmed} names of the ones without a stamp. */
+const UNSTAMPED_NAMED = 10;
+
+/**
+ * The warnings a boot that changes nothing gives for
+ * {@link ServedTableProtection.unconfirmed}: one for each table with a changed
+ * policy, and one for every policy without a stamp, which on a database another
+ * tool migrates may be all of them.
+ */
+export function describeUnconfirmed(found: readonly UnconfirmedPolicies[]): string[] {
+    const lines = found.filter(({ changed }) => changed.length > 0).map(({ qualified, changed }) =>
+        `🔐 [rls] ${changed.map(name => `"${name}"`).join(", ")} on "${qualified}" ${changed.length === 1 ? "is" : "are"} not as Corabase wrote ` +
+        `${changed.length === 1 ? "it" : "them"}: altered by hand, or ${changed.length === 1 ? "its rule has" : "their rules have"} changed since. ` +
+        "What the database has is what requests get, and this boot changes nothing in it. " +
+        "`cora doctor --policies` compares the two; `cora db push` or `cora db migrate` puts the rule in force.");
+    const unstamped = found.flatMap(({ qualified, unstamped: names }) => names.map(name => `"${name}" on "${qualified}"`));
+    if (unstamped.length > 0) {
+        const more = unstamped.length - UNSTAMPED_NAMED;
+        lines.push(`🔐 [rls] This boot cannot compare ${unstamped.length === 1 ? "a declared policy with its rule" : `${unstamped.length} declared policies with their rules`}, ` +
+            `since ${unstamped.length === 1 ? "it carries" : "they carry"} no stamp of Corabase's: ${unstamped.slice(0, UNSTAMPED_NAMED).join(", ")}` +
+            `${more > 0 ? ` and ${more} more` : ""}. \`cora doctor --policies\` compares them; \`cora db migrate\` and \`cora db push\` stamp them.`);
+    }
+    return lines;
 }
 
 /**

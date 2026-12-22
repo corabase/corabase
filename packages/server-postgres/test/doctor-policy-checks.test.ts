@@ -10,6 +10,7 @@ import { exitCodeForPolicyGate, runPolicyChecks } from "../src/schema/doctor-pol
 import { loadTables } from "../src/schema/load-tables";
 import { compileSet } from "./helpers/plan-tables";
 import { checkPolicyDrift, hasDrift } from "../src/security/policy-drift";
+import { comparePolicyDefinitions } from "../src/schema/push-policy-plan";
 import { validatePolicyPgRoles } from "../src/security/rls-enforcement";
 import { LegacyCollectionConfig } from "@corabase/common/migrate";
 
@@ -19,8 +20,10 @@ jest.mock("../src/schema/load-tables", () => ({ loadTables: jest.fn() }));
 jest.mock("../src/security/policy-drift", () => ({
     checkPolicyDrift: jest.fn(),
     hasDrift: jest.fn(),
+    resolveAdminPolicies: jest.fn(async () => true),
     formatPolicyDrift: jest.fn(() => "")
 }));
+jest.mock("../src/schema/push-policy-plan", () => ({ comparePolicyDefinitions: jest.fn() }));
 jest.mock("../src/security/rls-enforcement", () => ({
     validatePolicyPgRoles: jest.fn(),
     warnOnAnonymousGrants: jest.fn()
@@ -30,6 +33,7 @@ const end = jest.fn();
 jest.mock("pg", () => ({
     Pool: jest.fn().mockImplementation(() => ({
         query: jest.fn().mockResolvedValue({ rows: [] }),
+        connect: jest.fn().mockResolvedValue({ query: jest.fn(), release: jest.fn() }),
         end: (...args: unknown[]) => end(...args)
     }))
 }));
@@ -55,6 +59,7 @@ describe("cora doctor --policies", () => {
         (validatePolicyPgRoles as jest.Mock).mockResolvedValue(undefined);
         (checkPolicyDrift as jest.Mock).mockResolvedValue(emptyDrift);
         (hasDrift as jest.Mock).mockReturnValue(false);
+        jest.mocked(comparePolicyDefinitions).mockResolvedValue([]);
     });
 
     afterEach(() => {

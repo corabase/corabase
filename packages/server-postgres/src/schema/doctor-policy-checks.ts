@@ -8,7 +8,10 @@
 import path from "path";
 import chalk from "chalk";
 import { loadTables } from "./load-tables";
-import { checkPolicyDrift, formatPolicyDrift, hasDrift } from "../security/policy-drift";
+import type { CompiledTable } from "@corabase/types";
+import { comparePolicyDefinitions } from "./push-policy-plan";
+import { pinSearchPath } from "../connection";
+import { checkPolicyDrift, formatPolicyDrift, hasDrift, resolveAdminPolicies, type PolicyDrift, type PolicyRef, type Queryable } from "../security/policy-drift";
 import { validatePolicyPgRoles, warnOnAnonymousGrants } from "../security/rls-enforcement";
 
 /**
@@ -34,6 +37,40 @@ export type PolicyCheckStatus = "ok" | "problems" | "unchecked";
  */
 export function exitCodeForPolicyGate(status: PolicyCheckStatus): 0 | 1 {
     return status === "ok" ? 0 : 1;
+}
+
+/**
+ * How long the comparison waits for a table's lock: every request that comes
+ * for the table meanwhile waits behind it, and a check is not worth that.
+ */
+const COMPARE_LOCK_TIMEOUT_MS = 200;
+
+/**
+ * Add to `drift` the policies that are there by name, roles and command and
+ * whose expression is not the one their rule makes, by the comparison `cora db
+ * push` plans with.
+ *
+ * @returns the ones it could not compare.
+ */
+export async function addDefinitionDrift(
+    client: Queryable,
+    tables: readonly CompiledTable[],
+    drift: PolicyDrift,
+    options: { searchPath?: string; adminRoleAvailable: boolean }
+): Promise<PolicyRef[]> {
+    const except = new Set(drift.diverged.map(({ expected: p }) => `${p.schema}.${p.table}.${p.name}`));
+    const uncomparable: PolicyRef[] = [];
+    for (const { policy, differs } of await comparePolicyDefinitions(client, tables, { ...options, except, lockTimeoutMs: COMPARE_LOCK_TIMEOUT_MS })) {
+        if (!differs) uncomparable.push(policy);
+        else {
+            drift.diverged.push({
+                expected: policy,
+                actual: policy,
+                differences: [differs.why, `its rule makes: ${differs.declared}`, `database has: ${differs.stored}`]
+            });
+        }
+    }
+    return uncomparable;
 }
 
 /**
@@ -101,14 +138,34 @@ export async function runPolicyChecks(schemaDir: string, databaseUrl?: string): 
 
         // Where a boot on this database writes the server-or-admin policies:
         // `TO public` where its admin switch is not live, and that is no drift.
-        const drift = await checkPolicyDrift(pool, tables, { adminRoleAvailable: "detect" });
+        const adminRoleAvailable = await resolveAdminPolicies(pool, "detect");
+        const drift = await checkPolicyDrift(pool, tables, { adminRoleAvailable });
+        // One connection: trying a rule takes a transaction, which is rolled back.
+        const client = await pool.connect();
+        let uncomparable: PolicyRef[];
+        try {
+            uncomparable = await addDefinitionDrift(client, tables, drift, {
+                searchPath: pinSearchPath(databaseUrl) === databaseUrl ? undefined : "public",
+                adminRoleAvailable
+            });
+        } finally {
+            client.release();
+        }
         console.log("");
         if (hasDrift(drift)) {
             problems = true;
             console.log(chalk.yellow("  RLS policies: database does not match your tables"));
             console.log(formatPolicyDrift(drift));
-        } else {
+        } else if (uncomparable.length === 0) {
             console.log(chalk.green(`  ✓ RLS policies match your tables (${descriptors.length} table(s) checked)`));
+        } else {
+            console.log(chalk.green(`  ✓ RLS policies match your tables by name, roles and command (${descriptors.length} table(s) checked)`));
+        }
+        if (uncomparable.length > 0) {
+            console.log(chalk.yellow(`  ⚠ Cannot compare what ${uncomparable.length} ${uncomparable.length === 1 ? "policy says" : "policies say"} with the rules:`));
+            for (const p of uncomparable) console.log(chalk.yellow(`    • ${p.schema}.${p.table} → "${p.name}"`));
+            console.log(chalk.gray("    No stamp of Corabase's vouches for them as they are, and their rules could not be tried here: that takes the"));
+            console.log(chalk.gray("    table's owner and a moment's lock on it. `cora db push --dry-run` tries again."));
         }
     } catch (err) {
         // Fail closed. This catch covers every query and every table import

@@ -52,7 +52,7 @@ import { applyTableMetaOverlays, readTableMetaOverlays } from "./schema/table-me
 import { buildBaasSchema, readCatalogueSchema } from "./schema/catalogue-schema";
 import { diffGeneratedSchemaAgainstCatalogue, warnOnGeneratedSchemaDrift } from "./schema/generated-schema-diff";
 import type { TableMeta } from "./schema/introspect-db-logic";
-import { describeSuperseded, findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
+import { describeSuperseded, describeUnconfirmed, findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
 import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, ensureConnectionInheritsAdminRole, findExposedInternalTables, findOtherRoleMembers, findUngrantableTables, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner, type UnprotectedTable } from "./security/rls-enforcement";
 import { planTablePolicies } from "./schema/generate-postgres-ddl-logic";
 import { resolveRlsSettings, rlsConfigFromEnv, rlsHandoverNotes, type PostgresRlsConfig, type RlsSettings } from "./security/rls-settings";
@@ -255,9 +255,11 @@ export interface PostgresDriverInternals {
      * without a restrictive one it declares (see
      * `security/served-table-protection`). A catalogue read; no DDL. The boot
      * runs it once the policies step is over (`finalizeSecurityPosture`),
-     * whether this process provisioned or not.
+     * whether this process provisioned or not. `compareDefinitions`: no
+     * policies step ran, so what the policies say is named too where it may
+     * not be what their rules make.
      */
-    withholdUnprotectedTables?: () => Promise<UnprotectedTable[]>;
+    withholdUnprotectedTables?: (options?: { compareDefinitions?: boolean }) => Promise<UnprotectedTable[]>;
 }
 
 // Re-export from shared CLI error utilities
@@ -1097,7 +1099,7 @@ async function openDriver(
     // registry after the policies step, and on a refresh's before its swap.
     const readCatalogue: RawSqlRunner = async (text) => (await rawClient.query(text)).rows;
     /** Answers the tables the request role is not to be granted. */
-    const withholdUnprotectedIn = async (target: PostgresTableRegistry): Promise<UnprotectedTable[]> => {
+    const withholdUnprotectedIn = async (target: PostgresTableRegistry, compareDefinitions = false): Promise<UnprotectedTable[]> => {
         if (introspectedHere) return [];
         const declaredHere = target.tables().filter(table => (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey);
         const here = declaredHere.filter(table => table.pg);
@@ -1106,11 +1108,13 @@ async function openDriver(
         const protection = await findServedTableProtection(readCatalogue, own, {
             adminRoleAvailable: adminPoliciesLive,
             adminRequestRoleAvailable: adminRequestPoliciesLive,
-            schema: declaredHere.map(table => table.compiled)
+            schema: declaredHere.map(table => table.compiled),
+            compareDefinitions
         });
         withholdUnprotectedTables(target, protection.unprotected);
         warnNarrowedTables(protection.narrowed);
         for (const found of protection.superseded) logger.warn(describeSuperseded(found));
+        for (const line of describeUnconfirmed(protection.unconfirmed)) logger.warn(line);
         warnServedUnprotectedTables(protection.servedUnprotected);
         return protection.ungranted.map(table => ({ ...table, always: true }));
     };
@@ -2274,7 +2278,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         rlsEnforcement,
         exposedInternalTables,
         provisionCdcForTables,
-        withholdUnprotectedTables: () => withholdUnprotectedIn(registry)
+        withholdUnprotectedTables: ({ compareDefinitions } = {}) => withholdUnprotectedIn(registry, compareDefinitions)
     };
 
     return {
@@ -2465,6 +2469,8 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
      * schema-wide after the policies step withholds these again.
      */
     const withheldTables = new Map<string, UnprotectedTable>();
+    /** Whether this boot wrote the policies, so that they are what their rules make or were reported. */
+    let policiesStepRan = false;
 
     /**
      * The tables `ensureTableSchema` created in this process, schema-qualified.
@@ -2909,7 +2915,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             log?: (message: string) => void
         ): Promise<{ applied: number; notApplied?: { table: string; error: string }[] }> {
             await prepareSchemaOn(driverResult);
-            const { ensureTablePolicies, describeNamedDropped, describePolicyFailure, describeRulesDropped, describeRlsEnabled } = await import("./schema/ensure-policies");
+            const { ensureTablePolicies, describeNamedDropped, describePolicyFailure, describeRepaired, describeRulesDropped, describeRlsEnabled } = await import("./schema/ensure-policies");
             const queryable = provisioningQueryable(driverResult);
             // The order this depends on is set by the caller, and a caller that
             // gets it wrong fails silently-but-permanently: `CREATE POLICY`
@@ -2938,6 +2944,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             );
             // This run covers every collection on the source, so what it could
             // not lock is the whole set — a table locked since is dropped from it.
+            policiesStepRan = true;
             withheldTables.clear();
             for (const u of outcome.unsecured.filter(u => u.grantWithdrawn)) {
                 const dot = u.table.indexOf(".");
@@ -2954,6 +2961,10 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // the table on every server sharing this database.
             for (const dropped of outcome.rulesDropped) logger.warn(describeRulesDropped(dropped));
             for (const dropped of outcome.namedDropped) logger.warn(describeNamedDropped(dropped));
+            for (const repaired of outcome.repaired) {
+                if (repaired.why === "changed") logger.info(describeRepaired(repaired));
+                else logger.warn(describeRepaired(repaired));
+            }
             const adoptedTablesSecured = outcome.rlsEnabled.filter(table => !tablesCreatedHere.has(table));
             if (adoptedTablesSecured.length > 0) logger.warn(describeRlsEnabled(adoptedTablesSecured));
             // Not a failure: the table's transaction rolled back, so it is
@@ -3082,7 +3093,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             const internals = driverResult.internals as PostgresDriverInternals;
             // First, on every boot: the policies step is over (or was never
             // run), so what the catalogue says now is what will be enforced.
-            const unprotected = await internals.withholdUnprotectedTables?.() ?? [];
+            const unprotected = await internals.withholdUnprotectedTables?.({ compareDefinitions: !policiesStepRan }) ?? [];
             const { driver, realtimeService, registry, db } = internals;
             if (!db) return;
             // Opened without provisioning: nothing has been created since the

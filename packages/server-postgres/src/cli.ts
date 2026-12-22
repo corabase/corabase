@@ -2238,7 +2238,7 @@ async function readAdminPoliciesLive(databaseUrl: string): Promise<boolean> {
 async function settleMigratedPolicies(databaseUrl: string, schemaDir: string, adminRoleAvailable: boolean): Promise<void> {
     const { loadTables } = await import("./schema/load-tables");
     const { applyMigratedPolicies } = await import("./schema/migrate-policy-stamps");
-    const { describeNamedDropped, describePolicyFailure, describeRulesDropped } = await import("./schema/ensure-policies");
+    const { describeNamedDropped, describePolicyFailure, describeRepaired, describeRulesDropped } = await import("./schema/ensure-policies");
     const { checkPolicyDrift } = await import("./security/policy-drift");
     const { adminRequestCompanionsSafeForCli } = await import("./security/rls-enforcement");
     const { pinSearchPath } = await import("./connection");
@@ -2256,6 +2256,7 @@ async function settleMigratedPolicies(databaseUrl: string, schemaDir: string, ad
             if (changed > 0) out(chalk.green(`  ✓ RLS policies of ${changed} ${changed === 1 ? "table" : "tables"} brought to its \`rls\`, ${outcome.orphansDropped} superseded dropped.`));
             for (const dropped of outcome.rulesDropped) outWarn(chalk.yellow(`  ${describeRulesDropped(dropped)}`));
             for (const dropped of outcome.namedDropped) outWarn(chalk.yellow(`  ${describeNamedDropped(dropped)}`));
+            for (const repaired of outcome.repaired) outWarn(chalk.yellow(`  ${describeRepaired(repaired)}`));
             for (const skipped of outcome.skipped) outWarn(chalk.yellow(`  ⚠️  ${skipped.table} is declared and not in the database; \`cora db generate\` writes its migration.`));
             problems.push(
                 ...outcome.failures.map(describePolicyFailure),
