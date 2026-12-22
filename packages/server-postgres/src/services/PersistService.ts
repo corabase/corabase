@@ -20,7 +20,7 @@ import { rowsOfResult } from "../utils/result-rows";
 import { RelationService } from "./RelationService";
 import { beforeQueryCondition, type ReadCallContextProvider } from "./read-scope";
 import { RelationWriteService } from "./RelationWriteService";
-import { columnKeyOf, pointsBack } from "./relation-tables";
+import { columnKeyOf, joinsOnNaturalKey, pointsBack } from "./relation-tables";
 import { FetchService } from "./FetchService";
 import { DrizzleClient } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
@@ -43,6 +43,7 @@ import { currentWriteDepth } from "./write-depth";
 import { currentWriteScope } from "./write-transaction-scope";
 import { canonicalValue } from "./realtime-prefilter";
 import { resolveSoftDelete, rowInTrashError, softDeleteColumn } from "./soft-delete";
+import { visibleParents } from "./parent-visibility";
 import { commitWithNextStatement } from "../pipelined-transaction";
 
 /** How {@link PersistService.save} writes a row that may already be stored. */
@@ -307,13 +308,14 @@ export class PersistService {
      * Delete a row by ID. `options.commitsTransaction`: see
      * {@link PersistSaveOptions.commitsTransaction}. `options.matching`: a
      * filter the statement restates, so a row another write moved out of it is
-     * kept — {@link RowLeftFilterError}.
+     * kept — {@link RowLeftFilterError}. `options.hard`: a purge, which
+     * empties the trash and so reaches a row under a parent that is in it.
      */
     async delete(
         collectionPath: string,
         id: string | number,
         _databaseId?: string,
-        options?: { commitsTransaction?: boolean; matching?: RowFilter }
+        options?: { commitsTransaction?: boolean; matching?: RowFilter; hard?: boolean }
     ): Promise<void> {
         // A nested address deletes *through* a relation, and what that removes
         // depends on who owns the target row.
@@ -321,7 +323,7 @@ export class PersistService {
         if (hop) {
             assertWritableThrough(hop, collectionPath);
 
-            if (!await this.relationService.isRelated(hop, id)) {
+            if (!await this.relationService.isRelated(hop, id, options?.hard)) {
                 throw ApiError.notFound(`No row "${id}" in "${collectionPath}" to delete.`);
             }
 
@@ -432,6 +434,36 @@ export class PersistService {
     }
 
     /**
+     * Whether a create or a link may go under the row a nested path names: a
+     * statement of its own, sent only where a parent can be hidden. See
+     * `parent-visibility.ts`.
+     */
+    private async parentIsVisible(hop: NestedPathHop): Promise<boolean> {
+        const visible = await visibleParents(this.registry, this.callContext, hop);
+        if (!visible) return true;
+        const [row] = await this.db.select({ one: sql`1` }).from(pgTableOf(hop.parent, this.registry)).where(visible).limit(1);
+        return row !== undefined;
+    }
+
+    /**
+     * What the database answers a link to a parent that is not there, for one
+     * this caller cannot see: the two must read the same, or the answer says
+     * which rows exist.
+     */
+    private missingParentError(hop: NestedPathHop, column: string): Error {
+        const parent = hop.parent.descriptor.table;
+        return this.toUserFriendlyError(
+            Object.assign(new Error(`insert violates foreign key constraint on "${parent}"`), {
+                code: "23503",
+                column,
+                detail: `Key (${column})=(${hop.parentId}) is not present in table "${parent}".`
+            }),
+            hop.target.slug,
+            hop.target
+        );
+    }
+
+    /**
      * Save an row (create or update)
      *
      * With `options.upsert`, the row is written with INSERT ... ON CONFLICT DO
@@ -492,6 +524,7 @@ export class PersistService {
             };
 
             if (hop.relation.kind === "manyToMany") {
+                if (!await this.parentIsVisible(hop)) throw this.missingParentError(hop, hop.relation.through.sourceKey);
                 // A junction path addresses set membership, so a write through it
                 // asserts "this row is in this parent's set" — on create *and* on
                 // update. The junction row is written after the main write below,
@@ -522,11 +555,18 @@ export class PersistService {
                 const targetColumnName = this.resolveParentForeignKeyColumn(hop);
 
                 if (targetColumnName) {
+                    // Hidden, the parent answers as one that is not there: no
+                    // value to point at for a link on a natural key, else the
+                    // foreign key's own refusal.
+                    const visible = await this.parentIsVisible(hop);
+                    if (!visible && pointsBack(hop.relation) && !joinsOnNaturalKey(this.registry, hop.parent, hop.relation)) {
+                        throw this.missingParentError(hop, hop.relation.foreignKey);
+                    }
                     // Not necessarily the id in the path: a link with a
                     // `sourceKey` is pointed at a column on the parent row, and
                     // stamping the id would create a child that belongs to
                     // nobody — a row the read path would never return again.
-                    const parentKeyValue = pointsBack(hop.relation)
+                    const parentKeyValue = !visible ? undefined : pointsBack(hop.relation)
                         ? await this.relationService.parentKeyValue(hop.parent, hop.relation, hop.parentId)
                         : parentIdForWrite();
 

@@ -26,6 +26,8 @@ export interface NestedPathHop {
     relation: RelationDescriptor;
     /** The table the relation points at (`registry.requireTable(relation.target)`). */
     target: RuntimeTable;
+    /** Every row the path goes through, root first; the last is the parent's. */
+    ancestors: { table: RuntimeTable; id: string }[];
 }
 
 /**
@@ -66,6 +68,7 @@ export function resolveNestedPath(
 
     let parent = requireTableAt(segments[0], registry);
     let parentId = segments[1];
+    const ancestors = [{ table: parent, id: parentId }];
 
     for (let i = 2; i < segments.length; i += 2) {
         const relationKey = segments[i];
@@ -81,12 +84,14 @@ export function resolveNestedPath(
                 parentId,
                 relationKey,
                 relation,
-                target
+                target,
+                ancestors
             };
         }
 
         parent = target;
         parentId = segments[i + 1];
+        ancestors.push({ table: parent, id: parentId });
     }
 
     // Unreachable: the loop returns on the final segment, and the odd-length

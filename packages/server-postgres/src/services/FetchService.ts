@@ -38,6 +38,7 @@ import { isNestedPath, resolveNestedPath, type NestedPathHop } from "./nested-pa
 import { relatedRowsOrder } from "./relation-tables";
 // One rule, one place. See `soft-delete.ts` for why every read has to ask.
 import { andSoftDelete, withSoftDelete, type WithDeleted } from "./soft-delete";
+import { visibleParents } from "./parent-visibility";
 import { beforeQueryCondition, beforeQueryConditions, hasBeforeQuery, type ReadCallContextProvider } from "./read-scope";
 import { hasAfterRead, resolveTableHooks } from "./table-hooks";
 import { ApiError, logger } from "@corabase/server";
@@ -1595,6 +1596,13 @@ target });
         return relatedRowsOrder(hop.relation) ?? orderBy;
     }
 
+    /** The rows a nested path reaches: its relation's, under parents this caller can see. */
+    private async nestedScope(hop: NestedPathHop, withDeleted: WithDeleted): Promise<SQL[]> {
+        const scope = this.buildRelationScope(hop);
+        const parents = await visibleParents(this.registry, this.callContext, hop, withDeleted);
+        return parents ? [scope, parents] : [scope];
+    }
+
     private buildRelationScope(hop: NestedPathHop): SQL {
         // The rows of this relation, reached by URL rather than by `include`.
         assertRelationReadable(hop.parent, hop.relationKey, hop.relation, "a nested path", this.registry.relatedTables());
@@ -1641,14 +1649,14 @@ target });
      * deleted it. A row that is not under this parent is reported as absent,
      * which is what a caller addressing it through the parent should see.
      */
-    private async isAddressableUnder(collectionPath: string, id: string | number): Promise<boolean> {
+    private async isAddressableUnder(collectionPath: string, id: string | number, withDeleted?: WithDeleted): Promise<boolean> {
         if (!isNestedPath(collectionPath)) return true;
         const hop = resolveNestedPath(collectionPath, this.registry);
         if (!hop) return true;
         // "Is row 7 one of this parent's members" is the relation's value one
         // row at a time — the same reading the listing below is refused.
         assertRelationReadable(hop.parent, hop.relationKey, hop.relation, "a nested path", this.registry.relatedTables());
-        return this.relationService.isRelated(hop, id);
+        return this.relationService.isRelated(hop, id, withDeleted);
     }
 
     /**
@@ -1731,7 +1739,7 @@ target });
         let query = this.db.select({ count: count() }).from(table).$dynamic();
         const allConditions: SQL[] = [];
 
-        if (hop) allConditions.push(this.buildRelationScope(hop));
+        if (hop) allConditions.push(...await this.nestedScope(hop, options.withDeleted));
 
         // Soft delete. A listing that filters and a count that does not is a
         // page saying "1 of 4 results".
@@ -2345,7 +2353,7 @@ target });
             withDeleted?: WithDeleted;
         }
     ): Promise<Record<string, unknown> | null> {
-        if (!await this.isAddressableUnder(collectionPath, id)) return null;
+        if (!await this.isAddressableUnder(collectionPath, id, options?.withDeleted)) return null;
 
         const runtime = requireTableAt(collectionPath, this.registry);
         this.assertCallerMayRead(runtime.slug, { include, fields: options?.fields });
@@ -2571,7 +2579,7 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
                 : selectFrom();
         const allConditions: SQL[] = [];
 
-        if (options.relatedTo) allConditions.push(this.buildRelationScope(options.relatedTo));
+        if (options.relatedTo) allConditions.push(...await this.nestedScope(options.relatedTo, options.withDeleted));
 
         // Soft delete, on the `db.select` path. Both paths serve the same
         // request, so a deleted row must not come back down one and not the

@@ -2902,7 +2902,7 @@ export class PostgresBackendDriver implements DataDriver {
                 targetPath,
                 row.id,
                 undefined,
-                matching && { matching }
+                { matching, hard }
             );
         }
 

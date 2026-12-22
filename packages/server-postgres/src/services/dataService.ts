@@ -237,7 +237,7 @@ export class DataService implements DataRepository {
         collectionPath: string,
         id: string | number,
         databaseId?: string,
-        options?: { commitsTransaction?: boolean; matching?: RowFilter }
+        options?: { commitsTransaction?: boolean; matching?: RowFilter; hard?: boolean }
     ): Promise<void> {
         await this.persistService.delete(collectionPath, id, databaseId, options);
     }

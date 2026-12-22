@@ -35,7 +35,8 @@ import { bindThroughJunction, readPivotColumns } from "./junction-writes";
 // A soft-deleted row must not come back through a relation either: a deleted
 // comment reappearing under its post is the same bug as one reappearing in the
 // listing. See `soft-delete.ts`.
-import { andSoftDelete, softDeleteCondition } from "./soft-delete";
+import { andSoftDelete, softDeleteCondition, type WithDeleted } from "./soft-delete";
+import { visibleParents } from "./parent-visibility";
 import { beforeQueryCondition, type ReadCallContextProvider } from "./read-scope";
 
 /**
@@ -918,9 +919,10 @@ export class RelationService {
      *
      * A nested address like `authors/1/posts/43` used to resolve to the target
      * table and then match on the primary key alone, so the parent segment
-     * decided nothing. Reads, updates and deletes now all gate on this.
+     * decided nothing. Reads, updates and deletes now all gate on this. Under a
+     * parent the caller cannot see, nothing is; see `parent-visibility.ts`.
      */
-    async isRelated(hop: NestedPathHop, targetId: string | number): Promise<boolean> {
+    async isRelated(hop: NestedPathHop, targetId: string | number, withDeleted?: WithDeleted): Promise<boolean> {
         const targetTable = catalogueTableOf(this.registry, hop.target);
         const targetPks = keysOfTable(this.registry, hop.target);
         const parsedTargetId = parseIdValues(targetId, targetPks);
@@ -932,6 +934,9 @@ export class RelationService {
             }
             return eq(column, parsedTargetId[pk.fieldName]);
         });
+
+        const parents = await visibleParents(this.registry, this.callContext, hop, withDeleted);
+        if (parents) identity.push(parents);
 
         return (await this.countRelatedRows(hop.parent, hop.parentId, hop.relation, identity)) > 0;
     }
