@@ -56,7 +56,7 @@ import { Client, DatabaseError, Pool, type PoolClient } from "pg";
 import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys } from "@corabase/common";
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { deriveRowAddress, getPrimaryKeys, parseIdValues, tableKeys } from "./services/collection-helpers";
-import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments } from "./services/nested-path";
+import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments, type NestedPathHop } from "./services/nested-path";
 import { filterNamesTrash, resolveSoftDelete, rowInTrashError } from "./services/soft-delete";
 import type { RuntimeTable } from "./model/runtime-table";
 import { currentWriteScope, inSavepointLevel, oneAtATime, runInWriteScope, startedWritesSettled, WriteTransactionScope } from "./services/write-transaction-scope";
@@ -462,6 +462,19 @@ function withoutViewCollection<Q extends object>(query: Q): Q {
 
 /** What {@link PostgresBackendDriver}'s writes announce once they have committed. */
 type PendingNotifications = PostgresBackendDriver["_pendingNotifications"];
+
+/**
+ * A save of a row that removes one of its many-to-many links and may write
+ * columns too — what a delete through `posts/1/tags` is. See `unlinkInFrame`.
+ */
+interface Unlink {
+    /** The relation, as the parent names it. */
+    relation: string;
+    /** The links left, as the hooks were handed them: a hook may have chosen others. */
+    links: string;
+    /** Delete the junction row. */
+    remove: () => Promise<void>;
+}
 
 /**
  * The drivers bound to an open transaction, with the write each was bound in.
@@ -1632,7 +1645,8 @@ export class PostgresBackendDriver implements DataDriver {
                                                          */
                                                         knownStored?: Record<string, unknown>,
                                                         /** An upsert's conflict rule: see {@link saveRowUnlessKept}. */
-                                                        rule?: ConflictRule): Promise<Record<string, unknown> | undefined> {
+                                                        rule?: ConflictRule,
+                                                        unlink?: Unlink): Promise<Record<string, unknown> | undefined> {
 
         const runtime = this.tableAt(path);
         const hooks = this.hooksAt(path);
@@ -1760,10 +1774,12 @@ export class PostgresBackendDriver implements DataDriver {
             // is locked, when it asks for that — so the routes no longer read
             // the row in a transaction of their own first.
             try {
-                const withDeleted = runtime && isSoftDeleteRestore(
+                // An unlink read the row at `posts/1/tags/5` first, which is
+                // what decides whether this caller reaches a post in the trash.
+                const withDeleted = unlink || (runtime && isSoftDeleteRestore(
                     runtime.descriptor,
                     values as Record<string, unknown>
-                ) ? true : undefined;
+                )) ? true : undefined;
                 if (precondition?.lock) await this.dataService.getPersistService().lockRow(path, id);
                 const storedPath = this.storedRowPath(path);
                 const existing = knownStored && !precondition
@@ -1895,7 +1911,13 @@ export class PostgresBackendDriver implements DataDriver {
                 unreadRow,
                 commitsTransaction: this.lastWriteCommits(runtime, hooks)
             };
-            const storedRow = upserting && rule
+            const storedRow = unlink && runtime && isPresentKey(id)
+                ? await this.saveUnlinked(runtime, id, updatedValues as Record<string, unknown>, unlink, {
+                    reads: readsStoredRow,
+                    previous: previousValuesForHistory as Record<string, unknown> | undefined,
+                    onUnread: persistOptions.onUnreadable
+                })
+                : upserting && rule
                 ? await this.dataService.saveUnlessKept<M>(path, updatedValues, writeId, undefined, { ...persistOptions, ...rule })
                 : await this.dataService.save<M>(path, updatedValues, writeId, undefined, persistOptions);
             // Left as it was by the conflict rule: nothing was written.
@@ -2882,10 +2904,110 @@ export class PostgresBackendDriver implements DataDriver {
     }
 
     async delete<M extends Record<string, unknown>>(props: DeleteProps<M>): Promise<void> {
-        this.assertWritable(props.row.path);
-        // A frame per write, as `save` has: see `write-depth.ts`.
-        return this.undoneWhole(driver =>
-            inWriteFrame(props.row.path, "delete", frame => driver.deleteInFrame(props, frame)));
+        const { path } = props.row;
+        this.assertWritable(path);
+        // Through a many-to-many path the row is shared with other parents,
+        // and what goes is this parent's link to it: an edit of the parent.
+        const hop = isNestedPath(path) ? resolveNestedPath(path, this.registry) : undefined;
+        return this.undoneWhole(driver => hop && isJunctionBackedRelation(hop.relation)
+            ? inWriteFrame(hop.parent.slug, "save", frame => driver.unlinkInFrame(props, hop, frame))
+            // A frame per write, as `save` has: see `write-depth.ts`.
+            : inWriteFrame(path, "delete", frame => driver.deleteInFrame(props, frame)));
+    }
+
+    /**
+     * `DELETE posts/1/tags/5`: post 1 saved without tag 5, as
+     * `PATCH posts/1 {tags: […]}` saves it. The post's hooks, update stamps,
+     * history, webhooks and realtime events run; the tag stays, so nothing of
+     * the tag's does: an `afterDelete` that removes files or child rows would
+     * destroy what the other posts still use.
+     *
+     * One junction row is deleted, rather than the set written again: a link
+     * another caller adds meanwhile is not in the list read here.
+     */
+    private async unlinkInFrame<M extends Record<string, unknown>>(
+        { row, hard, precondition }: DeleteProps<M>,
+        hop: NestedPathHop,
+        frame: WriteFrame
+    ): Promise<void> {
+        const { path } = row;
+        const withDeleted = hard === true;
+        if (precondition?.lock) await this.dataService.getPersistService().lockRow(path, row.id);
+        // The row at the address, as `deleteInFrame` reads it: the 404, and
+        // what a caller's precondition judges.
+        const linked = await this.dataService.fetchOneForRest<M>(
+            path, row.id, undefined, undefined, { withDeleted: withDeleted ? true : undefined }
+        );
+        if (precondition) await precondition.check(await this.asRestServes(linked, path));
+        if (!linked) throw ApiError.notFound(`No row "${row.id}" in "${path}" to delete.`);
+
+        const remove = () => this.dataService.delete(path, row.id, undefined, { hard });
+        // A `via` has no link of its own to remove; the persistence layer says so.
+        if (hop.relation.kind !== "manyToMany") return remove();
+
+        const hooks = this.hooksAt(hop.parent.slug);
+        const links = hasBeforeSave(hooks) || hasRowHook(hooks, "afterSaveError")
+            ? await this.linkedKeysBut(path, hop.target, row.id, withDeleted)
+            : [];
+        await this.saveInFrame(
+            { path: hop.parent.slug, id: hop.parentId, values: { [hop.relationKey]: links }, status: "existing" },
+            frame,
+            undefined,
+            undefined,
+            { relation: hop.relationKey, links: JSON.stringify(links), remove }
+        );
+    }
+
+    /** The keys of the rows this caller sees linked at a many-to-many path, without one of them. */
+    private async linkedKeysBut(path: string, target: RuntimeTable, id: string | number, withDeleted: boolean): Promise<unknown[]> {
+        const primaryKeys = getPrimaryKeys(target, this.registry);
+        const rows = await this.dataService.getFetchService().fetchCollectionForRest(path, {
+            withDeleted: withDeleted ? true : undefined,
+            fields: primaryKeys.map(key => key.fieldName)
+        });
+        const removed = this.canonicalAddress(target, id);
+        return rows
+            .map(row => ({ row, address: deriveRowAddress(row, target, this.registry, primaryKeys) }))
+            .filter(({ address }) => address !== removed)
+            .map(({ row, address }) => primaryKeys.length === 1 ? row[primaryKeys[0].fieldName] : address);
+    }
+
+    /**
+     * Write what a save that is an {@link Unlink} changes, and answer the
+     * parent's row: the columns its hooks and stamps set, then the link. A
+     * hook that chose other links has its choice written, as in any save.
+     */
+    private async saveUnlinked(
+        parent: RuntimeTable,
+        id: string | number,
+        values: Record<string, unknown>,
+        unlink: Unlink,
+        row: { reads: boolean; previous: Record<string, unknown> | undefined; onUnread: () => void }
+    ): Promise<Record<string, unknown>> {
+        const { [unlink.relation]: links, ...columns } = values;
+        let stored = row.previous;
+        if (JSON.stringify(links) !== unlink.links) {
+            stored = await this.dataService.save(parent.slug, values, id);
+        } else {
+            // A parent in the trash takes no edits, and still loses its links.
+            const edited = Object.values(columns).some(value => value !== undefined)
+                && (!resolveSoftDelete(parent) || await this.dataService.fetchOneForRest(parent.slug, id));
+            if (edited) {
+                stored = await this.dataService.save(parent.slug, columns, id);
+            }
+            await unlink.remove();
+        }
+        if (row.reads) {
+            // Read again: a trigger on the junction may have changed it. The
+            // unlink may also be what let this caller read it (someone leaving
+            // a team), and then the row is as it was read before.
+            const after = await this.dataService.getFetchService().fetchOneForRest(
+                parent.slug, id, undefined, undefined, { withDeleted: true }
+            );
+            if (after ?? stored) return after ?? stored!;
+        }
+        row.onUnread();
+        return stored ?? parseIdValues(id, keysOfTable(parent, this.registry));
     }
 
     private async deleteInFrame<M extends Record<string, unknown>>({
@@ -2902,12 +3024,8 @@ export class PostgresBackendDriver implements DataDriver {
         const hooks = this.hooksAt(targetPath);
         if (declaresAnyHook(hooks)) currentWriteScope()?.noteApplicationCode();
 
-        // Through a many-to-many path the target row is not what is deleted —
-        // see `unlinking` below — and an unlink is no entry in its history.
-        const hop = isNestedPath(targetPath) ? resolveNestedPath(targetPath, this.registry) : undefined;
-        const unlinking = hop !== undefined && isJunctionBackedRelation(hop.relation);
         // Before anything runs, as `save` does.
-        if (runtime?.descriptor.history && !unlinking) this.historyService?.assertRecordable(runtime.slug);
+        if (runtime?.descriptor.history) this.historyService?.assertRecordable(runtime.slug);
 
         // The row being deleted is read here, from the database, by this
         // driver — which on a user request is bound to that user's
@@ -2939,8 +3057,8 @@ export class PostgresBackendDriver implements DataDriver {
         // row that is not there (or not the caller's) is its 404, answered as
         // the read would have answered it — see `explainZeroRowWrite` — and
         // the row's address comes back from the statement.
-        const softDeleting = !hard && !unlinking && resolveSoftDelete(runtime) !== undefined;
-        if (!precondition && !hop && !softDeleting && !runtime?.descriptor.history
+        const softDeleting = !hard && resolveSoftDelete(runtime) !== undefined;
+        if (!precondition && !isNestedPath(targetPath) && !softDeleting && !runtime?.descriptor.history
             && !declaresAnyHook(hooks)) {
             await this.dataService.delete(targetPath, row.id, undefined, {
                 commitsTransaction: this.lastWriteCommits(runtime)
@@ -3008,15 +3126,7 @@ export class PostgresBackendDriver implements DataDriver {
         // changes is only how the table records it: a timestamp in the declared
         // field instead of a `DELETE`. `hard` opts back into the real thing and
         // needs no extra permission, because it is the same verb.
-        //
-        // Through a many-to-many path the target row is not what is deleted:
-        // it is shared, and the delete removes this parent's link to it (the
-        // persistence layer's rule for a junction). Its collection's soft
-        // delete says how *its* rows are removed, which this is not — stamped
-        // here, it trashed the tag for every post and re-asserted the link.
-        const softDelete = hard || unlinking
-            ? undefined
-            : resolveSoftDelete(runtime);
+        const softDelete = hard ? undefined : resolveSoftDelete(runtime);
         if (softDelete) {
             await this.dataService.save(
                 targetPath,
@@ -3034,9 +3144,8 @@ export class PostgresBackendDriver implements DataDriver {
         }
 
         // Queued as the row goes, like a save's: see the `afterCommit` note
-        // in `saveInFrame`. An unlink removes a link, not the target row, so
-        // it is no delete of that row to react to.
-        const runAfterCommit = unlinking ? undefined : deferAfterCommit(
+        // in `saveInFrame`.
+        const runAfterCommit = deferAfterCommit(
             afterCommitTask(hooks, { path: targetPath, operation: "delete", id: address, values: targetRow }, frame),
             this._afterCommit,
             this.onTransaction()
@@ -3057,9 +3166,7 @@ export class PostgresBackendDriver implements DataDriver {
         // Awaited, for the same reason the save's entry is: a delete is the one
         // change whose history nothing else can reconstruct, because the row it
         // describes is gone.
-        // An unlink changed a parent's set, not the target row, so it is not
-        // an entry in that row's history.
-        if (this.historyService && runtime?.descriptor.history && !unlinking) {
+        if (this.historyService && runtime?.descriptor.history) {
             await this.historyService.recordHistory({
                 // Keyed like the save's entry: the slug, whatever the path.
                 tableName: runtime.slug,
