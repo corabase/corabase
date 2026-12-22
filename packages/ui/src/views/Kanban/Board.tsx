@@ -65,9 +65,9 @@ export function Board<T, COLUMN extends string>({
         );
     });
 
-    // Bumped when a drag ends with nothing to report. The columns hold what
-    // `handleDragOver` made of them, and `data` has not changed, so this is
-    // what puts them back.
+    // Bumped when a drag ends without moving a card. The columns hold what
+    // `handleDragOver` made of them, or miss what `data` brought meanwhile, and
+    // `data` does not change now, so this is what reads it again.
     const [abandonedDrags, setAbandonedDrags] = useState(0);
     const putBack = () => setAbandonedDrags(count => count + 1);
 
@@ -276,6 +276,9 @@ export function Board<T, COLUMN extends string>({
         const overId = over.id as string;
 
         if (active.data.current?.type === "COLUMN") {
+            // No card moved, so the columns are read again whatever the drop
+            // did: cards that arrived during the drag were held back.
+            putBack();
             if (activeId !== overId) {
                 const oldIndex = columnsProp.indexOf(activeId as COLUMN);
                 const newIndex = columnsProp.indexOf(overId as COLUMN);
