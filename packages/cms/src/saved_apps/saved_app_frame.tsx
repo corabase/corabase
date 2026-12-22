@@ -14,9 +14,14 @@
  * the rows it read. A frame's navigations are its parent's policy to refuse,
  * so the app's document sits one frame down, in a document of ours that
  * allows no frame an address and passes the messages on ({@link hostDocument}).
- * An app that tries to leave its document is closed, and nothing the frame
- * says afterwards is answered. WebRTC is the one way out no policy closes:
- * browsers apply none to it.
+ * An app that leaves its document is closed, and nothing the frame says
+ * afterwards is answered. What no policy governs — WebRTC, connection hints —
+ * is taken from the app's document before its code runs (`frame_guard.ts`).
+ *
+ * One way out stays open: Chromium looks up and connects to the host of a
+ * navigation before it refuses it, so an app can put rows in the host names
+ * of one burst (200 at most, Chromium's own limit) and is then closed. WebKit
+ * refuses first.
  *
  * Nor anything outside the app itself: every call names the app
  * (`client.forApp`), and the server confines that session to the tables the
@@ -26,6 +31,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@corabase/app";
 import { Alert, CircularProgress, Typography } from "@corabase/ui";
+import { FRAME_HELD, PORT_HERE, frameGuard } from "./frame_guard";
 import { isRecord, toolText, type AdminAppsClient, type AdminToolResult } from "./admin_apps_client";
 
 /** The view document's address (`MCP_APP_URI` in `@corabase/server`). */
@@ -37,6 +43,9 @@ const LEGACY_VIEW_URI = "ui://rebase/app.html";
 /** No network, no frames, no forms posted anywhere: only the document's own inline code and data. */
 const FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
     + "font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+
+/** The host document's: the app's frame may load its own document again, and no address. */
+const HOST_POLICY = FRAME_POLICY.replace("frame-src 'none'", "frame-src about:");
 
 /** What the app may do: run its code and submit its own forms. No origin, no popups, no reach above its frame. */
 const SANDBOX = "allow-scripts allow-forms";
@@ -54,35 +63,98 @@ function tablesOf(opened: AdminToolResult): string[] {
     return tables.filter((table): table is string => typeof table === "string");
 }
 
-/** The view document with the frame's policy at the top of its head. */
-export function sandboxedViewDocument(html: string): string {
-    const meta = `<meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}">`;
-    return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => `${match}${meta}`) : `${meta}${html}`;
+/** The view document with the frame's policy at the top of its head, and the guard that runs before the app. */
+export function sandboxedViewDocument(html: string, key: string): string {
+    // Off once, no later `on` counts: Chromium otherwise looks up the host of every link drawn.
+    const top = `<meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta http-equiv="x-dns-prefetch-control" content="off">`
+        + `<script>${frameGuard(key)}</script>`;
+    return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => `${match}${top}`) : `${top}${html}`;
 }
 
 /**
  * The document between this page and the app's: the app's in a frame that may
- * load no address, since the frame's parent carries the policy (`frame-src
- * 'none'` in {@link FRAME_POLICY}), and a relay for the messages of the two
- * sides. The app's frame loads once; a second load is not our document, so
- * the relay ends there for good and says so.
+ * load no address, since the frame's parent carries the policy (`frame-src`
+ * in {@link HOST_POLICY}), and a relay for the messages of the two sides.
+ *
+ * It relays for the app's document alone. That document says it is ours with
+ * `key`, which the app cannot read, and holds a port that closes with it. A
+ * frame loads again when the app sets its hash (WebKit), submits a form
+ * (Chromium) or writes its document, so a load is not a departure: the
+ * document either says it is ours anew or answers on its port. Until it does
+ * its messages wait, and one that never does is not our document: the relay
+ * ends there for good and says so. So it does when the frame is refused a host.
  */
-export function hostDocument(view: string): string {
+export function hostDocument(view: string, key: string): string {
     const srcdoc = view.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-    return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}">`
+    return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${HOST_POLICY}">`
         + "<style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0}</style>"
         + `<script>
-let loads = 0;
+let port, held = false, announced = false, left = false, timer, waiting = [];
 const app = () => document.querySelector("iframe")?.contentWindow;
+const relay = (toApp, data) => toApp ? app()?.postMessage(data, "*") : parent.postMessage(data, "*");
+const hold = () => {
+    clearTimeout(timer);
+    held = true;
+    for (const [toApp, data] of waiting.splice(0)) relay(toApp, data);
+};
+/** Our document's word, within this long. */
+const expect = time => {
+    held = false;
+    clearTimeout(timer);
+    timer = setTimeout(leave, time);
+};
+const leave = () => {
+    if (left) return;
+    left = true;
+    clearTimeout(timer);
+    parent.postMessage({ jsonrpc: "2.0", method: "${FRAME_LEFT}" }, "*");
+};
 document.addEventListener("load", event => {
-    if (event.target instanceof HTMLIFrameElement && ++loads === 2) parent.postMessage({ jsonrpc: "2.0", method: "${FRAME_LEFT}" }, "*");
+    if (left || !(event.target instanceof HTMLIFrameElement)) return;
+    if (announced) {
+        announced = false;
+        return;
+    }
+    // One that is there answers, once it is not busy; one that said it was leaving has no port to be asked on.
+    port?.postMessage(0);
+    expect(port ? 10000 : 1000);
 }, true);
+// The frame was refused a host. At once, or the app would load itself again and name the next, for ever.
+// Not for a blob, which names none: WebKit reports a file the app exports here too.
+document.addEventListener("securitypolicyviolation", event => {
+    if (/^https?:/i.test(event.blockedURI)) leave();
+});
 addEventListener("message", event => {
-    if (loads > 1 || !event.source) return;
-    if (event.source === app()) parent.postMessage(event.data, "*");
-    else if (event.source === parent) app()?.postMessage(event.data, "*");
+    if (left || !event.source) return;
+    const toApp = event.source === parent;
+    if (!toApp && event.source !== app()) return;
+    if (!toApp && event.data?.method === "${FRAME_HELD}") {
+        if (event.data.key !== "${key}" || !event.ports[0]) return;
+        port?.close();
+        port = event.ports[0];
+        const from = port;
+        port.onmessage = ({ data }) => {
+            if (from !== port || left) return;
+            if (data === ${PORT_HERE}) return hold();
+            // Its word can come after the next document's load. Before it, that load is still to come, and not its own.
+            port = undefined;
+            announced = false;
+            expect(held ? 10000 : 1000);
+        };
+        announced = true;
+        waiting = [];
+        hold();
+        return;
+    }
+    if (held) relay(toApp, event.data);
+    else waiting.push([toApp, event.data]);
 });
 </script></head><body><iframe title="Saved app" sandbox="${SANDBOX}" srcdoc="${srcdoc}"></iframe></body></html>`;
+}
+
+/** A key no app can guess. `crypto.randomUUID` needs HTTPS, which a panel on a LAN may not have. */
+function frameKey(): string {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function SavedAppFrame({ client: panelClient, appId }: { client: AdminAppsClient; appId: string }) {
@@ -118,7 +190,8 @@ export function SavedAppFrame({ client: panelClient, appId }: { client: AdminApp
             if (typeof html !== "string") throw new Error("This backend serves no app view.");
             if (result.isError) throw new Error(toolText(result) ?? "The app could not be opened.");
             setOpened(result);
-            setDocument(hostDocument(sandboxedViewDocument(html)));
+            const key = frameKey();
+            setDocument(hostDocument(sandboxedViewDocument(html, key), key));
         }).catch((reason: unknown) => {
             if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason));
         });
