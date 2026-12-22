@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { cls, Tooltip, iconSize } from "@corabase/ui";
 import { ErrorBoundary, MinusCircleIcon } from "@corabase/ui";
-import { getRowHeight, TableSize } from "@corabase/app";
+import { getRowHeight, TableSize, useTranslation } from "@corabase/app";
 import { ErrorTooltip } from "@corabase/app";
 import { TableCellOpener, TableCellOpenerKind } from "./TableCellOpener";
 import { RowEntityPreviewLayout } from "../../EntityPreviewNesting";
@@ -192,6 +192,7 @@ export const RowTableCell = React.memo<RowTableCellProps>(
         isDraggable,
         frozen
     }: RowTableCellProps) {
+        const { t } = useTranslation();
 
         const internalRef = useRef<HTMLDivElement>(null);
         const ref = cellRef ?? internalRef;
@@ -390,7 +391,7 @@ export const RowTableCell = React.memo<RowTableCellProps>(
                     <ErrorTooltip
                         className={"flex h-full w-full"}
                         align={"start"}
-                        title={error?.message ?? "Error"}>
+                        title={error?.message ?? t("error")}>
                         {result}
                     </ErrorTooltip>
                 ) : result}
@@ -400,7 +401,7 @@ export const RowTableCell = React.memo<RowTableCellProps>(
                 <ErrorTooltip
                     className={"flex h-full w-full"}
                     align={"start"}
-                    title={error?.message ?? "Error"}>
+                    title={error?.message ?? t("error")}>
                     {result}
                 </ErrorTooltip>
             ) : result

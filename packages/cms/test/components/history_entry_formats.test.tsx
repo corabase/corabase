@@ -17,7 +17,8 @@ import type { AdminCollection } from "@corabase/cms-types";
  */
 
 jest.mock("@corabase/app", () => ({
-    useAuthController: () => ({ user: null })
+    useAuthController: () => ({ user: null }),
+    useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english
 }));
 jest.mock("../../src/preview/PropertyPreview", () => ({
     PropertyPreview: ({ value }: { value: unknown }) => <span data-testid="value">{String(value)}</span>

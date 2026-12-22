@@ -189,9 +189,10 @@ export function entitySelectionPropsOf<M extends Record<string, unknown>>({
 export function EntitySelectionTable<M extends Record<string, unknown>>(
     props: EntitySelectionProps<M>
 ) {
+    const { t } = useTranslation();
     if (!props.collection) {
         return <ErrorView
-            error={"Could not find collection"}/>
+            error={t("could_not_find_collection")}/>
     }
     return <SelectionTableBindingInternal {...props} collection={props.collection} />;
 }

@@ -1,10 +1,11 @@
 import { FileUpload, UploadIcon } from "@corabase/ui";
 import { convertFileToJson } from "../utils/file_to_json";
-import { useSnackbarController } from "@corabase/app";
+import { useSnackbarController, useTranslation } from "@corabase/app";
 
 export function ImportFileUpload({ onDataAdded }: {
     onDataAdded: (data: object[], propertiesOrder?: string[]) => void
 }) {
+    const { t } = useTranslation();
     const snackbarController = useSnackbarController();
     return <FileUpload
         accept={{
@@ -20,10 +21,10 @@ export function ImportFileUpload({ onDataAdded }: {
         preventDropOnDocument={true}
         size={"small"}
         maxFiles={1}
-        uploadDescription={<><UploadIcon/>Drag and drop a file here or click to upload</>}
+        uploadDescription={<><UploadIcon/>{t("drag_and_drop_file")}</>}
         onFilesAdded={(files: File[]) => {
             if (files.length > 0) {
-                convertFileToJson(files[0])
+                convertFileToJson(files[0], t)
                     .then(({
                         data,
                         propertiesOrder

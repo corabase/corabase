@@ -1,6 +1,6 @@
 import React, { useCallback } from "react";
 
-import { useSnackbarController, useStorageSource } from "@corabase/app";
+import { useSnackbarController, useStorageSource, useTranslation } from "@corabase/app";
 import { StorageFieldItem } from "@corabase/app";
 import { ErrorView } from "@corabase/app";
 import type { StorageSource } from "@corabase/types";
@@ -32,6 +32,7 @@ export function StorageUploadProgress({
     simple,
     storageSource: storageSourceProp
 }: StorageUploadItemProps) {
+    const { t } = useTranslation();
 
     const defaultStorageSource = useStorageSource();
     const storageSource = storageSourceProp ?? defaultStorageSource;
@@ -71,7 +72,7 @@ export function StorageUploadProgress({
                     setLoading(false);
                     snackbarController.open({
                         type: "error",
-                        message: "Error uploading file: " + e.message
+                        message: `${t("error_uploading_file")}: ${e.message}`
                     });
                 }
             })
@@ -112,7 +113,7 @@ export function StorageUploadProgress({
             {loading &&
                 <Skeleton className="w-full h-full"/>}
 
-            {error && <ErrorView title={"Error uploading file"}
+            {error && <ErrorView title={t("error_uploading_file")}
                 error={error}/>}
 
         </div>

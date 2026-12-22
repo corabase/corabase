@@ -6,6 +6,7 @@ import { Button, CheckIcon, cls, defaultBorderMixin, IconButton, PencilIcon, Tex
 import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { getIconForProperty } from "../../util/property_utils";
+import { useTranslation } from "@corabase/app";
 
 /** Base64, optionally padded. Empty is allowed — that is a cleared field. */
 export const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
@@ -53,6 +54,7 @@ export function BinaryFieldBinding({
     hideLabel,
     size = "large"
 }: FieldProps<BinaryProperty>) {
+    const { t } = useTranslation();
 
     const stored = typeof value === "string" ? value : "";
     const errorId = useId();
@@ -80,7 +82,7 @@ export function BinaryFieldBinding({
     const bytes = malformed ? 0 : decodedBytes(text);
     const isPopulated = text.trim() !== "";
 
-    const localError = malformed ? "Not valid base64" : undefined;
+    const localError = malformed ? t("binary_not_valid") : undefined;
 
     return (
         <div className="flex flex-col gap-2 w-full">
@@ -104,8 +106,8 @@ export function BinaryFieldBinding({
                             <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${isPopulated ? "bg-emerald-500" : "bg-surface-300 dark:bg-surface-600"}`}/>
                             <span className="text-sm font-semibold text-text-primary truncate">
                                 {malformed
-                                    ? "Invalid base64"
-                                    : isPopulated ? `${humanSize(bytes)} of binary data` : "Empty"}
+                                    ? t("binary_invalid")
+                                    : isPopulated ? t("binary_size", { size: humanSize(bytes) }) : t("binary_empty")}
                             </span>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -116,7 +118,7 @@ export function BinaryFieldBinding({
                                     onClick={() => setIsEditing(true)}
                                     startIcon={<PencilIcon size={14}/>}
                                 >
-                                    {isPopulated ? "Edit base64" : "Add base64"}
+                                    {isPopulated ? t("binary_edit") : t("binary_add")}
                                 </Button>
                             )}
                             {isPopulated && !disabled && (
@@ -124,7 +126,7 @@ export function BinaryFieldBinding({
                                     size="small"
                                     onClick={handleClear}
                                     className="text-text-secondary hover:text-red-500"
-                                    aria-label="Clear binary value"
+                                    aria-label={t("binary_clear")}
                                 >
                                     <Trash2Icon size={14}/>
                                 </IconButton>
@@ -135,14 +137,14 @@ export function BinaryFieldBinding({
                     <div className={cls("flex flex-col gap-2 p-4 rounded-xl border", defaultBorderMixin)}>
                         <TextField
                             size={size}
-                            aria-label={`${property.name ?? propertyKey} base64 value`}
+                            aria-label={t("binary_value_of", { name: property.name ?? propertyKey })}
                             value={text}
                             onChange={onChange}
                             autoFocus={autoFocus ?? true}
                             multiline
                             minRows={4}
                             disabled={disabled}
-                            placeholder="Base64-encoded bytes, e.g. iVBORw0KGgo…"
+                            placeholder={t("binary_placeholder")}
                             error={showError ? Boolean(error) || malformed : malformed}
                             aria-describedby={malformed || (showError && error) ? errorId : undefined}
                             inputClassName={`font-mono text-xs ${malformed ? "text-red-500" : ""}`}
@@ -154,7 +156,7 @@ export function BinaryFieldBinding({
                                 onClick={() => setIsEditing(false)}
                                 startIcon={<CheckIcon size={14}/>}
                             >
-                                Done
+                                {t("done")}
                             </Button>
                         </div>
                     </div>

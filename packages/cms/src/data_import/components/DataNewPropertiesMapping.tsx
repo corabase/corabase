@@ -57,12 +57,12 @@ export function DataNewPropertiesMapping({
             }}>
                 <TableHeader>
                     <TableCell header={true} style={{ width: "20%" }}>
-                        Column in file
+                        {t("column_in_file")}
                     </TableCell>
                     <TableCell header={true}>
                     </TableCell>
                     <TableCell header={true} style={{ width: "75%" }}>
-                        Map to Property
+                        {t("map_to_property")}
                     </TableCell>
                 </TableHeader>
                 <TableBody>
@@ -104,17 +104,17 @@ export function DataNewPropertiesMapping({
                 </TableBody>
             </Table>
 
-            <ExpandablePanel title="Default values" initiallyExpanded={false} innerClassName={"p-4 mt-4"}>
+            <ExpandablePanel title={t("default_values")} initiallyExpanded={false} innerClassName={"p-4 mt-4"}>
 
                 <div className={"text-sm text-surface-accent-500 dark:text-surface-accent-300 font-medium ml-3.5 mb-1"}>
-                    You can select a default value for unmapped columns and empty values:
+                    {t("default_values_description")}
                 </div>
                 <Table style={{
                     tableLayout: "fixed"
                 }}>
                     <TableHeader>
                         <TableCell header={true} style={{ width: "30%" }}>
-                            Property
+                            {t("property")}
                         </TableCell>
                         <TableCell header={true}>
                         </TableCell>
@@ -178,6 +178,7 @@ function IdSelectField({
     headersMapping: Record<string, string | null>;
     onChange: (value: string | null) => void
 }) {
+    const { t } = useTranslation();
     return <div>
         <Select
             size={"medium"}
@@ -187,14 +188,14 @@ function IdSelectField({
                 const value = event.target.value;
                 onChange(value === "__none__" ? null : value);
             }}
-            placeholder={"Autogenerate ID"}
+            placeholder={t("autogenerate_id")}
             renderValue={(value) => {
                 return <Typography variant={"body2"}>
-                    {value !== "__none__" ? value : "Autogenerate ID"}
+                    {value !== "__none__" ? value : t("autogenerate_id")}
                 </Typography>;
             }}
-            label={"Column that will be used as ID for each document"}>
-            <SelectItem value={"__none__"}>Autogenerate ID</SelectItem>
+            label={t("id_column_description")}>
+            <SelectItem value={"__none__"}>{t("autogenerate_id")}</SelectItem>
             {Object.entries(headersMapping).map(([key, value]) => {
                 return <SelectItem key={key} value={key}>{key}</SelectItem>;
             })}
@@ -240,10 +241,10 @@ function DefaultValuesField({
             size={"small"}
             onValueChange={(v: boolean | null) => onValueChange(v === null ? undefined : v)}
             label={defaultValue === undefined
-                ? "Do not set value"
+                ? t("do_not_set_value")
                 : defaultValue === true
-                    ? "Set value to true"
-                    : "Set value to false"}
+                    ? t("set_value_to_true")
+                    : t("set_value_to_false")}
         />
     } else if (property.type === "date") {
         return <DateTimeField

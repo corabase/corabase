@@ -156,7 +156,8 @@ onJsonContentChange };
     initialContent: content,
     editable: !disabled,
     handleImageUpload,
-    resolveImageSrc
+    resolveImageSrc,
+    placeholder: t("editor_placeholder")
   });
 
   // When `version` changes externally (e.g. form discard/reset), re-parse the
@@ -257,10 +258,10 @@ onJsonContentChange };
       <button
         type="button"
         onClick={handleToggleMarkdown}
-        title={isMarkdownMode ? "Switch to Visual Editor" : "Switch to Markdown"}
+        title={isMarkdownMode ? t("editor_switch_to_visual") : t("editor_switch_to_markdown")}
         className="absolute top-2 right-2 z-10 px-2 py-1 text-xs font-medium text-surface-400 hover:text-surface-700 dark:text-surface-600 dark:hover:text-surface-300 transition-colors opacity-50 hover:opacity-100 bg-transparent rounded"
       >
-        {isMarkdownMode ? "Visual" : "Markdown"}
+        {isMarkdownMode ? t("editor_visual") : "Markdown"}
       </button>
 
       <ProseMirrorContext.Provider value={useMemo(() => ({ state,

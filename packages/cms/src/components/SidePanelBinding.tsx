@@ -207,12 +207,14 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
     // Note: beforeunload is handled by useUnsavedChangesDialog in SideDialogView,
     // which listens to the same `blocked` state via SideDialogContext.
 
+    // The name in bold, wherever the language puts it.
+    const [unsavedBefore, unsavedAfter] = t("unsaved_changes", { collectionName: "\u0000" }).split("\u0000");
     const onValuesModified = useCallback((modified: boolean) => {
         setBlockedNavigationMessage(modified
-            ? <> You have unsaved changes in this <b>{collection?.singularName ?? collection?.name}</b>.</>
+            ? <>{unsavedBefore}<b>{collection?.singularName ?? collection?.name}</b>{unsavedAfter}</>
             : undefined)
         setBlocked(modified);
-    }, [collection?.name, setBlocked, setBlockedNavigationMessage]);
+    }, [collection?.name, setBlocked, setBlockedNavigationMessage, unsavedBefore, unsavedAfter]);
 
     if (!props || !collection) {
         return <div className={"w-full"}/>;

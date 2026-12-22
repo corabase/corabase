@@ -61,23 +61,26 @@ export interface PropertyTableCellProps<T> {
  */
 const columnSchemas = new WeakMap<Property, Map<string, Map<CustomFieldValidator | undefined, ZodTypeAny>>>();
 
-function getColumnSchema(property: Property, propertyKey: string, customFieldValidator?: CustomFieldValidator): ZodTypeAny {
+function getColumnSchema(property: Property, propertyKey: string, t: (key: string, vars?: Record<string, string | number>) => string, language: string | undefined, customFieldValidator?: CustomFieldValidator): ZodTypeAny {
+    // `t` speaks one language, the one it was made for: a schema per language.
+    const columnKey = `${language}:${propertyKey}`;
     let byKey = columnSchemas.get(property);
     if (!byKey) {
         byKey = new Map();
         columnSchemas.set(property, byKey);
     }
-    let byValidator = byKey.get(propertyKey);
+    let byValidator = byKey.get(columnKey);
     if (!byValidator) {
         byValidator = new Map();
-        byKey.set(propertyKey, byValidator);
+        byKey.set(columnKey, byValidator);
     }
     let schema = byValidator.get(customFieldValidator);
     if (!schema) {
         schema = mapPropertyToZod({
             property,
             customFieldValidator,
-            name: propertyKey
+            name: propertyKey,
+            t
         });
         byValidator.set(customFieldValidator, schema);
     }
@@ -113,7 +116,7 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
             select,
             setPopupCell
         } = useSelectableTableController();
-        const { t } = useTranslation();
+        const { t, i18n } = useTranslation();
 
         const dummySelectionStore = useMemo(() => createSelectionStore(), []);
         const activeSelectionStore = selectionStore || dummySelectionStore;
@@ -142,8 +145,8 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
         const disabled = readonly || disabledProp || isDisabled(property);
 
         const validation = useMemo(
-            () => getColumnSchema(property, propertyKey, customFieldValidator),
-            [property, propertyKey, customFieldValidator]);
+            () => getColumnSchema(property, propertyKey, t, i18n?.language, customFieldValidator),
+            [property, propertyKey, t, i18n?.language, customFieldValidator]);
 
         useEffect(
             () => {
@@ -371,7 +374,7 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
                 value={internalValue}
                 align={align ?? "left"}
                 fullHeight={false}
-                disabledTooltip={disabledTooltip ?? (readOnlyProperty ? "Read only" : undefined)}
+                disabledTooltip={disabledTooltip ?? (readOnlyProperty ? t("read_only") : undefined)}
                 disabled={true}
                 sortableNodeRef={sortableNodeRef}
                 sortableStyle={sortableStyle}

@@ -16,6 +16,13 @@ const HISTORY_VIEW: RowCustomView = {
     position: "end"
 };
 
+/** What a view's breadcrumb calls it: the built-in one in the panel's language, an app's as the app wrote it. */
+export function rowViewName(view: { key: string; name?: string }, t: (key: string) => string): string {
+    return view.key === HISTORY_VIEW.key && view.name === HISTORY_VIEW.name
+        ? t("record_history")
+        : String(view.name ?? view.key);
+}
+
 const BUILTIN_ENTITY_VIEWS: Record<string, RowCustomView> = {
     [HISTORY_TAB_VALUE]: HISTORY_VIEW,
     // The token's name before the rename to Corabase.

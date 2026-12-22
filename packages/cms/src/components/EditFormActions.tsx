@@ -202,7 +202,7 @@ function buildBottomActions<M extends Record<string, unknown>>({
         {pluginActions}
 
         {hasErrors ?
-            <ErrorTooltip title={"This form has errors"}>
+            <ErrorTooltip title={t("this_form_has_errors")}>
                 <AlertCircleIcon className="ml-4 text-red-500" size={iconSize.smallest}/>
             </ErrorTooltip> : null}
 
@@ -284,14 +284,14 @@ function EntityActionButton({
                                 .catch((error) => {
                                     console.error("Error executing action", action.key, error);
                                     snackbarController.open({
-                                        message: `Error executing action: ${error.message}`,
+                                        message: t("error_executing_action", { message: error.message }),
                                         type: "error"
                                     })
                                 })
                                 .finally(() => setLoading(false));
                         } else {
                             snackbarController.open({
-                                message: `Action ${name} executed successfully`,
+                                message: t("action_executed", { name }),
                                 type: "success"
                             });
                         }
@@ -300,7 +300,7 @@ function EntityActionButton({
                 } catch (e: unknown) {
                     console.error("Error executing action", action.key, e);
                     snackbarController.open({
-                        message: `Error executing action: ${e instanceof Error ? e.message : String(e)}`,
+                        message: t("error_executing_action", { message: e instanceof Error ? e.message : String(e) }),
                         type: "error"
                     });
                 }

@@ -1,6 +1,6 @@
 import type { AdditionalFieldDelegate, AdminCollection } from "@corabase/cms-types";
 import { AdditionalFieldValue } from "../AdditionalFieldValue";
-import { rowOfAdminRow } from "@corabase/app";
+import { rowOfAdminRow, useTranslation } from "@corabase/app";
 import React, { useCallback, useContext, useMemo, useRef } from "react";
 import { User } from "@corabase/types";
 import { CollectionSize, CorabaseContext, Property, AdminRow } from "@corabase/cms-types";
@@ -88,6 +88,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
         onColumnsOrderChange,
         hideToolbar = false
     }: CollectionTableBindingProps<M>) {
+    const { t } = useTranslation();
 
     const ref = useRef<HTMLDivElement>(null);
 
@@ -268,7 +269,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
                 align={"left"}
                 allowScroll={false}
                 showExpandIcon={false}
-                disabledTooltip={"This column can't be edited directly"}
+                disabledTooltip={t("column_cannot_be_edited")}
                 sortableNodeRef={sortableNodeRef}
                 sortableStyle={sortableStyle}
                 sortableAttributes={sortableAttributes as Record<string, string | number | undefined>}

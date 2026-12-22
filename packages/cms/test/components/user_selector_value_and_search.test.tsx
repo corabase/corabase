@@ -41,7 +41,7 @@ const AUTH = { getAuthToken: async () => "token" };
 
 jest.mock("@corabase/app", () => ({
     apiBaseOf: () => API_BASE,
-    useTranslation: () => ({ t: (key: string) => key }),
+    useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english,
     useCorabaseClient: () => CLIENT,
     useAuthController: () => AUTH,
     UserDisplay: ({ user }: { user: { uid: string, displayName?: string | null } }) =>
@@ -293,12 +293,12 @@ describe("UserSelector's clear button", () => {
         await waitFor(() => expect(screen.getByTestId("user")).toBeTruthy());
 
         const trigger = screen.getByRole("button", { name: "Ada Lovelace" });
-        const clear = screen.getByRole("button", { name: "clear" });
+        const clear = screen.getByRole("button", { name: "Clear" });
         expect(trigger.contains(clear)).toBe(false);
 
         clear.focus();
         await act(async () => { fireEvent.click(clear); });
-        expect(screen.queryByRole("button", { name: "clear" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
         expect(trigger.getAttribute("aria-expanded")).toBe("false");
         expect(document.activeElement).toBe(trigger);
     });

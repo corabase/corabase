@@ -23,7 +23,7 @@ Object.assign(global, { ResizeObserver: ResizeObserverStub });
 
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
-        useTranslation: () => ({ t: (key: string) => key }),
+        useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english,
         useAuthController: () => ({ user: { uid: "u1" } }),
         useStorageSource: () => ({}),
         useStorageSources: () => ({ sources: {} })
@@ -79,7 +79,7 @@ describe("the markdown editor on a text it cannot hold in full", () => {
         open(partly);
         await settle();
         expect(source()?.value).toBe(partly);
-        expect(screen.getByText("markdown_source_only")).toBeTruthy();
+        expect(screen.getByText("The visual editor cannot show all of this text, so it is edited as Markdown.")).toBeTruthy();
     });
 
     it("writes the source with the edit, and nothing else changed", async () => {

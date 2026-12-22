@@ -26,6 +26,7 @@ const fetchState: { entity?: unknown; dataLoading: boolean } = { entity: undefin
 dataLoading: false };
 
 jest.mock("@corabase/app", () => ({
+    useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english,
     useFetch: () => fetchState,
     // References read through the batched form, with the same answer.
     useBatchedFetch: () => fetchState,

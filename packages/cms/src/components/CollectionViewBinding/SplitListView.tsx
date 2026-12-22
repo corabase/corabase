@@ -9,7 +9,7 @@ import {
     isKeyHandled,
     SplitView
 } from "@corabase/ui";
-import { UnsavedChangesDialog, useNavigationBlocker } from "@corabase/app";
+import { UnsavedChangesDialog, useNavigationBlocker, useTranslation } from "@corabase/app";
 import { useCollectionRegistryController } from "../../hooks/navigation/contexts/CollectionRegistryContext";
 import { useNavigate, useLocation } from "react-router";
 import { useUrlController } from "../../hooks/navigation/contexts/UrlContext";
@@ -163,6 +163,9 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
     const navigate = useNavigate();
     const urlController = useUrlController();
 
+    const { t } = useTranslation();
+    // The name in bold, wherever the language puts it.
+    const [unsavedBefore, unsavedAfter] = t("unsaved_changes", { collectionName: "\u0000" }).split("\u0000");
     const showDetail = selectedEntityId !== undefined;
 
     // ── Unsaved changes ──
@@ -499,7 +502,7 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
                     blocker?.proceed?.();
                 }}
                 handleCancel={() => blocker?.reset?.()}
-                body={<>You have unsaved changes in this <b>{collection.singularName ?? collection.name}</b>.</>}/>
+                body={<>{unsavedBefore}<b>{collection.singularName ?? collection.name}</b>{unsavedAfter}</>}/>
         </SplitViewProvider>
     );
 }

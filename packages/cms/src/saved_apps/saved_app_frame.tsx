@@ -271,14 +271,14 @@ export function SavedAppFrame({ client: panelClient, appId }: { client: AdminApp
         return (
             <div className="flex items-center gap-2 p-4">
                 <CircularProgress size="small"/>
-                <Typography variant="body2" color="secondary">Opening the app…</Typography>
+                <Typography variant="body2" color="secondary">{t("saved_app_opening")}</Typography>
             </div>
         );
     }
     return (
         <iframe
             ref={frame}
-            title="Saved app"
+            title={t("saved_app")}
             sandbox={SANDBOX}
             srcDoc={document}
             onLoad={() => {

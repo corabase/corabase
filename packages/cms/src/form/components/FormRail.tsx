@@ -3,6 +3,7 @@ import type { ResolvedFormField } from "@corabase/app";
 import React from "react";
 import { CheckIcon, cls, CopyIcon, defaultBorderMixin, IconButton, iconSize, Tooltip, Typography } from "@corabase/ui";
 import { FormDensityContext, useFormFieldsContext } from "../FormFieldsContext";
+import { useTranslation } from "@corabase/app";
 
 export interface FormRailProps {
     fields: ResolvedFormField[];
@@ -29,6 +30,7 @@ export function FormRail({
     entity,
     renderField
 }: FormRailProps) {
+    const { t } = useTranslation();
 
     const formFields = useFormFieldsContext();
     const render = renderField ?? formFields?.renderField;
@@ -68,7 +70,7 @@ export function FormRail({
                 <FormDensityContext.Provider value="inspector">
                     <div className={"flex flex-col gap-1.5"}>
                         <Typography variant={"micro"} color={"disabled"} className={"mb-1"}>
-                            Properties
+                            {t("properties")}
                         </Typography>
                         {render && fields.map(render)}
                     </div>
@@ -95,6 +97,7 @@ export function FormRail({
  * truncated `e166a394…b422` chip in the identity bar.
  */
 export function RowMeta({ entity }: { entity: AdminRow<Record<string, unknown>> }) {
+    const { t } = useTranslation();
 
     const createdAt = pickDate(entity.values, ["created_at", "createdAt", "created_on"]);
     const updatedAt = pickDate(entity.values, ["updated_at", "updatedAt", "modified_at"]);
@@ -102,12 +105,12 @@ export function RowMeta({ entity }: { entity: AdminRow<Record<string, unknown>> 
     return (
         <div className={"flex flex-col gap-1.5"}>
             <Typography variant={"micro"} color={"disabled"} className={"mb-1"}>
-                Record
+                {t("record_meta")}
             </Typography>
 
             <MetaRow label={"ID"} value={String(entity.id)} copyable/>
-            {createdAt && <MetaRow label={"Created"} value={createdAt}/>}
-            {updatedAt && <MetaRow label={"Updated"} value={updatedAt}/>}
+            {createdAt && <MetaRow label={t("created")} value={createdAt}/>}
+            {updatedAt && <MetaRow label={t("record_updated")} value={updatedAt}/>}
         </div>
     );
 }
@@ -121,6 +124,7 @@ function MetaRow({
     value: string;
     copyable?: boolean;
 }) {
+    const { t } = useTranslation();
     const [copied, setCopied] = React.useState(false);
 
     const copy = () => {
@@ -141,8 +145,8 @@ function MetaRow({
                     {value}
                 </span>
                 {copyable && (
-                    <Tooltip title={copied ? "Copied" : "Copy"}>
-                        <IconButton aria-label={copied ? "Copied" : "Copy"} size={"smallest"} onClick={copy}>
+                    <Tooltip title={copied ? t("copied") : t("copy")}>
+                        <IconButton aria-label={copied ? t("copied") : t("copy")} size={"smallest"} onClick={copy}>
                             {copied ? <CheckIcon size={iconSize.smallest}/> : <CopyIcon size={iconSize.smallest}/>}
                         </IconButton>
                     </Tooltip>

@@ -32,6 +32,7 @@ jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
         useAuthController: () => ({ user: null }),
+        useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english,
         useCustomizationController: () => ({ plugins: [] }),
         useData: () => ({ table: () => ({}) })
     };

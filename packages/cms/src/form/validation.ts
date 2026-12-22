@@ -1,11 +1,11 @@
 import type { Properties } from "@corabase/cms-types";
 import type { ArrayProperty, MapProperty, NumberProperty, Property, BooleanProperty, DateProperty, GeopointProperty, ReferenceProperty, RelationProperty, StringProperty, VectorProperty, BinaryProperty } from "@corabase/cms-types";
-;
 import { z, ZodTypeAny } from "zod";
 import { deepEqual as isDeepEqual } from "fast-equals";
 import { DEFAULT_ONE_OF_TYPE, DEFAULT_ONE_OF_VALUE, isPropertyBuilder, enumToObjectEntries } from "@corabase/cms-types";
 import { normalizeText } from "@corabase/common";
 import { getValueInPath, hydrateRegExp, isPlainObject, prettifyIdentifier } from "@corabase/utils";
+import { inEnglish, type Translate } from "../util/in_english";
 
 /** Whether an authored relation yields many rows. Derived from its kind. */
 /**
@@ -19,8 +19,21 @@ import { getValueInPath, hydrateRegExp, isPlainObject, prettifyIdentifier } from
  * The fallback is the field's own key, prettified the same way the panel derives
  * a column header, so the message names the field the author would recognise.
  */
-function fieldLabel(property: Property, name?: string): string {
-    return property.name ?? (name ? prettifyIdentifier(name) : "This field");
+function fieldLabel(property: Property, t: Translate, name?: string): string {
+    return property.name ?? (name ? prettifyIdentifier(name) : t("validation_this_field"));
+}
+
+/**
+ * A message written when the value is refused, not when the schema is built: a
+ * table keeps its schemas, and the app's own translations can arrive later.
+ */
+function message(t: Translate, key: string, vars?: Record<string, string | number>) {
+    return { error: () => t(key, vars) };
+}
+
+/** The author's own words for a missing value, or the panel's. */
+function required(requiredMessage: string | undefined, t: Translate) {
+    return requiredMessage ? { message: requiredMessage } : message(t, "required");
 }
 
 function relationCardinality(relation: { kind?: string; cardinality?: string } | undefined): "one" | "many" | undefined {
@@ -45,7 +58,9 @@ interface PropertyContext<P extends Property> {
     parentProperty?: MapProperty | ArrayProperty,
     entityId?: string | number,
     customFieldValidator?: CustomFieldValidator,
-    name?: string
+    name?: string,
+    /** The panel's language; English when it is left out. */
+    t?: Translate
 }
 
 /**
@@ -66,14 +81,16 @@ export async function uniqueValueErrors({
     storedValues,
     entityId,
     errors,
-    validator
+    validator,
+    t = inEnglish
 }: {
     properties: Properties,
     values: Record<string, unknown>,
     storedValues?: Record<string, unknown>,
     entityId?: string | number,
     errors?: Record<string, unknown>,
-    validator: CustomFieldValidator
+    validator: CustomFieldValidator,
+    t?: Translate
 }): Promise<Record<string, string>> {
     const found: Record<string, string> = {};
     await Promise.all(Object.entries(properties as Record<string, Property>).map(async ([name, property]) => {
@@ -83,7 +100,7 @@ export async function uniqueValueErrors({
         if (value === undefined || value === null || value === "") return;
         if (storedValues && isDeepEqual(value, storedValues[name])) return;
         const unique = await validator({ name, value, property, entityId });
-        if (!unique) found[name] = `${fieldLabel(property, name)} must be unique: another record already has this value`;
+        if (!unique) found[name] = t("validation_unique", { field: fieldLabel(property, t, name) });
     }));
     return found;
 }
@@ -91,7 +108,8 @@ export async function uniqueValueErrors({
 export function getEntitySchema<M extends Record<string, unknown>>(
     entityId: string | number | undefined,
     properties: Properties,
-    customFieldValidator?: CustomFieldValidator): z.ZodObject<Record<string, ZodTypeAny>> {
+    customFieldValidator?: CustomFieldValidator,
+    t?: Translate): z.ZodObject<Record<string, ZodTypeAny>> {
     const shape: Record<string, ZodTypeAny> = {};
     Object.entries(properties as Record<string, Property>)
         .forEach(([name, property]) => {
@@ -104,7 +122,8 @@ export function getEntitySchema<M extends Record<string, unknown>>(
                 property: property as Property,
                 customFieldValidator,
                 name,
-                entityId
+                entityId,
+                t
             });
         });
     return z.object(shape).passthrough();
@@ -113,13 +132,13 @@ export function getEntitySchema<M extends Record<string, unknown>>(
 
 export function mapPropertyToZod(propertyContext: PropertyContext<Property>): ZodTypeAny {
 
-    const property = propertyContext.property;
+    const { property, t = inEnglish } = propertyContext;
     if (isPropertyBuilder(property) && !property.type) {
         console.error("Error in property", propertyContext);
         // Return a schema that always fails
         return z.any().refine(
             () => false,
-            { message: "Invalid property configuration: property builder should be resolved" }
+            message(t, "validation_unresolved_property")
         );
     }
 
@@ -152,7 +171,7 @@ export function mapPropertyToZod(propertyContext: PropertyContext<Property>): Zo
     const dataType = "dataType" in (property as Record<string, unknown>) ? String((property as Record<string, unknown>).dataType) : "unknown";
     return z.any().refine(
         () => false,
-        { message: `Unsupported data type: ${dataType}` }
+        message(t, "validation_unsupported_type", { type: dataType })
     );
 }
 
@@ -161,7 +180,8 @@ export function getZodMapObjectSchema({
     property,
     entityId,
     customFieldValidator,
-    name
+    name,
+    t = inEnglish
 }: PropertyContext<MapProperty>): ZodTypeAny {
     const shape: Record<string, ZodTypeAny> = {};
     const validation = property.validation;
@@ -174,13 +194,14 @@ export function getZodMapObjectSchema({
                     parentProperty: property as MapProperty,
                     customFieldValidator,
                     name: `${name}[${childName}]`,
-                    entityId
+                    entityId,
+                    t
                 });
             } catch (e: unknown) {
                 console.error(`Error creating validation schema for property ${childName}:`, e);
                 shape[childName] = z.any().refine(
                     () => false,
-                    { message: `Validation error: ${e instanceof Error ? e.message : "Unknown error"}` }
+                    message(t, "validation_error_with", { message: e instanceof Error ? e.message : String(e) })
                 );
             }
         });
@@ -189,7 +210,7 @@ export function getZodMapObjectSchema({
     if (validation?.required) {
         schema = schema.nullable().optional().refine(
             (value) => value !== undefined,
-            { message: validation?.requiredMessage ? validation.requiredMessage : "Required" }
+            required(validation?.requiredMessage, t)
         );
     } else {
         schema = schema.nullable().optional();
@@ -202,7 +223,8 @@ function getZodStringSchema({
     parentProperty,
     customFieldValidator,
     name,
-    entityId
+    entityId,
+    t = inEnglish
 }: PropertyContext<StringProperty>): ZodTypeAny {
     let schema: ZodTypeAny = z.string().nullable().optional();
     const validation = property.validation;
@@ -213,7 +235,7 @@ function getZodStringSchema({
         if (isRequired) {
             schema = z.string().nullable().optional().refine(
                 (value) => value !== undefined && value !== null && value !== "",
-                { message: validation?.requiredMessage ? validation.requiredMessage : "Required" }
+                required(validation?.requiredMessage, t)
             );
         }
         const entries = enumToObjectEntries(property.enum);
@@ -221,14 +243,14 @@ function getZodStringSchema({
             .map((enumValueConfig) => enumValueConfig?.id ?? null);
         schema = schema.refine(
             (value: unknown) => allowedValues.includes(value as string | null),
-            { message: `Must be one of: ${allowedValues.filter(Boolean).join(", ")}` }
+            message(t, "validation_one_of", { values: allowedValues.filter(Boolean).join(", ") })
         );
     }
 
     if (isRequired && !property.enum) {
         schema = schema.refine(
             (value: unknown) => value !== undefined && value !== null && value !== "",
-            { message: validation?.requiredMessage ? validation.requiredMessage : "Required" }
+            required(validation?.requiredMessage, t)
         );
     }
 
@@ -236,24 +258,24 @@ function getZodStringSchema({
 
         if (validation.min || validation.min === 0) schema = schema.refine(
             (value: unknown) => value == null || (typeof value === "string" && value.length >= validation.min!),
-            { message: `${fieldLabel(property, name)} must be min ${validation.min} characters long` }
+            message(t, "validation_min_length", { field: fieldLabel(property, t, name), min: validation.min })
         );
         if (validation.max || validation.max === 0) schema = schema.refine(
             (value: unknown) => value == null || (typeof value === "string" && value.length <= validation.max!),
-            { message: `${fieldLabel(property, name)} must be max ${validation.max} characters long` }
+            message(t, "validation_max_length", { field: fieldLabel(property, t, name), max: validation.max })
         );
         if (validation.matches) {
             const regExp = toMatchesPattern(validation.matches);
             if (regExp) {
                 schema = schema.refine(
                     (value: unknown) => value == null || (typeof value === "string" && regExp.test(value)),
-                    { message: validation.matchesMessage ?? "Invalid format" }
+                    validation.matchesMessage != null ? { message: validation.matchesMessage } : message(t, "validation_invalid_format")
                 );
             }
         }
         if (validation.length !== undefined) schema = schema.refine(
             (value: unknown) => value == null || (typeof value === "string" && value.length === validation.length),
-            { message: `${fieldLabel(property, name)} must be exactly ${validation.length} characters long` }
+            message(t, "validation_exact_length", { field: fieldLabel(property, t, name), length: validation.length })
         );
         if (validation.trim || validation.lowercase || validation.uppercase) schema = z.preprocess(
             (v: unknown) => typeof v === "string" ? normalizeText(v, validation) : v,
@@ -267,7 +289,7 @@ function getZodStringSchema({
     // empty is `required`'s question.
     if (property.email) schema = schema.refine(
         (value: unknown) => value == null || value === "" || (typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)),
-        { message: `${fieldLabel(property, name)} must be an email` }
+        message(t, "validation_email", { field: fieldLabel(property, t, name) })
     );
     if (property.url) {
         if (!property.storage || property.storage?.storeUrl) {
@@ -281,10 +303,10 @@ function getZodStringSchema({
                         return false;
                     }
                 },
-                { message: `${fieldLabel(property, name)} must be a url` }
+                message(t, "validation_url", { field: fieldLabel(property, t, name) })
             );
         } else {
-            console.warn(`Property ${fieldLabel(property, name)} has a url validation but its storage configuration is not set to store urls`);
+            console.warn(`Property ${fieldLabel(property, t, name)} has a url validation but its storage configuration is not set to store urls`);
         }
     }
     return schema;
@@ -351,7 +373,8 @@ function getZodNumberSchema({
     parentProperty,
     customFieldValidator,
     name,
-    entityId
+    entityId,
+    t = inEnglish
 }: PropertyContext<NumberProperty>): ZodTypeAny {
     const validation = property.validation;
     // Accept number or null, coerce non-numbers to fail
@@ -362,7 +385,7 @@ function getZodNumberSchema({
             const n = Number(val);
             return isNaN(n) ? val : n; // pass through non-numeric to let refine catch it
         },
-        z.number({ error: "Must be a number" }).nullable()
+        z.number(message(t, "validation_number")).nullable()
     );
 
     const isRequired = validation?.required || property.isId === true || property.isId === "manual";
@@ -370,7 +393,7 @@ function getZodNumberSchema({
     if (isRequired) {
         schema = schema.refine(
             (value: unknown) => value !== undefined && value !== null,
-            { message: validation?.requiredMessage ? validation.requiredMessage : "Required" }
+            required(validation?.requiredMessage, t)
         );
     }
 
@@ -378,27 +401,27 @@ function getZodNumberSchema({
 
         if (validation.min || validation.min === 0) schema = schema.refine(
             (value: unknown) => value == null || (typeof value === "number" && value >= validation.min!),
-            { message: `${fieldLabel(property, name)} must be higher or equal to ${validation.min}` }
+            message(t, "validation_min", { field: fieldLabel(property, t, name), min: validation.min })
         );
         if (validation.max || validation.max === 0) schema = schema.refine(
             (value: unknown) => value == null || (typeof value === "number" && value <= validation.max!),
-            { message: `${fieldLabel(property, name)} must be lower or equal to ${validation.max}` }
+            message(t, "validation_max", { field: fieldLabel(property, t, name), max: validation.max })
         );
         if (validation.lessThan || validation.lessThan === 0) schema = schema.refine(
             (value: unknown) => value == null || (typeof value === "number" && value < validation.lessThan!),
-            { message: `${fieldLabel(property, name)} must be lower than ${validation.lessThan}` }
+            message(t, "validation_less_than", { field: fieldLabel(property, t, name), bound: validation.lessThan })
         );
         if (validation.moreThan || validation.moreThan === 0) schema = schema.refine(
             (value: unknown) => value == null || (typeof value === "number" && value > validation.moreThan!),
-            { message: `${fieldLabel(property, name)} must be higher than ${validation.moreThan}` }
+            message(t, "validation_more_than", { field: fieldLabel(property, t, name), bound: validation.moreThan })
         );
         if (validation.positive) schema = schema.refine(
             (value: unknown) => value == null || (typeof value === "number" && value > 0),
-            { message: `${fieldLabel(property, name)} must be positive` }
+            message(t, "validation_positive", { field: fieldLabel(property, t, name) })
         );
         if (validation.negative) schema = schema.refine(
             (value: unknown) => value == null || (typeof value === "number" && value < 0),
-            { message: `${fieldLabel(property, name)} must be negative` }
+            message(t, "validation_negative", { field: fieldLabel(property, t, name) })
         );
     }
     // An integer column takes a whole number whether or not the property says
@@ -406,7 +429,7 @@ function getZodNumberSchema({
     // back as `Invalid data format` naming no field.
     if (validation?.integer || isIntegerColumn(property.columnType)) schema = schema.refine(
         (value: unknown) => value == null || (typeof value === "number" && Number.isInteger(value)),
-        { message: `${fieldLabel(property, name)} must be an integer` }
+        message(t, "validation_integer", { field: fieldLabel(property, t, name) })
     );
     return schema;
 }
@@ -416,7 +439,8 @@ function getZodGeoPointSchema({
     parentProperty,
     customFieldValidator,
     name,
-    entityId
+    entityId,
+    t = inEnglish
 }: PropertyContext<GeopointProperty>): ZodTypeAny {
     // The field marks a coordinate off the globe in red; the schema has to
     // refuse it too, or Save wrote latitude 200 under the red message.
@@ -429,18 +453,18 @@ function getZodGeoPointSchema({
     let schema: ZodTypeAny = z.object({}).passthrough().nullable().optional()
         .refine(
             (value: unknown) => Math.abs(coordinate(value, "latitude") ?? 0) <= 90,
-            { message: "Latitude must be between -90 and 90" }
+            message(t, "latitude_range", { min: -90, max: 90 })
         )
         .refine(
             (value: unknown) => Math.abs(coordinate(value, "longitude") ?? 0) <= 180,
-            { message: "Longitude must be between -180 and 180" }
+            message(t, "longitude_range", { min: -180, max: 180 })
         );
     const validation = property.validation;
 
     if (validation?.required) {
         schema = schema.refine(
             (value: unknown) => value !== undefined && value !== null,
-            { message: validation.requiredMessage ? validation.requiredMessage : "Required" }
+            required(validation?.requiredMessage, t)
         );
     }
     return schema;
@@ -451,7 +475,8 @@ function getZodDateSchema({
     parentProperty,
     customFieldValidator,
     name,
-    entityId
+    entityId,
+    t = inEnglish
 }: PropertyContext<DateProperty>): ZodTypeAny {
     if (property.autoValue) {
         return z.date().nullable().optional();
@@ -459,7 +484,7 @@ function getZodDateSchema({
     // Accept Date objects and null, reject everything else
     let schema: ZodTypeAny = z.custom<Date | null | undefined>(
         (v) => v === null || v === undefined || v instanceof Date,
-        { message: "Expected a Date" }
+        message(t, "validation_date")
     ).optional();
     const validation = property.validation;
 
@@ -467,7 +492,7 @@ function getZodDateSchema({
         if (validation.required) {
             schema = schema.refine(
                 (value: unknown) => value !== undefined && value !== null,
-                { message: validation?.requiredMessage ? validation.requiredMessage : "Required" }
+                required(validation?.requiredMessage, t)
             );
         }
 
@@ -476,11 +501,11 @@ function getZodDateSchema({
         // `Date.toString()` ("Wed Jan 01 2020 01:00:00 GMT+0100 (…)").
         if (validation.min) schema = schema.refine(
             (value: unknown) => value == null || (value instanceof Date && value >= validation.min!),
-            { message: `${fieldLabel(property, name)} must not be before ${formatDateBound(validation.min, property.columnType)}` }
+            message(t, "validation_not_before", { field: fieldLabel(property, t, name), bound: formatDateBound(validation.min, property.columnType) })
         );
         if (validation.max) schema = schema.refine(
             (value: unknown) => value == null || (value instanceof Date && value <= validation.max!),
-            { message: `${fieldLabel(property, name)} must not be after ${formatDateBound(validation.max, property.columnType)}` }
+            message(t, "validation_not_after", { field: fieldLabel(property, t, name), bound: formatDateBound(validation.max, property.columnType) })
         );
     }
     return schema;
@@ -491,7 +516,8 @@ function getZodReferenceSchema({
     parentProperty,
     customFieldValidator,
     name,
-    entityId
+    entityId,
+    t = inEnglish
 }: PropertyContext<ReferenceProperty>): ZodTypeAny {
     let schema: ZodTypeAny = z.object({}).passthrough().nullable().optional();
     const validation = property.validation;
@@ -500,7 +526,7 @@ function getZodReferenceSchema({
         if (validation.required) {
             schema = schema.refine(
                 (value: unknown) => value !== undefined && value !== null,
-                { message: validation?.requiredMessage ? validation.requiredMessage : "Required" }
+                required(validation?.requiredMessage, t)
             );
         }
 
@@ -513,7 +539,8 @@ function getZodRelationSchema({
     parentProperty,
     customFieldValidator,
     name,
-    entityId
+    entityId,
+    t = inEnglish
 }: PropertyContext<RelationProperty>): ZodTypeAny {
     const isMany = relationCardinality(property.relation) === "many";
     let schema: ZodTypeAny = isMany
@@ -530,7 +557,7 @@ function getZodRelationSchema({
                     }
                     return value !== undefined && value !== null;
                 },
-                { message: validation?.requiredMessage ? validation.requiredMessage : "Required" }
+                required(validation?.requiredMessage, t)
             );
         }
 
@@ -543,7 +570,8 @@ function getZodBooleanSchema({
     parentProperty,
     customFieldValidator,
     name,
-    entityId
+    entityId,
+    t = inEnglish
 }: PropertyContext<BooleanProperty>): ZodTypeAny {
     let schema: ZodTypeAny = z.boolean().nullable().optional();
     const validation = property.validation;
@@ -552,7 +580,7 @@ function getZodBooleanSchema({
         if (validation.required) {
             schema = schema.refine(
                 (value: unknown) => value !== undefined && value !== null,
-                { message: validation?.requiredMessage ? validation.requiredMessage : "Required" }
+                required(validation?.requiredMessage, t)
             );
         }
 
@@ -601,7 +629,8 @@ function getZodArraySchema({
     parentProperty,
     customFieldValidator,
     name,
-    entityId
+    entityId,
+    t = inEnglish
 }: PropertyContext<ArrayProperty>): ZodTypeAny {
 
     let arraySchema: ZodTypeAny = z.array(z.any()).nullable().optional();
@@ -621,7 +650,7 @@ function getZodArraySchema({
             if (!blockProperty || isPropertyBuilder(blockProperty)) return undefined;
             let schema = blockSchemas.get(type);
             if (!schema) {
-                schema = mapPropertyToZod({ property: blockProperty, parentProperty: property, entityId, name: type });
+                schema = mapPropertyToZod({ property: blockProperty, parentProperty: property, entityId, name: type, t });
                 blockSchemas.set(type, schema);
             }
             return schema;
@@ -658,13 +687,14 @@ function getZodArraySchema({
                     return mapPropertyToZod({
                         property: p as Property,
                         parentProperty: property,
-                        entityId
+                        entityId,
+                        t
                     });
                 } catch (e: unknown) {
                     console.error(`Error creating validation schema for array item ${index}:`, e);
                     return z.any().refine(
                         () => false,
-                        { message: `Validation error: ${e instanceof Error ? e.message : "Unknown error"}` }
+                        message(t, "validation_error_with", { message: e instanceof Error ? e.message : String(e) })
                     );
                 }
             });
@@ -687,14 +717,15 @@ function getZodArraySchema({
                 const ofSchema = mapPropertyToZod({
                     property: property.of,
                     parentProperty: property,
-                    entityId
+                    entityId,
+                    t
                 });
                 arraySchema = z.array(ofSchema).nullable().optional();
             } catch (e: unknown) {
                 console.error("Error creating validation schema for array of property:", e);
                 arraySchema = z.array(z.any().refine(
                     () => false,
-                    { message: `Validation error: ${e instanceof Error ? e.message : "Unknown error"}` }
+                    message(t, "validation_error_with", { message: e instanceof Error ? e.message : String(e) })
                 )).nullable().optional();
             }
             const arrayUniqueFields = hasUniqueInArrayModifier(property.of);
@@ -702,13 +733,13 @@ function getZodArraySchema({
                 if (typeof arrayUniqueFields === "boolean") {
                     arraySchema = arraySchema.refine(
                         (values: unknown) => !values || !Array.isArray(values) || values.length === new Set(values.map(uniqueInArrayKey)).size,
-                        { message: `${fieldLabel(property, name)} should have unique values within the array` }
+                        message(t, "validation_unique_in_array", { field: fieldLabel(property, t, name) })
                     );
                 } else if (Array.isArray(arrayUniqueFields)) {
                     arrayUniqueFields.forEach(([fieldName, childProperty]) => {
                         arraySchema = arraySchema.refine(
                             (values: unknown) => !values || !Array.isArray(values) || values.length === new Set(values.map((v: unknown) => uniqueInArrayKey(v && typeof v === "object" ? (v as Record<string, unknown>)[fieldName] : v))).size,
-                            { message: `${fieldLabel(property, name)} → ${childProperty.name ?? fieldName}: should have unique values within the array` }
+                            message(t, "validation_unique_in_array", { field: `${fieldLabel(property, t, name)} → ${childProperty.name ?? fieldName}` })
                         );
                     });
                 }
@@ -721,22 +752,22 @@ function getZodArraySchema({
         if (validation.required) {
             arraySchema = arraySchema.refine(
                 (value: unknown) => value !== undefined && value !== null && Array.isArray(value) && value.length > 0,
-                { message: validation?.requiredMessage ? validation.requiredMessage : "Required" }
+                required(validation?.requiredMessage, t)
             );
         }
         if (validation.min || validation.min === 0) arraySchema = arraySchema.refine(
             (value: unknown) => !value || !Array.isArray(value) || value.length >= validation.min!,
-            { message: `${fieldLabel(property, name)} should be min ${validation.min} entries long` }
+            message(t, "validation_min_entries", { field: fieldLabel(property, t, name), min: validation.min })
         );
         if (validation.max) arraySchema = arraySchema.refine(
             (value: unknown) => !value || !Array.isArray(value) || value.length <= validation.max!,
-            { message: `${fieldLabel(property, name)} should be max ${validation.max} entries long` }
+            message(t, "validation_max_entries", { field: fieldLabel(property, t, name), max: validation.max })
         );
         // Handle uniqueInArray at the array level
         if (validation.uniqueInArray) {
             arraySchema = arraySchema.refine(
                 (values: unknown) => !values || !Array.isArray(values) || values.length === new Set(values.map(uniqueInArrayKey)).size,
-                { message: `${fieldLabel(property, name)} should have unique values within the array` }
+                message(t, "validation_unique_in_array", { field: fieldLabel(property, t, name) })
             );
         }
     }
@@ -744,7 +775,8 @@ function getZodArraySchema({
 }
 
 function getZodVectorSchema({
-    property
+    property,
+    t = inEnglish
 }: PropertyContext<VectorProperty>): ZodTypeAny {
     let schema: ZodTypeAny = z.preprocess(
         (val: unknown) => {
@@ -762,14 +794,14 @@ function getZodVectorSchema({
     if (property.dimensions) {
         schema = schema.refine(
             (val: unknown) => val === null || val === undefined || (Array.isArray(val) && val.length === property.dimensions),
-            { message: `${property.name ?? "Vector"} must have exactly ${property.dimensions} dimensions` }
+            message(t, "validation_dimensions", { field: property.name ?? t("validation_vector"), dimensions: property.dimensions })
         );
     }
 
     if (property.validation?.required) {
         schema = schema.refine(
             (val: unknown) => val !== null && val !== undefined && Array.isArray(val) && val.length > 0,
-            { message: property.validation?.requiredMessage ?? "Required" }
+            required(property.validation?.requiredMessage, t)
         );
     }
 
@@ -777,7 +809,8 @@ function getZodVectorSchema({
 }
 
 function getZodBinarySchema({
-    property
+    property,
+    t = inEnglish
 }: PropertyContext<BinaryProperty>): ZodTypeAny {
     let schema: ZodTypeAny = z.string().nullable().optional();
     const validation = property.validation;
@@ -785,7 +818,7 @@ function getZodBinarySchema({
     if (validation?.required) {
         schema = schema.nullable().optional().refine(
             (value: unknown) => value !== undefined && value !== null && value !== "",
-            { message: validation.requiredMessage ? validation.requiredMessage : "Required" }
+            required(validation?.requiredMessage, t)
         );
     }
     return schema;

@@ -10,6 +10,7 @@ import { TextFieldBinding } from "../../src/form/field_bindings/TextFieldBinding
 import { GeopointFieldBinding } from "../../src/form/field_bindings/GeopointFieldBinding";
 import { BinaryFieldBinding } from "../../src/form/field_bindings/BinaryFieldBinding";
 import { fakeFormContext } from "../helpers/fakes";
+import { InEnglish } from "../helpers/english";
 
 /**
  * The error under a field is read with the field.
@@ -51,7 +52,7 @@ describe("the error of a field", () => {
         ["a multiline text field", multiline],
         ["a number field", number]
     ])("is read with %s", (_name, property) => {
-        const { container } = render(<TextFieldBinding {...props} property={property}/>);
+        const { container } = render(<TextFieldBinding {...props} property={property}/>, { wrapper: InEnglish });
         const input = container.querySelector<HTMLElement>("input, textarea:not([aria-hidden])");
         if (!input) throw new Error("no input");
         expect(input.getAttribute("aria-invalid")).toBe("true");
@@ -59,21 +60,21 @@ describe("the error of a field", () => {
     });
 
     it("is not named while there is none", () => {
-        render(<TextFieldBinding {...props} error={undefined} showError={false} property={text}/>);
+        render(<TextFieldBinding {...props} error={undefined} showError={false} property={text}/>, { wrapper: InEnglish });
         const input = screen.getByRole("textbox");
         expect(input.getAttribute("aria-describedby")).toBeNull();
         expect(input.getAttribute("aria-invalid")).toBeNull();
     });
 
     it("is read with the coordinate it is about", () => {
-        render(<GeopointFieldBinding {...props} error={undefined} showError={false} property={place}/>);
+        render(<GeopointFieldBinding {...props} error={undefined} showError={false} property={place}/>, { wrapper: InEnglish });
         fireEvent.change(screen.getByLabelText("Latitude"), { target: { value: "95" } });
         expect(description(screen.getByLabelText("Latitude"))).toMatch(/Latitude/);
         expect(description(screen.getByLabelText("Longitude"))).toBeNull();
     });
 
     it("is read with a value that is no base64", () => {
-        render(<BinaryFieldBinding {...props} error={undefined} showError={false} property={bytes}/>);
+        render(<BinaryFieldBinding {...props} error={undefined} showError={false} property={bytes}/>, { wrapper: InEnglish });
         fireEvent.click(screen.getAllByRole("button")[0]);
         fireEvent.change(screen.getByRole("textbox"), { target: { value: "not base64!" } });
         expect(description(screen.getByRole("textbox"))).toBeTruthy();

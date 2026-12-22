@@ -27,6 +27,7 @@ import { useBreadcrumbsController } from "../hooks/useBreadcrumbsController";
 import { useNavigationStateController } from "../hooks/navigation/contexts/NavigationStateContext";
 import { NavigationLoadingErrorView } from "../components/NavigationLoadingErrorView";
 import { decodeUrlPath, encodeUrlPathSegment, getPathAfterRecord } from "../hooks/navigation/url_segments";
+import { rowViewName } from "../util/resolutions";
 
 export function CorabaseRoute() {
     return <Suspense fallback={<CircularProgressCenter/>}>
@@ -44,6 +45,7 @@ function CorabaseRouteContent() {
     const customizationController = useCustomizationController();
     const ResolvedCollectionView = useSlotComponent("collection.view", CollectionViewBinding);
     const navigationState = useNavigationStateController();
+    const { t } = useTranslation();
 
     const hash = location.hash;
     // `#new_side` is a new record in the side panel, drawn by the side panel
@@ -75,7 +77,7 @@ function CorabaseRouteContent() {
                     });
                 } else if (entry.type === "custom_view") {
                     return ({
-                        title: String(entry.view.name ?? entry.view.key),
+                        title: rowViewName(entry.view, t),
                         url: urlController.buildUrlCollectionPath(entry.path)
                     });
                 } else if (entry.type === "collection") {
@@ -89,7 +91,7 @@ function CorabaseRouteContent() {
                 }
             })
         });
-    }, [navigationEntries.map(entry => entry.path).join(",")]);
+    }, [navigationEntries.map(entry => entry.path).join(","), t]);
 
     // The collections failed to load, so this URL cannot resolve to anything:
     // say why, rather than spin until a registry that will never fill does, or

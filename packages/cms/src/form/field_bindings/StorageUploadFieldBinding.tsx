@@ -303,12 +303,12 @@ function FileDropComponent({
                         if (error.code === "file-too-large") {
                             snackbarContext.open({
                                 type: "error",
-                                message: `Error uploading file: File is larger than ${storage.maxSize} bytes`
+                                message: t("error_uploading_file_size", { maxSize: String(storage.maxSize) })
                             });
                         } else if (error.code === "file-invalid-type") {
                             snackbarContext.open({
                                 type: "error",
-                                message: "Error uploading file: File type is not supported"
+                                message: t("error_uploading_file_type")
                             });
                         }
                     }

@@ -4,7 +4,7 @@ import * as React from "react";
 import { useEffect, useMemo } from "react";
 
 import type { PreviewSize } from "../types/components/PropertyPreviewProps";
-import { buildEnumLabel, getRowImagePreviewPropertyKey } from "@corabase/app";
+import { buildEnumLabel, getRowImagePreviewPropertyKey, useTranslation } from "@corabase/app";
 import { enumToObjectEntries, AdminRow } from "@corabase/cms-types";
 import {
     ArrowRightToLineIcon,
@@ -87,6 +87,7 @@ export function EntityPreviewBindingData({
     layout = "card",
     entity
 }: EntityPreviewBindingDataProps) {
+    const { t } = useTranslation();
 
     const analyticsController = useAnalyticsController();
     const sidePanelController = useSidePanel();
@@ -108,7 +109,7 @@ export function EntityPreviewBindingData({
     if (!collection) {
         return (
             <>
-                <ErrorView error={`Collection not found: ${entity.path}`}/>
+                <ErrorView error={t("collection_not_found_path", { path: entity.path })}/>
             </>
         );
     }
@@ -242,8 +243,8 @@ export function EntityPreviewBindingData({
 
             {entity && includeRowLink &&
                 <div className="flex-shrink-0">
-                    <Tooltip title={`See details for ${entity.id}`} className={"shrink-0"}>
-                        <IconButton aria-label={`See details for ${entity.id}`}
+                    <Tooltip title={t("see_details_for", { name: String(entity.id) })} className={"shrink-0"}>
+                        <IconButton aria-label={t("see_details_for", { name: String(entity.id) })}
                             size={"small"}
                             className={size !== "small" ? "self-start" : ""}
                             onClick={(e) => {
@@ -288,6 +289,7 @@ function EntityRowPreviewContent({
     supportingKeys: string[];
     onOpen?: () => void;
 }) {
+    const { t } = useTranslation();
     const maxLines = size === "large" ? 2 : 1;
     const lines = supportingKeys
         .map(key => ({
@@ -318,7 +320,7 @@ function EntityRowPreviewContent({
                 <div className={"flex flex-col min-w-0 flex-1"}>
                     <div className={"flex min-w-0 text-sm font-medium text-text-primary dark:text-text-primary-dark"}>
                         {onOpen
-                            ? <Tooltip title={`See details for ${title}`} asChild={true}>
+                            ? <Tooltip title={t("see_details_for", { name: title })} asChild={true}>
                                 <span role={"button"}
                                     tabIndex={0}
                                     className={"inline-flex min-w-0 max-w-full cursor-pointer hover:underline underline-offset-2"}
@@ -412,6 +414,7 @@ export function EntityPreviewBindingSkeleton({
     includeImage?: boolean,
     includeRowLink?: boolean
 }) {
+    const { t } = useTranslation();
     const { listProperties, titleKey } = usePreviewCardKeys(collection, previewKeys);
     const imagePropertyKey = includeImage ? getRowImagePreviewPropertyKey(collection) : undefined;
     const lines = listProperties.filter(key => key !== (includeTitle ? titleKey : undefined) && key !== imagePropertyKey);
@@ -454,7 +457,7 @@ export function EntityPreviewBindingSkeleton({
             {includeRowLink &&
                 <div className="flex-shrink-0" aria-hidden={true}>
                     <IconButton size={"small"}
-                        aria-label="See details"
+                        aria-label={t("see_details")}
                         tabIndex={-1}
                         disabled={true}
                         className={cls("invisible", size !== "small" ? "self-start" : "")}>
@@ -492,6 +495,7 @@ export function EntityPreviewBindingWithId({
     path: string;
     databaseId?: string;
 }) {
+    const { t } = useTranslation();
 
     const [entity, setEntity] = React.useState<AdminRow | undefined>();
     const [dataLoading, setDataLoading] = React.useState(false);
@@ -545,7 +549,7 @@ export function EntityPreviewBindingWithId({
                 hover={props.hover}
                 size={props.size}>
                 <div className={"text-text-secondary dark:text-text-secondary-dark"}>
-                    Entity not found
+                    {t("entity_not_found")}
                 </div>
             </EntityPreviewContainer>
         );

@@ -9,7 +9,7 @@ import { FilterValues } from "@corabase/types";
 import { CollectionSize, AdminCollection, RowReference, AdminRow } from "@corabase/cms-types";
 
 import { getPreviewSizeFrom } from "../../../preview/util";
-import { useSlotComponent, ErrorView, CollectionScopeProvider } from "@corabase/app";
+import { useSlotComponent, ErrorView, CollectionScopeProvider, useTranslation } from "@corabase/app";
 import { useCollectionRegistryController } from "../../../hooks/navigation/contexts/CollectionRegistryContext";
 import { useReferencePaths } from "../../../hooks/useReferencePaths";
 import { CompactEntityCellField } from "./CompactEntityCellField";
@@ -39,6 +39,7 @@ type TableReferenceFieldProps = {
 
 
 function TableReferenceFieldResolver(props: TableReferenceFieldProps & { collection: AdminCollection | undefined }) {
+    const { t } = useTranslation();
     const ResolvedMissingReference = useSlotComponent("row.missing-reference", DefaultMissingReference);
     const { path, collection } = props;
 
@@ -46,7 +47,7 @@ function TableReferenceFieldResolver(props: TableReferenceFieldProps & { collect
         if (ResolvedMissingReference !== DefaultMissingReference) {
             return <ResolvedMissingReference path={path}/>;
         } else {
-            return <ErrorView error={`Collection not found: ${path}`}/>;
+            return <ErrorView error={t("collection_not_found_path", { path })}/>;
         }
     }
     return <TableReferenceFieldInternal {...props} collection={collection}/>;
@@ -80,6 +81,7 @@ export const TableReferenceFieldInternal = React.memo(
     function TableReferenceFieldInternal(props: TableReferenceFieldProps & {
         collection: AdminCollection;
     }) {
+        const { t } = useTranslation();
         const {
             name,
             internalValue,
@@ -143,7 +145,7 @@ export const TableReferenceFieldInternal = React.memo(
         const valueNotSet = !internalValue || (Array.isArray(internalValue) && internalValue.length === 0);
 
         if (!collection)
-            return <ErrorView error={"The specified collection does not exist"}/>;
+            return <ErrorView error={t("specified_collection_does_not_exist")}/>;
 
         // One line at every row size: the inline previews (each title opens
         // its record), the cell's opener to pick and a cross to clear. A single
@@ -163,6 +165,6 @@ export const TableReferenceFieldInternal = React.memo(
                         previewProperties={previewProperties}
                         includeId={includeId}
                         includeRowLink={includeRowLink}/>
-                    : <ErrorView key={`compact_ref_${name}_${index}`} error={"Value is not a reference"}/>)}
+                    : <ErrorView key={`compact_ref_${name}_${index}`} error={t("value_is_not_reference")}/>)}
         </CompactEntityCellField>;
     }, equal);

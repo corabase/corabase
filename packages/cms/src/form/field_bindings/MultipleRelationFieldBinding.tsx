@@ -100,7 +100,7 @@ export function MultipleRelationFieldBinding({
     }: ArrayEntryParams) => {
         const entryValue = value && Array.isArray(value) && value.length > index ? value[index] : undefined;
         if (!entryValue)
-            return <div>Internal ERROR</div>;
+            return <div>{t("internal_error")}</div>;
         return (
             <RelationPreview
                 key={internalId}
@@ -127,7 +127,7 @@ export function MultipleRelationFieldBinding({
 
     const body = <>
         {!collection && <ErrorView
-            error={"The specified collection does not exist. Check console"}/>}
+            error={t("collection_does_not_exist")}/>}
 
         {collection && <div className={"group"}>
 

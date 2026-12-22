@@ -3,6 +3,7 @@ import React from "react";
 import type { PropertyPreviewProps } from "../../types/components/PropertyPreviewProps";
 import { StringPropertyPreview } from "./StringPropertyPreview";
 import { ErrorBoundary } from "@corabase/ui";
+import { useTranslation } from "@corabase/app";
 
 /**
  * @group Preview components
@@ -15,6 +16,7 @@ export function ArrayOfStringsPreview({
     size,
     compact
 }: PropertyPreviewProps<ArrayProperty>) {
+    const { t } = useTranslation();
 
     if (Array.isArray(property.of)) {
         throw Error("Using array properties instead of single one in `of` in ArrayProperty");
@@ -23,7 +25,7 @@ export function ArrayOfStringsPreview({
         throw Error("Picked wrong preview component ArrayOfStringsPreview");
 
     if (value && !Array.isArray(value)) {
-        return <div>{`Unexpected value: ${value}`}</div>;
+        return <div>{t("unexpected_value_of", { value: String(value) })}</div>;
     }
     const stringProperty = property.of as StringProperty;
     const arrayValues = value as string[];

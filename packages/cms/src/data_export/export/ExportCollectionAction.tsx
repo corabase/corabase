@@ -213,9 +213,9 @@ export function ExportCollectionAction<M extends Record<string, unknown>, USER e
 
     return <>
 
-        <Tooltip title={"Export"}
+        <Tooltip title={t("export")}
             asChild={true}>
-            <IconButton aria-label={"Export"}
+            <IconButton aria-label={t("export")}
                 size={"small"}
                 onClick={handleClickOpen}>
                 <DownloadIcon size={iconSize.small}/>

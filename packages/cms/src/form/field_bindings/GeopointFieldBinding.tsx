@@ -7,6 +7,7 @@ import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { getIconForProperty } from "../../util/property_utils";
 import { useFormPendingEdits, useFormSettled } from "../form_pending_edits";
+import { useTranslation } from "@corabase/app";
 
 /** Latitude runs −90…90, longitude −180…180. Anything else is not a place. */
 const LAT_RANGE: [number, number] = [-90, 90];
@@ -76,6 +77,7 @@ export function GeopointFieldBinding({
     hideLabel,
     size = "large"
 }: FieldProps<GeopointProperty>) {
+    const { t } = useTranslation();
 
     const coordinates = readCoordinates(value);
 
@@ -104,11 +106,11 @@ export function GeopointFieldBinding({
     const halfEntered = (texts.lat.trim() === "") !== (texts.lng.trim() === "");
 
     const localError = latInvalid
-        ? `Latitude must be between ${LAT_RANGE[0]} and ${LAT_RANGE[1]}`
+        ? t("latitude_range", { min: LAT_RANGE[0], max: LAT_RANGE[1] })
         : lngInvalid
-            ? `Longitude must be between ${LNG_RANGE[0]} and ${LNG_RANGE[1]}`
+            ? t("longitude_range", { min: LNG_RANGE[0], max: LNG_RANGE[1] })
             : halfEntered
-                ? "A location needs both a latitude and a longitude"
+                ? t("location_needs_both")
                 : undefined;
 
     const edit = (next: { lat: string; lng: string }) => {
@@ -178,7 +180,7 @@ export function GeopointFieldBinding({
                 <TextField
                     className="flex-1"
                     size={size}
-                    label="Latitude"
+                    label={t("latitude")}
                     value={texts.lat}
                     autoFocus={autoFocus}
                     disabled={disabled}
@@ -193,7 +195,7 @@ export function GeopointFieldBinding({
                 <TextField
                     className="flex-1"
                     size={size}
-                    label="Longitude"
+                    label={t("longitude")}
                     value={texts.lng}
                     disabled={disabled}
                     error={showError ? Boolean(error) || lngInvalid : lngInvalid}
@@ -209,7 +211,7 @@ export function GeopointFieldBinding({
                         size="small"
                         onClick={handleClear}
                         className="shrink-0 text-text-secondary hover:text-red-500"
-                        aria-label="Clear location"
+                        aria-label={t("clear_location")}
                     >
                         <Trash2Icon size={14}/>
                     </IconButton>

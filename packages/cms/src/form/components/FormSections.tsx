@@ -3,6 +3,7 @@ import React from "react";
 import { ChevronDownIcon, cls, defaultBorderMixin, iconSize, Typography } from "@corabase/ui";
 import { sectionDomId, useFormDomScope } from "../form_dom_ids";
 import { useFormFieldsContext } from "../FormFieldsContext";
+import { useTranslation } from "@corabase/app";
 
 export interface FormSectionsProps {
     sections: ResolvedFormSection[];
@@ -45,6 +46,7 @@ export function FormSections({
     mode = "edit",
     renderSummaryField
 }: FormSectionsProps) {
+    const { t } = useTranslation();
 
     const reading = mode === "read";
     const domScope = useFormDomScope();
@@ -68,7 +70,7 @@ export function FormSections({
 
                         {section.title && (
                             <Header
-                                title={section.title}
+                                title={section.key === "__secondary" ? t("more_properties") : section.title}
                                 collapsible={section.collapsible}
                                 collapsed={isCollapsed}
                                 controls={regionId}

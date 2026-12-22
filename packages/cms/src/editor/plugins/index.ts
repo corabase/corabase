@@ -43,7 +43,7 @@ const customKeymap = {
     "Mod-Alt-0": setBlockType(schema.nodes.paragraph)
 };
 
-export const getCorePlugins = (): Plugin[] => [
+export const getCorePlugins = (placeholder: () => string): Plugin[] => [
     history(),
     keymap(customKeymap),
     keymap(baseKeymap),
@@ -54,5 +54,5 @@ export const getCorePlugins = (): Plugin[] => [
     highlightDecorationPlugin(),
     textLoadingDecorationPlugin(),
     markdownInputRules,
-    placeholderPlugin("Press '/' for commands")
+    placeholderPlugin(placeholder)
 ];

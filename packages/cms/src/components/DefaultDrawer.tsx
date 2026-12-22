@@ -85,6 +85,7 @@ export function DefaultDrawer({
     className?: string;
     style?: React.CSSProperties;
 }) {
+    const { t } = useTranslation();
 
     const {
         drawerHovered,
@@ -116,7 +117,7 @@ export function DefaultDrawer({
     };
 
     return (
-        <div role="navigation" aria-label="Main navigation"
+        <div role="navigation" aria-label={t("main_navigation")}
             data-expanded={expanded}
             className={cls("group/drawer flex flex-col h-full relative grow w-full", className)} style={style}>
 

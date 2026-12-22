@@ -147,18 +147,18 @@ function buildBottomActions<M extends Record<string, unknown>>({
             <Button variant="text" disabled={disabled || formex.isSubmitting}
                 color={"primary"}
                 type="reset">
-                {status === "existing" ? "Discard" : "Clear"}
+                {status === "existing" ? t("discard") : t("clear")}
             </Button>
-            <Tooltip title={hasErrors ? "Fix highlighted errors before saving" : undefined}>
+            <Tooltip title={hasErrors ? t("fix_errors_before_saving") : undefined}>
                 <LoadingButton variant={"filled"}
                     color="primary"
                     type="submit"
                     loading={formex.isSubmitting}
                     disabled={disabled || formex.isSubmitting}
                     startIcon={hasErrors ? <AlertCircleIcon/> : undefined}>
-                    {status === "existing" && "Save"}
-                    {status === "copy" && "Create copy"}
-                    {status === "new" && "Create"}
+                    {status === "existing" && t("save")}
+                    {status === "copy" && t("create_copy")}
+                    {status === "new" && t("create")}
                 </LoadingButton>
             </Tooltip>
         </>}

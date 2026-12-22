@@ -1,7 +1,7 @@
 
 import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { hasRowId } from "../../util/identity";
-import { useApiBase, useApiConfig, useAuthController, useRlsSimulation } from "@corabase/app";
+import { useApiBase, useApiConfig, useAuthController, useRlsSimulation, useTranslation } from "@corabase/app";
 import { simulationHeaders } from "@corabase/types";
 import { formatRelativeTime, type RelativeTimeLabels } from "@corabase/utils";
 import { useUiLabels } from "@corabase/ui";
@@ -31,6 +31,7 @@ export function LastEditedByIndicator({
     entityId: string;
     collection: AdminCollection;
 }) {
+    const { t } = useTranslation();
     const apiConfig = useApiConfig();
     const apiBase = useApiBase();
     const authController = useAuthController();
@@ -84,7 +85,7 @@ export function LastEditedByIndicator({
             {photoURL ? (
                 <img
                     src={photoURL}
-                    alt={displayName ?? "User"}
+                    alt={displayName ?? t("user")}
                     className="rounded-full object-cover w-6 h-6"
                 />
             ) : (

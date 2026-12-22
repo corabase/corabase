@@ -994,8 +994,8 @@ parentEntityIds,
     const fullScreenButton = !barActions && // Not in split: the list panel beside it carries the close control,
     // and an expand button there competes with it.
     (layout === "side_panel" || layout === "dialog") && hasRowId(entityId) ? (
-        <Tooltip title={"Open full screen"}>
-            <IconButton aria-label={"Open full screen"}
+        <Tooltip title={t("open_full_screen")}>
+            <IconButton aria-label={t("open_full_screen")}
                 size="small"
                 onClick={() => {
                     carryEdit();

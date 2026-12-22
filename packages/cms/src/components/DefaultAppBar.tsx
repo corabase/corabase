@@ -180,10 +180,10 @@ export const DefaultAppBar = function DefaultAppBar({
                             // `logoDark`, the `dark` class on <html> picks the image.
                             ? <>
                                 <img src={logo}
-                                    alt="Logo"
+                                    alt={t("logo")}
                                     className={cls("w-[32px] h-[32px] object-contain", logoDark && "dark:hidden")}/>
                                 {logoDark && <img src={logoDark}
-                                    alt="Logo"
+                                    alt={t("logo")}
                                     className="w-[32px] h-[32px] object-contain hidden dark:block"/>}
                             </>
                             : <CorabaseLogo width={"32px"} height={"32px"}/>)}
@@ -202,7 +202,7 @@ export const DefaultAppBar = function DefaultAppBar({
                 its `mr-8` and a flex gap, pushing whatever the app put in
                 `startAdornment` 40px right of where a title starts. */}
             {breadcrumbs.breadcrumbs.length > 0 && <div className="mr-8 hidden lg:block">
-                <nav aria-label="Breadcrumb">
+                <nav aria-label={t("breadcrumb")}>
                 <div className={"flex flex-row gap-2 items-center"}>
                     {breadcrumbs.breadcrumbs.map((breadcrumb, index) => {
                         return <React.Fragment key={breadcrumb.url + "_" + index}>

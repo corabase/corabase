@@ -1,6 +1,7 @@
 import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import type { EntityStatus } from "@corabase/types";
 import { useRowTitle } from "./useEntityDisplay";
+import { useTranslation } from "@corabase/app";
 
 export interface UseEntityDisplayTitleParams<M extends Record<string, unknown>> {
     collection: AdminCollection<M>;
@@ -33,6 +34,7 @@ export function useEntityDisplayTitle<M extends Record<string, unknown>>({
     values,
     status
 }: UseEntityDisplayTitleParams<M>): string {
+    const { t } = useTranslation();
 
     const isNew = status === "new";
     const singular = collection.singularName ?? collection.name;
@@ -44,6 +46,6 @@ export function useEntityDisplayTitle<M extends Record<string, unknown>>({
         enabled: !isNew
     });
 
-    if (isNew) return `New ${singular.toLowerCase()}`;
+    if (isNew) return t("new_named", { name: singular.toLowerCase() });
     return title ?? singular;
 }

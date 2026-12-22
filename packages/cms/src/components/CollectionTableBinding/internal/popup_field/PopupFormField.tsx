@@ -215,7 +215,8 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
                 authController,
                 propertyConfigs: customizationController.propertyConfigs
             }),
-            customFieldValidator);
+            customFieldValidator,
+            t);
     };
 
     const adaptResize = useCallback(() => {
@@ -348,7 +349,7 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
                         type="submit"
                         disabled={disabled}
                     >
-                        Save
+                        {t("save")}
                     </Button>
                 </DialogActions>
 

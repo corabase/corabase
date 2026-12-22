@@ -6,7 +6,7 @@ import { resourceKeyOf } from "@corabase/types";
 import type { PropertyPreviewProps } from "../types/components/PropertyPreviewProps";
 import { resolveProperty, RowReference, RowRelation, normalizeToRowRelation } from "@corabase/cms-types";
 import { getRelationTargetPath } from "../util/relations";
-import { useAuthController, useCustomizationController } from "@corabase/app";
+import { useAuthController, useCustomizationController, useTranslation } from "@corabase/app";
 import { EmptyValue } from "./components/EmptyValue";
 import { UrlComponentPreview } from "./components/UrlComponentPreview";
 import { StorageThumbnail } from "./components/StorageThumbnail";
@@ -352,8 +352,11 @@ function asDate(value: unknown): Date | null {
 
 function buildWrongValueType(name: string | undefined, type: string, value: any) {
     console.warn(`Unexpected value for property ${name}, of type ${type}`, value);
-    return (
-        <ErrorView title={"Unexpected value"}
-            error={`${JSON.stringify(value)}`}/>
-    );
+    return <UnexpectedValue value={value}/>;
+}
+
+function UnexpectedValue({ value }: { value: unknown }) {
+    const { t } = useTranslation();
+    return <ErrorView title={t("unexpected_value")}
+        error={`${JSON.stringify(value)}`}/>;
 }

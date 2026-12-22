@@ -714,7 +714,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
 
     async function validationErrorsFor(values: M): Promise<Record<string, string>> {
         const properties = validationPropertiesFor(values);
-        const result = await getEntitySchema(entityId, properties, uniqueFieldValidator).safeParseAsync(values);
+        const result = await getEntitySchema(entityId, properties, uniqueFieldValidator, t).safeParseAsync(values);
         const errors: Record<string, string> = result.success ? {} : zodToFormErrors(result.error);
         // `validation.unique` asks the data source, so it runs here — on
         // submit — and only for values this edit changed that are otherwise
@@ -725,7 +725,8 @@ export function AdminRowForm<M extends Record<string, unknown>>({
             storedValues: status === "existing" ? entity?.values : undefined,
             entityId,
             errors,
-            validator: uniqueFieldValidator
+            validator: uniqueFieldValidator,
+            t
         });
         return { ...errors, ...notUnique };
     }
@@ -1031,7 +1032,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
                 // Settings come after the content they apply to.
                 {
                     key: "__rail",
-                    title: "Settings",
+                    title: t("settings_heading"),
                     collapsible: false,
                     collapsed: false,
                     fields: layout.sidebar
@@ -1117,25 +1118,23 @@ export function AdminRowForm<M extends Record<string, unknown>>({
             {afterFields}
 
             <Dialog open={discardDialogOpen} onOpenChange={setDiscardDialogOpen} maxWidth={"sm"}>
-                <DialogTitle>{status === "existing" ? "Discard changes?" : "Clear form?"}</DialogTitle>
+                <DialogTitle>{status === "existing" ? t("discard_changes_question") : t("clear_form")}</DialogTitle>
                 <DialogContent>
                     <Typography>
                         {status === "existing"
-                            ? "All unsaved changes will be lost. "
-                            : "All entered values will be cleared. "}
-                        You can bring them back with Undo (⌘Z / Ctrl+Z), or from
-                        the notification, for as long as this form stays open.
+                            ? t("discard_changes_undoable")
+                            : t("clear_form_undoable")}
                     </Typography>
                 </DialogContent>
                 <DialogActions>
                     <Button variant={"text"} onClick={() => setDiscardDialogOpen(false)}>
-                        Cancel
+                        {t("cancel")}
                     </Button>
                     <Button variant={"filled"} color={"error"} onClick={() => {
                         setDiscardDialogOpen(false);
                         discard(formex, status, baseInitialValues);
                     }}>
-                        {status === "existing" ? "Discard" : "Clear"}
+                        {status === "existing" ? t("discard") : t("clear")}
                     </Button>
                 </DialogActions>
             </Dialog>

@@ -121,7 +121,7 @@ describe("naming a new entry", () => {
         await leave(lastKey());
         expect(attrs()).toEqual({ en, fr: "Bonjour", "en-US": "" });
 
-        await press("delete", true);
+        await press("Delete", true);
         expect(attrs()).toEqual({ en, fr: "Bonjour" });
         expect(keys().map(key => key.value)).toEqual(["en", "fr"]);
     });
@@ -164,7 +164,7 @@ describe("naming a new entry", () => {
         expect(keys().map(key => key.value)).toEqual(["en", "en"]);
 
         // Deleting the refused row takes nothing else with it.
-        await press("delete", true);
+        await press("Delete", true);
         expect(attrs()).toEqual({ en: "Hello" });
         expect(keys().map(key => key.value)).toEqual(["en"]);
     });
@@ -180,7 +180,7 @@ describe("a key every object answers to", () => {
         expect(attrs()).toEqual({ en: "Hello", [key]: "" });
 
         // Removed again, it leaves nothing to save.
-        await press("delete", true);
+        await press("Delete", true);
         expect(Object.keys(attrs() as Values)).toEqual(["en"]);
         expect(formex.dirty).toBe(false);
     });
@@ -236,7 +236,7 @@ describe("two keys held back at once", () => {
         await typeKey("en");
         await leave(lastKey());
         // Refused, and freed by deleting the entry that had it.
-        await press("delete");
+        await press("Delete");
         expect(keys().map(key => key.value)).toEqual(["en"]);
         await press(/add/i);
         await typeKey("de");
@@ -269,7 +269,7 @@ describe("a refused key", () => {
 
     it("does not stop the next save once its row is removed", async () => {
         await refuse();
-        await press("delete", true);
+        await press("Delete", true);
         expect(formex.dirty).toBe(false);
         await act(async () => { formex.setFieldValue("title", "New"); });
         await save();

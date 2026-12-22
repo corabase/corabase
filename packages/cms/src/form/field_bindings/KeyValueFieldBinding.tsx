@@ -361,7 +361,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
             return <TextField
                 key={type}
                 aria-label={fieldKey ? `${t("value")}: ${fieldKey}` : t("value")}
-                placeholder={"value"}
+                placeholder={t("value_placeholder")}
                 value={entryValue as string | number | undefined}
                 type={type === "number" ? "number" : "text"}
                 size={"medium"}
@@ -473,7 +473,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
         } else {
             return <Typography
                 variant={"caption"}>
-                {`Data type ${type} not supported yet`}
+                {t("data_type_not_supported", { dataType: type })}
             </Typography>;
         }
     }
@@ -492,7 +492,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                         error={keyError !== undefined}
                         aria-describedby={keyError ? keyErrorId : undefined}
                         aria-label={t("key")}
-                        placeholder={"key"}
+                        placeholder={t("key_placeholder")}
                         disabled={disabled || (entryValue !== undefined && entryValue !== null && entryValue !== "")}
                         size={"medium"}
                         onChange={(event) => {
@@ -520,20 +520,20 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                         </IconButton>}
                     >
                         <MenuItem dense
-                                  onClick={() => doUpdatetype("string")}>string</MenuItem>
+                                  onClick={() => doUpdatetype("string")}>{t("string")}</MenuItem>
                         <MenuItem dense
-                                  onClick={() => doUpdatetype("number")}>number</MenuItem>
+                                  onClick={() => doUpdatetype("number")}>{t("number")}</MenuItem>
                         <MenuItem dense
-                                  onClick={() => doUpdatetype("boolean")}>boolean</MenuItem>
+                                  onClick={() => doUpdatetype("boolean")}>{t("boolean")}</MenuItem>
                         <MenuItem dense
-                                  onClick={() => doUpdatetype("date")}>date</MenuItem>
+                                  onClick={() => doUpdatetype("date")}>{t("date")}</MenuItem>
                         <MenuItem dense
-                                  onClick={() => doUpdatetype("map")}>map</MenuItem>
+                                  onClick={() => doUpdatetype("map")}>{t("map")}</MenuItem>
                         <MenuItem dense
-                                  onClick={() => doUpdatetype("array")}>array</MenuItem>
+                                  onClick={() => doUpdatetype("array")}>{t("array")}</MenuItem>
                     </Menu>
 
-                    <IconButton aria-label="delete"
+                    <IconButton aria-label={t("delete")}
                                 size={"smallest"}
                                 disabled={disabled}
                                 onClick={onDeleteClick}>
@@ -618,7 +618,7 @@ function ArrayKeyValueRow<T>({
                                            }}/>;
         } else if (type === "array") {
             return <Typography variant={"caption"}>
-                Arrays of arrays are not supported.
+                {t("arrays_of_arrays_not_supported")}
             </Typography>;
         } else if (type === "map") {
             const mapValue = (entryValue && typeof entryValue === "object") ? (entryValue as Record<string, unknown>) : undefined;
@@ -634,7 +634,7 @@ function ArrayKeyValueRow<T>({
         } else {
             return <Typography
                 variant={"caption"}>
-                {`Data type ${type} not supported yet`}
+                {t("data_type_not_supported", { dataType: type })}
             </Typography>;
         }
     }
@@ -655,15 +655,15 @@ function ArrayKeyValueRow<T>({
                         <ChevronDownIcon/>
                     </IconButton>}>
                     <MenuItem dense
-                              onClick={() => doUpdatetype("string")}>string</MenuItem>
+                              onClick={() => doUpdatetype("string")}>{t("string")}</MenuItem>
                     <MenuItem dense
-                              onClick={() => doUpdatetype("number")}>number</MenuItem>
+                              onClick={() => doUpdatetype("number")}>{t("number")}</MenuItem>
                     <MenuItem dense
-                              onClick={() => doUpdatetype("boolean")}>boolean</MenuItem>
+                              onClick={() => doUpdatetype("boolean")}>{t("boolean")}</MenuItem>
                     <MenuItem dense
-                              onClick={() => doUpdatetype("map")}>map</MenuItem>
+                              onClick={() => doUpdatetype("map")}>{t("map")}</MenuItem>
                     <MenuItem dense
-                              onClick={() => doUpdatetype("date")}>date</MenuItem>
+                              onClick={() => doUpdatetype("date")}>{t("date")}</MenuItem>
                 </Menu>
 
             </Typography>

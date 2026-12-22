@@ -8,7 +8,7 @@ import { deepEqual as equal } from "fast-equals";
 import { RelationPreview } from "../../../preview";
 import { FilterValues } from "@corabase/types";
 import { AdminCollection, getRelationFrom, getCollectionDataPath, Relation, normalizeToRowRelation, RowRelation, AdminRow } from "@corabase/cms-types";
-import { } from "@corabase/app";
+import { useTranslation } from "@corabase/app";
 import { ErrorView } from "@corabase/app";
 import { CompactEntityCellField } from "./CompactEntityCellField";
 
@@ -38,6 +38,7 @@ export const TableMultipleRelationFieldInternal = React.memo(
     function TableMultipleRelationFieldInternal(props: TableMultipleRelationFieldProps & {
         collection: AdminCollection;
     }) {
+        const { t } = useTranslation();
         const {
             name,
             internalValue,
@@ -90,7 +91,7 @@ export const TableMultipleRelationFieldInternal = React.memo(
         const valueNotSet = !internalValue || (Array.isArray(internalValue) && internalValue.length === 0);
 
         if (!collection)
-            return <ErrorView error={"The specified collection does not exist"}/>;
+            return <ErrorView error={t("specified_collection_does_not_exist")}/>;
 
         // One line at every row size: see CompactEntityCellField.
         return <CompactEntityCellField empty={valueNotSet}

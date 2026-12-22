@@ -16,6 +16,7 @@ jest.mock("@corabase/app", () => ({
 }));
 
 import { SavedAppsView } from "../../src/saved_apps/SavedAppsView";
+import { InEnglish } from "../helpers/english";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -34,7 +35,7 @@ describe("SavedAppsView", () => {
             }
         };
         globalThis.fetch = jest.fn<typeof fetch>(async () => ({ ok: true, status: 200, json: async () => answer }) as Response);
-        render(<SavedAppsView/>);
+        render(<SavedAppsView/>, { wrapper: InEnglish });
         expect(await screen.findByText("Desk")).toBeTruthy();
         expect(screen.getByText("orders, customers")).toBeTruthy();
     });
@@ -50,7 +51,7 @@ describe("SavedAppsView", () => {
             const { method, params } = JSON.parse(String(init?.body));
             return { ok: true, status: 200, json: async () => ({ jsonrpc: "2.0", id: 1, result: results[params?.name ?? method] }) } as Response;
         });
-        const { container } = render(<SavedAppsView/>);
+        const { container } = render(<SavedAppsView/>, { wrapper: InEnglish });
         fireEvent.click(await screen.findByText("Desk"));
         await waitFor(() => expect(container.querySelector("iframe")).not.toBeNull());
         const source = container.querySelector("iframe")?.contentWindow ?? null;

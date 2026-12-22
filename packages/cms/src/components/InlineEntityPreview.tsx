@@ -2,7 +2,7 @@ import * as React from "react";
 
 import { AdminRow } from "@corabase/cms-types";
 import { cls, LinkIcon, Skeleton, Tooltip } from "@corabase/ui";
-import { useAnalyticsController } from "@corabase/app";
+import { useAnalyticsController, useTranslation } from "@corabase/app";
 import type { AdminCollection } from "@corabase/cms-types";
 
 import { useRowTitle } from "../hooks/useEntityDisplay";
@@ -49,6 +49,7 @@ export function InlineEntityPreview({
     iconSize = 12,
     className
 }: InlineEntityPreviewProps) {
+    const { t } = useTranslation();
 
     const collectionRegistryController = useCollectionRegistryController();
     const analyticsController = useAnalyticsController();
@@ -115,7 +116,7 @@ export function InlineEntityPreview({
 
     if (!interactive) return content;
 
-    return <Tooltip title={`See details for ${resolvedLabel}`}
+    return <Tooltip title={t("see_details_for", { name: resolvedLabel })}
         asChild={true}>
         {content}
     </Tooltip>;

@@ -2,7 +2,7 @@ import type { SideDialogPanelProps } from "../hooks/useSideDialogsController";
 import React, { useCallback, useContext, useEffect, useState, useMemo } from "react";
 import { useSideDialogsController } from "../hooks";
 import { Sheet, Dialog } from "@corabase/ui";
-import { useUnsavedChangesDialog, UnsavedChangesDialog } from "@corabase/app";
+import { useUnsavedChangesDialog, UnsavedChangesDialog, useTranslation } from "@corabase/app";
 import { ErrorBoundary } from "@corabase/ui";
 import type { SidePanelBindingProps } from "@corabase/cms-types";
 
@@ -85,6 +85,7 @@ function SideDialogView({
     panelIndex: number,
     isTopPanel: boolean
 }) {
+    const { t } = useTranslation();
 
     // was the closing of the dialog requested by the drawer
     const [drawerCloseRequested, setDrawerCloseRequested] = useState<boolean>(false);
@@ -217,7 +218,7 @@ function SideDialogView({
                     }}
                     onPointerDownOutside={!isTopPanel ? preventDismiss : undefined}
                     onInteractOutside={!isTopPanel ? preventDismiss : undefined}
-                    title={"Side dialog " + panel?.key}
+                    title={t("side_dialog_title", { name: panel?.key ?? "" })}
                 >
                     {panel &&
                         <div
@@ -251,7 +252,7 @@ function SideDialogView({
                         handleDrawerCloseCancel();
                     }
                 }}
-                body={blockedNavigationMessage || "There are unsaved changes"}/>
+                body={blockedNavigationMessage || t("there_are_unsaved_changes")}/>
 
         </SideDialogContext.Provider>
 

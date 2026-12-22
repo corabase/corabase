@@ -193,11 +193,11 @@ export const RelationSelector = React.forwardRef<
             fixedFilter,
             pageSize,
             emptyPlaceholder,
-            searchPlaceholder = "Search...",
-            noResultsText = "No matches.",
-            emptyText = "Select…",
+            searchPlaceholder: searchPlaceholderProp,
+            noResultsText: noResultsTextProp,
+            emptyText: emptyTextProp,
             emptyCollectionText,
-            loadingText = "Loading...",
+            loadingText: loadingTextProp,
             allowCreate = true,
             inspector = false,
             open: openProp,
@@ -216,6 +216,10 @@ export const RelationSelector = React.forwardRef<
         const sidePanelController = useSidePanel();
         const { canCreate } = usePermissions();
         const { t } = useTranslation();
+        const searchPlaceholder = searchPlaceholderProp ?? t("search_ellipsis");
+        const noResultsText = noResultsTextProp ?? t("no_matches");
+        const emptyText = emptyTextProp ?? t("select_ellipsis");
+        const loadingText = loadingTextProp ?? t("loading_ellipsis");
         const contextPortalContainer = usePortalContainer();
         const multiple = multipleOverride ?? relationCardinality(relation) === "many";
 
@@ -1076,7 +1080,7 @@ relation } as RelationItem;
                                             className="px-4 py-6 text-center text-text-secondary dark:text-text-secondary-dark">
                                             {searchString
                                                 ? noResultsText
-                                                : (emptyCollectionText ?? `No ${collection.name ?? "entries"} yet.`)}
+                                                : (emptyCollectionText ?? (collection.name ? t("no_named_yet", { name: collection.name }) : t("no_entries_yet")))}
                                         </CommandPrimitive.Empty>
                                     )}
                                     <CommandPrimitive.Group className="p-1">
@@ -1171,7 +1175,7 @@ relation } as RelationItem;
                                             <div className="flex items-center justify-center py-4">
                                                 <CircularProgress size="smallest"/>
                                                 <span
-                                                    className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">Loading...</span>
+                                                    className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">{loadingText}</span>
                                             </div>
                                         )}
                                     </CommandPrimitive.Group>

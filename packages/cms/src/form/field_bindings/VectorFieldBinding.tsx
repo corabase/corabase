@@ -184,11 +184,11 @@ export function VectorFieldBinding({
                                     {/* Status Dot */}
                                     <div className={`w-2.5 h-2.5 rounded-full ${isPopulated ? "bg-emerald-500 animate-pulse" : "bg-surface-300 dark:bg-surface-600"}`} />
                                     <span className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
-                                        {isPopulated ? `${arrayValue.length} Dimensions` : "Empty Vector"}
+                                        {isPopulated ? t("vector_dimensions", { count: arrayValue.length }) : t("vector_empty")}
                                     </span>
                                     {isPopulated && (
                                         <span className="text-xs text-text-secondary dark:text-text-secondary-dark px-2 py-0.5 rounded-full bg-surface-raised font-medium">
-                                            Embedding
+                                            {t("vector_embedding")}
                                         </span>
                                     )}
                                 </div>
@@ -201,7 +201,7 @@ export function VectorFieldBinding({
                                             onClick={() => setShowValues(!showValues)}
                                             startIcon={showValues ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
                                         >
-                                            {showValues ? "Hide values" : "Show values"}
+                                            {showValues ? t("vector_hide_values") : t("vector_show_values")}
                                         </Button>
                                     )}
                                     {!disabled && (
@@ -211,7 +211,7 @@ export function VectorFieldBinding({
                                             onClick={startEditing}
                                             startIcon={<PencilIcon size={14} />}
                                         >
-                                            {isPopulated ? "Edit values" : "Add values"}
+                                            {isPopulated ? t("vector_edit_values") : t("vector_add_values")}
                                         </Button>
                                     )}
                                     {isPopulated && !disabled && (
@@ -234,11 +234,11 @@ export function VectorFieldBinding({
                         <div className={cls("flex flex-col gap-2 p-4 rounded-xl border bg-surface-field", defaultBorderMixin)}>
                             <TextField
                                 size={size}
-                                aria-label={`${property.name ?? propertyKey} vector values`}
+                                aria-label={t("vector_values_of", { name: property.name ?? propertyKey })}
                                 value={textValue}
                                 onChange={onChange}
                                 autoFocus={true}
-                                placeholder={`e.g., 0.15, -0.42, 0.88 (Requires ${property.dimensions} dimensions)`}
+                                placeholder={t("vector_placeholder", { dimensions: property.dimensions })}
                                 disabled={disabled}
                                 aria-describedby={textError ? textErrorId : (showError && error ? errorId : undefined)}
                                 error={textError !== undefined || (showError ? !!error : undefined)}
@@ -251,7 +251,7 @@ export function VectorFieldBinding({
                                     size="small"
                                     onClick={cancelEditing}
                                 >
-                                    Cancel
+                                    {t("cancel")}
                                 </Button>
                                 <Button
                                     variant="filled"
@@ -259,7 +259,7 @@ export function VectorFieldBinding({
                                     onClick={finishEditing}
                                     startIcon={<CheckIcon size={14} />}
                                 >
-                                    Done
+                                    {t("done")}
                                 </Button>
                             </div>
                         </div>

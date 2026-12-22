@@ -11,7 +11,7 @@ import {
     ErrorBoundary,
     paperMixin
 } from "@corabase/ui";
-import { getFormFieldKeys, resolveFormLayout } from "@corabase/app";
+import { getFormFieldKeys, resolveFormLayout, useTranslation } from "@corabase/app";
 import { useAuthController, useCustomizationController, useCorabaseContext } from "@corabase/app";
 import { getValueInPath } from "@corabase/utils";
 
@@ -135,6 +135,7 @@ export function RowViewBinding<M extends Record<string, unknown>>(
         formContext,
         fields
     }: RowViewBindingProps<M>) {
+    const { t } = useTranslation();
 
     const authController = useAuthController();
     const customizationController = useCustomizationController();
@@ -355,7 +356,7 @@ export function RowViewBinding<M extends Record<string, unknown>>(
             ...layout.sections,
             {
                 key: "__rail",
-                title: "Settings",
+                title: t("settings_heading"),
                 collapsible: false,
                 collapsed: false,
                 fields: layout.sidebar

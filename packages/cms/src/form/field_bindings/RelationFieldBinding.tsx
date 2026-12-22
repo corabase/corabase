@@ -182,7 +182,7 @@ function SingleRelationFieldBinding({
                 className={"h-8 text-text-secondary dark:text-text-secondary-dark ml-3.5"}/>}
 
             {!collection && <ErrorView
-                error={"The specified collection does not exist. Check console"}/>}
+                error={t("collection_does_not_exist")}/>}
 
             {collection && <FieldGroup name={property.name ?? propertyKey} describedBy={describedBy}>
 

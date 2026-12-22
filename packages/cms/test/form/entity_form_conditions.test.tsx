@@ -54,6 +54,7 @@ import { collectionsFromTables } from "../../src/tables/project_table";
 import { applyTableCustomization } from "../../src/tables/apply_customization";
 import { customizeTable } from "../../src/tables/customize_table";
 import { registeredCollection } from "../../src/hooks/navigation/registered_collection";
+import { InEnglish } from "../helpers/english";
 
 type Row = Record<string, unknown>;
 
@@ -80,7 +81,7 @@ async function submit(properties: PostgresProperties, values: Row, status: "new"
             ctx = c;
         }}
         onSubmit={saving(onSubmit)}
-        computedInitialValues={values}/>);
+        computedInitialValues={values}/>, { wrapper: InEnglish });
     await act(async () => {
         await ctx!.submit();
     });

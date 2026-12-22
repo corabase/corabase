@@ -4,7 +4,7 @@ import { DefaultMissingReference } from "../../components/DefaultMissingReferenc
 
 import { RowRelation, AdminRow } from "@corabase/cms-types";
 import type { PreviewSize } from "../../types/components/PropertyPreviewProps";
-import { useCustomizationController, useFetch, ErrorView, useSlotComponent, CollectionScopeProvider } from "@corabase/app";
+import { useCustomizationController, useFetch, ErrorView, useSlotComponent, CollectionScopeProvider, useTranslation } from "@corabase/app";
 import { Skeleton } from "@corabase/ui";
 import { RowPreviewBinding, EntityPreviewBindingData, EntityPreviewBindingSkeleton, EntityPreviewContainer } from "../../components/EntityPreviewBinding";
 import {
@@ -68,6 +68,7 @@ function extractDisplayFromPlainObject(obj: unknown): string {
  * @group Preview components
  */
 export const RelationPreview = function RelationPreview(props: RelationPreviewProps) {
+    const { t } = useTranslation();
     const relation = props.relation;
     const nested = useIsNestedEntityPreview();
     if (!(typeof relation === "object" && "isEntityRelation" in relation && relation.isEntityRelation())) {
@@ -79,7 +80,7 @@ export const RelationPreview = function RelationPreview(props: RelationPreviewPr
         return <EntityPreviewContainer
             onClick={props.onClick}
             size={props.size}>
-            <ErrorView error={"Unexpected value. Click to edit"}
+            <ErrorView error={t("unexpected_value_click_to_edit")}
                 tooltip={JSON.stringify(relation)}/>
         </EntityPreviewContainer>;
     }
@@ -99,6 +100,7 @@ function RelationPreviewInternalInner({
     textOnly,
     collection
 }: RelationPreviewProps & { collection?: AdminCollection }) {
+    const { t } = useTranslation();
     const ResolvedMissingReference = useSlotComponent("row.missing-reference", DefaultMissingReference);
     const nested = useIsNestedEntityPreview();
 
@@ -111,10 +113,10 @@ function RelationPreviewInternalInner({
             }
             if (nested) {
                 return <InlineEntityPreviewMissing label={String(relation.id)}
-                    tooltip={`Collection not found: ${relation.path}`}/>;
+                    tooltip={t("collection_not_found_path", { path: relation.path })}/>;
             }
             return <EntityPreviewContainer size={size}>
-                <ErrorView error={`Collection not found: ${relation.path}`}/>
+                <ErrorView error={t("collection_not_found_path", { path: relation.path })}/>
             </EntityPreviewContainer>;
         }
     }
@@ -167,6 +169,7 @@ function RelationPreviewExisting<M extends Record<string, unknown> = Record<stri
 }: RelationPreviewProps & {
     collection: AdminCollection<M>
 }) {
+    const { t } = useTranslation();
 
     // admin wire format embeds relation data as { id, path, values }
     const passedEntity = relation.data as AdminRow<M> | undefined;
@@ -203,9 +206,9 @@ function RelationPreviewExisting<M extends Record<string, unknown> = Record<stri
     let body: React.ReactNode;
 
     if (!relation) {
-        body = <ErrorView error={"Relation not set"}/>;
+        body = <ErrorView error={t("relation_not_set")}/>;
     } else if (usedEntity && !usedEntity.values) {
-        body = <ErrorView error={"Relation does not exist"}
+        body = <ErrorView error={t("relation_does_not_exist")}
             tooltip={relation.path}/>;
     }
 
@@ -248,13 +251,13 @@ function RelationPreviewExisting<M extends Record<string, unknown> = Record<stri
     if (!usedEntity) {
         if (inline) {
             return <InlineEntityPreviewMissing label={String(relation.id)}
-                tooltip={"Entity not found"}/>;
+                tooltip={t("entity_not_found")}/>;
         }
         return (
             <EntityPreviewContainer onClick={disabled ? undefined : onClick}
                 hover={disabled ? undefined : hover}
                 size={size}>
-                <ErrorView error={"Entity not found"}/>
+                <ErrorView error={t("entity_not_found")}/>
             </EntityPreviewContainer>
         );
     }

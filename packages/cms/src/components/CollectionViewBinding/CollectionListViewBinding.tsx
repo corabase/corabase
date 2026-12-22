@@ -347,6 +347,7 @@ export function CollectionListViewBinding<M extends Record<string, unknown> = Re
     path,
     openRowMode
 }: CollectionListViewBindingProps<M>) {
+    const { t } = useTranslation();
     const authController = useAuthController();
     const customizationController = useCustomizationController();
     const analyticsController = useAnalyticsController();
@@ -443,7 +444,7 @@ export function CollectionListViewBinding<M extends Record<string, unknown> = Re
         if (getDisplayResolver(resolvedCollection, "title")) {
             return {
                 key: "display:title",
-                label: resolvedCollection.singularName || resolvedCollection.name || "Name",
+                label: resolvedCollection.singularName || resolvedCollection.name || t("name"),
                 align: "left",
                 width: "flex-1 min-w-0",
                 widthPx: TITLE_COMFORTABLE_WIDTH,
@@ -456,7 +457,7 @@ export function CollectionListViewBinding<M extends Record<string, unknown> = Re
         const property = resolvedCollection.properties[key] as Property | undefined;
         return {
             key,
-            label: property?.name || (columnMode ? key : "Name"),
+            label: property?.name || (columnMode ? key : t("name")),
             property,
             align: "left",
             width: "flex-1 min-w-0",

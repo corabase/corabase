@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useMemo } from "react";
 import {
     useAuthController,
     useCustomizationController,
-    useSnackbarController
+    useSnackbarController,
+    useTranslation
 } from "@corabase/app";
 import { getPropertiesWithPropertiesOrder, getPropertyInPath } from "../../util";
 import { User } from "@corabase/types";
 import { CollectionActionsProps, AdminCollection, Properties, Property } from "@corabase/cms-types";
-import { getFieldConfig } from "../../components/field_configs";
+import { fieldKindName, getFieldConfig } from "../../components/field_configs";
 import { PropertyConfigBadge } from "../../components/PropertyConfigBadge";
 import { useEntitySelectionController } from "../../components/CollectionViewBinding/useSelectionController";
 import { CollectionTableBinding } from "../../components/CollectionTableBinding/CollectionTableBinding";
@@ -49,6 +50,7 @@ export function ImportCollectionAction<M extends Record<string, unknown>, USER e
     onAnalyticsEvent?: (event: string, params?: any) => void;
 }
 ) {
+    const { t } = useTranslation();
 
     const snackbarController = useSnackbarController();
 
@@ -108,9 +110,9 @@ export function ImportCollectionAction<M extends Record<string, unknown>, USER e
 
     return <>
 
-        <Tooltip title={"Import"}
+        <Tooltip title={t("import")}
             asChild={true}>
-            <IconButton aria-label={"Import"}
+            <IconButton aria-label={t("import")}
                 size={"small"}
                 onClick={handleClickOpen}>
                 <UploadIcon size={iconSize.small}/>
@@ -122,13 +124,12 @@ export function ImportCollectionAction<M extends Record<string, unknown>, USER e
             fullHeight={step !== "initial"}
             maxWidth={step === "initial" ? "lg" : "7xl"}>
 
-            <DialogTitle variant={"h6"} hidden={step === "preview"}>Import data</DialogTitle>
+            <DialogTitle variant={"h6"} hidden={step === "preview"}>{t("import_data")}</DialogTitle>
 
             <DialogContent className={"h-full flex flex-col gap-4 my-4"} fullHeight={step === "preview"}>
 
                 {step === "initial" && <>
-                    <Typography variant={"body2"}>Upload a CSV, Excel or JSON file and map it to your existing
-                        schema</Typography>
+                    <Typography variant={"body2"}>{t("upload_file_description")}</Typography>
                     <ImportFileUpload onDataAdded={onDataAdded}/>
                 </>}
 
@@ -179,7 +180,7 @@ export function ImportCollectionAction<M extends Record<string, unknown>, USER e
                             handleClose();
                             snackbarController.open({
                                 type: "info",
-                                message: "Data imported successfully"
+                                message: t("data_imported_successfully")
                             });
                         }}
                     />}
@@ -190,30 +191,30 @@ export function ImportCollectionAction<M extends Record<string, unknown>, USER e
                 {step === "mapping" && <Button
                     onClick={() => setStep("initial")}
                     variant={"text"}>
-                    Back
+                    {t("back")}
                 </Button>}
 
                 {step === "preview" && <Button
                     onClick={() => setStep("mapping")}
                     variant={"text"}>
-                    Back
+                    {t("back")}
                 </Button>}
 
                 <Button onClick={handleClose}
                     variant={"text"}>
-                    Cancel
+                    {t("cancel")}
                 </Button>
 
                 {step === "mapping" && <Button variant="filled"
                     color={"primary"}
                     onClick={onMappingComplete}>
-                    Next
+                    {t("next")}
                 </Button>}
 
                 {step === "preview" && <Button variant="filled"
                     color={"primary"}
                     onClick={onPreviewComplete}>
-                    Save data
+                    {t("save_data")}
                 </Button>}
 
             </DialogActions>
@@ -242,23 +243,23 @@ function PropertyTreeSelect({
     propertiesAndLevel: PropertyAndLevel[];
     isIdColumn?: boolean;
 }) {
+    const { t } = useTranslation();
 
     const selectedProperty = selectedPropertyKey ? getPropertyInPath(properties, selectedPropertyKey) : null;
 
     const renderValue = useCallback((selectedPropertyKey: string) => {
 
         if (selectedPropertyKey === internalIDValue) {
-            return <Typography variant={"body2"} className={"p-4"}>Use this column as ID</Typography>;
+            return <Typography variant={"body2"} className={"p-4"}>{t("use_column_as_id")}</Typography>;
         }
 
         if (!selectedPropertyKey || !selectedProperty) {
-            return <Typography variant={"body2"} color="disabled" className={"p-4"}>Do not import this
-                property</Typography>;
+            return <Typography variant={"body2"} color="disabled" className={"p-4"}>{t("do_not_import_property")}</Typography>;
         }
 
         return <PropertySelectEntry propertyKey={selectedPropertyKey}
             property={selectedProperty as Property}/>;
-    }, [selectedProperty]);
+    }, [selectedProperty, t]);
 
     const onSelectValueChange = (value: string) => {
         if (value === internalIDValue) {
@@ -292,24 +293,24 @@ function PropertyTreeSelect({
         </SelectItem>;
     }), [propertiesAndLevel]);
 
+    const fixedItems = useMemo(() => [
+        <SelectItem key={"__do_not_import"} value={"__do_not_import"}>
+            <Typography variant={"body2"} color={"disabled"} className={"p-4"}>{t("do_not_import_property")}</Typography>
+        </SelectItem>,
+        <SelectItem key={internalIDValue} value={internalIDValue}>
+            <Typography variant={"body2"} className={"p-4"}>{t("use_column_as_id")}</Typography>
+        </SelectItem>
+    ], [t]);
+
     return <Select aria-label={column}
         value={isIdColumn ? internalIDValue : (selectedPropertyKey ?? undefined)}
         fullWidth={true}
         onValueChange={onSelectValueChange}
         renderValue={renderValue}>
-        {DO_NOT_IMPORT_ITEM}
-        {USE_AS_ID_ITEM}
+        {fixedItems}
         {propertyItems}
     </Select>;
 }
-
-const DO_NOT_IMPORT_ITEM = <SelectItem value={"__do_not_import"}>
-    <Typography variant={"body2"} color={"disabled"} className={"p-4"}>Do not import this property</Typography>
-</SelectItem>;
-
-const USE_AS_ID_ITEM = <SelectItem value={internalIDValue}>
-    <Typography variant={"body2"} className={"p-4"}>Use this column as ID</Typography>
-</SelectItem>;
 
 type PropertyAndLevel = {
     property: Property,
@@ -343,6 +344,7 @@ export function PropertySelectEntry({
 }) {
 
     const { propertyConfigs } = useCustomizationController();
+    const { t } = useTranslation();
     const widget = getFieldConfig(property, propertyConfigs);
 
     return <div
@@ -352,7 +354,7 @@ export function PropertySelectEntry({
             <div className={cls(defaultBorderMixin, "ml-8 border-l h-12")} key={index}/>)}
 
         <div className={"m-4"}>
-            <Tooltip title={widget?.name}>
+            <Tooltip title={widget && fieldKindName(widget, t)}>
                 <PropertyConfigBadge propertyConfig={widget}/>
             </Tooltip>
         </div>
@@ -388,6 +390,7 @@ export function ImportDataPreview<M extends Record<string, unknown>>({
     properties: Properties,
     propertiesOrder: Extract<keyof M, string>[],
 }) {
+    const { t } = useTranslation();
     const authController = useAuthController();
     const collectionRegistry = useCollectionRegistryController();
     const [problems, setProblems] = React.useState<ImportConversionProblem[]>([]);
@@ -413,15 +416,15 @@ export function ImportDataPreview<M extends Record<string, unknown>>({
         <div className={"flex-1 min-h-0"}>
             <CollectionTableBinding
                 title={<div>
-                    <Typography variant={"subtitle2"}>Imported data preview</Typography>
+                    <Typography variant={"subtitle2"}>{t("imported_data_preview")}</Typography>
                     {/* Conditional because it is only true when a column was chosen as
                         the id: without one, every row is created and nothing can be
                         overwritten. With one, the import asks for an upsert — which it
                         did not, back when this sentence was unconditional and false. */}
                     <Typography variant={"caption"}>
                         {importConfig.idColumn
-                            ? "Entities with the same id will be overwritten"
-                            : "All rows will be imported as new entities"}
+                            ? t("entities_with_same_id_overwritten")
+                            : t("all_rows_imported_as_new")}
                     </Typography>
                 </div>}
                 tableController={{

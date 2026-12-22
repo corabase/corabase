@@ -271,9 +271,9 @@ export const ArrayItemOptions = React.memo(function ArrayItemOptions({
         }
     };
 
-    const title = !disabled && sortable && showMenu ? "Drag to move. Click for options" :
-        !disabled && showMenu ? "Click for options" :
-            !disabled && sortable ? "Drag to move" : undefined;
+    const title = !disabled && sortable && showMenu ? t("drag_to_move_click_for_options") :
+        !disabled && showMenu ? t("click_for_options") :
+            !disabled && sortable ? t("drag_to_move") : undefined;
 
     return (
         <div ref={iconRef}
@@ -369,6 +369,7 @@ export function ArrayContainer<T>({
     min = 0,
     max = Infinity
 }: ArrayContainerProps<T>) {
+    const { t } = useTranslation();
     const canAddElements = canAddElementsProp;
 
     const hasValue = value && Array.isArray(value) && value.length > 0;
@@ -509,7 +510,7 @@ export function ArrayContainer<T>({
                                 startIcon={<PlusIcon/>}
                                 onClick={insertInEnd}
                             >
-                                {addLabel ?? "Add"}
+                                {addLabel ?? t("add")}
                             </Button>
                         </div>
                     )}
@@ -549,7 +550,7 @@ export function ArrayContainer<T>({
                         startIcon={<PlusIcon/>}
                         onClick={insertInEnd}
                     >
-                        {addLabel ?? "Add"}
+                        {addLabel ?? t("add")}
                     </Button>
                 </div>
             )}

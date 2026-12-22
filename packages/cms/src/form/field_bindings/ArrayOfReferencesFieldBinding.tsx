@@ -98,7 +98,7 @@ export function ArrayOfReferencesFieldBinding({
     }: ArrayEntryParams) => {
         const entryValue = references.length > index ? references[index] : undefined;
         if (!entryValue)
-            return <div>Internal ERROR</div>;
+            return <div>{t("internal_error")}</div>;
         return (
             <ReferencePreview
                 key={internalId}
@@ -126,7 +126,7 @@ export function ArrayOfReferencesFieldBinding({
 
     const body = <>
         {!collection && <ErrorView
-            error={"The specified collection does not exist. Check console"}/>}
+            error={t("collection_does_not_exist")}/>}
 
         {collection && <div className={"group"}>
 

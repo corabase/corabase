@@ -39,7 +39,7 @@ export function ImportNewPropertyFieldPreview({
                     {includeName &&
                         <TextField
                             size={"medium"}
-                            aria-label={propertyKey ? `Name of property ${propertyKey}` : "Property name"}
+                            aria-label={propertyKey ? t("name_of_property", { name: propertyKey }) : t("property_name_label")}
                             className={"text-base grow"}
                             value={property?.name ?? ""}
                             onChange={(e) => {

@@ -10,7 +10,7 @@ function isNodeEmpty(node: Node) {
     return node.content.eq(defaultContent.content)
 }
 
-export function placeholderPlugin(text: string) {
+export function placeholderPlugin(text: () => string) {
     return new Plugin({
         key: placeholderPluginKey,
         props: {
@@ -41,7 +41,7 @@ export function placeholderPlugin(text: string) {
                         decorations.push(
                             Decoration.node(pos, pos + node.nodeSize, {
                                 class: classes.join(" "),
-                                "data-placeholder": text
+                                "data-placeholder": text()
                             })
                         );
                     }

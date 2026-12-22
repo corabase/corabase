@@ -13,6 +13,7 @@ import {
 import { EnumValueConfig } from "@corabase/cms-types";
 import { useTranslation } from "@corabase/app";
 import { numericKeyPart } from "@corabase/common";
+import { filterOperatorLabel } from "./operator_labels";
 
 interface StringNumberFilterFieldProps {
     name: string,
@@ -30,22 +31,7 @@ interface StringNumberFilterFieldProps {
     operators?: readonly VirtualTableWhereFilterOp[];
 }
 
-const operationLabels = {
-    "==": "==",
-    "!=": "!=",
-    ">": ">",
-    "<": "<",
-    ">=": ">=",
-    "<=": "<=",
-    in: "In",
-    "not-in": "Not in",
-    "array-contains": "Contains",
-    "array-contains-any": "Any",
-    "ilike": "Contains",
-    "not-ilike": "Not contains",
-    "is-null": "Is null",
-    "is-not-null": "Is not null"
-};
+const LABEL_KEYS = { "array-contains-any": "filter_op_any" };
 
 const multipleSelectOperations = ["array-contains-any", "in", "not-in"];
 
@@ -70,7 +56,7 @@ export function StringNumberFilterField({
                                         }: StringNumberFilterFieldProps) {
     const { t } = useTranslation();
 
-    let possibleOperations: (keyof typeof operationLabels)[] = isArray
+    let possibleOperations: VirtualTableWhereFilterOp[] = isArray
         ? ["array-contains"]
         : ["==", "!=", ">", "<", ">=", "<=", "is-null", "is-not-null"];
 
@@ -183,10 +169,10 @@ export function StringNumberFilterField({
                         onValueChange={(value) => {
                             updateFilter(value as VirtualTableWhereFilterOp, internalValue);
                         }}
-                        renderValue={(op) => operationLabels[op as keyof typeof operationLabels]}>
+                        renderValue={(op) => filterOperatorLabel(String(op), t, LABEL_KEYS)}>
                     {possibleOperations.map((op) => (
                         <SelectItem key={op} value={op}>
-                            {operationLabels[op]}
+                            {filterOperatorLabel(op, t, LABEL_KEYS)}
                         </SelectItem>
                     ))}
                 </Select>
@@ -196,7 +182,7 @@ export function StringNumberFilterField({
 
                 {!enumValues && <TextField
                     size={"medium"}
-                    aria-label={`${title ?? name} filter value`}
+                    aria-label={t("filter_value_of", { name: title ?? name })}
                     type={type === "number" ? "number" : undefined}
                     // A number stays a number: handed "1", React compares
                     // strings and rewrites "1.0" to "1" as the zero is typed,

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { VirtualTableWhereFilterOp } from "@corabase/ui";
 import { DateTimeField, type DateTimeFieldMode, Select, SelectItem } from "@corabase/ui";
 import { useCustomizationController, useTranslation } from "@corabase/app";
+import { filterOperatorLabel } from "./operator_labels";
 
 interface DateTimeFilterFieldProps {
     name: string,
@@ -19,21 +20,6 @@ interface DateTimeFilterFieldProps {
     operators?: readonly VirtualTableWhereFilterOp[];
 }
 
-const operationLabels: Partial<Record<VirtualTableWhereFilterOp, string>> = {
-    "==": "==",
-    "!=": "!=",
-    ">": ">",
-    "<": "<",
-    ">=": ">=",
-    "<=": "<=",
-    "not-in": "not in",
-    in: "in",
-    "array-contains": "Contains",
-    "array-contains-any": "Any",
-    "is-null": "Is null",
-    "is-not-null": "Is not null"
-};
-
 const multipleSelectOperations = ["array-contains-any", "in"];
 
 export function DateTimeFilterField({
@@ -49,7 +35,7 @@ export function DateTimeFilterField({
 
     const { locale } = useCustomizationController();
     const { t } = useTranslation();
-    let possibleOperations: (keyof typeof operationLabels)[] = isArray
+    let possibleOperations: VirtualTableWhereFilterOp[] = isArray
         ? ["array-contains"]
         : ["==", "!=", ">", "<", ">=", "<=", "is-null", "is-not-null"];
 
@@ -116,10 +102,10 @@ export function DateTimeFilterField({
                     onValueChange={(value) => {
                         updateFilter(value as VirtualTableWhereFilterOp, internalValue);
                     }}
-                    renderValue={(op) => operationLabels[op as keyof typeof operationLabels]}>
+                    renderValue={(op) => filterOperatorLabel(String(op), t)}>
                     {possibleOperations.map((op) => (
                         <SelectItem key={op} value={op}>
-                            {operationLabels[op]}
+                            {filterOperatorLabel(op, t)}
                         </SelectItem>
                     ))}
                 </Select>

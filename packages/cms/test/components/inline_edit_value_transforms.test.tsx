@@ -35,7 +35,7 @@ jest.mock("@corabase/app", () => {
         useAuthController: () => ({ user: null }),
         useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, locale: undefined }),
         useData: () => ({ table: () => ({}) }),
-        useTranslation: () => ({ t: (key: string) => key })
+        useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english
     };
     return new Proxy({}, {
         get: (_t, key: string | symbol) =>

@@ -18,7 +18,7 @@ import type { Property } from "@corabase/cms-types";
 
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
-        useTranslation: () => ({ t: (key: string) => key })
+        useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english
     };
     return new Proxy({}, {
         get: (_t, key: string | symbol) =>
@@ -73,7 +73,7 @@ describe("Filters → Clear all", () => {
         expect(titleField().value).toBe("Bernoulli");
         expect(screen.getByText("Published")).toBeTruthy();
 
-        fireEvent.click(screen.getByRole("button", { name: "clear_all" }));
+        fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
 
         expect(titleField().value).toBe("");
         expect(screen.queryByText("Published")).toBeNull();
@@ -83,9 +83,9 @@ describe("Filters → Clear all", () => {
         const setFilterValues = jest.fn<(filterValues?: FilterValues<string>) => void>();
         renderDialog(setFilterValues);
 
-        fireEvent.click(screen.getByRole("button", { name: "clear_all" }));
+        fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
         fireEvent.change(titleField(), { target: { value: "Euler" } });
-        fireEvent.click(screen.getByRole("button", { name: "apply_filters" }));
+        fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
 
         expect(setFilterValues).toHaveBeenCalledWith({ title: ["==", "Euler"] });
         expect(titleField().value).toBe("Euler");

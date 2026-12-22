@@ -208,9 +208,7 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
                 body={revertEntry
                     ? <div className="p-4">
                         <Typography variant={"caption"} color={"secondary"}>
-                            This will save the entity with the values from{" "}
-                            {new Date(revertEntry.updated_at).toLocaleString()}.
-                            A new history entry will be created for the revert.
+                            {t("history_revert_body", { date: new Date(revertEntry.updated_at).toLocaleString() })}
                         </Typography>
                     </div>
                     : null

@@ -1,4 +1,4 @@
-import { useData } from "@corabase/app";
+import { useData, useTranslation } from "@corabase/app";
 import { Button, CenteredView, CircularProgress, Typography } from "@corabase/ui";
 import { useEffect, useRef, useState } from "react";
 import { ImportConfig } from "../types";
@@ -18,6 +18,7 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
             collection: C,
             onImportSuccess: (collection: C) => void
         }) {
+    const { t } = useTranslation();
 
     const [errorSaving, setErrorSaving] = useState<ImportSaveError | undefined>(undefined);
     const dataClient = useData();
@@ -71,18 +72,18 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
 
     if (errorSaving) {
         const total = importConfig.entities.length;
-        const failedRows = errorSaving.failedTo - errorSaving.failedFrom > 1
-            ? `rows ${errorSaving.failedFrom + 1}–${errorSaving.failedTo}`
-            : `row ${errorSaving.failedFrom + 1}`;
+        const stopped = errorSaving.failedTo - errorSaving.failedFrom > 1
+            ? t("import_stopped_at_rows", { from: errorSaving.failedFrom + 1, to: errorSaving.failedTo })
+            : t("import_stopped_at_row", { row: errorSaving.failedFrom + 1 });
         // A batch is written whole or not at all, so the server's naming of
         // the one row that failed is what says what to fix.
         const causeRow = errorSaving.failedRow !== undefined
-            ? ` Row ${errorSaving.failedRow + 1} is the one that failed.`
+            ? ` ${t("import_failed_row", { row: errorSaving.failedRow + 1 })}`
             : "";
         return (
             <CenteredView className={"flex flex-col gap-4 items-center"}>
                 <Typography variant={"h6"}>
-                    Error saving data
+                    {t("error_saving_data")}
                 </Typography>
 
                 <Typography variant={"body2"} color={"error"}>
@@ -90,16 +91,15 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
                 </Typography>
 
                 <Typography variant={"body2"}>
-                    {errorSaving.committed} of {total} rows were imported.
-                    The import stopped on {failedRows}, which {errorSaving.failedTo - errorSaving.failedFrom > 1 ? "were" : "was"} not written.{causeRow}
+                    {t("import_rows_done", { done: errorSaving.committed, total })} {stopped}{causeRow}
                 </Typography>
 
                 <Button
                     onClick={save}
                 >
                     {errorSaving.committed > 0
-                        ? `Retry from row ${errorSaving.committed + 1}`
-                        : "Retry"}
+                        ? t("import_retry_from_row", { row: errorSaving.committed + 1 })
+                        : t("retry")}
                 </Button>
             </CenteredView>
         );
@@ -110,15 +110,15 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
             <CircularProgress/>
 
             <Typography variant={"h6"}>
-                Saving data
+                {t("saving_data")}
             </Typography>
 
             <Typography variant={"body2"}>
-                {processedEntities}/{importConfig.entities.length} entities saved
+                {processedEntities}/{importConfig.entities.length} {t("entities_saved")}
             </Typography>
 
             <Typography variant={"caption"}>
-                Do not close this tab or the import will be interrupted.
+                {t("do_not_close_tab")}.
             </Typography>
 
         </div>

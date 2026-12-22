@@ -26,7 +26,6 @@ import { setBlockType, wrapIn } from "prosemirror-commands";
 import { wrapInList } from "prosemirror-schema-list";
 
 export type SelectorItem = {
-    name: string;
     labelKey: string;
     icon: React.ElementType;
     command: (state: EditorState, dispatch: (tr: Transaction) => void) => void;
@@ -35,7 +34,6 @@ export type SelectorItem = {
 
 const items: SelectorItem[] = [
     {
-        name: "Text",
         labelKey: "editor_text",
         icon: TypeIcon,
         command: (state, dispatch) => setBlockType(schema.nodes.paragraph)(state, dispatch),
@@ -45,56 +43,48 @@ const items: SelectorItem[] = [
             !isNodeActive(state, schema.nodes.ordered_list)
     },
     {
-        name: "Heading 1",
         labelKey: "editor_heading_1",
         icon: Heading1Icon,
         command: (state, dispatch) => setBlockType(schema.nodes.heading, { level: 1 })(state, dispatch),
         isActive: (state) => isNodeActive(state, schema.nodes.heading, { level: 1 })
     },
     {
-        name: "Heading 2",
         labelKey: "editor_heading_2",
         icon: Heading2Icon,
         command: (state, dispatch) => setBlockType(schema.nodes.heading, { level: 2 })(state, dispatch),
         isActive: (state) => isNodeActive(state, schema.nodes.heading, { level: 2 })
     },
     {
-        name: "Heading 3",
         labelKey: "editor_heading_3",
         icon: Heading3Icon,
         command: (state, dispatch) => setBlockType(schema.nodes.heading, { level: 3 })(state, dispatch),
         isActive: (state) => isNodeActive(state, schema.nodes.heading, { level: 3 })
     },
     {
-        name: "To-do List",
         labelKey: "editor_todo_list",
         icon: CheckSquareIcon,
         command: (state, dispatch) => wrapInList(schema.nodes.task_list)(state, dispatch),
         isActive: (state) => isNodeActive(state, schema.nodes.task_item)
     },
     {
-        name: "Bullet List",
         labelKey: "editor_bullet_list",
         icon: ListIcon,
         command: (state, dispatch) => wrapInList(schema.nodes.bullet_list)(state, dispatch),
         isActive: (state) => isNodeActive(state, schema.nodes.bullet_list)
     },
     {
-        name: "Numbered List",
         labelKey: "editor_numbered_list",
         icon: ListOrderedIcon,
         command: (state, dispatch) => wrapInList(schema.nodes.ordered_list)(state, dispatch),
         isActive: (state) => isNodeActive(state, schema.nodes.ordered_list)
     },
     {
-        name: "Quote",
         labelKey: "editor_quote",
         icon: QuoteIcon,
         command: (state, dispatch) => wrapIn(schema.nodes.blockquote)(state, dispatch),
         isActive: (state) => isNodeActive(state, schema.nodes.blockquote)
     },
     {
-        name: "Code",
         labelKey: "editor_code",
         icon: CodeIcon,
         command: (state, dispatch) => setBlockType(schema.nodes.code_block)(state, dispatch),
@@ -118,7 +108,6 @@ export const NodeSelector = ({
     if (!state || !view) return null;
 
     const activeItem = items.filter((item) => item.isActive(state)).pop() ?? {
-        name: "Multiple",
         labelKey: "editor_multiple"
     };
 
@@ -151,7 +140,7 @@ export const NodeSelector = ({
                         <item.icon size={iconSize.smallest}/>
                         <span>{t(item.labelKey)}</span>
                     </div>
-                    {activeItem.name === item.name && <CheckIcon size={iconSize.smallest}/>}
+                    {activeItem.labelKey === item.labelKey && <CheckIcon size={iconSize.smallest}/>}
                 </EditorBubbleItem>
             ))}
         </Popover>

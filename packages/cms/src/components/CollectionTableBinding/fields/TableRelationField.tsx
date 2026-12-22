@@ -9,7 +9,7 @@ import { FilterValues } from "@corabase/types";
 import { CollectionSize, AdminCollection, getRelationFrom, getCollectionDataPath, Relation, RowRelation, normalizeToRowRelation, AdminRow } from "@corabase/cms-types";
 
 import { getPreviewSizeFrom } from "../../../preview/util";
-import { } from "@corabase/app";
+import { useTranslation } from "@corabase/app";
 import { ErrorView } from "@corabase/app";
 import { TableMultipleRelationField } from "./TableMultipleRelationField";
 import { CompactEntityCellField } from "./CompactEntityCellField";
@@ -76,6 +76,7 @@ export const TableRelationFieldInternal = React.memo(
     function TableRelationFieldInternal(props: TableRelationFieldProps & {
         collection: AdminCollection;
     }) {
+        const { t } = useTranslation();
         const {
             name,
             internalValue,
@@ -137,7 +138,7 @@ export const TableRelationFieldInternal = React.memo(
         const valueNotSet = !internalValue || (Array.isArray(internalValue) && internalValue.length === 0);
 
         if (!collection)
-            return <ErrorView error={"The specified collection does not exist"}/>;
+            return <ErrorView error={t("specified_collection_does_not_exist")}/>;
 
         // One line at every row size: see CompactEntityCellField. A single
         // record takes the row's preview size — a line of text in a text row,

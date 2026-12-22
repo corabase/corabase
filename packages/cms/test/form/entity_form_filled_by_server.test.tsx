@@ -46,6 +46,7 @@ import { collectionFromTable } from "../../src/tables/project_table";
 import { applyTableCustomization, type TableCollection } from "../../src/tables/apply_customization";
 import { customizeTable } from "../../src/tables/customize_table";
 import { rowOf, saving } from "../helpers/form_rows";
+import { InEnglish } from "../helpers/english";
 
 /**
  * The reference app's posts, as `app/backend/schema/posts.ts` declares the
@@ -93,7 +94,7 @@ async function submit(collection: AdminCollection | TableCollection, values: Row
             ctx = c;
         }}
         onSubmit={saving(onSubmit)}
-        computedInitialValues={values}/>);
+        computedInitialValues={values}/>, { wrapper: InEnglish });
     if (status === "existing") {
         await act(async () => {
             ctx!.setFieldValue("slug", null);

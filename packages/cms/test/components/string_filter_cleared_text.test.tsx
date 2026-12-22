@@ -17,7 +17,7 @@ import type { EnumValueConfig } from "@corabase/cms-types";
 
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
-        useTranslation: () => ({ t: (key: string) => key })
+        useTranslation: () => jest.requireActual<typeof import("../helpers/english")>("../helpers/english").english
     };
     return new Proxy({}, {
         get: (_t, key: string | symbol) =>

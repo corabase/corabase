@@ -216,10 +216,10 @@ export const UserSelector = React.forwardRef<
             clearable = true,
             className,
             pageSize,
-            searchPlaceholder = "Search users...",
-            noResultsText = "No users found.",
-            loadingText = "Loading...",
-            errorText = "Could not load users",
+            searchPlaceholder: searchPlaceholderProp,
+            noResultsText: noResultsTextProp,
+            loadingText: loadingTextProp,
+            errorText: errorTextProp,
             open: openProp,
             onOpenChange,
             triggerContent,
@@ -231,6 +231,10 @@ export const UserSelector = React.forwardRef<
     ) => {
 
         const { t } = useTranslation();
+        const searchPlaceholder = searchPlaceholderProp ?? t("search_users_ellipsis");
+        const noResultsText = noResultsTextProp ?? t("no_users_match");
+        const loadingText = loadingTextProp ?? t("loading_ellipsis");
+        const errorText = errorTextProp ?? t("could_not_load_users");
         const [isPopoverOpen, setIsPopoverOpenState] = useState(false);
         // Latched on first open, as in `RelationSelector`: a form with three
         // user fields fetched the list three times on every open, and a table
@@ -633,7 +637,7 @@ export const UserSelector = React.forwardRef<
                                             <div className="flex items-center justify-center py-4">
                                                 <CircularProgress size="smallest"/>
                                                 <span
-                                                    className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">Loading...</span>
+                                                    className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">{loadingText}</span>
                                             </div>
                                         )}
                                     </CommandPrimitive.Group>
