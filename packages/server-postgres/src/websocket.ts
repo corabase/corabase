@@ -1320,6 +1320,12 @@ fetchAllowanceAt: Date.now() });
         // frame can only ever stop a run its own socket started.
         const sqlRuns = new Map<string, AbortController>();
 
+        // By subscription id, the last subscribe still waiting on the data
+        // rate limiter: what the socket says next about that id waits for it,
+        // or an unsubscribe would find nothing to end and the subscription
+        // open after it, for good.
+        const subscribing = new Map<string, Promise<void>>();
+
         // A frame over `maxPayload` is refused by `ws` as an `error` on this
         // socket, then closed with 1009. An `error` with no listener is thrown
         // by the emitter — out of the process — so the socket that set the
@@ -1338,6 +1344,7 @@ fetchAllowanceAt: Date.now() });
             bytesIn += inBytes;
             socketStats.noteFrameIn(inBytes);
             let requestId: string | undefined;
+            let subscribed: (() => void) | undefined;
             try {
                 if (!clientSessions.get(clientId)?.authenticated && frameBytes(message) > MAX_UNAUTHENTICATED_FRAME_BYTES) {
                     noteServerClose(ws, "oversized_frame");
@@ -1610,8 +1617,19 @@ roles: verifiedUser.roles }
                 // A subscribe and a history read are reads too, and count the
                 // same way once the socket's own allowance is spent — see
                 // SOCKET_FETCH_ALLOWANCE for why a socket has one.
+                const subscriptionId: unknown = type === "unsubscribe" || type === "subscribe_collection" || type === "subscribe_one"
+                    ? payload?.subscriptionId
+                    : undefined;
+                const earlier = typeof subscriptionId === "string" ? subscribing.get(subscriptionId) : undefined;
                 if (options?.dataRateLimit && (PUBLIC_TYPES.has(type)
                     || (FETCHING_REALTIME_TYPES.has(type) && !spendFetchAllowance(clientId)))) {
+                    if (typeof subscriptionId === "string") {
+                        const turn = new Promise<void>(resolve => { subscribed = resolve; });
+                        subscribing.set(subscriptionId, turn);
+                        void turn.then(() => {
+                            if (subscribing.get(subscriptionId) === turn) subscribing.delete(subscriptionId);
+                        });
+                    }
                     // An impersonating socket is the administrator's traffic,
                     // and counts in their bucket, not the impersonated user's.
                     const sessionUser = clientSessions.get(clientId)?.user;
@@ -1625,6 +1643,7 @@ roles: verifiedUser.roles }
                         return;
                     }
                 }
+                if (earlier) await earlier;
 
                 /**
                  * Apply the REST layer's write checks to a socket payload.
@@ -2367,11 +2386,15 @@ colors: true }));
                         }
                         const authContext = sessionAuthContext(session);
                         // Let RealtimeService handle these messages
-                        await realtimeService.handleClientMessage(clientId, {
+                        const handled = realtimeService.handleClientMessage(clientId, {
                             type,
                             payload,
                             subscriptionId: payload?.subscriptionId
                         }, authContext);
+                        // It is held from here on; its first read is not waited
+                        // for, so that an unsubscribe still calls it off.
+                        subscribed?.();
+                        await handled;
                         // A channel authorizer can answer after the identity it
                         // was asked about changed, and join a channel the
                         // re-judging of that change never saw.
@@ -2480,6 +2503,8 @@ code: "BRANCHING_UNSUPPORTED" } }
                     }
                 };
                 ws.send(JSON.stringify(errorResponse));
+            } finally {
+                subscribed?.();
             }
         }));
     });
