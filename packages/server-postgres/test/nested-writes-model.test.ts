@@ -6,9 +6,12 @@
  * Rows, history, `afterCommit` calls, webhook deliveries and realtime events
  * are compared, on a request's driver and on the server's own. Seeded: a
  * failure names its seed.
+ *
+ * Then random runs of writes through `posts/1/tags`, against a second rule:
+ * every row a write changes has its own effects, and no other row has any.
  */
 import { describe, it, expect, beforeAll, afterAll } from "@jest/globals";
-import { col, defineTable, type CorabaseCallContext, type DataDriver } from "@corabase/types";
+import { col, defineTable, rel, type CorabaseCallContext, type DataDriver } from "@corabase/types";
 
 import { ADMIN, pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
 import { webhookLog } from "./helpers/webhook-log";
@@ -164,6 +167,181 @@ describe("nested writes with hooks that throw and catch", () => {
                 committed: written,
                 deliveries: written,
                 events: written.map(line => line.split(" ")[1]).sort()
+            });
+        }
+    }, 60_000);
+});
+
+/** One write to a post's links, by any of the ways there are to make it. */
+type LinkWrite = { post: number; tag: number; refuses?: "posts" | "tags" } & (
+    | { door: "unlink" | "create" }
+    | { door: "link"; name?: string }
+    | { door: "pivot"; role: string }
+    | { door: "array"; tags: number[] }
+);
+interface LinkWorld { links: Map<string, string | null>; tags: Map<number, string>; done: string[] }
+
+const POSTS = [1, 2];
+const TAGS = [1, 2, 3, 4];
+
+function linkWrites(next: () => number): LinkWrite[] {
+    let fresh = 10;
+    const pick = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)];
+    return Array.from({ length: 8 }, (_, i): LinkWrite => {
+        // Tag 5 is not there.
+        const at = { post: pick(POSTS), tag: pick([...TAGS, 5]), refuses: pick(["posts", "tags", undefined, undefined, undefined] as const) };
+        const door = pick(["unlink", "create", "link", "link", "pivot", "array"] as const);
+        switch (door) {
+            case "create": return { ...at, door, tag: fresh++ };
+            case "link": return { ...at, door, ...(next() < 0.5 ? { name: `n${i}` } : {}) };
+            case "pivot": return { ...at, door, role: `r${i}` };
+            case "array": return { ...at, door, tags: TAGS.filter(() => next() < 0.5) };
+            default: return { ...at, door };
+        }
+    });
+}
+
+/** The rule: what the write changes and whose effects run, unless it is refused. */
+function applyLink(write: LinkWrite, world: LinkWorld): void {
+    const { post, tag } = write;
+    const key = `${post}-${tag}`;
+    const linked = world.links.has(key);
+    const saves: ("posts" | "tags")[] = [];
+    let change: () => void;
+    switch (write.door) {
+        case "unlink":
+            if (!linked) return;
+            saves.push("posts");
+            change = () => world.links.delete(key);
+            break;
+        case "pivot":
+            if (!linked) return;
+            saves.push("posts");
+            change = () => world.links.set(key, write.role);
+            break;
+        case "create":
+            saves.push("posts", "tags");
+            change = () => { world.tags.set(tag, "new"); world.links.set(key, null); };
+            break;
+        case "link":
+            if (!world.tags.has(tag)) return;
+            if (!linked) saves.push("posts");
+            if (linked || write.name) saves.push("tags");
+            change = () => {
+                if (write.name) world.tags.set(tag, write.name);
+                if (!linked) world.links.set(key, null);
+            };
+            break;
+        case "array":
+            saves.push("posts");
+            change = () => {
+                for (const old of [...world.links.keys()]) {
+                    if (old.startsWith(`${post}-`) && !write.tags.includes(Number(old.split("-")[1]))) world.links.delete(old);
+                }
+                for (const wanted of write.tags) if (!world.links.has(`${post}-${wanted}`)) world.links.set(`${post}-${wanted}`, null);
+            };
+    }
+    if (write.refuses && saves.includes(write.refuses)) return;
+    change();
+    for (const table of saves) world.done.push(`${table} ${table === "posts" ? post : tag}`);
+}
+
+describe("random writes to a post's links", () => {
+    let refuses: string | undefined;
+    let inRun: (context: CorabaseCallContext) => Promise<void>;
+    const effects = (table: string) => ({
+        // A column every save writes: history records the saves that change one.
+        beforeSave: ({ previousValues }: { previousValues?: Record<string, unknown> }) => ({ edits: Number(previousValues?.edits ?? 0) + 1 }),
+        afterSave: () => { if (refuses === table) throw new Error(`${table} refuses`); },
+        afterCommit: ({ id }: { id: unknown }) => { committed.push(`${table} ${String(id)}`); }
+    });
+    const tags = defineTable("tags", {
+        columns: { id: col.integer().primaryKey(), name: col.text(), edits: col.integer() },
+        rls: "admin-only", history: true, hooks: effects("tags")
+    });
+    const posts = defineTable("posts", {
+        columns: { id: col.integer().primaryKey(), edits: col.integer() },
+        relations: { tags: rel.manyToMany(() => tags, { through: "post_tags", sourceKey: "post_id", targetKey: "tag_id", pivot: { role: col.text() } }) },
+        rls: "admin-only", history: true, hooks: effects("posts")
+    });
+    const runs = defineTable("runs", {
+        columns: { id: col.integer().primaryKey() }, rls: "admin-only", hooks: { afterSave: ({ context }) => inRun(context) }
+    });
+
+    let links: PgliteStand;
+    beforeAll(async () => {
+        links = await pgliteStand([posts, tags, runs], "");
+        deliveries = webhookLog(links.registry, ["posts", "tags"]);
+        links.realtime.notifyUpdate = async (path, id) => { events.push(`${path}:${id}`); };
+    });
+    afterAll(async () => { await links.close(); });
+
+    const onDriver = (driver: DataDriver, write: LinkWrite): Promise<unknown> => {
+        const path = `posts/${write.post}/tags`;
+        const { tag: id } = write;
+        switch (write.door) {
+            case "unlink": return driver.delete({ row: { id, path } });
+            case "create": return driver.save({ path, values: { id, name: "new" }, status: "new" });
+            case "link": return driver.save({ path, id, values: write.name ? { name: write.name } : {}, status: "existing" });
+            case "pivot": return driver.updateRelationPivot!({ path, targetId: id, pivot: { role: write.role } });
+            case "array": return driver.save({ path: "posts", id: write.post, values: { tags: write.tags }, status: "existing" });
+        }
+    };
+    const inHook = (data: CorabaseCallContext["data"], write: LinkWrite): Promise<unknown> => {
+        const nested = data.table(`posts/${write.post}/tags`);
+        switch (write.door) {
+            case "unlink": return nested.delete(write.tag);
+            case "create": return nested.create({ id: write.tag, name: "new" });
+            case "link": return nested.update(write.tag, write.name ? { name: write.name } : {});
+            // Filtered out below.
+            case "pivot": return Promise.reject(new Error("not a write of context.data"));
+            case "array": return data.table("posts").update(write.post, { tags: write.tags });
+        }
+    };
+
+    it.each([["a request's driver", 1], ["the server's own driver", 100_001], ["a hook's context.data", 200_001]])("keep the rule on %s", async (door, firstSeed) => {
+        for (let seed = firstSeed; seed < firstSeed + TREES / 2; seed++) {
+            const hooked = door === "a hook's context.data";
+            // `context.data` has no way to edit a link's columns alone.
+            const writes = linkWrites(random(seed)).filter(write => !hooked || write.door !== "pivot");
+            const world: LinkWorld = { links: new Map([["1-1", null], ["1-2", null], ["2-2", null]]), tags: new Map(TAGS.map(id => [id, "old"])), done: [] };
+            for (const write of writes) applyLink(write, world);
+
+            await links.db.exec(`TRUNCATE posts, tags, post_tags, runs, cora.entity_history;
+                INSERT INTO posts VALUES (1), (2); INSERT INTO tags (id, name) SELECT id, 'old' FROM generate_series(1, 4) AS id;
+                INSERT INTO post_tags (post_id, tag_id) VALUES (1, 1), (1, 2), (2, 2);`);
+            committed = [];
+            events = [];
+            deliveries.length = 0;
+            const run = async (make: (write: LinkWrite) => Promise<unknown>) => {
+                for (const write of writes) {
+                    refuses = write.refuses;
+                    await make(write).catch(() => undefined);
+                }
+            };
+            if (hooked) {
+                inRun = ({ data }) => run(write => inHook(data, write));
+                await (await links.driver.withAuth(ADMIN)).save({ path: "runs", values: { id: 1 }, status: "new" });
+            } else {
+                const driver = door === "a request's driver" ? await links.driver.withAuth(ADMIN) : links.driver;
+                await run(write => onDriver(driver, write));
+            }
+
+            const done = [...world.done].sort();
+            expect({
+                seed,
+                links: (await links.rows("SELECT post_id, tag_id, role FROM post_tags")).map(row => `${row.post_id}-${row.tag_id} ${row.role}`).sort(),
+                tags: (await links.rows("SELECT id, name FROM tags ORDER BY id")).map(row => `${row.id} ${row.name}`),
+                history: (await links.rows("SELECT table_name, entity_id FROM cora.entity_history")).map(row => `${row.table_name} ${row.entity_id}`).sort(),
+                committed: [...committed].sort(),
+                deliveries: deliveries.map(delivery => delivery.split(" ")[1].replace(":", " ")).sort(),
+                // An event of a row; the "*" ones say a list changed.
+                events: events.filter(event => !event.endsWith(":*") && !event.startsWith("runs:")).map(event => event.replace(/^posts\/\d+\//, "").replace(":", " ")).sort()
+            }).toEqual({
+                seed,
+                links: [...world.links].map(([key, role]) => `${key} ${role}`).sort(),
+                tags: [...world.tags].sort(([a], [b]) => a - b).map(([id, name]) => `${id} ${name}`),
+                history: done, committed: done, deliveries: done, events: done
             });
         }
     }, 60_000);

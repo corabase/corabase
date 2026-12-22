@@ -44,13 +44,17 @@ type GlobalWithFrames = typeof globalThis & { [FRAME_SLOT]?: AsyncLocalStorage<W
 const frames: AsyncLocalStorage<WriteFrame> =
     ((globalThis as GlobalWithFrames)[FRAME_SLOT] ??= new AsyncLocalStorage<WriteFrame>());
 
-/** Run one write as a frame, refusing it when the chain is already too deep. */
+/**
+ * Run one write as a frame, refusing it when the chain is already too deep.
+ * `parent`: the write it was started from, when that is not the one running —
+ * a request that writes two rows writes them side by side.
+ */
 export function inWriteFrame<T>(
     path: string,
     operation: "save" | "delete",
-    fn: (frame: WriteFrame) => Promise<T>
+    fn: (frame: WriteFrame) => Promise<T>,
+    parent: WriteFrame | undefined = frames.getStore()
 ): Promise<T> {
-    const parent = frames.getStore();
     const frame: WriteFrame = { path, operation, depth: (parent?.depth ?? 0) + 1, parent, stage: undefined, progress: parent?.progress ?? { at: 0 } };
     frame.progress.at = Date.now();
     if (frame.depth > MAX_WRITE_DEPTH) {

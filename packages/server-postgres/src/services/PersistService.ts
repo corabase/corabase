@@ -43,6 +43,7 @@ import { writeIsUndoneWhole } from "./write-transaction-scope";
 import { canonicalValue } from "./realtime-prefilter";
 import { filterNamesTrash, resolveSoftDelete, rowInTrashError, softDeleteColumn, withSoftDelete } from "./soft-delete";
 import { visibleParents } from "./parent-visibility";
+import { canReadRelation } from "./row-pipeline";
 import { commitWithNextStatement } from "../pipelined-transaction";
 
 /** How {@link PersistService.save} writes a row that may already be stored. */
@@ -83,6 +84,12 @@ export interface PersistSaveOptions {
     returning?: boolean;
     /** Called when the row answered is one the caller may not be shown. */
     onUnreadable?: () => void;
+    /**
+     * Through a many-to-many path, what puts the row in the parent's set once
+     * it is written, in place of the junction row this service writes: the
+     * driver's save of the parent, or nothing for a row already in it.
+     */
+    link?: (targetId: string | number) => Promise<void>;
 }
 
 /**
@@ -198,6 +205,14 @@ export class PersistService {
         targetId: string | number,
         pivot: Record<string, unknown>
     ): Promise<void> {
+        const hop = await this.assertLinkEditable(collectionPath, targetId);
+        // In a transaction of its own — a savepoint inside a write — like every
+        // write here; see `delete`.
+        await this.db.transaction(tx => this.relationWrites.updateRelationPivot(tx, hop, targetId, pivot));
+    }
+
+    /** Refuse an edit of a link's own columns where there is no link, or none this caller may be told of. */
+    async assertLinkEditable(collectionPath: string, targetId: string | number): Promise<NestedPathHop> {
         const hop = isNestedPath(collectionPath) ? resolveNestedPath(collectionPath, this.registry) : undefined;
         if (!hop) {
             throw ApiError.badRequest(
@@ -219,10 +234,52 @@ export class PersistService {
         if (!await this.relationService.isRelated(hop, targetId)) {
             throw ApiError.notFound(`No row "${targetId}" in "${collectionPath}" to update the link of.`);
         }
+        return hop;
+    }
 
-        // In a transaction of its own — a savepoint inside a write — like every
-        // write here; see `delete`.
-        await this.db.transaction(tx => this.relationWrites.updateRelationPivot(tx, hop, targetId, pivot));
+    /**
+     * Whether a row is in the set a many-to-many path names already, the trash
+     * included. `false` through a relation this caller may write and not read:
+     * what the write then does must not tell them.
+     */
+    async isLinked(hop: NestedPathHop, targetId: string | number): Promise<boolean> {
+        const addressable = (runtime: RuntimeTable, id: string | number) =>
+            idCanAddressTable(id, pgTableOf(runtime, this.registry), requirePrimaryKeys(runtime, this.registry));
+        return canReadRelation(hop.parent.descriptor, hop.relation, this.registry.relatedTables())
+            && addressable(hop.parent, hop.parentId) && addressable(hop.target, targetId)
+            && this.relationService.isRelated(hop, targetId, true);
+    }
+
+    /** Refuse a link under a parent this caller cannot see, as one to a parent that is not there is refused. */
+    async assertLinkable(hop: NestedPathHop): Promise<void> {
+        if (hop.relation.kind === "manyToMany" && !await this.parentIsVisible(hop)) {
+            throw this.missingParentError(hop, hop.relation.through.sourceKey);
+        }
+    }
+
+    /**
+     * Put a row that exists in the set a many-to-many path names: one junction
+     * row, idempotently. Unlike an owning foreign key, this takes the row from
+     * nobody: its other parents keep it. That is why linking is safe where
+     * reparenting is not.
+     */
+    async linkRow(hop: NestedPathHop, targetId: string | number): Promise<void> {
+        try {
+            await inOwnTransactionUnlessUndoneWhole(this.db, tx => this.writeLink(tx, hop, targetId));
+        } catch (error) {
+            throw this.toUserFriendlyError(error, hop.target.slug, hop.target);
+        }
+    }
+
+    private async writeLink(tx: DrizzleClient, hop: NestedPathHop, targetId: string | number): Promise<void> {
+        if (hop.relation.kind !== "manyToMany") return;
+        const parentPks = getPrimaryKeys(hop.parent, this.registry);
+        await this.relationWrites.handleJunctionTableCreation(tx, targetId, {
+            parent: hop.parent,
+            parentId: parseIdValues(hop.parentId, parentPks)[parentPks[0].fieldName],
+            relation: hop.relation,
+            relationKey: hop.relationKey
+        });
     }
 
 
@@ -536,7 +593,8 @@ export class PersistService {
         // If saving under a nested relation path, resolve the relation it ends in.
         let effectiveCollectionPath = collectionPath;
         const effectiveValues: Partial<M> = { ...values };
-        let junctionTableInfo: Parameters<RelationWriteService["handleJunctionTableCreation"]>[2] | undefined;
+        /** Set through a many-to-many path: the parent whose set the row written joins. */
+        let joins: NestedPathHop | undefined;
 
         const hop = isNestedPath(collectionPath) ? resolveNestedPath(collectionPath, this.registry) : undefined;
 
@@ -550,22 +608,13 @@ export class PersistService {
             };
 
             if (hop.relation.kind === "manyToMany") {
-                if (!await this.parentIsVisible(hop)) throw this.missingParentError(hop, hop.relation.through.sourceKey);
+                await this.assertLinkable(hop);
                 // A junction path addresses set membership, so a write through it
                 // asserts "this row is in this parent's set" — on create *and* on
                 // update. The junction row is written after the main write below,
-                // idempotently, which is what makes `PUT parent/id/child/childId`
-                // able to attach a row that already exists.
-                //
-                // Unlike an owning foreign key, this takes the row from nobody:
-                // its other parents keep it. That is why linking is safe here
-                // where reparenting (below) is not.
-                junctionTableInfo = {
-                    parent: hop.parent,
-                    parentId: parentIdForWrite(),
-                    relation: hop.relation,
-                    relationKey: hop.relationKey
-                };
+                // which is what makes `PUT parent/id/child/childId` able to
+                // attach a row that already exists.
+                joins = hop;
             } else if (id !== undefined) {
                 // Updating an existing row *through* an owning parent. The parent
                 // segment is an assertion about where the row already lives, not
@@ -689,7 +738,7 @@ export class PersistService {
             // written after it — a relation, a junction row — may change the
             // row (a self-reference, a trigger), so then it is read back.
             const rowIsWrittenLast = inverseRelationUpdates.length === 0 && joinPathRelationUpdates.length === 0
-                && Object.keys(relationValues).length === 0 && !junctionTableInfo;
+                && Object.keys(relationValues).length === 0 && !joins;
 
             const entityData = sanitizeAndConvertDates(serializedResult.scalarData);
 
@@ -987,9 +1036,7 @@ export class PersistService {
                 // already existed could never be added to a parent through its
                 // path. The insert is idempotent, so re-asserting a link is a
                 // no-op rather than a duplicate-key error.
-                if (junctionTableInfo) {
-                    await this.relationWrites.handleJunctionTableCreation(tx, currentId, junctionTableInfo);
-                }
+                if (joins) await (options?.link ? options.link(currentId) : this.writeLink(tx, joins, currentId));
 
                 return currentId;
             });

@@ -61,7 +61,7 @@ import { deriveRowAddress, getPrimaryKeys, parseIdValues, tableKeys } from "./se
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments, type NestedPathHop } from "./services/nested-path";
 import { filterNamesTrash, resolveSoftDelete, rowInTrashError } from "./services/soft-delete";
 import type { RuntimeTable } from "./model/runtime-table";
-import { currentWriteScope, inSavepointLevel, oneAtATime, runInWriteScope, startedWritesSettled, WriteTransactionScope } from "./services/write-transaction-scope";
+import { currentWriteScope, inSavepointLevel, runInWriteScope, startedWritesSettled, WriteTransactionScope } from "./services/write-transaction-scope";
 import { AfterCommitQueue, afterCommitTask, deferAfterCommit, hasAfterCommit, runAfterCommitTasks } from "./services/after-commit-hooks";
 import { currentWriteDepth, currentWriteFrame, inWriteFrame, type WriteFrame } from "./services/write-depth";
 import { afterDelete, afterReadOnRow, afterReadOnRows, afterSave, afterSaveError, beforeDeleteVetoes, beforeSave, declaresAnyHook, hasAfterRead, hasBeforeQueryHook, hasBeforeSave, hasRowHook, requireHookTable, resolveTableHooks, type TableHookSet } from "./services/table-hooks";
@@ -70,7 +70,7 @@ import { saveStatusOf } from "./services/save-status";
 import { refusalOf } from "./utils/refusal-of";
 import { HistoryService } from "./history/HistoryService";
 import { ApiError, logger, resolveBatchRefs } from "@corabase/server";
-import { inCurrentSchema } from "@corabase/types";
+import { inCurrentSchema, JUNCTION_PIVOT_KEY } from "@corabase/types";
 import { extractPgError, isRoleSwitchingPermissionError, isRowLevelSecurityDenial, reachedDatabase } from "./utils/pg-error-utils";
 import { rowsOfResult, withInstantsAsRfc3339 } from "./utils/result-rows";
 import { applyAuthContext, authContextStatement } from "./security/rls-enforcement";
@@ -467,16 +467,23 @@ function withoutViewCollection<Q extends object>(query: Q): Q {
 type PendingNotifications = PostgresBackendDriver["_pendingNotifications"];
 
 /**
- * A save of a row that removes one of its many-to-many links and may write
- * columns too — what a delete through `posts/1/tags` is. See `unlinkInFrame`.
+ * A save of a row that adds, removes or edits one of its many-to-many links
+ * and may write columns too — what a write through `posts/1/tags` is to the
+ * post. See `saveLinkInFrame`.
  */
-interface Unlink {
+interface LinkChange {
     /** The relation, as the parent names it. */
     relation: string;
-    /** The links left, as the hooks were handed them: a hook may have chosen others. */
+    /** The links it leaves, as the hooks were handed them: a hook may have chosen others. */
     links: string;
-    /** Delete the junction row. */
-    remove: () => Promise<void>;
+    /** Write the junction row. */
+    write: () => Promise<void>;
+}
+
+/** A row linked at a many-to-many path: its address, and what a hook is handed for it. */
+interface LinkedKey {
+    address: string;
+    key: unknown;
 }
 
 /**
@@ -1363,6 +1370,36 @@ export class PostgresBackendDriver implements DataDriver {
     }
 
     /**
+     * The stored row an update addresses, read as this caller reads it, once
+     * their precondition has judged it. A 404 when it is not there.
+     *
+     * `trashed`: read it in the trash too. A change of a link established first
+     * whether this caller reaches the row, and a restore is an edit of a row in
+     * the trash.
+     */
+    private async readForUpdate<M extends Record<string, unknown>>(
+        id: string | number,
+        { path, values, precondition }: Pick<SaveProps<M>, "path" | "values" | "precondition">,
+        knownStored?: Record<string, unknown>,
+        trashed = false
+    ): Promise<Record<string, unknown>> {
+        const runtime = this.tableAt(path);
+        const withDeleted = trashed || (runtime && isSoftDeleteRestore(runtime.descriptor, values as Record<string, unknown>))
+            ? true : undefined;
+        if (precondition?.lock) await this.dataService.getPersistService().lockRow(path, id);
+        const storedPath = this.storedRowPath(path);
+        const stored = knownStored && !precondition
+            ? knownStored
+            : await this.dataService.getFetchService().fetchOneForRest(storedPath, id, undefined, undefined, { withDeleted });
+        if (precondition) {
+            const addressed = await this.rowAnUpdateAddresses(path, storedPath, id, stored, undefined, withDeleted);
+            await precondition.check(await this.asRestServes(addressed, path));
+        }
+        if (!stored) throw ApiError.notFound(`No row "${id}" in "${path}" to update.`);
+        return stored;
+    }
+
+    /**
      * The row an update addresses, as this caller reads it there: what a
      * caller's precondition (the REST routes' 404 and `If-Match`) judges.
      *
@@ -1606,8 +1643,56 @@ export class PostgresBackendDriver implements DataDriver {
         // the request's transaction. See `write-depth.ts`.
         const status = saveStatusOf(props);
         const written = { ...props, status, values: this.normalizeWrite(this.tableAt(props.path), props.values, status) };
-        return this.undoneWhole(`save "${props.path}"`, driver =>
-            inWriteFrame(props.path, "save", frame => driver.saveInFrame(written, frame, undefined, rule)));
+        const hop = this.manyToManyHop(props.path);
+        return this.undoneWhole(`save "${props.path}"`, driver => hop
+            ? driver.saveThroughLink(written, hop, rule)
+            : inWriteFrame(props.path, "save", frame => driver.saveInFrame(written, frame, undefined, rule)));
+    }
+
+    /** The last hop of a path that ends in a many-to-many relation. */
+    private manyToManyHop(path: string): NestedPathHop | undefined {
+        const hop = isNestedPath(path) ? resolveNestedPath(path, this.registry) : undefined;
+        return hop?.relation.kind === "manyToMany" ? hop : undefined;
+    }
+
+    /**
+     * A save at `posts/1/tags` or `posts/1/tags/5`: of the tag, of the post, or
+     * of both, each with its own hooks, stamps, history, webhooks and realtime
+     * events. The post is saved when the tag joins it, as
+     * `PATCH posts/1 {tags: […]}` saves it; the tag when it is created or the
+     * body sets a column of it.
+     */
+    private async saveThroughLink<M extends Record<string, unknown>>(
+        props: SaveProps<M>,
+        hop: NestedPathHop,
+        rule: ConflictRule | undefined
+    ): Promise<Record<string, unknown> | undefined> {
+        const { path, id, values, status } = props;
+        const persist = this.dataService.getPersistService();
+        const startedFrom = currentWriteFrame();
+        const join = (key: string | number) => inWriteFrame(hop.parent.slug, "save", frame => {
+            const address = this.canonicalAddress(hop.target, key);
+            return this.saveLinkInFrame(path, hop, frame, {
+                edit: links => [...links.filter(link => link.address !== address), this.linkTo(hop.target, address)],
+                write: () => persist.linkRow(hop, key)
+            });
+        }, startedFrom);
+
+        const updates = status === "existing" && isPresentKey(id);
+        const linked = updates && await persist.isLinked(hop, id);
+        if (updates && !linked && Object.values(values).every(value => value === undefined)) {
+            const stored = await this.readForUpdate(id, props);
+            await persist.assertLinkable(hop);
+            await join(id);
+            // Again, for what a trigger on the junction changed.
+            const row = await this.dataService.fetchOneForRest(hop.target.slug, id, undefined, undefined, { withDeleted: true });
+            return this.viewOfSavedRow(row ?? stored, path, this.hooksAt(path), this.buildCallContext());
+        }
+        const link = async (key: string | number) => {
+            if (linked || (props.upsert && await persist.isLinked(hop, key))) return;
+            await join(key);
+        };
+        return inWriteFrame(path, "save", frame => this.saveInFrame(props, frame, undefined, rule, undefined, link));
     }
 
     /**
@@ -1658,7 +1743,10 @@ export class PostgresBackendDriver implements DataDriver {
                                                         knownStored?: Record<string, unknown>,
                                                         /** An upsert's conflict rule: see {@link saveRowUnlessKept}. */
                                                         rule?: ConflictRule,
-                                                        unlink?: Unlink): Promise<Record<string, unknown> | undefined> {
+                                                        /** Set when the save changes one of the row's links. */
+                                                        change?: LinkChange,
+                                                        /** See {@link PersistSaveOptions.link}. */
+                                                        link?: (id: string | number) => Promise<void>): Promise<Record<string, unknown> | undefined> {
 
         const runtime = this.tableAt(path);
         const hooks = this.hooksAt(path);
@@ -1724,7 +1812,10 @@ export class PostgresBackendDriver implements DataDriver {
                 return this.saveInFrame<M>(
                     { path, id: stored.id, values: stored.values, status: "existing" },
                     frame,
-                    reusable ? stored.row : undefined
+                    reusable ? stored.row : undefined,
+                    undefined,
+                    undefined,
+                    link
                 );
             }
         }
@@ -1786,28 +1877,9 @@ export class PostgresBackendDriver implements DataDriver {
             // is locked, when it asks for that — so the routes no longer read
             // the row in a transaction of their own first.
             try {
-                // An unlink read the row at `posts/1/tags/5` first, which is
-                // what decides whether this caller reaches a post in the trash.
-                const withDeleted = unlink || (runtime && isSoftDeleteRestore(
-                    runtime.descriptor,
-                    values as Record<string, unknown>
-                )) ? true : undefined;
-                if (precondition?.lock) await this.dataService.getPersistService().lockRow(path, id);
-                const storedPath = this.storedRowPath(path);
-                const existing = knownStored && !precondition
-                    ? knownStored
-                    : await this.dataService.getFetchService().fetchOneForRest(
-                        storedPath, id, undefined, undefined, { withDeleted }
-                    );
-                if (precondition) {
-                    const addressed = await this.rowAnUpdateAddresses(
-                        path, storedPath, id, existing, undefined, withDeleted
-                    );
-                    await precondition.check(await this.asRestServes(addressed, path));
-                }
-                if (!existing) {
-                    throw ApiError.notFound(`No row "${id}" in "${path}" to update.`);
-                }
+                const existing = await this.readForUpdate(
+                    id, { path, values, precondition }, knownStored, change !== undefined
+                );
                 // Every column, the key among them — the same shape as the
                 // saved row history compares it with. Without the key on this
                 // side, every update listed it as changed.
@@ -1921,10 +1993,11 @@ export class PostgresBackendDriver implements DataDriver {
                 onConflict,
                 insertOnlyKeys,
                 unreadRow,
-                commitsTransaction: this.lastWriteCommits(runtime, hooks)
+                commitsTransaction: this.lastWriteCommits(runtime, hooks),
+                link
             };
-            const storedRow = unlink && runtime && isPresentKey(id)
-                ? await this.saveUnlinked(runtime, id, updatedValues as Record<string, unknown>, unlink, {
+            const storedRow = change && runtime && isPresentKey(id)
+                ? await this.saveLinkChange(runtime, id, updatedValues as Record<string, unknown>, change, {
                     reads: readsStoredRow,
                     previous: previousValuesForHistory as Record<string, unknown> | undefined,
                     onUnread: persistOptions.onUnreadable
@@ -2970,60 +3043,87 @@ export class PostgresBackendDriver implements DataDriver {
         // A `via` has no link of its own to remove; the persistence layer says so.
         if (hop.relation.kind !== "manyToMany") return remove();
 
+        const removed = this.canonicalAddress(hop.target, row.id);
+        await this.saveLinkInFrame(path, hop, frame, {
+            edit: links => links.filter(link => link.address !== removed),
+            write: remove
+        }, withDeleted);
+    }
+
+    /**
+     * Save the parent a many-to-many path names with one of its links added,
+     * removed or edited. `edit` answers the links it leaves, for the parent's
+     * hooks; `write` writes the one junction row.
+     */
+    private async saveLinkInFrame(
+        path: string,
+        hop: NestedPathHop,
+        frame: WriteFrame,
+        change: { edit: (links: LinkedKey[]) => LinkedKey[]; write: () => Promise<void> },
+        withDeleted = false
+    ): Promise<void> {
         const hooks = this.hooksAt(hop.parent.slug);
         const links = hasBeforeSave(hooks) || hasRowHook(hooks, "afterSaveError")
-            ? await this.linkedKeysBut(path, hop.target, row.id, withDeleted)
+            ? change.edit(await this.linkedKeys(path, hop.target, withDeleted)).map(link => link.key)
             : [];
         await this.saveInFrame(
             { path: hop.parent.slug, id: hop.parentId, values: { [hop.relationKey]: links }, status: "existing" },
             frame,
             undefined,
             undefined,
-            { relation: hop.relationKey, links: JSON.stringify(links), remove }
+            { relation: hop.relationKey, links: JSON.stringify(links), write: change.write }
         );
     }
 
-    /** The keys of the rows this caller sees linked at a many-to-many path, without one of them. */
-    private async linkedKeysBut(path: string, target: RuntimeTable, id: string | number, withDeleted: boolean): Promise<unknown[]> {
+    /**
+     * The rows this caller sees linked at a many-to-many path. On the trusted
+     * plane for its fields: the hooks are the server's, and a caller may link
+     * through a relation they may not read.
+     */
+    private async linkedKeys(path: string, target: RuntimeTable, withDeleted: boolean): Promise<LinkedKey[]> {
         const primaryKeys = getPrimaryKeys(target, this.registry);
-        const rows = await this.dataService.getFetchService().fetchCollectionForRest(path, {
+        const rows = await withFieldViewer(undefined, () => this.dataService.getFetchService().fetchCollectionForRest(path, {
             withDeleted: withDeleted ? true : undefined,
             fields: primaryKeys.map(key => key.fieldName)
-        });
-        const removed = this.canonicalAddress(target, id);
-        return rows
-            .map(row => ({ row, address: deriveRowAddress(row, target, this.registry, primaryKeys) }))
-            .filter(({ address }) => address !== removed)
-            .map(({ row, address }) => primaryKeys.length === 1 ? row[primaryKeys[0].fieldName] : address);
+        }));
+        return rows.map(row => this.linkTo(target, deriveRowAddress(row, target, this.registry, primaryKeys), row));
+    }
+
+    private linkTo(target: RuntimeTable, address: string, row?: Record<string, unknown>): LinkedKey {
+        const primaryKeys = getPrimaryKeys(target, this.registry);
+        return {
+            address,
+            key: primaryKeys.length === 1 ? (row ?? parseIdValues(address, primaryKeys))[primaryKeys[0].fieldName] : address
+        };
     }
 
     /**
-     * Write what a save that is an {@link Unlink} changes, and answer the
+     * Write what a save that is a {@link LinkChange} changes, and answer the
      * parent's row: the columns its hooks and stamps set, then the link. A
      * hook that chose other links has its choice written, as in any save.
      */
-    private async saveUnlinked(
+    private async saveLinkChange(
         parent: RuntimeTable,
         id: string | number,
         values: Record<string, unknown>,
-        unlink: Unlink,
+        change: LinkChange,
         row: { reads: boolean; previous: Record<string, unknown> | undefined; onUnread: () => void }
     ): Promise<Record<string, unknown>> {
-        const { [unlink.relation]: links, ...columns } = values;
+        const { [change.relation]: links, ...columns } = values;
         let stored = row.previous;
-        if (JSON.stringify(links) !== unlink.links) {
+        if (JSON.stringify(links) !== change.links) {
             stored = await this.dataService.save(parent.slug, values, id);
         } else {
-            // A parent in the trash takes no edits, and still loses its links.
+            // A parent in the trash takes no edits, and its links still change.
             const edited = Object.values(columns).some(value => value !== undefined)
                 && (!resolveSoftDelete(parent) || await this.dataService.fetchOneForRest(parent.slug, id));
             if (edited) {
                 stored = await this.dataService.save(parent.slug, columns, id);
             }
-            await unlink.remove();
+            await change.write();
         }
         if (row.reads) {
-            // Read again: a trigger on the junction may have changed it. The
+            // Read again: a trigger on the junction may have changed it. An
             // unlink may also be what let this caller read it (someone leaving
             // a team), and then the row is as it was read before.
             const after = await this.dataService.getFetchService().fetchOneForRest(
@@ -3287,20 +3387,23 @@ export class PostgresBackendDriver implements DataDriver {
 
     async updateRelationPivot({ path, targetId, pivot }: UpdateRelationPivotProps): Promise<void> {
         this.assertWritable(path);
-        await oneAtATime(`save the link columns of "${path}"`, () => this.dataService.updateRelationPivot(path, targetId, pivot));
-        // The junction row itself is what changed. Under change capture the
-        // junction table's trigger reaches the subscribers of
-        // `<parent>/<id>/<relation>` — the same route a link or an unlink
-        // takes — and a notify here would only duplicate that frame. Without
-        // capture nothing else will: a live list of a post's tags never saw
-        // the edited link columns.
-        if (this.realtimeService.isCdcActive()) return;
-        const notification = { path, id: String(targetId), row: { _corabase_invalidated: true }, databaseId: undefined };
-        if (this._deferNotifications) {
-            this._pendingNotifications.push(notification);
-        } else {
-            await this.realtimeService.notifyUpdate(notification.path, notification.id, notification.row);
-        }
+        const hop = this.manyToManyHop(path);
+        // Refused there: only a many-to-many link has columns.
+        if (!hop) return this.dataService.updateRelationPivot(path, targetId, pivot);
+        // The link is the parent's, so this is a save of the parent, as
+        // `PATCH posts/1 {tags: [{ id: 5, _pivot: { … } }]}` is. Its events
+        // reach the live lists of `posts/1/tags` too (`childListNotifications`).
+        await this.undoneWhole(`save the link columns of "${path}"`, async driver => {
+            await driver.dataService.getPersistService().assertLinkEditable(path, targetId);
+            const address = this.canonicalAddress(hop.target, targetId);
+            const keys = parseIdValues(address, getPrimaryKeys(hop.target, this.registry));
+            await inWriteFrame(hop.parent.slug, "save", frame => driver.saveLinkInFrame(path, hop, frame, {
+                edit: links => links.map(link => link.address === address
+                    ? { address, key: { ...keys, [JUNCTION_PIVOT_KEY]: pivot } }
+                    : link),
+                write: () => driver.dataService.updateRelationPivot(path, targetId, pivot)
+            }));
+        });
     }
 
     async checkUniqueField(
