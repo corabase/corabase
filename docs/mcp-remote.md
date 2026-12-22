@@ -233,13 +233,23 @@ never seen the page. The rest of the policy follows from what the page is —
 `no-store` because the HTML embeds a signed authorization request, and
 `no-referrer` so the `client_id` and `state` do not travel onward.
 
-When the app's own frontend keeps a session in the same browser (the SDK's
-`rebase_auth` in `localStorage`, same origin), the screen offers "Signed in on
-this site as …": Allow then uses that session's access token, renewing it
-through `/auth/refresh` first when it has expired and writing the rotated pair
-back where the frontend reads it. Nothing is sent before the press. This is
-how an account that signs in only with Google or GitHub consents without a
-password.
+When the app's own frontend is signed in in the same browser, the screen offers
+"Signed in on this site as …", and Allow uses that session. This is how an
+account that signs in only with Google, GitHub or an email link consents without
+a password. The frontend keeps its session in one of two places:
+
+- **the HttpOnly refresh cookie**, the default. On load the page asks
+  `/auth/refresh` with `{ "probe": true }`, the request the SDK makes on every
+  load, on the same origin and under the same Web Lock. An account the person
+  signed out of while the server could not be reached (the SDK's
+  `corabase_signed_out`) is not offered.
+- **`corabase_auth` in `localStorage`** (`rebase_auth` from an SDK before the
+  rename). Nothing is sent before the press; an expired session is then renewed
+  in the body-token flow, and the rotated pair written back where the frontend
+  reads it.
+
+Allow grants as the account on the screen and no other. When a different one has
+signed in since, it is shown, and has to be allowed by a press of its own.
 
 The password never reaches this surface. The form posts to the existing
 `${basePath}/auth/login` — the same endpoint, password policy, rate limits and
@@ -291,11 +301,9 @@ thief, so both lose.
   grant keeps the roles it was consented with. A guest (anonymous) session
   cannot consent at all.
 - **The consent screen appears every time.** Consent is recorded but never read
-  to skip the screen: skipping needs to know who the user is at `GET /authorize`,
-  before they sign in, and the only thing available there is the refresh cookie —
-  reading it means rotating a refresh token on a GET, disturbing the user's real
-  session to save a click, and putting an auto-approval path on an endpoint any
-  site can navigate a browser to.
+  to skip the screen: that would put an auto-approval path on an endpoint any
+  site can navigate a browser to. The screen names the account the browser is
+  signed in with, and a person presses Allow.
 - **No server-initiated stream.** `GET /mcp` answers 405. Nothing here pushes
   messages, and an SSE stream that stays silent forever is worse than a refusal.
 - **`/mcp` has the data API's limits, per person.** It is mounted at the origin,
@@ -312,6 +320,9 @@ thief, so both lose.
 | `packages/server/src/mcp/oauth-metadata.test.ts` | The specification's rules as assertions — PKCE, redirect matching, canonical URIs |
 | `packages/server/test/mcp-token-separation.test.ts` | The session/MCP quarantine and audience binding |
 | `packages/server/test/mcp-oauth-flow.test.ts` | The handshake end to end, and its refusals |
+| `packages/server/test/mcp-client-redirects.test.ts` | Each client's own registration and redirect, through the whole flow |
+| `packages/server/test/mcp-consent-page.test.ts` | The page's own script: who is offered, and as whom it consents |
+| `packages/server/test/mcp-consent-cookie-session.test.ts` | Consenting in cookie mode, with the real client and auth routes |
 | `packages/server/test/mcp-revocation.test.ts` | Disconnecting, and who may do it |
 | `packages/server/test/mcp-hardening.test.ts` | Tampered tokens, malformed JSON-RPC, hostile tool inputs |
 | `packages/server/test/mcp-boot-wiring.test.ts` | `init.ts` — the four ways it declines to mount, and the one way it proceeds |

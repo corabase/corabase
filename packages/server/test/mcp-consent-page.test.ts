@@ -8,8 +8,8 @@
  * rendered as "[object Object]", an `MFA_REQUIRED` answer with no way forward),
  * and only running the script reaches them.
  */
-import vm from "node:vm";
 import { consentPageHeaders, formActionSource, renderConsentPage, type ConsentPageParams } from "../src/mcp/consent-page";
+import { mountConsentPage as mount, type ConsentPageOptions, type Responder } from "./helpers/consent-page-dom";
 
 const BASE: ConsentPageParams = {
     clientName: "Claude",
@@ -25,102 +25,6 @@ const BASE: ConsentPageParams = {
     redirectUri: "https://claude.ai/api/mcp/auth_callback",
     nonce: "n1"
 };
-
-interface FakeElement {
-    id: string;
-    value: string;
-    textContent: string;
-    hidden: boolean;
-    disabled: boolean;
-    required: boolean;
-    submitted: number;
-    listeners: Record<string, Array<(event: { preventDefault(): void }) => void>>;
-    addEventListener(type: string, fn: (event: { preventDefault(): void }) => void): void;
-    removeAttribute(name: string): void;
-    setAttribute(name: string, value: string): void;
-    focus(): void;
-    submit(): void;
-}
-
-interface FetchCall { url: string; headers: Record<string, string>; body: Record<string, unknown> }
-type Responder = (call: FetchCall) => { status: number; body: unknown } | { status: number; text: string };
-
-/**
- * Mount the page's script against a stand-in DOM built from the page's own ids.
- * No answer arrives before `held` resolves.
- */
-function mount(html: string, respond: Responder, storage?: Map<string, string>, held?: Promise<unknown>) {
-    const elements = new Map<string, FakeElement>();
-    for (const match of html.matchAll(/<[a-z]+\b([^>]*)>/g)) {
-        const attrs = match[1];
-        const id = /\sid="([^"]+)"/.exec(attrs)?.[1];
-        if (!id) continue;
-        const value = /\svalue="([^"]*)"/.exec(attrs)?.[1] ?? "";
-        const el: FakeElement = {
-            id,
-            value,
-            textContent: "",
-            hidden: /\shidden(\s|$|>)/.test(attrs + ">"),
-            disabled: false,
-            required: /\srequired(\s|$|>)/.test(attrs + ">"),
-            submitted: 0,
-            listeners: {},
-            addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
-            removeAttribute(name) { if (name === "required") this.required = false; if (name === "hidden") this.hidden = false; },
-            setAttribute(name) { if (name === "required") this.required = true; if (name === "hidden") this.hidden = true; },
-            focus() {},
-            submit() { this.submitted++; }
-        };
-        elements.set(id, el);
-    }
-
-    const calls: FetchCall[] = [];
-    const fetch = async (url: string, init: { headers?: Record<string, string>; body?: string }) => {
-        const call = { url, headers: init.headers ?? {}, body: init.body ? JSON.parse(init.body) : {} };
-        calls.push(call);
-        await held;
-        const answer = respond(call);
-        return {
-            ok: answer.status >= 200 && answer.status < 300,
-            status: answer.status,
-            json: async () => {
-                if ("text" in answer) throw new SyntaxError(`Unexpected token '<', "${answer.text}" is not valid JSON`);
-                return answer.body;
-            }
-        };
-    };
-
-    const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)?.[1];
-    if (!script) throw new Error("no inline script in the page");
-    const document = {
-        getElementById(id: string) {
-            const el = elements.get(id);
-            if (!el) throw new Error(`the script asked for #${id}, which the page does not have`);
-            return el;
-        }
-    };
-    const localStorage = storage && {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => { storage.set(key, value); },
-        removeItem: (key: string) => { storage.delete(key); }
-    };
-    vm.runInNewContext(script, { document, fetch, JSON, Promise, Error, setTimeout, Date, ...(localStorage && { localStorage }) });
-
-    const el = (id: string) => elements.get(id)!;
-    return {
-        el,
-        calls,
-        async submit() {
-            let prevented = false;
-            for (const fn of el("consent").listeners.submit ?? []) fn({ preventDefault() { prevented = true; } });
-            await new Promise(resolve => setTimeout(resolve, 20));
-            return prevented;
-        },
-        click(id: string) {
-            for (const fn of el(id).listeners.click ?? []) fn({ preventDefault() {} });
-        }
-    };
-}
 
 const SIGNED_IN = { status: 200, body: { user: { uid: "u1" }, tokens: { accessToken: "session-token" } } };
 
@@ -349,6 +253,27 @@ describe("consent page: someone signed in to this app in this browser", () => {
         expect(storage.get("rebase_auth")).toBe(stale);
     });
 
+    it("renews in the body-token flow, so a refresh cookie beside it is not read", async () => {
+        const page = mount(renderConsentPage(BASE), () => ({ status: 200, body: { tokens: { accessToken: "renewed" } } }),
+            session({ expiresAt: Date.now() - 1000 }));
+        await page.submit();
+        expect(page.calls[0].headers["x-corabase-auth-flow"]).toBe("json");
+    });
+
+    it("asks again when another account has signed in there since, and leaves its session alone", async () => {
+        const storage = session();
+        const page = mount(renderConsentPage(BASE), () => SIGNED_IN, storage);
+        const other = JSON.stringify({ accessToken: "t2", refreshToken: "r2", expiresAt: Date.now() + 3_600_000, user: { email: "other@example.com" } });
+        storage.set("rebase_auth", other);
+        await page.submit();
+        expect([page.el("consent").submitted, page.el("current_email").textContent]).toEqual([0, "other@example.com"]);
+        expect(page.el("error").textContent).toMatch(/has changed/);
+        expect(storage.get("rebase_auth")).toBe(other);
+
+        await page.submit();
+        expect([page.el("consent").submitted, page.el("session_token").value]).toEqual([1, "t2"]);
+    });
+
     it("falls back to signing in here when the session cannot be renewed", async () => {
         const page = mount(renderConsentPage(BASE),
             () => ({ status: 401, body: { error: { message: "Invalid", code: "INVALID_TOKEN" } } }),
@@ -390,7 +315,7 @@ describe("consent page: someone signed in to this app in this browser", () => {
         let answerRenewal = () => {};
         const page = mount(renderConsentPage(BASE), () => ({
             status: 200, body: { tokens: { accessToken: "renewed", refreshToken: "rotated" } }
-        }), session({ expiresAt: Date.now() - 1000 }), new Promise(resolve => { answerRenewal = () => resolve(undefined); }));
+        }), session({ expiresAt: Date.now() - 1000 }), { held: new Promise(resolve => { answerRenewal = () => resolve(undefined); }) });
         await page.submit();
         page.click("other");
         expect(page.el("allow").disabled).toBe(false);
@@ -403,7 +328,7 @@ describe("consent page: someone signed in to this app in this browser", () => {
     it("keeps Deny a denial when a sign-in is answered after it, and Allow an approval after a Deny", async () => {
         let answer = () => {};
         const page = mount(renderConsentPage(BASE), () => SIGNED_IN, undefined,
-            new Promise(resolve => { answer = () => resolve(undefined); }));
+            { held: new Promise(resolve => { answer = () => resolve(undefined); }) });
         await page.submit();
         page.click("deny");
         answer();
@@ -417,6 +342,7 @@ describe("consent page: someone signed in to this app in this browser", () => {
     it("is not offered a stored value that is not a session", async () => {
         for (const raw of ["not json", JSON.stringify({ accessToken: "t" }), JSON.stringify(null)]) {
             const page = mount(renderConsentPage(BASE), () => SIGNED_IN, new Map([["rebase_auth", raw]]));
+            await page.ready();
             expect(page.el("current").hidden).toBe(true);
             expect(page.el("signin").hidden).toBe(false);
         }
@@ -425,6 +351,133 @@ describe("consent page: someone signed in to this app in this browser", () => {
     it("shows the email as text, never as markup", async () => {
         const page = mount(renderConsentPage(BASE), () => SIGNED_IN, session({ user: { email: "<img src=x onerror=alert(1)>" } }));
         expect(page.el("current_email").textContent).toBe("<img src=x onerror=alert(1)>");
+    });
+});
+
+describe("consent page: someone signed in through the refresh cookie", () => {
+    const jwt = (claims: Record<string, unknown>) => `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`;
+    const session = (uid: string, overrides: { sid?: string; expiresIn?: number; user?: Record<string, unknown> } = {}) => ({
+        status: 200,
+        body: {
+            user: { uid, email: `${uid}@example.com`, ...overrides.user },
+            tokens: {
+                accessToken: jwt({ uid, sid: overrides.sid ?? `s-${uid}` }),
+                refreshToken: "",
+                accessTokenExpiresAt: Date.now() + (overrides.expiresIn ?? 3_600_000)
+            }
+        }
+    });
+    const uidOf = (token: string) => token ? JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).uid : null;
+
+    it("asks as the SDK does, on this origin, and offers the account the answer names", async () => {
+        const page = mount(renderConsentPage(BASE), () => SIGNED_IN, undefined, { probe: () => session("ada") });
+        // Until the answer is in, neither the form nor an account can be pressed.
+        expect([page.el("checking").hidden, page.el("signin").hidden, page.el("current").hidden, page.el("allow").disabled])
+            .toEqual([false, true, true, true]);
+        await page.ready();
+        expect(page.probes).toMatchObject([{ url: "/api/auth/refresh", body: { probe: true }, init: { credentials: "same-origin", mode: "same-origin", keepalive: true } }]);
+        expect([page.el("checking").hidden, page.el("signin").hidden, page.el("current").hidden, page.el("allow").disabled])
+            .toEqual([true, true, false, false]);
+        expect(page.el("current_email").textContent).toBe("ada@example.com");
+        expect(page.el("email").required).toBe(false);
+        // Nothing is granted by looking.
+        expect(page.el("consent").submitted).toBe(0);
+
+        await page.submit();
+        expect(uidOf(page.el("session_token").value)).toBe("ada");
+        expect(page.el("consent").submitted).toBe(1);
+        expect(page.calls).toEqual([]);
+    });
+
+    it("shows the form when nobody is signed in, or the answer cannot be used", async () => {
+        const answers: Array<{ status: number; body: unknown } | { status: number; text: string }> = [
+            { status: 204, body: null },
+            { status: 401, body: { error: { code: "SESSION_REVOKED", message: "x" } } },
+            { status: 404, text: "<html>" },
+            // A server that could not load the user, a guest, an account with no address to show.
+            { status: 200, body: { tokens: { accessToken: jwt({ uid: "ada" }) } } },
+            session("guest", { user: { isAnonymous: true } }),
+            session("ada", { user: { email: null } })
+        ];
+        for (const answer of answers) {
+            const page = mount(renderConsentPage(BASE), () => SIGNED_IN, undefined, { probe: () => answer });
+            await page.ready();
+            expect([page.el("current").hidden, page.el("signin").hidden, page.el("email").required, page.el("allow").disabled])
+                .toEqual([true, false, true, false]);
+        }
+    });
+
+    it("does not offer the session a sign-out has yet to reach the server for", async () => {
+        const offered = async (signedOut: string, sid: string) => {
+            const page = mount(renderConsentPage(BASE), () => SIGNED_IN, new Map([["corabase_signed_out", signedOut]]),
+                { probe: () => session("ada", { sid }) });
+            await page.ready();
+            return !page.el("current").hidden;
+        };
+        expect(await offered("s1", "s1")).toBe(false);
+        expect(await offered("unknown", "s1")).toBe(false);
+        // Signed in again since, from an app this storage does not reach.
+        expect(await offered("s1", "s2")).toBe(true);
+    });
+
+    it("does not use a session signed out of after it was shown", async () => {
+        const storage = new Map<string, string>();
+        const page = mount(renderConsentPage(BASE), () => SIGNED_IN, storage, { probe: () => session("ada", { sid: "s1" }) });
+        await page.ready();
+        storage.set("corabase_signed_out", "s1");
+        await page.submit();
+        expect(page.el("consent").submitted).toBe(0);
+        expect(page.el("signin").hidden).toBe(false);
+        expect(page.el("error").textContent).toContain("Sign in below");
+    });
+
+    it("consents only as the account on the screen when the cookie has changed hands", async () => {
+        // The access token shown is still good: it is ada's, whatever the cookie is now.
+        let who = "ada";
+        const held = mount(renderConsentPage(BASE), () => SIGNED_IN, undefined, { probe: () => session(who) });
+        await held.ready();
+        who = "bob";
+        await held.submit();
+        expect([held.el("current_email").textContent, uidOf(held.el("session_token").value)]).toEqual(["ada@example.com", "ada"]);
+
+        // It has expired, and the cookie renews bob's: bob is shown, and asked.
+        who = "ada";
+        const expired = mount(renderConsentPage(BASE), () => SIGNED_IN, undefined, { probe: () => session(who, { expiresIn: 1000 }) });
+        await expired.ready();
+        who = "bob";
+        await expired.submit();
+        expect(expired.el("consent").submitted).toBe(0);
+        expect(expired.el("current_email").textContent).toBe("bob@example.com");
+        expect(expired.el("error").textContent).toMatch(/has changed/);
+    });
+
+    it("asks under the lock the SDK refreshes under, and without it when it cannot be had", async () => {
+        const names: string[] = [];
+        const offered = async (locks: ConsentPageOptions["locks"]) => {
+            const page = mount(renderConsentPage(BASE), () => SIGNED_IN, undefined, { probe: () => session("ada"), locks });
+            await page.ready();
+            return [page.probes.length, page.el("current_email").textContent];
+        };
+        expect(await offered({ request: async (name, _options, work) => { names.push(name); return work(); } })).toEqual([1, "ada@example.com"]);
+        expect(names).toEqual(["corabase-auth-refresh"]);
+        expect(await offered({ request: async () => { throw new DOMException("Aborted", "AbortError"); } })).toEqual([1, "ada@example.com"]);
+    });
+
+    it("drops a slow answer rather than take the form from someone typing", async () => {
+        jest.useFakeTimers();
+        try {
+            let answer = () => {};
+            const page = mount(renderConsentPage(BASE), () => SIGNED_IN, undefined, {
+                probe: () => session("ada"), probeHeld: new Promise(resolve => { answer = () => resolve(undefined); })
+            });
+            await jest.advanceTimersByTimeAsync(8000);
+            expect(page.el("signin").hidden).toBe(false);
+            answer();
+            await jest.advanceTimersByTimeAsync(10);
+            expect([page.el("signin").hidden, page.el("current").hidden]).toEqual([false, true]);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 });
 
