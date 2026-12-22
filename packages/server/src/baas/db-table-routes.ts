@@ -11,10 +11,11 @@ import {
     isRecord,
     quoteIdent
 } from "./db-sql-guards";
-import { readCatalogColumns, readCatalogRelation, readTableDetails, relationRef, type CatalogColumn } from "./db-table-catalog";
+import { readCatalogColumns, readCatalogRelation, readRowColumns, readTableDetails, relationRef, type RowColumn } from "./db-table-catalog";
 import {
     buildCountQuery,
     buildDelete,
+    buildFitCheck,
     buildInsert,
     buildRowsQuery,
     buildUpdate,
@@ -23,7 +24,8 @@ import {
     MAX_PAGE_SIZE,
     parseRowFilters,
     parseRowValues,
-    primaryKeyColumns
+    primaryKeyColumns,
+    valuesToFit
 } from "./db-table-rows";
 
 export type RunStatements = (
@@ -64,10 +66,10 @@ function identList(raw: unknown, label: string): string[] {
  */
 export function mountTableRoutes(router: Hono<HonoEnv>, { admin, runStatements }: TableRoutesDeps): void {
 
-    const requireColumns = async (schema: string, table: string): Promise<CatalogColumn[]> => {
+    const requireColumns = async (schema: string, table: string): Promise<RowColumn[]> => {
         const relation = await readCatalogRelation(admin, schema, table);
         if (!relation) throw ApiError.notFound(`Relation ${schema}.${table} does not exist.`);
-        return readCatalogColumns(admin, schema, table);
+        return readRowColumns(admin, schema, table, await readCatalogColumns(admin, schema, table));
     };
 
     const runRowQuery = async (sql: string, params: unknown[]): Promise<Record<string, unknown>[]> => {
@@ -75,6 +77,32 @@ export function mountTableRoutes(router: Hono<HonoEnv>, { admin, runStatements }
             return await admin.executeSql(sql, { params });
         } catch (error) {
             throw ddlRefusal(error);
+        }
+    };
+
+    /** Refuse a write holding a value its column would cut, pad or round. */
+    const requireFit = async (columns: readonly RowColumn[], rows: readonly Record<string, string | null>[]): Promise<void> => {
+        const shown = (value: unknown) => {
+            const quoted = JSON.stringify(String(value));
+            return quoted.length > 100 ? `${quoted.slice(0, 99)}…` : quoted;
+        };
+        for (const { column, values } of valuesToFit(columns, rows)) {
+            const check = buildFitCheck(column, values);
+            const [changed] = await admin.executeSql(check.sql, { params: check.params }).catch((error: unknown) => {
+                const refusal = ddlRefusal(error);
+                throw refusal instanceof ApiError
+                    ? new ApiError(refusal.statusCode, refusal.code, `Column "${column.name}": ${refusal.message}`, refusal.details, true)
+                    : refusal;
+            });
+            if (changed) {
+                throw new ApiError(
+                    400,
+                    "INVALID_INPUT",
+                    `Column "${column.name}" is ${column.type} and cannot hold ${shown(changed.value)}: it would be stored as ${shown(changed.kept)}. Nothing was written.`,
+                    undefined,
+                    true
+                );
+            }
         }
     };
 
@@ -214,6 +242,8 @@ export function mountTableRoutes(router: Hono<HonoEnv>, { admin, runStatements }
         const relation = await readCatalogRelation(admin, schema, table);
         if (!relation) throw ApiError.notFound(`Relation ${schema}.${table} does not exist.`);
         const columns = await readCatalogColumns(admin, schema, table);
+        const rowColumns = await readRowColumns(admin, schema, table, columns);
+        const { kind } = relation;
         const filters = parseRowFilters(c.req.query("filters"), columns);
         const orderBy = c.req.query("orderBy") || undefined;
         const direction = c.req.query("direction") === "desc" ? "desc" : "asc";
@@ -230,7 +260,7 @@ export function mountTableRoutes(router: Hono<HonoEnv>, { admin, runStatements }
                 async pull(controller) {
                     if (finished) return;
                     try {
-                        const page = buildRowsQuery({ schema, table, columns, filters, orderBy, direction, limit: MAX_PAGE_SIZE, offset });
+                        const page = buildRowsQuery({ schema, table, columns: rowColumns, kind, filters, orderBy, direction, limit: MAX_PAGE_SIZE, offset, everyPage: true });
                         const rows = await admin.executeSql(page.sql, { params: page.params });
                         offset += rows.length;
                         if (rows.length > 0) {
@@ -261,14 +291,15 @@ export function mountTableRoutes(router: Hono<HonoEnv>, { admin, runStatements }
         const page = buildRowsQuery({
             schema,
             table,
-            columns,
+            columns: rowColumns,
+            kind,
             filters,
             orderBy,
             direction,
             limit: Number.isFinite(limit) ? limit : 100,
             offset: Number.isFinite(offset) ? offset : 0
         });
-        const counted = buildCountQuery({ schema, table, columns, filters });
+        const counted = buildCountQuery({ schema, table, columns: rowColumns, filters });
         const [rows, countRows] = await Promise.all([
             runRowQuery(page.sql, page.params),
             runRowQuery(counted.sql, counted.params)
@@ -308,6 +339,7 @@ export function mountTableRoutes(router: Hono<HonoEnv>, { admin, runStatements }
         if (!Array.isArray(body.rows)) throw ApiError.badRequest("`rows` must be a list of rows.", "INVALID_INPUT");
         const rows = body.rows.map((row, index) => parseRowValues(row, `rows[${index}]`));
         const insert = buildInsert(schema, table, columns, rows);
+        await requireFit(columns, rows);
         const inserted = await runRowQuery(insert.sql, insert.params);
         return c.json({ rows: inserted }, 201);
     });
@@ -317,13 +349,9 @@ export function mountTableRoutes(router: Hono<HonoEnv>, { admin, runStatements }
         const body = await readBody(c, "row update");
         const schema = assertSchema(body.schema);
         const columns = await requireColumns(schema, table);
-        const update = buildUpdate(
-            schema,
-            table,
-            columns,
-            parseRowValues(body.key, "key"),
-            parseRowValues(body.values, "values")
-        );
+        const values = parseRowValues(body.values, "values");
+        const update = buildUpdate(schema, table, columns, parseRowValues(body.key, "key"), values);
+        await requireFit(columns, [values]);
         const updated = await runRowQuery(update.sql, update.params);
         if (updated.length === 0) throw ApiError.notFound("No row matches that key; it may have been deleted.");
         return c.json({ row: updated[0] });

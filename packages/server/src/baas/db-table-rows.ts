@@ -1,13 +1,16 @@
 import { ApiError } from "../api/errors";
-import type { CatalogColumn } from "./db-table-catalog";
+import type { CatalogColumn, RelationKind, RowColumn } from "./db-table-catalog";
 import { relationRef } from "./db-table-catalog";
 import { isRecord, quoteIdent } from "./db-sql-guards";
 
 /**
  * SQL for the Studio row browser, built from a relation's catalog columns.
  *
- * Every value travels as text and is cast to the column's own type
- * (`CAST($n AS <format_type>)`), and every value is read back as `::text`.
+ * Every value travels as text and is cast to the column's own type, and every
+ * value is read back as `::text`. The cast leaves the type's modifier out:
+ * `CAST('abcdefgh' AS varchar(5))` is `abcde` without an error, so a value
+ * written would be cut and a key sent would name another row. A write that the
+ * column could only hold changed is refused ({@link buildFitCheck}).
  * That is how a database tool edits a row without losing anything: a
  * `bigint` past 2^53, a `numeric(30,10)`, a `timestamptz` with its offset and
  * a `bytea` all round-trip through the same text Postgres prints. Column
@@ -30,12 +33,19 @@ export interface RowFilter {
 export interface RowsQueryInput {
     schema: string;
     table: string;
-    columns: readonly CatalogColumn[];
+    columns: readonly RowColumn[];
+    kind: RelationKind;
     filters: readonly RowFilter[];
     orderBy?: string;
     direction?: "asc" | "desc";
     limit: number;
     offset: number;
+    /**
+     * The pages are read one after another to the end, so they need an order
+     * even when none was asked for. A single page does without: sorting a
+     * table that has no key means reading all of it.
+     */
+    everyPage?: boolean;
 }
 
 export interface BuiltQuery {
@@ -58,7 +68,7 @@ function comparesAsText(column: CatalogColumn): boolean {
     return column.udt === "json" || column.udt === "xml";
 }
 
-function columnByName(columns: readonly CatalogColumn[], name: unknown, label: string): CatalogColumn {
+function columnByName<C extends CatalogColumn>(columns: readonly C[], name: unknown, label: string): C {
     const column = typeof name === "string" ? columns.find(candidate => candidate.name === name) : undefined;
     if (!column) {
         throw ApiError.badRequest(`${label} "${String(name ?? "")}" is not a column of this table.`, "INVALID_INPUT");
@@ -120,7 +130,7 @@ const COMPARATORS: Record<"eq" | "neq" | "lt" | "lte" | "gt" | "gte", string> = 
 
 export function buildWhere(
     filters: readonly RowFilter[],
-    columns: readonly CatalogColumn[],
+    columns: readonly RowColumn[],
     params: unknown[]
 ): string {
     const clauses = filters.map(filter => {
@@ -145,36 +155,56 @@ export function buildWhere(
                 const placeholder = next(values);
                 return asText
                     ? `${ident}::text = ANY(CAST(${placeholder} AS text[]))`
-                    : `${ident} = ANY(CAST(CAST(${placeholder} AS text[]) AS ${column.type}[]))`;
+                    : `${ident} = ANY(CAST(CAST(${placeholder} AS text[]) AS ${column.compareAs}[]))`;
             }
             default: {
                 const operator = COMPARATORS[filter.op];
                 const placeholder = next(filter.value);
                 return asText
                     ? `${ident}::text ${operator} ${placeholder}`
-                    : `${ident} ${operator} CAST(${placeholder} AS ${column.type})`;
+                    : `${ident} ${operator} CAST(${placeholder} AS ${column.compareAs})`;
             }
         }
     });
     return clauses.length > 0 ? ` WHERE ${clauses.join(" AND ")}` : "";
 }
 
-/** One page of rows, ordered by the chosen column, then by the primary key so pages never overlap. */
+/** The relation's name in the page query, so `ORDER BY` reads its columns and not the `::text` output of the same name. */
+const ROW = quoteIdent("_corabase_row");
+
+/** What tells apart two rows of a relation with no primary key. */
+const ROW_IDENTITY: Record<RelationKind, string[]> = {
+    table: [`${ROW}.ctid`],
+    materialized_view: [`${ROW}.ctid`],
+    partitioned_table: [`${ROW}.tableoid`, `${ROW}.ctid`],
+    view: [`${ROW}::text`],
+    foreign_table: [`${ROW}::text`]
+};
+
+/**
+ * One page of rows, ordered by the chosen column, then by the primary key so
+ * pages never overlap — or, without one, by where the row is.
+ */
 export function buildRowsQuery(input: RowsQueryInput): BuiltQuery {
     const params: unknown[] = [];
     const where = buildWhere(input.filters, input.columns, params);
     const order: string[] = [];
     if (input.orderBy) {
         const column = columnByName(input.columns, input.orderBy, "orderBy");
-        order.push(`${quoteIdent(column.name)} ${input.direction === "desc" ? "DESC" : "ASC"} NULLS LAST`);
+        const value = `${ROW}.${quoteIdent(column.name)}${column.sortable ? "" : "::text"}`;
+        order.push(`${value} ${input.direction === "desc" ? "DESC" : "ASC"} NULLS LAST`);
     }
-    for (const column of input.columns) {
-        if (column.primaryKey && column.name !== input.orderBy) order.push(`${quoteIdent(column.name)} ASC`);
+    const key = primaryKeyColumns(input.columns);
+    for (const column of key) {
+        if (column.name !== input.orderBy) order.push(`${ROW}.${quoteIdent(column.name)} ASC`);
     }
+    // A view with no order asked for keeps the one it is written with.
+    const ownOrder = input.kind === "view" || input.kind === "foreign_table";
+    if (key.length === 0 && (input.orderBy || (input.everyPage && !ownOrder))) order.push(...ROW_IDENTITY[input.kind]);
     const limit = Math.max(1, Math.min(MAX_PAGE_SIZE, Math.floor(input.limit)));
     const offset = Math.max(0, Math.floor(input.offset));
     params.push(limit, offset);
-    const sql = `SELECT ${selectList(input.columns)} FROM ${relationRef(input.schema, input.table)}${where}`
+    const sql = `SELECT ${selectList(input.columns)} FROM ${relationRef(input.schema, input.table)} AS ${ROW}${where}`
         + `${order.length > 0 ? ` ORDER BY ${order.join(", ")}` : ""}`
         + ` LIMIT $${params.length - 1} OFFSET $${params.length}`;
     return { sql, params };
@@ -185,7 +215,7 @@ export function buildRowsQuery(input: RowsQueryInput): BuiltQuery {
  * limit means "more than that": the caller shows the planner's estimate
  * instead of scanning a large table to the end.
  */
-export function buildCountQuery(input: Omit<RowsQueryInput, "limit" | "offset" | "orderBy" | "direction">): BuiltQuery {
+export function buildCountQuery(input: Omit<RowsQueryInput, "kind" | "limit" | "offset" | "orderBy" | "direction" | "everyPage">): BuiltQuery {
     const params: unknown[] = [];
     const where = buildWhere(input.filters, input.columns, params);
     params.push(EXACT_COUNT_LIMIT + 1);
@@ -195,7 +225,7 @@ export function buildCountQuery(input: Omit<RowsQueryInput, "limit" | "offset" |
     };
 }
 
-function writableColumn(columns: readonly CatalogColumn[], name: string, label: string): CatalogColumn {
+function writableColumn(columns: readonly RowColumn[], name: string, label: string): RowColumn {
     const column = columnByName(columns, name, label);
     if (column.generated) {
         throw ApiError.badRequest(`Column "${column.name}" is generated and cannot be written.`, "INVALID_INPUT");
@@ -213,22 +243,22 @@ export function parseRowValues(raw: unknown, label: string): Record<string, stri
     return values;
 }
 
-export function primaryKeyColumns(columns: readonly CatalogColumn[]): CatalogColumn[] {
+export function primaryKeyColumns<C extends CatalogColumn>(columns: readonly C[]): C[] {
     return columns.filter(column => column.primaryKey);
 }
 
-function keyClause(key: Record<string, string | null>, pk: readonly CatalogColumn[], params: unknown[]): string {
+function keyClause(key: Record<string, string | null>, pk: readonly RowColumn[], params: unknown[]): string {
     return pk.map(column => {
         const value = key[column.name];
         if (value === undefined || value === null) {
             throw ApiError.badRequest(`The row key is missing primary key column "${column.name}".`, "INVALID_INPUT");
         }
         params.push(value);
-        return `${quoteIdent(column.name)} = CAST($${params.length} AS ${column.type})`;
+        return `${quoteIdent(column.name)} = CAST($${params.length} AS ${column.compareAs})`;
     }).join(" AND ");
 }
 
-function requirePrimaryKey(columns: readonly CatalogColumn[]): CatalogColumn[] {
+function requirePrimaryKey(columns: readonly RowColumn[]): RowColumn[] {
     const pk = primaryKeyColumns(columns);
     if (pk.length === 0) {
         throw ApiError.badRequest(
@@ -240,13 +270,43 @@ function requirePrimaryKey(columns: readonly CatalogColumn[]): CatalogColumn[] {
 }
 
 /**
+ * The first of `values` that `column` could only hold changed, with what it
+ * would become. Postgres rounds a number or a time to the column's precision
+ * on its own, and a cast cuts a string, so neither can be left to the write.
+ * `now` is a moment, not a value somebody typed to the microsecond.
+ */
+export function buildFitCheck(column: RowColumn, values: readonly string[]): BuiltQuery {
+    const kept = `CAST(CAST(v AS ${column.type}) AS ${column.compareAs})`;
+    return {
+        sql: `SELECT v AS value, ${kept}::text AS kept FROM unnest(CAST($1 AS text[])) AS given(v)`
+            + ` WHERE v !~* '^\\s*now\\s*$' AND CAST(v AS ${column.compareAs}) IS DISTINCT FROM ${kept} LIMIT 1`,
+        params: [[...values]]
+    };
+}
+
+/** The values of `rows` to check with {@link buildFitCheck}, by column. */
+export function valuesToFit(
+    columns: readonly RowColumn[],
+    rows: readonly Record<string, string | null>[]
+): { column: RowColumn; values: string[] }[] {
+    return columns.filter(column => column.limited).flatMap(column => {
+        const values = new Set<string>();
+        for (const row of rows) {
+            const value = row[column.name];
+            if (typeof value === "string") values.add(value);
+        }
+        return values.size > 0 ? [{ column, values: [...values] }] : [];
+    });
+}
+
+/**
  * One multi-row INSERT, so a batch lands whole or not at all. A column a row
  * leaves out takes its default (`DEFAULT`), not NULL.
  */
 export function buildInsert(
     schema: string,
     table: string,
-    columns: readonly CatalogColumn[],
+    columns: readonly RowColumn[],
     rows: readonly Record<string, string | null>[]
 ): BuiltQuery {
     if (rows.length === 0) throw ApiError.badRequest("`rows` must contain at least one row.", "INVALID_INPUT");
@@ -266,7 +326,7 @@ export function buildInsert(
     const tuples = rows.map(row => `(${targets.map(column => {
         if (!(column.name in row)) return "DEFAULT";
         params.push(row[column.name]);
-        return `CAST($${params.length} AS ${column.type})`;
+        return `CAST($${params.length} AS ${column.writeAs})`;
     }).join(", ")})`);
     return {
         sql: `INSERT INTO ${target} (${targets.map(column => quoteIdent(column.name)).join(", ")}) VALUES ${tuples.join(", ")} RETURNING ${selectList(columns)}`,
@@ -277,7 +337,7 @@ export function buildInsert(
 export function buildUpdate(
     schema: string,
     table: string,
-    columns: readonly CatalogColumn[],
+    columns: readonly RowColumn[],
     key: Record<string, string | null>,
     values: Record<string, string | null>
 ): BuiltQuery {
@@ -288,7 +348,7 @@ export function buildUpdate(
     const sets = entries.map(([name, value]) => {
         const column = writableColumn(columns, name, "Column");
         params.push(value);
-        return `${quoteIdent(column.name)} = CAST($${params.length} AS ${column.type})`;
+        return `${quoteIdent(column.name)} = CAST($${params.length} AS ${column.writeAs})`;
     });
     const where = keyClause(key, pk, params);
     return {
@@ -300,7 +360,7 @@ export function buildUpdate(
 export function buildDelete(
     schema: string,
     table: string,
-    columns: readonly CatalogColumn[],
+    columns: readonly RowColumn[],
     keys: readonly Record<string, string | null>[]
 ): BuiltQuery {
     const pk = requirePrimaryKey(columns);

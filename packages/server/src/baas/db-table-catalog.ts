@@ -222,6 +222,47 @@ const COLUMNS_SQL = `
      WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped
      ORDER BY a.attnum`;
 
+/**
+ * What each column's values are cast to and sorted by. `walk` goes from the
+ * column's type through its domains and its array to the built-in type that
+ * holds the values, with the modifier (`(5)`, `(10,2)`) met on the way.
+ *
+ * `format_type(…, -1)` and not `NULL`: with -1 a `char(5)` is `bpchar` and a
+ * `bit(4)` is `"bit"`, where `character` and `bit` would mean one character.
+ */
+const VALUE_TYPES_SQL = `
+    WITH RECURSIVE walk AS (
+        SELECT a.attnum, a.attname, a.atttypid, a.atttypid AS typ, a.atttypmod AS typmod, false AS in_array, 0 AS depth
+          FROM pg_attribute a
+         WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped
+        UNION ALL
+        SELECT w.attnum, w.attname, w.atttypid,
+               CASE WHEN t.typtype = 'd' THEN t.typbasetype ELSE item.oid END,
+               CASE WHEN t.typtype = 'd' AND w.typmod = -1 THEN t.typtypmod ELSE w.typmod END,
+               w.in_array OR t.typtype <> 'd',
+               w.depth + 1
+          FROM walk w
+          JOIN pg_type t ON t.oid = w.typ
+          LEFT JOIN pg_type item ON item.typarray = t.oid
+         WHERE t.typtype = 'd' OR item.oid IS NOT NULL
+    )
+    SELECT DISTINCT ON (w.attnum)
+           w.attname AS name,
+           format_type(w.atttypid, -1) AS write_as,
+           format_type(w.typ, -1) || CASE WHEN w.in_array THEN '[]' ELSE '' END AS compare_as,
+           (w.typmod <> -1 AND w.typ IN (
+               'pg_catalog.varchar'::regtype, 'pg_catalog.bpchar'::regtype, 'pg_catalog.bit'::regtype, 'pg_catalog.varbit'::regtype,
+               'pg_catalog.numeric'::regtype, 'pg_catalog.timestamp'::regtype, 'pg_catalog.timestamptz'::regtype,
+               'pg_catalog.time'::regtype, 'pg_catalog.timetz'::regtype, 'pg_catalog.interval'::regtype
+           )) AS limited,
+           NOT w.in_array AND (t.typcategory IN ('B', 'D', 'E', 'I', 'N', 'R', 'S', 'T', 'V') OR EXISTS (
+               SELECT 1 FROM pg_opclass o JOIN pg_am am ON am.oid = o.opcmethod
+                WHERE am.amname = 'btree' AND o.opcdefault AND o.opcintype = w.typ
+           )) AS sortable
+      FROM walk w
+      JOIN pg_type t ON t.oid = w.typ
+     ORDER BY w.attnum, w.depth DESC`;
+
 const RELATION_SQL = `
     SELECT n.nspname AS schema_name, c.relname AS name, c.relkind AS relkind,
            pg_get_userbyid(c.relowner) AS owner,
@@ -354,6 +395,33 @@ export async function readCatalogColumns(admin: SQLAdmin, schema: string, table:
         primaryKey: row.is_pk === true,
         comment: textOrNull(row.comment)
     }));
+}
+
+/** A column with what the row browser needs to know of its values. */
+export interface RowColumn extends CatalogColumn {
+    /** The type a value is cast to when written: the column's own, without its modifier. */
+    writeAs: string;
+    /** The type a value is compared as: past any domain, without a modifier. */
+    compareAs: string;
+    /** A cast to the column's type can change a value: `varchar(5)` cuts it, `numeric(6,2)` rounds it. */
+    limited: boolean;
+    /** The type has an order of its own. Arrays and `json` sort as text. */
+    sortable: boolean;
+}
+
+export async function readRowColumns(admin: SQLAdmin, schema: string, table: string, columns: readonly CatalogColumn[]): Promise<RowColumn[]> {
+    const rows = await admin.executeSql(VALUE_TYPES_SQL, { params: [relationRef(schema, table)] });
+    const byName = new Map(rows.map(row => [text(row.name), row]));
+    return columns.map(column => {
+        const row = byName.get(column.name);
+        return {
+            ...column,
+            writeAs: textOrNull(row?.write_as) ?? column.type,
+            compareAs: textOrNull(row?.compare_as) ?? column.type,
+            limited: row?.limited === true,
+            sortable: row?.sortable === true
+        };
+    });
 }
 
 export async function readCatalogRelation(admin: SQLAdmin, schema: string, table: string): Promise<CatalogRelation | null> {
