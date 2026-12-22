@@ -387,6 +387,10 @@ function isFieldRefusal(error: unknown): boolean {
     return error.status === 400 || error.status === 403 || error.status === 422;
 }
 
+/** How long the server asked to be left alone, when it said. */
+const retryAfterMs = (error: unknown): number | undefined =>
+    error instanceof CorabaseApiError && error.retryAfterSeconds !== undefined ? error.retryAfterSeconds * 1_000 : undefined;
+
 /**
  * `value` with every occurrence of `from` replaced by `to`, walking plain
  * objects and arrays — and whether anything was replaced.
@@ -3459,6 +3463,7 @@ data: u.data as AnyRow })),
                         continue;
                     }
                     const [op] = claimed;
+                    const tooSoon = op.retryAt !== undefined && Date.now() < op.retryAt;
                     try {
                         await this.replay(op, ticket);
                     } catch (error) {
@@ -3490,7 +3495,8 @@ data: u.data as AnyRow })),
                             if (this.isCurrent(ticket)) this.patchStatus({ lastError: op.lastError });
                             break;
                         }
-                        op.attempts = (op.attempts ?? 0) + 1;
+                        const deferred = isRetryableError(error);
+                        if (!(deferred && tooSoon)) op.attempts = (op.attempts ?? 0) + 1;
                         // A key the server is still holding gets a longer
                         // budget than a busy server does. The claim outlives
                         // the request that took it — the process was killed
@@ -3502,12 +3508,16 @@ data: u.data as AnyRow })),
                         const limit = isIdempotencyInProgressError(error)
                             ? Math.max(this.maxRetries, IN_PROGRESS_MIN_RETRIES)
                             : this.maxRetries;
-                        if (isRetryableError(error) && op.attempts < limit) {
+                        if (deferred && (op.attempts ?? 0) < limit) {
                             // The server is busy, not unhappy. Keep the op — and
                             // its place in line, since later writes may depend on
-                            // it — and come back after a backoff.
+                            // it — and come back after a backoff, or when the
+                            // server said to: five attempts in half a minute
+                            // are five refusals from a limit of one minute.
+                            const wait = retryAfterMs(error);
+                            op.retryAt = wait === undefined ? undefined : Date.now() + wait;
                             await this.saveOutcome(op, ticket);
-                            this.connectivity.deferRetry();
+                            this.connectivity.deferRetry(wait);
                             this.patchStatus({ lastError: op.lastError });
                             break;
                         }
@@ -3895,7 +3905,7 @@ data: u.data as AnyRow })),
 
     /** Record how the last attempt at a write went, for the next one to count on. */
     private saveOutcome(op: PendingMutation, ticket: ScopeTicket): Promise<void> {
-        return this.amend(op, ticket, (stored) => ({ ...stored, attempts: op.attempts, lastError: op.lastError }));
+        return this.amend(op, ticket, (stored) => ({ ...stored, attempts: op.attempts, lastError: op.lastError, retryAt: op.retryAt }));
     }
 
     /**

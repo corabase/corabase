@@ -127,6 +127,12 @@ export interface PendingMutation {
     attempts?: number;
     /** The last replay failure's message, when there was one. */
     lastError?: string;
+    /**
+     * When the server that deferred this write said to send it again
+     * (`Retry-After`), in milliseconds since the epoch. Sent before then and
+     * deferred again, it has not used up an attempt.
+     */
+    retryAt?: number;
     /** Local state to restore if the server rejects this mutation. */
     rollback?: MutationRollback;
     /**

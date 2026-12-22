@@ -239,11 +239,12 @@ export class ConnectivityMonitor {
     /**
      * Back off and try again later without claiming the connection is gone.
      * This is what a 429 or a 503 deserves — the server answered, so the app
-     * is demonstrably online; it just should not hammer.
+     * is demonstrably online; it just should not hammer. `atLeastMs` is how
+     * long it asked for, when it did.
      */
-    deferRetry(): void {
+    deferRetry(atLeastMs = 0): void {
         const jitter = 0.8 + Math.random() * 0.4;
-        this.retryAt = this.now() + this.backoffMs * jitter;
+        this.retryAt = this.now() + Math.max(this.backoffMs * jitter, atLeastMs);
         const delay = Math.max(0, this.retryAt - this.now());
         this.backoffMs = Math.min(this.maxBackoffMs, this.backoffMs * 2);
         this.scheduleRetry(delay);
