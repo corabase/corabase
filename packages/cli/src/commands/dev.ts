@@ -1243,6 +1243,20 @@ export function mcpBannerLines(mcpUrl: string, lines: ReadonlyArray<readonly [st
     ];
 }
 
+/** What the backend logs when it serves no table, so no data API. */
+export const NO_TABLES_MARKER = /No tables to serve/;
+
+/**
+ * The headless banner's line about the API's docs, from what the backend said
+ * of itself: no tables, a mounted Swagger UI, or tables with the UI off. A URL
+ * that answers 404 reads as a broken install, and so does no reason at all.
+ */
+export function docsBannerLine({ api, swaggerPath, noTables }: { api: string; swaggerPath: string | null; noTables: boolean }): [string, string] {
+    if (noTables) return ["  ", "(no tables served yet, so no data API and no docs)"];
+    if (swaggerPath) return ["➜ Swagger:  ", `${api}${swaggerPath}`];
+    return ["  ", "(Swagger UI is off: CORABASE_ENABLE_SWAGGER=true in .env turns it on)"];
+}
+
 /** The "MCP mounted" line, wherever its URL comes from. */
 export const MCP_MOUNTED_MARKER = /MCP endpoint mounted at /;
 
@@ -1728,6 +1742,8 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
      * not name a URL that answers 404.
      */
     let swaggerPath: string | null = null;
+    /** Whether the backend's current run said it serves no tables. */
+    let noTablesServed = false;
     /** The backend's `MCP endpoint mounted at …` line, once it printed one. */
     let mcpMountedLine: string | null = null;
 
@@ -1752,18 +1768,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             if (declaresStaticApp && mcpUrl) lines.push(...mcpBannerLines(mcpUrl, lines));
 
             if (!declaresStaticApp) {
-                // Only when it is actually mounted. A project with no tables
-                // yet mounts no data API and no Swagger, and printing a URL
-                // that 404s is worse than printing nothing — the reader spends
-                // the next ten minutes deciding whether their install is
-                // broken. The backend says which; this reads its own child.
-                if (swaggerPath) {
-                    lines.push(["➜ Swagger:  ", `${api}${swaggerPath}`]);
-                } else {
-                    // Say why, in the box the reader is actually looking at.
-                    // "No docs" with no reason reads as a broken install.
-                    lines.push(["  ", "(no tables served yet, so no data API and no docs)"]);
-                }
+                lines.push(docsBannerLine({ api, swaggerPath, noTables: noTablesServed }));
                 if (mcpUrl) lines.push(...mcpBannerLines(mcpUrl, lines));
                 if (managedConnectionString) {
                     lines.push(["", ""]);
@@ -2382,6 +2387,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             if (!WATCHER_RESTART_MARKER.test(stripAnsi(line))) return;
             backendAnnounced = false;
             backendDownReported = false;
+            noTablesServed = false;
             armReadyDeadline(`The backend did not come back up after ${readySeconds}s.`);
         };
 
@@ -2451,6 +2457,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             const cleanLine = stripAnsi(line);
             const swaggerMatch = cleanLine.match(/Swagger UI available.*"path":"([^"]+)"/);
             if (swaggerMatch) swaggerPath = swaggerMatch[1];
+            if (NO_TABLES_MARKER.test(cleanLine)) noTablesServed = true;
             if (MCP_MOUNTED_MARKER.test(cleanLine)) mcpMountedLine = cleanLine;
 
             const serverMatch = cleanLine.match(/Server running at http:\/\/(?:localhost|127\.0\.0\.1):(\d+)/);

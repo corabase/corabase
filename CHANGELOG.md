@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- **`cora dev` on a headless project no longer says no tables are served when only the Swagger UI is off.** The banner took a missing Swagger UI, which is the default, for a missing table. It now says there are no tables only when the backend reports that, and otherwise names the setting that turns the UI on.
 - **`cora doctor` and a refused `cora db push` name fixes that exist in a tables project.** A primary-key mismatch said to mark the property with `isId`, and a NOT NULL refusal said to write `validation: { required: true }` or `defaultValue`, which `defineTable` does not have. They now say `.primaryKey()`, `.notNull()` and `col.text().notNull().default("…")`.
 - **`cora db push | generate | migrate --database ""` is refused.** An empty key, which is what `--database "$DB_KEY"` becomes when the variable is unset, ran the command on the default database. It now stops like an unknown key does, lists the declared databases, and runs nothing.
 - **`cora doctor` and `cora schema stale` see a change on a line that holds a URL.** The comparison of `schema.generated.ts` with the tables dropped everything after a `//`, inside strings too, so a column whose default is `'https://…'` could change its default, gain `.notNull()` or anything else on that line, and the file still read as in sync. The same held for an enum label added after one containing `//`.
