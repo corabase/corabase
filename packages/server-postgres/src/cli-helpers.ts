@@ -1188,6 +1188,15 @@ export interface ExistingTable {
     partitioned?: boolean;
 }
 
+/** Throws when the project declares a view this server cannot create. See `schema/server-version.ts`. */
+export async function refuseUnsupportedViews(databaseUrl: string, schemaDir: string): Promise<void> {
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const { assertViewsSupported } = await import("./schema/server-version");
+    const { views } = planSchema(await tablesIn(schemaDir));
+    if (views.length === 0) return;
+    await withAppClient(databaseUrl, client => assertViewsSupported({ query: async (text) => ({ rows: (await client.query(text)).rows }) }, views));
+}
+
 /** The partitioned tables of the database a push manages, as `schema.table`. */
 export async function readPartitionedTables(databaseUrl: string, schemaDir: string): Promise<string[]> {
     const declared = await getTableIncludes(schemaDir);
@@ -1563,6 +1572,7 @@ export async function giveScratchTypes(devDatabaseUrl: string, types: readonly S
     const { scratchTypesSetupSql } = await import("./schema/scratch-types");
     const { Client } = await import("pg");
     const client = new Client({ connectionString: devDatabaseUrl });
+    client.on("error", () => undefined);
     const label = (type: ScratchType): string => `${type.kind} ${type.name}`;
     const reasonOf = (err: unknown): string => err instanceof Error ? err.message : String(err);
     const given: ScratchType[] = [];
@@ -1599,6 +1609,7 @@ export async function takeScratchTypesBack(devDatabaseUrl: string): Promise<void
     const { SCRATCH_TYPES_TEARDOWN_SQL } = await import("./schema/scratch-types");
     const { Client } = await import("pg");
     const client = new Client({ connectionString: devDatabaseUrl });
+    client.on("error", () => undefined);
     try {
         await client.connect();
         await client.query(SCRATCH_TYPES_TEARDOWN_SQL);
@@ -1608,7 +1619,6 @@ export async function takeScratchTypesBack(devDatabaseUrl: string): Promise<void
         await client.end().catch(() => undefined);
     }
 }
-    client.on("error", () => undefined);
 
 /** The tables declared with `defineAuthTable`, as `schema.table`. */
 export async function authTablesIn(schemaDir: string): Promise<string[]> {
