@@ -84,6 +84,16 @@ export function optionalNumericEnvVar<T extends z.ZodType<number | undefined>>(s
 }
 
 /**
+ * An optional URL, where an empty value means unset: `S3_ENDPOINT=` left empty
+ * in a `.env` is not a malformed URL. Only the empty string: some of these are
+ * also read straight from `process.env`, where spaces would count as a value.
+ * The outer `optional()` keeps the key optional in the schema's type.
+ */
+export function optionalUrlEnvVar() {
+    return z.preprocess(value => value === "" ? undefined : value, z.string().url().optional()).optional();
+}
+
+/**
  * Helper to determine if a string is a localhost or loopback address/URL.
  */
 function isLocalhostOrLoopback(value: string): boolean {
@@ -151,7 +161,7 @@ export const corabaseEnvSchema = z.object({
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
     PORT: numericEnvVar("PORT", 3001),
     DATABASE_URL: z.string().url("DATABASE_URL must be a valid URL"),
-    ADMIN_CONNECTION_STRING: z.string().url().optional(),
+    ADMIN_CONNECTION_STRING: optionalUrlEnvVar(),
     JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters long"),
     /**
      * PEM private key for signing access tokens asymmetrically, so anything
@@ -192,8 +202,8 @@ export const corabaseEnvSchema = z.object({
     DB_POOL_MAX: numericEnvVar("DB_POOL_MAX", 20),
     DB_POOL_IDLE_TIMEOUT: numericEnvVar("DB_POOL_IDLE_TIMEOUT", 30000),
     DB_POOL_CONNECT_TIMEOUT: numericEnvVar("DB_POOL_CONNECT_TIMEOUT", 10000),
-    DATABASE_DIRECT_URL: z.string().url().optional(),
-    DATABASE_READ_URL: z.string().url().optional(),
+    DATABASE_DIRECT_URL: optionalUrlEnvVar(),
+    DATABASE_READ_URL: optionalUrlEnvVar(),
     // DATABASE_URL goes through a transaction-mode pooler (PgBouncer): session
     // work moves to DATABASE_DIRECT_URL, which becomes required, and the pool
     // sets search_path and statement_timeout per transaction.
@@ -210,15 +220,15 @@ export const corabaseEnvSchema = z.object({
     // config code ever runs.
     // `platform`: a prefix the hosting platform owns, reached through its
     // storage broker (PlatformStorageController). Set by the platform.
-    STORAGE_TYPE: z.enum(["local", "s3", "gcs", "platform"]).default("local"),
-    STORAGE_BROKER_URL: z.string().url().optional(),
+    STORAGE_TYPE: z.preprocess(blankIsUnset, z.enum(["local", "s3", "gcs", "platform"]).default("local")),
+    STORAGE_BROKER_URL: optionalUrlEnvVar(),
     STORAGE_BROKER_PROJECT: z.string().optional(),
     STORAGE_PATH: z.string().optional(),
     S3_BUCKET: z.string().optional(),
     S3_REGION: z.string().optional(),
     S3_ACCESS_KEY_ID: z.string().optional(),
     S3_SECRET_ACCESS_KEY: z.string().optional(),
-    S3_ENDPOINT: z.string().url().optional(),
+    S3_ENDPOINT: optionalUrlEnvVar(),
     S3_FORCE_PATH_STYLE: optionalBoolString,
     // The GCS counterparts of the S3 set above. Without them `STORAGE_TYPE=gcs`
     // validated but there was no way to say *which* bucket, so an app whose

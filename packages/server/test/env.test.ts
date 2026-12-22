@@ -1,4 +1,6 @@
 import { loadEnv } from "../src/env";
+import { loadBootEnv } from "../src/boot/env";
+import { backupStorageFromEnv } from "../src/backup/backup-storage";
 import { z } from "zod";
 import type { z as TenantZ } from "zod-4-5";
 
@@ -221,6 +223,33 @@ describe("loadEnv numeric variables", () => {
             process.env[name] = blank;
             expect(loadEnv()[name]).toBe(fallback);
         }
+    });
+
+    it.each([
+        "ADMIN_CONNECTION_STRING", "DATABASE_DIRECT_URL", "DATABASE_READ_URL", "STORAGE_BROKER_URL", "S3_ENDPOINT"
+    ] as const)("reads an empty %s as unset, and still refuses one that is not a URL", (name) => {
+        process.env[name] = "";
+        expect(loadEnv()[name]).toBeUndefined();
+        process.env[name] = "not a url";
+        expect(() => loadEnv()).toThrow(name);
+    });
+
+    it("reads an empty CORABASE_PUBLIC_URL as unset", () => {
+        process.env.CORABASE_PUBLIC_URL = "";
+        expect(loadBootEnv().CORABASE_PUBLIC_URL).toBeUndefined();
+    });
+
+    it("reads a blank STORAGE_TYPE as unset, taking its default", () => {
+        process.env.STORAGE_TYPE = "";
+        expect(loadEnv().STORAGE_TYPE).toBe("local");
+    });
+
+    it("reads backups from AWS when S3_ENDPOINT is empty", async () => {
+        const storage = backupStorageFromEnv(
+            { kind: "s3", bucket: "backups", prefix: "" },
+            { S3_ACCESS_KEY_ID: "id", S3_SECRET_ACCESS_KEY: "secret", S3_REGION: "eu-west-1", S3_ENDPOINT: "" }
+        );
+        expect(storage.storageLocation?.()).toBe("s3:aws/backups");
     });
 
     it("keeps an explicit PORT=0, which asks the OS for a free port", () => {
