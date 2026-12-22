@@ -187,13 +187,13 @@ const DATABASE_STATES: ReadonlyMap<string, DatabaseState> = new Map([
         retryAfter: 30
     }],
     ["55P03", {
-        code: "DB_LOCK_TIMEOUT",
+        code: "DATABASE_LOCK_TIMEOUT",
         message: "The database could not lock what this request needs in time: something else is holding it. Retry shortly.",
         advice: "A long transaction or a schema change holds the lock; `pg_locks` names it.",
         retryAfter: 2
     }],
     ["57014", {
-        code: "DB_STATEMENT_TIMEOUT",
+        code: "DATABASE_STATEMENT_TIMEOUT",
         message: "The database stopped this request's statement before it finished, because it ran for too long or was cancelled. " +
             "Nothing was stored. Retry shortly; if it keeps happening, ask for less at a time.",
         advice: "`statement_timeout` ended it, or somebody cancelled it. If one query does this every time, it needs an index or a smaller page.",

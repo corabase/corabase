@@ -128,8 +128,8 @@ describe("a database that is up and cannot take the write", () => {
 
     it.each([
         ["out of disk", "53100", "DATABASE_DISK_FULL"],
-        ["a lock not given up in time", "55P03", "DB_LOCK_TIMEOUT"],
-        ["a statement stopped for running too long", "57014", "DB_STATEMENT_TIMEOUT"]
+        ["a lock not given up in time", "55P03", "DATABASE_LOCK_TIMEOUT"],
+        ["a statement stopped for running too long", "57014", "DATABASE_STATEMENT_TIMEOUT"]
     ])("%s: a 503 with a code of its own, and nothing of the database's text", async (_name, sqlState, code) => {
         const answer = await send("POST", "/api/data/notes", { title: sqlState });
         expect(answer).toMatchObject({ status: 503, code, retry: true });

@@ -165,10 +165,10 @@ export function databaseStateRefusal(error: unknown): ApiError | undefined {
             return new ApiError(503, "DATABASE_DISK_FULL",
                 "The database has no disk space left, so this request was not served. It works again once space is freed.");
         case "55P03":
-            return new ApiError(503, "DB_LOCK_TIMEOUT",
+            return new ApiError(503, "DATABASE_LOCK_TIMEOUT",
                 "The database could not lock what this request needs in time: something else is holding it. Retry shortly.");
         case "57014":
-            return new ApiError(503, "DB_STATEMENT_TIMEOUT",
+            return new ApiError(503, "DATABASE_STATEMENT_TIMEOUT",
                 "The database stopped this request's statement before it finished, because it ran for too long or was cancelled. " +
                 "Nothing was stored. Retry shortly; if it keeps happening, ask for less at a time.");
         default:
