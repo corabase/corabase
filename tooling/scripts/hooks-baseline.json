@@ -1,5 +1,4 @@
 {
-  "packages/app/src/components/common/useDataTableController.tsx::React Hook useEffect has a missing dependency: 'defaultFilter'. Either include it or remove the dependency array.": 1,
   "packages/app/src/components/common/useDataTableController.tsx::React Hook useEffect has a missing dependency: 'lastWrittenListStateRef'. Either include it or remove the dependency array.": 1,
   "packages/app/src/components/common/useDataTableController.tsx::React Hook useEffect has missing dependencies: 'collection', 'context', and 'sortBy'. Either include them or remove the dependency array.": 1,
   "packages/app/src/components/common/useDataTableController.tsx::React Hook useMemo has a missing dependency: 'checkFilterCombination'. Either include it or remove the dependency array.": 1,
@@ -48,7 +47,6 @@
   "packages/cms/src/components/EditViewBinding.tsx::React Hook useEffect has a missing dependency: 'selectedTab'. Either include it or remove the dependency array.": 1,
   "packages/cms/src/components/EntityPreviewBinding.tsx::React Hook useEffect has a missing dependency: 'dataClient'. Either include it or remove the dependency array.": 1,
   "packages/cms/src/components/HomePage/ContentHomePage.tsx::React Hook useEffect has a missing dependency: 'breadcrumbs'. Either include it or remove the dependency array.": 1,
-  "packages/cms/src/components/ReferenceTable/SelectionTableBinding.tsx::React Hook useEffect has a missing dependency: 'onMultipleEntitiesSelected'. Either include it or remove the dependency array. If 'onMultipleEntitiesSelected' changes too often, find the parent component that defines it and wrap that definition in useCallback.": 1,
   "packages/cms/src/components/ReferenceTable/SelectionTableBinding.tsx::React Hook useEffect has a missing dependency: 'selectionController'. Either include it or remove the dependency array.": 1,
   "packages/cms/src/components/ReferenceWidget.tsx::React Hook useCallback has missing dependencies: 'multiselect', 'onMultipleEntitiesSelected', and 'onSingleEntitySelected'. Either include them or remove the dependency array.": 1,
   "packages/cms/src/components/ReferenceWidget.tsx::React Hook useMemo has a missing dependency: 'collectionRegistryController'. Either include it or remove the dependency array.": 1,

@@ -57,6 +57,7 @@ export const TableMultipleRelationFieldInternal = React.memo(
 
         const onMultipleEntitiesSelected = useCallback((entities: AdminRow<any>[]) => {
             updateValue(keepHeld(value, entities, getRelationFrom));
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- `value` is `internalValue`, or a new empty array on every render
         }, [updateValue, internalValue]);
 
         const selectedEntityIds = value.map((ref) => ref.id);

@@ -228,6 +228,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
         }
 
         setSearchString(urlSearchString);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a sync runs when the URL moves; the column types and the default are only read then
     }, [location.search, updateUrl, fixedFilter, checkFilterCombination, sortInternal]);
 
     useUpdateUrl(filterValues, sortBy, searchString, updateUrl, lastWrittenListStateRef);

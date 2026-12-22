@@ -39,7 +39,7 @@ test("an upgrade page documents the version it upgrades to; other pages are not 
     assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/docs/upgrading/0-30-to-0-31.mdx", 1), "0.31");
     assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/de/docs/upgrading/0-30-to-0-31-by-hand.mdx", 1), "0.31");
     assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/docs/upgrading/0-30-to-0-31-imports.mdx", 1), "0.31");
-    assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/docs/upgrading/0-42-to-next.mdx", 1), null);
+    assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/docs/upgrading/0-43-to-next.mdx", 1), null);
     assert.equal(historicalVersionOf(ROOT, "website/src/content/docs/docs/schema/index.md", 1), null);
 });
 

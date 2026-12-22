@@ -255,6 +255,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
         if (!pickedRef.current || !multiselect) return;
         reportedRef.current.push(JSON.stringify(idsOf(selectedEntities)));
         onMultipleEntitiesSelected?.(selectedEntities);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports a selection once, when it changes; a new callback is not a new pick
     }, [selectedEntities]);
 
     // The controller the rows' checkboxes tick.
@@ -273,6 +274,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
     // By value: most call sites hand a new array on every render.
     const heldIds = useMemo(
         () => (selectedEntityIdsProp ?? []).filter(id => id !== undefined && id !== null && id !== ""),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- compared by value: most callers hand a new array on every render
         [JSON.stringify(selectedEntityIdsProp)]);
 
     /**
@@ -296,6 +298,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
                 entities: heldIds.map((id): AdminRow<any> => byId.get(String(id)) ?? unreadRow(id, path, collection))
             };
         });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- opens on new ids only; the controller is a new object after every pick
     }, [path, heldIds]);
 
     /**

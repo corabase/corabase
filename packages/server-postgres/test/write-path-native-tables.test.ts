@@ -272,6 +272,15 @@ describe("the write path over defineTable tables", () => {
             expect(written().orgId).toBe("globex");
         });
 
+        it.each([
+            ["a bypass role", testUser({ uid: "user-1", roles: ["admin"] })],
+            ["the service key", testUser({ uid: "service", roles: ["admin"] })]
+        ])("refuses a create sending an empty tenant by %s, which NOT NULL would store", async (_, caller) => {
+            await expect(setup(caller).save({ path: "projects", values: { name: "p", orgId: "" }, status: "new" }))
+                .rejects.toMatchObject({ statusCode: 400, code: "TENANT_REQUIRED" });
+            expect(saveSpy).not.toHaveBeenCalled();
+        });
+
         it("refuses an update that moves a row to another tenant", async () => {
             const driver = setup(member);
             jest.spyOn(driver.dataService.getFetchService(), "fetchOneForRest")

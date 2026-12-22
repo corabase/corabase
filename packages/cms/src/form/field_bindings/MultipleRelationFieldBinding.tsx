@@ -70,6 +70,7 @@ export function MultipleRelationFieldBinding({
 
     const onMultipleEntitiesSelected = useCallback((entities: AdminRow<Record<string, unknown>>[]) => {
         setValue(keepHeld(value, entities, getRelationFrom));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `value` is `valueProp`, or a new empty array on every render
     }, [setValue, valueProp]);
 
     const referenceDialogController = useEntitySelectionDialog({

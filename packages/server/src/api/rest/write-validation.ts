@@ -1022,8 +1022,8 @@ function isCallerSupplied(column: ColumnDescriptor): boolean {
  * (`authorId`) or the relation (`author`). Both put the same value in the same
  * column.
  *
- * A create may leave its tenant out: the driver stamps the caller's, or
- * answers `TENANT_REQUIRED` when there is not exactly one to stamp.
+ * A create may leave its tenant out or empty: the driver stamps the caller's,
+ * or answers `TENANT_REQUIRED` when there is not exactly one to stamp.
  */
 function collectMissingRequired(
     values: Record<string, unknown>,
@@ -1052,8 +1052,6 @@ function collectMissingRequired(
         return value !== undefined && value !== null;
     };
 
-    // Left out, the tenant is the driver's to fill or to refuse with
-    // `TENANT_REQUIRED` (`resolveTenantWrite`): only it knows the caller's.
     const tenantField = tenantOf(table)?.field;
 
     for (const column of table.columns) {
@@ -1065,7 +1063,7 @@ function collectMissingRequired(
         const sentEmpty = isTextColumnType(column.type) && values[key] === "";
         if (!sentEmpty) {
             if (!create) continue;
-            if (key === tenantField || !isCallerSupplied(column)) continue;
+            if (!isCallerSupplied(column)) continue;
             if (supplied(key)) continue;
             const alias = relationAlias.get(key);
             if (alias && supplied(alias)) continue;

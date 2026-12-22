@@ -1,0 +1,517 @@
+---
+sourceHash: d24d6bc05ad4418f
+slug: de/docs/upgrading/0-42-to-0-43
+title: Upgrade von 0.42 auf 0.43
+sidebar_label: 0.42 → 0.43
+description: Die Breaking Changes, die 0.43 für eine App auf 0.42 mit sich bringt – jeder als veraltet markierte Name ist entfernt, die Entity- und Record-Namen des Admin-Panels sind Row-Namen, Komponenten-Overrides sind Slots, die CLI gibt JSON nur auf Anforderung aus, und jede Filtergruppe in einer Anfrage wird angewendet.
+---
+
+# Upgrade von 0.42 → 0.43
+
+0.43 legt die öffentliche API im Vorfeld von 1.0 fest, daher sind das meiste
+Umbenennungen. Führen Sie zuerst `cora upgrade` aus: Es schreibt die
+mechanischen davon um (Abschnitte 170, 192 und 193) und listet auf, was es
+nicht konnte.
+
+---
+
+## 153. Storage-Referenzen werden als corabase-storage: geschrieben, und STORAGE_REFERENCE_SCHEME entfällt
+
+**Wen das betrifft:** Code, der `STORAGE_REFERENCE_SCHEME` aus
+`@corabase/client` importiert oder Storage-Referenzen in Texten findet, indem er
+selbst nach der Zeichenkette `rebase-storage:` sucht.
+
+**Was sich geändert hat:** `storageReference()` schreibt
+`corabase-storage:posts/cover.png`, wo es vorher
+`rebase-storage:posts/cover.png` schrieb, und der Editor des Admin-Panels
+speichert neue Bilder auf diese Weise. `STORAGE_REFERENCE_SCHEME`, das das alte
+Schema benannte, wird nicht mehr exportiert;
+`CORABASE_STORAGE_REFERENCE_SCHEME` benennt das jetzt geschriebene. Jede
+Lesestelle in Corabase akzeptiert weiterhin beide Schemata. Zuvor gespeicherter
+Text wird also weiterhin aufgelöst, und nichts schreibt ihn um.
+
+**Das Symptom, das Sie sehen würden:** ein Compile-Fehler beim Import oder eine
+eigene Prüfung, die auf `rebase-storage:` passt und eine nach dem Upgrade
+geschriebene Referenz übersieht.
+
+**Was zu tun ist:** Prüfen Sie einen Wert mit `isStorageReference`, finden Sie
+Referenzen in Texten mit `storageTargetsInText` und parsen Sie eine mit
+`parseStorageReference`. Alle drei akzeptieren beide Schemata:
+
+```typescript
+import { isStorageReference, parseStorageReference } from "@corabase/client";
+
+if (isStorageReference(src)) {
+    const target = parseStorageReference(src); // { key, storageId? }
+}
+```
+
+---
+
+## 154. Jeder veraltete Name und jede veraltete Option ist entfernt
+
+**Wen das betrifft:** Code, der noch einen `Rebase*`-Namen aus der Zeit vor der
+Umbenennung importiert, `rebase` aus `backend` oder aus dem Kontext einer
+Funktion oder eines Cron-Jobs liest oder eine der unten aufgeführten veralteten
+APIs verwendet. Ein Projekt, das den alten Namen nur im Wire-Protokoll, in
+Umgebungsvariablen oder in Dateien begegnet, ist nicht betroffen:
+`REBASE_*`-Variablen, `rebase.json`, das Binary `rebase`, `x-rebase-*`-Header,
+`rebase_*`-MCP-Tool-Namen und `rebase-storage:`-Referenzen werden während der
+gesamten 1.x-Reihe weiterhin gelesen.
+
+**Was sich geändert hat:** Jeder mit `@deprecated` markierte Export, jede Prop,
+Option und jedes Member ist entfernt. `cora upgrade` verschiebt den Paket-Scope
+von `@rebasepro/*` nach `@corabase/*`, benennt aber keine Bezeichner um. Ein
+Projekt, das nach diesem Schritt die alten Namen behalten hat, hat sie also
+noch.
+
+**Das Symptom, das Sie sehen würden:** ein Compile-Fehler, der den fehlenden
+Export oder die fehlende Eigenschaft nennt, etwa `Module '"@corabase/server"' has no exported member
+'initializeRebaseBackend'` oder `Property 'rebase' does not exist`. In reinem
+JavaScript `undefined is not a function`, wo der alte Name aufgerufen wird.
+
+**Was zu tun ist:** Benennen Sie jeden um. Jeder `Rebase*`-Name ist dasselbe
+unter seiner `Corabase*`-Schreibweise; das CHANGELOG listet alle 147 auf. Die
+gängigen und die APIs, deren Ersatz eine andere Form hat:
+
+{/* <!-- docs-verify: ignore --> the names this table lists as removed do not exist any more */}
+| Entfernt | Verwenden Sie |
+|---|---|
+| `Rebase`, `RebaseProps` (`@corabase/app`) | `Corabase`, `CorabaseProps` |
+| `RebaseCMS`, `RebaseShell` (`@corabase/cms`) | `CorabaseCMS`, `CorabaseShell` |
+| `rebaseBackendGuard` (`@corabase/app/vitePlugin`) | `corabaseBackendGuard` |
+| `createRebaseClient`, `RebaseClient` | `createCorabaseClient`, `CorabaseClient` |
+| `initializeRebaseBackend`, `createRebaseBackend` | `initializeCorabaseBackend`, `createCorabaseBackend` |
+| `rebase` (das Server-Singleton), `backend.rebase`, `ctx.rebase`, `CronJobContext.rebase` | `corabase` |
+| `RebasePlugin`, `RebaseContext` (`@corabase/cms-types`) | `CorabasePlugin`, `CorabaseContext` |
+| `REBASE_SCHEMA`, `REBASE_USER_ROLE` | `CORABASE_SCHEMA`, `CORABASE_USER_ROLE` |
+| `loadFunctionsFromDirectory`, `loadFunctionsWithDiagnostics` | `loadFunctions(dir, { onSkip })` |
+| `loadCronJobsFromDirectory`, `loadCronJobsWithDiagnostics` | `loadCrons` mit `declareCrons` |
+| `bucket({ prefix })` | ein eigener Bucket je Quelle (`S3_BUCKET__<KEY>`, `GCS_BUCKET__<KEY>`, `STORAGE_PATH__<KEY>`) oder der Ordner im `storagePath` der Property |
+| `mountRoutes` auf einem Driver oder Bootstrapper | eine Route-Factory, die die App mountet |
+| `client.ws.setAuthTokenGetter()` | `client.setAuthTokenGetter()` |
+| `hooks.modifyCollectionAsync`, `lifecycle.onCollectionChange` auf einem Plugin | `hooks.modifyCollection`; abonnieren Sie aus `lifecycle.onMount` |
+| `useBuildEffectiveRoleController` | nichts: `<Corabase>` baut ihn; lesen Sie ihn mit `useEffectiveRoleController` |
+| `EntityFormPanel` und sein `entityId`, `entity` von `onSaved` | `RowForm` mit `id`, `row` und `id` von `onSaved` |
+| `<CollectionPanel path="…">`, `<CollectionPanel sort>` | `collection`, `orderBy` |
+| `entityId` in Side-Panel-Props, in Props von `dynamicProps`-Buildern und in `UploadedFileContext`; `onUpdate` des Side-Panels | `id`; `onSaved` |
+| `CollectionView` und seine Typen (`@corabase/ui`), `useCollectionDataController`, `createStaticDataController`, `mapPropertyToConfig`, `mapPropertiesToConfigs` (`@corabase/cms`) | `CollectionPanel` aus `@corabase/cms` |
+| `InsightsProvider`, `useInsightsEngine`, `InsightWidget`, `InsightsRow`, `InsightsScorecardView` und der Rest der Engine von `@corabase/plugin-insights` | `useInsightData`, dargestellt mit `KpiTile`, `KpiGrid` oder `KpiReadout` aus `@corabase/ui` |
+| `rebaseEdits` (`@corabase/forms`) | `replayEdits` |
+| `excludesRebaseSchema` (`@corabase/server-postgres`) | `excludesCorabaseSchema` |
+| `rewriteRebaseRlsFunctions`, `usesRebaseRlsFunctions` (`@corabase/types`) | `rewriteLegacySchemaRlsFunctions`, `usesLegacySchemaRlsFunctions` |
+
+Was die alten Namen noch liest und bis wann, steht unter [Kompatibilität](/docs/compatibility/#namen-aus-der-zeit-vor-der-umbenennung);
+das [Changelog](/docs/changelog/) listet jeden entfernten Namen auf. Um zu finden, was noch übrig ist, durchsuchen Sie das Projekt nach der alten Schreibweise:
+
+```bash
+grep -rnE "\bRebase[A-Z]?[A-Za-z]*\b|\brebase\b|loadFunctionsFromDirectory|loadCronJobsFromDirectory|EntityFormPanel" --include="*.ts" --include="*.tsx" src backend frontend
+```
+
+---
+
+## 155. Der Agent-Bericht von rls-check lässt remediation.rebase weg
+
+**Wen das betrifft:** ein Skript oder CI-Schritt, der `rls-check --format agent`
+liest und die Corabase-Regel aus `remediation.rebase` übernimmt.
+
+**Was sich geändert hat:** Die Remediation jedes Befunds enthielt dasselbe
+Objekt zweimal, als `remediation.corabase` und, unter dem Namen aus der Zeit vor
+der Umbenennung, als `remediation.rebase`. Nur `remediation.corabase` ist
+geblieben, und die `formatVersion` des Berichts ist `3`. `--json` ist
+unverändert.
+
+**Das Symptom, das Sie sehen würden:** `remediation.rebase` ist `undefined`,
+sodass ein Skript, das die Regel daraus ausgibt oder anwendet, nichts findet.
+
+**Was zu tun ist:** Lesen Sie `remediation.corabase` (seine Felder `rls`,
+`snippet`, `applicable` und `note` enthalten, was `remediation.rebase` enthielt)
+und akzeptieren Sie `formatVersion` 3, falls Sie sie prüfen.
+
+---
+
+## 156. callerScopes entfällt, und die Auth-Guards sind eine einzige Implementierung
+
+**Wen das betrifft:** Code, der `callerScopes` aus `@corabase/server`
+importiert; eine Route in Ihrer eigenen Hono-App, die mit `requireAdmin` aus
+`@corabase/server` ohne vorangestelltes `requireAuth` abgesichert ist; und ein
+Prozess ohne Backend und ohne `configureJwt()`, der Routen absichert, die kein
+Corabase-Router aufgelöst hat.
+
+**Was sich geändert hat:** `requireAuth`, `requireAdmin`, `requireRole`,
+`requireScope` und `hasScope` aus `@corabase/server` und aus
+`@corabase/server/functions` sind jetzt dieselben Funktionen. Wo ein
+Corabase-Router den Aufrufer aufgelöst hat, lesen sie diese Identität. Wo keiner
+das getan hat, verifizieren `requireAuth`, `requireAdmin` und `requireRole` das
+Bearer-Token mit dem eigenen Backend der Route (ein Token eines Backends wird
+also auf den Routen eines anderen abgelehnt); `requireScope` verifiziert keines.
+Wo nichts im Prozess ein Token verifizieren kann, antworten sie mit 500
+`AUTH_MIDDLEWARE_MISSING`. Scopes werden aus den Rollen des Aufrufers berechnet,
+wenn kein API-Key sie eingeschränkt hat, unabhängig davon, aus welchem der
+beiden Pakete importiert wird. `callerScopes`, eine zweite Schreibweise von
+`getScopes`, ist entfernt.
+
+**Das Symptom, das Sie sehen würden:** ein Compile-Fehler beim Import von
+`callerScopes`; eine `requireAdmin`-Route, die mit 401 „requireAuth middleware
+is missing?“ antwortete und jetzt das Token eines Administrators durchlässt;
+oder ein 500 `AUTH_MIDDLEWARE_MISSING`, wo ein Prozess ohne Signierschlüssel mit
+401 antwortete.
+
+**Was zu tun ist:** Ersetzen Sie `callerScopes(c)` durch `getScopes(c) ?? []`:
+
+```typescript
+import { getScopes } from "@corabase/server/functions";
+
+const held = getScopes(c) ?? [];
+```
+
+Lassen Sie auf einer eigenen Route `requireAuth` vor `requireScope` stehen. Ein
+Prozess, der Routen außerhalb der Corabase-Router absichert, braucht ein Backend
+oder `configureJwt()` mit dem Signierschlüssel, bevor er mit 401 antworten kann.
+
+---
+
+## 157. Exporte, die nichts verwendet hat, verlassen die öffentliche API
+
+**Wen das betrifft:** Code, der einen der Namen importiert, die das CHANGELOG
+unter „Exports nothing used are out of the public API“ aufführt. Kein
+Corabase-Paket, keine Vorlage, keine Anleitung und kein Skill importiert einen
+davon, und keine Seite dokumentiert einen.
+
+**Was sich geändert hat:** In `@corabase/studio`, `@corabase/app`,
+`@corabase/cms` und `@corabase/server-postgres` sind die Namen aus dem
+Paket-Einstiegspunkt verschwunden, der jetzt eine explizite Liste ist.
+`@corabase/server-postgres` exportiert außerdem die Drizzle-Auth-Tabellen
+(`createAuthSchema`, `recoveryCodes`, `User`) nicht mehr: Der Server legt sie an
+und migriert sie. In `@corabase/server`, `@corabase/types`, `@corabase/common`,
+`@corabase/client` und `@corabase/utils` sind sie nur aus den veröffentlichten
+Typen verschwunden: Der JavaScript-Export bleibt, sodass ein bereits dagegen
+gebautes Bundle auf einem neuen Runtime-Image weiterhin bootet. Jeder Typ, den
+eine öffentliche Signatur verwendet, bleibt exportiert.
+
+**Das Symptom, das Sie sehen würden:** `Module '"@corabase/ui"' has no exported member
+'…'` (TS2305) zur Build-Zeit oder ein Bundler-Fehler, der den Import nennt.
+
+**Was zu tun ist:** Kopieren Sie den Helfer in Ihren eigenen Code (die meisten
+sind wenige Zeilen lang) oder sagen Sie uns, welchen Sie brauchen. Ein Name, der
+sich als nützlich erweist, kommt als öffentliche API mit Dokumentation zurück.
+
+## 158. Die Test-Helfer sind nach @corabase/server/testing umgezogen
+
+**Wen das betrifft:** Tests, die `_setCorabaseMock` oder `_resetCorabaseMock`
+aus `@corabase/server` importieren.
+
+**Was sich geändert hat:** Beide werden aus `@corabase/server/testing`
+exportiert. Die Wurzel nennt sie nicht mehr in ihren Typen; zur Laufzeit
+exportiert sie sie weiterhin, sodass nichts, was bereits läuft, kaputtgeht.
+
+**Das Symptom, das Sie sehen würden:** `Module '"@corabase/server"' has no exported
+member '_setCorabaseMock'` (TS2305) beim Typecheck Ihrer Tests.
+
+**Was zu tun ist:** Ändern Sie den Import.
+
+```ts
+import { _setCorabaseMock, _resetCorabaseMock } from "@corabase/server/testing";
+```
+
+anstelle von `from "@corabase/server"`.
+
+## 170. Die Entity- und Record-Namen des Admin-Panels sind Row-Namen
+
+**Wen das betrifft:** ein Frontend, das einen der `Entity*`- oder `Record*`-Namen
+des Admin-Panels aus `@corabase/cms`, `@corabase/cms-types` oder `@corabase/app`
+importiert, `entityActions`, `entityViews`, `openEntityMode`,
+`defaultEntityAction`, `hideFromEntityViews` oder `includeEntityLink` an
+`customizeTable` oder `<CorabaseCMS>` übergibt, `CollectionPanel` eine
+Render-Prop `rowActions` gibt oder den Slot `entity.row.actions`,
+`entity.field.before` oder `entity.field.after` füllt.
+
+**Was sich geändert hat:** Eine Zeile einer Tabelle heißt überall Row. Das
+View-Modell, das das Panel zeichnet, ist eine `AdminRow` (vorher `Entity`),
+`RecordForm` und `RecordDetail` sind `RowForm` und `RowDetail`, `EntityForm` ist
+`AdminRowForm`, `EntityCustomViewParams` ist `RowCustomViewParams`,
+`TableEntityAction` ist `TableRowAction`, `InferEntityType` ist
+`InferPropertiesRow` und so weiter: Das CHANGELOG listet jeden Namen auf. Die
+Optionen heißen `rowActions`, `rowViews`, `openRowMode`, `defaultRowAction`,
+`hideFromRowViews` und, an einem Feld, `includeRowLink`. Die Render-Prop von
+`CollectionPanel` ist `renderRowActions`, und die Slots sind `row.actions`,
+`field.before` und `field.after`. Kein alter Name bleibt als Alias erhalten.
+
+Für das, was das Panel gespeichert hat, müssen Sie nichts tun: Unter den alten
+Schlüsseln gespeicherte Einstellungen, in der Datenbank, in `ui-config.json`
+oder im Browser, werden unter den neuen gelesen, und eine mit `RecordForm` oder
+`RecordDetail` gespeicherte MCP-App lässt sich weiterhin öffnen.
+
+**Das Symptom, das Sie sehen würden:** `Module '"@corabase/cms"' has no exported
+member 'RecordForm'` (TS2305) zur Build-Zeit, ein `customizeTable`, das beim
+Boot mit „`entityActions` is now `rowActions`“ abgelehnt wird, oder ein Slot,
+der nicht mehr gezeichnet wird.
+
+**Was zu tun ist:** Führen Sie `cora upgrade` aus. Es schreibt die Importe und
+jede ihrer Verwendungen um, die Optionen in Ihren `customizeTable`-Dateien und
+im JSX, die `rowActions` von `CollectionPanel`, die Slot-Namen, die Schlüssel in
+`frontend/src/cms/ui-config.json` und die Namen in Ihren Agent-Anweisungen
+(`AGENTS.md`, `CLAUDE.md`). Von Hand ist die Änderung eine Umbenennung:
+
+```tsx
+import { RowForm, customizeTable } from "@corabase/cms";
+import type { RowCustomViewParams } from "@corabase/cms-types";
+
+export const ordersCms = customizeTable<typeof orders>("orders", {
+    openRowMode: "split",
+    rowActions: [shipAction],
+    rowViews: [{ key: "preview", name: "Preview", Builder: OrderPreview }]
+});
+
+<CollectionPanel collection="orders" renderRowActions={(row, id) => <ShipButton id={id}/>}/>
+```
+
+Eine MCP-App, die mit `rowActions` an einem `CollectionPanel` gespeichert wurde,
+verliert diese Schaltflächen, bis sie erneut mit `renderRowActions` gespeichert
+wird.
+
+---
+
+## 190. Die Factories des Postgres-Drivers nehmen ein einziges Options-Objekt
+
+**Wen das betrifft:** Code, der `createPostgresDatabaseConnection`,
+`createDirectDatabaseConnection`, `createReadReplicaConnection`,
+`createPostgresWebSocket` oder `postgresDriverConfigFromEnv` selbst aus
+`@corabase/server-postgres` aufruft: ein eigener Server, ein Skript, eine
+Seed-Datei, ein Test. Ein Projekt, das über `initializeCorabaseBackend` oder
+`createPostgresAdapter` bootet, ruft sie nicht auf.
+
+**Was sich geändert hat:** Jede nimmt anstelle ihrer Positionsargumente ein
+Objekt entgegen.
+
+| Vorher | Jetzt |
+|---|---|
+| `createPostgresDatabaseConnection(url, schema, poolConfig)` | `createPostgresDatabaseConnection({ connectionString: url, schema, poolConfig })` |
+| `createDirectDatabaseConnection(url, schema, poolConfig)` | `createDirectDatabaseConnection({ connectionString: url, schema, poolConfig })` |
+| `createReadReplicaConnection(url, schema, poolConfig)` | `createReadReplicaConnection({ connectionString: url, schema, poolConfig })` |
+| `createPostgresWebSocket(server, realtimeService, driver, auth, authAdapter, options)` | `createPostgresWebSocket({ server, realtimeService, driver, auth, authAdapter, ...options })` |
+| `postgresDriverConfigFromEnv(config, env, sourceKey)` | `postgresDriverConfigFromEnv(config, { env, sourceKey })` |
+
+`createPostgresDatabaseConnection` nimmt außerdem `env` entgegen, die Umgebung,
+aus der seine `DB_POOL_*`-Standardwerte gelesen werden (`process.env`, wenn Sie
+es weglassen).
+
+**Das Symptom, das Sie sehen würden:** `Argument of type 'string' is not assignable to
+parameter of type 'PostgresConnectionOptions'` (TS2345) beim Typecheck Ihres
+Codes oder, in reinem JavaScript, ein `connectionString`, der bei der ersten
+Abfrage undefined ist.
+
+**Was zu tun ist:** Übergeben Sie das Objekt.
+
+```typescript
+import { createPostgresDatabaseConnection } from "@corabase/server-postgres";
+
+const connection = createPostgresDatabaseConnection({
+    connectionString: process.env.DATABASE_URL!,
+    schema
+});
+```
+
+Ein deploytes Bundle braucht nichts: Der Server öffnet einen Driver über
+`createDatabaseConnection`, das die positionale Form beibehält, sodass ein vor
+oder nach dieser Änderung gebautes Bundle auf jedem Runtime-Image bootet.
+
+---
+
+## 191. Die CLI gibt JSON nur auf Anforderung aus
+
+**Wen das betrifft:** ein Skript oder ein Agent, der `cora cloud …`, `cora data`,
+`cora users`, `cora storage`, `cora cron`, `cora auth`, `cora logs`,
+`cora api`, `cora functions`, `cora mcp`, `cora rls` oder `cora schema show`
+ohne `--json` in einen Parser leitet oder `cora cloud … --help` aus einer Pipe
+als JSON liest.
+
+**Was sich geändert hat:** Eine Regel entscheidet über die Ausgabe jedes
+Befehls: JSON, wenn Sie `--json` übergeben oder `CORABASE_JSON=1` setzen,
+andernfalls für Menschen lesbarer Text. Eine Pipe oder eine Umleitung schaltet
+nicht mehr auf JSON um. Ein `cora cloud`-Befehl in einer Pipe, für den keines
+von beidem angefordert wurde, sagt das in einer Zeile auf stderr.
+
+**Das Symptom, das Sie sehen würden:** `jq` oder `JSON.parse` scheitern an Text
+wie `Project: …`, und auf stderr steht:
+
+```text
+note: human output. For one JSON value on stdout, pass --json or set CORABASE_JSON=1.
+```
+
+**Was zu tun ist:** Übergeben Sie `--json` oder setzen Sie `CORABASE_JSON=1`
+einmal in der Umgebung des Skripts oder Agents.
+
+```bash
+cora cloud status --json | jq -r '.blockedOn // "ready"'
+```
+
+---
+
+## 192. Komponenten-Overrides und Element-Props sind Slots
+
+**Wen das betrifft:** eine App, die `components` an `<Corabase>`,
+`customizeTable` oder eine Collection übergibt; die `appBar`, `drawer`,
+`homePage` oder `loginView` als Element übergibt; die `useComponentOverride`
+aufruft; oder die `FieldProps` aus `@corabase/forms` importiert.
+
+**Was sich geändert hat:** Eine Komponente wird auf genau eine Weise an einem
+Ort eingesetzt, mit `slots`. Jeder Ort hat einen Namen und typisierte Props, und
+Ihre Komponente erhält immer den integrierten Teil als `OriginalComponent`:
+Rendern Sie ihn, um ihn zu behalten, lassen Sie ihn weg, um ihn zu ersetzen.
+Genau das tat `wrap: true`, daher entfällt das Flag.
+
+| Override | Slot |
+| --- | --- |
+| `"Shell.AppBar"` | `"shell.app-bar"` |
+| `"Shell.Drawer"` | `"shell.drawer"` |
+| `"Shell.DrawerNavigationItem"` | `"navigation.item"` |
+| `"Shell.DrawerNavigationGroup"` | `"navigation.group"` |
+| `"HomePage"` | `"home.page"` |
+| `"HomePage.CollectionCard"` | `"home.collection-card"` |
+| `"Auth.LoginView"` | `"auth.login"` |
+| `"Collection.View"` | `"collection.view"` |
+| `"Collection.Table"` | `"collection.table"` |
+| `"Collection.Card"` | `"collection.card"` |
+| `"Collection.EmptyState"` | `"collection.empty-state"` |
+| `"Collection.Actions"` | `"collection.action-bar"` |
+| `"Collection.FilterField"` | `"collection.filter-field"` |
+| `"Entity.Form"` | `"row.form"` |
+| `"EditView.FormActions"` | `"form.action-bar"` |
+| `"DetailView"` | `"row.detail"` |
+| `"Entity.SidePanel"` | `"row.side-panel"` |
+| `"EntityPreview"` | `"row.preview"` |
+| `"Entity.MissingReference"` | `"row.missing-reference"` |
+
+Die Element-Props werden auf dieselbe Weise abgebildet: `appBar` ist
+`shell.app-bar`, `drawer` ist `shell.drawer`, `loginView` ist `auth.login`, und
+`homePage` ist `home.page` auf `<CorabaseCMS>` und `studio.home` auf
+`<CorabaseStudio>`.
+
+**Das Symptom, das Sie sehen würden:** ein Compile-Fehler, der `components`,
+eine der Element-Props oder `useComponentOverride` nennt. In reinem JavaScript
+gibt es keinen Fehler: Statt Ihrem wird der integrierte Teil gerendert.
+
+**Was zu tun ist:** Führen Sie `cora upgrade` aus. Es schreibt diese um und
+listet mit Zeilenangabe auf, was es nicht konnte. Von Hand:
+
+```tsx no-verify
+// Before
+<Corabase client={client} components={{ "Entity.Form": { Component: MyForm, wrap: true } }}>
+
+// After
+<Corabase client={client} slots={[{ slot: "row.form", Component: MyForm }]}>
+```
+
+## 193. FieldProps ist ein einziger Typ
+
+`FieldProps`, was ein eigenes Feld erhält, wird nur einmal deklariert und aus
+`@corabase/cms` importiert. Das Headless-Formular in `@corabase/forms` hatte
+einen gleichnamigen Typ für die Attribute, die es auf ein Input setzt: Dieser
+heißt jetzt `FieldAttributes`.
+
+**Das Symptom, das Sie sehen würden:** ein Compile-Fehler bei einem Import von
+`FieldProps` aus `@corabase/forms`.
+
+**Was zu tun ist:** Führen Sie `cora upgrade` aus, das den Import und seine
+Verwendungen umbenennt. Von Hand:
+
+```ts no-verify
+// Before
+import type { FieldProps } from "@corabase/forms";
+
+// After
+import type { FieldAttributes } from "@corabase/forms";
+```
+
+## 194. DatabaseOf benennt einen abgeleiteten Fremdschlüssel so wie der Server
+
+**Wen das betrifft:** mit `DatabaseOf<typeof schema>` typisierter Code, der
+einen Fremdschlüssel liest oder schreibt, den keine Spalte deklariert, auf einer
+Relation, deren Name einen Unterstrich hat, ein Plural ist (`children`, `media`,
+`data`, `people`), auf `s` endet (`campus`) oder mit einem Akronym beginnt
+(`URLRef`). Von `cora generate-sdk` geschriebene Typen sind nicht betroffen.
+
+**Was sich geändert hat:** Der Typ benennt den Schlüssel, den der Server
+ausliefert. Eine Relation `author_two` hat `authorTwoId`, wo sie vorher
+`author_twoId` hatte. Der Server bildet aus einem Plural den Singular, bevor er
+`Id` anhängt (`children` ergibt `childId`), was ein Typ nicht nachvollziehen
+kann, daher haben diese Relationen keinen typisierten Fremdschlüssel mehr.
+
+**Das Symptom, das Sie sehen würden:** ein Compile-Fehler beim alten Schlüssel.
+Der Server hat ihn in einem Schreibvorgang bereits abgelehnt und nie in einer
+Zeile ausgeliefert, der Code hat also auch vorher nicht funktioniert.
+
+**Was zu tun ist:** Verwenden Sie bei einer Relation mit Unterstrich den Namen,
+den der Server ausliefert. Bei den anderen benennen Sie den Schlüssel selbst mit
+`localKey` und verwenden dabei die Spalte, die die Tabelle bereits hat:
+
+```typescript
+relations: {
+    children: rel.belongsTo(() => people, { localKey: "child_id" })
+}
+```
+
+Der Schlüssel ist dann als `childId` typisiert und wird so ausgeliefert.
+[Schema-Typen](/docs/schema/types/) erklärt, was `DatabaseOf` wissen kann und
+was nicht, und [Relationen](/docs/collections/relations/) die Optionen von
+`belongsTo`.
+
+## 195. Jede `?or=`-, `?and=`- und `?not=`-Gruppe wird angewendet
+
+**Wen das betrifft:** ein REST-Aufrufer, der in derselben Anfrage zwei dieser
+Parameter oder einen davon zweimal sendet. Das SDK sendet eine Gruppe und ist
+nicht betroffen.
+
+**Was sich geändert hat:** Die Gruppen werden mit AND verknüpft. Früher wurde
+nur eine angewendet: `or` hatte Vorrang vor `and`, und beide vor `not`, und der
+Rest wurde kommentarlos verworfen.
+
+**Das Symptom, das Sie sehen würden:** weniger Zeilen als zuvor, weil die
+ignorierte Gruppe jetzt filtert.
+
+**Was zu tun ist:** nichts, wenn Sie jede gesendete Gruppe so gemeint haben.
+Andernfalls entfernen Sie die, die ignoriert wurde.
+
+## 196. trim, lowercase und uppercase gelten für API-Schreibvorgänge
+
+**Wen das betrifft:** eine Tabelle mit einer Spalte, die
+`.validate({ trim: true })`, `lowercase` oder `uppercase` deklariert und über
+die API, das SDK oder MCP beschrieben wird.
+
+**Was sich geändert hat:** Der Wert wird vor dem Speichern normalisiert, egal
+wer ihn schreibt. Früher tat das nur das Formular des Admin-Panels.
+
+**Das Symptom, das Sie sehen würden:** `" Ada@Example.com "` wird als
+`ada@example.com` gespeichert. Früher geschriebene Zeilen behalten, was sie
+enthalten, sodass ein Upsert, der auf einer solchen Spalte abgleicht, eine alte
+Zeile verfehlen und eine zweite einfügen kann.
+
+**Was zu tun ist:** Normalisieren Sie die gespeicherten Zeilen einmalig, für
+eine Spalte, in der Sie suchen oder über die Sie upserten:
+
+```sql
+UPDATE customers SET email = lower(trim(email)) WHERE email <> lower(trim(email));
+```
+
+Zwei Zeilen, die dadurch gleich werden, verletzen einen Unique-Constraint:
+Führen Sie sie zuerst zusammen.
+
+## 197. Ein Rollup einer eingeschränkten Spalte braucht eine read-Liste
+
+**Wen das betrifft:** eine Tabelle mit einem `.rollup()`, das `sum`, `min` oder
+`max` einer Spalte bildet, die mit `.access({ read: [...] })` deklariert ist.
+
+**Was sich geändert hat:** Das Schema wird beim Kompilieren abgelehnt, sofern
+die Rollup-Spalte nicht ebenfalls eine `read`-Liste hat. Die Summe wurde an jeden
+Leser der übergeordneten Tabelle ausgeliefert, auch an solche, die die
+zugrunde liegenden Werte nicht lesen dürfen.
+
+**Das Symptom, das Sie sehen würden:** ein Schema-Fehler, der besagt, dass die
+Spalte eine aggregiert, „which only some roles may read“.
+
+**Was zu tun ist:** Geben Sie an, wer die Summe lesen darf.
+
+```typescript no-verify
+margin: col.numeric().access({ read: ["finance"] }).rollup("orders", { sum: "margin" })
+```
