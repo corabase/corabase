@@ -81,6 +81,12 @@ interface TusUpload {
     /** Whether the upload has been fully received and finalized. */
     completed: boolean;
     /**
+     * What was stored, when a `HEAD` was what stored it: the client has yet to
+     * be told, so its next request is answered from this. Held in this process
+     * only, until the upload would have expired.
+     */
+    stored?: UploadFileResult;
+    /**
      * A PATCH is being received for this upload.
      *
      * The offset is checked before the body is read and the chunk written
@@ -114,8 +120,17 @@ const MAX_UPLOAD_SIZE = 5 * 1024 * 1024 * 1024;
 export const UPLOAD_RESULT_HEADER = "Corabase-Upload-Result";
 
 /** The stored-object header. */
-function uploadResultHeaders(value: string): Record<string, string> {
-    return { [UPLOAD_RESULT_HEADER]: value };
+function storedObjectHeaders(stored: UploadFileResult): Record<string, string> {
+    return { [UPLOAD_RESULT_HEADER]: encodeURIComponent(JSON.stringify(stored)) };
+}
+
+/** What a request answers while a chunk of the same upload is being received or stored. */
+function uploadLocked(): ApiError {
+    return new ApiError(
+        423,
+        "UPLOAD_LOCKED",
+        "Another chunk of this upload is being received. Ask for its offset (HEAD) and resume from there."
+    );
 }
 
 /** `Upload-Metadata` entries carrying the object's custom metadata, as `metadata_<name>` form fields do on `POST /upload`. */
@@ -313,6 +328,9 @@ export class TusHandler {
             return;
         }
         const now = Date.now();
+        for (const [id, upload] of this.uploads) {
+            if (upload.completed && now - upload.createdAt > UPLOAD_EXPIRY_MS) this.uploads.delete(id);
+        }
         const records = new Set(names.filter(name => name.endsWith(".json")).map(name => name.slice(0, -".json".length)));
         for (const name of names) {
             const id = name.endsWith(".json") ? name.slice(0, -".json".length) : name;
@@ -660,11 +678,30 @@ export class TusHandler {
         }
     }
 
-    /** `HEAD /tus/:id` — Query upload progress. */
+    /**
+     * `HEAD /tus/:id` — Query upload progress.
+     *
+     * An offset equal to the length says the server has the file, and a client
+     * that reads it stops there (tus-js-client reports success). So it is said
+     * only of a stored file: when every byte is in and storing failed, or a
+     * restart cut it short, this stores it, and answers the failure if it fails
+     * again.
+     */
     async head(c: Context, id: string): Promise<Response> {
         const upload = await this.ownedUpload(c, id);
-        const offset = await this.offsetOf(upload);
+        const offset = upload.stored ? upload.size : await this.offsetOf(upload);
         if (offset === null) throw ApiError.notFound("Upload not found");
+
+        if (!upload.stored && offset >= upload.size) {
+            if (upload.receiving) throw uploadLocked();
+            upload.receiving = true;
+            try {
+                upload.stored = await this.finalize(upload);
+                this.uploads.set(id, upload);
+            } finally {
+                upload.receiving = false;
+            }
+        }
 
         return new Response(null, {
             status: 200,
@@ -672,7 +709,8 @@ export class TusHandler {
                 "Tus-Resumable": "1.0.0",
                 "Upload-Offset": String(offset),
                 "Upload-Length": String(upload.size),
-                "Cache-Control": "no-store"
+                "Cache-Control": "no-store",
+                ...(upload.stored ? storedObjectHeaders(upload.stored) : {})
             }
         });
     }
@@ -680,6 +718,18 @@ export class TusHandler {
     /** `PATCH /tus/:id` — Write one chunk of an upload, at its offset. */
     async patch(c: Context, id: string): Promise<Response> {
         const upload = await this.ownedUpload(c, id);
+        // The empty chunk that asks for a complete upload to be stored, from a
+        // client whose `HEAD` has just stored it.
+        if (upload.stored && c.req.header("Upload-Offset") === String(upload.size)) {
+            return new Response(null, {
+                status: 204,
+                headers: {
+                    "Tus-Resumable": "1.0.0",
+                    "Upload-Offset": String(upload.size),
+                    ...storedObjectHeaders(upload.stored)
+                }
+            });
+        }
         if (upload.completed) {
             throw ApiError.badRequest("Upload already completed");
         }
@@ -689,13 +739,7 @@ export class TusHandler {
         // the very chunk in flight, and whichever of the two finishes first
         // decides the offset the other would have to be written at. 423 is what
         // tusd answers here, and what tus-js-client backs off and retries on.
-        if (upload.receiving) {
-            throw new ApiError(
-                423,
-                "UPLOAD_LOCKED",
-                "Another chunk of this upload is being received. Ask for its offset (HEAD) and resume from there."
-            );
-        }
+        if (upload.receiving) throw uploadLocked();
         upload.receiving = true;
 
         try {
@@ -710,7 +754,9 @@ export class TusHandler {
                 throw ApiError.notFound("Upload not found");
             }
             if (offset !== received) {
-                throw ApiError.conflict("Offset mismatch");
+                throw ApiError.conflict(received >= upload.size
+                    ? "Offset mismatch: every byte was received, but the file could not be stored yet. Ask for the offset (HEAD) to try again."
+                    : "Offset mismatch");
             }
 
             // Validate content type
@@ -762,7 +808,7 @@ export class TusHandler {
                 headers: {
                     "Tus-Resumable": "1.0.0",
                     "Upload-Offset": String(nextOffset),
-                    ...(stored ? uploadResultHeaders(encodeURIComponent(JSON.stringify(stored))) : {})
+                    ...(stored ? storedObjectHeaders(stored) : {})
                 }
             });
         } finally {
