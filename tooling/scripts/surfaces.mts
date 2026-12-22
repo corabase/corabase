@@ -12,7 +12,7 @@
  * `contracts/surfaces/<name>.txt`:
  *
  *   - `http`        routes, query parameters and operators, API error codes
- *   - `wire`        headers, cookies, socket frames, database names
+ *   - `wire`        headers, cookies, socket frames, database names, webhook deliveries
  *   - `cli`         commands, flags, `--json` error codes, exit codes
  *   - `config`      `corabase.json` key paths, from its published schema
  *   - `env`         every environment variable the shipped code reads
@@ -169,6 +169,12 @@ function collectWire(): Section[] {
     for (const m of frames.matchAll(/extends WebSocketMessage\s*\{\s*type:\s*([^;]+);/g)) {
         for (const literal of m[1].matchAll(/"([A-Za-z_]+)"/g)) outbound.add(literal[1]);
     }
+    // What a receiver reads and verifies. Its code is another company's, so a
+    // name that goes is noticed by nobody here.
+    const deliveries = stripComments(read("packages/server/src/services/webhook-service.ts"));
+    const delivered = new Set([...deliveries.matchAll(/["'`](X-Webhook-[A-Za-z]+)["'`]/g)].map(m => m[1]));
+    const body = /\bpayload:\s*\{([^{}]*)\}/.exec(deliveries)?.[1] ?? "";
+    for (const m of body.matchAll(/^\s*([a-z_]+)\s*[:,]/gm)) delivered.add(`body.${m[1]}`);
     return [
         { name: "headers",
 lines: nonEmpty("wire", "headers", [...headers].map(legacy)) },
@@ -182,6 +188,8 @@ lines: nonEmpty("wire", "socket frames out", [...outbound]) },
 lines: nonEmpty("wire", "database names", [...database].map(legacy)) },
         { name: "SQL functions",
 lines: nonEmpty("wire", "SQL functions", [...sqlFunctions]) },
+        { name: "webhook delivery",
+lines: nonEmpty("wire", "webhook delivery", [...delivered]) },
         { name: "API key prefixes",
 lines: nonEmpty("wire", "API key prefixes", [...keyPrefixes]) }
     ];
@@ -415,7 +423,7 @@ status each is raised with.`
         name: "wire",
         enforced: true,
         collect: collectWire,
-        title: "Wire names: headers, cookies, socket frames, database names.",
+        title: "Wire names: headers, cookies, socket frames, database names, webhook deliveries.",
         intro: `
 Names a deployed client, proxy or database already holds. (legacy) marks a
 pre-Corabase spelling that is still written or read.`

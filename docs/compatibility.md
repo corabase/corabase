@@ -68,7 +68,7 @@ The three ratings mean:
 | PGlite managed dev database | Beta | Zero-setup `cora dev` with no Docker. One session at a time, so requests serialize and concurrency cannot be reproduced against it; Atlas-backed commands (`db push`, `generate`, `migrate`) plan against a throwaway second PGlite started for the command; `db branch` does not work there and says so |
 | Helm chart | Beta | Renders the split-process topology and is published to the OCI registry at each release. The default remains a single container |
 | `@corabase/firebase` | Experimental | Firestore as a source the admin panel reads directly, beside the backend's tables: `defineFirestoreCollection` in `frontend/src/cms`, passed as `externalCollections`. No RLS, no SQL surface; the Postgres feature set does not carry over. The Firestore driver ignores `or(...)`/`and(...)` filter groups, so a query that uses one reads every row its plain filters allow |
-| Corabase Cloud | **Private beta** | Live, running real tenants, opened in batches. Not self-serve |
+| Corabase Cloud | **Beta** | Live, running real tenants, opened in batches. Not self-serve |
 
 Two entries above are the honest cost of publishing this table at all: the
 realtime fan-out for lists narrowed only by RLS and the data table's
@@ -160,18 +160,75 @@ tables are internal.
 
 ### The frozen names
 
+**Whatever the Frozen column does not name is outside the promise.** The last
+column names what a reader could take for frozen and is not. It is not a full
+list. What is outside works and is documented where it is meant to be used, and
+it may change in a minor, with a changelog entry.
+
 | Surface | Frozen | Outside the promise |
 |---|---|---|
 | Schema (`@corabase/server/schema`) | `defineTable`, `defineAuthTable`, `defineView`, `defineRpc`, `col.*` and its builders, `json.*`, `rel.*`, `pgEnum`, `sql`, `policy.*`, table hooks, `.transform()`, `InferRow`, `InferInsert`, `InferUpdate`, `database`, `bucket`, `queue`, `topic`, `StorageAuthorize`, `composeTableHooks` | Brand constants, `LEGACY_*` rewriters |
 | Functions (`@corabase/server/functions`) | `defineFunction`, `defineCron`, `corabase`, `logger`, the `get*`, `has*`, `is*` and `require*` auth helpers, `getSql`, `getSignal`, `rateLimit`, `getEnv`, `requireEnv`, `waitUntil`, `ApiError` | `HonoEnv` internals |
 | Server root (`@corabase/server`) | `initializeCorabaseBackend`, `createCorabaseBackend`, `CorabaseBackendOptions`, `loadEnv`, the OAuth provider factories, `createCustomAuthAdapter`, the storage controllers, `createEmailService`, the jobs API, the MCP tool types | The driver contract (moving to `@corabase/server/driver`), test helpers (moving to `@corabase/server/testing`), bundle, boot, pod, metrics and probe code |
 | Postgres (`@corabase/server-postgres`) | `createPostgresAdapter`, `createPostgresDatabaseConnection`, `openCorabase`, `postgresDriverConfigFromEnv` | CLI helpers, the drizzle auth tables, CDC and branching internals |
-| HTTP | Auth routes; data routes (list, query, count, get with `ETag`, create, update with `If-Match`, delete, bulk, batch, nested); storage routes; functions and RPC; realtime frames; `/health`, `/livez`, JWKS; the REST error envelope and `{data, meta}` | `/api/admin/*`, Studio's socket frames |
+| HTTP | Auth routes; data routes (list, query, count, `aggregate`, get with `ETag`, create, update with `If-Match`, delete, bulk, batch, nested, a view's `refresh`); storage routes; functions and RPC; realtime frames; `/health`, `/livez`, JWKS; the REST error envelope and `{data, meta}` | The routes marked so in [The HTTP routes, path by path](#the-http-routes-path-by-path); Studio's socket frames; the text of any `message` |
+| Webhook deliveries | The headers `X-Webhook-Id`, `X-Webhook-Event`, `X-Webhook-Delivery`, `X-Webhook-Attempt` and `X-Webhook-Signature` (`sha256=` and the hex HMAC-SHA256 of the raw body); the body's `type`, `table`, `record`, `old_record`, `schema` and `timestamp` | How many times a delivery is tried, and when |
 | Client SDK (`@corabase/client`) | `createCorabaseClient` and its options, table CRUD and the query builder, `listen` and `observe`, the auth core (`signUp`, `signInWithEmail`, `signInWithOAuth`, `signOut`, the session), storage, `functions.invoke`, `rpc`, `batch`, `realtime.channel`, the offline config, and the generated `database.types.ts` | The admin plane (users, keys, backups, schema, cron), the Apple JS helpers, `@corabase/codegen` |
 | Admin (`@corabase/app`, `@corabase/cms`) | `Corabase`, `CorabaseAuth`, `CorabaseCMS`, `CorabaseShell`, `customizeTable` and its option types, the row hooks (`useRows`, `useRow`, `useRowWrites`, `useRowCount`, `useAggregate`), `CollectionPanel`, the record form and detail components, the built-in actions, one slot mechanism, one `FieldProps`, `CorabasePlugin`, the vite plugin's five functions | Context objects (use the `use*` hooks), `cms-types` as a package, `forms`, `app/debug`, saved apps |
-| UI kit (`@corabase/ui`) | About 45 components (names and props), `cls`, `ErrorBoundary`, `Icon`, the token role names | Class output, mixins, icons by name, charts, `VirtualTable` internals |
-| CLI | `init`, `dev`, `build`, `start`, `upgrade`, `schema generate`, `schema introspect`, `schema stale`, `db push`, `db generate`, `db migrate`, `generate-sdk`, `doctor`, `verify`, `status`, `skills install`, and their documented flags | `cora cloud`; the data, users, logs and console commands; `eject`; `db branch` |
+| UI kit (`@corabase/ui`) | About 45 components (names and props), `cls`, `ErrorBoundary`, `iconSize`, the token role names | Class output, mixins, icons by name, charts, `VirtualTable` internals |
+| CLI | `init`, `dev`, `build`, `start`, `upgrade`, `schema generate`, `schema introspect`, `schema stale`, `db push`, `db generate`, `db migrate`, `generate-sdk`, `doctor`, `verify`, `status`, `skills install`, and their documented flags | Every other command, documented or not: `cora cloud`, `api`, `data`, `users`, `auth`, `api-keys`, `functions`, `cron`, `storage`, `rls`, `logs`, `console`, `mcp`, `migrate`, `eject`, `db branch`, `db backup`, `db restore` and the rest |
 | Config and environment | `corabase.json` keys (`$schema`, `corabase`, `apps.*`, `telemetry`), the fixed project paths, the public environment variables, every one the docs document (`DATABASE_URL`, `JWT_*`, `CORABASE_SERVICE_KEY`, `STORAGE_TYPE` with `S3_*` and `GCS_*`, `SMTP_*` and others; the list is `tooling/scripts/env-registry.mjs`), the `cora` schema, the roles `cora_user`, `cora_admin` and `cora_admin_request`, the `x-corabase-*` headers | The internal variables in that registry: undocumented `CORABASE_*` plumbing |
+
+#### The HTTP routes, path by path
+
+A path ending in `/*` stands for itself and everything below it, and the longest
+path that fits decides. Every route the server registers falls under one of
+these, and a test holds the table to `contracts/surfaces/http.txt`.
+
+| Path | At 1.0 | Why it is outside |
+|---|---|---|
+| `/api/auth/*` | Frozen | |
+| `/api/auth/keys/*` | Outside | Its fields are still spelled in snake_case |
+| `/api/auth/platform-signin` | Outside | Called by the hosting platform |
+| `/api/auth/platform-revoke` | Outside | Called by the hosting platform |
+| `/api/data/*` | Frozen | |
+| `/api/data/:slug/:id/history/*` | Outside | Row history and revert: fields still spelled in snake_case |
+| `/api/storage/*` | Frozen | |
+| `/api/functions/*` | Frozen | |
+| `/api/rpc/*` | Frozen | |
+| `/health` | Frozen | |
+| `/api/health` | Frozen | |
+| `/livez` | Frozen | |
+| `/.well-known/jwks.json` | Frozen | |
+| `/api/admin/*` | Outside | The admin panel's and Studio's own routes |
+| `/api/cron/*` | Outside | The address `/api/admin/cron` had before |
+| `/api/logs/*` | Outside | The address `/api/admin/logs` had before |
+| `/api/schema-editor/*` | Outside | The address `/api/admin/schema-editor` had before |
+| `/api/meta/*` | Outside | Read by the CLI and by the hosting platform |
+| `/api/schema/*` | Outside | Describes the tables to tools |
+| `/api/docs` | Outside | The OpenAPI document. It describes the routes, and its own form may change |
+| `/api/swagger` | Outside | A page for people |
+| `/api/push/*` | Outside | Not settled yet |
+| `/metrics/*` | Outside | Metric names and labels follow what is measured |
+| `/mcp` | Outside | Follows the Model Context Protocol |
+| `/api/oauth/*` | Outside | Follows the MCP authorization standard |
+| `/.well-known/oauth-authorization-server` | Outside | Follows RFC 8414 |
+| `/.well-known/oauth-protected-resource/*` | Outside | Follows RFC 9728 |
+
+#### Frozen as they answer today
+
+Some frozen answers differ from each other. They stay as they are:
+
+- A create answers 201. Bulk and batch writes answer 200, because one of them can
+  create, update and skip rows.
+- Deleting a row answers 204. Deleting a file, a session or several rows answers
+  200 with a body. Rely on the status: the `message` text is not promised.
+- `PUT` on a data route works as `PATCH` does and answers with the header
+  `Deprecation: true`. It is held until 2.0.
+- The device sign-in answers `authorization_pending`, `slow_down` and the other
+  codes of RFC 8628 in lower case, as the standard spells them.
+- Socket frames are for the SDK. Some still say `COLLECTION`, and an error about a
+  field or a value, on HTTP too, names the table in `details.collection`.
 
 Before 1.0 each barrel is cut down to these names, and every frozen surface gets
 an enforced baseline, so a removal fails CI (see
@@ -179,11 +236,20 @@ an enforced baseline, so a removal fails CI (see
 
 ### Deprecation: two releases for every removal
 
-A renamed or moved public name keeps its old spelling for at least one minor,
-as a declaration tagged `@deprecated` that names the replacement, so your editor
-strikes it through. A deprecated function also logs a warning once per process.
-The removal lands in a later release, never in the one that deprecates. Anything
-still deprecated when 1.0 ships stays until 2.0.
+A frozen name leaves only after a deprecation. It goes in three steps:
+
+1. **The new name arrives and the old one stays, as an alias.** Both do the same
+   thing. The old declaration is tagged `@deprecated` and names the replacement, so
+   your editor strikes it through, and the changelog lists it under Deprecated.
+2. **The alias warns once.** The first use in a process logs one warning that names
+   the replacement. A type has no use to log, so there the editor's mark is the
+   only sign.
+3. **The alias goes, at the earliest in the next minor before 1.0, and in 2.0 for
+   anything frozen.** A name is never deprecated and removed in the same release.
+   What is still deprecated when 1.0 ships stays until 2.0.
+
+What a name *means* does not change either: a new behaviour gets a new name. For
+what is outside the promise, the same steps are the habit and not the promise.
 
 ### Names from before the rename
 
@@ -307,12 +373,14 @@ of contract 2 was built before 0.40, against a database side still named
 `rebase`, and is the one bundle refused: the message tells its owner to rebuild
 with `cora build`.
 
-### 4 — `AUTH_SCHEMA_VERSION` (currently 2)
+### 4 — `AUTH_SCHEMA_VERSION` (currently 3)
 
 Stamped into `cora.schema_meta` and compared at boot. A runtime **refuses to
 start** against a database migrated by a newer framework version, rather than
 operating on a shape it does not understand — during a rolling deploy that is
 the difference between half the fleet erroring and half the fleet corrupting.
+A runtime that is already running when a newer one migrates the database goes on
+serving: `/health` stays at 200 and says `notices: ["auth_schema_newer"]`.
 
 Forward migration is automatic: `ensureAuthTablesExist` brings an older database
 up. Note that this migration block is deliberately wrapped in `try/catch` and
@@ -471,6 +539,10 @@ suffix-first, as `<head>_<hash8>_<op>`. Every name that works today keeps its
 spelling. The next boot or push drops the one truncated policy and creates a
 policy for each operation.
 
+Two names of this kind are in every database that has search columns:
+`rebase_search_text` and `rebase_search_unaccent`, functions in `public` that the
+columns' own expressions call. They keep those names.
+
 The one thing that is always safe is to *recognise* an old name in order to
 migrate it: `legacyForeignKeyName` exists to be detected, never to be generated,
 and the baseline pins those detections too. Dropping one silently un-migrates
@@ -528,10 +600,10 @@ None of the above is a convention — each has a test that fails when it breaks:
 | `pnpm check:derived-names` | every column, constraint, junction, enum and policy name the framework derives — and that boot and `db push` derive them identically |
 | `pnpm rls:check` | the generated schema's policies |
 | `pnpm check:api-surface` | every export, and its members, of the five packages the image supplies — `@corabase/server`, `types`, `client`, `common`, `utils` — plus three subpaths, `@corabase/server/functions`, `@corabase/server/schema` and `@corabase/common/migrate`, against the eight sections of `contracts/server.api.txt`. These are the packages `infra/docker/entrypoint.mjs` symlinks over a deployed bundle's own copies, so removing an export from one is not a compile error for anyone — it is a boot failure across the fleet, during a rollout nobody asked for |
-| `pnpm check:surfaces` | a baseline per public surface in `contracts/surfaces/`: `http.txt` (routes, query names, error codes), `wire.txt` (headers, cookies, socket frames, roles, the `cora.*` SQL functions, API key prefixes), `cli.txt` (commands and flags), `config.txt` (`corabase.json` keys), `env.txt` (environment variables) and `deprecated.txt` (aliases editors cannot see), which must stay empty and fails when it is not. In the others a removal fails, locally and in CI, until it is banked on purpose; an addition is written into the file and warned about in CI. See [Not yet gated](#not-yet-gated) |
+| `pnpm check:surfaces` | a baseline per public surface in `contracts/surfaces/`: `http.txt` (routes, query names, error codes), `wire.txt` (headers, cookies, socket frames, webhook deliveries, roles, the `cora.*` SQL functions, API key prefixes), `cli.txt` (commands and flags), `config.txt` (`corabase.json` keys), `env.txt` (environment variables) and `deprecated.txt` (aliases editors cannot see), which must stay empty and fails when it is not. In the others a removal fails, locally and in CI, until it is banked on purpose; an addition is written into the file and warned about in CI. See [Not yet gated](#not-yet-gated) |
 | `pnpm check:surfaces:exports` | the built `.d.ts` exports of `@corabase/app`, `cms`, `server-postgres`, `studio` and `ui`, against `contracts/surfaces/exports.txt`, and every JavaScript export of the five packages the image supplies, the names hidden from their types included, against `runtime-exports.txt`. Enforced like the above. It runs after the build and refuses a stale `dist` |
 | `pnpm check:surfaces:recorded` | the shape of what a running server answers, recorded on PGlite: `responses.txt` (keys and JSON types of the HTTP answers and socket frames, for an SDK below 0.43 and one from it), `cli-json.txt` (what a command prints under `--json` when it succeeds) and `cora-tables.txt` (the tables and columns of the `cora` schema, held because an older server may be running on the same database). A key that goes or changes type fails, a new one passes until it is recorded. `pnpm test` runs the same three tests. See [Not yet gated](#not-yet-gated) |
-| `pnpm test:gates` | the gates' own tests, over fixtures — eighty-one files, `check:api-surface` and the release-bump check below among them — so a gate that stops seeing what it guards fails here. `check:api-surface` spent its whole life unable to see a member disappear from `const corabase` |
+| `pnpm test:gates` | the gates' own tests, over fixtures — eighty-two files, `check:api-surface` and the release-bump check below among them — so a gate that stops seeing what it guards fails here. One of them holds this page: `compatibility.test.mjs` compares its tables with the baselines above. `check:api-surface` spent its whole life unable to see a member disappear from `const corabase` |
 | `node tooling/scripts/check-release-bump.mjs` | that the bump level a release ships under matches what the release did to the baselines above — run by `publish.yml` before the changelog is stamped |
 | saas CI | the control plane built against this repo's `main`, on its own pushes and nightly |
 
@@ -550,6 +622,8 @@ yet, listed so that nobody reads a promise into them:
   `/mcp`, the `/api/oauth` flow, resumable uploads, sign-in through a provider
   and `/metrics` are not in it, nor is most of `/api/admin`. `cli-json.txt`
   lists the commands it does not record, most of `cora cloud` among them.
+- **The SDK's sign-in calls are held by name only.** Their arguments and answers are
+  inferred from the function that builds them, so no baseline lists them.
 - **`data:stage` and `defineFunction`'s `admitScopes` are experimental.** They
   serve the review queue, which is not published yet, and may still be renamed.
 - **Fixes reach the latest minor only.** No older minor receives fixes,
