@@ -242,9 +242,6 @@ export function createSqlRateLimitStore(
             const at = now();
             const bucket = Math.floor(at / windowMs);
             const elapsed = at - bucket * windowMs;
-            // How much of the previous window is still in view. 1 at the instant
-            // of rollover, 0 by the end of this one.
-            const carry = 1 - elapsed / windowMs;
             const expiresAt = new Date((bucket + 2) * windowMs).toISOString();
 
             let current: number;
@@ -273,9 +270,14 @@ export function createSqlRateLimitStore(
                 return countLocally(key, windowMs, limit);
             }
 
-            const estimate = current + previous * carry;
+            // How far the estimate is over the limit, times the window: the
+            // previous window counts by how much of it is still in view, all
+            // of it at the instant of rollover and nothing by the end of this
+            // one. In whole numbers, so that a caller back at the very
+            // millisecond it was told is not refused over a rounding error.
+            const over = (current - limit) * windowMs + previous * (windowMs - elapsed);
 
-            if (estimate > limit) {
+            if (over > 0) {
                 // Give back the hit this request was charged, so the store agrees
                 // with MemoryRateLimitStore about what a denial costs.
                 void exec(
@@ -286,16 +288,13 @@ export function createSqlRateLimitStore(
                 return {
                     allowed: false,
                     remaining: 0,
-                    // When the oldest thing still counted against this caller
-                    // leaves the window. With a bucketed window that is the end
-                    // of the current bucket.
-                    retryAfterMs: Math.max(0, (bucket + 1) * windowMs - at)
+                    retryAfterMs: untilAdmitted({ hits: current - 1, previous, limit, windowMs, elapsed })
                 };
             }
 
             return {
                 allowed: true,
-                remaining: Math.max(0, Math.floor(limit - estimate)),
+                remaining: Math.max(0, Math.floor(-over / windowMs)),
                 retryAfterMs: 0
             };
         },
@@ -307,6 +306,29 @@ export function createSqlRateLimitStore(
             local = undefined;
         }
     };
+}
+
+/**
+ * How long until a refused caller's next hit is within the limit, if nothing
+ * else is counted meanwhile. `hits` is this window's count without the refused
+ * one.
+ */
+function untilAdmitted({ hits, previous, limit, windowMs, elapsed }: {
+    hits: number;
+    previous: number;
+    limit: number;
+    windowMs: number;
+    elapsed: number;
+}): number {
+    // Nothing is ever allowed, so no wait is long enough; say a whole window.
+    if (limit < 1) return windowMs;
+    // When, in a window, `count` hits of the one before have faded to `room`.
+    const fadedAt = (count: number, room: number): number => windowMs - Math.floor(room * windowMs / count);
+    // Room in this window's own count: the previous one is what is in the way,
+    // and it is gone by the end of this one at the latest.
+    if (hits + 1 <= limit) return fadedAt(previous, limit - 1 - hits) - elapsed;
+    // None: this window has to close, and then fade in its turn.
+    return windowMs - elapsed + fadedAt(hits, limit - 1);
 }
 
 /**

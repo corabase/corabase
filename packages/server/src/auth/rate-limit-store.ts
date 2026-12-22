@@ -14,7 +14,7 @@ export interface RateLimitDecision {
     allowed: boolean;
     /** Requests left in the current window. Zero when `allowed` is false. */
     remaining: number;
-    /** How long until the oldest hit falls out of the window. */
+    /** How long to wait: a hit this much later is allowed, if nothing else is counted meanwhile. */
     retryAfterMs: number;
 }
 
@@ -82,7 +82,7 @@ export class MemoryRateLimitStore implements RateLimitStore {
             return {
                 allowed: false,
                 remaining: 0,
-                retryAfterMs: Math.max(0, window.stamps[window.head] + windowMs - now)
+                retryAfterMs: untilAdmitted(window, now, live, limit)
             };
         }
 
@@ -130,6 +130,21 @@ interface HitWindow {
     ordered: boolean;
     /** The window the key was last hit with: how long its hits count. */
     windowMs: number;
+}
+
+/**
+ * How long until a refused key has room for one more hit. One hit has to
+ * leave, or more when the key holds more than `limit`: the same key can be
+ * counted under a looser limit too.
+ */
+function untilAdmitted(window: HitWindow, now: number, live: number, limit: number): number {
+    // Nothing is ever allowed, so no wait is long enough; say a whole window.
+    if (limit <= 0) return window.windowMs;
+    const { stamps, head, ordered, windowMs } = window;
+    const last = head + live - Math.ceil(limit);
+    let leaves = stamps[last];
+    if (!ordered) for (let i = head; i < last; i++) leaves = Math.max(leaves, stamps[i]);
+    return Math.max(0, leaves + windowMs - now);
 }
 
 /** Drop the hits at least a window old — `now - t < windowMs` stays, as before. */
