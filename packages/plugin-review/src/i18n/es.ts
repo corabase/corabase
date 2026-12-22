@@ -42,5 +42,12 @@ export const es: ReviewTranslations = {
     review_conflict_missing: "Esta fila ya no existe, o ya no puedes leerla.",
     review_conflict_unseen: "Quien propuso el cambio no podía leer esta fila, así que no hay con qué compararla.",
     review_blocked_conflict: "Desactualizado: recházalo o pide una propuesta nueva.",
-    review_blocked_hidden: "Debe aprobarlo alguien que pueda leer todos los valores."
+    review_blocked_hidden: "Debe aprobarlo alguien que pueda leer todos los valores.",
+    review_update_status: "Veredicto",
+    review_update_approved: "Aprobado",
+    review_update_needs_changes: "Por corregir",
+    review_update_blocked: "Bloqueado",
+    review_update_note: "Nota de revisión",
+    review_update_placeholder: "Contexto breve que no se ve en los cambios…",
+    review_update_post: "Publicar nota"
 };

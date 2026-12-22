@@ -40,7 +40,14 @@ export const en = {
     review_conflict_missing: "This row is gone, or you can no longer read it.",
     review_conflict_unseen: "The proposer could not read this row, so there is nothing to compare it with.",
     review_blocked_conflict: "Out of date: reject it, or ask for a new proposal.",
-    review_blocked_hidden: "Someone who can read every value approves it."
+    review_blocked_hidden: "Someone who can read every value approves it.",
+    review_update_status: "Verdict",
+    review_update_approved: "Approved",
+    review_update_needs_changes: "Needs changes",
+    review_update_blocked: "Blocked",
+    review_update_note: "Review note",
+    review_update_placeholder: "Brief context the diff does not show…",
+    review_update_post: "Post update"
 };
 
 /** Every key the review plugin translates. */

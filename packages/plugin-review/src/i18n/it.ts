@@ -42,5 +42,12 @@ export const it: ReviewTranslations = {
     review_conflict_missing: "Questa riga non esiste più, o non puoi più leggerla.",
     review_conflict_unseen: "Chi ha proposto la modifica non poteva leggere questa riga, quindi non c’è nulla con cui confrontarla.",
     review_blocked_conflict: "Superata: rifiutala o chiedi una nuova proposta.",
-    review_blocked_hidden: "Deve approvarla qualcuno che può leggere tutti i valori."
+    review_blocked_hidden: "Deve approvarla qualcuno che può leggere tutti i valori.",
+    review_update_status: "Esito",
+    review_update_approved: "Approvato",
+    review_update_needs_changes: "Da modificare",
+    review_update_blocked: "Bloccato",
+    review_update_note: "Nota di revisione",
+    review_update_placeholder: "Breve contesto che le modifiche non mostrano…",
+    review_update_post: "Pubblica nota"
 };

@@ -42,5 +42,12 @@ export const de: ReviewTranslations = {
     review_conflict_missing: "Diese Zeile gibt es nicht mehr, oder Sie können sie nicht mehr lesen.",
     review_conflict_unseen: "Wer die Änderung vorschlug, konnte diese Zeile nicht lesen; es gibt also nichts zum Vergleichen.",
     review_blocked_conflict: "Veraltet: ablehnen oder einen neuen Vorschlag anfordern.",
-    review_blocked_hidden: "Freigeben muss jemand, der alle Werte lesen darf."
+    review_blocked_hidden: "Freigeben muss jemand, der alle Werte lesen darf.",
+    review_update_status: "Urteil",
+    review_update_approved: "Freigegeben",
+    review_update_needs_changes: "Zu ändern",
+    review_update_blocked: "Blockiert",
+    review_update_note: "Prüfnotiz",
+    review_update_placeholder: "Kurzer Kontext, den der Vergleich nicht zeigt…",
+    review_update_post: "Notiz veröffentlichen"
 };

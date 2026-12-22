@@ -42,5 +42,12 @@ export const fr: ReviewTranslations = {
     review_conflict_missing: "Cette ligne n’existe plus, ou vous ne pouvez plus la lire.",
     review_conflict_unseen: "L’auteur de la proposition ne pouvait pas lire cette ligne : il n’y a rien à quoi la comparer.",
     review_blocked_conflict: "Obsolète : refusez-la ou demandez une nouvelle proposition.",
-    review_blocked_hidden: "Une personne qui peut lire toutes les valeurs doit l’approuver."
+    review_blocked_hidden: "Une personne qui peut lire toutes les valeurs doit l’approuver.",
+    review_update_status: "Verdict de la revue",
+    review_update_approved: "Approuvé",
+    review_update_needs_changes: "À modifier",
+    review_update_blocked: "Bloqué",
+    review_update_note: "Note de revue",
+    review_update_placeholder: "Bref contexte que les modifications ne montrent pas…",
+    review_update_post: "Publier la note"
 };

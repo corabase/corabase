@@ -4,9 +4,12 @@ import {
     cls,
     defaultBorderMixin,
     StatusDot,
+    TextField,
+    ToggleButtonGroup,
     Typography,
     type StatusTone
 } from "@corabase/ui";
+import { useReviewTranslation, type ReviewTranslationKey } from "../i18n";
 
 export type ReviewUpdateStatus = "approved" | "needs_changes" | "blocked";
 
@@ -18,10 +21,10 @@ export interface ReviewUpdateComposerProps {
     className?: string;
 }
 
-const STATUS_OPTIONS: ReadonlyArray<{ value: ReviewUpdateStatus; label: string; tone: StatusTone }> = [
-    { value: "approved", label: "Approved", tone: "ok" },
-    { value: "needs_changes", label: "Needs changes", tone: "busy" },
-    { value: "blocked", label: "Blocked", tone: "bad" }
+const STATUS_OPTIONS: ReadonlyArray<{ value: ReviewUpdateStatus; label: ReviewTranslationKey; tone: StatusTone }> = [
+    { value: "approved", label: "review_update_approved", tone: "ok" },
+    { value: "needs_changes", label: "review_update_needs_changes", tone: "busy" },
+    { value: "blocked", label: "review_update_blocked", tone: "bad" }
 ];
 
 /**
@@ -38,6 +41,7 @@ export function ReviewUpdateComposer({
     onSubmit,
     className
 }: ReviewUpdateComposerProps) {
+    const { t } = useReviewTranslation();
     const [status, setStatus] = useState<ReviewUpdateStatus>(initialStatus);
     const [note, setNote] = useState("");
 
@@ -53,38 +57,26 @@ export function ReviewUpdateComposer({
             onSubmit={handleSubmit}
             className={cls("rounded-xl border bg-surface-card p-3 space-y-2.5", defaultBorderMixin, className)}
         >
-            <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Review status">
-                {STATUS_OPTIONS.map((opt) => {
-                    const active = status === opt.value;
-                    return (
-                        <button
-                            key={opt.value}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            onClick={() => setStatus(opt.value)}
-                            className={cls(
-                                "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors",
-                                active
-                                    ? "bg-surface-active text-text-primary dark:text-text-primary-dark"
-                                    : "text-surface-500 hover:bg-surface-hover"
-                            )}
-                        >
-                            <StatusDot tone={opt.tone} size="small" />
-                            <span>{opt.label}</span>
-                        </button>
-                    );
-                })}
-            </div>
+            <ToggleButtonGroup
+                aria-label={t("review_update_status")}
+                value={status}
+                onValueChange={setStatus}
+                options={STATUS_OPTIONS.map(option => ({
+                    value: option.value,
+                    label: t(option.label),
+                    icon: <StatusDot tone={option.tone} size="small"/>
+                }))}
+            />
 
-            <textarea
-                rows={2}
+            <TextField
+                size="small"
+                multiline
+                minRows={2}
                 maxLength={maxLength}
                 value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Brief context not obvious from the diff…"
-                aria-label="Review note"
-                className="w-full resize-none rounded-lg bg-surface-field px-3 py-2 text-sm text-text-primary dark:text-text-primary-dark placeholder:text-surface-500 outline-none"
+                onChange={event => setNote(event.target.value)}
+                placeholder={t("review_update_placeholder")}
+                aria-label={t("review_update_note")}
             />
 
             <div className="flex items-center justify-between gap-2">
@@ -92,7 +84,7 @@ export function ReviewUpdateComposer({
                     {`${note.length}/${maxLength}`}
                 </Typography>
                 <Button type="submit" size="small" color="primary" disabled={submitting}>
-                    Post update
+                    {t("review_update_post")}
                 </Button>
             </div>
         </form>
