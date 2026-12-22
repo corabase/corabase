@@ -267,7 +267,7 @@ interface JobQueue { enqueue, isRunning, register, runOnce, start, stop }
 interface JobQueueClient { enqueue }
 interface JobQueueOptions { backoff, concurrency, enabled, maxAttempts, pollIntervalMs, tasks, timeoutMs, visibilityTimeoutMs }
 interface JobRecord { attempts, createdAt, id, lastError, maxAttempts, payload, runAt, status, task, updatedAt }
-interface JobStore { claim, complete, ensureTable, fail, fetch, heartbeat, insert, reapExpired, subscribe, sweepExpired }
+interface JobStore { claim, complete, ensureTable, fail, fetch, heartbeat, insert, nextRunIn, reapExpired, subscribe, sweepExpired }
 interface JwtConfig { accessExpiresIn, activeKid, refreshExpiresIn, secret, signingKeys }
 interface JwtService { accessExpiresIn, generateAccessToken, generateDownloadToken, generateMcpAccessToken, generateMfaPendingToken, getAccessTokenExpiry, getAccessTokenExpiryMs, getJwks, getRefreshTokenExpiry, getRefreshTokenTtlMs, hasAsymmetricSigningKey, hmacSecret, isConfigured, refreshExpiresIn, signPurposeToken, verifyAccessToken, verifyDownloadToken, verifyMcpAccessToken, verifyMfaPendingToken, verifyPurposeToken }
 interface JwtSigningKeyConfig { algorithm, kid, privateKey }

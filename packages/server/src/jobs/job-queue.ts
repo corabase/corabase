@@ -159,6 +159,11 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
      * soonest look, so the ones behind it are kept here for the looks after.
      */
     const dueTimes: number[] = [];
+    /**
+     * Before this look (epoch ms), the store has nothing new to say about when
+     * its next job is due — see {@link askNextDue}.
+     */
+    let askAgainAt = -Infinity;
     /** A wake arrived while a claim was in flight: claim again once it is done. */
     let rerun = false;
     let reapTimer: NodeJS.Timeout | null = null;
@@ -322,7 +327,11 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
     /** Claim as many jobs as there are free slots and start each one on its own. */
     async function claimAndStart(): Promise<Promise<void>[]> {
         const free = concurrency - active.size;
-        if (free <= 0) return [];
+        if (free <= 0) {
+            // What this look came for waits: the next slot to free claims it.
+            backlog = true;
+            return [];
+        }
 
         // Only the tasks this worker can run. During a rolling deploy an
         // instance on older code shares the table with jobs whose task only
@@ -410,6 +419,31 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         schedule(delay);
     }
 
+    /**
+     * Ask the store when its next job is due, and remember it. The worker
+     * hears of a delayed job when it is stored, so one stored before it
+     * started, or a retry of a worker that is gone, is known to nobody.
+     *
+     * Asked where the worker would go idle, and not after every look: once the
+     * job it last heard of is due, and otherwise not again for half the
+     * longest idle wait. A steady flow of jobs asks no more than an idle worker.
+     */
+    async function askNextDue(lookedAt: number): Promise<void> {
+        if (!store.nextRunIn || !running || rerun || lookedAt < askAgainAt) return;
+        if (backlog && active.size < concurrency) return;
+        askAgainAt = Date.now() + idleCeilingMs / 2;
+        try {
+            // Since the look, so a job that came due between the two is not missed.
+            const inMs = await store.nextRunIn(Date.now() - lookedAt, [...handlers.keys()]);
+            if (inMs === null) return;
+            const due = Date.now() + Math.max(0, inMs) + DUE_GRACE_MS;
+            rememberDue(due);
+            askAgainAt = Math.min(askAgainAt, due);
+        } catch (error) {
+            logger.warn("[jobs] Could not read when the next job is due; a later look asks again", { error });
+        }
+    }
+
     async function tick(): Promise<void> {
         if (!running) return;
         // A claim already in progress looks again when it finishes — the wake
@@ -422,7 +456,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         const now = Date.now();
         const ahead = dueTimes.findIndex(due => due > now);
         dueTimes.splice(0, ahead === -1 ? dueTimes.length : ahead);
-        const work = claimAndStart().catch((error) => {
+        const work = claimAndStart().then(() => askNextDue(now), (error: unknown) => {
             logger.error("[jobs] Poll failed", { error });
             backlog = false;
         });
@@ -453,7 +487,10 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         store.subscribe(
             (runAtMs) => wake(runAtMs),
             // Notifications sent while the connection was down are gone.
-            () => wake()
+            () => {
+                askAgainAt = -Infinity;
+                wake();
+            }
         ).then((stop) => {
             if (!running) {
                 void stop().catch(() => undefined);
@@ -480,6 +517,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
             if (running) return;
             running = true;
             idleIntervalMs = pollIntervalMs;
+            askAgainAt = -Infinity;
             logger.info(`[jobs] Worker started (concurrency ${concurrency}, poll ${pollIntervalMs}ms, up to ${idleCeilingMs}ms while idle)`);
             if (configuredTimeoutMs === undefined) {
                 logger.info(
@@ -557,6 +595,8 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
                 logger.warn(`[jobs] Task "${task}" was already registered; the later handler wins`);
             }
             handlers.set(task, handler as JobHandler<unknown>);
+            // The store was asked about the tasks known then.
+            askAgainAt = -Infinity;
         },
 
         isRunning(): boolean {

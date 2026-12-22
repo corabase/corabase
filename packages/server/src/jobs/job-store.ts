@@ -171,6 +171,15 @@ export interface JobStore {
      */
     subscribe?(onWake: (runAtMs?: number) => void, onReconnect: () => void): Promise<() => Promise<void>>;
     /**
+     * How many milliseconds from now the next job is due, by the database's
+     * clock: the soonest pending one, of `tasks` when given, that is still to
+     * come or came due in the last `sinceMs` — then not positive. `null` when
+     * there is none. A worker asks when it starts and when it runs out of
+     * work, so a job stored before it started, or by a process that is gone,
+     * starts when it is due. A store without it leaves those to the safety poll.
+     */
+    nextRunIn?(sinceMs: number, tasks?: readonly string[]): Promise<number | null>;
+    /**
      * Delete finished jobs past retention — succeeded ones after
      * {@link SUCCEEDED_RETENTION_DAYS} days, failed ones after
      * {@link FAILED_RETENTION_DAYS} — in batches. Resolves with how many went.
@@ -429,6 +438,24 @@ export function createJobStore(
                 [limit, workerId, ...(tasks ?? [])]
             );
             return sqlRows<JobRow>(rows).map(toRecord);
+        },
+
+        async nextRunIn(sinceMs: number, tasks?: readonly string[]): Promise<number | null> {
+            if (tasks && tasks.length === 0) return null;
+            const taskFilter = tasks
+                ? `AND task IN (${tasks.map((_, i) => `$${i + 2}`).join(", ")})`
+                : "";
+            // The first entry of `idx_jobs_runnable` past the time, no more.
+            const rows = await exec(
+                `SELECT extract(epoch FROM run_at - now()) * 1000 AS in_ms
+                   FROM ${TABLE}
+                  WHERE status = 'pending' AND run_at > now() - make_interval(secs => $1) ${taskFilter}
+                  ORDER BY run_at
+                  LIMIT 1`,
+                [Math.max(0, sinceMs) / 1000, ...(tasks ?? [])]
+            );
+            const row = firstSqlRow<{ in_ms: string | number }>(rows);
+            return row ? Math.ceil(Number(row.in_ms)) : null;
         },
 
         async complete(id: string, claim: JobClaim): Promise<void> {
