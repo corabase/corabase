@@ -617,6 +617,24 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
     }
 
     /**
+     * Mail an account that never confirmed its link again, in the background,
+     * and not more than once a minute: each link voids the one before it, which
+     * may be the one being opened.
+     */
+    function mailConfirmationAgain(user: UserData): void {
+        const lastSent = user.emailVerificationSentAt?.getTime() ?? 0;
+        if (Date.now() - lastSent > 60_000) sendVerificationMailInBackground(user);
+    }
+
+    /**
+     * In front of a confirm-first registration, which mails an address nobody
+     * has to own: limited per address, as the reset and magic-link routes are.
+     */
+    const confirmFirstLimits: MiddlewareHandler<HonoEnv>[] = config.requireEmailVerification
+        ? [captureRecipientEmail, limiters.recipientEmail]
+        : [];
+
+    /**
      * What a confirm-first registration answers, whether or not the address
      * has an account, held to the same floor as every route that mails an
      * address, so neither the words nor the time say which. One function for
@@ -738,7 +756,7 @@ refreshToken };
      * POST /auth/register
      * Create a new account with email/password
      */
-    router.post("/register", limiters.default, ...(captcha.register ? [captcha.register] : []), async (c) => {
+    router.post("/register", limiters.default, ...confirmFirstLimits, ...(captcha.register ? [captcha.register] : []), async (c) => {
         const startedAt = Date.now();
         const { email, password, displayName } = parseBody(registerSchema, await c.req.json());
 
@@ -801,11 +819,21 @@ refreshToken };
             // they know.
             const existingUser = await authRepo.getUserByEmail(normalizeEmail(createData.email));
             if (existingUser) {
-                if (!existingUser.emailVerified) sendVerificationMailInBackground(existingUser);
+                if (!existingUser.emailVerified) mailConfirmationAgain(existingUser);
                 return answerConfirmFirst(c, judgedAt);
             }
         }
-        const user = await authRepo.createUser(createData);
+        let user: UserData;
+        try {
+            user = await authRepo.createUser(createData);
+        } catch (error) {
+            // The same address, registered between the lookup and here. It has
+            // an account now, and is answered as any that has one.
+            if (config.requireEmailVerification && await authRepo.getUserByEmail(normalizeEmail(createData.email))) {
+                return answerConfirmFirst(c, judgedAt);
+            }
+            throw error;
+        }
 
         // Auto-bootstrap: if this is the very first user in the system, promote to admin.
         // This avoids the chicken-and-egg problem where the first user has no permissions
@@ -949,10 +977,7 @@ displayName: user.displayName });
         // Only after the password is proven, so the answer tells nobody but
         // its holder that the address is unconfirmed.
         if (config.requireEmailVerification && !user.emailVerified) {
-            // Mailed again, but not more than once a minute however often
-            // the holder tries.
-            const lastSent = user.emailVerificationSentAt?.getTime() ?? 0;
-            if (Date.now() - lastSent > 60_000) sendVerificationMailInBackground(user);
+            mailConfirmationAgain(user);
             // Not `EMAIL_NOT_VERIFIED`: that is the OAuth sign-in's refusal to
             // link onto an unverified account, and a login screen says
             // something else for it.
@@ -2088,6 +2113,8 @@ aal: sessionAal };
         requireLiveSession,
         registerCaptcha: captcha.register,
         sendVerificationMail: sendVerificationMailInBackground,
+        mailConfirmationAgain,
+        confirmFirstLimits,
         mailVerificationLink,
         answerConfirmFirst
     });
