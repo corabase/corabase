@@ -97,6 +97,80 @@ describe("createUploadPathResolver", () => {
     });
 });
 
+describe("a column's claim on a key is weighed by how well its path names it", () => {
+    const image = { accept: ["image/*"] };
+    const claimed = (columns: Parameters<typeof defineTable>[1]["columns"], ...others: ReturnType<typeof defineTable>[]) => {
+        const users = defineTable("users", { columns: { id: col.serial().primaryKey(), ...columns }, rls: "admin-only" });
+        const rules = createUploadPathResolver(compileTables([users, ...others]));
+        return (key: string) => rules("(default)", key).map(c => c.source).sort();
+    };
+
+    it("puts the column's own key in {propertyKey}", () => {
+        const at = claimed({
+            avatar: col.storage({ path: "users/{id}/{propertyKey}", ...image }),
+            badge: col.storage({ path: "users/{id}/{propertyKey}", accept: ["image/*", ".pdf"] }),
+            anything: col.storage({ path: "users/{id}/{propertyKey}" })
+        });
+        expect(at("users/1/avatar/a.exe")).toEqual(["users.avatar"]);
+        expect(at("users/1/badge/a.exe")).toEqual(["users.badge"]);
+        expect(at("users/1/anything/a.exe")).toEqual([]);
+    });
+
+    it("reads {propertyKey} of an item, a field and a block as the panel writes it", () => {
+        const at = claimed({
+            gallery: col.storage({ path: "u/{propertyKey}", ...image }).multiple(),
+            seo: col.jsonb(json.object({
+                image: json.storage({ path: "u/{propertyKey}", ...image }),
+                file: json.storage({ path: "u/{propertyKey}" })
+            })),
+            blocks: col.jsonb(json.array(json.oneOf({ picture: json.storage({ path: "u/{propertyKey}", ...image }), text: json.string() })))
+        });
+        expect(at("u/gallery/a.exe")).toEqual(["users.gallery"]);
+        expect(at("u/gallery.0/a.exe")).toEqual(["users.gallery"]);
+        expect(at("u/seo.image/a.exe")).toEqual(["users.seo.image"]);
+        expect(at("u/seo.file/a.exe")).toEqual([]);
+        expect(at("u/blocks.2.value/a.exe")).toHaveLength(1);
+        expect(at("u/blocks[2].value/a.exe")).toHaveLength(1);
+    });
+
+    it.each(["users/{id}/{rand}", "users/{id}/{entityId}", "users/{id}/{file.name}", "users/{id}/{file.ext}", "users/{file.type}", "{id}/{rand}/{rand}"])(
+        "does not let a column with no limits at %s lift those of a folder named outright", (path) => {
+            const at = claimed({ avatar: col.storage({ path: "users/{id}/avatar", ...image }), anything: col.storage({ path }) });
+            expect(at("users/1/avatar/a.exe")).toEqual(["users.avatar"]);
+            expect(at("users/1/other/a.exe")).toEqual([]);
+        });
+
+    it("does not let one placeholder's looser limits stand in for a folder named outright", () => {
+        const at = claimed({
+            avatar: col.storage({ path: "users/{id}/avatar", ...image }),
+            document: col.storage({ path: "users/{id}/{rand}", accept: [".exe"] })
+        });
+        expect(at("users/1/avatar/a.exe")).toEqual(["users.avatar"]);
+        expect(at("users/1/x7f3a/a.exe")).toEqual(["users.document"]);
+    });
+
+    it("keeps a table's {path} limits from another table's looser ones", () => {
+        const at = claimed(
+            { avatar: col.storage({ path: "{path}/images", ...image }) },
+            defineTable("files", { columns: { id: col.serial().primaryKey(), any: col.storage({ path: "{path}/images", accept: [".exe"] }) }, rls: "admin-only" })
+        );
+        expect(at("users/images/a.exe")).toEqual(["users.avatar"]);
+        expect(at("files/images/a.exe")).toEqual(["files.any"]);
+        // A relation may go by any name, so a path no table's own slug ends keeps both.
+        expect(at("teams/1/members/images/a.exe")).toEqual(["files.any", "users.avatar"]);
+    });
+
+    it("keeps the limits when neither path names the key better", () => {
+        const at = claimed({ avatar: col.storage({ path: "{id}/avatar", ...image }), anything: col.storage({ path: "shared/{id}" }) });
+        expect(at("shared/avatar/a.exe")).toEqual(["users.avatar"]);
+    });
+
+    it("lifts them where two columns' paths come to the same", () => {
+        const at = claimed({ avatar: col.storage({ path: "users/{id}", ...image }), anything: col.storage({ path: "users/{entityId}" }) });
+        expect(at("users/1/a.exe")).toEqual([]);
+    });
+});
+
 describe("every upload door holds a file to the rule of the path it lands in", () => {
     let app: Hono<HonoEnv>;
     let root: string;
