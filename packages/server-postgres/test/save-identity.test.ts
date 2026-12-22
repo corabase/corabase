@@ -4,7 +4,7 @@ import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
 import { FixtureTableRegistry, tablesFromCollections } from "./helpers/tables";
 import { RealtimeService } from "../src/services/realtimeService";
 import { HistoryService } from "../src/history/HistoryService";
-import { unusedDb } from "./helpers/spg-c-db";
+import { openTransaction, unusedDb } from "./helpers/spg-c-db";
 import { textTable } from "./helpers/spg-c-tables";
 
 /**
@@ -65,7 +65,7 @@ isId: true },
 
     /** Stand the driver up over a `dataService.save` that returns `savedRow`. */
     const setup = (savedRow: Record<string, unknown>) => {
-        const db = unusedDb();
+        const db = openTransaction(unusedDb());
         realtimeService = new RealtimeService(db, registry);
         jest.spyOn(realtimeService, "notifyUpdate").mockResolvedValue(undefined);
         historyService = new HistoryService(db);

@@ -2084,12 +2084,11 @@ export class PostgresBackendDriver implements DataDriver {
      *
      * A write a caller started on its transaction needs nothing for that — the
      * transaction rolls back whole. One a hook started gets a savepoint, since
-     * the hook may catch the failure.
+     * the hook may catch the failure; one on the pool gets a transaction.
      */
     private undoneWhole<T>(write: (driver: PostgresBackendDriver) => Promise<T>): Promise<T> {
-        if (!this.onTransaction()) return write(this);
         const startedByAHook = boundIn.get(this)?.write !== currentWriteFrame();
-        return !startedByAHook ? write(this) : this.inBatchTransaction(write);
+        return this.onTransaction() && !startedByAHook ? write(this) : this.inBatchTransaction(write);
     }
 
     /**
@@ -2097,11 +2096,26 @@ export class PostgresBackendDriver implements DataDriver {
      * of its own, on a driver bound to it: a savepoint when this driver is on
      * a transaction already. Its rows are announced only once the outermost
      * transaction has committed.
+     *
+     * On the server's own driver that transaction is a write's like any
+     * request's ({@link WriteTransactionScope}), on the owner's connection and
+     * as nobody in particular.
      */
     private async inBatchTransaction<T>(run: (txDriver: PostgresBackendDriver) => Promise<T>): Promise<T> {
         if (this.onTransaction()) return inSavepointLevel(() => this.inSavepoint(run));
 
-        return this.inSavepoint(run);
+        const ownNotifications = !this._deferNotifications;
+        const pending: PendingNotifications = ownNotifications ? [] : this._pendingNotifications;
+        const scope = new WriteTransactionScope();
+        scope.setSettledContext(this.buildCallContext());
+        return announcingCommit(scope, ownNotifications ? pending : [], this.realtimeService, () =>
+            runInWriteScope(scope, () => this.db.transaction(async (tx) => {
+                const txDriver = this.bindToTransaction(tx);
+                txDriver._deferNotifications = true;
+                txDriver._pendingNotifications = pending;
+                scope.bind(tx, (sqlText, params) => txDriver.dataService.executeSql(sqlText, params));
+                return workBeforeCommit(scope, () => run(txDriver));
+            })));
     }
 
     private async inSavepoint<T>(run: (txDriver: PostgresBackendDriver) => Promise<T>): Promise<T> {
@@ -2627,10 +2641,13 @@ export class PostgresBackendDriver implements DataDriver {
 
     /**
      * Whether a filtered write has to be given a transaction or a savepoint
-     * before it starts: a hook started it.
+     * before it starts: a hook started it, or it runs hooks on the pool. One
+     * statement on the pool, with nothing to run around it, is its own.
      */
     private needsItsOwnTransaction(path: string): boolean {
-        return this.onTransaction() && boundIn.get(this)?.write !== currentWriteFrame();
+        return this.onTransaction()
+            ? boundIn.get(this)?.write !== currentWriteFrame()
+            : declaresAnyHook(this.hooksAt(path));
     }
 
     /**
@@ -2720,7 +2737,7 @@ export class PostgresBackendDriver implements DataDriver {
             return write(driver, matched.filter(id => still.has(id)), locked);
         };
         // A caller's write is already in its transaction.
-        return this.onTransaction() ? this.undoneWhole(run) : this.inBatchTransaction(run);
+        return this.undoneWhole(run);
     }
 
     /**

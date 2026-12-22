@@ -7,6 +7,7 @@ import { FixtureTableRegistry } from "./helpers/tables";
 import { isSQLAdmin, type User } from "@corabase/types";
 import { type LegacyPostgresCollectionConfig } from "@corabase/common/migrate";
 import { recordingDb, type RecordedQuery } from "./helpers/spg-b-recording-db";
+import { openTransaction } from "./helpers/spg-c-db";
 import { tableMetadata, testUser } from "./helpers/spg-b-fixtures";
 import { refusingStorageSource, serverClientStandIn } from "./helpers/server-client-stand-in";
 
@@ -755,6 +756,7 @@ table_name: "users" }])
         });
 
         it("should inject storageSource in save beforeSave and afterSave", async () => {
+            openTransaction(rec.db);
             const beforeSaveSpy = jest.fn().mockImplementation(async ({ values }) => values);
             const afterSaveSpy = jest.fn();
             registry.setTableHooks("test_coll", { beforeSave: beforeSaveSpy, afterSave: afterSaveSpy });
@@ -778,6 +780,7 @@ table_name: "users" }])
         });
 
         it("should inject storageSource in delete beforeDelete and afterDelete", async () => {
+            openTransaction(rec.db);
             const beforeDeleteSpy = jest.fn().mockImplementation(async () => true);
             const afterDeleteSpy = jest.fn();
             registry.setTableHooks("test_coll", { beforeDelete: beforeDeleteSpy, afterDelete: afterDeleteSpy });

@@ -7,10 +7,11 @@
  * nested `context.data` write refused by its own `afterSave` or `afterDelete`,
  * and caught by the hook that made it, had released that savepoint already:
  * the refused row committed with the write around it, and its `afterCommit`
- * ran.
+ * ran. On the server's own driver (`backend.driver`, `openPostgresDriver`) a
+ * save was not in a transaction with its hooks at all.
  */
 import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals";
-import { col, defineTable, type CorabaseCallContext, type DataDriver } from "@corabase/types";
+import { col, defineTable, type CorabaseCallContext, type DataDriver, type User } from "@corabase/types";
 
 import { currentWriteScope } from "../src/services/write-transaction-scope";
 import { ADMIN, pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
@@ -20,6 +21,7 @@ import { webhookLog } from "./helpers/webhook-log";
 let inHook: (context: CorabaseCallContext) => Promise<unknown>;
 let committed: string[];
 let caught: string[];
+let users: (User | undefined)[];
 
 const attempt = async (write: () => Promise<unknown>) => {
     try {
@@ -44,6 +46,7 @@ const strict = defineTable("strict", {
     history: true,
     hooks: {
         afterSave: async ({ values, context }) => {
+            users.push(context.user);
             await currentWriteScope()?.exec("INSERT INTO jobs_stand (note) VALUES ($1)", [String(values.body)]);
             await context.data.table("plain").create({ id: values.id, body: "made by strict" });
             if (values.body === "bad") throw new Error("not allowed");
@@ -56,6 +59,12 @@ const plain = defineTable("plain", {
     columns: { id: col.integer().primaryKey(), body: col.text() },
     rls: "admin-only"
 });
+const notes = defineTable("notes", {
+    columns: { id: col.integer().primaryKey() },
+    rls: "admin-only",
+    hooks: { afterSave: async ({ context }) => { await inHook(context); } }
+});
+
 let stand: PgliteStand;
 let user: DataDriver;
 let webhooks: string[];
@@ -64,8 +73,9 @@ let events: string[];
 beforeEach(async () => {
     committed = [];
     caught = [];
+    users = [];
     inHook = async () => undefined;
-    stand = await pgliteStand([orders, strict, plain], `
+    stand = await pgliteStand([orders, notes, strict, plain], `
         CREATE TABLE jobs_stand (note text);
         INSERT INTO strict VALUES (9, 'keep'), (8, 'keep'), (7, 'go');
         INSERT INTO plain VALUES (50, 'x'), (51, 'x');
@@ -98,8 +108,8 @@ async function onlyTheOuterWrite(): Promise<void> {
     expect(events).toEqual(["orders:1"]);
 }
 
-describe("a nested write its own hook refuses, caught by the outer hook", () => {
-    const driver = () => user;
+describe.each(["a request's driver", "the server's own driver"])("a nested write its own hook refuses, caught by the outer hook, on %s", (door) => {
+    const driver = () => door === "a request's driver" ? user : stand.driver;
 
     it("a create is undone with all it did", async () => {
         inHook = context => attempt(() => context.data.table("strict").create({ id: 1, body: "bad" }));
@@ -203,5 +213,74 @@ describe("what undoing a nested write whole costs", () => {
     it("one savepoint for a batch a hook started", async () => {
         inHook = context => context.driver.saveMany!({ path: "plain", rows: [{ id: 61 }, { id: 62 }] });
         expect(await savepoints(() => saveOuter(user))).toEqual(["savepoint", "release savepoint"]);
+    });
+});
+
+describe("a write on the server's own driver that a hook refuses", () => {
+    const nothingHappened = async () => {
+        expect(await ids("strict")).toEqual([7, 8, 9]);
+        expect(await ids("plain")).toEqual([50, 51]);
+        expect(await jobs()).toEqual([]);
+        expect(await history()).toEqual([]);
+        expect(committed).toEqual([]);
+        expect(webhooks).toEqual([]);
+        expect(events).toEqual([]);
+    };
+
+    it("save", async () => {
+        await expect(stand.driver.save({ path: "strict", values: { id: 1, body: "bad" }, status: "new" })).rejects.toThrow("not allowed");
+        await nothingHappened();
+    });
+
+    it("saveMany, after a good row", async () => {
+        await expect(stand.driver.saveMany({ path: "strict", rows: [{ id: 1, body: "good" }, { id: 2, body: "bad" }] })).rejects.toThrow("not allowed");
+        await nothingHappened();
+    });
+
+    it("updateMany, after a good row", async () => {
+        await expect(stand.driver.updateMany({ path: "strict", updates: [{ id: 7, values: { body: "good" } }, { id: 8, values: { body: "bad" } }] })).rejects.toThrow("not allowed");
+        await nothingHappened();
+    });
+
+    it("delete", async () => {
+        await expect(stand.driver.delete({ row: { id: 9, path: "strict" } })).rejects.toThrow("keep it");
+        await nothingHappened();
+    });
+
+    it("deleteMany, after a good row", async () => {
+        await expect(stand.driver.deleteMany({ path: "strict", ids: [7, 9] })).rejects.toThrow("keep it");
+        await nothingHappened();
+    });
+
+    it("updateWhere and deleteWhere", async () => {
+        await expect(stand.driver.updateWhere({ path: "strict", filter: { id: [">", 6] }, values: { body: "bad" } })).rejects.toThrow("not allowed");
+        await expect(stand.driver.deleteWhere({ path: "strict", filter: { id: [">", 6] } })).rejects.toThrow("keep it");
+        await nothingHappened();
+    });
+
+    it("batchWrite", async () => {
+        await expect(stand.driver.batchWrite({ operations: [
+            { op: "create", path: "strict", values: { id: 1, body: "good" } },
+            { op: "delete", path: "strict", id: "9" }
+        ] })).rejects.toThrow("keep it");
+        await nothingHappened();
+    });
+});
+
+describe("a write on the server's own driver", () => {
+    it("runs its hooks as nobody, as before, and announces the row once it has committed", async () => {
+        await stand.driver.save({ path: "strict", values: { id: 1, body: "good" }, status: "new" });
+        expect(users).toEqual([undefined]);
+        expect(webhooks).toEqual(["INSERT strict:1"]);
+        expect(events).toEqual(["plain:1", "strict:1"]);
+        expect(committed).toEqual(["create strict:1"]);
+    });
+
+    it("is refused, not reported saved, when a hook caught a failed statement", async () => {
+        inHook = context => attempt(() => context.driver.fetchCollection({ path: "plain", filter: { id: ["==", "not a number"] } }));
+        await expect(stand.driver.save({ path: "notes", values: { id: 1 }, status: "new" }))
+            .rejects.toMatchObject({ code: "TRANSACTION_ABORTED" });
+        expect(caught).toHaveLength(1);
+        expect(await ids("notes")).toEqual([]);
     });
 });

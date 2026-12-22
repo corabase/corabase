@@ -6,6 +6,7 @@ import { FixtureTableRegistry } from "./helpers/tables";
 import { PostgresBackendDriver } from "../src/PostgresBackendDriver";
 import { RealtimeService } from "../src/services/realtimeService";
 import { recordingDb } from "./helpers/spg-b-recording-db";
+import { openTransaction } from "./helpers/spg-c-db";
 
 /**
  * An audit trail must not drop entries.
@@ -137,7 +138,7 @@ describe("history is not lossy", () => {
             const history = new HistoryService(db);
             jest.spyOn(history, "recordHistory").mockImplementation(recordHistory);
             jest.spyOn(history, "assertRecordable").mockImplementation(() => undefined);
-            const driver = new PostgresBackendDriver(db, realtime, registry, undefined, undefined, history);
+            const driver = new PostgresBackendDriver(openTransaction(db), realtime, registry, undefined, undefined, history);
             jest.spyOn(driver.dataService, "save")
                 .mockImplementation(async (_p, values) => ({ id: 1, ...values }));
             // The row a delete reads before it deletes.

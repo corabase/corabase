@@ -5,7 +5,7 @@ import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
 import { FixtureTableRegistry } from "./helpers/tables";
 import { RealtimeService } from "../src/services/realtimeService";
 import { HistoryService } from "../src/history/HistoryService";
-import { unusedDb } from "./helpers/spg-c-db";
+import { openTransaction, unusedDb } from "./helpers/spg-c-db";
 
 /**
  * `defaultValue` and the user `autoValue`s, on the write path.
@@ -69,7 +69,7 @@ describe("PostgresBackendDriver.save — defaults and autoValues", () => {
 
     /** Stand the driver up over a `dataService.save` that echoes what it got. */
     const setup = (user?: User) => {
-        const db = unusedDb();
+        const db = openTransaction(unusedDb());
         const realtime = new RealtimeService(db, registry);
         jest.spyOn(realtime, "notifyUpdate").mockResolvedValue(undefined);
         const history = new HistoryService(db);
