@@ -166,6 +166,28 @@ interface WsUserIdentity {
 }
 
 /**
+ * A data frame says which table it is about, and which row or field where it
+ * is about one. One that does not is the client's mistake, answered as a 400
+ * before anything reads the missing part.
+ */
+function assertFrameAddressed(type: string, payload: unknown): void {
+    const field = (from: unknown, key: string): unknown =>
+        typeof from === "object" && from !== null ? Reflect.get(from, key) : undefined;
+    const at = type === "DELETE" ? "row." : "";
+    const address = type === "DELETE" ? field(payload, "row") : payload;
+    if (typeof field(address, "path") !== "string") {
+        throw ApiError.badRequest(`A ${type} frame names its table in \`${at}path\`.`);
+    }
+    if (type === "DELETE" || type === "FETCH_ONE") {
+        const id = field(address, "id");
+        if (id === undefined || id === null) throw ApiError.badRequest(`A ${type} frame names its row in \`${at}id\`.`);
+    }
+    if (type === "CHECK_UNIQUE_FIELD" && typeof field(payload, "name") !== "string") {
+        throw ApiError.badRequest("A CHECK_UNIQUE_FIELD frame names its field in `name`.");
+    }
+}
+
+/**
  * The uid the service key authenticates as, here and through the built-in
  * auth adapter — which is how the socket tells that credential apart from a
  * person's session.
@@ -1831,6 +1853,7 @@ roles: verifiedUser.roles }
                 // plain error — `INTERNAL_ERROR`, logged as an incident, its
                 // message replaced in production.
                 if (PUBLIC_TYPES.has(type)) {
+                    assertFrameAddressed(type, payload);
                     assertKnownCollection(driver.registry, type === "DELETE" ? payload?.row?.path : payload?.path);
                 }
 
