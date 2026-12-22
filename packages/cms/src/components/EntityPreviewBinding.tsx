@@ -619,7 +619,7 @@ export const EntityPreviewContainer = React.forwardRef<HTMLDivElement, EntityPre
 }, ref) => {
     return <div
         ref={ref}
-        tabIndex={0}
+        tabIndex={onClick ? 0 : undefined}
         style={style}
         className={cls(
             "bg-surface-card",
@@ -643,7 +643,8 @@ export const EntityPreviewContainer = React.forwardRef<HTMLDivElement, EntityPre
             }
         }}
         onKeyDown={(event) => {
-            if (onClick && (event.key === "Enter" || event.key === " ")) {
+            // Keys on a control inside bubble here too, and are its own.
+            if (onClick && event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                 event.preventDefault();
                 onClick(event);
             }

@@ -580,21 +580,21 @@ export function DrawerFooterActions({
                 <div className="flex items-center px-[16px] py-1">
                     <Menu
                         trigger={
-                            <div
+                            <button
+                                type="button"
                                 className={cls(
                                     // Same 44px grid, and fixed across both states for
                                     // the same reason — see DrawerNavigationItem.
                                     "shrink-0 flex items-center justify-center w-[44px] cursor-pointer",
                                     "rounded-md py-1",
                                     "hover:bg-surface-hover",
-                                    "transition-colors duration-150"
+                                    "transition-colors duration-150",
+                                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                                 )}
-                                role="button"
-                                tabIndex={0}
-                                aria-label={t("user_menu", { defaultValue: "User menu" })}
+                                aria-label={t("user_menu")}
                             >
                                 {avatarComponent}
-                            </div>
+                            </button>
                         }
                         side="top"
                         align="start"

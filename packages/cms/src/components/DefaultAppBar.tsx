@@ -250,7 +250,7 @@ export const DefaultAppBar = function DefaultAppBar({
             {includeModeToggle &&
                 <Menu
                     trigger={<IconButton
-                        aria-label="Toggle theme"
+                        aria-label={t("toggle_theme")}
 >
                         {mode === "dark"
                             ? <MoonIcon size={iconSize.small}/>
@@ -263,8 +263,8 @@ export const DefaultAppBar = function DefaultAppBar({
                 </Menu>}
 
 
-            {includeUserMenu &&
-                <Menu trigger={<div aria-label="User menu" role="button">{avatarComponent}</div>}>
+            {includeUserMenu && avatarComponent &&
+                <Menu trigger={<button type="button" aria-label={t("user_menu")} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">{avatarComponent}</button>}>
                     {user && <div className={"px-4 py-2 mb-2"}>
                         {user.displayName && <Typography variant={"body1"} color={"secondary"}>
                             {user.displayName}
