@@ -191,6 +191,8 @@ export interface JobStore {
      */
     sweepExpired?(): Promise<number>;
     fetch(id: string): Promise<JobRecord | null>;
+    /** See `JobQueueClient.joinsWrite`. */
+    joinsWrite?(): boolean;
 }
 
 /**
@@ -286,6 +288,16 @@ export function createJobStore(
                 WHERE status = 'pending'
             `);
 
+            // The same for a claim that leaves a task out because it has all
+            // the slots it may have. Past a day of due deliveries that task may
+            // have a million rows, and through the index above such a claim
+            // reads them all to find the others' few.
+            await ddl.ensureObject("Creating idx_jobs_runnable_task", `
+                CREATE INDEX IF NOT EXISTS idx_jobs_runnable_task
+                ON ${TABLE}(task, run_at, created_at)
+                WHERE status = 'pending'
+            `);
+
             // Finds jobs stranded by a dead worker.
             await ddl.ensureObject("Creating idx_jobs_running", `
                 CREATE INDEX IF NOT EXISTS idx_jobs_running
@@ -373,6 +385,8 @@ export function createJobStore(
                 );
             }
         },
+
+        joinsWrite: () => enqueueInTransaction && currentAmbientTransaction()?.driver === driver,
 
         async insert(job): Promise<string | null> {
             const params = [

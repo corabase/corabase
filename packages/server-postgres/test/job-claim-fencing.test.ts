@@ -43,8 +43,12 @@ afterEach(async () => {
     await db.close();
 });
 
+let enqueued = 0;
+
+/** Each due a second after the one before: two in the same millisecond have no order. */
 async function enqueue(task: string, maxAttempts = 5): Promise<string> {
-    const id = await store.insert({ task, payload: null, runAt: new Date(Date.now() - 1_000), maxAttempts });
+    const runAt = new Date(Date.now() - 3_600_000 + ++enqueued * 1_000);
+    const id = await store.insert({ task, payload: null, runAt, maxAttempts });
     if (!id) throw new Error("insert returned no id");
     return id;
 }
