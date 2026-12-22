@@ -2086,10 +2086,21 @@ refreshToken: session.refreshToken };
         return data.sessions;
     }
 
+    /**
+     * End the session of one device. A change of email address waiting on its
+     * link is cancelled with it: that device may have asked for it.
+     */
     async function revokeSession(sessionId: string) {
-        return transport.request<{ success: boolean }>(authPath + "/sessions/" + encodeURIComponent(sessionId), {
+        const uid = currentSession?.user.uid;
+        const result = await transport.request<{ success: boolean }>(authPath + "/sessions/" + encodeURIComponent(sessionId), {
             method: "DELETE"
         });
+        if (currentSession && currentSession.user.uid === uid && currentSession.user.pendingEmail) {
+            currentSession = { ...currentSession, user: { ...currentSession.user, pendingEmail: null } };
+            saveSession(currentSession);
+            emit("USER_UPDATED", currentSession);
+        }
+        return result;
     }
 
     async function revokeAllSessions() {

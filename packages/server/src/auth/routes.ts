@@ -10,7 +10,7 @@ import type { AuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
 import { hashPassword as builtinHashPassword, isBcryptHash, verifyPassword as builtinVerifyPassword } from "./password";
 import { createRequireAuth } from "./middleware";
-import { judgeAccessToken, rehashUserPassword, replaceUserPassword } from "./token-revocation";
+import { cancelEmailChange, judgeAccessToken, rehashUserPassword, replaceUserPassword } from "./token-revocation";
 import { EmailService, EmailConfig, resolveEmailLinkBase } from "../email";
 import { getPasswordResetTemplate, getEmailVerificationTemplate, getWelcomeEmailTemplate, resolveEmailBranding } from "../email/templates";
 import { HonoEnv } from "../api/types";
@@ -1763,6 +1763,8 @@ message: "Verification email sent" });
                 } else {
                     await authRepo.deleteRefreshToken(tokenHash);
                 }
+                // The thief this ends may have asked for one.
+                await cancelEmailChange(authRepo, storedToken.uid);
                 clearRefreshCookie(c, config.cookieAuth);
                 throw ApiError.unauthorized("Refresh token already used; this session has been ended", "SESSION_REVOKED");
             }

@@ -13,7 +13,7 @@ import type { AuthModuleConfig, CreateSessionAndTokens } from "./routes";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
 import { readRefreshToken, clearRefreshCookie, redactRefreshToken } from "./cookie-utils";
 import { isAnonymousAuthOpen, isSteadyStateRegistrationOpen } from "./registration-policy";
-import { revokeAllSessions } from "./token-revocation";
+import { cancelEmailChange, revokeAllSessions } from "./token-revocation";
 import type { resolveAuthHooks } from "./auth-hooks";
 import type { CreateUserData } from "./interfaces";
 import { livePendingEmail } from "./email-change-routes";
@@ -276,6 +276,9 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
         } else {
             await authRepo.deleteRefreshTokenById(id, userCtx.uid);
         }
+        // It may be the device that asked for it, and following its link needs
+        // no session. Nothing records which device asked.
+        await cancelEmailChange(authRepo, userCtx.uid);
         return c.json({
             success: true,
             message: "Session revoked successfully"

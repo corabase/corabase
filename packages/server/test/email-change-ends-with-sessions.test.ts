@@ -8,6 +8,7 @@
  * reset its password by mail.
  */
 import { describe, it, expect, beforeAll, jest } from "@jest/globals";
+import { hashToken } from "../src/auth/admin-user-ops";
 import { configureJwt } from "../src/auth/jwt";
 import { cancelEmailChange } from "../src/auth/token-revocation";
 import { identityWorld, MEMBER_PASSWORD, type IdentityWorld, type SignedIn } from "./helpers/identity-world";
@@ -28,6 +29,13 @@ const DOORS: Door[] = [
         return w.call("POST", "/auth/reset-password", { token: await w.linkTo("victim@corp.com", "reset-password"), password: "N3w-Passw0rd!" });
     }],
     ["the owner signs out everywhere", (w, owner) => w.call("DELETE", "/auth/sessions", undefined, owner.tokens.accessToken)],
+    // Nothing records which session asked, so any one of them ending is enough.
+    ["the owner signs out one other device", async (w, owner) => {
+        await w.call("POST", "/auth/login", { email: "victim@corp.com", password: MEMBER_PASSWORD });
+        const { json } = await w.call("GET", "/auth/sessions", undefined, owner.tokens.accessToken);
+        const other = json.sessions.find((session: { isCurrentSession: boolean }) => !session.isCurrentSession);
+        return w.call("DELETE", `/auth/sessions/${other.id}`, undefined, owner.tokens.accessToken);
+    }],
     ["an administrator sets their password", (w, owner) => w.asAdmin("PUT", `/admin/users/${owner.user.uid}`, { password: "N3w-Passw0rd!" })],
     ["an administrator mails them a reset", (w, owner) => w.asAdmin("POST", `/admin/users/${owner.user.uid}/reset-password`, {})],
     ["an administrator disables the account", (w, owner) => w.asAdmin("PUT", `/admin/users/${owner.user.uid}`, { disabled: true })],
@@ -51,14 +59,23 @@ describe("a pending change of address", () => {
         expect(w.store.pendingEmailChanges.size).toBe(0);
     });
 
-    it("stays when one other device is signed out", async () => {
+    it("is cancelled when a replayed refresh token ends the session", async () => {
+        const w = await identityWorld({ refreshTokenReuse: "revoke-session", refreshTokenReuseIntervalSeconds: 0 });
+        const owner = await w.member("victim@corp.com");
+        await w.call("POST", "/auth/refresh", { refreshToken: owner.tokens.refreshToken });
+        await w.store.repo().setPendingEmailChange(owner.user.uid, { email: "thief@evil.com", tokenHash: hashToken("thief-link") });
+        await new Promise(resolve => setTimeout(resolve, 5));
+
+        expect((await w.call("POST", "/auth/refresh", { refreshToken: owner.tokens.refreshToken })).json.error?.code).toBe("SESSION_REVOKED");
+
+        expect((await w.call("POST", "/auth/confirm-email-change", { token: "thief-link" })).json.error?.code).toBe("INVALID_TOKEN");
+    });
+
+    it("stays when the person signs out of the device they asked from, to follow the link elsewhere", async () => {
         const w = await identityWorld();
         const owner = await w.member("member@corp.com");
-        await w.call("POST", "/auth/login", { email: "member@corp.com", password: MEMBER_PASSWORD });
         await w.call("POST", "/auth/change-email", { newEmail: "new@corp.com" }, owner.tokens.accessToken);
-        const { json } = await w.call("GET", "/auth/sessions", undefined, owner.tokens.accessToken);
-        const other = json.sessions.find((session: { isCurrentSession: boolean }) => !session.isCurrentSession);
-        expect((await w.call("DELETE", `/auth/sessions/${other.id}`, undefined, owner.tokens.accessToken)).status).toBe(200);
+        expect((await w.call("POST", "/auth/logout", { refreshToken: owner.tokens.refreshToken }, owner.tokens.accessToken)).status).toBe(200);
 
         const link = await w.linkTo("new@corp.com", "confirm-email-change");
         expect((await w.call("POST", "/auth/confirm-email-change", { token: link })).status).toBe(200);

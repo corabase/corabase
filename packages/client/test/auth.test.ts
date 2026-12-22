@@ -1187,6 +1187,24 @@ message: "Sent" });
             expect(mockRequest).toHaveBeenCalledWith("/auth/sessions/sess_1", { method: "DELETE" });
         });
 
+        it("revokeSession says no address change is waiting any more, since the server cancelled it", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockFetch.mockResolvedValueOnce(jsonResponse({
+                user: { uid: "u1", email: "old@b.c", roles: [], pendingEmail: "new@b.c" },
+                tokens: { accessToken: "access-1", refreshToken: "refresh-1", accessTokenExpiresAt: Date.now() + 3_600_000 }
+            }));
+            await auth.signInWithEmail("old@b.c", "pw");
+            const events: AuthChangeEvent[] = [];
+            auth.onAuthStateChange((event) => { events.push(event); });
+            mockRequest.mockResolvedValueOnce({ success: true });
+
+            await auth.revokeSession("other-device");
+
+            expect(auth.getSession()?.user.pendingEmail).toBeNull();
+            expect(events).toContain("USER_UPDATED");
+            auth.stopAutoRefresh();
+        });
+
         it("revokeSession encodes the session id", async () => {
             const auth = createAuth(transport, { storage: createMemoryStorage() });
             mockRequest.mockResolvedValueOnce({ success: true });

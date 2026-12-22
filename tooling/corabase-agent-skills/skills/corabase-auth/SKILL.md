@@ -766,7 +766,7 @@ All auth endpoints are mounted under `/api/auth`. Admin endpoints are under `/ap
 | `POST` | `/auth/link/{provider}` | Required | Link an OAuth provider to the current account. Body: the provider's sign-in payload (e.g. `{ idToken }`). `409 IDENTITY_ALREADY_LINKED` if it belongs to another user. |
 | `GET` | `/auth/sessions` | Required | List active sessions (refresh tokens). |
 | `DELETE` | `/auth/sessions` | Required | Revoke all sessions (remote logout). |
-| `DELETE` | `/auth/sessions/:id` | Required | Revoke a specific session. |
+| `DELETE` | `/auth/sessions/:id` | Required | Revoke a specific session. Also cancels a change of email address waiting on its link, which that session may have asked for. |
 | `POST` | `/auth/anonymous/link` | Required | Upgrade anonymous → permanent. Body: `{ email, password }`. |
 
 ### Auth Response Format
