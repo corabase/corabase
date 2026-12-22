@@ -710,7 +710,7 @@ describe("Zero-code BaaS foundation (PGlite)", () => {
         }
     });
 
-    it("attempts a queued delivery for a webhook this process has not loaded yet, and drops one for a webhook that is gone", async () => {
+    it("attempts a queued delivery for a webhook this process has not loaded yet at once, and never calls one sent whose webhook is off or gone", async () => {
         const hookDb = new PGlite();
         await hookDb.waitReady;
         const backend = await initializeCorabaseBackend({
@@ -735,11 +735,17 @@ describe("Zero-code BaaS foundation (PGlite)", () => {
             for (const [name, webhookId] of [["made", made], ["disabled", disabled], ["deleted", randomUUID()]]) {
                 await queue.enqueue(WEBHOOK_DELIVERY_TASK, { webhookId, event: "INSERT", payload: {} });
                 await queue.runOnce();
-                const { rows } = await hookDb.query<{ status: string }>(
-                    "SELECT status FROM cora.jobs WHERE payload->>'webhookId' = $1", [webhookId]);
-                outcomes[name] = rows[0]?.status;
+                const { rows } = await hookDb.query<{ status: string; attempts: number; last_error: string }>(
+                    "SELECT status, attempts, last_error FROM cora.jobs WHERE payload->>'webhookId' = $1", [webhookId]);
+                outcomes[name] = rows[0];
             }
-            expect(outcomes).toEqual({ made: "failed", disabled: "succeeded", deleted: "succeeded" });
+            expect(outcomes).toEqual({
+                // On the first attempt: this process read the webhooks again.
+                made: { status: "failed", attempts: 1, last_error: expect.stringContaining("failed permanently") },
+                disabled: { status: "failed", attempts: 1, last_error: expect.stringContaining("is disabled") },
+                // Another process may still know it, so it is asked about again.
+                deleted: { status: "pending", attempts: 1, last_error: expect.stringContaining("No webhook") }
+            });
         } finally {
             await backend.shutdown(1_000);
             _resetCorabaseMock();
