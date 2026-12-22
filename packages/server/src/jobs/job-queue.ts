@@ -72,6 +72,12 @@ export const DUE_GRACE_MS = 50;
 const RETENTION_SWEEP_INTERVAL_MS = 60 * 60_000;
 
 /**
+ * The waits between tries at writing down what a job did, about a minute in
+ * all: a database that restarts is back within it. After that the reaper has it.
+ */
+const RECORD_RETRY_DELAYS_MS = [250, 500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
+
+/**
  * How many due times ahead a worker remembers, the earliest ones. A job due
  * after more than this many others starts at the first look past its time
  * instead, at most {@link IDLE_POLL_MAX_MS} late.
@@ -209,6 +215,28 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         return () => clearInterval(interval);
     }
 
+    /**
+     * Write down what a job did, trying again while the database is away: the
+     * handler has run, and running it again is the one thing this must not
+     * cause. Rejects once it gives up; the claim then expires like a dead
+     * worker's.
+     */
+    async function record(job: JobRecord, write: () => Promise<void>): Promise<void> {
+        for (let tries = 0; ; tries++) {
+            try {
+                await write();
+                return;
+            } catch (error) {
+                const delay = RECORD_RETRY_DELAYS_MS[tries];
+                if (delay === undefined) throw error;
+                if (tries === 0) {
+                    logger.warn(`[jobs] Could not record the outcome of "${job.task}"; trying again`, { jobId: job.id, error });
+                }
+                await new Promise<void>(resolve => { setTimeout(resolve, delay); });
+            }
+        }
+    }
+
     async function runJob(job: JobRecord): Promise<void> {
         const handler = handlers.get(job.task);
         const claim: JobClaim = { workerId, attempt: job.attempts };
@@ -222,68 +250,89 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
             // than cycling through such a store forever.
             logger.warn(`[jobs] No handler registered for task "${job.task}" — returning the job to the queue`);
             const retryAt = job.attempts < job.maxAttempts ? new Date(Date.now() + backoff(job.attempts)) : null;
-            await store.fail(job.id, `No handler registered for task "${job.task}"`, retryAt, claim);
+            await record(job, () => store.fail(job.id, `No handler registered for task "${job.task}"`, retryAt, claim));
             if (retryAt) wake(retryAt.getTime());
             return;
         }
 
+        // Held until the outcome is written, not only until the handler ends.
         const releaseClaim = keepClaim(job, claim);
+        let failure: { error: unknown } | undefined;
+        try {
+            failure = await attempt(job, handler);
+            if (failure) await recordFailure(job, claim, failure.error);
+            else await record(job, () => store.complete(job.id, claim));
+        } catch (error) {
+            logger.error(
+                `[jobs] "${job.task}" ${failure ? "failed" : "succeeded"} on attempt ${job.attempts}, and that could not be recorded. ` +
+                "It keeps its claim, and is run again if it has attempts left once the visibility timeout reclaims it.",
+                { jobId: job.id, error }
+            );
+        } finally {
+            releaseClaim();
+        }
+    }
+
+    /** Run a job's handler under its deadline. Resolves with how it failed, or nothing. */
+    async function attempt(job: JobRecord, handler: JobHandler<unknown>): Promise<{ error: unknown } | undefined> {
         const controller = new AbortController();
         let deadline: NodeJS.Timeout | undefined;
         try {
-            try {
-                const run = Promise.resolve().then(() => handler({
-                    id: job.id,
-                    task: job.task,
-                    payload: job.payload,
-                    attempt: job.attempts,
-                    maxAttempts: job.maxAttempts,
-                    signal: controller.signal
-                }));
-                if (timeoutMs === undefined) {
-                    await run;
-                } else {
-                    // A handler that ignores the signal outlives its attempt;
-                    // what it does after is not this attempt's outcome.
-                    run.catch(() => undefined);
-                    await Promise.race([run, new Promise<never>((_, reject) => {
-                        deadline = setTimeout(() => {
-                            const error = new Error(`"${job.task}" timed out after ${timeoutMs}ms (jobs.timeoutMs)`);
-                            controller.abort(error);
-                            reject(error);
-                        }, timerDelay(timeoutMs));
-                        // A deadline is not work: it must not hold a process
-                        // open that is otherwise done.
-                        deadline.unref?.();
-                    })]);
-                }
-            } finally {
-                clearTimeout(deadline);
-                releaseClaim();
+            const run = Promise.resolve().then(() => handler({
+                id: job.id,
+                task: job.task,
+                payload: job.payload,
+                attempt: job.attempts,
+                maxAttempts: job.maxAttempts,
+                signal: controller.signal
+            }));
+            if (timeoutMs === undefined) {
+                await run;
+                return undefined;
             }
-            await store.complete(job.id, claim);
+            // A handler that ignores the signal outlives its attempt; what it
+            // does after is not this attempt's outcome.
+            run.catch(() => undefined);
+            await Promise.race([run, new Promise<never>((_, reject) => {
+                deadline = setTimeout(() => {
+                    const error = new Error(`"${job.task}" timed out after ${timeoutMs}ms (jobs.timeoutMs)`);
+                    controller.abort(error);
+                    reject(error);
+                }, timerDelay(timeoutMs));
+                // A deadline is not work: it must not hold a process open that
+                // is otherwise done.
+                deadline.unref?.();
+            })]);
+            return undefined;
         } catch (error) {
-            const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
-            const permanent = error instanceof PermanentJobError;
-            const willRetry = !permanent && job.attempts < job.maxAttempts;
+            return { error };
+        } finally {
+            clearTimeout(deadline);
+        }
+    }
 
-            // Truncated, because `last_error` holds a stack and a queue that
-            // accumulates megabytes of them is its own outage.
-            const retryAt = willRetry ? new Date(Date.now() + backoff(job.attempts)) : null;
-            await store.fail(job.id, message.slice(0, 4_000), retryAt, claim);
-            // This worker knows when the retry is due; nobody will notify it.
-            if (retryAt) wake(retryAt.getTime());
+    /** Send a failed job back for another attempt, or leave it `failed`. */
+    async function recordFailure(job: JobRecord, claim: JobClaim, error: unknown): Promise<void> {
+        const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+        const permanent = error instanceof PermanentJobError;
+        const willRetry = !permanent && job.attempts < job.maxAttempts;
 
-            if (willRetry) {
-                logger.warn(`[jobs] "${job.task}" failed on attempt ${job.attempts}/${job.maxAttempts}; retrying`, { jobId: job.id });
-            } else if (permanent) {
-                logger.error(`[jobs] "${job.task}" failed permanently on attempt ${job.attempts}; not retrying`, { jobId: job.id, error: message });
-            } else {
-                // The last attempt is an error, not a warning: nothing else will
-                // touch this job, and if nobody looks at the table it is simply
-                // lost work.
-                logger.error(`[jobs] "${job.task}" failed permanently after ${job.attempts} attempts`, { jobId: job.id, error: message });
-            }
+        // Truncated, because `last_error` holds a stack and a queue that
+        // accumulates megabytes of them is its own outage.
+        const retryAt = willRetry ? new Date(Date.now() + backoff(job.attempts)) : null;
+        await record(job, () => store.fail(job.id, message.slice(0, 4_000), retryAt, claim));
+        // This worker knows when the retry is due; nobody will notify it.
+        if (retryAt) wake(retryAt.getTime());
+
+        if (willRetry) {
+            logger.warn(`[jobs] "${job.task}" failed on attempt ${job.attempts}/${job.maxAttempts}; retrying`, { jobId: job.id });
+        } else if (permanent) {
+            logger.error(`[jobs] "${job.task}" failed permanently on attempt ${job.attempts}; not retrying`, { jobId: job.id, error: message });
+        } else {
+            // The last attempt is an error, not a warning: nothing else will
+            // touch this job, and if nobody looks at the table it is simply
+            // lost work.
+            logger.error(`[jobs] "${job.task}" failed permanently after ${job.attempts} attempts`, { jobId: job.id, error: message });
         }
     }
 
@@ -347,9 +396,8 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         return jobs.map((job) => {
             const run: Promise<void> = runJob(job)
                 .catch((error) => {
-                    // `runJob` handles a throwing handler; this is a store
-                    // write failing after it. The job keeps its claim, so the
-                    // visibility timeout recovers it.
+                    // A job without a handler here could not be given back. It
+                    // keeps its claim, so the visibility timeout recovers it.
                     logger.error(`[jobs] Could not record the outcome of "${job.task}"`, { jobId: job.id, error });
                 })
                 .finally(() => {
