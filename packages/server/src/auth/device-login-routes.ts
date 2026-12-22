@@ -43,10 +43,11 @@ import type { HonoEnv } from "../api/types";
 import { logger } from "../utils/logger";
 import type { ResolvedAuthHooks } from "./auth-hooks";
 import type { DeviceLoginRecord, DeviceLoginStore } from "./device-login-store";
+import type { AccessTokenPayload } from "./jwt";
 import { requestClientAddress, type AuthLimiters } from "./rate-limiter";
 import type { AccountProof } from "./reauthentication";
 import type { AuthModuleConfig, CreateSessionAndTokens } from "./routes";
-import { sessionsStillStand } from "./token-revocation";
+import { accessTokenRefusalError, judgeAccessToken, sessionsStillStand } from "./token-revocation";
 
 /** How long a pending device sign-in lives: RFC 8628's example, and long enough to sign in from scratch. */
 export const DEVICE_LOGIN_TTL_SECONDS = 10 * 60;
@@ -270,7 +271,9 @@ export function mountDeviceLoginRoutes(deps: {
         // approving takes a session the watermark has not ended.
         const untouched = await sessionsStillStand(authRepo, approved.uid);
         const validAfter = await authRepo.getTokensValidAfter?.(approved.uid) ?? null;
-        if (validAfter && approved.decidedAt.getTime() < validAfter.getTime()) {
+        // The same millisecond is before: `/device/approve` asks for a live
+        // session after it has dated the approval.
+        if (validAfter && approved.decidedAt.getTime() <= validAfter.getTime()) {
             logger.warn("[Security Audit] Device sign-in refused: approved before the account's sessions were ended", {
                 eventType: "auth.device.revoked_approval",
                 uid: approved.uid
@@ -340,7 +343,13 @@ export function mountDeviceLoginRoutes(deps: {
         const code = userCodeOf(parseBody(decideSchema, await c.req.json()).userCode);
         await requirePending(code);
 
-        if (!(await store.decide(code, { approve: true, uid: caller.uid, aal: caller.aal }))) {
+        // Dated before the session is asked about once more, so that whatever
+        // ends it from then on is later than the approval, which it voids.
+        const at = new Date();
+        const verdict = await judgeAccessToken(authRepo, c.get("user") as AccessTokenPayload);
+        if (!verdict.live) throw accessTokenRefusalError(verdict.refusal);
+
+        if (!(await store.decide(code, { approve: true, uid: caller.uid, aal: caller.aal, at }))) {
             // Decided or expired between the check and the write.
             await requirePending(code);
             throw ApiError.conflict("This sign-in has already been decided.", "DEVICE_LOGIN_DECIDED");

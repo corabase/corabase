@@ -17,7 +17,9 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { AccessModel } from "@corabase/types";
 import { ApiError, errorHandler } from "../../api/errors";
 import { createRequireAuth } from "../middleware";
+import type { AccessTokenPayload } from "../jwt";
 import type { AccountProof } from "../reauthentication";
+import { assertNotEndedMeanwhile } from "../token-revocation";
 import { accessOf, requireScopeByMethod } from "../access";
 import { getScopes } from "../../functions/context";
 import type { HonoEnv } from "../../api/types";
@@ -338,6 +340,10 @@ export function createPersonalKeyRoutes(options: PersonalKeyRouteOptions): Hono<
             rate_limit: null,
             expires_at
         }, me.uid);
+        const session = c.get("user") as AccessTokenPayload | undefined;
+        if (revocationRepo && session) {
+            await assertNotEndedMeanwhile(revocationRepo, session, () => store.revokeApiKey(key.id, me.uid));
+        }
 
         return c.json({ key }, 201);
     });

@@ -47,7 +47,7 @@ export function memoryDeviceStore() {
             row.aal = decision.approve ? decision.aal : null;
             // The application's clock, as the SQL store records it: what it
             // is compared with, the revocation watermark, is written by it.
-            row.decidedAt = new Date(Date.now());
+            row.decidedAt = (decision.approve && decision.at) || new Date(Date.now());
             return true;
         },
         async poll(deviceCode): Promise<DeviceLoginPoll | null> {

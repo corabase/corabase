@@ -25,8 +25,9 @@ export async function identityWorld(overrides: Partial<BuiltinAuthAdapterConfig>
     const store = new MemoryAuthStore();
     const admin = store.seedUser("admin@corp.com");
     const mails: EmailSendOptions[] = [];
+    const repository = store.repo();
     const adapter = createBuiltinAuthAdapter({
-        authRepository: store.repo(),
+        authRepository: repository,
         allowRegistration: true,
         authHooks: {
             hashPassword: async (password: string) => `hashed:${password}`,
@@ -53,6 +54,8 @@ export async function identityWorld(overrides: Partial<BuiltinAuthAdapterConfig>
     };
     return {
         store,
+        /** The repository the routes were built over, for a test that lands something in the middle of one. */
+        repository,
         mails,
         adapter,
         app,

@@ -200,6 +200,24 @@ export function accessTokenRefusalError(refusal: AccessTokenRefusal): ApiError {
     }
 }
 
+/**
+ * For an act that outlives the session it came from: refuse, and take back what
+ * it wrote with `undo`, when the session was ended since the request was judged.
+ *
+ * Asked after the write. What ends the sessions either is seen here, or runs
+ * after this and finds what was written.
+ */
+export async function assertNotEndedMeanwhile(
+    authRepo: AccessJudgeRepository,
+    session: Pick<AccessTokenPayload, "uid" | "iat" | "sid">,
+    undo: () => Promise<unknown>
+): Promise<void> {
+    const verdict = await judgeAccessToken(authRepo, session);
+    if (verdict.live) return;
+    await undo();
+    throw accessTokenRefusalError(verdict.refusal);
+}
+
 /** The watermark comparison {@link isAccessTokenRevoked} and the judge share. */
 function issuedBefore(payload: Pick<AccessTokenPayload, "iat">, validAfter: Date | null): boolean {
     // A token with no `iat` cannot be placed relative to the watermark; it

@@ -10,7 +10,7 @@ import type { AuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
 import { hashPassword as builtinHashPassword, isBcryptHash, verifyPassword as builtinVerifyPassword } from "./password";
 import { createRequireAuth } from "./middleware";
-import { cancelEmailChange, judgeAccessToken, rehashUserPassword, replaceUserPassword } from "./token-revocation";
+import { assertNotEndedMeanwhile, cancelEmailChange, judgeAccessToken, rehashUserPassword, replaceUserPassword } from "./token-revocation";
 import { EmailService, EmailConfig, resolveEmailLinkBase } from "../email";
 import { getPasswordResetTemplate, getEmailVerificationTemplate, getWelcomeEmailTemplate, resolveEmailBranding } from "../email/templates";
 import { HonoEnv } from "../api/types";
@@ -1315,7 +1315,7 @@ displayName: user.displayName });
             });
 
             router.post(`/link/${provider.id}`, limiters.default, requireLiveSession, requireLinkProof, async (c) => {
-                const userCtx = c.get("user") as { uid: string } | undefined;
+                const userCtx = c.get("user") as AccessTokenPayload | undefined;
                 if (!userCtx) {
                     throw ApiError.unauthorized("Not authenticated");
                 }
@@ -1392,6 +1392,8 @@ displayName: user.displayName });
                 }
 
                 await linkIdentityTo(userCtx.uid, provider.id, externalUser);
+                await assertNotEndedMeanwhile(authRepo, userCtx, async () =>
+                    authRepo.unlinkUserIdentity?.(userCtx.uid, provider.id, externalUser.providerId));
 
                 return c.json({
                     success: true,

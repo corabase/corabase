@@ -83,9 +83,10 @@ export interface DeviceLoginStore {
     findByUserCode(userCode: string): Promise<DeviceLoginRecord | null>;
     /**
      * Approve or deny a pending, unexpired sign-in. False when it is not
-     * pending any more — decided already, or expired — or does not exist.
+     * pending any more — decided already, or expired — or does not exist. An
+     * approval is dated `at`, now by default.
      */
-    decide(userCode: string, decision: { approve: true; uid: string; aal: "aal1" | "aal2" } | { approve: false; uid: string }): Promise<boolean>;
+    decide(userCode: string, decision: { approve: true; uid: string; aal: "aal1" | "aal2"; at?: Date } | { approve: false; uid: string }): Promise<boolean>;
     /** Record a poll and report what it found. Null for a device code nobody issued. */
     poll(deviceCode: string): Promise<DeviceLoginPoll | null>;
     /** Lengthen the interval a too-eager poller is held to. */
@@ -232,7 +233,7 @@ export function createDeviceLoginStore(
                     // The application's clock, not the database's: the token
                     // route compares this with the revocation watermark, which
                     // the application writes.
-                    new Date().toISOString()
+                    ((decision.approve && decision.at) || new Date()).toISOString()
                 ]
             );
             return rows.length > 0;

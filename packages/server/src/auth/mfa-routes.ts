@@ -18,7 +18,7 @@ import type { AccessTokenPayload, JwtService } from "./jwt";
 import type { AuthModuleConfig, CreateSessionAndTokens } from "./routes";
 import type { AuthRepository } from "./interfaces";
 import { redactRefreshToken } from "./cookie-utils";
-import { judgeAccessToken } from "./token-revocation";
+import { assertNotEndedMeanwhile, judgeAccessToken } from "./token-revocation";
 import { resolveAuthHooks } from "./auth-hooks";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
 
@@ -391,6 +391,7 @@ export function mountMfaRoutes(opts: MfaRoutesConfig): void {
 
         // Mark factor as verified
         await authRepo.verifyMfaFactor(factorId);
+        await assertNotEndedMeanwhile(authRepo, userCtx, () => authRepo.deleteMfaFactor(factorId, userCtx.uid));
 
         return c.json({
             success: true,

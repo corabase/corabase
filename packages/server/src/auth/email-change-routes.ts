@@ -38,6 +38,7 @@ import { identityVouchesForAddress } from "./address-ownership";
 import type { resolveAuthHooks } from "./auth-hooks";
 import type { AuthRepository } from "./interfaces";
 import type { AccessTokenPayload } from "./jwt";
+import { assertNotEndedMeanwhile } from "./token-revocation";
 import type { AuthLimiters } from "./rate-limiter";
 import { isDeliverableAddress } from "./deliverable-address";
 import { assertReauthenticated } from "./reauthentication";
@@ -155,7 +156,7 @@ export function mountEmailChangeRoutes(opts: EmailChangeRoutesConfig): void {
         const { newEmail } = parseBody(changeSchema, await c.req.json());
         const store = emailChangeStore();
         const mail = mailer();
-        const { user } = await signedIn(c);
+        const { user, session } = await signedIn(c);
 
         const email = normalizeEmail(newEmail);
         if (email === normalizeEmail(user.email)) {
@@ -173,6 +174,7 @@ export function mountEmailChangeRoutes(opts: EmailChangeRoutesConfig): void {
 
         const token = generateSecureToken();
         await store.setPendingEmailChange(user.id, { email, tokenHash: hashToken(token) });
+        await assertNotEndedMeanwhile(authRepo, session, () => store.setPendingEmailChange(user.id, null));
 
         const confirmUrl = `${resolveEmailLinkBase(emailConfig, "verifyEmail")}/confirm-email-change?token=${token}`;
         const { appName, logoUrl } = resolveEmailBranding(emailConfig);
