@@ -78,6 +78,18 @@ describe("pod contract", () => {
         });
     });
 
+    describe("the platform blueprints", () => {
+        // Each has one health check, and the platform restarts the service, or
+        // stops routing to it, when that fails: the liveness question.
+        const BLUEPRINTS = path.resolve(SRC, "../../../infra/blueprints");
+        const CHECK_PATH = /^\s*"?(?:healthCheckPath|healthcheckPath|http_path|path)"?\s*[:=]\s*"?(\/[^\s",]*)/gm;
+
+        it.each(fs.readdirSync(BLUEPRINTS).filter(name => name !== "README.md"))("%s checks /livez, not the database", (name) => {
+            const text = fs.readFileSync(path.join(BLUEPRINTS, name), "utf-8");
+            expect([...text.matchAll(CHECK_PATH)].map(match => match[1])).toEqual([RUNTIME_LIVENESS_PATH]);
+        });
+    });
+
     describe("every topology variable it lists is read by the runtime", () => {
         // The point of the list is that a deployer must neutralise these. One
         // that nothing reads does not need neutralising and should not be on

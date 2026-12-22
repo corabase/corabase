@@ -56,7 +56,9 @@ primary_region = "cdg"
     interval = "30s"
     method = "GET"
     timeout = "5s"
-    path = "/health"
+    # Not /health: that asks the database, and a database blip would take a
+    # healthy machine out of rotation.
+    path = "/livez"
 
 [[vm]]
   memory = "512mb"

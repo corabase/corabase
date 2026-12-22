@@ -16,10 +16,10 @@ services:
     # `cora build` emits dist-bundle/; `cora start` boots the runtime on it.
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
     startCommand: pnpm start
-    # Liveness, not readiness: /health answers before the first database
-    # round-trip, so a database blip does not make Render recycle a healthy
-    # process.
-    healthCheckPath: /health
+    # /livez, not /health: /health asks the database, and Render restarts a
+    # service whose check keeps failing, so a database blip would recycle a
+    # healthy process.
+    healthCheckPath: /livez
     envVars:
       - key: DATABASE_URL
         fromDatabase:
