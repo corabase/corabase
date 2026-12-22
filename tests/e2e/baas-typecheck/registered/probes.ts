@@ -1,15 +1,15 @@
 /**
  * With a `Database` registered (see `register.ts`), every server-side data
  * surface is typed from it with no annotation at the call site: a collection
- * callback's `context.data`, the `rebase` singleton's `dataAsAdmin`, and the
- * `rebase` a function or a cron is handed.
+ * callback's `context.data`, the `corabase` singleton's `dataAsAdmin`, and the
+ * `corabase` a function or a cron is handed.
  *
  * Each `@ts-expect-error` marks a call the registration must refuse; tsc
  * reporting one as unused means the surface went back to untyped. The
  * unmarked lines are what must keep compiling.
  */
 import { buildSdkData } from "@corabase/common";
-import { createCallContext, defineCron, defineFunction, rebase } from "@corabase/server";
+import { createCallContext, defineCron, defineFunction, corabase } from "@corabase/server";
 import type { TableHooks, DataDriver, CorabaseSdkData, RegisteredDatabase, TableDescriptor } from "@corabase/types";
 
 import type { Database } from "../src/typed-sdk/database.types";
@@ -41,7 +41,7 @@ export const callbacks: TableHooks = {
         // `context.client.dataAsAdmin` is the same `Database`.
         await context.client.dataAsAdmin?.posts.find({ include: ["author"] });
 
-        // Raw SQL from a hook takes bind parameters, as `rebase.sql` does —
+        // Raw SQL from a hook takes bind parameters, as `corabase.sql` does —
         // the only typed spelling used to forbid them, which left string
         // interpolation of row values as the way to write the query.
         await context.client.sql?.("select 1 from authors where id = $1", { params: [values.id] });
@@ -54,7 +54,7 @@ export const callbacks: TableHooks = {
         // @ts-expect-error — `nmae` is not a column of authors
         await context.data.table("authors").find({ where: { nmae: ["==", "Ada"] } });
         // @ts-expect-error — `sku` is required on a create of order_items
-        await rebase.dataAsAdmin.table("order_items").create({ quantity: 1 });
+        await corabase.dataAsAdmin.table("order_items").create({ quantity: 1 });
 
         // A slug the caller computes stays untyped, and so does one the
         // schema does not declare.
@@ -66,21 +66,21 @@ export const callbacks: TableHooks = {
     }
 };
 
-/** The `rebase` singleton imported anywhere server-side. */
+/** The `corabase` singleton imported anywhere server-side. */
 export async function singletonProbes(): Promise<void> {
-    const { data: posts } = await rebase.dataAsAdmin.posts.find({ where: { status: ["==", "published"] } });
+    const { data: posts } = await corabase.dataAsAdmin.posts.find({ where: { status: ["==", "published"] } });
     const title: string = posts[0].title;
     void title;
 
     // @ts-expect-error — "archived" is not one of the status values
-    await rebase.dataAsAdmin.posts.find({ where: { status: ["==", "archived"] } });
+    await corabase.dataAsAdmin.posts.find({ where: { status: ["==", "archived"] } });
 
     // @ts-expect-error — `views` is a number column
-    await rebase.dataAsAdmin.posts.update("p1", { views: "many" });
+    await corabase.dataAsAdmin.posts.update("p1", { views: "many" });
 }
 
-/** A function: `ctx.rebase` is typed from the registration. */
-export const fn = defineFunction((app, { rebase: typed }) => {
+/** A function: `ctx.corabase` is typed from the registration. */
+export const fn = defineFunction((app, { corabase: typed }) => {
     app.get("/n", async (c) => {
         const { data } = await typed.dataAsAdmin.tags.find();
         const label: string = data[0].label;
@@ -90,11 +90,11 @@ export const fn = defineFunction((app, { rebase: typed }) => {
     });
 });
 
-/** A cron: `ctx.rebase` is typed from the registration. */
+/** A cron: `ctx.corabase` is typed from the registration. */
 export const cron = defineCron({
     name: "Typed cron",
     schedule: "0 3 * * *",
-    async handler({ rebase: typed }) {
+    async handler({ corabase: typed }) {
         const { data } = await typed.dataAsAdmin.orderItems.find();
         const sku: string = data[0].sku;
         // @ts-expect-error — `skuu` is not a column of order_items
@@ -104,7 +104,7 @@ export const cron = defineCron({
 
 /**
  * A helper that takes the data object names `CorabaseSdkData<RegisteredDatabase>`
- * — the type `context.data` and `rebase.dataAsAdmin` have — and stays typed.
+ * — the type `context.data` and `corabase.dataAsAdmin` have — and stays typed.
  * (A typed data object is not an untyped one: the untyped index signature
  * would have to admit the object's own `collection` method.)
  */
@@ -113,7 +113,7 @@ const publishedCount = (data: CorabaseSdkData<RegisteredDatabase>): Promise<numb
 export const helperProbes: TableHooks = {
     async afterSave({ context }) {
         await publishedCount(context.data);
-        await publishedCount(rebase.dataAsAdmin);
+        await publishedCount(corabase.dataAsAdmin);
     }
 };
 

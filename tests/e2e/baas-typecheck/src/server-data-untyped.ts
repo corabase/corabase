@@ -7,7 +7,7 @@
  * Nothing here may need a cast or a type argument: this is what an existing
  * project's functions, crons and callbacks already look like.
  */
-import { defineCron, defineFunction, rebase } from "@corabase/server";
+import { defineCron, defineFunction, corabase } from "@corabase/server";
 import type { TableHooks, CorabaseSdkData, RegisteredDatabase } from "@corabase/types";
 
 import type { Database } from "./typed-sdk/database.types";
@@ -30,15 +30,15 @@ export const callbacks: TableHooks = {
 };
 
 export async function singletonProbes(): Promise<void> {
-    const { data } = await rebase.dataAsAdmin.sessions.find({ where: { expired: ["==", true] } });
+    const { data } = await corabase.dataAsAdmin.sessions.find({ where: { expired: ["==", true] } });
     for (const session of data) {
-        await rebase.dataAsAdmin.sessions.delete(session.id as string);
+        await corabase.dataAsAdmin.sessions.delete(session.id as string);
     }
 }
 
-export const fn = defineFunction((app, { rebase: ctxRebase }) => {
+export const fn = defineFunction((app, { corabase: ctxCorabase }) => {
     app.get("/n", async (c) => {
-        const row = await ctxRebase.dataAsAdmin.anything.findById("1");
+        const row = await ctxCorabase.dataAsAdmin.anything.findById("1");
         return c.json({ value: row?.value ?? null });
     });
 });
@@ -46,8 +46,8 @@ export const fn = defineFunction((app, { rebase: ctxRebase }) => {
 export const cron = defineCron({
     name: "Untyped cron",
     schedule: "0 3 * * *",
-    async handler({ rebase: ctxRebase, log }) {
-        const n = await ctxRebase.dataAsAdmin.jobs.count?.();
+    async handler({ corabase: ctxCorabase, log }) {
+        const n = await ctxCorabase.dataAsAdmin.jobs.count?.();
         log(`jobs: ${n}`);
     }
 });
@@ -56,7 +56,7 @@ export const cron = defineCron({
  * Without a registration, one function or cron can still name its own
  * `Database`: the type argument types that file alone.
  */
-export const typedFn = defineFunction<Database>((app, { rebase: typed }) => {
+export const typedFn = defineFunction<Database>((app, { corabase: typed }) => {
     app.get("/t", async (c) => {
         const { data } = await typed.dataAsAdmin.tags.find();
         const label: string = data[0].label;
@@ -69,7 +69,7 @@ export const typedFn = defineFunction<Database>((app, { rebase: typed }) => {
 export const typedCron = defineCron<Database>({
     name: "Typed cron",
     schedule: "0 3 * * *",
-    async handler({ rebase: typed }) {
+    async handler({ corabase: typed }) {
         // @ts-expect-error — `sku` is required on a create
         await typed.dataAsAdmin.orderItems.create({ quantity: 1 });
     }

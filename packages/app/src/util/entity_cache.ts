@@ -85,8 +85,8 @@ function customReviver(_key: string, value: unknown): unknown {
             case "date":
             case "Date":
                 return new Date(record.value as string);
+            // `EntityReference`: written before 1.0, when that was the class.
             case "reference":
-            // Written before 1.0, when the class was `EntityReference`.
             case "EntityReference":
             case "RowReference":
                 return new RowReference({
@@ -95,8 +95,8 @@ function customReviver(_key: string, value: unknown): unknown {
                     driver: record.driver as string | undefined,
                     databaseId: record.databaseId as string | undefined
                 });
+            // `EntityRelation`: written before 1.0, when that was the class.
             case "relation":
-            // Written before 1.0, when the class was `EntityRelation`.
             case "EntityRelation":
             case "RowRelation":
                 return new RowRelation(record.id as string, record.path as string, record.data as Record<string, unknown> | undefined);

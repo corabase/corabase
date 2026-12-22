@@ -13,6 +13,8 @@
       "paths": [
         "packages/server/src/api/rest/**",
         "packages/server/src/api/errors.ts",
+        "packages/server/src/api/refuse.ts",
+        "packages/server/src/api/wire-shapes.ts",
         "packages/server/src/api/closed-database.ts",
         "packages/server/src/api/index.ts",
         "packages/server/src/api/mount.ts",
@@ -36,7 +38,8 @@
         "packages/client/src/sdk_query_builder.ts",
         "packages/server/src/services/driver-registry.ts",
         "packages/server/src/services/request-driver.ts",
-        "packages/server/src/db/**"
+        "packages/server/src/db/**",
+        "packages/server/src/driver.ts"
       ],
       "focus": "One operation set (find/list/get/count/aggregate/create/update/upsert/delete/batch/bulk, field operators, soft delete/restore, nested paths, keyset pagination, vector and full-text search) reached through five doors: REST, the SDK, websocket frames, MCP tools and the Postgres driver. Build the operation x door matrix and find every cell where a door disagrees: validation, required fields, defaults, coercion, hooks, history, error code/shape/status, pagination meta, missing-row and unknown-field behaviour. Check the query contract per operator per property type: the parser accepts what the builder emits, unsupported operators 400 rather than widen.",
       "audits": [
@@ -64,6 +67,7 @@
         "packages/server/src/schema/**",
         "packages/server/src/baas/**",
         "packages/server/src/boot/**",
+        "packages/server/src/testing.ts",
         "packages/server-postgres/src/schema/**",
         "packages/server-postgres/src/model/**",
         "packages/server-postgres/src/cli*.ts",

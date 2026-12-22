@@ -130,4 +130,3 @@ describe("the recipes README", () => {
         expect(named).toEqual(declared);
     });
 });
-});

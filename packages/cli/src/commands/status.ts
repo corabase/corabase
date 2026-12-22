@@ -168,7 +168,8 @@ export async function statusDatabase(projectRoot: string, envFile: Record<string
 export async function statusCommand(rawArgs: string[]): Promise<void> {
     if (wantsHelp(rawArgs)) return usage();
 
-    const { flags } = parseCommandArgs({
+    // Refuses a flag or argument `status` does not take; `--json` is read below, with CORABASE_JSON.
+    parseCommandArgs({
         spec: { "--json": Boolean },
         rawArgs,
         commandWords: 1,

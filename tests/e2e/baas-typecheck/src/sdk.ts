@@ -5,10 +5,10 @@ import { createCorabaseClient } from "@corabase/client";
 
 import type { Post } from "./table";
 
-const rebase = createCorabaseClient({ baseUrl: "https://api.example.com" });
+const corabase = createCorabaseClient({ baseUrl: "https://api.example.com" });
 
 export async function readAndWrite(): Promise<void> {
-    const posts = rebase.data.table<Post>("posts");
+    const posts = corabase.data.table<Post>("posts");
 
     // `where` takes [op, value] tuples — a bare string is passed straight
     // through to PostgREST and silently builds a malformed query.
@@ -29,7 +29,7 @@ export async function readAndWrite(): Promise<void> {
     const drafts = await posts.where("status", "==", "draft").limit(5).find();
     console.log(drafts.data.length);
 
-    await rebase.auth.signOut();
+    await corabase.auth.signOut();
 }
 
 /**
@@ -48,7 +48,7 @@ export async function readAndWrite(): Promise<void> {
  * `client/src/transport.ts` hid this for as long as it did.
  */
 export async function queryParamsAreChecked(): Promise<void> {
-    const posts = rebase.data.table<Post>("posts");
+    const posts = corabase.data.table<Post>("posts");
 
     // Legitimate: real columns only.
     // (The dotted-path arm — `"profile.city"` into a `map` column — is asserted in

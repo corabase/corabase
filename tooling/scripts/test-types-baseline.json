@@ -1,6 +1,7 @@
 {
-  "app": 14,
+  "app": 15,
   "client": 31,
-  "cms": 36,
-  "server": 59
+  "cms": 37,
+  "server": 61,
+  "server-postgres": 1
 }

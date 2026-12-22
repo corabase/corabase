@@ -1,15 +1,15 @@
 /**
  * With a schema module registered on `Register.tables` (see `register.ts`),
  * the data surfaces are typed from the `defineTable`s themselves — no
- * generated file: a call context's `data`, the `rebase` singleton, a
- * function's and a cron's `rebase`, and a client created over the registered
+ * generated file: a call context's `data`, the `corabase` singleton, a
+ * function's and a cron's `corabase`, and a client created over the registered
  * database.
  *
  * Each `@ts-expect-error` marks a call the registration must refuse; tsc
  * reporting one as unused means the surface went back to untyped.
  */
 import { createCorabaseClient } from "@corabase/client";
-import { createCallContext, defineCron, defineFunction, rebase } from "@corabase/server";
+import { createCallContext, defineCron, defineFunction, corabase } from "@corabase/server";
 import type { DatabaseOf, RegisteredDatabase } from "@corabase/types";
 
 import type * as schema from "../src/typed-sdk/schema";
@@ -57,29 +57,29 @@ export async function callContextProbes(): Promise<void> {
     await context.client.dataAsAdmin?.posts.find({ include: ["authr"] });
 }
 
-/** The `rebase` singleton imported anywhere server-side. */
+/** The `corabase` singleton imported anywhere server-side. */
 export async function singletonProbes(): Promise<void> {
-    const { data: posts } = await rebase.dataAsAdmin.posts.find({ where: { status: ["==", "published"] } });
+    const { data: posts } = await corabase.dataAsAdmin.posts.find({ where: { status: ["==", "published"] } });
     const title: string = posts[0].title;
     void title;
 
     // @ts-expect-error — "archived" is not one of the status values
-    await rebase.dataAsAdmin.posts.find({ where: { status: ["==", "archived"] } });
+    await corabase.dataAsAdmin.posts.find({ where: { status: ["==", "archived"] } });
 
     // @ts-expect-error — `views` is an integer column
-    await rebase.dataAsAdmin.posts.update("p1", { views: "many" });
+    await corabase.dataAsAdmin.posts.update("p1", { views: "many" });
 
     // A required link is named on a create under either of its names.
-    await rebase.dataAsAdmin.comments.create({ body: "b", post: "p1" });
-    await rebase.dataAsAdmin.comments.create({ body: "b", postId: "p1" });
+    await corabase.dataAsAdmin.comments.create({ body: "b", post: "p1" });
+    await corabase.dataAsAdmin.comments.create({ body: "b", postId: "p1" });
     // @ts-expect-error — the post must be named
-    await rebase.dataAsAdmin.comments.create({ body: "b" });
+    await corabase.dataAsAdmin.comments.create({ body: "b" });
     // @ts-expect-error — `reviewerId` is read-only, and the link goes with it
-    await rebase.dataAsAdmin.comments.update(1, { reviewer: 2 });
+    await corabase.dataAsAdmin.comments.update(1, { reviewer: 2 });
 }
 
-/** A function and a cron: `rebase` is typed from the registration. */
-export const fn = defineFunction((app, { rebase: typed }) => {
+/** A function and a cron: `corabase` is typed from the registration. */
+export const fn = defineFunction((app, { corabase: typed }) => {
     app.get("/n", async (c) => {
         const { data } = await typed.dataAsAdmin.tags.find();
         const label: string = data[0].label;
@@ -92,7 +92,7 @@ export const fn = defineFunction((app, { rebase: typed }) => {
 export const cron = defineCron({
     name: "Typed cron",
     schedule: "0 3 * * *",
-    async handler({ rebase: typed }) {
+    async handler({ corabase: typed }) {
         const { data } = await typed.dataAsAdmin.orderItems.find();
         const sku: string = data[0].sku;
         // @ts-expect-error — `skuu` is not a column of order_items
