@@ -351,6 +351,28 @@ export function callerIdCall(snapshot: DbSnapshot): string {
     return snapshot.platform === "corabase" ? `${snapshot.frameworkSchema ?? "cora"}.uid()` : "auth.uid()";
 }
 
+/**
+ * {@link callerIdCall} for a fix to one policy: the helper that policy already
+ * calls. A Supabase database that Corabase also serves holds both, and they
+ * answer for different callers — `auth.uid()` is NULL on a request that arrived
+ * through Corabase — so the platform cannot choose for the policy.
+ */
+export function callerIdCallFor(snapshot: DbSnapshot, policy: DbPolicy): string {
+    if (snapshot.platform === "corabase") return callerIdCall(snapshot);
+    const called = CORABASE_HELPER_CALL.exec(`${policy.using ?? ""} ${policy.withCheck ?? ""}`);
+    if (called) return `${called[1].toLowerCase()}.uid()`;
+    if (isCorabaseManagedPolicy(snapshot, policy)) return `${snapshot.frameworkSchema ?? "cora"}.uid()`;
+    return callerIdCall(snapshot);
+}
+
+/**
+ * Does Corabase serve this database? Not the same question as
+ * `platform === "corabase"`: a Supabase project Corabase was pointed at keeps
+ * Supabase as its platform and carries Corabase's schema beside `auth`.
+ */
+export const isCorabaseDatabase = (snapshot: DbSnapshot): boolean =>
+    snapshot.platform === "corabase" || snapshot.frameworkSchema !== undefined;
+
 // ---------------------------------------------------------------------------
 // Corabase-managed policies
 // ---------------------------------------------------------------------------
@@ -361,7 +383,7 @@ export function callerIdCall(snapshot: DbSnapshot): string {
  * strongest single signal that the policy was compiled from a table's `rls`
  * rather than written by hand.
  */
-const CORABASE_HELPER_CALL = /\b(?:cora|rebase)\.(uid|roles|jwt|is_anonymous)\s*\(/i;
+const CORABASE_HELPER_CALL = /\b(cora|rebase)\.(?:uid|roles|jwt|is_anonymous)\s*\(/i;
 
 /**
  * `<table>_<operation>_<7 hex>` — the name Corabase derives for a rule that does
@@ -398,12 +420,12 @@ function hasGeneratedPolicyName(policy: DbPolicy): boolean {
  * prescribing nothing, because the operator watches the finding disappear and
  * files it as done.
  *
- * Gated on the platform as well as the shape: this scanner is pointed at plenty
- * of databases Corabase did not create, and a hash-suffixed policy name on one of
- * those is a coincidence, not a contract.
+ * Gated on the database holding Corabase's schema as well as on the shape: this
+ * scanner is pointed at plenty of databases Corabase does not serve, and a
+ * hash-suffixed policy name on one of those is a coincidence, not a contract.
  */
 export function isCorabaseManagedPolicy(snapshot: DbSnapshot, policy: DbPolicy): boolean {
-    if (snapshot.platform !== "corabase") return false;
+    if (!isCorabaseDatabase(snapshot)) return false;
     if (CORABASE_HELPER_CALL.test(policy.using ?? "")) return true;
     if (CORABASE_HELPER_CALL.test(policy.withCheck ?? "")) return true;
     return hasGeneratedPolicyName(policy);

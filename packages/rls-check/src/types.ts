@@ -212,6 +212,14 @@ export interface DbSnapshot {
      * means `cora`.
      */
     frameworkSchema?: "cora" | "rebase";
+    /**
+     * Whose convention this database's `auth.uid()` follows, read from the
+     * function's own body: `supabase` returns NULL for a signed-out caller,
+     * `corabase` (what Corabase created before 1.0) returns its sentinel id.
+     * Absent when there is no such function, when its body says neither, and on
+     * a snapshot built by hand; the platform then decides.
+     */
+    authHelpers?: "supabase" | "corabase";
     relations: DbRelation[];
     policies: DbPolicy[];
     roles: DbRole[];

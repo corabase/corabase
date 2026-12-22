@@ -1,7 +1,7 @@
 import type { Check, DbPolicy, DbSnapshot, Finding } from "../types";
 
 import {
-    callerIdCall,
+    callerIdCallFor,
     finding,
     isCorabaseManagedPolicy,
     listAnd,
@@ -54,7 +54,6 @@ export const policyAuthenticatedTautology: Check = {
         "signed-out callers correctly and scopes no rows between accounts.",
 
     run(snapshot: DbSnapshot): Finding[] {
-        const uidCall = callerIdCall(snapshot);
         const findings: Finding[] = [];
 
         for (const policy of snapshot.policies) {
@@ -63,6 +62,7 @@ export const policyAuthenticatedTautology: Check = {
 
             const exposed = policyReachedBy(snapshot, policy);
             if (exposed.length === 0) continue;
+            const uidCall = callerIdCallFor(snapshot, policy);
 
             const usingRole = signedInRoleOnlyClause(policy.using);
             const checkRole = signedInRoleOnlyClause(policy.withCheck);
@@ -71,8 +71,8 @@ export const policyAuthenticatedTautology: Check = {
                 continue;
             }
 
-            const usingMatch = callerIdOnlyClause(policy.using);
-            const checkMatch = callerIdOnlyClause(policy.withCheck);
+            const usingMatch = callerIdOnlyClause(policy.using, snapshot);
+            const checkMatch = callerIdOnlyClause(policy.withCheck, snapshot);
 
             const clauses: string[] = [];
             if (usingMatch?.guardsSentinel) clauses.push("USING");

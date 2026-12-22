@@ -2,11 +2,13 @@ import type { Check, DbPolicy, DbSnapshot, Finding, PolicyCommand } from "../typ
 import { DEFAULT_CORABASE_REQUEST_ROLE } from "../types";
 
 import { isUnconditionalTrue } from "./sql";
-import { callerIdCall,
+import {
     ANONYMOUS_ROLES,
+    callerIdCallFor,
     WRITE_PRIVILEGES,
     effectivePrivileges,
     finding,
+    isCorabaseDatabase,
     isPublicRole,
     isCorabaseManagedPolicy,
     listAnd,
@@ -57,7 +59,6 @@ export const anonymousWriteAllowed: Check = {
         "expression accepts any row, backed by a matching grant.",
 
     run(snapshot: DbSnapshot): Finding[] {
-        const uidCall = callerIdCall(snapshot);
         const findings: Finding[] = [];
 
         for (const policy of snapshot.policies) {
@@ -85,6 +86,7 @@ export const anonymousWriteAllowed: Check = {
             }
             if (granted.size === 0) continue;
 
+            const uidCall = callerIdCallFor(snapshot, policy);
             const commands = WRITE_PRIVILEGES.filter((p) => granted.has(p));
             const verbs = commands.map((c) => c.toLowerCase());
 
@@ -173,7 +175,7 @@ interface AnonymousIdentity {
 function anonymousIdentities(snapshot: DbSnapshot, policyRoles: string[]): AnonymousIdentity[] {
     const present = snapshot.roles.map((r) => r.name);
     const anonymous = present.filter((name) => ANONYMOUS_ROLES.includes(name.toLowerCase()) && !isPublicRole(name));
-    const corabaseRequest = snapshot.platform === "corabase"
+    const corabaseRequest = isCorabaseDatabase(snapshot)
         ? present.filter((name) => requestRolesOf(snapshot).some((role) => sameRole(name, role)))
         : [];
 

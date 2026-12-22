@@ -2,7 +2,7 @@ import type { Check, DbPolicy, DbSnapshot, Finding, Severity } from "../types";
 
 import { isUnconditionalTrue } from "./sql";
 import {
-    callerIdCall,
+    callerIdCallFor,
     COMMAND_PRIVILEGES,
     DML,
     finding,
@@ -44,7 +44,6 @@ export const policyAlwaysTrue: Check = {
     description: "A permissive policy whose USING or WITH CHECK expression is always true.",
 
     run(snapshot: DbSnapshot): Finding[] {
-        const uidCall = callerIdCall(snapshot);
         const findings: Finding[] = [];
 
         for (const policy of snapshot.policies) {
@@ -56,6 +55,7 @@ export const policyAlwaysTrue: Check = {
             if (isUnconditionalTrue(policy.withCheck)) clauses.push("WITH CHECK");
             if (clauses.length === 0) continue;
 
+            const uidCall = callerIdCallFor(snapshot, policy);
             const exposed = policyReachedBy(snapshot, policy);
             if (exposed.length === 0) {
                 const latent = latentFinding(snapshot, policy, clauses, uidCall);

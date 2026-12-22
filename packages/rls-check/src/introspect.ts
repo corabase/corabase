@@ -260,6 +260,28 @@ export function frameworkSchemaOf(allSchemas: readonly string[]): "cora" | "reba
     return undefined;
 }
 
+/**
+ * Whose `auth.uid()` this database has, from the function's body.
+ *
+ * Supabase and Corabase before 1.0 both put one in a schema called `auth`, and
+ * they answer differently for a signed-out caller, so neither the name nor the
+ * platform settles it. Only a body that cannot return a sentinel counts as
+ * Supabase's: it returns a uuid, and reads the claim through `nullif`.
+ */
+async function readAuthHelpers(db: Reader): Promise<DbSnapshot["authHelpers"]> {
+    const [uid] = await db.query<{ body: string | null; returns: string }>(
+        "auth helpers",
+        `SELECT p.prosrc AS body, p.prorettype::regtype::text AS returns
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'auth' AND p.proname = 'uid' AND p.pronargs = 0`
+    );
+    const body = uid?.body ?? "";
+    if (/'app\.(?:uid|user_id)'/i.test(body)) return "corabase";
+    if (uid?.returns === "uuid" && /request\.jwt/i.test(body) && /nullif/i.test(body)) return "supabase";
+    return undefined;
+}
+
 export async function introspect(opts: ConnectOptions): Promise<DbSnapshot> {
     return (await introspectWithDiagnostics(opts)).snapshot;
 }
@@ -602,6 +624,8 @@ async function readSnapshot(
     assertRolesExist(roles, [...(opts.roles ?? []), ...(opts.requestRoles ?? [])], diagnostics);
     const requestRoles = resolveRequestRoles(opts.requestRoles, await readRecordedRequestRoles(db, allSchemas));
 
+    const authHelpers = allSchemas.includes("auth") ? await readAuthHelpers(db) : undefined;
+
     const relations = await readRelations(db, schemas);
     const policies = await readPolicies(db, schemas);
     const grants = await readGrants(db, schemas);
@@ -647,6 +671,7 @@ async function readSnapshot(
         requestRoles,
         platform: detectPlatform(allSchemas, roles),
         ...(frameworkSchemaOf(allSchemas) ? { frameworkSchema: frameworkSchemaOf(allSchemas) } : {}),
+        ...(authHelpers ? { authHelpers } : {}),
         relations: [...relations, ...referenced],
         policies,
         roles,
@@ -1329,9 +1354,10 @@ function isPrivileged(
  *
  * Cheap and total: it reads the schema and role lists that were already
  * fetched, so a database missing any of these catalogs falls through to
- * `unknown` rather than erroring. The answer only ever changes the *wording* and
- * severity of `policy-anonymous-tautology`, so guessing wrong degrades a message
- * rather than inventing or hiding a finding.
+ * `unknown` rather than erroring. One answer for the whole database, so nothing
+ * that depends on *which* helper a policy calls may be decided from it: a
+ * Supabase project Corabase also serves is `supabase` here and has
+ * `frameworkSchema` beside it.
  */
 export function detectPlatform(allSchemas: string[], roles: DbRole[]): DbSnapshot["platform"] {
     const schema = new Set(allSchemas);

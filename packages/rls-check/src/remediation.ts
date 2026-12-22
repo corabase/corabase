@@ -40,10 +40,12 @@ import { policyAmbiguities, type Ambiguity } from "./checks/unqualified-column-i
 import {
     ANONYMOUS_ROLES,
     callerIdCall,
+    callerIdCallFor,
     DML,
     effectivePrivileges,
     exposedGrantees,
     foreignKeysOf,
+    isCorabaseDatabase,
     isPublicRole,
     isCorabaseManagedPolicy,
     OWNER_COLUMNS,
@@ -294,9 +296,9 @@ interface OwnerScope {
  * statement that fails with "operator does not exist". Corabase's `cora.uid()`
  * is text, and its own compiler casts the column, so this does too.
  */
-function ownerScope(snapshot: DbSnapshot, rel: DbRelation | undefined): OwnerScope {
-    const uid = callerIdCall(snapshot);
-    const corabase = snapshot.platform === "corabase";
+function ownerScope(snapshot: DbSnapshot, rel: DbRelation | undefined, policy?: DbPolicy): OwnerScope {
+    const uid = policy ? callerIdCallFor(snapshot, policy) : callerIdCall(snapshot);
+    const corabase = uid !== "auth.uid()";
 
     for (const name of OWNER_COLUMNS) {
         const column = rel?.columns.find((c) => c.name === name);
@@ -391,7 +393,7 @@ function scopePolicyToOwner(
     if (!policy || clauses.length === 0) return unresolved(finding);
 
     const rel = relationAt(snapshot, policy.schema, policy.table);
-    const scope = ownerScope(snapshot, rel);
+    const scope = ownerScope(snapshot, rel, policy);
     const rule = ownerRule(snapshot, policy, OPERATION[policy.command], scope.ownerField);
     const corabase = corabaseRules(policy.schema, policy.table, [rule], OWNER_FIELD_NOTE);
 
@@ -451,7 +453,7 @@ function policyAnonymousTautology(snapshot: DbSnapshot, finding: Finding): Remed
     const policy = policyAt(snapshot, finding);
     const clauses = policy
         ? flaggedClauses(policy, (e) => {
-            const match = callerIdOnlyClause(e);
+            const match = callerIdOnlyClause(e, snapshot);
             return match !== null && !match.guardsSentinel;
         })
         : [];
@@ -469,7 +471,7 @@ function policyAnonymousTautology(snapshot: DbSnapshot, finding: Finding): Remed
                     "for a signed-out caller — rls-check then reports it as policy-authenticated-tautology, which " +
                     "you can --skip.",
                 sql: alterPolicySql(policy, Object.fromEntries(clauses.map((c) => {
-                    const uid = callerIdCall(snapshot);
+                    const uid = callerIdCallFor(snapshot, policy);
                     return [c, `${uid} IS NOT NULL AND ${uid}::text <> ALL (ARRAY['anonymous', 'anon'])`];
                 })))
             }]
@@ -480,7 +482,7 @@ function policyAnonymousTautology(snapshot: DbSnapshot, finding: Finding): Remed
 function policyAuthenticatedTautology(snapshot: DbSnapshot, finding: Finding): Remediation {
     const policy = policyAt(snapshot, finding);
     const clauses = policy
-        ? flaggedClauses(policy, (e) => signedInRoleOnlyClause(e) !== null || callerIdOnlyClause(e)?.guardsSentinel === true)
+        ? flaggedClauses(policy, (e) => signedInRoleOnlyClause(e) !== null || callerIdOnlyClause(e, snapshot)?.guardsSentinel === true)
         : [];
     return scopePolicyToOwner(snapshot, finding, clauses, {
         summary:
@@ -666,7 +668,7 @@ function rlsEnabledNotForced(snapshot: DbSnapshot, finding: Finding): Remediatio
     // Corabase's own privileged writes run as the owner and rely on the owner
     // bypassing plain ENABLE; its boot clears FORCE on the auth tables because
     // FORCE made the first sign-up after an upgrade fail with 42501.
-    if (snapshot.platform === "corabase") {
+    if (servedByCorabase(snapshot, rel)) {
         return {
             summary:
                 `Do not FORCE row-level security on ${rel.schema}.${rel.name}: Corabase's privileged writes run as ` +
@@ -702,6 +704,18 @@ function rlsEnabledNotForced(snapshot: DbSnapshot, finding: Finding): Remediatio
         ],
         corabase
     };
+}
+
+/**
+ * Does Corabase write this table as its owner? Every table does on a Corabase
+ * database; on a Supabase one it also serves, its own schema and the tables
+ * carrying its policies do.
+ */
+function servedByCorabase(snapshot: DbSnapshot, rel: DbRelation): boolean {
+    if (snapshot.platform === "corabase") return true;
+    if (!isCorabaseDatabase(snapshot)) return false;
+    return rel.schema === snapshot.frameworkSchema
+        || policiesFor(snapshot, rel.schema, rel.name).some((p) => isCorabaseManagedPolicy(snapshot, p));
 }
 
 function junctionTableUnprotected(snapshot: DbSnapshot, finding: Finding): Remediation {
