@@ -88,6 +88,9 @@ export const VirtualTableHeader = React.memo<VirtualTableHeaderProps<Record<stri
     }: VirtualTableHeaderProps<M>) {
 
         const [onHover, setOnHover] = useState(false);
+        // The keyboard is on one of this header's controls. Not a click: what
+        // it left focused would keep the header as hovered once it is not.
+        const [keyboardFocus, setKeyboardFocus] = useState(false);
 
         const [openFilter, setOpenFilter] = React.useState(false);
         const [hidden, setHidden] = React.useState(false);
@@ -128,6 +131,12 @@ export const VirtualTableHeader = React.memo<VirtualTableHeaderProps<Record<stri
                     onMouseEnter={() => setOnHover(true)}
                     onMouseMove={() => setOnHover(true)}
                     onMouseLeave={() => setOnHover(false)}
+                    onFocus={(event) => {
+                        if (event.target.matches(":focus-visible")) setKeyboardFocus(true);
+                    }}
+                    onBlur={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false);
+                    }}
                 >
 
                     <div className="overflow-hidden grow">
@@ -162,7 +171,7 @@ export const VirtualTableHeader = React.memo<VirtualTableHeaderProps<Record<stri
                     <>
 
                         {AdditionalHeaderWidget &&
-                            <AdditionalHeaderWidget onHover={onHover || openFilter}/>}
+                            <AdditionalHeaderWidget onHover={onHover || openFilter || keyboardFocus}/>}
 
                         {/* Drawn while it says something or can be aimed at, and
                             always there for the keyboard and a screen reader:

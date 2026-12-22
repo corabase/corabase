@@ -281,7 +281,8 @@ export interface VirtualTableColumn<CustomProps = unknown> {
     custom?: CustomProps;
 
     /**
-     * Additional children to be rendered in the header when hovering
+     * Additional children to be rendered in the header. `onHover` is true
+     * while the pointer is over it or the keyboard is on one of its controls.
      */
     AdditionalHeaderWidget?: (props: { onHover: boolean }) => React.ReactNode;
 }

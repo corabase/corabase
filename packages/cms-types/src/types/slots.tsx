@@ -305,6 +305,7 @@ export interface CollectionHeaderActionProps {
     path: string;
     parentCollectionSlugs: string[];
     parentEntityIds: string[];
+    /** Whether the pointer is over the header, or the keyboard on one of its controls. */
     onHover: boolean;
     collection: AdminCollection;
     tableController: TableController;
