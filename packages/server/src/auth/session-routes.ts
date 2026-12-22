@@ -250,6 +250,8 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
         // insert a rotated token a moment after the delete has run and walk
         // away with a live session, and the watermark voids it on its next use.
         await revokeAllSessions(authRepo, userCtx.uid);
+        // Whoever asked for a reset link from this inbox could still follow it.
+        await authRepo.deleteAllPasswordResetTokensForUser(userCtx.uid);
         return c.json({
             success: true,
             message: "All sessions revoked successfully"

@@ -716,8 +716,9 @@ export interface TokenRepository {
     /**
      * Delete every magic link and email code issued to a user, used or not.
      *
-     * Called when the account's address changes: a link or a code still in the
-     * old inbox would otherwise sign in for the rest of its lifetime. Optional;
+     * Called when every session of the account is ended, and when its address
+     * changes: a link or a code still in the inbox would otherwise sign in for
+     * the rest of its lifetime. Optional;
      * a repository without it keeps those until they expire.
      */
     deleteAllMagicLinkTokensForUser?(uid: string): Promise<void>;

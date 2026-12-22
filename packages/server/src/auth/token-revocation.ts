@@ -224,6 +224,10 @@ function issuedBefore(payload: Pick<AccessTokenPayload, "iat">, validAfter: Date
  * credential has usually already changed, so a 500 would tell someone their password did not change when it did. It is logged, because
  * a failure here leaves access tokens working until they expire.
  *
+ * A sign-in link or an email code still in the inbox is a session waiting to be
+ * opened, and goes before everything else: one spent before this ran is of a
+ * sign-in that finds the stamp.
+ *
  * And a change of address still waiting on its link is cancelled
  * ({@link cancelEmailChange}), after the sessions so that none of them can ask
  * for another. Following that link needs no session, so one asked for from a
@@ -236,6 +240,7 @@ export async function revokeAllSessions(
     uid: string,
     options: SessionEndingOptions = {}
 ): Promise<void> {
+    await authRepo.deleteAllMagicLinkTokensForUser?.(uid);
     try {
         await authRepo.setTokensValidAfter?.(uid, new Date());
     } catch (error) {
@@ -283,7 +288,7 @@ interface PasswordReplacementOptions extends SessionEndingOptions {
 
 /** What {@link revokeAllSessions} writes through. */
 type SessionEndingRepository = Pick<AuthRepository,
-    "deleteAllRefreshTokensForUser" | "setTokensValidAfter" | "getPendingEmailChange" | "setPendingEmailChange">;
+    "deleteAllRefreshTokensForUser" | "deleteAllMagicLinkTokensForUser" | "setTokensValidAfter" | "getPendingEmailChange" | "setPendingEmailChange">;
 
 /**
  * Cancel a change of address waiting on its confirm link. Returns whether
