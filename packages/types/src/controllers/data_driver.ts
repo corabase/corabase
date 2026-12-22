@@ -485,6 +485,17 @@ export interface UpdateRelationPivotProps {
 }
 
 /**
+ * One statement a write's outcome is recorded with, `$1…` for its values.
+ * See {@link DataDriver.recordingOutcome}.
+ *
+ * Shared between Corabase packages; apps do not import it.
+ */
+export interface OutcomeStatement {
+    sql: string;
+    params: unknown[];
+}
+
+/**
  * One operation of a {@link DataDriver.batchWrite}.
  *
  * `path` rather than a slug, because a batch entry addresses rows exactly as
@@ -805,6 +816,28 @@ export interface DataDriver {
     batchWrite?<M extends Record<string, unknown> = Record<string, unknown>>(
         props: BatchWriteProps<M>
     ): Promise<(Record<string, unknown> | null)[]>;
+
+    /**
+     * This driver, for one write whose outcome is recorded by the transaction
+     * that makes it: the first write transaction the returned driver opens
+     * asks `record` for a statement once its work is done, and runs it, as the
+     * connection's owner, right before the `COMMIT`. Both are stored or
+     * neither is, which is what lets a write be recognised when its answer
+     * was lost.
+     *
+     * `record` is handed what the write resolves to. It returns the statements
+     * to try, in order: a later one runs only when the database refused the
+     * value the one before it stores (too large, not representable). When the
+     * last fails, so does the write.
+     *
+     * `keptBy` is the driver whose database the statements are for. One
+     * transaction covers one database, so the answer is `undefined` when this
+     * driver writes to another. That, or a driver without this method, leaves
+     * the caller to record the outcome after the write.
+     *
+     * Shared between Corabase packages; apps do not call it.
+     */
+    recordingOutcome?(keptBy: DataDriver, record: (result: unknown) => OutcomeStatement[]): DataDriver | undefined;
 
     /**
      * Check if the given property is unique in the given collection

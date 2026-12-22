@@ -48,7 +48,7 @@ import { NodePgDatabase, NodePgSession, NodePgTransaction } from "drizzle-orm/no
 import { PgDialect, type PgTransactionConfig } from "drizzle-orm/pg-core";
 import type { ExtractTablesWithRelations, RelationalSchemaConfig, TablesRelationalConfig } from "drizzle-orm";
 import type { DrizzleClient } from "./interfaces";
-import { connectionLossOf, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
+import { connectionLossOf, SQLSTATE, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
 
 /** A statement and its values, as the extended protocol sends it. */
 export interface PipelineStatement {
@@ -296,6 +296,46 @@ function settledWithoutSending(text: string): Promise<QueryResult> {
 
 const COMMIT: PipelineStatement = { text: "commit" };
 
+const OUTCOME_SAVEPOINT: PipelineStatement = { text: "savepoint cora_outcome" };
+const BACK_TO_OUTCOME_SAVEPOINT: PipelineStatement = { text: "rollback to savepoint cora_outcome" };
+/** The role the transaction runs as, kept aside, and the connection's own in its place. */
+const AS_OWNER: readonly PipelineStatement[] = [
+    { text: "select set_config('cora.role_before', current_setting('role'), true)" },
+    { text: "reset role" }
+];
+const ROLE_BEFORE: PipelineStatement = { text: "select set_config('role', current_setting('cora.role_before'), true)" };
+
+/** Whether the database refused what a statement stores: a value it cannot represent (class 22) or hold (class 54). */
+function refusesTheValue(error: unknown): boolean {
+    for (let cause: unknown = error, depth = 0; typeof cause === "object" && cause !== null && depth < 8; depth++) {
+        const code: unknown = Reflect.get(cause, "code");
+        if (typeof code === "string" && SQLSTATE.test(code)) return /^(?:22|54)/.test(code);
+        cause = Reflect.get(cause, "cause");
+    }
+    return false;
+}
+
+/**
+ * What {@link TransactionOpening.commitRecording} does before its `COMMIT`,
+ * statement by statement, for a transaction that is not pipelined.
+ */
+export async function recordOutcome(
+    run: (text: string, values?: readonly unknown[]) => Promise<unknown>,
+    attempts: readonly PipelineStatement[]
+): Promise<void> {
+    for (const [index, statement] of attempts.entries()) {
+        await run((index === 0 ? OUTCOME_SAVEPOINT : BACK_TO_OUTCOME_SAVEPOINT).text);
+        for (const { text } of AS_OWNER) await run(text);
+        try {
+            await run(statement.text, statement.values);
+            await run(ROLE_BEFORE.text);
+            return;
+        } catch (error) {
+            if (!refusesTheValue(error) || index === attempts.length - 1) throw error;
+        }
+    }
+}
+
 /**
  * The client side of one transaction: sends its opening with the first query,
  * holds savepoints back until a statement goes out after them, and sends
@@ -427,6 +467,39 @@ class TransactionOpening {
         this.pending = [];
     }
 
+    /**
+     * Commit, with the outcome recorded in the same batch: the first of
+     * `attempts` whose value the database takes. Each runs as the
+     * connection's owner; the role is put back before the `COMMIT`, which is
+     * where a deferred trigger of the application's runs.
+     */
+    async commitRecording(attempts: readonly PipelineStatement[]): Promise<void> {
+        this.commitsWithNext = false;
+        if (this.state !== "open") {
+            this.state = "open";
+            this.pending = [{ text: this.begin }, ...this.opening];
+        }
+        for (const [index, statement] of attempts.entries()) {
+            const lead = [...this.pending, index === 0 ? OUTCOME_SAVEPOINT : BACK_TO_OUTCOME_SAVEPOINT, ...AS_OWNER];
+            this.pending = [];
+            this.begun = true;
+            let refused = false;
+            try {
+                await runPipelined(this.client, lead, toQueryConfig(statement), [ROLE_BEFORE, COMMIT], (error, batch) => {
+                    const loss = connectionLossOf(error);
+                    this.lost = loss !== undefined;
+                    this.unknown = loss === "silent" || (loss === "ended" && batch.resultCompleted);
+                    refused = !loss && !batch.resultCompleted && refusesTheValue(error);
+                });
+                this.state = "fresh";
+                this.begun = false;
+                return;
+            } catch (error) {
+                if (!refused || index === attempts.length - 1) throw error;
+            }
+        }
+    }
+
     async rollback(): Promise<void> {
         this.commitsWithNext = false;
         // What is still pending never reached the server, and goes with the transaction.
@@ -496,13 +569,17 @@ export function pipelineTarget(db: unknown): { db: NodePgDatabase<Record<string,
  * A write whose connection is lost fails with what is known of it: `503
  * DATABASE_UNAVAILABLE` when it was undone, `504 WRITE_OUTCOME_UNKNOWN` when
  * its `COMMIT` had been sent. See `lost-connection.ts`.
+ *
+ * `record`, when given, is asked for the statements that record what `work`
+ * resolved to; they commit with it. See `DataDriver.recordingOutcome`.
  */
 export async function runPipelinedTransaction<T, TSchema extends Record<string, unknown>>(
     db: NodePgDatabase<TSchema>,
     pool: Pool,
     opening: readonly PipelineStatement[],
     config: PgTransactionConfig | undefined,
-    work: (tx: NodePgTransaction<TSchema, ExtractTablesWithRelations<TSchema>>) => Promise<T>
+    work: (tx: NodePgTransaction<TSchema, ExtractTablesWithRelations<TSchema>>) => Promise<T>,
+    record?: (result: T) => readonly PipelineStatement[]
 ): Promise<T> {
     const client = await pool.connect();
     const transaction = new TransactionOpening(client, beginStatement(config), opening, runsStatementByStatement(config));
@@ -524,6 +601,8 @@ export async function runPipelinedTransaction<T, TSchema extends Record<string, 
         let result: T;
         try {
             result = await currentTransaction.run(transaction, () => work(tx));
+            const outcome = record?.(result) ?? [];
+            if (outcome.length > 0) await transaction.commitRecording(outcome);
         } catch (error) {
             // What failed is what the caller is told, not that the connection
             // it took down could not be asked to roll back.

@@ -586,6 +586,7 @@ export type {
     BatchRef,
     BatchResult,
     BatchWriteOperation,
+    OutcomeStatement,
     BatchWriteProps,
     ByIdReadOptions,
     CallerSqlOptions,

@@ -1,7 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { AuthAdapter, DataDriver, JUNCTION_PIVOT_KEY, scopeGrants, type RelationDescriptor, type RowPrecondition, type TableDescriptor, type UserCreationFinalizeResult, type UserCreationPrepareResult } from "@corabase/types";
 import { QueryOptions, HonoEnv } from "../types";
-import { ApiError } from "../errors";
+import { ApiError, declaredErrorAnswer, isDatabaseUnreachable } from "../errors";
 import { hostEnv } from "../../utils/host";
 import { parseQueryOptions, orderByEntriesToTuples, parseAggregateSelect, parseGroupBy, parseWriteFilter, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type ListLimitOptions } from "./query-parser";
 import { apiHiddenKeys, COMPOSITE_ID_SEPARATOR, cursorToStartAfter, isSoftDeleteRestore, joinDataPath, pivotTable, relationOf, splitCompositeId } from "@corabase/common";
@@ -34,7 +34,9 @@ import type { FieldViewer } from "@corabase/common";
 import {
     createIdempotencyStore,
     IDEMPOTENCY_HEADER,
+    lostItsClaim,
     requestFingerprint,
+    storedAnswer,
     type IdempotencyStore
 } from "./idempotency";
 import { HARD_DELETE_QUERY_PARAM, parseHardDelete } from "./soft-delete-params";
@@ -158,6 +160,34 @@ function idempotencyKeyReused(key: string): ApiError {
         "A key names one write: use a new key for each distinct request, and re-send " +
         "the identical request to replay its answer."
     );
+}
+
+/** Where the result a keyed write responds with comes from. */
+interface ResultOrigin {
+    /** It is the stored one of an earlier request. */
+    replayed: boolean;
+    /** Which rows were written is all that is wanted, or all that is left. */
+    minimal: boolean;
+    /** It is stored as which rows were written, the whole one having been more than the database could store. */
+    reduced: boolean;
+}
+
+/** Another request holds the key and has not answered. */
+function idempotencyKeyInProgress(key: string): ApiError {
+    return ApiError.conflict(
+        `A request with Idempotency-Key '${key}' is already in progress. ` +
+        "Retry once it has answered; its result will be replayed.",
+        "IDEMPOTENCY_KEY_IN_PROGRESS"
+    );
+}
+
+/**
+ * Did the write fail in a way that leaves open whether it was stored? What the
+ * driver says of it settles that; a connection lost with nothing said does not.
+ */
+function isWriteOutcomeUnknown(error: unknown): boolean {
+    const declared = declaredErrorAnswer(error);
+    return declared ? declared.code === "WRITE_OUTCOME_UNKNOWN" : isDatabaseUnreachable(error);
 }
 
 /**
@@ -442,7 +472,8 @@ export class RestApiGenerator {
                 }
             });
 
-            const execute = async () => {
+            const creations: UserCreationPrepareResult[] = [];
+            const execute = async (batchDriver: DataDriver) => {
                 // The auth collection's updates and deletes are user
                 // administration, as on its own routes: checked together,
                 // before the transaction opens.
@@ -456,7 +487,6 @@ export class RestApiGenerator {
                     if (operation.op === "update" && operation.values) userUpdates.push(operation);
                     if (operation.op === "delete") userDeletes.push(String(operation.id));
                 }
-                const creations: UserCreationPrepareResult[] = [];
                 const write = () => this.deletingUsers(usersTable, userDeletes, async () => {
                     // The user creations' own step (a create hook among it)
                     // last, once every check that can refuse the batch has.
@@ -466,7 +496,7 @@ export class RestApiGenerator {
                         operation.values = prepared.values;
                         creations.push(prepared);
                     }
-                    return driver.batchWrite!({
+                    return batchDriver.batchWrite!({
                         operations: operations.map((operation: ParsedBatchOperation) => ({
                             op: operation.op,
                             path: operation.table,
@@ -478,44 +508,58 @@ export class RestApiGenerator {
                         ...(prefersMinimal(c) && userCreations.length === 0 ? { returning: false } : {})
                     });
                 });
-                const written = await this.updatingUsers(usersTable, userUpdates.map(operation => ({
+                return this.updatingUsers(usersTable, userUpdates.map(operation => ({
                     uid: String(operation.id),
                     values: operation.values!
                 })), (prepared) => {
                     userUpdates.forEach((operation, index) => { operation.values = prepared[index]; });
                     return write();
                 });
+            };
+            const deliveries = new Map<number, UserCreationFinalizeResult>();
+            const answer = (written: unknown) => {
+                const rows: unknown[] = Array.isArray(written) ? written : [];
+                return {
+                    data: rows.map((row, index) => (row
+                        ? { ...(this.formatResponse(row) as Record<string, unknown>), ...deliveries.get(index) }
+                        : null)),
+                    meta: { operations: rows.length }
+                };
+            };
+            const createWithUsers = async () => {
+                const written = await execute(driver);
                 // After the commit, so a batch that rolled back invites nobody.
-                const deliveries = new Map<number, UserCreationFinalizeResult>();
                 for (const [position, creation] of userCreations.entries()) {
                     const [delivery] = await completeUserCreations(
                         creation.adapter, [creations[position]], [written[creation.index] ?? {}]
                     );
                     deliveries.set(creation.index, delivery);
                 }
-                return {
-                    data: written.map((row, index) => (row
-                        ? { ...(this.formatResponse(row) as Record<string, unknown>), ...deliveries.get(index) }
-                        : null)),
-                    meta: { operations: written.length }
-                };
+                return answer(written);
             };
-            const respond = (result: unknown) => {
-                // A batch that creates users answers in full and is never
-                // replayed, as `POST /users` is: its temporary passwords are
-                // shown once. See `createUsers`.
-                if (!prefersMinimal(c) || userCreations.length > 0) return c.json(result);
+            const reduce = (result: unknown) => {
                 const rows = ((result as { data?: unknown })?.data ?? []) as (Record<string, unknown> | null)[];
-                c.header("Preference-Applied", "return=minimal");
-                return c.json({
+                return {
                     data: rows.map((row, index) =>
                         row ? rowIdentity(row, bySlug.get(operations[index].table)!.table) : null),
                     meta: (result as { meta?: unknown })?.meta
-                });
+                };
             };
-            return userCreations.length > 0
-                ? respond(await execute())
-                : this.runIdempotent(c, body, execute, respond);
+            // A batch that creates users answers in full and is never
+            // replayed, as `POST /users` is: its temporary passwords are
+            // shown once. See `createUsers`.
+            if (userCreations.length > 0) return c.json(await createWithUsers());
+            return this.runIdempotent(c, body, {
+                driver,
+                write: execute,
+                answer,
+                reduce,
+                respond: (result, { minimal, reduced }) => {
+                    if (!minimal) return c.json(result);
+                    c.header("Preference-Applied", "return=minimal");
+                    return c.json(reduced ? result : reduce(result));
+                }
+            });
         });
     }
 
@@ -1022,60 +1066,80 @@ export class RestApiGenerator {
      * request is a caller mistake, and replaying a create's answer to a delete
      * would report a deletion that never happened.
      *
+     * `write` does it, on the driver it is handed; `answer` turns what the
+     * write resolved to into the result that is stored and responded with. They
+     * are two functions because the result is stored by the write's own
+     * transaction, before it commits (`DataDriver.recordingOutcome`): a write
+     * whose answer is lost, to a dropped connection or a killed process, is
+     * recognised by its key. `write` therefore resolves to what the driver's
+     * write did. `reduce` is what is kept of a result the database cannot
+     * store.
+     *
      * `respond` is applied to the *stored* result rather than the stored result
      * being a response, so a replay honours the `Prefer` header of the request
      * replaying it rather than the one that first answered. `replayed` says
      * the result is the stored one, so a route can restore what it put in a
-     * header rather than the body (the `PATCH`'s `ETag`).
+     * header rather than the body (the `PATCH`'s `ETag`); see {@link ResultOrigin}.
      */
     private async runIdempotent(
         c: Context<HonoEnv>,
         body: unknown,
-        run: () => Promise<unknown>,
-        respond: (body: unknown, replayed: boolean) => Response | Promise<Response>
+        { driver, write, answer, reduce = () => null, respond }: {
+            driver: DataDriver;
+            write: (driver: DataDriver) => Promise<unknown>;
+            answer: (written: unknown) => unknown;
+            reduce?: (result: unknown) => unknown;
+            respond: (result: unknown, how: ResultOrigin) => Response | Promise<Response>;
+        }
     ): Promise<Response> {
+        const minimal = prefersMinimal(c);
+        const unkeyed = async () => respond(answer(await write(driver)), { replayed: false, reduced: false, minimal });
         const idempotencyKey = c.req.header(IDEMPOTENCY_HEADER);
         const uid = (c.get("user") as { uid?: string } | undefined)?.uid;
         const store = this.idempotency();
+        if (!idempotencyKey || !store) return unkeyed();
         // Claimed before the write, not after: the two-step recall-then-write
         // let concurrent replays of one key both through.
-        const claimed = idempotencyKey && store
-            ? await store.claim(
-                idempotencyKey,
-                uid,
-                await requestFingerprint(c.req.method, c.req.path, body, new URL(c.req.url).searchParams)
-            )
-            : undefined;
-        if (claimed?.status === "replay") {
-            return respond(claimed.response, true);
+        const claimed = await store.claim(
+            idempotencyKey,
+            uid,
+            await requestFingerprint(c.req.method, c.req.path, body, new URL(c.req.url).searchParams)
+        );
+        if (claimed.status === "replay") {
+            const { answer: result, reduced } = storedAnswer(claimed.response);
+            return respond(result, { replayed: true, reduced, minimal: minimal || reduced });
         }
-        if (claimed?.status === "mismatch") {
-            throw idempotencyKeyReused(idempotencyKey!);
+        if (claimed.status === "mismatch") {
+            throw idempotencyKeyReused(idempotencyKey);
         }
-        if (claimed?.status === "in-flight") {
-            throw ApiError.conflict(
-                `A request with Idempotency-Key '${idempotencyKey}' is already in progress. ` +
-                "Retry once it has answered; its result will be replayed.",
-                "IDEMPOTENCY_KEY_IN_PROGRESS"
-            );
-        }
+        if (claimed.status === "in-flight") throw idempotencyKeyInProgress(idempotencyKey);
+        const { lease } = claimed;
+        if (lease === undefined) return unkeyed();
 
-        let response: unknown;
+        let answered: { result: unknown } | undefined;
+        const recording = driver.recordingOutcome?.(this.driver, (written) => {
+            answered = { result: answer(written) };
+            return store.outcome(idempotencyKey, uid, lease, answered.result, reduce(answered.result));
+        });
+
+        let written: unknown;
         try {
-            response = await run();
+            written = await write(recording ?? driver);
         } catch (error) {
             // Hand the key back, or one transient failure would refuse every
-            // retry of it until the row aged out.
-            if (claimed?.status === "claimed" && idempotencyKey && store) {
-                await store.release(idempotencyKey, uid);
-            }
+            // retry of it until the row aged out. Not when nobody can say that
+            // the write failed, unless its own transaction settles that.
+            if (recording || !isWriteOutcomeUnknown(error)) await store.release(idempotencyKey, uid, lease);
+            if (lostItsClaim(error)) throw idempotencyKeyInProgress(idempotencyKey);
             throw error;
         }
 
-        if (claimed?.status === "claimed" && idempotencyKey && store) {
-            await store.complete(idempotencyKey, uid, response);
+        if (!answered) {
+            answered = { result: answer(written) };
+            await store.complete(idempotencyKey, uid, answered.result, lease);
         }
-        return respond(response, false);
+        await store.prune();
+        return respond(answered.result, { replayed: false, reduced: false, minimal });
     }
 
     /**
@@ -1181,16 +1245,33 @@ export class RestApiGenerator {
     private respondBulk(
         c: Context<HonoEnv>,
         result: unknown,
-        table: TableDescriptor
+        table: TableDescriptor,
+        { minimal, reduced }: ResultOrigin
     ): Response {
-        if (!prefersMinimal(c)) return c.json(result);
-        const rows = ((result as { data?: unknown })?.data ?? []) as Record<string, unknown>[];
-        const meta = (result as { meta?: unknown })?.meta;
+        if (!minimal) return c.json(result);
         c.header("Preference-Applied", "return=minimal");
-        return c.json({
-            data: rows.map((row) => rowIdentity(row, table)),
-            meta
-        });
+        return c.json(reduced ? result : RestApiGenerator.identitiesOf(result, table));
+    }
+
+    /** A bulk write's result with each row down to its {@link rowIdentity}. */
+    private static identitiesOf(result: unknown, table: TableDescriptor): { data: unknown[]; meta: unknown } {
+        const rows = ((result as { data?: unknown })?.data ?? []) as Record<string, unknown>[];
+        return { data: rows.map((row) => rowIdentity(row, table)), meta: (result as { meta?: unknown })?.meta };
+    }
+
+    /**
+     * The half of {@link runIdempotent} the bulk writes share: the rows
+     * written, and how many.
+     */
+    private bulkAnswer(c: Context<HonoEnv>, table: TableDescriptor) {
+        return {
+            answer: (written: unknown) => {
+                const rows: unknown[] = Array.isArray(written) ? written : [];
+                return { data: rows.map((row) => this.formatResponse(row)), meta: { written: rows.length } };
+            },
+            reduce: (result: unknown) => RestApiGenerator.identitiesOf(result, table),
+            respond: (result: unknown, how: ResultOrigin) => this.respondBulk(c, result, table, how)
+        };
     }
 
     /**
@@ -1263,8 +1344,9 @@ export class RestApiGenerator {
         // response can carry a temporary password, and handing it out
         // again on a replayed key is a credential disclosure the plain
         // data path has no equivalent of.
-        return this.runIdempotent(c, body, async () => {
-            const entity = await driver.save({
+        return this.runIdempotent(c, body, {
+            driver,
+            write: (writer) => writer.save({
                 path,
                 values: body,
                 status: "new",
@@ -1273,11 +1355,10 @@ export class RestApiGenerator {
                 // still raises — which is the answer a create should give.
                 ...(onConflict ? { upsert: true, onConflict } : {}),
                 ...(prefersMinimal(c) ? { returning: false } : {})
-            });
-            return this.formatResponse(entity);
-        }, (result) => prefersMinimal(c)
-            ? minimalResponse(c)
-            : c.json(result, 201));
+            }),
+            answer: (entity) => this.formatResponse(entity),
+            respond: (result, { minimal }) => minimal ? minimalResponse(c) : c.json(result, 201)
+        });
     }
 
     /**
@@ -1321,35 +1402,40 @@ export class RestApiGenerator {
         // Anything else stays an edit of live rows: a trashed one is a 404.
         const restoring = isSoftDeleteRestore(table, body) ? true : undefined;
 
-        return this.runIdempotent(c, body, async () => {
-            const ifMatch = c.req.header(IF_MATCH_HEADER);
-            const precondition = await this.storedRowPrecondition(driver, address, id, restoring, ifMatch);
+        return this.runIdempotent(c, body, {
+            driver,
+            write: async (writer) => {
+                const ifMatch = c.req.header(IF_MATCH_HEADER);
+                const precondition = await this.storedRowPrecondition(writer, address, id, restoring, ifMatch);
 
-            const entity = await this.updatingUsers(table, [{ uid: id, values: body }], ([values]) => driver.save({
-                path,
-                id,
-                values,
-                status: "existing",
-                ...(precondition ? { precondition } : {})
-            }));
-            // The version just written, so the caller's next conditional
-            // write can name it without reading the row back. Hashed from the
-            // row this write answers with, which is the rendering a `GET`
-            // hashes — a read after the commit could already be someone
-            // else's version, and handing that out with this body would let
-            // the next `If-Match` pass over a change the caller never saw.
-            const etag = await rowETag(entity as Record<string, unknown> | undefined, table);
-            if (etag) c.header(ETAG_HEADER, etag);
-            return this.formatResponse(entity);
-        }, async (result, replayed) => {
-            // A replay answers from the stored body, which is the row this
-            // write answered with: its tag is that row's tag, so the retry of
-            // a lost answer names the same version the answer did.
-            if (replayed && result && typeof result === "object") {
-                const etag = await rowETag(result as Record<string, unknown>, table);
+                const entity = await this.updatingUsers(table, [{ uid: id, values: body }], ([values]) => writer.save({
+                    path,
+                    id,
+                    values,
+                    status: "existing",
+                    ...(precondition ? { precondition } : {})
+                }));
+                // The version just written, so the caller's next conditional
+                // write can name it without reading the row back. Hashed from the
+                // row this write answers with, which is the rendering a `GET`
+                // hashes — a read after the commit could already be someone
+                // else's version, and handing that out with this body would let
+                // the next `If-Match` pass over a change the caller never saw.
+                const etag = await rowETag(entity as Record<string, unknown> | undefined, table);
                 if (etag) c.header(ETAG_HEADER, etag);
+                return entity;
+            },
+            answer: (entity) => this.formatResponse(entity),
+            respond: async (result, { replayed, minimal }) => {
+                // A replay answers from the stored body, which is the row this
+                // write answered with: its tag is that row's tag, so the retry of
+                // a lost answer names the same version the answer did.
+                if (replayed && result && typeof result === "object") {
+                    const etag = await rowETag(result as Record<string, unknown>, table);
+                    if (etag) c.header(ETAG_HEADER, etag);
+                }
+                return minimal ? minimalResponse(c) : c.json(result);
             }
-            return prefersMinimal(c) ? minimalResponse(c) : c.json(result);
         });
     }
 
@@ -1437,39 +1523,43 @@ export class RestApiGenerator {
         // queue reads as a permanent failure, and reports to the user as an
         // error, for a delete that in fact succeeded. Under a key the
         // replay is answered from the key and the row is never read again.
-        return this.runIdempotent(c, { id }, async () => {
-            // `?hard=true` — a real DELETE on a soft-delete collection. Same
-            // permission as the delete it replaces; see `soft-delete-params.ts`.
-            const hardDelete = parseHardDelete(c.req.query(HARD_DELETE_QUERY_PARAM));
-            // `withDeleted` when the caller asked to purge: a hard delete of an
-            // ALREADY soft-deleted row is the "empty trash" operation, and the
-            // default read hides exactly the rows it is meant to remove. Without
-            // this the route answered 404 for a row `?deleted=only` was listing a
-            // moment earlier, so a trashed row could never be purged at all.
-            //
-            // A conditional delete is the one that matters most: "remove the
-            // row I read" is a different instruction from "remove whatever is
-            // there now", and only the first is safe once somebody else has
-            // edited it in between. See `storedRowPrecondition`.
-            const precondition = await this.storedRowPrecondition(
-                driver, address, id, hardDelete ? true : undefined, c.req.header(IF_MATCH_HEADER)
-            );
+        return this.runIdempotent(c, { id }, {
+            driver,
+            write: async (writer) => {
+                // `?hard=true` — a real DELETE on a soft-delete collection. Same
+                // permission as the delete it replaces; see `soft-delete-params.ts`.
+                const hardDelete = parseHardDelete(c.req.query(HARD_DELETE_QUERY_PARAM));
+                // `withDeleted` when the caller asked to purge: a hard delete of an
+                // ALREADY soft-deleted row is the "empty trash" operation, and the
+                // default read hides exactly the rows it is meant to remove. Without
+                // this the route answered 404 for a row `?deleted=only` was listing a
+                // moment earlier, so a trashed row could never be purged at all.
+                //
+                // A conditional delete is the one that matters most: "remove the
+                // row I read" is a different instruction from "remove whatever is
+                // there now", and only the first is safe once somebody else has
+                // edited it in between. See `storedRowPrecondition`.
+                const precondition = await this.storedRowPrecondition(
+                    writer, address, id, hardDelete ? true : undefined, c.req.header(IF_MATCH_HEADER)
+                );
 
-            await this.deletingUsers(unlinks ? undefined : table, [id], () => driver.delete({
-                hard: hardDelete,
-                ...(precondition ? { precondition } : {}),
-                row: {
-                    // The address is the one in the URL, not something read
-                    // back off the row: a row is only its columns, so
-                    // `existingEntity.id` is undefined for any table not
-                    // keyed on `id` — and the delete went looking for a row
-                    // called "undefined". The row itself the driver reads.
-                    id,
-                    path
-                },
-            }));
-            return null;
-        }, () => new Response(null, { status: 204 }));
+                await this.deletingUsers(unlinks ? undefined : table, [id], () => writer.delete({
+                    hard: hardDelete,
+                    ...(precondition ? { precondition } : {}),
+                    row: {
+                        // The address is the one in the URL, not something read
+                        // back off the row: a row is only its columns, so
+                        // `existingEntity.id` is undefined for any table not
+                        // keyed on `id` — and the delete went looking for a row
+                        // called "undefined". The row itself the driver reads.
+                        id,
+                        path
+                    },
+                }));
+            },
+            answer: () => null,
+            respond: () => new Response(null, { status: 204 })
+        });
     }
 
     /**
@@ -1789,8 +1879,9 @@ export class RestApiGenerator {
             // batch committed, so it retries — and without a key the server
             // cannot tell that retry from a second genuine import. On a single
             // create that duplicates one row; here it duplicates the batch.
-            return this.runIdempotent(c, body, async () => {
-                const written = await driver.saveMany!({
+            return this.runIdempotent(c, body, {
+                driver,
+                write: (writer) => writer.saveMany!({
                     path,
                     rows,
                     upsert: body.upsert === true,
@@ -1798,12 +1889,9 @@ export class RestApiGenerator {
                     ...(conflictWhere ? { conflictWhere } : {}),
                     ...(body.ignoreDuplicates === true ? { ignoreDuplicates: true } : {}),
                     ...(prefersMinimal(c) ? { returning: false } : {})
-                });
-                return {
-                    data: written.map((row) => this.formatResponse(row)),
-                    meta: { written: written.length }
-                };
-            }, (result) => this.respondBulk(c, result, table));
+                }),
+                ...this.bulkAnswer(c, table)
+            });
         });
 
         // PATCH /collection/bulk — update many rows as one transaction.
@@ -1835,13 +1923,11 @@ export class RestApiGenerator {
                 if (!driver.updateWhere) {
                     throw ApiError.badRequest("This table's data source does not support filtered updates.", "BULK_UNSUPPORTED");
                 }
-                return this.runIdempotent(c, body, async () => {
-                    const written = await driver.updateWhere!({ path, filter, logical, values: data });
-                    return {
-                        data: written.map((row) => this.formatResponse(row)),
-                        meta: { written: written.length }
-                    };
-                }, (result) => this.respondBulk(c, result, table));
+                return this.runIdempotent(c, body, {
+                    driver,
+                    write: (writer) => writer.updateWhere!({ path, filter, logical, values: data }),
+                    ...this.bulkAnswer(c, table)
+                });
             }
 
             assertBulkShape(body?.updates, "updates", true);
@@ -1876,22 +1962,20 @@ export class RestApiGenerator {
                 assertFieldOpsValid(entry.data as Record<string, unknown>, table, { rowIndex });
             });
 
-            return this.runIdempotent(c, body, async () => {
-                const written = await this.updatingUsers(table, updates.map((entry) => ({
+            return this.runIdempotent(c, body, {
+                driver,
+                write: (writer) => this.updatingUsers(table, updates.map((entry) => ({
                     uid: String(entry.id),
                     values: entry.data as Record<string, unknown>
-                })), (values) => driver.updateMany!({
+                })), (values) => writer.updateMany!({
                     path,
                     updates: updates.map((entry, index) => ({
                         id: entry.id as string | number,
                         values: values[index]
                     })),
-                }));
-                return {
-                    data: written.map((row) => this.formatResponse(row)),
-                    meta: { written: written.length }
-                };
-            }, (result) => this.respondBulk(c, result, table));
+                })),
+                ...this.bulkAnswer(c, table)
+            });
         });
 
         // POST /collection/bulk/delete — delete many rows as one transaction.
@@ -1919,15 +2003,18 @@ export class RestApiGenerator {
                 if (!driver.deleteWhere) {
                     throw ApiError.badRequest("This table's data source does not support filtered deletes.", "BULK_UNSUPPORTED");
                 }
-                return this.runIdempotent(c, body, async () => {
-                    const deleted = await driver.deleteWhere!({
+                return this.runIdempotent(c, body, {
+                    driver,
+                    write: (writer) => writer.deleteWhere!({
                         hard: parseHardDelete(c.req.query(HARD_DELETE_QUERY_PARAM)),
                         path,
                         filter,
                         logical,
-                    });
-                    return { meta: { deleted } };
-                }, (result) => this.respondBulk(c, result, table));
+                    }),
+                    answer: (deleted) => ({ meta: { deleted } }),
+                    reduce: (result) => result,
+                    respond: (result, how) => this.respondBulk(c, result, table, how)
+                });
             }
 
             const ids = assertBulkShape(body?.ids, "ids", false);
@@ -1947,14 +2034,17 @@ export class RestApiGenerator {
                 );
             }
 
-            return this.runIdempotent(c, body, async () => {
-                await this.deletingUsers(table, ids.map(String), () => driver.deleteMany!({
+            return this.runIdempotent(c, body, {
+                driver,
+                write: (writer) => this.deletingUsers(table, ids.map(String), () => writer.deleteMany!({
                     hard: parseHardDelete(c.req.query(HARD_DELETE_QUERY_PARAM)),
                     path,
                     ids: ids as (string | number)[],
-                }));
-                return { meta: { deleted: ids.length } };
-            }, (result) => c.json(result));
+                })),
+                answer: () => ({ meta: { deleted: ids.length } }),
+                reduce: (result) => result,
+                respond: (result) => c.json(result)
+            });
         });
 
         // POST /collection - Create entity

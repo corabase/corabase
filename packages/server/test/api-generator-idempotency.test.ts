@@ -80,7 +80,7 @@ function createKeyStore(clock: { now: number }) {
                         fingerprint: (fingerprint as string) ?? null,
                         createdAt: clock.now
                     });
-                    return [{ claimed: 1 }];
+                    return [{ lease: "2026-01-01 00:00:00+00" }];
                 };
                 const existing = rows.get(composite);
                 if (!existing) return claim();

@@ -32,6 +32,7 @@ import {
     SqlCursor,
     SqlScriptResult,
     StorageSource,
+    OutcomeStatement,
     UpdateManyProps,
     UpdateRelationPivotProps,
     UpdateWhereProps,
@@ -92,7 +93,7 @@ import { onOwnSession, openSqlCursorOnPool, readWithinBudget, refuseOversizedRow
 import { PgNotifyListener } from "./services/pg-notify-listener";
 import { diffDatabaseBranch, mergeDatabaseBranch } from "./branching/branch-diff";
 import { isPooledPool, pooledTransactionSettings, transactionSettingsConfig, transactionSettingsStatements } from "./connection";
-import { commitWithNextStatement, inTransaction, pipelineTarget, runPipelinedTransaction } from "./pipelined-transaction";
+import { commitWithNextStatement, inTransaction, pipelineTarget, recordOutcome, runPipelinedTransaction, type PipelineStatement } from "./pipelined-transaction";
 import { connectionLossOf, writeOutcomeUnknown } from "./lost-connection";
 import { assertTableWritable, assertViewReadable } from "./services/view-access";
 import { isReplicaFallbackError, type ReadRouter } from "./read-routing";
@@ -4197,6 +4198,19 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
      */
     admin: DatabaseAdmin;
 
+    /** Asked for by the next write transaction this driver opens. See {@link recordingOutcome}. */
+    private outcome?: (result: unknown) => OutcomeStatement[];
+
+    recordingOutcome(
+        keptBy: DataDriver,
+        record: (result: unknown) => OutcomeStatement[]
+    ): AuthenticatedPostgresBackendDriver | undefined {
+        if (keptBy !== this.delegate) return undefined;
+        const driver = new AuthenticatedPostgresBackendDriver(this.delegate, this.user);
+        driver.outcome = record;
+        return driver;
+    }
+
     get restFetchService(): RestFetchService {
         return {
             // The base driver's restFetchService already applies the afterRead
@@ -4367,6 +4381,11 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         const pipelined = pipelineTarget(db);
         const pendingNotifications: PendingNotifications = [];
 
+        const outcome = options?.accessMode === "read only" ? undefined : this.outcome;
+        if (outcome) this.outcome = undefined;
+        const record = outcome && ((result: T): PipelineStatement[] =>
+            outcome(result).map(({ sql, params }) => ({ text: sql, values: params })));
+
         // What a write's callbacks hand off — a job, a history entry, a
         // webhook — commits with the write or not at all, and is found through
         // this scope by code that is not handed the transaction. Writes only:
@@ -4450,7 +4469,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 const txDelegate = new PostgresBackendDriver(tx, this.delegate.realtimeService, this.delegate.registry, this.user, this.delegate.poolManager, this.delegate.historyService);
 
                 txDelegate.dataService = txEntityService;
-                txDelegate._commitsWithLastWrite = options?.loneWrite === true;
+                txDelegate._commitsWithLastWrite = options?.loneWrite === true && !record;
                 txDelegate._deferNotifications = true;
                 txDelegate._pendingNotifications = pendingNotifications;
                 txDelegate.client = this.delegate.client;
@@ -4471,7 +4490,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 };
                 if (pipelined) {
                     const opening = authContextStatement(auth, this.delegate.rlsRequest ?? this.delegate.rlsUserRole, transactionSettingsConfig(pooledSettings));
-                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [opening], config, runWork).catch(noted);
+                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [opening], config, runWork, record).catch(noted);
                 }
                 return db.transaction(async (tx) => {
                     const transactionSettings = transactionSettingsStatements(pooledSettings);
@@ -4479,7 +4498,12 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                         await tx.execute(drizzleSql.raw(transactionSettings.join("; ")));
                     }
                     await applyAuthContext(tx, auth, this.delegate.rlsRequest ?? this.delegate.rlsUserRole);
-                    return runWork(tx);
+                    const result = await runWork(tx);
+                    if (record) {
+                        const statements = new DataService(tx, this.delegate.registry);
+                        await recordOutcome((text, values) => statements.executeSql(text, values && [...values]), record(result));
+                    }
+                    return result;
                 }, config).catch(noted);
             }));
         return announcingCommit(writeScope, pendingNotifications, this.delegate.realtimeService, transaction);

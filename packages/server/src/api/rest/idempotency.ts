@@ -1,5 +1,6 @@
-import { DataDriver, isSQLAdmin } from "@corabase/types";
+import { DataDriver, isSQLAdmin, type OutcomeStatement } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
+import { ApiError, extractDbError, isDatabaseUnreachable } from "../errors";
 import { logger } from "../../utils/logger";
 import { isAlreadyThere } from "../../boot/ddl-bootstrap";
 import { sha256Hex } from "../../utils/portable-crypto";
@@ -40,15 +41,20 @@ const TTL_HOURS = 24;
  * A claim is taken before the write and given back after it, so every exit the
  * process does not survive — a rolled pod, an OOM kill, a node drain, a
  * `complete` that itself fails — leaves the row pending with nobody coming back
- * for it. Reusing the 24-hour replay window as the lease made that
- * indistinguishable from a request still in flight, so every retry of that key
- * was refused for a day: the mechanism turned a write that plain retrying would
- * have completed into permanent loss, which is worse than not having it at all.
+ * for it. What that says about the write depends on who records the answer. A
+ * driver that records it in the write's own transaction
+ * (`DataDriver.recordingOutcome`) never leaves a committed write pending, so an
+ * expired claim is a write that did not commit, or one still running that will
+ * find its claim taken and be rolled back.
+ *
+ * The lease is not the 24-hour replay window: with that, a crashed claim is
+ * indistinguishable from a request still in flight, and every retry of its key
+ * is refused for a day.
  *
  * The number trades the two ways it can be wrong, and both are bounded. Too
- * short and a genuinely slow write has its key taken over by its own retry —
- * the duplicate this exists to prevent. Too long and a crashed claim refuses
- * its retries for that long. A minute outlasts any write the row cap allows
+ * short and a genuinely slow write has its key taken over by its own retry,
+ * and is thrown away. Too long and a crashed claim refuses its retries for
+ * that long. A minute outlasts any write the row cap allows
  * and stays well inside the window the offline queue keeps retrying for.
  */
 const PENDING_LEASE_SECONDS = 60;
@@ -155,30 +161,74 @@ export type IdempotencyClaim =
     | { status: "in-flight" }
     /** This key is live, but it was claimed for a different request. */
     | { status: "mismatch" }
-    /** The key is ours; do the write, then `complete` or `release` it. */
-    | { status: "claimed" };
+    /**
+     * The key is ours; do the write, then `complete` or `release` it. `lease`
+     * names this claim among the ones the key has had; absent when no key was
+     * taken, because there is nobody or nowhere to keep it for.
+     */
+    | { status: "claimed"; lease?: string };
+
+/** The value a lost claim is refused with, readable in Postgres's error whatever language it speaks. */
+const CLAIM_LOST = "corabase:idempotency-claim-lost";
+
+/**
+ * Was the write rolled back because its claim had been taken over? It ran past
+ * the lease, a retry of the same key is doing the work, and only one may.
+ */
+export function lostItsClaim(error: unknown): boolean {
+    return extractDbError(error)?.message?.includes(CLAIM_LOST) === true;
+}
+
+/** Marks a stored answer that is not the one first given. See {@link storedAnswer}. */
+const REDUCED = "$corabaseReducedAnswer";
+
+/**
+ * A stored answer as it is replayed: `reduced` when the first one could not be
+ * stored and what is left of it is which rows were written.
+ */
+export function storedAnswer(response: unknown): { answer: unknown; reduced: boolean } {
+    return typeof response === "object" && response !== null && REDUCED in response
+        ? { answer: Reflect.get(response, REDUCED), reduced: true }
+        : { answer: response, reduced: false };
+}
 
 export interface IdempotencyStore {
     /**
-     * Take the key if it is free, atomically. Never throws — a store that
-     * cannot answer reports `claimed`, which degrades to no idempotency rather
-     * than to a refused write.
+     * Take the key if it is free, atomically. A store that cannot answer
+     * reports `claimed` with no lease, which degrades to no idempotency rather
+     * than to a refused write. It throws only for a database that cannot be
+     * reached, where whether the key is free is unknown and the write would
+     * not get there either.
      *
      * `fingerprint` says what the key is being claimed for (see
      * {@link requestFingerprint}); a live key presented with a different one is
      * a reused key, not a replay, and is reported as `mismatch`.
      */
     claim(key: string, uid: string | undefined, fingerprint: string): Promise<IdempotencyClaim>;
-    /** Record what this key answered. Never throws. */
-    complete(key: string, uid: string | undefined, response: unknown): Promise<void>;
+    /**
+     * What records this claim's answer inside the write's transaction, for
+     * `DataDriver.recordingOutcome`: the answer, then `reduced` for a database
+     * that cannot store it. Either fails the write when the claim was taken
+     * over ({@link lostItsClaim}).
+     */
+    outcome(key: string, uid: string | undefined, lease: string, response: unknown, reduced: unknown): OutcomeStatement[];
+    /** Record what this key answered, after the write. Never throws. */
+    complete(key: string, uid: string | undefined, response: unknown, lease?: string): Promise<void>;
     /**
      * Give the key back after the write it was claimed for failed.
      *
      * Without this a transient failure strands the key until its lease runs
      * out, turning one failed write into a minute of refused retries. The lease
      * is the floor, not the mechanism: it only covers the exits no code runs on.
+     *
+     * Only an unanswered claim goes, and with `lease` only that one. Safe for a
+     * write whose outcome is unknown when its answer is recorded by its own
+     * transaction: committed, the key is answered and stays; not yet, the
+     * write finds its claim gone and is rolled back.
      */
-    release(key: string, uid: string | undefined): Promise<void>;
+    release(key: string, uid: string | undefined, lease?: string): Promise<void>;
+    /** Now and then, drop the answers past their window. Never throws. */
+    prune(): Promise<void>;
     /**
      * Make the table ready now rather than on the first keyed request — what a
      * provisioning run calls, so the table exists before a backend that may
@@ -330,10 +380,10 @@ export function createIdempotencyStore(
                               AND ${TABLE}.created_at < NOW() - INTERVAL '${PENDING_LEASE_SECONDS} seconds')
                           OR (${TABLE}.response IS NOT NULL
                               AND ${TABLE}.created_at < NOW() - INTERVAL '${TTL_HOURS} hours')
-                     RETURNING 1 AS claimed`,
+                     RETURNING created_at::text AS lease`,
                     [key, owner, fingerprint]
                 );
-                if (claimed.length > 0) return { status: "claimed" };
+                if (claimed.length > 0) return { status: "claimed", lease: String(claimed[0].lease) };
 
                 // Refused, so a live row holds the key. A SQL NULL response
                 // means it is still being written; a JSONB `null` is a
@@ -356,44 +406,71 @@ export function createIdempotencyStore(
                 if (row.fingerprint != null && row.fingerprint !== fingerprint) return { status: "mismatch" };
                 if (row.pending) return { status: "in-flight" };
                 return { status: "replay", response: row.response };
-            } catch {
+            } catch (error) {
+                if (isDatabaseUnreachable(error)) throw ApiError.databaseUnavailable();
+                // Waited too long for the row: the write holding it is committing.
+                const code = extractDbError(error)?.code;
+                if (code === "55P03" || code === "57014") return { status: "in-flight" };
                 // Bookkeeping must never refuse a write: fall back to no
                 // idempotency, which is the behaviour without this table.
                 return { status: "claimed" };
             }
         },
 
-        async complete(key, uid, response) {
+        outcome(key, uid, lease, response, reduced) {
+            // `created_at` tells this claim from a later one of the same key.
+            // The cast raises when it is no longer the one held.
+            const statement = (answer: unknown): OutcomeStatement => ({
+                sql: `WITH answered AS (
+                          UPDATE ${TABLE} SET response = $3::jsonb
+                           WHERE uid = $1 AND key = $2 AND response IS NULL AND created_at = $4::timestamptz
+                          RETURNING 1
+                      )
+                      SELECT (CASE WHEN count(*) = 1 THEN '1' ELSE '${CLAIM_LOST}' END)::int AS answered FROM answered`,
+                params: [principal(uid), key, JSON.stringify(answer ?? null), lease]
+            });
+            const least = statement({ [REDUCED]: reduced });
+            try {
+                return [statement(response), least];
+            } catch {
+                // Longer than a string can be.
+                return [least];
+            }
+        },
+
+        async complete(key, uid, response, lease) {
             const owner = principal(uid);
             if (!key || !owner || !(await ensure())) return;
             try {
                 await exec(
-                    `UPDATE ${TABLE} SET response = $3::jsonb WHERE uid = $1 AND key = $2`,
-                    [owner, key, JSON.stringify(response ?? null)]
+                    `UPDATE ${TABLE} SET response = $3::jsonb WHERE uid = $1 AND key = $2${lease ? " AND created_at = $4::timestamptz" : ""}`,
+                    [owner, key, JSON.stringify(response ?? null), ...(lease ? [lease] : [])]
                 );
-                // Cheap and unsynchronised on purpose: an occasional extra pass
-                // costs less than a scheduler this package cannot assume exists.
-                if (Math.random() < 0.01) {
-                    await exec(`DELETE FROM ${TABLE} WHERE created_at < NOW() - INTERVAL '${TTL_HOURS} hours'`);
-                }
             } catch {
                 /* Bookkeeping only — never fail the write it describes. */
             }
         },
 
-        async release(key, uid) {
+        async release(key, uid, lease) {
             const owner = principal(uid);
             if (!key || !owner || !(await ensure())) return;
             try {
                 // Only an unanswered claim. A completed key must survive, or a
                 // later failure would erase a reply that is still owed.
                 await exec(
-                    `DELETE FROM ${TABLE} WHERE uid = $1 AND key = $2 AND response IS NULL`,
-                    [owner, key]
+                    `DELETE FROM ${TABLE} WHERE uid = $1 AND key = $2 AND response IS NULL${lease ? " AND created_at = $3::timestamptz" : ""}`,
+                    [owner, key, ...(lease ? [lease] : [])]
                 );
             } catch {
                 /* The row ages out on its own. */
             }
+        },
+
+        async prune() {
+            // Cheap and unsynchronised on purpose: an occasional extra pass
+            // costs less than a scheduler this package cannot assume exists.
+            if (Math.random() >= 0.01) return;
+            await exec(`DELETE FROM ${TABLE} WHERE created_at < NOW() - INTERVAL '${TTL_HOURS} hours'`).catch(() => undefined);
         },
 
         ensureTable: ensure

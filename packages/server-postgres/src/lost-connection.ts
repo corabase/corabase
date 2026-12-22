@@ -27,7 +27,7 @@ const SILENT_MESSAGES = new Set([
 ]);
 /** The session ended by an administrator, a shutdown, or one of its own timeouts. */
 const ENDED_SQLSTATES = new Set(["57P01", "57P05", "25P03", "25P04"]);
-const SQLSTATE = /^[0-9A-Z]{5}$/;
+export const SQLSTATE = /^[0-9A-Z]{5}$/;
 
 /** How `error` says the connection was lost, down its cause chain; `undefined` for any other failure. */
 export function connectionLossOf(error: unknown, depth = 0): ConnectionLoss | undefined {

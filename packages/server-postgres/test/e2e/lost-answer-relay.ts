@@ -12,9 +12,12 @@ export interface LostAnswerRelay {
     /**
      * Lose the answer to the next `times` messages matching `pattern`, read as
      * the text of the frontend's messages. With `deliver: false` the message
-     * is lost instead: the database never hears of it.
+     * is lost instead: the database never hears of it. With `hold: true` the
+     * connection stays open and silent, for a sender that is about to die.
      */
-    loseAnswerTo(pattern: RegExp, options?: { times?: number; deliver?: boolean }): void;
+    loseAnswerTo(pattern: RegExp, options?: { times?: number; deliver?: boolean; hold?: boolean }): void;
+    /** Whether the database can be reached at all from here on. */
+    setDown(down: boolean): void;
     /** How many answers were lost. */
     lost(): number;
     close(): Promise<void>;
@@ -23,12 +26,19 @@ export interface LostAnswerRelay {
 export async function startLostAnswerRelay(connectionString: string): Promise<LostAnswerRelay> {
     const target = new URL(connectionString);
     const sockets = new Set<Socket>();
-    let armed: { pattern: RegExp; left: number; deliver: boolean } | undefined;
+    let armed: { pattern: RegExp; left: number; deliver: boolean; hold: boolean } | undefined;
     let lost = 0;
+    let down = false;
 
     const relay: Server = createServer(near => {
+        if (down) {
+            near.on("error", () => undefined);
+            near.destroy();
+            return;
+        }
         const far = connect({ host: target.hostname, port: Number(target.port) });
         let losing = false;
+        let holding = false;
         const hangUp = () => { near.destroy(); far.destroy(); };
         for (const socket of [near, far]) {
             sockets.add(socket);
@@ -39,7 +49,8 @@ export async function startLostAnswerRelay(connectionString: string): Promise<Lo
             if (!losing && armed && armed.pattern.test(data.toString("latin1"))) {
                 losing = true;
                 lost += 1;
-                const { deliver } = armed;
+                const { deliver, hold } = armed;
+                holding = hold;
                 armed.left -= 1;
                 if (armed.left <= 0) armed = undefined;
                 if (!deliver) return hangUp();
@@ -47,6 +58,7 @@ export async function startLostAnswerRelay(connectionString: string): Promise<Lo
             far.write(data);
         });
         far.on("data", data => {
+            if (holding) return;
             if (losing) hangUp();
             else near.write(data);
         });
@@ -60,8 +72,12 @@ export async function startLostAnswerRelay(connectionString: string): Promise<Lo
 
     return {
         url: url.toString(),
-        loseAnswerTo(pattern, { times = 1, deliver = true } = {}) {
-            armed = { pattern, left: times, deliver };
+        loseAnswerTo(pattern, { times = 1, deliver = true, hold = false } = {}) {
+            armed = { pattern, left: times, deliver, hold };
+        },
+        setDown(value) {
+            down = value;
+            if (down) for (const socket of sockets) socket.destroy();
         },
         lost: () => lost,
         async close() {
