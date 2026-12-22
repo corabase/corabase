@@ -301,10 +301,21 @@ describe("Error Handler (Hono)", () => {
         it("blames the database, not a callback, when it refuses a request that writes (25006)", async () => {
             const app = createDbApp(nestedDbError({ code: "25006", message: "cannot execute INSERT in a read-only transaction" }));
             const res = await app.request("/boom", { method: "POST" });
-            expect(res.status).toBe(409);
+            expect(res.status).toBe(503);
+            expect(res.headers.get("Retry-After")).toBe("5");
             const body: ErrorBody = await res.json();
-            expect(body.error.code).toBe("READ_ONLY_TRANSACTION");
-            expect(body.error.message).toMatch(/^The database this server is connected to accepts no writes/);
+            expect(body.error.code).toBe("DATABASE_READ_ONLY");
+            expect(body.error.message).toMatch(/^The database accepts no writes/);
+        });
+
+        it("goes by what the driver noted of the transaction before the method (25006)", async () => {
+            const noted = (access: string) => {
+                const refused = Object.assign(new Error("cannot execute INSERT in a read-only transaction"), { code: "25006" });
+                Reflect.defineProperty(refused, Symbol.for("corabase.db.transactionAccess"), { value: access });
+                return createDbApp(new Error("Failed query: insert", { cause: refused }));
+            };
+            expect((await noted("read only").request("/boom", { method: "POST" })).status).toBe(409);
+            expect((await noted("read write").request("/boom")).status).toBe(503);
         });
 
         it("does not treat non-SQLSTATE codes as database errors", async () => {

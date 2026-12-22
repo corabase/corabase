@@ -135,6 +135,47 @@ export function invalidValueRefusal(error: unknown): ApiError | undefined {
     );
 }
 
+/** Where {@link noteTransactionAccess} writes, read by the server's error handler under the same name. */
+const TRANSACTION_ACCESS = Symbol.for("corabase.db.transactionAccess");
+
+/**
+ * Note, on a write the database refused as read-only (`25006`), what kind of
+ * transaction it was refused in. Postgres words both alike, and they are
+ * opposite faults: in one this driver opened `READ ONLY`, application code
+ * wrote during a read; in any other, the database takes no writes at all.
+ */
+export function noteTransactionAccess(error: unknown, access: "read only" | "read write"): void {
+    const pgError = extractPgError(error);
+    if (pgError?.code !== "25006" || Reflect.has(pgError, TRANSACTION_ACCESS)) return;
+    Reflect.defineProperty(pgError, TRANSACTION_ACCESS, { value: access });
+}
+
+/**
+ * The answer for a database that is up and cannot take the request now, as
+ * REST gives it (`DATABASE_STATES` in the server's `api/errors.ts`), for the
+ * socket and its subscriptions. Undefined for any other failure.
+ */
+export function databaseStateRefusal(error: unknown): ApiError | undefined {
+    const pgError = extractPgError(error);
+    switch (pgError?.code) {
+        case "25006":
+            return Reflect.get(pgError, TRANSACTION_ACCESS) === "read only" ? undefined : new ApiError(503, "DATABASE_READ_ONLY",
+                "The database accepts no writes right now, so this one was not stored. Reads still work; retry the write shortly.");
+        case "53100":
+            return new ApiError(503, "DATABASE_DISK_FULL",
+                "The database has no disk space left, so this request was not served. It works again once space is freed.");
+        case "55P03":
+            return new ApiError(503, "DB_LOCK_TIMEOUT",
+                "The database could not lock what this request needs in time: something else is holding it. Retry shortly.");
+        case "57014":
+            return new ApiError(503, "DB_STATEMENT_TIMEOUT",
+                "The database stopped this request's statement before it finished, because it ran for too long or was cancelled. " +
+                "Nothing was stored. Retry shortly; if it keeps happening, ask for less at a time.");
+        default:
+            return undefined;
+    }
+}
+
 // In its own module so the driver CLI can use it without loading the server
 // (this file imports `@corabase/server`).
 export { extractCauseMessage };
@@ -575,6 +616,12 @@ export function sanitizeErrorForClient(
 
     // ── Always log the full, unsanitized error server-side ──────────
     const pgError = extractPgError(error);
+
+    const state = databaseStateRefusal(error);
+    if (state) {
+        logger.warn(`[PG ${pgError?.code}] ${state.code} in "${context}": ${pgError?.message}`);
+        return { message: state.message, code: state.code };
+    }
 
     if (pgError) {
         logger.error(`[PG ${pgError.code}] Error in "${context}"`, {

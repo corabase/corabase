@@ -1,0 +1,143 @@
+/**
+ * E2E: what a database says when it is up and cannot take the write.
+ *
+ * Read-only after a failover, out of disk, a lock nobody gave up, a statement
+ * it stopped: each is an answer of its own, a 503 since the same request works
+ * once the database is itself again. A failover answered every write 409
+ * `READ_ONLY_TRANSACTION` and blamed a hook; the other three were a bare 500.
+ *
+ * Requires Docker.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { createServer } from "node:http";
+import pg from "pg";
+import { Hono } from "hono";
+import type { LegacyCollectionConfig } from "@corabase/common/migrate";
+
+import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
+import { createPostgresAdapter } from "../../src/PostgresAdapter.js";
+import { createPostgresDatabaseConnection } from "../../src/connection.js";
+import { initializeCorabaseBackend, _resetCorabaseMock } from "../../../server/src/index.js";
+import type { HonoEnv } from "../../../server/src/api/types.js";
+import { tablesFrom } from "../helpers/tables.js";
+
+const JWT_SECRET = "database-states-e2e-secret-that-is-long-enough-0123456789";
+const SERVICE_KEY = "database-states-e2e-service-key-0123456789abcdef";
+
+const properties: LegacyCollectionConfig["properties"] = {
+    id: { name: "ID", type: "string", isId: "uuid" },
+    title: { name: "Title", type: "string" }
+};
+const notesCollection: LegacyCollectionConfig = { name: "Notes", slug: "notes", table: "notes", properties };
+/** Its rows cannot be read without its hook writing. */
+const loggedCollection: LegacyCollectionConfig = {
+    name: "Logged",
+    slug: "logged",
+    table: "logged",
+    properties,
+    callbacks: {
+        afterRead: async ({ row, context }) => {
+            await context.data.notes.create({ title: "read" });
+            return row;
+        }
+    }
+};
+
+describe("a database that is up and cannot take the write", () => {
+    let container: PgContainer;
+    let admin: pg.Client;
+    let connection: ReturnType<typeof createPostgresDatabaseConnection>;
+    let backend: Awaited<ReturnType<typeof initializeCorabaseBackend>>;
+    const app = new Hono<HonoEnv>();
+    const originalNodeEnv = process.env.NODE_ENV;
+
+    async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = { Authorization: `Bearer ${SERVICE_KEY}` }) {
+        const response = await app.request(path, {
+            method,
+            headers: { "Content-Type": "application/json", ...headers },
+            ...(body !== undefined && { body: JSON.stringify(body) })
+        });
+        const text = await response.text();
+        const parsed: { error?: { code?: string; message?: string } } = text ? JSON.parse(text) : {};
+        return { status: response.status, code: parsed.error?.code, message: parsed.error?.message, retry: response.headers.get("Retry-After") !== null };
+    }
+
+    /** A setting of the database's own, on every connection from now on. */
+    async function setOnDatabase(setting: string): Promise<void> {
+        await admin.query(`ALTER DATABASE ${admin.escapeIdentifier(new URL(container.connectionString).pathname.slice(1))} ${setting}`);
+        await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()");
+        await new Promise(resolve => setTimeout(resolve, 200));
+    }
+
+    beforeAll(async () => {
+        process.env.NODE_ENV = "production";
+        container = await startPgContainer();
+        admin = new pg.Client({ connectionString: container.connectionString });
+        await admin.connect();
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString, poolConfig: { max: 4 }, env: {} });
+        backend = await initializeCorabaseBackend({
+            app,
+            server: createServer(),
+            ...tablesFrom([notesCollection, loggedCollection]),
+            database: createPostgresAdapter({ connection: connection.db, connectionString: container.connectionString }),
+            auth: { jwtSecret: JWT_SECRET, serviceKey: SERVICE_KEY, allowRegistration: true }
+        });
+        expect((await send("POST", "/api/data/notes", { title: "before" })).status).toBe(201);
+        await admin.query("INSERT INTO logged (title) VALUES ('one')");
+        await admin.query(`
+            CREATE FUNCTION fail_as_told() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NEW.title ~ '^[0-9A-Z]{5}$' THEN
+                    RAISE EXCEPTION 'could not extend file "base/1/2": No space left on device' USING ERRCODE = NEW.title;
+                END IF;
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER fail_as_told BEFORE INSERT ON notes FOR EACH ROW EXECUTE FUNCTION fail_as_told();
+        `);
+    }, 180_000);
+
+    afterEach(async () => {
+        await setOnDatabase("RESET default_transaction_read_only");
+    });
+
+    afterAll(async () => {
+        await backend?.shutdown(1_000).catch(() => {});
+        process.env.NODE_ENV = originalNodeEnv;
+        _resetCorabaseMock();
+        await connection?.pool.end().catch(() => {});
+        await admin?.end().catch(() => {});
+        if (container) await stopPgContainer(container.containerName);
+    }, 60_000);
+
+    it("read-only: every write is a 503 that says so, reads are served, and /health carries it as a notice", async () => {
+        expect((await backend.healthCheck()).notices).toBeUndefined();
+        await setOnDatabase("SET default_transaction_read_only = on");
+        const readOnly = { status: 503, code: "DATABASE_READ_ONLY", retry: true, message: expect.stringMatching(/accepts no writes/) };
+        const { message, ...rest } = await send("POST", "/api/data/notes", { title: "x" });
+        expect({ message, ...rest }).toEqual(readOnly);
+        expect(message).not.toMatch(/afterRead/);
+        expect(await send("POST", "/api/data/_batch", { operations: [{ op: "create", table: "notes", values: { title: "x" } }] })).toEqual(readOnly);
+        expect(await send("POST", "/api/auth/register", { email: "ada@example.com", password: "Correct-Horse-9" }, {})).toEqual(readOnly);
+        expect((await send("GET", "/api/data/notes")).status).toBe(200);
+        expect(await backend.healthCheck()).toMatchObject({ healthy: true, notices: ["database_read_only"] });
+    });
+
+    it("a hook that writes in a read is still the 409 that names it", async () => {
+        expect(await send("GET", "/api/data/logged")).toMatchObject({ status: 409, code: "READ_ONLY_TRANSACTION", message: expect.stringMatching(/^An `afterRead` callback/) });
+    });
+
+    it.each([
+        ["out of disk", "53100", "DATABASE_DISK_FULL"],
+        ["a lock not given up in time", "55P03", "DB_LOCK_TIMEOUT"],
+        ["a statement stopped for running too long", "57014", "DB_STATEMENT_TIMEOUT"]
+    ])("%s: a 503 with a code of its own, and nothing of the database's text", async (_name, sqlState, code) => {
+        const answer = await send("POST", "/api/data/notes", { title: sqlState });
+        expect(answer).toMatchObject({ status: 503, code, retry: true });
+        expect(answer.message).not.toMatch(/base\/1\/2|insert into/i);
+    });
+
+    it("/health says the disk was full for a while after a write was refused for it", async () => {
+        await send("POST", "/api/data/notes", { title: "53100" });
+        expect(await backend.healthCheck()).toMatchObject({ healthy: true, notices: ["database_disk_full"] });
+    });
+});

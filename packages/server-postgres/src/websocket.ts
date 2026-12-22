@@ -1,7 +1,7 @@
 import type { SubscriptionAuthContext } from "./services/realtimeService";
 import { BranchingUnsupportedError } from "./services/BranchService";
 import { saveStatusOf } from "./services/save-status";
-import { invalidValueRefusal } from "./utils/pg-error-utils";
+import { databaseStateRefusal, invalidValueRefusal } from "./utils/pg-error-utils";
 import { windowOffset } from "./services/read-window";
 import { SQL_RESULT_BYTE_BUDGET, SqlResultTooLargeError } from "./services/sql-script";
 import { effectiveSqlRole, sqlRoleRanAs } from "./PostgresBackendDriver";
@@ -2494,6 +2494,7 @@ code: "BRANCHING_UNSUPPORTED" } }
                 // answers 400 INVALID_FILTER_VALUE.
                 const answer = declaredErrorAnswer(error)
                     ?? (isDatabaseUnreachable(error) ? declaredErrorAnswer(ApiError.databaseUnavailable()) : undefined)
+                    ?? declaredErrorAnswer(databaseStateRefusal(error))
                     ?? declaredErrorAnswer(invalidValueRefusal(error));
                 if (answer) {
                     const line = `[WebSocket Server] Refused: ${answer.code} ${answer.message}`;

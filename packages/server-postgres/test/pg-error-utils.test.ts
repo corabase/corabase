@@ -14,6 +14,8 @@ jest.mock("@corabase/server", () => ({
         info: jest.fn(),
         debug: jest.fn()
     },
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    ApiError: require("../../server/src/api/errors").ApiError,
     // The real predicate: what this file pins is that a subscription error is
     // recognised the way the REST handler recognises it.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -238,6 +240,19 @@ describe("pg-error-utils", () => {
     });
 
     describe("sanitizeErrorForClient", () => {
+        // What REST answers 503 for, in the same words and codes.
+        it.each([
+            ["25006", "DATABASE_READ_ONLY"],
+            ["53100", "DATABASE_DISK_FULL"],
+            ["55P03", "DB_LOCK_TIMEOUT"],
+            ["57014", "DB_STATEMENT_TIMEOUT"]
+        ])("says %s as %s, without the database's text", (sqlState, code) => {
+            const cause = Object.assign(new Error("could not extend file \"base/1/2\""), { code: sqlState });
+            const answer = sanitizeErrorForClient(Object.assign(new Error("Failed query: insert"), { query: "insert", cause }), "clients");
+            expect(answer.code).toBe(code);
+            expect(answer.message).not.toMatch(/base\/1|Failed query/);
+        });
+
         // A subscription whose read met a stopped database says so, as every
         // HTTP door does — not "Could not load data … Check server logs", and
         // not the `57P01` a shutdown arrives as.

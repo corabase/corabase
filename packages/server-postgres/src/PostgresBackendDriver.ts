@@ -71,7 +71,7 @@ import { refusalOf } from "./utils/refusal-of";
 import { HistoryService } from "./history/HistoryService";
 import { ApiError, logger, resolveBatchRefs } from "@corabase/server";
 import { inCurrentSchema, JUNCTION_PIVOT_KEY } from "@corabase/types";
-import { extractPgError, isRoleSwitchingPermissionError, isRowLevelSecurityDenial, reachedDatabase } from "./utils/pg-error-utils";
+import { extractPgError, isRoleSwitchingPermissionError, isRowLevelSecurityDenial, noteTransactionAccess, reachedDatabase } from "./utils/pg-error-utils";
 import { rowsOfResult, withInstantsAsRfc3339 } from "./utils/result-rows";
 import { applyAuthContext, authContextStatement } from "./security/rls-enforcement";
 import type { RequestIdentity } from "./security/rls-settings";
@@ -3630,16 +3630,19 @@ export class PostgresBackendDriver implements DataDriver {
     }
 
     /**
-     * `SQLAdmin.probe`: `SELECT 1` on a connection opened for it, outside the
+     * `SQLAdmin.probe`: one trivial `SELECT` on a connection opened for it, outside the
      * pool, so a pool whose connections are all serving slow requests does not
      * read as a database that is down. Without a pg pool (PGlite) there is no
      * queue to bypass, and the query runs like any other.
+     *
+     * What it selects is whether a transaction opened now could write: a
+     * standby answers as readily as a primary, and refuses every write.
      */
-    async probe(timeoutMs: number): Promise<void> {
+    async probe(timeoutMs: number): Promise<{ readOnly: boolean }> {
         const pool = "$client" in this.db ? this.db.$client : undefined;
         if (!(pool instanceof Pool)) {
             await this.db.execute(drizzleSql.raw("SELECT 1"));
-            return;
+            return { readOnly: false };
         }
         const client = new Client({
             ...pool.options,
@@ -3653,7 +3656,10 @@ export class PostgresBackendDriver implements DataDriver {
         client.on("error", () => {});
         try {
             await client.connect();
-            await client.query("SELECT 1");
+            const { rows } = await client.query<{ read_only: boolean }>(
+                "SELECT current_setting('transaction_read_only') = 'on' AS read_only"
+            );
+            return { readOnly: rows[0]?.read_only === true };
         } finally {
             await client.end().catch(() => {});
         }
@@ -4459,9 +4465,13 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 const config = options?.accessMode || options?.isolationLevel
                     ? { ...(options.accessMode ? { accessMode: options.accessMode } : {}), ...(options.isolationLevel ? { isolationLevel: options.isolationLevel } : {}) }
                     : undefined;
+                const noted = (error: unknown): never => {
+                    noteTransactionAccess(error, options?.accessMode ?? "read write");
+                    throw error;
+                };
                 if (pipelined) {
                     const opening = authContextStatement(auth, this.delegate.rlsRequest ?? this.delegate.rlsUserRole, transactionSettingsConfig(pooledSettings));
-                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [opening], config, runWork);
+                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [opening], config, runWork).catch(noted);
                 }
                 return db.transaction(async (tx) => {
                     const transactionSettings = transactionSettingsStatements(pooledSettings);
@@ -4470,7 +4480,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                     }
                     await applyAuthContext(tx, auth, this.delegate.rlsRequest ?? this.delegate.rlsUserRole);
                     return runWork(tx);
-                }, config);
+                }, config).catch(noted);
             }));
         return announcingCommit(writeScope, pendingNotifications, this.delegate.realtimeService, transaction);
     }

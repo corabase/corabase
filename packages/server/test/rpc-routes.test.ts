@@ -188,7 +188,7 @@ describe("the RPC router", () => {
             throw Object.assign(new Error("Failed query"), { cause: Object.assign(new Error("cannot execute INSERT in a read-only transaction"), { code: "25006" }) });
         });
         const res = await post("get_public_proposal", { token: "x" });
-        expect((await res.json()).error).toMatchObject({ code: "READ_ONLY_TRANSACTION", message: expect.stringMatching(/^The database/) });
+        expect((await res.json()).error).toMatchObject({ code: "DATABASE_READ_ONLY", message: expect.stringMatching(/^The database/) });
     });
 
     it("answers a bad value for the function's type with 400", async () => {

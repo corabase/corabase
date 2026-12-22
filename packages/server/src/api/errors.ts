@@ -138,14 +138,75 @@ const READ_ONLY_DATABASE_MESSAGE =
     "The database this server is connected to accepts no writes: it is a replica, or `default_transaction_read_only` " +
     "is on for the database or the role. Point `DATABASE_URL` at the primary.";
 
+/** Where the driver notes which kind of transaction a `25006` was raised in. */
+const TRANSACTION_ACCESS = Symbol.for("corabase.db.transactionAccess");
+
 /**
- * Both, the likelier first. Postgres words the two alike, and a request that
- * reads is where a callback is to blame; one that writes was refused by the
- * database.
+ * Was this `25006` application code writing inside a read, rather than a
+ * database that takes no writes?
+ *
+ * Postgres words the two alike, so the driver notes on the error which kind of
+ * transaction raised it. Without a note — a statement sent on its own, or a
+ * driver older than the note — the request's method decides: one that reads is
+ * where a callback is to blame.
  */
-const readOnlyMessage = (method: string): string => ["GET", "HEAD"].includes(method)
-    ? `${READ_ONLY_CALLBACK_MESSAGE} If none does: ${READ_ONLY_DATABASE_MESSAGE}`
-    : `${READ_ONLY_DATABASE_MESSAGE} If it is the primary and takes writes: ${READ_ONLY_CALLBACK_MESSAGE}`;
+function wroteInsideARead(dbError: PgLikeError, method: string): boolean {
+    const access: unknown = Reflect.get(dbError, TRANSACTION_ACCESS);
+    return access === undefined ? ["GET", "HEAD"].includes(method) : access === "read only";
+}
+
+/** Both causes, the likelier first. */
+const READ_ONLY_TRANSACTION_MESSAGE = `${READ_ONLY_CALLBACK_MESSAGE} If none does: ${READ_ONLY_DATABASE_MESSAGE}`;
+
+interface DatabaseState {
+    code: string;
+    /** What the caller is told. */
+    message: string;
+    /** What the operator is told, beside the database's own words. */
+    advice: string;
+    /** Seconds a client is asked to wait before it sends the request again. */
+    retryAfter: number;
+}
+
+/**
+ * SQLSTATEs of a database that is up and cannot take this request now, where
+ * the same request works once it is itself again: a 503 each, with a code of
+ * its own. The socket says the same (`databaseStateRefusal` in the driver).
+ */
+const DATABASE_STATES: ReadonlyMap<string, DatabaseState> = new Map([
+    ["25006", {
+        code: "DATABASE_READ_ONLY",
+        message: "The database accepts no writes right now, so this one was not stored. Reads still work; retry the write shortly.",
+        advice: READ_ONLY_DATABASE_MESSAGE,
+        retryAfter: 5
+    }],
+    ["53100", {
+        code: "DATABASE_DISK_FULL",
+        message: "The database has no disk space left, so this request was not served. It works again once space is freed.",
+        advice: "Free space on the database's disk, or grow it: every write fails until then.",
+        retryAfter: 30
+    }],
+    ["55P03", {
+        code: "DB_LOCK_TIMEOUT",
+        message: "The database could not lock what this request needs in time: something else is holding it. Retry shortly.",
+        advice: "A long transaction or a schema change holds the lock; `pg_locks` names it.",
+        retryAfter: 2
+    }],
+    ["57014", {
+        code: "DB_STATEMENT_TIMEOUT",
+        message: "The database stopped this request's statement before it finished, because it ran for too long or was cancelled. " +
+            "Nothing was stored. Retry shortly; if it keeps happening, ask for less at a time.",
+        advice: "`statement_timeout` ended it, or somebody cancelled it. If one query does this every time, it needs an index or a smaller page.",
+        retryAfter: 5
+    }]
+]);
+
+let diskFullAt = Number.NEGATIVE_INFINITY;
+
+/** Whether the database refused a request for want of disk space in the last `ms`. */
+export function sawDatabaseDiskFull(ms: number): boolean {
+    return Date.now() - diskFullAt <= ms;
+}
 
 /**
  * Walk the cause chain for the underlying database error, identified by a
@@ -857,6 +918,10 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     // calls being down.
     const upstream = !poolFailure && !unreachable && !dbError && hasUpstreamSocketFailure(error);
 
+    const state = dbError?.code === undefined || (dbError.code === "25006" && wroteInsideARead(dbError, c.req.method))
+        ? undefined
+        : DATABASE_STATES.get(dbError.code);
+
     const connectionLimit = connectionLimitOf(dbError);
     if (connectionLimit) noteDbConnectionError(connectionLimit);
     else if (poolFailure) noteDbConnectionError(poolFailure === "DB_POOL_EXHAUSTED" ? "pool_exhausted" : "connect_timeout");
@@ -929,15 +994,19 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
                   "or a stale FORCE ROW LEVEL SECURITY flag binding the owner connection."
             );
         }
-        // 25006 read_only_sql_transaction. A request-scoped read opens its
-        // transaction `READ ONLY`, so user code on a read path attempting a
-        // write reaches this: an `afterRead` callback, or something it called.
-        // So does every write to a read-only database. Left in the generic
-        // branch it was a 500 "Internal Server Error", which names neither.
-        if (dbError.code === "25006") {
+        if (state) {
+            code = state.code;
+            statusCode = 503;
+            parts.push(state.advice);
+            if (dbError.code === "53100") diskFullAt = Date.now();
+            c.header("Retry-After", String(state.retryAfter));
+        } else if (dbError.code === "25006") {
+            // A request-scoped read opens its transaction `READ ONLY`, so user
+            // code on a read path attempting a write reaches this: an
+            // `afterRead` callback, or something it called.
             code = "READ_ONLY_TRANSACTION";
             statusCode = 409;
-            parts.push(readOnlyMessage(c.req.method));
+            parts.push(READ_ONLY_TRANSACTION_MESSAGE);
         }
         // SQLSTATE class 22 — data exception. The caller sent a value the
         // column's type cannot hold: `?id=eq.abc` on an integer key,
@@ -1037,7 +1106,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     if (code === "READ_ONLY_TRANSACTION") {
         // Ahead of the generic 4xx arm below, which would echo the raw driver
         // message ("Failed query: insert into …") back to the caller.
-        clientMessage = readOnlyMessage(c.req.method);
+        clientMessage = READ_ONLY_TRANSACTION_MESSAGE;
     } else if (code === "INVALID_FILTER_VALUE") {
         // Also ahead of the 4xx arm: `error.message` here is the driver's
         // "Failed query: select … / params: …", which is both unhelpful and the
@@ -1060,6 +1129,8 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
         clientMessage = "The database is busy: no connection was free in time. Retry shortly.";
     } else if (unreachable) {
         clientMessage = outcomeUnknown ? WRITE_OUTCOME_UNKNOWN_MESSAGE : DATABASE_UNAVAILABLE_MESSAGE;
+    } else if (state) {
+        clientMessage = state.message;
     } else if (upstream) {
         clientMessage = UPSTREAM_UNAVAILABLE_MESSAGE;
     } else if (code === "DB_PERMISSION_DENIED") {

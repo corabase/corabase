@@ -854,8 +854,12 @@ export interface SQLAdmin {
      * outside the pool, run the cheapest round trip, and throw if that does not
      * finish within `timeoutMs`. Optional: without it the health check asks
      * through `executeSql` as before.
+     *
+     * An implementation that can tell, from the same round trip, that the
+     * database takes no writes says so in `readOnly`: it is up, and
+     * `healthCheck()` reports it as a notice rather than a failure.
      */
-    probe?(timeoutMs: number): Promise<void>;
+    probe?(timeoutMs: number): Promise<void | { readOnly?: boolean }>;
 
     /**
      * The connection pools this source holds besides the one the server
@@ -1335,7 +1339,10 @@ export interface HealthCheckResult {
     /**
      * What an operator should know about a backend that is healthy, as codes:
      * `auth_schema_newer` while a newer release has moved this database's auth
-     * schema and this process is still to be replaced. `/health` repeats them.
+     * schema and this process is still to be replaced, `database_read_only`
+     * while the database accepts no writes (a standby after a failover), and
+     * `database_disk_full` for a minute after it refused a write for want of
+     * disk space. `/health` repeats them.
      */
     notices?: string[];
 }
