@@ -6,19 +6,22 @@ type TextFieldChangeEvent = React.ChangeEvent<HTMLInputElement | HTMLTextAreaEle
 
 export function DebouncedTextField<T extends string | number>(props: TextFieldProps<T>) {
 
-    const { value, onChange, name, onKeyDown, onBlur } = props;
-    const [internalValue, setInternalValue] = useState<T | string>(value ?? "");
-    const lastSentValueRef = useRef<T | string>(value ?? "");
+    const { value, defaultValue, onChange, name, onKeyDown, onBlur } = props;
+    // Read once, as an input reads it.
+    const [initialValue] = useState(typeof defaultValue === "string" || typeof defaultValue === "number" ? defaultValue : "");
+    // What the field shows for the value it is given: a missing one is empty.
+    const shownValue: T | string | number = value === undefined ? initialValue : value ?? "";
+    const [internalValue, setInternalValue] = useState<T | string | number>(shownValue);
+    const lastSentValueRef = useRef<T | string | number>(shownValue);
     const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
     // Sync state with props.value when it changes externally
     useEffect(() => {
-        const externalValue = value ?? "";
-        if (externalValue !== lastSentValueRef.current) {
-            setInternalValue(externalValue);
-            lastSentValueRef.current = externalValue;
+        if (shownValue !== lastSentValueRef.current) {
+            setInternalValue(shownValue);
+            lastSentValueRef.current = shownValue;
         }
-    }, [value]);
+    }, [shownValue]);
 
     // A value still waiting on the timer when the field unmounts is reported,
     // not dropped: a dialog that closes on Enter unmounts the field it was
@@ -34,12 +37,14 @@ export function DebouncedTextField<T extends string | number>(props: TextFieldPr
         };
     }, []);
 
-    const flushChange = useCallback((next: T | string, event?: TextFieldChangeEvent) => {
+    const flushChange = useCallback((next: T | string | number, event?: TextFieldChangeEvent) => {
         if (timerRef.current) {
             clearTimeout(timerRef.current);
             timerRef.current = undefined;
         }
-        if (next !== value && onChange) {
+        // Against what the owner was last told when it holds no value: the empty
+        // box of a missing one is not an edit, and leaving it reported "".
+        if (next !== (value ?? lastSentValueRef.current) && onChange) {
             lastSentValueRef.current = next;
             const e = {
                 ...event,
