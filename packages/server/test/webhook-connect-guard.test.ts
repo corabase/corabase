@@ -150,6 +150,20 @@ describe("the Node webhook transport", () => {
         expect(hook.connections).toBe(0);
     });
 
+    it("can let go of a body that is still arriving", async () => {
+        // A redirect's body is cancelled unread, as is a body past 64 KB. The
+        // chunk already on its way then threw where nothing catches it, which
+        // ends the process.
+        const r = await listening((_req, res) => res.writeHead(302, { Location: "/elsewhere" }).end("x".repeat(1024 * 1024)));
+        const send = await createNodePost({ lookup: async () => ["127.0.0.1"] }, loopbackIsPublic);
+        const response = await send!(`http://receiver.test:${r.port}/`, {
+            headers: {}, body: "{}", signal: AbortSignal.timeout(5_000)
+        });
+        await response.body?.cancel();
+        await new Promise(resolve => setTimeout(resolve, 50));
+        expect(response.status).toBe(302);
+    });
+
     it("does not follow a redirect", async () => {
         const target = await listening();
         const hook = await listening((_req, res) => {

@@ -162,6 +162,9 @@ function webStream(response: import("node:http").IncomingMessage): ReadableStrea
     return new ReadableStream<Uint8Array>({
         start(controller) {
             response.on("data", (chunk: Buffer) => {
+                // A chunk already on its way when the stream was cancelled:
+                // enqueueing it throws, in an event handler nothing catches.
+                if (settled) return;
                 controller.enqueue(chunk);
                 if ((controller.desiredSize ?? 1) <= 0) response.pause();
             });
