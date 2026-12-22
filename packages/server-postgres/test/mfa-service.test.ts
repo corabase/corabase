@@ -330,20 +330,9 @@ describe("MfaService", () => {
 
             await mfaService.createMfaChallenge("factor-1");
 
-            // The statement's bound values.
-            // Find the Date argument passed — it should be exactly 5 min after frozenTime.
-            const executeArg = queries[0];
-            const fiveMinMs = 5 * 60 * 1000;
-            const expectedExpiry = new Date(frozenTime + fiveMinMs);
-
-            // The bound values, in order.
-            // Values order: [factorId, ipAddress, expiresAt]
-            const allValues: readonly unknown[] = executeArg.values;
-            const dateValues = allValues.filter(
-                (v: unknown): v is Date => v instanceof Date
-            );
-            expect(dateValues).toHaveLength(1);
-            expect(dateValues[0].getTime()).toBe(expectedExpiry.getTime());
+            // The bound values, in order: factor, address, expiry — five minutes on, as an ISO string.
+            const expiry = new Date(frozenTime + 5 * 60 * 1000).toISOString();
+            expect(queries[0].values).toEqual(["factor-1", null, expiry]);
 
             jest.restoreAllMocks();
         });

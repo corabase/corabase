@@ -640,7 +640,8 @@ email: "test@example.com" };
                 // Each role is its own bound parameter. A hand-built array
                 // literal (`{admin,editor}`) let Postgres parse the caller's
                 // strings: `"support,admin"` was stored as two roles.
-                expect(values).toEqual(["admin", "editor", "user-123"]);
+                // The one between the roles and the id is `updated_at`.
+                expect(values).toEqual(["admin", "editor", expect.any(String), "user-123"]);
             });
 
             it("writes an empty role list as an empty array, with no parameter for it", async () => {
@@ -648,7 +649,7 @@ email: "test@example.com" };
 
                 const { text, values } = readSql(mockExecute.mock.calls[1][0]);
                 expect(text).toContain("SET roles = '{}'::text[]");
-                expect(values).toEqual(["user-123"]);
+                expect(values).toEqual([expect.any(String), "user-123"]);
             });
         });
 
@@ -662,7 +663,7 @@ email: "test@example.com" };
                 // silently strip the roles an admin granted before this ran.
                 expect(text).toContain("SET roles = array_append(roles, ?)");
                 expect(text).toContain("WHERE id = ?");
-                expect(values.slice(0, 2)).toEqual(["editor", "user-123"]);
+                expect(values.slice(0, 3)).toEqual(["editor", expect.any(String), "user-123"]);
             });
 
             it("does not append a role the user already holds", async () => {
@@ -673,7 +674,7 @@ email: "test@example.com" };
                 // `roles` is what the RLS policies read.
                 const { text, values } = readSql(mockExecute.mock.calls[1][0]);
                 expect(text).toContain("NOT (? = ANY(roles))");
-                expect(values).toEqual(["editor", "user-123", "editor"]);
+                expect(values).toEqual(["editor", expect.any(String), "user-123", "editor"]);
             });
         });
 
@@ -937,7 +938,7 @@ expiresAt }]);
                 const { text, values } = readSql(mockExecute.mock.calls[mockExecute.mock.calls.length - 1][0]);
                 expect(text).toMatch(/UPDATE .*password_reset_tokens/);
                 expect(text).toMatch(/used_at IS NULL/);
-                expect(text).toMatch(/expires_at > NOW\(\)/);
+                expect(text).toContain("to_timestamp(EXTRACT(EPOCH FROM expires_at)) > NOW()");
                 expect(values).toEqual(["token-hash"]);
             });
 
@@ -965,7 +966,7 @@ expiresAt }]);
                 // This is housekeeping run unattended against live rows, so the
                 // predicate is the only thing standing between it and every
                 // valid reset link in flight.
-                expect(text).toContain("WHERE expires_at < NOW()");
+                expect(text).toContain("WHERE to_timestamp(EXTRACT(EPOCH FROM expires_at)) < NOW()");
                 expect(values).toEqual([]);
             });
         });
