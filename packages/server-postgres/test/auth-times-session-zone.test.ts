@@ -21,6 +21,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { Hono } from "hono";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { eq, sql } from "drizzle-orm";
 import { boolean, jsonb, pgSchema, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { pgliteNodePg } from "./helpers/spg-b-pglite-node-pg";
 import { createAuthRoutes } from "../../server/src/auth/routes";
@@ -29,6 +30,7 @@ import { configureJwt } from "../../server/src/auth/jwt";
 import { errorHandler } from "../../server/src/api/errors";
 import type { HonoEnv } from "../../server/src/api/types";
 import { ensureAuthTablesExist } from "../src/auth/ensure-tables";
+import { instantOf, isAhead, isPast, readInstant } from "../src/auth/instants";
 import { PostgresAuthRepository } from "../src/auth/services";
 import { createAuthSchema } from "../src/schema/auth-schema";
 import { asCorabasePgTable } from "../src/types";
@@ -180,6 +182,22 @@ startedAt });
             expect(found?.sessionStartedAt).toEqual(at);
             expect(Math.abs(Date.now() - (found?.rotatedAt?.getTime() ?? 0))).toBeLessThan(MINUTE);
             expect((await repo.listRefreshTokensForUser(uid)).map(row => row.sessionStartedAt)).toEqual([at]);
+        });
+
+        it("tells a time that has passed from one ahead in SQL, twenty minutes either way", async () => {
+            const { refreshTokens } = createAuthSchema("cora");
+            for (const minutes of [-20, 20]) {
+                const at = new Date(Date.now() + minutes * MINUTE);
+                const hash = sha256(await session(new Date(), at));
+                const [row] = await db.select({
+                    past: sql<boolean>`${isPast(refreshTokens.expiresAt)}`,
+                    ahead: sql<boolean>`${isAhead(refreshTokens.expiresAt)}`,
+                    instant: sql<string>`${instantOf(refreshTokens.expiresAt)}::text`,
+                    text: sql<string>`${refreshTokens.expiresAt}::text`
+                }).from(refreshTokens).where(eq(refreshTokens.tokenHash, hash));
+                expect({ past: row.past, ahead: row.ahead }).toEqual({ past: minutes < 0, ahead: minutes > 0 });
+                expect([readInstant(row.instant), readInstant(row.text)]).toEqual([at, at]);
+            }
         });
 
         it("refuses an expired session and takes one with twenty minutes left", async () => {
