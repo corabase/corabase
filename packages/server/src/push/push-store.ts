@@ -120,8 +120,17 @@ export function createPushStore(exec: PushExec): PushStore {
                     updated_at   timestamptz NOT NULL DEFAULT now(),
                     last_sent_at timestamptz
                 )`);
-            await exec(`CREATE INDEX IF NOT EXISTS push_subscriptions_user_id ON ${PUSH_SUBSCRIPTIONS_TABLE} (user_id)`);
-            await exec(`ALTER TABLE ${PUSH_SUBSCRIPTIONS_TABLE} ENABLE ROW LEVEL SECURITY`);
+            // Both take the table's lock whether or not there is anything to
+            // do, and other instances are serving from it: ask first.
+            await exec(`
+                DO $cora_push_table$ BEGIN
+                    IF to_regclass('cora.push_subscriptions_user_id') IS NULL THEN
+                        CREATE INDEX IF NOT EXISTS push_subscriptions_user_id ON ${PUSH_SUBSCRIPTIONS_TABLE} (user_id);
+                    END IF;
+                    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass('${PUSH_SUBSCRIPTIONS_TABLE}')) THEN
+                        ALTER TABLE ${PUSH_SUBSCRIPTIONS_TABLE} ENABLE ROW LEVEL SECURITY;
+                    END IF;
+                END $cora_push_table$`);
             await exec(POLICIES_SQL);
             await exec(REQUEST_ROLE_GRANTS_SQL);
         },

@@ -43,6 +43,8 @@ import {
     applyPlannedChanges,
     readColumnDependents,
     readPlanRemovals,
+    releaseProvisioningLock,
+    takeProvisioningLock,
     queryColumnTypes,
     dropGeneratedColumns,
     withAppClient,
@@ -1064,6 +1066,9 @@ async function dbSchemaCommand(
             out("");
             const databaseUrl = target.url;
             if (databaseUrl) await noteMigratedDatabase(databaseUrl);
+            // From the first write to the last, no other push, migrate or boot
+            // provisions this database. A dry run writes nothing.
+            if (databaseUrl && !dryRun && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db push");
             // 0.40: a database still on the `rebase` schema moves to `cora`
             // before Atlas reads it — or, under --dry-run, is said to.
             const pendingSchemaMove = databaseUrl ? await moveToCoraSchemaForCli(databaseUrl, { dryRun }) : false;
@@ -1330,9 +1335,12 @@ async function dbSchemaCommand(
                     throw new CommandStopped("Destructive changes need confirmation.");
                 }
                 if (decision === "confirm") {
+                    // A replica that starts meanwhile does not wait for the answer.
+                    await releaseProvisioningLock();
                     const confirmed = await promptConfirm(
                         chalk.yellow("  Type 'yes' to apply these destructive changes (this cannot be undone): ")
                     );
+                    if (confirmed && databaseUrl && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db push");
                     if (!confirmed) {
                         out(chalk.gray("  Aborted. No changes were made."));
                         throw new CommandStopped("The destructive push was declined.");
@@ -1467,6 +1475,7 @@ async function dbSchemaCommand(
                 ? planBaseline(baseline, databaseUrl ? await latestRecordedMigration(databaseUrl) : null)
                 : null;
             const atlasBaseline = baselinePlan?.kind === "atlas-baseline" ? baseline : undefined;
+            if (databaseUrl && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db migrate");
             // Opt-in, and first: a refused run writes nothing at all. Atlas's
             // own dry-run lists exactly the statements the apply would run, in
             // the files still pending — the same reading `db push` gates on.
@@ -1927,8 +1936,9 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string, leftOut
     let connectionRole: string | undefined;
     let settings: import("./security/rls-settings").RlsSettings | undefined;
     try {
+        const { retryingConcurrentDdl } = await import("./schema/boot-ddl");
         await withAppClient(databaseUrl, async client => {
-            const runSql = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
+            const runSql = retryingConcurrentDdl(async (text: string) => (await client.query(text)).rows as Record<string, unknown>[]);
             const posture = await rls.detectConnectionPosture(runSql);
             connectionRole = posture.role;
             if (posture.privileged) {
@@ -2005,8 +2015,9 @@ async function withRlsUserRole(databaseUrl: string, schemaDir: string, applyPoli
             const { schemas, roles, mode, declaredTables } = granted;
             const { ensureAppRoleGrants } = await import("./security/rls-enforcement");
             try {
+                const { retryingConcurrentDdl } = await import("./schema/boot-ddl");
                 await withAppClient(databaseUrl, async client => {
-                    const runSql = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
+                    const runSql = retryingConcurrentDdl(async (text: string) => (await client.query(text)).rows as Record<string, unknown>[]);
                     for (const role of roles) await ensureAppRoleGrants(runSql, schemas, { role, mode, declaredTables });
                 });
             } catch (err) {

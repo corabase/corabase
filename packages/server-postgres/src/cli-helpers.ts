@@ -498,8 +498,30 @@ export async function withCompatViewsLiftedAt<T>(databaseUrl: string, work: () =
     );
 }
 
+/** Lets the next process provision, when this one holds the lock. */
+let releaseHeldLock: (() => Promise<void>) | null = null;
+
+/**
+ * Take the lock a boot, a push and a migrate share, until
+ * {@link releaseProvisioningLock} or the end of the command. See
+ * `schema/provisioning-lock.ts`.
+ */
+export async function takeProvisioningLock(databaseUrl: string, purpose: string): Promise<void> {
+    if (releaseHeldLock) return;
+    const { holdProvisioningLock } = await import("./schema/provisioning-lock");
+    releaseHeldLock = await holdProvisioningLock({ connectionString: databaseUrl }, { purpose, warn: message => outWarn(chalk.yellow(`  ⚠️  ${message}`)) });
+}
+
+/** Give the lock back early: nobody should wait on a question to a person. */
+export async function releaseProvisioningLock(): Promise<void> {
+    const release = releaseHeldLock;
+    releaseHeldLock = null;
+    await release?.();
+}
+
 /** Close every connection {@link withAppClient} opened. Called once, as the command ends. */
 export async function closeAppClients(): Promise<void> {
+    await releaseProvisioningLock();
     const open = [...appClients.values()];
     appClients.clear();
     await Promise.all(open.map(async opening => {

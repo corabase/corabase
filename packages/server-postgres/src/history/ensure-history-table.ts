@@ -122,10 +122,14 @@ export async function ensureHistoryTableExists(db: HistoryDb, options: BootLockO
         // One index serves every per-row read and prune: its prefix is the
         // `(table_name, entity_id)` lookup. The time-only one the retention
         // sweep reads is built in the background — see `ensureHistoryIndexes`.
-        await db.execute(sql.raw(`
-            CREATE INDEX IF NOT EXISTS ${HISTORY_TIME_INDEX}
-            ON cora.entity_history(table_name, entity_id, updated_at DESC)
-        `));
+        // Not run when it is there: it would wait for the table's lock first.
+        const [index] = sqlRows<{ missing: boolean }>(await db.execute(sql.raw(`SELECT to_regclass('cora.${HISTORY_TIME_INDEX}') IS NULL AS missing`)));
+        if (index?.missing !== false) {
+            await db.execute(sql.raw(`
+                CREATE INDEX IF NOT EXISTS ${HISTORY_TIME_INDEX}
+                ON cora.entity_history(table_name, entity_id, updated_at DESC)
+            `));
+        }
 
         // Every previous value of every audited row, in one table with no RLS
         // and no tenant scoping — so a readable copy defeats the row policies on

@@ -158,6 +158,9 @@ export function hasInCauseChain(err: unknown, visit: (e: Record<string, unknown>
 export function isConcurrentDdlRace(err: unknown): boolean {
     return hasInCauseChain(err, (e) =>
         (typeof e.code === "string" && CONCURRENT_DDL_SQLSTATES.has(e.code)) ||
+        // Two `GRANT`s on one table, two `CREATE OR REPLACE` of one function:
+        // Postgres has no SQLSTATE of its own for it, only "internal error".
+        (e.code === "XX000" && typeof e.message === "string" && /tuple concurrently (?:updated|deleted)/.test(e.message)) ||
         // SQLite and MySQL say it in words rather than in a shared SQLSTATE.
         (typeof e.message === "string" && /already exists/i.test(e.message))
     );
@@ -232,6 +235,39 @@ export function isDuplicateObjectRace(err: unknown): boolean {
  */
 const NOT_A_RACE_PG_INDEXES = ["pg_enum_typid_label_index"];
 
+/** `CREATE INDEX IF NOT EXISTS name ON schema.table`: an index lives in its table's schema. */
+const ENSURE_INDEX_RE = /^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+"?(\w+)"?\s+ON\s+"?(\w+)"?\."?\w+"?/i;
+/** `ALTER TABLE schema.table ADD COLUMN IF NOT EXISTS column …`, adding that one column and nothing else. */
+const ENSURE_COLUMN_RE = /^\s*ALTER\s+TABLE\s+"?(\w+)"?\."?(\w+)"?\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+"?(\w+)"?\s[^,]*$/i;
+
+/**
+ * Is what this statement makes there already, by the catalogue?
+ *
+ * `IF NOT EXISTS` is not free when it exists. Postgres takes the table's lock
+ * first and looks second: SHARE for an index, which waits for every open write
+ * and holds up the writes behind it, ACCESS EXCLUSIVE for a column, which holds
+ * up the reads too. A replica restarting on an unchanged database asked for both
+ * on tables the others were serving from.
+ *
+ * `false` for any other statement, and wherever the catalogue does not answer
+ * (a driver that is not Postgres): the statement then runs, and decides.
+ */
+export async function isAlreadyThere(exec: SqlExec, sqlText: string): Promise<boolean> {
+    const index = ENSURE_INDEX_RE.exec(sqlText);
+    const column = index ? null : ENSURE_COLUMN_RE.exec(sqlText);
+    if (!index && !column) return false;
+    try {
+        const rows = await exec(index
+            ? "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
+              `WHERE c.relkind IN ('i', 'I') AND n.nspname = '${index[2]}' AND c.relname = '${index[1]}'`
+            : "SELECT 1 FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace " +
+              `WHERE n.nspname = '${column?.[1]}' AND c.relname = '${column?.[2]}' AND a.attname = '${column?.[3]}' AND NOT a.attisdropped`);
+        return rows.length > 0;
+    } catch {
+        return false;
+    }
+}
+
 export interface DdlBootstrapper {
     /**
      * Run one idempotent statement — `CREATE … IF NOT EXISTS`, `ALTER TABLE …
@@ -278,6 +314,7 @@ export function createDdlBootstrapper(exec: SqlExec, scope: string): DdlBootstra
 
         ensureObject(label, sqlText) {
             return step(label, async () => {
+                if (await isAlreadyThere(exec, sqlText)) return;
                 for (let attempt = 1; ; attempt++) {
                     try {
                         await exec(sqlText);

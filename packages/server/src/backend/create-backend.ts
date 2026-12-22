@@ -79,6 +79,7 @@ import {
     provisionTablePolicies,
     provisionTableSchema,
     PROVISIONING_OFF_NOTICE,
+    ProvisioningLocks,
     PROVISIONING_OFF_SKIP_REASON,
     verifyProvisioningConnection
 } from "../boot/provision";
@@ -573,6 +574,9 @@ export function wrapDatabaseAdapter(dbAdapter: DatabaseAdapter): BackendBootstra
         verifyConnection: dbAdapter.verifyConnection
             ? (driverResult) => dbAdapter.verifyConnection!(driverResult)
             : undefined,
+        holdProvisioningLock: dbAdapter.holdProvisioningLock
+            ? (driverResult) => dbAdapter.holdProvisioningLock!(driverResult)
+            : undefined,
         ensureTableSchema: dbAdapter.ensureTableSchema
             ? (collections, driverResult, log) =>
                 dbAdapter.ensureTableSchema!(collections, driverResult, log)
@@ -687,13 +691,16 @@ function resolveProvision(provision: boolean | ProvisionOptions | undefined): Re
 export async function createCorabaseBackend(options: CorabaseBackendOptions): Promise<CorabaseBackend> {
     settleLegacyEnvironment();
     const announcements = createBootAnnouncements();
+    const locks = new ProvisioningLocks();
     try {
-        const backend = await announcements.run(() => buildCorabaseBackend(options, announcements));
+        const backend = await announcements.run(() => buildCorabaseBackend(options, announcements, locks));
         announcements.built();
         return backend;
     } catch (error) {
         announcements.failed();
         throw error;
+    } finally {
+        await locks.release();
     }
 }
 
@@ -722,7 +729,11 @@ function settleLegacyEnvironment(): void {
  */
 type SingletonDatabase = unknown extends RegisteredDatabase ? Record<string, unknown> : RegisteredDatabase;
 
-async function buildCorabaseBackend(options: CorabaseBackendOptions, announcements: BootAnnouncements): Promise<CorabaseBackend> {
+async function buildCorabaseBackend(
+    options: CorabaseBackendOptions,
+    announcements: BootAnnouncements,
+    locks: ProvisioningLocks
+): Promise<CorabaseBackend> {
     // A copy, down to the auth config, because the build fills in what the
     // caller left out — the users collection it discovers, for one — and the
     // options are the caller's. Written back, a second backend built from the
@@ -983,6 +994,9 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     // which runs after this, so the one failure it was written for never reached
     // it. See `verifyProvisioningConnection`.
     await verifyProvisioningConnection(provisionTarget);
+    // From here to the end of the build, no other replica, push or migrate
+    // provisions the same database.
+    if (provision.database) await locks.take(provisionTarget);
 
     let schemaOutcome = await provisionTableSchema(provisionable, compiledOf, provisionTarget, {
         introspecting: introspectCollections,
@@ -1003,6 +1017,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         // first: a second source that is down would otherwise fail inside the
         // DDL with the redacted "Failed query" this probe exists to pre-empt.
         await verifyProvisioningConnection(target);
+        if (provision.database) await locks.take(target);
         const outcome = await provisionTableSchema(mine, compiledOf, target, {
             introspecting: introspectCollections,
             provision: provision.tables,

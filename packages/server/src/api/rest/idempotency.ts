@@ -1,6 +1,7 @@
 import { DataDriver, isSQLAdmin } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
 import { logger } from "../../utils/logger";
+import { isAlreadyThere } from "../../boot/ddl-bootstrap";
 import { sha256Hex } from "../../utils/portable-crypto";
 
 /**
@@ -273,8 +274,12 @@ export function createIdempotencyStore(
                 // from an earlier version keeps it, and `CREATE TABLE IF NOT
                 // EXISTS` would not add the column to it. A row written before
                 // this has no fingerprint and is never treated as a mismatch.
-                await exec(`ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS fingerprint TEXT`);
-                await exec(`CREATE INDEX IF NOT EXISTS idx_idempotency_created ON ${TABLE}(created_at)`);
+                // Neither is run when it has nothing to do: each would wait for
+                // the table's lock while other instances write to it.
+                for (const statement of [
+                    `ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS fingerprint TEXT`,
+                    `CREATE INDEX IF NOT EXISTS idx_idempotency_created ON ${TABLE}(created_at)`
+                ]) if (!await isAlreadyThere(text => exec(text), statement)) await exec(statement);
                 // Rows here are keyed by uid and hold a previous response body,
                 // so a readable table is one user's writes replayed to another.
                 // No RLS (not a collection), and the driver's schema-wide grant

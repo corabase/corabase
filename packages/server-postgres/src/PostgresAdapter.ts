@@ -61,6 +61,9 @@ export function createPostgresAdapter(pgConfig: PostgresDriverConfig): DatabaseA
         verifyConnection: bootstrapper.verifyConnection
             ? (driverResult) => bootstrapper.verifyConnection!(driverResult)
             : undefined,
+        holdProvisioningLock: bootstrapper.holdProvisioningLock
+            ? (driverResult) => bootstrapper.holdProvisioningLock!(driverResult)
+            : undefined,
 
         ensureTableSchema: bootstrapper.ensureTableSchema
             ? (collections, driverResult, log) =>

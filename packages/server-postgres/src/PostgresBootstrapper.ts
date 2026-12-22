@@ -38,6 +38,7 @@ import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { createEmailService, type EmailConfig, type EmailService, builtInTableClash, builtInTableClashMessage, logger } from "@corabase/server";
 import { declaredSchemaOf, sqlRows } from "@corabase/common";
 import { ensureAuthTablesExist } from "./auth/ensure-tables";
+import { retryingConcurrentDdl } from "./schema/boot-ddl";
 import { assertAuthSchemaCompatible, probeAuthSchema, resolveAuthSchema } from "./auth/schema-version";
 import { AuthSchemaTables, PostgresAuthRepository, UserService } from "./auth/services";
 import { createAuthSchema } from "./schema/auth-schema";
@@ -1269,10 +1270,10 @@ async function openDriver(
     /** The tables this driver serves — collections, junctions — for `grants: "managed"`. */
     const managedTables = (): ManagedTable[] => managedTablesOf(registry);
     {
-        const runSql: RawSqlRunner = async (text) => {
+        const runSql: RawSqlRunner = retryingConcurrentDdl(async (text) => {
             const res = await schemaAwareDb.execute(sql.raw(text));
             return (res.rows ?? []) as Record<string, unknown>[];
-        };
+        });
         // Said before anything else touches the schema: if the role and
         // a schema share a name, unqualified SQL from any tool that does
         // not pin `search_path` has been landing in the wrong place, and
@@ -2100,10 +2101,10 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
             && own.some(descriptor => descriptor.slug === link.parentSlug));
         const addedNames = [...new Set([...added.map(table => table.slug), ...addedLinks.map(link => link.table)])];
         if (provision && driver.rlsUserRole) {
-            const runSql: RawSqlRunner = async (text) => {
+            const runSql: RawSqlRunner = retryingConcurrentDdl(async (text) => {
                 const res = await schemaAwareDb.execute(sql.raw(text));
                 return (res.rows ?? []) as Record<string, unknown>[];
-            };
+            });
             // A table in a schema the role had no usage on, or any new table
             // under `grants: "managed"`, is unreachable until granted — and so
             // is a view the edit dropped and created again. Reads the
@@ -2200,10 +2201,10 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         const servedBefore = new Set(tablesOnThisSource().map(table => table.slug));
         const added = next.tables().filter(table => table.pg && !servedBefore.has(table.slug));
         if (provision && added.length > 0) {
-            const runSql: RawSqlRunner = async (text) => {
+            const runSql: RawSqlRunner = retryingConcurrentDdl(async (text) => {
                 const res = await schemaAwareDb.execute(sql.raw(text));
                 return (res.rows ?? []) as Record<string, unknown>[];
-            };
+            });
             if (driver.rlsUserRole) {
                 const schemas = ["public", "cora", pgSchemaName];
                 try {
@@ -2289,6 +2290,10 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         internals
     };
 }
+
+/** A node-postgres pool's settings: they name a server. PGlite's client has none. */
+const isPoolOptions = (options: unknown): options is import("pg").PoolConfig =>
+    typeof options === "object" && options !== null && ("connectionString" in options || "host" in options);
 
 export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): BackendBootstrapper {
     /**
@@ -2418,7 +2423,7 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
     const provisionRlsRuntime = async (driverResult?: InitializedDriver): Promise<void> => {
         const db = requireProvisioningDb(driverResult);
         const { RLS_BOOTSTRAP_STATEMENTS, RLS_RUNTIME_LOCK_SQL, rlsRuntimeIsCurrent, ensureRequestRoleFunction } = await import("./schema/rls-bootstrap-sql");
-        const run = async (text: string) => sqlRows<Record<string, unknown>>(await db.execute(sql.raw(text)));
+        const run = retryingConcurrentDdl(async (text: string) => sqlRows<Record<string, unknown>>(await db.execute(sql.raw(text))));
         // `rls.policyTarget: "requestRole"` compiles every permissive policy
         // against this function, so it has to be there before they are.
         if (declaredRlsPolicyShape().policyTarget === "requestRole") await ensureRequestRoleFunction(run);
@@ -2683,6 +2688,26 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
         async initializeRealtime(_config: unknown, driverResult: InitializedDriver): Promise<RealtimeProvider | undefined> {
             const internals = driverResult.internals as PostgresDriverInternals;
             return internals.realtimeService;
+        },
+
+        /** One process at a time from here on: see `schema/provisioning-lock.ts`. */
+        async holdProvisioningLock(driverResult?: InitializedDriver): Promise<() => Promise<void>> {
+            const none = async (): Promise<void> => undefined;
+            const { holdProvisioningLock } = await import("./schema/provisioning-lock");
+            // The database itself where a direct URL names it: through a
+            // pooler this holds one of its server connections for the whole
+            // boot, and a small one has none to spare. Then the pool's own
+            // settings, since a TLS certificate or a password function is
+            // nowhere in the URL.
+            const { directConnectionString } = resolvedConfig ?? pgConfig;
+            const db = provisioningDb(driverResult);
+            const pool: unknown = db && "$client" in db ? db.$client : undefined;
+            const connection = directConnectionString ? { connectionString: directConnectionString }
+                : typeof pool === "object" && pool !== null && "options" in pool && isPoolOptions(pool.options)
+                ? pool.options
+                : pgConfig.connectionString ? { connectionString: pgConfig.connectionString } : undefined;
+            if (!connection) return none;
+            return await holdProvisioningLock(connection, { purpose: "boot", warn: message => logger.warn(`⚠️ [provision] ${message}`) }) ?? none;
         },
 
         /**
@@ -3065,10 +3090,10 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // provisioning has made every function it mirrors.
             if ("$client" in db) await syncCompatSchemaOn(db.$client);
 
-            const runSql: RawSqlRunner = async (text) => {
+            const runSql: RawSqlRunner = retryingConcurrentDdl(async (text) => {
                 const res = await db.execute(sql.raw(text));
                 return (res.rows ?? []) as Record<string, unknown>[];
-            };
+            });
 
             const collectionSchemas = registry.tables()
                 .map(({ descriptor }) => declaredSchemaOf(descriptor))

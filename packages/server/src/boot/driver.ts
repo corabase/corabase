@@ -354,6 +354,9 @@ export function adapterToBootstrapper(
         verifyConnection: adapter.verifyConnection
             ? (driverResult) => adapter.verifyConnection!(driverResult)
             : undefined,
+        holdProvisioningLock: adapter.holdProvisioningLock
+            ? (driverResult) => adapter.holdProvisioningLock!(driverResult)
+            : undefined,
         // Load-bearing for a managed boot: the runtime creates a fresh tenant's
         // tables and RLS through these at boot. Dropping them here (the previous
         // shape did) left the schema-ensure feature dead on the real adapter

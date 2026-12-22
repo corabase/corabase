@@ -1673,6 +1673,17 @@ export interface BackendBootstrapper {
     verifyConnection?(driverResult?: InitializedDriver): Promise<void>;
 
     /**
+     * Wait until no other process is provisioning this database, and keep the
+     * others waiting until the returned function is called. Boot holds it from
+     * its first schema change to its last, so replicas that start together
+     * provision one after the other rather than failing each other's statements.
+     *
+     * MUST be released by the database itself when the process dies, and MUST
+     * NOT reject: without the lock, boot goes on as it would with no such hook.
+     */
+    holdProvisioningLock?(driverResult?: InitializedDriver): Promise<() => Promise<void>>;
+
+    /**
      * Bring the database's collection tables up to date, additively.
      *
      * Optional because it is only meaningful for schema-ful drivers. A managed

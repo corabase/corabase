@@ -168,9 +168,15 @@ export async function ensureMetricsHistory(exec: Exec): Promise<void> {
     // (series, at DESC) rather than the primary key's order: every read is
     // "this series across all instances, bounded by time", and the PK leads with
     // instance, which is the wrong first column for that scan.
+    // Asked of the catalogue first: `IF NOT EXISTS` takes the table's lock
+    // before it looks, and other instances are writing to it.
     await exec(`
-        CREATE INDEX IF NOT EXISTS metric_samples_series_recent
-            ON ${METRICS_HISTORY_TABLE} (series, at DESC)
+        DO $cora_metrics$ BEGIN
+            IF to_regclass('cora.metric_samples_series_recent') IS NULL THEN
+                CREATE INDEX IF NOT EXISTS metric_samples_series_recent
+                    ON ${METRICS_HISTORY_TABLE} (series, at DESC);
+            END IF;
+        END $cora_metrics$
     `, []);
 
     // Framework-internal, so the end-user role must not be able to address it.

@@ -124,6 +124,13 @@ export interface DatabaseAdapter {
     verifyConnection?(driverResult?: InitializedDriver): Promise<void>;
 
     /**
+     * Keep other processes from provisioning this database until the returned
+     * function is called. See `BackendBootstrapper.holdProvisioningLock` for the
+     * contract, and forward it like the hooks below.
+     */
+    holdProvisioningLock?(driverResult?: InitializedDriver): Promise<() => Promise<void>>;
+
+    /**
      * Bring the database's collection tables up to date, additively — the boot
      * companion to `db push`. See `BackendBootstrapper.ensureTableSchema`
      * for the contract (create-only; never drop, narrow, or rewrite).

@@ -43,6 +43,7 @@
  * isMultiStatementRefusal} recognises that so the caller can fall back to one
  * statement at a time.
  */
+import { isConcurrentDdlRace } from "@corabase/server";
 import { extractPgError } from "../utils/pg-error-utils";
 
 /** `lock_timeout` for each attempt at a boot DDL statement or batch. See the module comment. */
@@ -116,6 +117,33 @@ export const joinStatements = (statements: readonly string[]): string =>
             return trimmed.endsWith(";") ? trimmed : `${trimmed};`;
         })
         .join("\n");
+
+/**
+ * `run`, with an idempotent schema statement tried again when it lost a race
+ * with another process on the same catalogue row (`isConcurrentDdlRace`): a
+ * `GRANT` or a `CREATE OR REPLACE FUNCTION` two replicas run at once.
+ *
+ * The provisioning lock (`provisioning-lock.ts`) keeps processes of this
+ * release from meeting there. A replica of an older one, still up during a
+ * rolling deploy, takes no lock, and neither does somebody at a prompt.
+ */
+export function retryingConcurrentDdl<T>(run: (text: string) => Promise<T>): (text: string) => Promise<T> {
+    return async (text) => {
+        for (let attempt = 1; ; attempt++) {
+            try {
+                return await run(text);
+            } catch (err) {
+                if (attempt >= CONCURRENT_DDL_ATTEMPTS || !IDEMPOTENT_DDL_RE.test(text) || !isConcurrentDdlRace(err)) throw err;
+                await sleep(40 * attempt * (1 + Math.random()));
+            }
+        }
+    };
+}
+
+const CONCURRENT_DDL_ATTEMPTS = 6;
+
+/** Statements that end in the same state however often they run. */
+const IDEMPOTENT_DDL_RE = /^\s*(?:GRANT|REVOKE|ALTER\s+DEFAULT\s+PRIVILEGES|COMMENT\s+ON|DO|CREATE\s+OR\s+REPLACE|CREATE\s+(?:UNIQUE\s+)?[A-Z]+\s+IF\s+NOT\s+EXISTS)\b/i;
 
 export const sleep = (ms: number): Promise<void> =>
     ms > 0 ? new Promise(resolve => setTimeout(resolve, ms)) : Promise.resolve();
