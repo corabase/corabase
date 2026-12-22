@@ -1499,8 +1499,6 @@ MemoryOfflineStore.setCacheMany(entries)[] requires entry, key
 MemoryOfflineStore.setCacheMany(entries)[].entry: OfflineCacheEntry
 MemoryOfflineStore.setCacheMany(entries)[].key: string
 MfaPendingOptions.mfaToken?: string
-MutationRollback requires rows
-MutationRollback.rows: Record<string, Record<string, unknown> | null>
 NonColumnFieldPath | `${string}->>${string}`
 NonColumnFieldPath | `${string}.${string}`
 NonColumnFieldPath | CaseFoldedFieldPath
@@ -1609,26 +1607,13 @@ PendingMutation requires collection, mutationId, queuedAt, type
 PendingMutation.attempts?: number
 PendingMutation.collection: string
 PendingMutation.data?: Record<string, unknown> | Record<string, unknown>[]
-PendingMutation.generatedId?: boolean
 PendingMutation.id?: number | string
 PendingMutation.ids?: (number | string)[]
 PendingMutation.ifMatch?: string
 PendingMutation.lastError?: string
-PendingMutation.mintedIds?: (number | string)[]
 PendingMutation.mutationId: string
-PendingMutation.parts?: Record<string, unknown>[]
 PendingMutation.queuedAt: number
-PendingMutation.rollback?: MutationRollback
-PendingMutation.schemaVersion?: number
-PendingMutation.sent requires idempotencyKey
-PendingMutation.sent?: {…}
-PendingMutation.sent.data?: Record<string, unknown> | Record<string, unknown>[]
-PendingMutation.sent.id?: number | string
-PendingMutation.sent.idempotencyKey: string
-PendingMutation.sent.onConflict?: readonly string[]
-PendingMutation.sent.run?: string
 PendingMutation.type: "create" | "createMany" | "delete" | "deleteMany" | "update" | "updateMany"
-PendingMutation.unservedSince?: number
 PendingMutation.updates?: {…}[]
 PendingMutation.updates[] requires data, id
 PendingMutation.updates[].data: Record<string, unknown>
@@ -1749,27 +1734,14 @@ QueuedMutation requires collection, mutationId, queuedAt, table, type
 QueuedMutation.attempts?: number
 QueuedMutation.collection: string (readonly)
 QueuedMutation.data?: Record<string, unknown> | Record<string, unknown>[]
-QueuedMutation.generatedId?: boolean
 QueuedMutation.id?: number | string
 QueuedMutation.ids?: (number | string)[]
 QueuedMutation.ifMatch?: string
 QueuedMutation.lastError?: string
-QueuedMutation.mintedIds?: (number | string)[]
 QueuedMutation.mutationId: string
-QueuedMutation.parts?: Record<string, unknown>[]
 QueuedMutation.queuedAt: number
-QueuedMutation.rollback?: MutationRollback
-QueuedMutation.schemaVersion?: number
-QueuedMutation.sent requires idempotencyKey
-QueuedMutation.sent?: {…}
-QueuedMutation.sent.data?: Record<string, unknown> | Record<string, unknown>[]
-QueuedMutation.sent.id?: number | string
-QueuedMutation.sent.idempotencyKey: string
-QueuedMutation.sent.onConflict?: readonly string[]
-QueuedMutation.sent.run?: string
 QueuedMutation.table: string
 QueuedMutation.type: "create" | "createMany" | "delete" | "deleteMany" | "update" | "updateMany"
-QueuedMutation.unservedSince?: number
 QueuedMutation.updates?: {…}[]
 QueuedMutation.updates[] requires data, id
 QueuedMutation.updates[].data: Record<string, unknown>

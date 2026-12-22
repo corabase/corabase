@@ -198,6 +198,32 @@ are tagged `@outsidePromise` in the types, and any release may change them:
   auth hook that is handed one can rely on the members `AuthHookRepository`
   names: finding, creating and changing an account, its roles, and ending its
   sessions.
+- `DataDriver.key`, `DataDriver.initialised`, `DataDriver.listenCollection`,
+  `DataDriver.listenOne`, `DataDriver.subscribeToExternalChanges`,
+  `DataDriver.saveMany`, `DataDriver.updateMany`, `DataDriver.updateWhere`,
+  `DataDriver.deleteWhere`, `DataDriver.refreshView`, `DataDriver.delete`,
+  `DataDriver.deleteAll`, `DataDriver.updateRelationPivot`,
+  `DataDriver.deleteMany`, `DataDriver.batchWrite`,
+  `DataDriver.recordingOutcome`, `DataDriver.checkUniqueField`,
+  `DataDriver.count`, `DataDriver.readTogether`, `DataDriver.sql`,
+  `DataDriver.scanStoredRows`, `DataDriver.scanOtherTables`,
+  `DataDriver.serveStoredRows`, `DataDriver.isFilterCombinationValid`,
+  `DataDriver.currentTime`, `DataDriver.delegateToCMSModel`,
+  `DataDriver.cmsToDelegateModel`, `DataDriver.needsInitTextSearch`,
+  `DataDriver.restFetchService`, `DataDriver.checksRowPreconditions`: between
+  the server and its driver. A function or a hook that is handed a driver can
+  rely on `fetchCollection`, `fetchOne`, `save` and `admin`. To count, change
+  or delete rows otherwise, a hook has `context.data`, a function has
+  `getSql(c)`, and both have `corabase.dataAsAdmin`.
+- `QueuedMutation.generatedId`, `QueuedMutation.mintedIds`,
+  `QueuedMutation.parts`, `QueuedMutation.rollback`,
+  `QueuedMutation.schemaVersion`, `QueuedMutation.sent`,
+  `QueuedMutation.unservedSince`, `PendingMutation.generatedId`,
+  `PendingMutation.mintedIds`, `PendingMutation.parts`,
+  `PendingMutation.rollback`, `PendingMutation.schemaVersion`,
+  `PendingMutation.sent`, `PendingMutation.unservedSince`, `MutationRollback`:
+  how the offline queue replays a write. An `OfflineStore` of your own keeps an
+  entry whole and hands it back as it was.
 <!-- /outsidePromise -->
 
 #### The HTTP routes, path by path

@@ -28,7 +28,11 @@ export interface OfflineCacheRecord extends OfflineCacheEntry {
     key: string;
 }
 
-/** What a mutation has to put back if the server rejects it. */
+/**
+ * What a mutation has to put back if the server rejects it.
+ *
+ * @outsidePromise How the queue replays a write.
+ */
 export interface MutationRollback {
     /**
      * The rows as they were locally *before* this mutation was applied, keyed
@@ -47,6 +51,9 @@ export interface MutationRollback {
  * time-ordered and carries a random suffix, so two browser tabs writing in the
  * same millisecond produce distinct, still-roughly-ordered ids instead of
  * silently overwriting each other's queue entry.
+ *
+ * An `OfflineStore` keeps an entry whole, the members it does not know
+ * included, and hands it back as it was.
  */
 export interface PendingMutation {
     /** Unique, lexicographically sortable identity — also the queue key suffix. */
@@ -64,11 +71,13 @@ export interface PendingMutation {
      * cancel out against a later offline delete: a freshly generated UUID
      * cannot name a row the server already has, while a caller-supplied id
      * can — and there the delete must still replay to remove the server row.
+     * @outsidePromise How the queue replays a write.
      */
     generatedId?: boolean;
     /**
      * For a `createMany`: the ids in it the SDK minted, as `generatedId` says of
      * a create's one. Absent on entries queued up to 0.43.
+     * @outsidePromise How the queue replays a write.
      */
     mintedIds?: (string | number)[];
     /** The payload: a row for create/update, an array of rows for createMany. */
@@ -79,6 +88,7 @@ export interface PendingMutation {
      * sent. Kept so a refusal of the merge over one field can be told apart
      * from a refusal of the rest: the merge is split back into these and each
      * replayed on its own, so only the edit the server refuses is undone.
+     * @outsidePromise How the queue replays a write.
      */
     parts?: Record<string, unknown>[];
     upsert?: boolean;
@@ -98,6 +108,7 @@ export interface PendingMutation {
      *
      * A queued create or update is marked too, before its first replay goes
      * out, for the same reason: from then on the server may hold it.
+     * @outsidePromise How the queue replays a write.
      */
     sent?: {
         idempotencyKey: string;
@@ -121,15 +132,22 @@ export interface PendingMutation {
      * the time. Absent on entries from before it was stamped, which are
      * version 1. An entry from a newer layout is never replayed by an older
      * client: it waits for a client that can read it.
+     * @outsidePromise How the queue replays a write.
      */
     schemaVersion?: number;
     /** How many times replay has been attempted (diagnostics for a stuck queue). */
     attempts?: number;
     /** The last replay failure's message, when there was one. */
     lastError?: string;
-    /** Since when the server answers that it does not serve the table, when that was its last answer. */
+    /**
+     * Since when the server answers that it does not serve the table, when that was its last answer.
+     * @outsidePromise How the queue replays a write.
+     */
     unservedSince?: number;
-    /** Local state to restore if the server rejects this mutation. */
+    /**
+     * Local state to restore if the server rejects this mutation.
+     * @outsidePromise How the queue replays a write.
+     */
     rollback?: MutationRollback;
     /**
      * An `update`'s precondition: the version of the row its edit was made

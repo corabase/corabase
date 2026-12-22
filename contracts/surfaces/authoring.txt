@@ -1031,19 +1031,6 @@ BatchResult.meta.operations: number
 BatchResult<R = Record<string, unknown>>
 BatchValues = { [F in keyof T]: T[F] | BatchRef }
 BatchValues<T>
-BatchWriteOperation requires op, path
-BatchWriteOperation.id?: unknown
-BatchWriteOperation.onConflict?: readonly string[]
-BatchWriteOperation.op: "create" | "delete" | "update" | "upsert"
-BatchWriteOperation.path: string
-BatchWriteOperation.precondition?: RowPrecondition
-BatchWriteOperation.ref?: string
-BatchWriteOperation.values?: Partial<M>
-BatchWriteOperation<M extends Record<string, unknown> = Record<string, unknown>>
-BatchWriteProps requires operations
-BatchWriteProps.operations: BatchWriteOperation<M>[]
-BatchWriteProps.returning?: boolean
-BatchWriteProps<M extends Record<string, unknown> = Record<string, unknown>>
 BelongsToDef requires brand, kind, target
 BelongsToDef.access?: ColumnAccess
 BelongsToDef.brand: "corabase.relation" | "rebase.relation" (readonly)
@@ -1275,14 +1262,6 @@ CollectionSubscriptionConfig.path: string
 CollectionSubscriptionConfig.searchExplain?: boolean
 CollectionSubscriptionConfig.searchString?: string
 CollectionSubscriptionConfig.startAfter?: unknown
-CollectionUpdateMeta requires hasMore, limit, offset
-CollectionUpdateMeta.hasMore: boolean
-CollectionUpdateMeta.limit: number
-CollectionUpdateMeta.nextCursor?: string
-CollectionUpdateMeta.offset: number
-CollectionUpdateMeta.partial?: boolean
-CollectionUpdateMeta.total?: number
-CollectionUpdateMeta.totalAsOf?: string
 ColumnAccess.mask?: ColumnMask
 ColumnAccess.read?: readonly string[]
 ColumnAccess.write?: readonly string[]
@@ -2123,43 +2102,9 @@ DatabaseRlsOptions.required?: boolean
 DatabaseRlsOptions.sharedRole?: "ignore" | "refuse" | "warn"
 DataDriver requires checkUniqueField, delete, fetchCollection, fetchOne, save
 DataDriver.admin?: DatabaseAdmin
-DataDriver.batchWrite?<M extends Record<string, unknown> = Record<string, unknown>>(props: BatchWriteProps<M>): Promise<(Record<string, unknown> | null)[]>
-DataDriver.checksRowPreconditions?: boolean (readonly)
-DataDriver.checkUniqueField(path: string, name: string, value: unknown, id?: number | string): Promise<boolean>
-DataDriver.cmsToDelegateModel?(data: unknown): unknown
-DataDriver.count?<M extends Record<string, unknown> = Record<string, unknown>>(props: FetchCollectionProps<M>): Promise<number>
-DataDriver.currentTime?(): unknown
-DataDriver.delegateToCMSModel?(data: unknown): unknown
-DataDriver.delete<M extends Record<string, unknown> = Record<string, unknown>>(props: DeleteProps<M>): Promise<void>
-DataDriver.deleteAll?(path: string): Promise<void>
-DataDriver.deleteMany?<M extends Record<string, unknown> = Record<string, unknown>>(props: DeleteManyProps<M>): Promise<void>
-DataDriver.deleteWhere?<M extends Record<string, unknown> = Record<string, unknown>>(props: DeleteWhereProps<M>): Promise<number>
 DataDriver.fetchCollection<M extends Record<string, unknown> = Record<string, unknown>>(props: FetchCollectionProps<M>): Promise<Record<string, unknown>[]>
 DataDriver.fetchOne<M extends Record<string, unknown> = Record<string, unknown>>(props: FetchOneProps<M>): Promise<Record<string, unknown> | undefined>
-DataDriver.initialised?: boolean
-DataDriver.isFilterCombinationValid?(props: FilterCombinationValidProps): boolean
-DataDriver.key?: string
-DataDriver.listenCollection?<M extends Record<string, unknown> = Record<string, unknown>>(props: ListenCollectionProps<M>): () => void
-DataDriver.listenOne?<M extends Record<string, unknown> = Record<string, unknown>>(props: ListenOneProps<M>): () => void
-DataDriver.needsInitTextSearch?: boolean
-DataDriver.readTogether?<T>(work: (driver: DataDriver) => Promise<T>): Promise<T>
-DataDriver.recordingOutcome?(keptBy: DataDriver, record: (result: unknown) => OutcomeStatement[]): DataDriver | undefined
-DataDriver.refreshView?(path: string, options?: {…}): Promise<void>
-DataDriver.refreshView(options).concurrently?: boolean
-DataDriver.restFetchService?: RestFetchService
 DataDriver.save<M extends Record<string, unknown> = Record<string, unknown>>(props: SaveProps<M>): Promise<Record<string, unknown>>
-DataDriver.saveMany?<M extends Record<string, unknown> = Record<string, unknown>>(props: SaveManyProps<M>): Promise<Record<string, unknown>[]>
-DataDriver.scanOtherTables?(props: OtherTablesScan): Promise<OtherTablesScanned>
-DataDriver.scanStoredRows?(props: {…}): AsyncIterable<Record<string, unknown>[], any, any>
-DataDriver.scanStoredRows(props) requires path
-DataDriver.scanStoredRows(props).pageSize?: number
-DataDriver.scanStoredRows(props).path: string
-DataDriver.serveStoredRows?(path: string, rows: Record<string, unknown>[]): Promise<Record<string, unknown>[]>
-DataDriver.sql?(query: string, options?: CallerSqlOptions): Promise<Record<string, unknown>[]>
-DataDriver.subscribeToExternalChanges?(onExternalChange: (path: string) => void): () => void
-DataDriver.updateMany?<M extends Record<string, unknown> = Record<string, unknown>>(props: UpdateManyProps<M>): Promise<Record<string, unknown>[]>
-DataDriver.updateRelationPivot?(props: UpdateRelationPivotProps): Promise<void>
-DataDriver.updateWhere?<M extends Record<string, unknown> = Record<string, unknown>>(props: UpdateWhereProps<M>): Promise<Record<string, unknown>[]>
 DataOf = C extends ColumnBuilder<infer D, BuilderKind, ColumnFlags> ? D : never
 DataOf<C>
 DataRateLimitCaller requires header
@@ -2193,25 +2138,6 @@ DefaultValueFor = K extends TemporalColumnKind ? TData | Date : TData
 DefaultValueFor<TData, K extends BuilderKind>
 DefineFunctionOptions.admitScopes?: readonly string[]
 DefineFunctionOptions.timeoutMs?: number
-DeleteManyProps requires ids, path
-DeleteManyProps.hard?: boolean
-DeleteManyProps.ids: (number | string)[]
-DeleteManyProps.path: string
-DeleteManyProps<M extends Record<string, unknown> = Record<string, unknown>>
-DeleteProps requires row
-DeleteProps.hard?: boolean
-DeleteProps.precondition?: RowPrecondition
-DeleteProps.row requires id, path
-DeleteProps.row: {…}
-DeleteProps.row.id: number | string
-DeleteProps.row.path: string
-DeleteProps<M extends Record<string, unknown> = Record<string, unknown>>
-DeleteWhereProps requires path
-DeleteWhereProps.filter?: Partial<Record<string, [WhereFilterOp, unknown] | [WhereFilterOp, unknown][]>>
-DeleteWhereProps.hard?: boolean
-DeleteWhereProps.logical?: LogicalCondition
-DeleteWhereProps.path: string
-DeleteWhereProps<M extends Record<string, unknown> = Record<string, unknown>>
 DerivedForeignKeys = { [Name in Extract<keyof R, string> as R[Name] extends BelongsToDef ? ForeignKeyField<Name, R[Name]> extends keyof C ? never : ForeignKeyField<Name, R[Name]> : never]?: string | number | null }
 DerivedForeignKeys<C extends ColumnsShape, R extends RelationsShape>
 DerivedKeyOf = Name extends Uncapitalize<Name> ? Name extends `${string}ss` | `${string}series` | "species" | `${string}news` ? `${WireKey<Name>}Id` : Name extends SingularizedName ? never : `${WireKey<Name>}Id` : never
@@ -2243,17 +2169,6 @@ DownloadTokenPayload.path: string
 DownloadTokenPayload.purpose: "file-read"
 DownloadTokenPayload.rl?: string
 DownloadTokenPayload.storageId: string
-DriverAggregate requires alias, fn
-DriverAggregate.alias: string
-DriverAggregate.field?: string
-DriverAggregate.filter?: Partial<Record<string, [WhereFilterOp, unknown] | [WhereFilterOp, unknown][]>>
-DriverAggregate.fn: "avg" | "count" | "countDistinct" | "distinct" | "fingerprint" | "max" | "min" | "mode" | "percentile" | "sum"
-DriverAggregate.p?: number
-DriverAggregateGroup requires field, key, transform
-DriverAggregateGroup.field: string
-DriverAggregateGroup.key: string
-DriverAggregateGroup.timeZone?: string
-DriverAggregateGroup.transform: AggregateGroupTransform
 DriverRegistry.get(id: string | null | undefined): DataDriver | undefined
 DriverRegistry.getDefault(): DataDriver
 DriverRegistry.getOrDefault(id: string | null | undefined): DataDriver
@@ -2376,11 +2291,6 @@ FieldPath<M extends Record<string, unknown> = Record<string, unknown>>
 FieldPolicyOperand requires kind, name
 FieldPolicyOperand.kind: "field"
 FieldPolicyOperand.name: string
-FilterCombinationValidProps requires filterValues, path
-FilterCombinationValidProps.databaseId?: string
-FilterCombinationValidProps.filterValues: Partial<Record<string, [WhereFilterOp, unknown] | [WhereFilterOp, unknown][]>>
-FilterCombinationValidProps.path: string
-FilterCombinationValidProps.sortBy?: [string, "asc" | "desc"]
 FilterCondition requires column, operator, value
 FilterCondition.column: string
 FilterCondition.operator: WhereFilterOp
@@ -2792,36 +2702,6 @@ LinkValue = FkKey<R, N> extends keyof C ? NonNullable<PData<C[FkKey<R, N>]>> : L
 LinkValue<C, R, N extends keyof R & string>
 LinkWritable = FkKey<R, N> extends keyof C ? PWritable<C[FkKey<R, N>]> : true
 LinkWritable<C, R, N extends keyof R & string>
-ListenCollectionProps requires onUpdate, path
-ListenCollectionProps.countOnly?: boolean
-ListenCollectionProps.distinct?: boolean
-ListenCollectionProps.fields?: string[]
-ListenCollectionProps.filter?: Partial<Record<Extract<keyof M, string>, [WhereFilterOp, unknown] | [WhereFilterOp, unknown][]>>
-ListenCollectionProps.include?: IncludeSpec
-ListenCollectionProps.limit?: number
-ListenCollectionProps.logical?: LogicalCondition
-ListenCollectionProps.offset?: number
-ListenCollectionProps.onError?(error: Error): void
-ListenCollectionProps.onUpdate(rows: Record<string, unknown>[], meta?: CollectionUpdateMeta): void
-ListenCollectionProps.order?: "asc" | "desc"
-ListenCollectionProps.orderBy?: OrderByTuple[] | string
-ListenCollectionProps.page?: number
-ListenCollectionProps.path: string
-ListenCollectionProps.searchExplain?: boolean
-ListenCollectionProps.searchString?: string
-ListenCollectionProps.startAfter?: unknown
-ListenCollectionProps.vectorSearch?: VectorSearchParams
-ListenCollectionProps.withDeleted?: "only" | boolean
-ListenCollectionProps<M extends Record<string, unknown> = Record<string, unknown>>
-ListenOneProps requires id, onUpdate, path
-ListenOneProps.databaseId?: string
-ListenOneProps.id: number | string
-ListenOneProps.include?: IncludeSpec
-ListenOneProps.onError?(error: Error): void
-ListenOneProps.onUpdate(row: Record<string, unknown> | null): void
-ListenOneProps.path: string
-ListenOneProps.withDeleted?: "only" | boolean
-ListenOneProps<M extends Record<string, unknown> = Record<string, unknown>>
 LiteralPolicyOperand requires kind, value
 LiteralPolicyOperand.kind: "literal"
 LiteralPolicyOperand.value: boolean | number | string | null
@@ -3029,20 +2909,6 @@ OrphanSweepOptions.schedule?: string
 OrPolicyExpression requires kind, operands
 OrPolicyExpression.kind: "or"
 OrPolicyExpression.operands: readonly PolicyExpression[]
-OtherTablesScan requires except, visit
-OtherTablesScan.except: readonly string[]
-OtherTablesScan.exceptHistory?: boolean
-OtherTablesScan.pageSize?: number
-OtherTablesScan.visit(table: string, rows: readonly unknown[][]): Promise<void>
-OtherTablesScanned requires scanned, unscanned
-OtherTablesScanned.scanned: string[]
-OtherTablesScanned.unscanned: {…}[]
-OtherTablesScanned.unscanned[] requires reason, table
-OtherTablesScanned.unscanned[].reason: string
-OtherTablesScanned.unscanned[].table: string
-OutcomeStatement requires params, sql
-OutcomeStatement.params: unknown[]
-OutcomeStatement.sql: string
 OuterFieldPolicyOperand requires kind, name
 OuterFieldPolicyOperand.kind: "outerField"
 OuterFieldPolicyOperand.name: string
@@ -3516,37 +3382,6 @@ ResourceRef | ResourceHandle
 ResourceRef | string
 ResourceTransport | "direct"
 ResourceTransport | "server"
-RestFetchService requires fetchCollectionForRest, fetchOneForRest
-RestFetchService.aggregate?(collectionPath: string, options: {…}): Promise<Record<string, unknown>[]>
-RestFetchService.aggregate(options) requires aggregates
-RestFetchService.aggregate(options).aggregates: DriverAggregate[]
-RestFetchService.aggregate(options).filter?: Partial<Record<string, [WhereFilterOp, unknown] | [WhereFilterOp, unknown][]>>
-RestFetchService.aggregate(options).groupBy?: (DriverAggregateGroup | string)[]
-RestFetchService.aggregate(options).limit?: number
-RestFetchService.aggregate(options).logical?: LogicalCondition
-RestFetchService.aggregate(options).offset?: number
-RestFetchService.aggregate(options).orderBy?: OrderByTuple[]
-RestFetchService.aggregate(options).searchString?: string
-RestFetchService.aggregate(options).withDeleted?: "only" | boolean
-RestFetchService.cursorFor?(collectionPath: string, row: Record<string, unknown>, orderBy?: OrderByTuple[]): string | undefined
-RestFetchService.fetchCollectionForRest(collectionPath: string, options?: {…}, include?: IncludeSpec): Promise<Record<string, unknown>[]>
-RestFetchService.fetchCollectionForRest(options).databaseId?: string
-RestFetchService.fetchCollectionForRest(options).distinct?: boolean
-RestFetchService.fetchCollectionForRest(options).fields?: string[]
-RestFetchService.fetchCollectionForRest(options).filter?: Partial<Record<string, [WhereFilterOp, unknown] | [WhereFilterOp, unknown][]>>
-RestFetchService.fetchCollectionForRest(options).limit?: number
-RestFetchService.fetchCollectionForRest(options).logical?: LogicalCondition
-RestFetchService.fetchCollectionForRest(options).offset?: number
-RestFetchService.fetchCollectionForRest(options).order?: "asc" | "desc"
-RestFetchService.fetchCollectionForRest(options).orderBy?: OrderByTuple[] | string
-RestFetchService.fetchCollectionForRest(options).searchExplain?: boolean
-RestFetchService.fetchCollectionForRest(options).searchString?: string
-RestFetchService.fetchCollectionForRest(options).startAfter?: Record<string, unknown>
-RestFetchService.fetchCollectionForRest(options).vectorSearch?: VectorSearchParams
-RestFetchService.fetchCollectionForRest(options).withDeleted?: "only" | boolean
-RestFetchService.fetchOneForRest(collectionPath: string, id: number | string, include?: IncludeSpec, databaseId?: string, options?: {…}): Promise<Record<string, unknown> | null>
-RestFetchService.fetchOneForRest(options).fields?: string[]
-RestFetchService.fetchOneForRest(options).withDeleted?: "only" | boolean
 RestoreOptions.field?: keyof M & string
 RestoreOptions.idempotencyKey?: string
 RestoreOptions.ifMatch?: string
@@ -3701,15 +3536,6 @@ S3StorageConfig.secretAccessKey: string
 S3StorageConfig.type: "s3"
 SafeAccessor = S extends `${string}${AccessorSeparator}${string}` ? Uncapitalize<JoinPascal<AccessorWords<S>>> : Uncapitalize<S>
 SafeAccessor<S extends string>
-SaveManyProps requires path, rows
-SaveManyProps.conflictWhere?: Partial<Record<string, [WhereFilterOp, unknown] | [WhereFilterOp, unknown][]>>
-SaveManyProps.ignoreDuplicates?: boolean
-SaveManyProps.onConflict?: readonly string[]
-SaveManyProps.path: string
-SaveManyProps.returning?: boolean
-SaveManyProps.rows: Partial<M>[]
-SaveManyProps.upsert?: boolean
-SaveManyProps<M extends Record<string, unknown> = Record<string, unknown>>
 SaveProps requires path, status, values
 SaveProps.id?: number | string
 SaveProps.onConflict?: readonly string[]
@@ -4649,31 +4475,14 @@ UpdateApiKeyRequest.name?: string
 UpdateApiKeyRequest.rate_limit?: number | null
 UpdateApiKeyRequest.roles?: string[]
 UpdateApiKeyRequest.scopes?: string[]
-UpdateManyProps requires path, updates
-UpdateManyProps.path: string
-UpdateManyProps.updates: {…}[]
-UpdateManyProps.updates[] requires id, values
-UpdateManyProps.updates[].id: number | string
-UpdateManyProps.updates[].values: Partial<M>
-UpdateManyProps<M extends Record<string, unknown> = Record<string, unknown>>
 UpdateOf = T extends { Update: infer U extends Record<string, unknown> } ? U : Partial<RowOf<T>>
 UpdateOf<T>
 UpdateOfColumns = Simplify<{ [K in keyof C as Writable<C[K]> extends true ? (IsPrimaryKey<C[K]> extends true ? never : K) : never]?: InsertValue<C[K]> }>
 UpdateOfColumns<C extends ColumnsShape>
 UpdateOfTable = Simplify< SdkUpdateColumns<C> & { [N in BelongsToNames<R> as DeclaredFk<C, R, N> extends true ? never : FkKey<R, N>]?: RequiredLink<R, N> extends true ? LinkKey : LinkKey | null } & RelationWrites<C, R> >
 UpdateOfTable<C, R>
-UpdateRelationPivotProps requires path, pivot, targetId
-UpdateRelationPivotProps.path: string
-UpdateRelationPivotProps.pivot: Record<string, unknown>
-UpdateRelationPivotProps.targetId: number | string
 UpdateValues = { [K in keyof U]?: U[K] | FieldOperationFor<U[K]> }
 UpdateValues<U>
-UpdateWhereProps requires path, values
-UpdateWhereProps.filter?: Partial<Record<string, [WhereFilterOp, unknown] | [WhereFilterOp, unknown][]>>
-UpdateWhereProps.logical?: LogicalCondition
-UpdateWhereProps.path: string
-UpdateWhereProps.values: Partial<M>
-UpdateWhereProps<M extends Record<string, unknown> = Record<string, unknown>>
 UploadColumnContext requires column, table
 UploadColumnContext.column: string
 UploadColumnContext.table: string

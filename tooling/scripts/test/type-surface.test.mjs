@@ -232,7 +232,9 @@ test("docs/compatibility.md names everything tagged outside the promise, and not
     const page = fs.readFileSync(path.join(ROOT, "docs/compatibility.md"), "utf8");
     const tagged = [...new Set(outside)].map(name => name.replace(/^client\./, "")).sort();
     const list = page.match(/<!-- outsidePromise -->([\s\S]*?)<!-- \/outsidePromise -->/)?.[1] ?? "";
-    assert.deepEqual([...list.matchAll(/^- `([^`]+)`/gm)].map(match => match[1]).sort(), tagged);
+    // Each item is the names it is about, a colon, and what is promised instead.
+    const named = list.split(/^- /m).slice(1).flatMap(item => [...item.slice(0, item.indexOf(":")).matchAll(/`([^`]+)`/g)].map(match => match[1]));
+    assert.deepEqual(named.sort(), tagged);
 });
 
 test("an argument of rpc and the answer of batch are part of their lines", () => {
