@@ -82,6 +82,44 @@ describe("assertCallerSql", () => {
         allowed("SELECT my_query_to_xml, ts_stats FROM songs");
     });
 
+    it("reads a line comment to a carriage return, as Postgres does", () => {
+        refused("SELECT 1 AS a --\r, set_config('app.uid', 'bob', true) AS b");
+        refused("SELECT set_config --\r('app.uid', 'bob', true)");
+        refused("SELECT 1 --\r; RESET ROLE");
+        allowed("SELECT 1 -- set_config('app.uid'\r\n, 2");
+    });
+
+    it("reads the escapes of a string that goes on after a line break", () => {
+        refused("SELECT E'a'\n'b\\'', set_config('app.uid','bob',true) AS b, '' AS z --'");
+        refused("SELECT E'a' -- c\n  -- d\r\t'b\\'', set_config('app.uid','bob',true) AS b, '' AS z --'");
+        allowed("SELECT E'a'\n'b\\'; set_config('");
+        allowed("SELECT 'a'\n'b; set_config('");
+    });
+
+    it("takes a character past ASCII for part of a name, as Postgres does", () => {
+        refused("SELECT 1 AS é$$, set_config('app.uid','bob',true) AS b, 2 AS é$$");
+        refused("SELECT 1 AS \u00a0$x$, set_config('app.uid','bob',true) AS b, 2 AS \u00a0$x$");
+        allowed("SELECT $é$; set_config('$é$");
+    });
+
+    it("refuses a text it cannot read with certainty", () => {
+        refused("SELECT 'a");
+        refused("SELECT \"a");
+        refused("SELECT $$a");
+        refused("SELECT 1 /* a");
+        refused("SELECT 1 /* /* */ a");
+        refused("SELECT 1\0");
+        refused("SELECT $1$$'$$, set_config('app.uid','bob',true), '$$'$$");
+        refused("SELECT 1$$'$$");
+        refused("SELECT 1e'\\''");
+    });
+
+    it("refuses what a database without standard_conforming_strings would run", () => {
+        refused("SELECT 'a\\' , ', set_config($$app.uid$$,$$bob$$,true) --'");
+        allowed("SELECT 'C:\\' AS drive");
+        allowed("SELECT * FROM songs WHERE title LIKE $1 ESCAPE '\\' AND artist LIKE $2 ESCAPE '\\'");
+    });
+
     it("does not take a column that merely contains the name for it", () => {
         allowed("SELECT my_set_config, pg_settings_copy FROM songs");
     });

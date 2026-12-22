@@ -29,9 +29,12 @@
  *
  * Read after masking string literals, dollar-quoted bodies and comments, so a
  * value that merely contains `;` or `set_config` is not refused, and
- * a call hidden in a comment-split name is not missed.
+ * a call hidden in a comment-split name is not missed. The reading is
+ * Postgres's own (`utils/sql-lexer.ts`), and a text it cannot be sure of is
+ * refused.
  */
 import { ApiError } from "@corabase/server";
+import { readSql, type SqlReading, type SqlSpanKind } from "../utils/sql-lexer";
 
 const ALLOWED_LEADS = new Set(["select", "with", "values", "table", "insert", "update", "delete", "merge"]);
 
@@ -64,62 +67,20 @@ const RUNS_A_STRING_AS_SQL = /(?:^|[^\w$])"?(query_to_xml(?:schema|_and_xmlschem
 /** The doors by their bare names, for a `search_path` that reaches `cora` or `rebase`. */
 const NAMES_A_SERVER_DOOR = /(?:^|[^\w$.])"?(record_history|enqueue_job)"?\s*\(/i;
 
+/** Masked out of the code: each becomes a space. */
+const NOT_CODE: ReadonlySet<SqlSpanKind> = new Set(["string", "dollar-quoted", "line-comment", "block-comment"]);
+
+function codeOf(text: string, { spans }: SqlReading): string {
+    return spans.map(({ kind, start, end }) => NOT_CODE.has(kind) ? " " : text.slice(start, end)).join("");
+}
+
 /**
  * The query with every string literal, dollar-quoted body and comment
  * replaced by a space. Quoted identifiers are kept, quotes and all, so a name
  * written `"set_config"` still reads as one.
  */
 export function maskSqlLiterals(text: string): string {
-    let out = "";
-    let i = 0;
-    while (i < text.length) {
-        const ch = text[i];
-        const next = text[i + 1];
-        if (ch === "-" && next === "-") {
-            const end = text.indexOf("\n", i);
-            i = end === -1 ? text.length : end;
-            out += " ";
-        } else if (ch === "/" && next === "*") {
-            // Postgres block comments nest.
-            let depth = 1;
-            i += 2;
-            while (i < text.length && depth > 0) {
-                if (text[i] === "/" && text[i + 1] === "*") { depth++; i += 2; }
-                else if (text[i] === "*" && text[i + 1] === "/") { depth--; i += 2; }
-                else i++;
-            }
-            out += " ";
-        } else if (ch === "'") {
-            // `E'…'` takes backslash escapes; a plain literal only doubles quotes.
-            const escapes = i > 0 && /[eE]/.test(text[i - 1]) && (i < 2 || !/[\w$]/.test(text[i - 2]));
-            i++;
-            while (i < text.length) {
-                if (escapes && text[i] === "\\") { i += 2; continue; }
-                if (text[i] === "'") {
-                    if (text[i + 1] === "'") { i += 2; continue; }
-                    break;
-                }
-                i++;
-            }
-            i++;
-            out += " ";
-        } else if (ch === "\"") {
-            const end = text.indexOf("\"", i + 1);
-            const stop = end === -1 ? text.length : end + 1;
-            out += text.slice(i, stop);
-            i = stop;
-        } else if (ch === "$" && (i === 0 || !/[\w$]/.test(text[i - 1]))) {
-            const tag = /^\$(?:[A-Za-z_][\w]*)?\$/.exec(text.slice(i));
-            if (!tag) { out += ch; i++; continue; }
-            const end = text.indexOf(tag[0], i + tag[0].length);
-            i = end === -1 ? text.length : end + tag[0].length;
-            out += " ";
-        } else {
-            out += ch;
-            i++;
-        }
-    }
-    return out;
+    return codeOf(text, readSql(text));
 }
 
 function refuse(reason: string): never {
@@ -136,7 +97,19 @@ function refuse(reason: string): never {
 
 /** Throw `SQL_NOT_ALLOWED` unless `text` may run as the caller (see the module docs). */
 export function assertCallerSql(text: string): void {
-    const code = maskSqlLiterals(text);
+    const reading = readSql(text);
+    if (reading.doubt) refuse(`The query cannot be read with certainty: ${reading.doubt}.`);
+    assertCallerCode(codeOf(text, reading));
+    // A database with `standard_conforming_strings` off ends a plain `'…\'…'`
+    // elsewhere, so what is a string above may be code there. A text that
+    // reading cannot end is a syntax error on such a database.
+    if (text.includes("\\")) {
+        const other = readSql(text, { plainBackslash: true });
+        if (!other.doubt) assertCallerCode(codeOf(text, other));
+    }
+}
+
+function assertCallerCode(code: string): void {
     const statements = code.split(";").filter(part => part.trim().length > 0);
     if (statements.length === 0) refuse("The query is empty.");
     if (statements.length > 1) refuse("The query holds more than one statement.");
