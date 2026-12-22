@@ -70,6 +70,8 @@ const NOT_A_REFUSAL = new Set([0, 401, 408, 425, 429, 500, 502, 503, 504]);
 const crashed = () => new CorabaseApiError("Internal server error", { status: 500, code: "INTERNAL_ERROR" });
 /** The database is behind the code: reads are answered, and no write is. */
 const behind = () => new CorabaseApiError("Schema drift", { status: 500, code: "DATABASE_SCHEMA_STALE" });
+/** A rollback took the table away. */
+const rolledBack = () => new CorabaseApiError("Unknown table", { status: 404, code: "TABLE_NOT_FOUND" });
 const signInNeeded = () => new CorabaseApiError("Sign in", { status: 401, code: "UNAUTHORIZED" });
 
 /** Who can be at the browser. Nobody signed in is one of them, with a queue like theirs. */
@@ -84,7 +86,7 @@ interface PlayOptions {
     people?: boolean;
     /** Now and then every tab is closed for a day, and the server forgets its keys. */
     days?: boolean;
-    /** For a while the server fails over everything, or, every other time, over every write: a bad deploy. Nothing else gets a 500 then. */
+    /** Bad deploys, in turn: the server fails over everything, over every write, or does not serve the table. Nothing else gets a 500 then. */
     deploys?: boolean;
 }
 
@@ -200,7 +202,8 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
         if ((days || people) && !fromQueue) {
             for (const row of [request.data].flat() as (Row | undefined)[]) if (isTemporary(row?.parent)) heldTooLong.add(row?.uid);
         }
-        if (badDeploy && badDeploys % 2 === 1) return crashed();
+        if (badDeploy && badDeploys % 3 === 1) return crashed();
+        if (badDeploy && badDeploys % 3 === 0) return rolledBack();
         if (badDeploy && !request.op.startsWith("find")) return behind();
         if (lockedOut.has(asking)) return signInNeeded();
         if (JSON.stringify(request.data ?? null).includes("\"bad\"")) return refused();
@@ -235,7 +238,7 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
         const found = marks.length > 0
             ? writes.filter((write) => marks.includes(write.seq))
             : writes.filter((write) => write.kind.startsWith("delete") && write.tab === tab && ids.some((id) => write.rows.some((row) => row.id === id)));
-        if (NOT_A_REFUSAL.has(Number((error as { status?: number }).status))) crossed.push(`given up on over ${error.message}`);
+        if (NOT_A_REFUSAL.has(Number((error as { status?: number }).status)) || (error as { code?: string }).code === "TABLE_NOT_FOUND") crossed.push(`given up on over ${error.message}`);
         for (const write of found) {
             if (write.by !== reader) crossed.push(`${write.seq} by ${write.by} reported to ${reader}`);
             write.refusal ??= error;
@@ -501,7 +504,7 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
             const fair = write.alongside || targets.some((key) => unsure.has(key))
                 || write.rows.some(({ data }) => data?.parent !== undefined && unsure.has(keyOf(data.parent as Id)))
                 || ((people || deploys) && [401, 500].includes(Number((write.refusal as { status?: number }).status))) || write.rows.some((row) => row.data?.bad)
-                || code === "OFFLINE_UPSERT_UNSUPPORTED"
+                || code === "OFFLINE_UPSERT_UNSUPPORTED" || code === "TABLE_NOT_FOUND"
                 || targets.some((key) => broken.has(key))
                 || write.rows.some(({ data }) => data?.parent !== undefined && neverMade.has(keyOf(data.parent as Id)))
                 || (creates ? targets.some((key) => table.has(key)) : targets.some((key) => !table.has(key)))

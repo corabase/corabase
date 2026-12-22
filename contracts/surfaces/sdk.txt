@@ -1755,6 +1755,7 @@ PendingMutation.sent.idempotencyKey: string
 PendingMutation.sent.onConflict?: readonly string[]
 PendingMutation.sent.run?: string
 PendingMutation.type: "create" | "createMany" | "delete" | "deleteMany" | "update" | "updateMany"
+PendingMutation.unservedSince?: number
 PendingMutation.updates?: {…}[]
 PendingMutation.updates[] requires data, id
 PendingMutation.updates[].data: Record<string, unknown>

@@ -127,6 +127,8 @@ export interface PendingMutation {
     attempts?: number;
     /** The last replay failure's message, when there was one. */
     lastError?: string;
+    /** Since when the server answers that it does not serve the table, when that was its last answer. */
+    unservedSince?: number;
     /** Local state to restore if the server rejects this mutation. */
     rollback?: MutationRollback;
     /**

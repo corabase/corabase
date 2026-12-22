@@ -4,7 +4,7 @@ import { collectAllPages, normalizeOrderBy, paginateFind, withETag } from "@cora
 import { TableClient, LiveResult, ObserveOptions, RowSnapshotMeta, byIdRead, etagOf, invalidBulkBody, type ObserveByIdOptions, type RestoreOptions, type TrashClient } from "./table";
 import { SDKQueryBuilder } from "./sdk_query_builder";
 import { dehydrateMutation, dehydrateRow, hydrateMutation, hydrateRow, setOwn } from "./offline-codec";
-import { CorabaseClientError } from "./errors";
+import { CorabaseClientError, isTableNotServed } from "./errors";
 import {
     ConnectivityMonitor,
     isDuplicateKeyError,
@@ -123,7 +123,9 @@ export interface OfflineConfig {
      * Network failures are not errors, nor is a server that is unavailable, nor
      * a 401: those mutations stay queued. One that is answered 401 waits for its
      * author to sign in again, or, made signed out, for an attempt that is
-     * accepted; until then `lastError` on it says so.
+     * accepted; until then `lastError` on it says so. One to a table the server
+     * does not serve (`TABLE_NOT_FOUND`) waits a week for it to be back, and is
+     * then rejected.
      */
     onSyncError?: (error: Error, mutation: PendingMutation) => void;
     /**
@@ -422,11 +424,12 @@ const isOutcomeUnknown = (error: unknown): boolean => {
  * - `"stopped"`: nothing, but others may fare better: something between here
  *   and the API objected to it (a company's filter, say), or the server is not
  *   set up for its table.
+ * - `"unserved"`: nothing, but its table is not there. It may be back.
  * - `"signIn"`: that it takes somebody signed in.
  * - `"failing"`: the server failed over it. Maybe this once.
  * - `"refused"`: no.
  */
-type Verdict = "unavailable" | "stopped" | "signIn" | "failing" | "refused";
+type Verdict = "unavailable" | "stopped" | "unserved" | "signIn" | "failing" | "refused";
 
 /** Statuses a proxy answers over the size of the very request it was sent. */
 const TOO_LARGE = new Set([413, 414, 431]);
@@ -437,6 +440,14 @@ const TOO_LARGE = new Set([413, 414, 431]);
  * the write is then as good as any. A policy's refusal is a 403, not one of these.
  */
 const SERVER_NOT_SET_UP = new Set(["DATABASE_SCHEMA_STALE", "SCHEMA_DRIFT", "DB_PERMISSION_DENIED", "RELATION_MISCONFIGURED"]);
+
+/**
+ * How long a write waits for a table the server does not serve. A rolling
+ * deploy is over in minutes, and a rollback made before a weekend is followed
+ * by the next deploy within days. A table still gone after a week is gone, and
+ * whoever made the write has to hear that it was never saved.
+ */
+const UNSERVED_KEPT_MS = 7 * 24 * 60 * 60 * 1_000;
 
 function verdictOn(error: unknown, signedOut: boolean): Verdict {
     // Not sent at all, or its token can be renewed later.
@@ -453,6 +464,7 @@ function verdictOn(error: unknown, signedOut: boolean): Verdict {
     // lasts. A 409 like a duplicate's, and nothing to do with this write.
     if (error.code === "READ_ONLY_TRANSACTION") return "unavailable";
     if (isRetryableError(error)) return "unavailable";
+    if (isTableNotServed(error)) return "unserved";
     if (error.status < 500) return "refused";
     return error.code !== undefined && SERVER_NOT_SET_UP.has(error.code) ? "stopped" : "failing";
 }
@@ -674,7 +686,7 @@ function isPreconditionFailed(error: unknown): error is CorabaseApiError {
 }
 
 function isNotFoundError(error: unknown): boolean {
-    return error instanceof CorabaseApiError && error.status === 404;
+    return error instanceof CorabaseApiError && error.status === 404 && !isTableNotServed(error);
 }
 
 function generateOfflineStringId(): string {
@@ -3714,6 +3726,7 @@ data: u.data as AnyRow })),
                         continue;
                     }
                     flushed += run.length;
+                    await this.tableServed(run, ticket);
                     readTold = false;
                     await serverAnswered();
                     continue;
@@ -3762,6 +3775,10 @@ data: u.data as AnyRow })),
                             await this.awaitSignIn(op, error, ticket);
                             continue;
                         }
+                        if (verdict === "unserved" && await this.unservedTooLong(op, ticket)) {
+                            await this.rejectMutation(op, error as Error, ticket);
+                            continue;
+                        }
                         if (verdict !== "refused") {
                             failed.add(op.mutationId);
                             await this.postpone(op, error, ticket);
@@ -3769,6 +3786,8 @@ data: u.data as AnyRow })),
                             doubted.set(op, error as Error);
                             continue;
                         }
+                        op.unservedSince = undefined;
+                        await this.tableServed([op], ticket);
                         op.lastError = messageOf(error);
                         if (waiting.ids.length > 0 && mayBeOutOfOrder(error)) {
                             await this.saveOutcome(op, ticket);
@@ -3790,6 +3809,7 @@ data: u.data as AnyRow })),
                     // Acknowledged, so it leaves the queue of the user who
                     // made it — even if that is no longer the signed-in one.
                     await this.drop(op, ticket);
+                    await this.tableServed([op], ticket);
                     flushed++;
                     readTold = false;
                     await serverAnswered();
@@ -4214,7 +4234,40 @@ data: u.data as AnyRow })),
 
     /** Record how the last attempt at a write went, for the next one to count on. */
     private saveOutcome(op: PendingMutation, ticket: ScopeTicket): Promise<void> {
-        return this.amend(op, ticket, (stored) => ({ ...stored, attempts: op.attempts, lastError: op.lastError }));
+        return this.amend(op, ticket, (stored) => ({ ...stored, attempts: op.attempts, lastError: op.lastError, unservedSince: op.unservedSince }));
+    }
+
+    /**
+     * Whether the server has not served a write's table for as long as the
+     * write waits for it. Noted on every write to the table, since only the
+     * first is sent while it is away: counted from its own first sending, each
+     * would wait a week after the one before.
+     */
+    private async unservedTooLong(op: PendingMutation, ticket: ScopeTicket): Promise<boolean> {
+        const now = Date.now();
+        op.unservedSince ??= now;
+        if (now - op.unservedSince >= UNSERVED_KEPT_MS) return true;
+        if (this.queue.some((other) => other.collection === op.collection && other.unservedSince === undefined)) {
+            await this.changeQueueAnyway(ticket, undefined, (entries) => ({
+                put: entries
+                    .filter((other) => other.collection === op.collection && other.unservedSince === undefined)
+                    .map((other) => ({ ...other, unservedSince: now })),
+                result: undefined
+            }));
+        }
+        return false;
+    }
+
+    /** The server judged these, so it serves their table: one that waits for it again has its whole time. */
+    private async tableServed(sent: readonly PendingMutation[], ticket: ScopeTicket): Promise<void> {
+        const [{ collection }] = sent;
+        if (!this.queue.some((other) => other.collection === collection && other.unservedSince !== undefined)) return;
+        await this.changeQueueAnyway(ticket, undefined, (entries) => ({
+            put: entries
+                .filter((other) => other.collection === collection && other.unservedSince !== undefined)
+                .map((other) => ({ ...other, unservedSince: undefined })),
+            result: undefined
+        }));
     }
 
     /** Keep a write, and the ones the same answer is waiting for, until somebody signs in. */

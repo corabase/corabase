@@ -43,6 +43,7 @@ import {
     type TrashClient,
     CorabaseClientError
 } from "@corabase/types";
+import { isTableNotServed } from "./errors";
 import { collectAllPages, etagOf, joinDataPath, normalizeOrderBy, paginateFind, resolveFindWindow, withETag } from "@corabase/common";
 
 import { SDKQueryBuilder } from "./sdk_query_builder";
@@ -662,7 +663,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
                 if (Object.keys(raw).length === 0) throw unexpectedResponse(slug, "findById()", meta.status ?? 200, "a row");
                 return withETag(raw as M, meta.etag);
             } catch (err) {
-                if (err instanceof CorabaseApiError && err.status === 404) {
+                if (err instanceof CorabaseApiError && err.status === 404 && !isTableNotServed(err)) {
                     return undefined;
                 }
                 throw err;
