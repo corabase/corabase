@@ -405,13 +405,16 @@ export async function backupCommand(rawArgs: string[]): Promise<void> {
             });
             try {
                 await assertDumpValid(dump.localFile);
+                // The roles sidecar first: once the dump is there it is listed
+                // and counted as a backup, and a run stopped in between would
+                // leave one that restores without its roles.
+                const globalsUpload = dump.globalsFile && fs.existsSync(dump.globalsFile)
+                    ? await uploadBackup(storage!, dump.globalsFile, dest)
+                    : undefined;
                 const uploaded = await uploadBackup(storage!, dump.localFile, dest);
                 print("");
                 print(chalk.green(`  ✓ Backup uploaded to ${uploaded.storageUrl} (${formatBytes(dump.sizeBytes)})`));
-                // Upload the roles sidecar next to the dump so a restore can
-                // recreate roles the dump's GRANT/RLS statements depend on.
-                if (dump.globalsFile && fs.existsSync(dump.globalsFile)) {
-                    const globalsUpload = await uploadBackup(storage!, dump.globalsFile, dest);
+                if (globalsUpload) {
                     print(chalk.gray(`    ✓ Roles uploaded to ${globalsUpload.storageUrl} (needed so RLS survives a restore).`));
                 }
                 print(chalk.gray("    Ensure this bucket is private — backups may contain secrets and PII."));

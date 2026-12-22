@@ -59,7 +59,8 @@ describe("the scaffold's .gitignore", () => {
         ["backend/backups/corabase-app-20260714T030000Z.dump", "the default destination, run through the CLI"],
         ["backups/corabase-app-20260714T030000Z.dump", "`cora db backup --out ./backups`, the help's own example"],
         ["backups/corabase-app-20260714T030000Z.globals.sql", "the roles sidecar written beside it"],
-        ["dumps/snapshot.dump", "a dump written anywhere else"]
+        ["dumps/snapshot.dump", "a dump written anywhere else"],
+        ["dumps/snapshot.dump.4242-0a1b2c3d.partial", "what a killed backup left there"]
     ])("ignores %s (%s)", (file) => {
         expect(isIgnored(file)).toBe(true);
     });

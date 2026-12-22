@@ -176,7 +176,8 @@ export function createBackupCron(config: BackupCronConfig): CronJobDefinition {
             log(`Dump created: ${dump.fileName} (${formatBytes(dump.sizeBytes)})`);
 
             // Validate BEFORE pruning: a corrupt-but-exit-0 dump must never be
-            // the reason the last good backup gets deleted.
+            // the reason the last good backup gets deleted. `createDump` has
+            // checked it already where it could; this refuses one it could not.
             const check = await validateDump(dump.localFile);
             if (!check.ok) {
                 // Discarded for every destination, the roles sidecar with it.
@@ -192,15 +193,17 @@ export function createBackupCron(config: BackupCronConfig): CronJobDefinition {
             let storedKey = dump.localFile;
             try {
                 if (destination.kind !== "local") {
-                    const uploaded = await uploadBackup(config.storage!, dump.localFile, destination);
-                    storedKey = uploaded.storageUrl;
-                    log(`Uploaded to ${uploaded.storageUrl}`);
-                    // Upload the roles sidecar so a restore can recreate the
-                    // roles the dump's GRANT/RLS statements depend on.
+                    // The roles sidecar first, so a restore can recreate the
+                    // roles the dump's GRANT/RLS statements depend on: once
+                    // the dump is there it is listed and counted as a backup,
+                    // and a run stopped in between would leave half of one.
                     if (dump.globalsFile && fs.existsSync(dump.globalsFile)) {
                         const g = await uploadBackup(config.storage!, dump.globalsFile, destination);
                         log(`Uploaded roles sidecar to ${g.storageUrl}`);
                     }
+                    const uploaded = await uploadBackup(config.storage!, dump.localFile, destination);
+                    storedKey = uploaded.storageUrl;
+                    log(`Uploaded to ${uploaded.storageUrl}`);
                 }
             } finally {
                 // For object-storage destinations the local dump was a temp
