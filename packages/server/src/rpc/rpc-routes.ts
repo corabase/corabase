@@ -27,7 +27,7 @@ import type { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
 import { recordMountPath } from "../api/mount-path";
 import { getSql, getUser } from "../functions/context";
-import { checkRateLimit, clientAddress } from "../functions/rate-limit";
+import { checkRateLimit } from "../functions/rate-limit";
 import { refuseSimulatedWrite } from "../auth/simulation-read-only";
 import { validateRpcArgs } from "./rpc-args";
 import {
@@ -137,7 +137,7 @@ async function overLimit(c: Context<HonoEnv>, def: AnyRpcDef): Promise<Response 
         name: `rpc:${def.name}`,
         limit: limit.limit,
         windowMs: limit.windowMs,
-        key: user ? `uid:${user.uid}` : clientAddress(c)
+        key: user ? `uid:${user.uid}` : undefined
     });
     c.header("X-RateLimit-Limit", String(limit.limit));
     c.header("X-RateLimit-Remaining", String(decision.remaining));

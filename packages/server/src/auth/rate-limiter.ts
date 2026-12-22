@@ -2,6 +2,7 @@ import { MiddlewareHandler } from "hono";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { isAnonymousUid, type DataRateLimitCaller } from "@corabase/types";
 import { HonoEnv } from "../api/types";
+import { rateLimitAddress } from "./rate-limit-address";
 import { MemoryRateLimitStore, RateLimitDecision, RateLimitStore } from "./rate-limit-store";
 import { extractBearerToken } from "./bearer-token";
 import { jwtOf } from "./jwt";
@@ -267,24 +268,30 @@ function socketAddress(c: Parameters<MiddlewareHandler<HonoEnv>>[0]): string | u
 /**
  * Where a request comes from, as the rate limiters judge it: the socket's own
  * address, or — only behind as many proxies as `TRUSTED_PROXY_HOPS` declares —
- * the address they report. What a session row records as its IP, so the
- * sessions list shows the same address the limiter counted, rather than the
+ * the address they report, as they wrote it (a limiter counts by
+ * {@link rateLimitAddress} of it). What a session row records as its IP, so the
+ * sessions list shows the address the limiter counted, rather than the
  * raw `X-Forwarded-For` (whose leftmost entry the caller chooses) or
  * `"unknown"` for every direct connection.
  */
 export function requestClientAddress(c: Parameters<MiddlewareHandler<HonoEnv>>[0]): string {
-    return defaultKeyGenerator(c);
+    return addressOf(c, resolveTrustedProxyHops());
 }
 
+/** The limiters' key for a request: its client address, one spelling per caller. */
 function defaultKeyGenerator(
     c: Parameters<MiddlewareHandler<HonoEnv>>[0],
     trustedProxyHops: number = resolveTrustedProxyHops()
 ): string {
+    return rateLimitAddress(addressOf(c, trustedProxyHops));
+}
+
+function addressOf(c: Parameters<MiddlewareHandler<HonoEnv>>[0], trustedProxyHops: number): string {
     return clientAddress((name) => c.req.header(name), () => socketAddress(c), trustedProxyHops);
 }
 
 /**
- * {@link defaultKeyGenerator}'s rule, over a request's headers and connection
+ * {@link requestClientAddress}'s rule, over a request's headers and connection
  * address rather than a Hono context — so a door that is not an HTTP request
  * (the realtime socket's upgrade request) reads the caller's address the same
  * way.
@@ -760,7 +767,7 @@ export function createDataRateLimitCheck(
             // at its own `rate_limit`.
             apiKey: caller.apiKey,
             uid: caller.uid !== undefined && !isAnonymousUid(caller.uid) ? caller.uid : undefined,
-            address: () => clientAddress(caller.header, () => caller.socketAddress, trustedProxyHops)
+            address: () => rateLimitAddress(clientAddress(caller.header, () => caller.socketAddress, trustedProxyHops))
         });
         return bucket ? store.hit(bucket.key, windowMs, bucket.limit) : null;
     };

@@ -24,6 +24,7 @@
  */
 import type { Context, MiddlewareHandler } from "hono";
 import type { HonoEnv } from "../api/types";
+import { rateLimitAddress } from "../auth/rate-limit-address";
 import { MemoryRateLimitStore, type RateLimitDecision, type RateLimitStore } from "../auth/rate-limit-store";
 
 export type { RateLimitDecision };
@@ -97,7 +98,7 @@ function assertLimit({ name, limit, windowMs }: FunctionRateLimit): void {
  */
 export async function checkRateLimit(c: Context<HonoEnv>, options: CheckRateLimitOptions): Promise<RateLimitDecision> {
     assertLimit(options);
-    const key = options.key ?? clientAddress(c);
+    const key = options.key ?? rateLimitAddress(clientAddress(c));
     return storeFor(c, options.windowMs).hit(`fn:${options.name}:${key}`, options.windowMs, options.limit);
 }
 
@@ -109,7 +110,7 @@ export function rateLimit(options: RateLimitOptions): MiddlewareHandler<HonoEnv>
     assertLimit(options);
     const message = options.message ?? "Too many requests, please try again later.";
     return async (c, next) => {
-        const key = options.key ? await options.key(c) : clientAddress(c);
+        const key = options.key ? await options.key(c) : undefined;
         const decision = await checkRateLimit(c, { name: options.name, limit: options.limit, windowMs: options.windowMs, key });
         c.header("X-RateLimit-Limit", String(options.limit));
         c.header("X-RateLimit-Remaining", String(decision.remaining));
