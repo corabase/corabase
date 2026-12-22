@@ -72,6 +72,27 @@ beforeEach(() => {
     jest.clearAllMocks();
 });
 
+describe("a connection string where the options go, as before 0.43", () => {
+    // It opened a pool on localhost, `pg`'s default without a connection string.
+    it.each([
+        ["createPostgresDatabaseConnection", createPostgresDatabaseConnection],
+        ["createDirectDatabaseConnection", createDirectDatabaseConnection],
+        ["createReadReplicaConnection", createReadReplicaConnection]
+    ])("%s refuses it, showing the call to write and not the password", (name, connect) => {
+        let refusal: unknown;
+        try {
+            Reflect.apply(connect, undefined, ["postgresql://user:s3cret@db.example.com:5432/mydb"]);
+        } catch (error) {
+            refusal = error;
+        }
+
+        expect(refusal).toBeInstanceOf(TypeError);
+        expect(String(refusal)).toContain(`${name}({ connectionString, schema, poolConfig })`);
+        expect(String(refusal)).not.toContain("s3cret");
+        expect(poolInstances).toHaveLength(0);
+    });
+});
+
 describe("createPostgresDatabaseConnection", () => {
     const connStr = "postgresql://user:pass@localhost:5432/mydb";
 

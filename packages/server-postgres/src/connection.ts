@@ -374,6 +374,19 @@ export interface PostgresConnectionOptions {
 }
 
 /**
+ * Refuse a connection string where the options go, which is how these
+ * functions were called before 0.43. Its options all read as undefined, and
+ * `pg` answers no connection string with its defaults: localhost.
+ */
+function assertConnectionOptions(factory: string, options: unknown): void {
+    if (typeof options !== "string") return;
+    throw new TypeError(
+        `${factory} takes an options object, not a connection string: ` +
+        `${factory}({ connectionString, schema, poolConfig }).`
+    );
+}
+
+/**
  * Create a Drizzle-backed Postgres connection with a production-grade
  * connection pool.
  *
@@ -382,6 +395,7 @@ export interface PostgresConnectionOptions {
  *          pool metrics.
  */
 export function createPostgresDatabaseConnection(options: PostgresConnectionOptions) {
+    assertConnectionOptions("createPostgresDatabaseConnection", options);
     const { schema, poolConfig, env = process.env } = options;
     let connectionString = options.connectionString;
     const opts = { ...DEFAULT_POOL,
@@ -442,6 +456,7 @@ export type PostgresSecondaryConnectionOptions = Omit<PostgresConnectionOptions,
  * Uses a smaller pool since this is only for specific use cases.
  */
 export function createDirectDatabaseConnection(options: PostgresSecondaryConnectionOptions) {
+    assertConnectionOptions("createDirectDatabaseConnection", options);
     const { schema, poolConfig } = options;
     let connectionString = options.connectionString;
     const opts = {
@@ -471,6 +486,7 @@ connectionString };
  * Uses a moderate pool size since reads are distributed across replicas.
  */
 export function createReadReplicaConnection(options: PostgresSecondaryConnectionOptions) {
+    assertConnectionOptions("createReadReplicaConnection", options);
     const { schema, poolConfig } = options;
     let connectionString = options.connectionString;
     const opts = {
