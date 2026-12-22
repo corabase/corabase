@@ -229,6 +229,10 @@ const linked = defineTable("linked", {
         series: rel.belongsTo(() => owners),
         campus: rel.belongsTo(() => owners),
         URLRef: rel.belongsTo(() => owners),
+        children: rel.belongsTo(() => owners),
+        socialMedia: rel.belongsTo(() => owners),
+        data: rel.belongsTo(() => owners),
+        office: rel.belongsTo(() => owners),
         status: rel.belongsTo(() => owners, { localKey: "status_id" })
     },
     rls: "admin-only"
@@ -237,7 +241,7 @@ declare const linkedModule: { owners: typeof owners; linked: typeof linked };
 type LinkedKeys = Extract<keyof DatabaseOf<typeof linkedModule>["linked"]["Update"], `${string}Id`>;
 
 export function derivedForeignKeys(): void {
-    assertType<Equal<LinkedKeys, "authorTwoId" | "bossId" | "seriesId" | "statusId">>();
+    assertType<Equal<LinkedKeys, "authorTwoId" | "bossId" | "officeId" | "seriesId" | "statusId">>();
 }
 
 describe("DatabaseOf", () => {
