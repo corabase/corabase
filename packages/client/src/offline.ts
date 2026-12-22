@@ -914,7 +914,8 @@ const scalarsOf = (() => {
  * The queued writes that wait, and which of the ones behind them have to wait
  * as well: those to the same row, those that name a row one of them is for, and
  * a delete of a row that one of them names. An upsert that was sent on a
- * natural key may be for any row of its table.
+ * natural key may be for any row of its table, and a create that was sent may
+ * have made any row that goes by a number.
  */
 class WaitingWrites {
     readonly ids: string[] = [];
@@ -923,11 +924,13 @@ class WaitingWrites {
     private readonly named = new Set<string>();
     private readonly tables = new Set<string>();
     private readonly wholeTables = new Set<string>();
+    private readonly maybeNumbered = new Set<string>();
 
     add(op: PendingMutation, targets: readonly string[]): void {
         this.ids.push(op.mutationId);
         this.tables.add(op.collection);
         if (op.sent?.onConflict) this.wholeTables.add(op.collection);
+        else if ((op.sent || op.lastError !== undefined) && mintedIdsOf(op).length > 0) this.maybeNumbered.add(op.collection);
         for (const id of targets) {
             this.rows.add(`${op.collection}|${id}`);
             this.rowIds.add(id);
@@ -938,6 +941,7 @@ class WaitingWrites {
     hold(op: PendingMutation, targets: readonly string[]): boolean {
         if (this.ids.length === 0) return false;
         if (this.wholeTables.has(op.collection) || (op.sent?.onConflict && this.tables.has(op.collection))) return true;
+        if (this.maybeNumbered.has(op.collection) && targets.some((id) => /^\d+$/.test(id))) return true;
         const deletes = op.type === "delete" || op.type === "deleteMany";
         if (targets.some((id) => this.rows.has(`${op.collection}|${id}`) || (deletes && this.named.has(id)))) return true;
         for (const value of scalarsOf(op)) if (this.rowIds.has(value)) return true;
