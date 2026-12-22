@@ -89,7 +89,7 @@ describe("a chip that is switched on and off says which it is", () => {
     });
 
     it("a new column's primary key and NOT NULL, and its inputs have names", () => {
-        render(<CreateTableDialog open={true} onOpenChange={() => undefined} onCreated={() => undefined}/>);
+        render(<CreateTableDialog schema="public" open={true} onOpenChange={() => undefined} onCreated={() => undefined}/>);
         expect(isOn("PK")).toBe("true");
         press("PK");
         expect(isOn("PK")).toBe("false");

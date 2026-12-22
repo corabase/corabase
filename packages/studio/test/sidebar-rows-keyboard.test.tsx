@@ -38,6 +38,7 @@ describe("the SQL console's sidebar", () => {
     const remove = jest.fn<(id: string) => void>();
     const show = () => render(<SQLEditorSidebar
         onSelectSnippet={select}
+        onTableClick={() => undefined}
         snippets={[{ id: "s1", name: "Top posts", sql: "select 1", isFavorite: false, createdAt: 0 }]}
         history={["select 2"]}
         onDeleteSnippet={remove}
