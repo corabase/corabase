@@ -277,21 +277,36 @@ export function processValueMapping(authController: AuthController,
         return JSON.stringify(value);
     }
 
+    if (from === "array" && Array.isArray(value) && usedProperty.type === "relation") {
+        // The rows a relation links have no positions to keep.
+        return value.filter(item => !isBlankItem(item));
+    }
+
     if (from === "array" && Array.isArray(value) && usedProperty.type === "array") {
         const of = usedProperty.of;
+        // A blank between two items keeps the later ones in place. Text can be
+        // empty; no other type has an empty value, so there it is `null` —
+        // read as a date it refused the whole list, and as a reference it
+        // pointed at a row with no id.
+        const convertItem = (item: unknown, itemProperty: Property) => isBlankItem(item) && itemProperty.type !== "string"
+            ? null
+            : processValueMapping(authController, item, navigation, itemProperty, onProblem, dateOrder);
         if (usedProperty.oneOf) {
             const oneOf = usedProperty.oneOf;
-            return value.map(item => convertBlock(item, oneOf,
+            return value.map(item => isBlankItem(item) ? null : convertBlock(item, oneOf,
                 (blockValue, blockProperty) => processValueMapping(authController, blockValue, navigation, blockProperty, onProblem, dateOrder)));
         }
         if (Array.isArray(of)) {
             // A fixed list: each position has a property of its own.
             return value.map((item, index) => index < of.length && !isPropertyBuilder(of[index])
-                ? processValueMapping(authController, item, navigation, of[index], onProblem, dateOrder)
+                ? convertItem(item, of[index])
                 : item);
         }
         if (of && !isPropertyBuilder(of)) {
-            return value.map(item => processValueMapping(authController, item, navigation, of, onProblem, dateOrder));
+            // `Array.from` visits the holes a workbook's empty cells leave in
+            // a list, which `map` skips; in a text list they are empty text,
+            // as the same cells of a CSV are.
+            return Array.from(value, item => convertItem(item === undefined ? "" : item, of));
         }
     }
 
@@ -353,6 +368,11 @@ databaseId });
     }
 
     return value;
+}
+
+/** A list item nobody filled in: an empty cell among the columns a list is spread into. */
+function isBlankItem(item: unknown): boolean {
+    return item === undefined || item === null || (typeof item === "string" && item.trim() === "");
 }
 
 /** An object read from a file, as opposed to a list, a date or a primitive. */

@@ -21,6 +21,29 @@ describe("UnflattenObject function", () => {
         expect(unflattenObject({ "my-tags[0]": "a", "my-tags[1]": "b" })).toEqual({ "my-tags": ["a", "b"] });
     });
 
+    test("reads the blank cells after a list's last item as the width of the file, not as items", () => {
+        expect(unflattenObject({ "tags[0]": "x", "tags[1]": "", "tags[2]": "" })).toEqual({ tags: ["x"] });
+        expect(unflattenObject({ "tags[0]": "a", "tags[1]": "", "tags[2]": "c", "tags[3]": "" })).toEqual({ tags: ["a", "", "c"] });
+        // The columns may come in any order.
+        expect(unflattenObject({ "tags[1]": "", "tags[2]": "c", "tags[0]": "a" })).toEqual({ tags: ["a", "", "c"] });
+        // An item spread into columns of its own is blank when all of them are.
+        expect(unflattenObject({
+            "links[0].label": "A",
+            "links[0].url": "",
+            "links[1].label": "",
+            "links[1].url": ""
+        })).toEqual({ links: [{ label: "A", url: "" }] });
+        expect(unflattenObject({ "rows[0].tags[0]": "a", "rows[0].tags[1]": "", "rows[1].tags[0]": "" }))
+            .toEqual({ rows: [{ tags: ["a"] }] });
+    });
+
+    test("reads a list with no item in any of its columns as one blank cell", () => {
+        expect(unflattenObject({ "tags[0]": "", "tags[1]": "" })).toEqual({ tags: "" });
+        expect(unflattenObject({ "meta.tags[0]": "", "meta.tags[1]": "" })).toEqual({ meta: { tags: "" } });
+        expect(unflattenObject({ "tags[0]": "", tags: "a;b" })).toEqual({ tags: "a;b" });
+        expect(unflattenObject({ tags: "a;b", "tags[0]": "" })).toEqual({ tags: "a;b" });
+    });
+
     test("Unflattens dotted and indexed keys into nested objects and arrays", () => {
         const input = {
             key1: "value1",

@@ -232,12 +232,12 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
-/** The file the export dialog downloads for this record, written by the export itself. */
-function exportFile(entity: AdminRow<Record<string, unknown>>, options: ExportOptions): File {
+/** The file the export dialog downloads for these records, written by the export itself. */
+function exportFile(rows: AdminRow<Record<string, unknown>>[], options: ExportOptions, properties: Properties = collectionProperties): File {
     downloadRowsExport({
-        data: [entity],
+        data: rows,
         additionalData: undefined,
-        properties: collectionProperties,
+        properties,
         propertiesOrder: undefined,
         name: "places",
         additionalHeaders: undefined,
@@ -248,12 +248,12 @@ function exportFile(entity: AdminRow<Record<string, unknown>>, options: ExportOp
 }
 
 /** What the admin's Import action does with that file, up to the rows it would write. */
-async function importFile(file: File) {
+async function importFile(file: File, properties: Properties = collectionProperties) {
     const { data } = await convertFileToJson(file);
-    const headersMapping = buildHeadersMappingFromData(data, collectionProperties);
-    const idColumn = guessIdColumn(Object.keys(headersMapping), headersMapping, collectionProperties);
+    const headersMapping = buildHeadersMappingFromData(data, properties);
+    const idColumn = guessIdColumn(Object.keys(headersMapping), headersMapping, properties);
     const { entities, problems } = convertImportData(noAuth, noCollections, data, idColumn, headersMapping,
-        collectionProperties, "places", {});
+        properties, "places", {});
     return { headersMapping, idColumn, entities, problems };
 }
 
@@ -285,7 +285,7 @@ describe("a record of every field type, exported and imported back", () => {
 
     test.each(exportOptions)("$exportType, arrays flattened: $flattenArrays, dates as $dateExportType", async (options) => {
         const entity: AdminRow<Record<string, unknown>> = { id: "1", path: "places", values: original };
-        const { headersMapping, idColumn, entities, problems } = await importFile(exportFile(entity, options));
+        const { headersMapping, idColumn, entities, problems } = await importFile(exportFile([entity], options));
 
         expect(idColumn).toBe("id");
         expect(entities).toHaveLength(1);
@@ -313,6 +313,86 @@ describe("a record of every field type, exported and imported back", () => {
             ...differs.map(key => `${key}: ${describeValue(expected[key])} came back as ${describeValue(values[key])}`)
         ]).toEqual([]);
         expect(values).toStrictEqual(expected);
+    });
+});
+
+/**
+ * A CSV spreads a list into as many columns as the longest one needs, so a row
+ * with a shorter list has blank cells after its own items. They are the width
+ * of the file, not items: read as items, a row with one tag came back with
+ * three, and one short list of dates was refused whole.
+ */
+describe("rows whose lists differ in length, exported and imported back", () => {
+    const at = (day: number) => new Date(Date.UTC(2024, 0, day));
+    const raggedLists: Record<string, { property: Property, long: unknown[], short: unknown[], imported?: [unknown[], unknown[]] }> = {
+        text: { property: { type: "array", of: { type: "string" } }, long: ["a", "b", "c"], short: ["x"] },
+        text_with_a_blank_inside: { property: { type: "array", of: { type: "string" } }, long: ["a", "", "c", "d"], short: ["x", "", "z"] },
+        number: { property: { type: "array", of: { type: "number" } }, long: [1, 0, 3], short: [9] },
+        boolean: { property: { type: "array", of: { type: "boolean" } }, long: [true, false], short: [false] },
+        date: { property: { type: "array", of: { type: "date" } }, long: [at(1), at(2), at(3)], short: [at(4)] },
+        map: {
+            property: { type: "array", of: { type: "map", properties: { label: { type: "string" }, at: { type: "date" } } } },
+            long: [{ label: "A", at: at(1) }, { label: "B", at: at(2) }],
+            short: [{ label: "C", at: at(3) }]
+        },
+        reference: { property: { type: "array", of: { type: "reference", path: "authors" } }, long: [author("1"), author("2")], short: [author("3")] },
+        relation: {
+            property: { type: "relation" },
+            long: [new RowRelation(1, "authors"), new RowRelation(2, "authors")],
+            short: [new RowRelation(3, "authors")],
+            imported: [[1, 2], [3]]
+        },
+        block: {
+            property: { type: "array", oneOf: { properties: { text: { type: "string" } } } },
+            long: [{ type: "text", value: "one" }, { type: "text", value: "two" }],
+            short: [{ type: "text", value: "three" }]
+        }
+    };
+    const properties: Properties = Object.fromEntries(Object.entries(raggedLists).map(([key, { property }]) => [key, property]));
+    const row = (id: string, pick: (list: typeof raggedLists[string]) => unknown): AdminRow<Record<string, unknown>> => ({
+        id,
+        path: "places",
+        values: Object.fromEntries(Object.entries(raggedLists).map(([key, list]) => [key, pick(list)]))
+    });
+    const back = (pick: (list: typeof raggedLists[string]) => unknown) => row("", pick).values;
+
+    test.each(exportOptions.filter(o => o.exportType === "csv"))("arrays flattened: $flattenArrays, dates as $dateExportType", async (options) => {
+        const rows = [row("1", l => l.long), row("2", l => l.short), row("3", () => []), row("4", () => null)];
+        const { entities, problems } = await importFile(exportFile(rows, options, properties), properties);
+        expect(problems).toEqual([]);
+        expect(entities.map(e => e.id)).toEqual(["1", "2", "3", "4"]);
+        expect(entities[0].values).toStrictEqual(back(l => l.imported?.[0] ?? l.long));
+        expect(entities[1].values).toStrictEqual(back(l => l.imported?.[1] ?? l.short));
+        // Spread, an empty list and no list are the same blank cells, and a
+        // blank cell sets nothing; in one cell the empty list is written `[]`.
+        expect(entities[2].values).toStrictEqual(options.flattenArrays ? {} : back(() => []));
+        expect(entities[3].values).toStrictEqual({});
+    });
+
+    // A hole between two items is somebody's edit of the file: the items after
+    // it keep their place. Text can be empty; no other type has an empty value.
+    test("keeps the position of a blank cell between two items", async () => {
+        const csv = "id,text[0],text[1],text[2],number[0],number[1],number[2],date[0],date[1],date[2],reference[0],reference[1],reference[2],relation[0],relation[1],relation[2]\r\n"
+            + "1,a,,c,1,,3,2024-01-01,,2024-01-03,authors/1,,authors/3,1,,3\r\n";
+        const { entities, problems } = await importFile(new File([csv], "places.csv", { type: "text/csv" }), properties);
+        expect(problems).toEqual([]);
+        expect(entities[0].values).toStrictEqual({
+            text: ["a", "", "c"],
+            number: [1, null, 3],
+            date: [at(1), null, at(3)],
+            reference: [author("1"), null, author("3")],
+            // The rows a relation links have no positions to keep.
+            relation: [1, 3]
+        });
+    });
+
+    // A workbook's empty cell arrives as no cell at all.
+    test("reads the same blanks from a workbook's row", () => {
+        const row = unflattenObject({ "text[0]": "a", "text[2]": "c", "number[0]": 1, "number[2]": 3 });
+        const { entities, problems } = convertImportData(noAuth, noCollections, [row], undefined,
+            { text: "text", number: "number" }, properties, "places", {});
+        expect(problems).toEqual([]);
+        expect(entities[0].values).toStrictEqual({ text: ["a", "", "c"], number: [1, null, 3] });
     });
 });
 

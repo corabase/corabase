@@ -30,46 +30,82 @@ function containerAt(holder: { [key: string]: any }, slot: string | number, kind
  * file. Such a column is refused, not sanitised, the way `setIn` settled it
  * (`docs/bug-classes.md` class 22).
  *
+ * A file spreads a list into as many columns as its longest one needs, so the
+ * blank cells after a row's last item are the width of the file, not items:
+ * they are left out, and a list blank in every column reads as one blank cell,
+ * which sets nothing. A blank between two items keeps its place.
+ *
  * @param flatObj
  */
 export function unflattenObject(flatObj: { [key: string]: any }) {
-    return Object.keys(flatObj).reduce((nestedObj, key) => {
+    const nestedObj: { [key: string]: any } = {};
+    const blankItems: string[] = [];
+    for (const key of Object.keys(flatObj)) {
         // The string form, so `toPath` rewrites `__proto__[0]` to a `__proto__`
         // segment too — the bracket branch below writes through the same setter.
         if (pathTraversesPrototype(key)) {
             console.warn(`Skipping column "${key}": a header may not reach the prototype chain`);
-            return nestedObj;
+        } else if (isBlankCell(flatObj[key]) && key.split(".").some(part => INDEXED_KEY.test(part))) {
+            blankItems.push(key);
+        } else {
+            writeColumn(nestedObj, key, flatObj[key], false);
         }
-        let currentObj = nestedObj;
-        const keyParts = key.split(".");
-        keyParts.forEach((keyPart, i) => {
+    }
+    // After every other column, so each list has the length its items give it.
+    for (const key of blankItems) writeColumn(nestedObj, key, flatObj[key], true);
+    return nestedObj;
+}
 
-            const indexed = /^(.+)\[(\d+)\]$/.exec(keyPart);
-            if (indexed) {
-                const mainPropertyName = indexed[1];
-                const index = parseInt(indexed[2], 10);
+/** `tags[0]`: the name of a list and a position in it. */
+const INDEXED_KEY = /^(.+)\[(\d+)\]$/;
 
-                containerAt(currentObj, mainPropertyName, "array", key);
+function isBlankCell(value: unknown): boolean {
+    return value === "" || value === null || value === undefined;
+}
 
-                if (i !== keyParts.length - 1) {
-                    containerAt(currentObj[mainPropertyName], index, "object", key);
-                    currentObj = currentObj[mainPropertyName][index];
-                } else {
-                    currentObj[mainPropertyName][index] = flatObj[key];
+/**
+ * Write one column into the nested row. A blank item (`blankItem`) is written
+ * only where the list reaches past it, and never makes a list of its own.
+ */
+function writeColumn(nestedObj: { [key: string]: any }, key: string, value: unknown, blankItem: boolean): void {
+    let currentObj = nestedObj;
+    const keyParts = key.split(".");
+    for (const [i, keyPart] of keyParts.entries()) {
+        const isLast = i === keyParts.length - 1;
+        const indexed = INDEXED_KEY.exec(keyPart);
+        if (indexed) {
+            const mainPropertyName = indexed[1];
+            const index = parseInt(indexed[2], 10);
+
+            if (blankItem) {
+                const list = currentObj[mainPropertyName];
+                if (!Array.isArray(list)) {
+                    currentObj[mainPropertyName] ??= "";
+                    return;
                 }
-            } else if (i !== keyParts.length - 1) {
-                containerAt(currentObj, keyPart, "object", key);
-                currentObj = currentObj[keyPart];
-            } else if (currentObj[keyPart] !== null && typeof currentObj[keyPart] === "object") {
-                // Nested columns already gave this name its shape; see `containerAt`.
-                console.warn(`Column "${key}" is a plain value where nested columns already are; the nested columns are kept`);
-            } else {
-                currentObj[keyPart] = flatObj[key];
+                if (index >= list.length) return;
             }
+            containerAt(currentObj, mainPropertyName, "array", key);
 
-        });
-        return nestedObj;
-    }, {} as { [key: string]: any });
+            if (isLast) {
+                // A blank `links[0]` beside `links[0].label` is no conflict.
+                if (!blankItem || currentObj[mainPropertyName][index] === undefined) {
+                    currentObj[mainPropertyName][index] = value;
+                }
+            } else {
+                containerAt(currentObj[mainPropertyName], index, "object", key);
+                currentObj = currentObj[mainPropertyName][index];
+            }
+        } else if (!isLast) {
+            containerAt(currentObj, keyPart, "object", key);
+            currentObj = currentObj[keyPart];
+        } else if (currentObj[keyPart] !== null && typeof currentObj[keyPart] === "object") {
+            // Nested columns already gave this name its shape; see `containerAt`.
+            console.warn(`Column "${key}" is a plain value where nested columns already are; the nested columns are kept`);
+        } else {
+            currentObj[keyPart] = value;
+        }
+    }
 }
 
 /**
