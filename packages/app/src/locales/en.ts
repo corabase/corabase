@@ -1260,7 +1260,7 @@ export const en: CorabaseTranslations = {
     schema_change_verdict_migration_title: "This needs a migration",
     schema_change_verdict_migration_body: "Some of this cannot be done to a running database at all — it drops or rewrites something, and that belongs in a migration somebody has read.",
     schema_change_commit_only_title: "Ready to commit",
-    schema_change_commit_only_body: "Nothing runs against the database now. Each change below says what it does and when it takes effect.",
+    schema_change_commit_only_body: "The tables and columns in the database stay as they are. Access policies that change are written to the database as soon as you commit. Each change below says what it does and when it takes effect.",
     schema_change_commit_only_body_no_changes: "This changes what your project declares. Nothing runs against the database — there is no schema change to make.",
     schema_change_chip_safe: "safe",
     schema_change_chip_diverges: "diverges",

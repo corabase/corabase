@@ -312,12 +312,12 @@ export function SchemaChangeDialog({
     const commitOnly = Boolean(plan?.applicable) && statements === 0;
 
     // Described from the plan rather than from an assumption about the engine.
-    // A document database runs nothing; so does a relational change that only
-    // moves source. Both are a commit, and calling either one "apply" would be
-    // describing something that does not happen.
-    // A plan with changes and no statements still changes something — a
-    // security rule takes effect when the server next starts — so "there is
-    // no schema change to make" is said only when there is none.
+    // A document database runs no statement; neither does a relational change
+    // that only moves source, or only changes security rules. All are a
+    // commit, and calling one "apply" would announce statements there are none of.
+    // A plan with changes and no statements still changes something — the
+    // policies of a changed security rule are written with the commit — so
+    // "there is no schema change to make" is said only when there is none.
     const copy = verdict === "safe" && commitOnly
         ? {
             title: t("schema_change_commit_only_title"),

@@ -1252,7 +1252,7 @@ export const hi: CorabaseTranslations = {
     schema_change_verdict_migration_title: "इसके लिए माइग्रेशन चाहिए",
     schema_change_verdict_migration_body: "इसका कुछ हिस्सा चल रहे डेटाबेस पर बिल्कुल नहीं किया जा सकता — यह कुछ हटाता या दोबारा लिखता है, और वह किसी ऐसे माइग्रेशन में होना चाहिए जिसे किसी ने पढ़ा हो।",
     schema_change_commit_only_title: "commit के लिए तैयार",
-    schema_change_commit_only_body: "अभी डेटाबेस पर कुछ नहीं चलता। नीचे हर बदलाव बताता है कि वह क्या करता है और कब लागू होता है।",
+    schema_change_commit_only_body: "डेटाबेस की टेबल और कॉलम जैसे हैं वैसे ही रहते हैं। बदली हुई एक्सेस पॉलिसियाँ आपके commit करते ही डेटाबेस में लिख दी जाती हैं। नीचे हर बदलाव बताता है कि वह क्या करता है और कब लागू होता है।",
     schema_change_commit_only_body_no_changes: "यह बदलता है कि आपका प्रोजेक्ट क्या घोषित करता है। डेटाबेस पर कुछ नहीं चलता — करने के लिए कोई स्कीमा बदलाव नहीं है।",
     schema_change_chip_safe: "सुरक्षित",
     schema_change_chip_diverges: "मेल नहीं खाता",

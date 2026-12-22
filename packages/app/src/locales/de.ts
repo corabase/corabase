@@ -1252,7 +1252,7 @@ export const de: CorabaseTranslations = {
     schema_change_verdict_migration_title: "Dafür ist eine Migration nötig",
     schema_change_verdict_migration_body: "Ein Teil davon lässt sich an einer laufenden Datenbank gar nicht vornehmen — er löscht oder schreibt etwas um, und das gehört in eine Migration, die jemand gelesen hat.",
     schema_change_commit_only_title: "Bereit zum Committen",
-    schema_change_commit_only_body: "Jetzt wird nichts an der Datenbank ausgeführt. Jede Änderung unten sagt, was sie bewirkt und wann sie wirksam wird.",
+    schema_change_commit_only_body: "Die Tabellen und Spalten in der Datenbank bleiben, wie sie sind. Geänderte Policies werden in die Datenbank geschrieben, sobald Sie committen. Jede Änderung unten sagt, was sie bewirkt und wann sie wirksam wird.",
     schema_change_commit_only_body_no_changes: "Das ändert, was Ihr Projekt deklariert. An der Datenbank wird nichts ausgeführt — es gibt keine Schemaänderung vorzunehmen.",
     schema_change_chip_safe: "sicher",
     schema_change_chip_diverges: "weicht ab",

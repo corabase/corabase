@@ -1257,7 +1257,7 @@ export const pt: CorabaseTranslations = {
     schema_change_verdict_migration_title: "Isto precisa de uma migração",
     schema_change_verdict_migration_body: "Parte disto não pode ser feita numa base de dados em execução: elimina ou reescreve algo, e isso pertence a uma migração que alguém tenha lido.",
     schema_change_commit_only_title: "Pronto para o commit",
-    schema_change_commit_only_body: "Agora nada é executado na base de dados. Cada alteração abaixo indica o que faz e quando entra em vigor.",
+    schema_change_commit_only_body: "As tabelas e colunas da base de dados ficam como estão. As políticas de acesso alteradas são escritas na base de dados assim que faz o commit. Cada alteração abaixo indica o que faz e quando entra em vigor.",
     schema_change_commit_only_body_no_changes: "Isto altera o que o seu projeto declara. Nada é executado na base de dados: não há nenhuma alteração de esquema a fazer.",
     schema_change_chip_safe: "seguro",
     schema_change_chip_diverges: "diverge",
