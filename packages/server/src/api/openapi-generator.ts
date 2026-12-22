@@ -1949,6 +1949,18 @@ const FILTERED_WRITE_PROPERTIES = {
     }
 };
 
+/**
+ * A date or time as the API serves it: a `date` is `2026-01-31`, a `time` is
+ * `10:00:00`. JSON Schema's own `time` needs an offset, so that one is
+ * described rather than named.
+ */
+function temporalSchema(base: Record<string, unknown>, kind: ColumnType["kind"]): Record<string, unknown> {
+    base.type = "string";
+    if (kind === "time") base.description = (base.description ? `${base.description} ` : "") + "(A time of day, HH:MM:SS)";
+    else base.format = kind === "date" ? "date" : "date-time";
+    return base;
+}
+
 /** A time the server stamps: read-only, and said so. */
 function stampedSchema(base: Record<string, unknown>, on: "create" | "update"): Record<string, unknown> {
     base.readOnly = true;
@@ -1973,11 +1985,7 @@ function elementSchema(column: ColumnDescriptor, of: ColumnType): Record<string,
         base.type = "boolean";
         return base;
     }
-    if (isTemporalColumnType(of)) {
-        base.type = "string";
-        base.format = "date-time";
-        return base;
-    }
+    if (isTemporalColumnType(of)) return temporalSchema(base, of.kind);
     return numberSchema(base, { validate: element?.validate, oneOf: element?.oneOf, integer: element?.validate?.integer === true });
 }
 
@@ -2083,16 +2091,13 @@ function columnTypeSchema(column: ColumnDescriptor): Record<string, unknown> {
         case "timestamptz":
         case "date":
         case "time":
-            base.type = "string";
-            base.format = "date-time";
+            temporalSchema(base, type.kind);
             return column.stamp?.value === "now" ? stampedSchema(base, column.stamp.on) : base;
         case "json":
         case "jsonb": {
             const shape = column.json;
-            if (shape === undefined || shape.kind === "unknown") {
-                base.type = "object";
-                return base;
-            }
+            // Nothing declared: an object, a list or a scalar is served and accepted alike.
+            if (shape === undefined || shape.kind === "unknown") return base;
             const schema = jsonNodeSchema(shape, shape.kind === "array" ? column.validate : undefined);
             return base.description !== undefined ? { ...schema, description: base.description } : schema;
         }
