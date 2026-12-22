@@ -319,7 +319,13 @@ export function renderConsentPage(params: ConsentPageParams): string {
     currentEmail.textContent = stored.user.email;
     useStored(true);
   }
+  // Which press of Allow is being answered. A custom-scheme redirect leaves
+  // this page open, and an answer can arrive after the person has changed
+  // their mind: one that is no longer the latest must not be submitted.
+  var attempt = 0;
   document.getElementById("other").addEventListener("click", function () {
+    attempt++;
+    allow.disabled = false;
     stored = null;
     useStored(false);
     email.focus();
@@ -331,6 +337,8 @@ export function renderConsentPage(params: ConsentPageParams): string {
   var challengeId = null;
 
   document.getElementById("deny").addEventListener("click", function () {
+    attempt++;
+    sessionToken.value = "";
     decision.value = "deny";
     // The credential fields are required, and a denial must not be blocked by
     // them: refusing is the one answer that should never need a credential.
@@ -386,8 +394,12 @@ export function renderConsentPage(params: ConsentPageParams): string {
     return tokens.accessToken || (r.body && (r.body.accessToken || r.body.access_token)) || null;
   }
 
-  function finish(token) {
+  // form.submit() fires no submit event, so this does not come back to the
+  // handler below.
+  function finish(token, mine) {
+    if (mine !== attempt) return;
     sessionToken.value = token;
+    decision.value = "allow";
     form.submit();
   }
 
@@ -398,13 +410,14 @@ export function renderConsentPage(params: ConsentPageParams): string {
     });
   }
 
-  function signIn() {
+  function signIn(mine) {
     // The password goes to the EXISTING login endpoint and nowhere else. This
     // page never posts it to the OAuth surface, which sees only the resulting
     // session token.
     return post(${JSON.stringify(params.loginUrl)}, { email: email.value, password: password.value }).then(function (r) {
       var token = sessionFrom(r);
-      if (r.ok && token) return finish(token);
+      if (r.ok && token) return finish(token, mine);
+      if (mine !== attempt) return;
 
       var details = r.body && r.body.error && r.body.error.details;
       if (codeOf(r) === "MFA_REQUIRED" && details && details.mfaToken) {
@@ -437,7 +450,7 @@ export function renderConsentPage(params: ConsentPageParams): string {
   // frontend on the pre-rename SDK reads only "rebase_auth"); otherwise its
   // next refresh would spend the old one and sign it out. No other key is
   // touched: it is not this page's to delete.
-  function storedSession() {
+  function storedSession(stored) {
     if (typeof stored.expiresAt === "number" && stored.expiresAt > Date.now() + 30000) {
       return Promise.resolve(stored.accessToken);
     }
@@ -459,11 +472,11 @@ export function renderConsentPage(params: ConsentPageParams): string {
     });
   }
 
-  function verifyCode() {
+  function verifyCode(mine) {
     var code = String(mfaCode.value || "").trim();
     return post(${JSON.stringify(params.mfaVerifyUrl)}, { challengeId: challengeId, code: code }, mfaToken).then(function (r) {
       var token = sessionFrom(r);
-      if (r.ok && token) return finish(token);
+      if (r.ok && token) return finish(token, mine);
       var message = messageOf(r, "Verification failed");
       var errorCode = codeOf(r);
       // A spent or expired challenge cannot take another guess; open a fresh
@@ -476,16 +489,20 @@ export function renderConsentPage(params: ConsentPageParams): string {
   }
 
   form.addEventListener("submit", function (event) {
-    if (decision.value === "deny") return;
-    if (sessionToken.value) return;      // already signed in; let it post
-
+    // Every press decides who is consenting afresh: the token of an earlier
+    // one may be another account's.
     event.preventDefault();
+    var mine = ++attempt;
+    sessionToken.value = "";
     error.textContent = "";
     allow.disabled = true;
 
-    (mfaToken ? verifyCode() : stored ? storedSession().then(finish) : signIn())
-      .then(function () { allow.disabled = false; })
+    (mfaToken ? verifyCode(mine)
+      : stored ? storedSession(stored).then(function (token) { finish(token, mine); })
+      : signIn(mine))
+      .then(function () { if (mine === attempt) allow.disabled = false; })
       .catch(function (err) {
+        if (mine !== attempt) return;
         allow.disabled = false;
         // A stored session that cannot be used falls back to signing in here.
         if (stored) {

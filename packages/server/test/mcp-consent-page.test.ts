@@ -45,8 +45,11 @@ interface FakeElement {
 interface FetchCall { url: string; headers: Record<string, string>; body: Record<string, unknown> }
 type Responder = (call: FetchCall) => { status: number; body: unknown } | { status: number; text: string };
 
-/** Mount the page's script against a stand-in DOM built from the page's own ids. */
-function mount(html: string, respond: Responder, storage?: Map<string, string>) {
+/**
+ * Mount the page's script against a stand-in DOM built from the page's own ids.
+ * No answer arrives before `held` resolves.
+ */
+function mount(html: string, respond: Responder, storage?: Map<string, string>, held?: Promise<unknown>) {
     const elements = new Map<string, FakeElement>();
     for (const match of html.matchAll(/<[a-z]+\b([^>]*)>/g)) {
         const attrs = match[1];
@@ -75,6 +78,7 @@ function mount(html: string, respond: Responder, storage?: Map<string, string>) 
     const fetch = async (url: string, init: { headers?: Record<string, string>; body?: string }) => {
         const call = { url, headers: init.headers ?? {}, body: init.body ? JSON.parse(init.body) : {} };
         calls.push(call);
+        await held;
         const answer = respond(call);
         return {
             ok: answer.status >= 200 && answer.status < 300,
@@ -365,6 +369,49 @@ describe("consent page: someone signed in to this app in this browser", () => {
 
         await page.submit();
         expect(page.calls.map(c => c.url)).toEqual(["/api/auth/login"]);
+    });
+
+    // A custom-scheme redirect (`cursor://…`) opens the application and leaves
+    // this page where it was, so everything can be pressed a second time.
+    it("submits the second account, not the first, after Use another account", async () => {
+        const page = mount(renderConsentPage(BASE),
+            call => ({ status: 200, body: { tokens: { accessToken: `token-of-${String(call.body.email)}` } } }), session());
+        await page.submit();
+        expect(page.el("session_token").value).toBe("console-token");
+
+        page.click("other");
+        page.el("email").value = "second@example.com";
+        expect(await page.submit()).toBe(true);
+        expect(page.el("session_token").value).toBe("token-of-second@example.com");
+        expect(page.el("consent").submitted).toBe(2);
+    });
+
+    it("does not submit the first account when its renewal is answered after Use another account", async () => {
+        let answerRenewal = () => {};
+        const page = mount(renderConsentPage(BASE), () => ({
+            status: 200, body: { tokens: { accessToken: "renewed", refreshToken: "rotated" } }
+        }), session({ expiresAt: Date.now() - 1000 }), new Promise(resolve => { answerRenewal = () => resolve(undefined); }));
+        await page.submit();
+        page.click("other");
+        expect(page.el("allow").disabled).toBe(false);
+        answerRenewal();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(page.el("consent").submitted).toBe(0);
+        expect(page.el("session_token").value).toBe("");
+    });
+
+    it("keeps Deny a denial when a sign-in is answered after it, and Allow an approval after a Deny", async () => {
+        let answer = () => {};
+        const page = mount(renderConsentPage(BASE), () => SIGNED_IN, undefined,
+            new Promise(resolve => { answer = () => resolve(undefined); }));
+        await page.submit();
+        page.click("deny");
+        answer();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect([page.el("consent").submitted, page.el("decision").value, page.el("session_token").value]).toEqual([1, "deny", ""]);
+
+        await page.submit();
+        expect([page.el("consent").submitted, page.el("decision").value]).toEqual([2, "allow"]);
     });
 
     it("is not offered a stored value that is not a session", async () => {
