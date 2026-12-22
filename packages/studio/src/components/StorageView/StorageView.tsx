@@ -1007,6 +1007,13 @@ const StorageFilesBrowser = () => {
         }
     }, [handleNavigate, openPreview]);
 
+    /** Enter on an item does what its double click does; Space is a click, which selects it. */
+    const openOnEnter = useCallback((e: React.KeyboardEvent, item: StorageFile) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        handleItemDoubleClick(item);
+    }, [handleItemDoubleClick]);
+
     /**
      * Files an upload would write over, waiting for the person to say whether
      * it should. `answer` settles the upload that asked.
@@ -1434,12 +1441,12 @@ message: e instanceof Error ? e.message : String(e) });
                                             <Checkbox size="small" aria-label={t("select_row", { id: folder.name })} checked={isChecked} onCheckedChange={() => toggleChecked(folder.fullPath)}/>
                                         </TableCell>
                                         <TableCell className="px-2 py-2">
-                                            <div className="flex items-center gap-2 min-w-0">
+                                            <button type="button" className="flex items-center gap-2 min-w-0 max-w-full text-left cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40" onKeyDown={(e) => openOnEnter(e, folder)}>
                                                 <FolderIcon size={14} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
                                                 <Typography variant="body2" className="text-[13px] font-medium truncate">
                                                     {folder.name}
                                                 </Typography>
-                                            </div>
+                                            </button>
                                         </TableCell>
                                         <TableCell className="px-4 py-2">
                                             <Typography variant="caption" color="secondary">
@@ -1471,12 +1478,12 @@ message: e instanceof Error ? e.message : String(e) });
                                             <Checkbox size="small" aria-label={t("select_row", { id: file.name })} checked={isChecked} onCheckedChange={() => toggleChecked(file.fullPath)}/>
                                         </TableCell>
                                         <TableCell className="px-2 py-2">
-                                            <div className="flex items-center gap-2 min-w-0">
+                                            <button type="button" className="flex items-center gap-2 min-w-0 max-w-full text-left cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40" onKeyDown={(e) => openOnEnter(e, file)}>
                                                 <FileIconComp size={14} className="text-text-disabled dark:text-text-disabled-dark shrink-0"/>
                                                 <Typography variant="body2" className="text-[13px] truncate">
                                                     {file.name}
                                                 </Typography>
-                                            </div>
+                                            </button>
                                         </TableCell>
                                         <TableCell className="px-4 py-2">
                                             <Typography variant="caption" color="secondary">
@@ -1522,32 +1529,27 @@ message: e instanceof Error ? e.message : String(e) });
                             {visibleFolders.map(folder => {
                                 const isChecked = selectedPaths.has(folder.fullPath);
                                 return (
-                                    <div
+                                    <button
+                                        type="button"
                                         key={folder.fullPath}
                                         data-storage-item
-                                        role="button"
-                                        tabIndex={0}
+                                        aria-pressed={isChecked}
                                         title={folder.name}
                                         className={cls(
-                                            "h-10 px-3 rounded-lg flex items-center gap-2 cursor-pointer transition-colors",
+                                            "h-10 px-3 rounded-lg flex items-center gap-2 cursor-pointer transition-colors w-full text-left",
                                             isChecked
                                                 ? "bg-surface-active ring-1 ring-primary"
                                                 : "bg-surface-raised hover:bg-surface-raised-hover"
                                         )}
                                         onClick={(e) => handleItemClick(folder, e)}
                                         onDoubleClick={() => handleItemDoubleClick(folder)}
-                                        onKeyDown={(e) => {
-                                            if (e.key === "Enter") {
-                                                e.preventDefault();
-                                                handleItemDoubleClick(folder);
-                                            }
-                                        }}
+                                        onKeyDown={(e) => openOnEnter(e, folder)}
                                     >
                                         <FolderIcon size={14} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
                                         <Typography variant="body2" className="text-[13px] font-medium truncate">
                                             {folder.name}
                                         </Typography>
-                                    </div>
+                                    </button>
                                 );
                             })}
                         </div>
@@ -1567,28 +1569,23 @@ message: e instanceof Error ? e.message : String(e) });
                                 const isChecked = selectedPaths.has(file.fullPath);
                                 const typeLabel = fileTypeLabel(file);
                                 return (
-                                    <div
+                                    <button
+                                        type="button"
                                         key={file.fullPath}
                                         ref={observeFile}
                                         data-storage-path={file.fullPath}
                                         data-storage-item
-                                        role="button"
-                                        tabIndex={0}
+                                        aria-pressed={isChecked}
                                         title={file.name}
                                         className={cls(
-                                            "rounded-xl overflow-hidden cursor-pointer border transition-colors",
+                                            "rounded-xl overflow-hidden cursor-pointer border transition-colors w-full text-left",
                                             isChecked
                                                 ? "border-primary ring-1 ring-primary bg-surface-active"
                                                 : cls(defaultBorderMixin, "bg-surface-card hover:bg-surface-card-hover")
                                         )}
                                         onClick={(e) => handleItemClick(file, e)}
                                         onDoubleClick={() => handleItemDoubleClick(file)}
-                                        onKeyDown={(e) => {
-                                            if (e.key === "Enter") {
-                                                e.preventDefault();
-                                                openPreview(file);
-                                            }
-                                        }}
+                                        onKeyDown={(e) => openOnEnter(e, file)}
                                     >
                                         <div className="aspect-[4/3] overflow-hidden bg-surface-field flex flex-col items-center justify-center gap-2">
                                             {isImage && file.downloadUrl ? (
@@ -1625,7 +1622,7 @@ message: e instanceof Error ? e.message : String(e) });
                                                 </Typography>
                                             </div>
                                         </div>
-                                    </div>
+                                    </button>
                                 );
                             })}
                         </div>

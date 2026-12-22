@@ -46,8 +46,9 @@ jest.mock("@corabase/ui", () => {
     });
 });
 
+const setSearchParams = jest.fn<(change: (previous: URLSearchParams) => URLSearchParams) => void>();
 jest.mock("react-router", () => ({
-    useSearchParams: () => [new URLSearchParams(), jest.fn()]
+    useSearchParams: () => [new URLSearchParams(), setSearchParams]
 }));
 
 /** Every element the lazy-metadata hook asks to watch. */
@@ -93,5 +94,29 @@ describe("the storage list view", () => {
         const row = within(table).getByText("logo.png").closest("tr");
         await waitFor(() => expect(observed).toContain(row));
         expect(row?.getAttribute("data-storage-path")).toBe("default/logo.png");
+    });
+
+    // The row answered the pointer only: nothing in it took the focus but its
+    // checkbox and Delete, so no key opened a folder or a file.
+    it("opens a folder with Enter on its name, and selects it with a click", async () => {
+        const table = await openList();
+        const name = within(table).getByRole("button", { name: "docs" });
+        const checkbox = within(table).getByRole<HTMLInputElement>("checkbox", { name: /docs/ });
+        fireEvent.click(name);
+        await waitFor(() => expect(checkbox.checked).toBe(true));
+
+        fireEvent.keyDown(name, { key: "Enter" });
+        const [change] = setSearchParams.mock.calls.at(-1) ?? [];
+        expect([...change?.(new URLSearchParams()).values() ?? []]).toEqual(["default/docs"]);
+    });
+});
+
+describe("the storage grid view", () => {
+    it("says which item is selected, not only by its colour", async () => {
+        render(<StorageView/>);
+        const file = await screen.findByRole("button", { name: /logo\.png/ });
+        expect(file.getAttribute("aria-pressed")).toBe("false");
+        fireEvent.click(file);
+        await waitFor(() => expect(file.getAttribute("aria-pressed")).toBe("true"));
     });
 });

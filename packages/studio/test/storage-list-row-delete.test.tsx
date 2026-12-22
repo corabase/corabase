@@ -68,7 +68,7 @@ describe("the list view's row delete", () => {
         const row = (await screen.findByText("logo.png")).closest("tr");
         expect(row).not.toBeNull();
 
-        fireEvent.click(within(row as HTMLElement).getByRole("button"));
+        fireEvent.click(within(row as HTMLElement).getByRole("button", { name: /Delete/ }));
 
         const prompt = await screen.findByText(/Are you sure you want to delete “logo.png”/);
         expect(defaultSource.deleteObject).not.toHaveBeenCalled();

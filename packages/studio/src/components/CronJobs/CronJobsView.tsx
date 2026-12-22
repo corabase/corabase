@@ -530,18 +530,11 @@ function LogRow({ log }: { log: CronJobLogEntry }) {
     const toggle = () => setExpanded(open => !open);
     return (
         <div className="px-5 py-2.5 hover:bg-surface-hover transition-colors">
-            <div
-                role="button"
-                tabIndex={0}
+            <button
+                type="button"
                 aria-expanded={expanded}
-                className="flex items-center gap-3 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="flex w-full items-center gap-3 text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 onClick={toggle}
-                onKeyDown={e => {
-                    if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        toggle();
-                    }
-                }}
             >
                 {log.success
                     ? <CheckCircleIcon size={iconSize.smallest} className="text-emerald-500 shrink-0"/>
@@ -554,7 +547,7 @@ function LogRow({ log }: { log: CronJobLogEntry }) {
                     <Typography variant="caption" className="font-mono text-xs">{formatDuration(log.durationMs)}</Typography>
                     <ChevronDownIcon size={iconSize.smallest} className={cls("transition-transform text-text-secondary dark:text-text-secondary-dark", expanded && "rotate-180")}/>
                 </div>
-            </div>
+            </button>
             {expanded && (
                 <div className="mt-2 ml-6 space-y-2">
                     {log.error && (

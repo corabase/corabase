@@ -181,8 +181,9 @@ describe("a run's result", () => {
         render(<CronJobsView/>);
         fireEvent.click(await screen.findByText("Nightly sync"));
         const row = await screen.findByRole("button", { expanded: false });
-        // A control, so it opens from the keyboard as well as the mouse.
-        fireEvent.keyDown(row, { key: "Enter" });
+        // A button, so it opens from the keyboard as well as the mouse.
+        expect(row.tagName).toBe("BUTTON");
+        fireEvent.click(row);
         expect(row.getAttribute("aria-expanded")).toBe("true");
         return row;
     }
