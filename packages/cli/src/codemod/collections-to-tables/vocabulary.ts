@@ -27,7 +27,7 @@ export const COLLECTION_ADMIN_DESTINATIONS: Readonly<Record<string, Destination>
     additionalFields: "additionalFields",
     alwaysApplyDefaultValues: "alwaysApplyDefaultValues",
     browserCallbacks: "browserCallbacks",
-    components: "components",
+    components: "slots",
     customViews: "customViews",
     defaultEntityAction: "defaultRowAction",
     defaultRowAction: "defaultRowAction",
@@ -69,6 +69,7 @@ export const COLLECTION_ADMIN_DESTINATIONS: Readonly<Record<string, Destination>
     selectionController: "selectionController",
     selectionEnabled: "selectionEnabled",
     sideDialogWidth: "sideDialogWidth",
+    slots: "slots",
     sort: "sort"
 };
 

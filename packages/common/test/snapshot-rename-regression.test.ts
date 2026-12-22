@@ -86,8 +86,8 @@ hasFiles: true });
 
     it("the scanner reports matches when the pattern is present", () => {
         // A scanner that always returned [] would pass every test in this file.
-        // "Entity" is the noun the rename settled on, so it is everywhere.
-        expect(scanFiles(PACKAGE_SRC_DIRS, /\bEntity\b/).length).toBeGreaterThan(100);
+        // "AdminRow" is the view model the whole panel draws (1.0), so it is everywhere.
+        expect(scanFiles(PACKAGE_SRC_DIRS, /\bAdminRow\b/).length).toBeGreaterThan(50);
     });
 });
 

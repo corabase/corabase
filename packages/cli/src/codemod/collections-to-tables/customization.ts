@@ -38,6 +38,7 @@ import type { CollectionEntry, PlanContext } from "./plan-context";
 import { note, planFile, refuse, relativeToRoot } from "./plan-context";
 import { printValue, RawSource } from "./print-js";
 import type { TableName } from "./backend";
+import { rewriteSlotsInSource } from "../slots";
 import { own } from "./own";
 
 /** The keys whose string value is a component path (the Vite plugin's `LAZY_COMPONENT_KEYS`). */
@@ -876,7 +877,17 @@ function printModule(plan: PlanContext, builder: Builder, options: Record<string
         return undefined;
     }
     const call = `export const ${identifier} = customizeTable<typeof ${name.identifier}>(${JSON.stringify(entry.collection.slug)}, ${body});`;
-    return `${[imports.join("\n"), ...statements, call].join("\n\n")}\n`;
+    // `slots` still holds the collection's override map as it was written: the rewrite `cora upgrade` runs makes it a list.
+    const printed = `${[imports.join("\n"), ...statements, call].join("\n\n")}\n`;
+    const slots = rewriteSlotsInSource(printed, path.basename(file), plan.ast.tsm);
+    for (const leftover of slots.leftovers) {
+        plan.manualSteps.push({
+            title: `Move a component of ${name.table} to its slot by hand`,
+            detail: `Line ${leftover.line}: ${leftover.message}`,
+            file: relativeToRoot(plan, file)
+        });
+    }
+    return slots.text;
 }
 
 /**

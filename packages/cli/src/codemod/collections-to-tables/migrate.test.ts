@@ -228,6 +228,24 @@ describe("what the blog fixture says about routing", () => {
     }, 120_000);
 });
 
+describe("a collection's component overrides", () => {
+    it("come out as slots, which is what customizeTable takes", async () => {
+        const dir = materialize("blog");
+        const posts = path.join(dir, "config", "collections", "posts.ts");
+        const source = fs.readFileSync(posts, "utf8");
+        const at = source.search(/^ {4}admin: \{\n/m);
+        expect(at).toBeGreaterThan(-1);
+        const open = source.indexOf("{\n", at) + 2;
+        fs.writeFileSync(posts, `import MyForm from "../../frontend/src/MarkdownField";\n${source.slice(0, open)}        components: { "Entity.Form": { Component: MyForm, wrap: true } },\n${source.slice(open)}`);
+        const report = await run(dir, { dryRun: true });
+        expect(report.refusals).toEqual([]);
+        const content = report.files.find(file => file.path === "frontend/src/cms/posts.tsx")?.content ?? "";
+        expect(content).toMatch(/slots: \[\s*\{ slot: "row\.form", Component: MyForm \}\s*\]/);
+        expect(content).not.toContain("components:");
+        expect(content).not.toContain("Entity.Form");
+    }, 120_000);
+});
+
 describe("a backend tsconfig that reached ../config without a rootDir", () => {
     it("moves the emit path too: tsc's implicit root was the project, it is backend/ once ../config is gone", async () => {
         const dir = materialize("blog");
