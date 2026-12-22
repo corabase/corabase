@@ -29,6 +29,7 @@ import {
     pinsNotInstalled,
     planUpgrade,
     rewriteLegacyImports,
+    rewriteRemovedNames,
     rewriteRowNames,
     rewriteSlots,
     rewriteLegacyRuntimeImage,
@@ -38,9 +39,11 @@ import {
     type ChangedPin,
     type LegacyCommandLine,
     type LegacyRuntimeVersionPin,
+    type NameLeftoverInFile,
     type OverrideFinding,
     type SkippedSpec,
     type SlotLeftoverInFile,
+    type SourceDrafts,
     type UnreadableFile,
     type UpgradePlan
 } from "../upgrade";
@@ -112,6 +115,14 @@ ${chalk.bold("What it changes")}
   rowActions render prop (renderRowActions), the slot names (row.actions,
   field.before, field.after), the same names in the agent instruction files, and
   the keys of frontend/src/cms/ui-config.json.
+  Moving to 0.43 or later, what 0.43 removed is renamed too: every export of a
+  @corabase package that has a new name (createRebaseClient is
+  createCorabaseClient, the rebase singleton is corabase), \`rebase\` on a
+  function's or cron job's context, the Postgres factories' positional arguments,
+  and the props and options with a new name. A name is read by what it is imported
+  from: one of your own that starts with Rebase stays. What has no new name is
+  listed by file and line with what to write, and the project does not build
+  until you have done it.
 
 ${chalk.bold("Agent skills")}
   Once installed, the skills this project has from \`cora skills install\`
@@ -154,6 +165,10 @@ export interface UpgradeResult {
     skills: SkillsRefresh | null;
     /** The legacy-named project files (`.rebase/`, `rebase.resources.json`, ...) renamed, or left and why. */
     projectFiles: ProjectFileRename[];
+    /** The files whose names and arguments 0.43 removed (`createRebaseClient`, `ctx.rebase`, …) are now today's. */
+    removedNames: string[];
+    /** What 0.43 removed and nothing replaces one for one, by file and line: each is the project's to finish by hand. */
+    nameLeftovers: NameLeftoverInFile[];
     /** The files whose admin names renamed for 1.0 (`RecordForm`, `entityActions`, …) now say Row. */
     rowNames: string[];
     /** The files whose overrides and element props (`components`, `appBar`, `homePage`, …) are now slots. */
@@ -367,24 +382,17 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
     if (!dryRun) applyUpgradePlan(plan);
     // The packages were renamed from @rebasepro to @corabase: the project's own
     // imports follow its pins, or it would import packages it no longer installs.
-    const rewrittenImports = rewriteLegacyImports(projectRoot, dryRun);
+    // A dry run writes nothing, so each pass hands the next one its text here.
+    const drafts: SourceDrafts = new Map();
+    const rewrittenImports = rewriteLegacyImports(projectRoot, dryRun, undefined, drafts);
     if (!json && rewrittenImports.length > 0) {
         console.log(chalk.gray(`  ${dryRun ? "Would rewrite" : "Rewrote"} @rebasepro imports, legacy file names and agent instructions to their Corabase names in ${rewrittenImports.length} file${rewrittenImports.length === 1 ? "" : "s"}.`));
     }
-    // 1.0 renamed the admin's Entity and Record names to Row (`RecordForm` is
-    // `RowForm`, `entityActions` is `rowActions`): the project's own code
-    // follows, or it stops typechecking on the release it now pins.
-    const rowNames = await rewriteRowNames(projectRoot, dryRun);
-    if (!json && rowNames.length > 0) {
-        console.log(chalk.gray(`  ${dryRun ? "Would rename" : "Renamed"} the admin's Entity and Record names to their 1.0 Row names in ${rowNames.length} file${rowNames.length === 1 ? "" : "s"}.`));
-    }
-    // 1.0 has one way to put a component in a place, slots: the overrides
-    // (`components`) and element props (`appBar`, `homePage`, `loginView`)
-    // are slot contributions now.
-    const slotRewrite = await rewriteSlots(projectRoot, dryRun);
-    if (!json && slotRewrite.changed.length > 0) {
-        console.log(chalk.gray(`  ${dryRun ? "Would write" : "Wrote"} the overrides and element props as slots in ${slotRewrite.changed.length} file${slotRewrite.changed.length === 1 ? "" : "s"}.`));
-    }
+    // The names below exist from 0.43 on: a move to an older release keeps its own.
+    const source = isDowngrade(NAMES_CHANGED_SINCE, plan.target)
+        ? NOTHING_REWRITTEN
+        : await rewriteSource(projectRoot, dryRun, drafts, plan.changed.some(pin => isDowngrade(NAMES_CHANGED_SINCE, pin.from)));
+    if (!json) for (const line of sourceLines(source, dryRun)) console.log(chalk.gray(line));
     // The runtime image is published as corabase/server: the project's compose
     // file, Dockerfile and the like follow, or they pull a repository that is gone.
     const runtimeImage = rewriteLegacyRuntimeImage(projectRoot, dryRun);
@@ -460,9 +468,7 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         wouldRefuse: dryRun ? downgradeRefusal : null,
         skills,
         projectFiles,
-        rowNames,
-        slots: slotRewrite.changed,
-        slotLeftovers: slotRewrite.leftovers,
+        ...source,
         runtimeImage,
         legacyCommands,
         runtimeVersionPins
@@ -478,12 +484,14 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         return;
     }
 
+    const leftovers = [...source.nameLeftovers, ...source.slotLeftovers];
     printOutcome(plan, {
         dryRun, wrote, installed, installLine, owedInstall, cloud,
         wouldRefuse: dryRun ? downgradeRefusal : null,
-        migrateFirst: legacyNotice.length > 0
+        migrateFirst: legacyNotice.length > 0,
+        leftovers: leftovers.length
     });
-    const commandsNotice = [...legacyCommandsNotice(legacyCommands), ...runtimeVersionPinsNotice(runtimeVersionPins, plan.target), ...slotLeftoversNotice(slotRewrite.leftovers)];
+    const commandsNotice = [...legacyCommandsNotice(legacyCommands), ...runtimeVersionPinsNotice(runtimeVersionPins, plan.target)];
     if (commandsNotice.length > 0) {
         for (const line of commandsNotice) console.log(chalk.yellow(line));
         console.log("");
@@ -501,6 +509,51 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
         for (const line of databaseNotice) console.log(chalk.yellow(line));
         console.log("");
     }
+    // Last, because the last line is the one acted on: with places left in the
+    // source, that is to finish them, and only then to build.
+    if (leftovers.length > 0) {
+        for (const line of leftoversNotice(leftovers)) console.log(chalk.yellow(line));
+        console.log(chalk.yellow(dryRun
+            ? "  A real run leaves them to you too."
+            : `  When they are done: ${nextStepsLine({
+                cloud,
+                migrateFirst: legacyNotice.length > 0,
+                install: (wrote || owedInstall.length > 0) && !installed ? installLine : undefined
+            }).replace(/^Then /, "")}`));
+        console.log("");
+    }
+}
+
+/** The release that removed the old names: a project moving to it, or past it, has them renamed. Its prereleases included. */
+const NAMES_CHANGED_SINCE = "0.43.0-0";
+
+/** What the rewrites of the project's own source did, as {@link UpgradeResult} carries it. */
+type SourceRewrite = Pick<UpgradeResult, "removedNames" | "nameLeftovers" | "rowNames" | "slots" | "slotLeftovers">;
+const NOTHING_REWRITTEN: SourceRewrite = { removedNames: [], nameLeftovers: [], rowNames: [], slots: [], slotLeftovers: [] };
+
+/**
+ * Bring the project's own source to the names and shapes of 0.43, in order:
+ * what 0.43 removed, the admin's options and slot names (Entity and Record are
+ * Row), then the overrides and element props, which are slots.
+ */
+async function rewriteSource(projectRoot: string, dryRun: boolean, drafts: SourceDrafts, positional: boolean): Promise<SourceRewrite> {
+    const removed = await rewriteRemovedNames(projectRoot, { dryRun, drafts, positional });
+    const rowNames = await rewriteRowNames(projectRoot, dryRun, undefined, drafts);
+    const slots = await rewriteSlots(projectRoot, dryRun, undefined, drafts);
+    // Read again from the finished files, so the lines are the ones the reader opens.
+    const left = removed.leftovers.length === 0
+        ? removed
+        : await rewriteRemovedNames(projectRoot, { dryRun: true, drafts: new Map(drafts), positional: false });
+    return { removedNames: removed.changed, nameLeftovers: left.leftovers, rowNames, slots: slots.changed, slotLeftovers: slots.leftovers };
+}
+
+function sourceLines(source: SourceRewrite, dryRun: boolean): string[] {
+    const files = (names: readonly string[]): string => `${names.length} file${names.length === 1 ? "" : "s"}`;
+    return [
+        ...(source.removedNames.length > 0 ? [`  ${dryRun ? "Would rename" : "Renamed"} what 0.43 removed (the Rebase names, moved and renamed exports, positional arguments) in ${files(source.removedNames)}.`] : []),
+        ...(source.rowNames.length > 0 ? [`  ${dryRun ? "Would rename" : "Renamed"} the admin's Entity and Record names to their 1.0 Row names in ${files(source.rowNames)}.`] : []),
+        ...(source.slots.length > 0 ? [`  ${dryRun ? "Would write" : "Wrote"} the overrides and element props as slots in ${files(source.slots)}.`] : [])
+    ];
 }
 
 /**
@@ -563,11 +616,11 @@ export function skillsRefreshNotice(skills: SkillsRefresh | null): string[] {
     }
 }
 
-/** What the slots rewrite left for the project, one line each; nothing when it left nothing. */
-export function slotLeftoversNotice(leftovers: readonly SlotLeftoverInFile[]): string[] {
+/** What the rewrites left for the project, one line each; nothing when they left nothing. */
+export function leftoversNotice(leftovers: readonly NameLeftoverInFile[]): string[] {
     if (leftovers.length === 0) return [];
     return [
-        `  ${leftovers.length} place${leftovers.length === 1 ? "" : "s"} to finish by hand for 1.0's slots:`,
+        `⚠ ${leftovers.length} place${leftovers.length === 1 ? "" : "s"} in your source to finish by hand. The project may not build until ${leftovers.length === 1 ? "it is" : "they are"} done:`,
         ...leftovers.map(({ file, line, message }) => `    ${file}:${line}  ${message}`)
     ];
 }
@@ -716,8 +769,14 @@ function printOutcome(
         wouldRefuse: UpgradeRefusal | null;
         /** The project must run the collections codemod before it builds: see {@link legacyLayoutNotice}. */
         migrateFirst?: boolean;
+        /** How many places the rewrites left in the project's source. Not a success yet, and the closing notice has the next step. */
+        leftovers: number;
     }
 ): void {
+    // A tick is for a project that is ready to build.
+    const done = (sentence: string): string => outcome.leftovers === 0
+        ? chalk.green(`✓ ${sentence}`)
+        : chalk.yellow(`⚠ ${sentence} Your source is not finished: see the end of this output.`);
     const moved = plan.changed.length + plan.overrides.filter(o => o.action !== "kept-local").length;
     // What the project is not moved off by this command: every pin it left
     // alone, and every local override that wins over the pins it did move.
@@ -730,9 +789,9 @@ function printOutcome(
     if (!outcome.dryRun && !outcome.wrote && outcome.owedInstall.length > 0) {
         const packages = outcome.owedInstall.length;
         if (outcome.installed) {
-            console.log(chalk.green(
-                `✓ The pins were already on ${plan.target}; installed the ${packages} package${packages === 1 ? "" : "s"} an earlier run had not.`));
-            console.log(chalk.gray(`  ${nextStepsLine({ cloud: outcome.cloud, migrateFirst: outcome.migrateFirst === true })}`));
+            console.log(done(
+                `The pins were already on ${plan.target}; installed the ${packages} package${packages === 1 ? "" : "s"} an earlier run had not.`));
+            if (outcome.leftovers === 0) console.log(chalk.gray(`  ${nextStepsLine({ cloud: outcome.cloud, migrateFirst: outcome.migrateFirst === true })}`));
         } else {
             console.log(chalk.yellow(
                 `⚠ The pins are on ${plan.target}, but node_modules is not: ${outcome.owedInstall.join(", ")} ${packages === 1 ? "is" : "are"} missing or older.`));
@@ -748,8 +807,8 @@ function printOutcome(
     // resolve to, and saying otherwise is the one sentence it must not print.
     if (moved === 0 && leftAlone > 0) {
         if (plan.unchanged > 0) {
-            console.log(chalk.green(
-                `✓ Every pin this can move is already on ${plan.target}; ${entries(leftAlone)} ${leftAlone === 1 ? "was" : "were"} left alone, above.`));
+            console.log(done(
+                `Every pin this can move is already on ${plan.target}; ${entries(leftAlone)} ${leftAlone === 1 ? "was" : "were"} left alone, above.`));
         } else if (outcome.dryRun) {
             console.log(chalk.yellow(
                 `  Nothing to move to ${plan.target}: ${entries(leftAlone)} ${leftAlone === 1 ? "is" : "are"} left alone, above.`));
@@ -775,19 +834,19 @@ function printOutcome(
     }
 
     if (!outcome.wrote) {
-        console.log(chalk.green(`✓ This project is already on ${plan.target}.`));
+        console.log(done(`This project is already on ${plan.target}.`));
         console.log("");
         return;
     }
 
     const files = plan.writes.length;
-    console.log(chalk.green(
-        `✓ Moved ${moved} entr${moved === 1 ? "y" : "ies"} in ${files} file${files === 1 ? "" : "s"} to ${plan.target}` +
+    console.log(done(
+        `Moved ${moved} entr${moved === 1 ? "y" : "ies"} in ${files} file${files === 1 ? "" : "s"} to ${plan.target}` +
             `${outcome.installed ? " and installed" : ""}.`
     ));
     // The notice printed after this names the step between; this line must not
     // contradict it with "build" as the next thing to type.
-    console.log(chalk.gray(`  ${nextStepsLine({
+    if (outcome.leftovers === 0) console.log(chalk.gray(`  ${nextStepsLine({
         cloud: outcome.cloud,
         migrateFirst: outcome.migrateFirst === true,
         install: outcome.installed ? undefined : outcome.installLine

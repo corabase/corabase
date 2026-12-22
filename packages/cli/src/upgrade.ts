@@ -34,6 +34,9 @@ import { isDeepStrictEqual } from "util";
 import { getPMCommands } from "./utils/package-manager";
 import { upgradeUiTablePreferences } from "@corabase/types";
 import { rewriteRowNamesInProse, rewriteRowNamesInSource, type TsMorph } from "./codemod/row-names";
+import { rewriteRemovedMembers } from "./codemod/removed-members";
+import { rewriteRemovedExports, rewriteRemovedNamesInProse } from "./codemod/removed-names";
+import { rewriteSlotWrappers } from "./codemod/slot-wrappers";
 import { rewriteSlotsInProse, rewriteSlotsInSource } from "./codemod/slots";
 
 /** The dependency blocks a pin is moved in. `peerDependencies` is not one. */
@@ -1640,6 +1643,18 @@ export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false, g
 }
 
 /**
+ * What the passes of a dry run have written so far, by full path: nothing goes
+ * to disk, and the next pass still reads what the one before it would have
+ * left there, so the run reports what a real one does.
+ */
+export type SourceDrafts = Map<string, string>;
+
+function writeSource(full: string, text: string, dryRun: boolean, drafts: SourceDrafts): void {
+    if (dryRun) drafts.set(full, text);
+    else fs.writeFileSync(full, text);
+}
+
+/**
  * Rewrite every `@rebasepro/…` specifier in the project's own source to
  * `@corabase/…`: the packages were renamed with Corabase (2026-11-30), and an
  * upgrade that moved the pins but left the imports would leave the project
@@ -1656,14 +1671,14 @@ export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false, g
  * Returns the files changed (or that would change, under `dryRun`), relative
  * to the project root with forward slashes.
  */
-export function rewriteLegacyImports(projectRoot: string, dryRun = false, git: GitRunner = runGit): string[] {
+export function rewriteLegacyImports(projectRoot: string, dryRun = false, git: GitRunner = runGit, drafts: SourceDrafts = new Map()): string[] {
     const changed: string[] = [];
     walkProjectSource(projectRoot, git, (full, name, dir) => {
         const instructions = isAgentInstructions(name, dir);
         if (!(instructions || IMPORT_SOURCE.test(name) || COMPILER_CONFIG.test(name))) return;
         let text: string;
         try {
-            text = fs.readFileSync(full, "utf8");
+            text = drafts.get(full) ?? fs.readFileSync(full, "utf8");
         } catch {
             return;
         }
@@ -1672,7 +1687,7 @@ export function rewriteLegacyImports(projectRoot: string, dryRun = false, git: G
             ? renameProjectFilesInProse(text.replace(LEGACY_SCOPE_IN_PROSE, "@corabase"))
             : renameProjectFileLiterals(text.replace(LEGACY_SPECIFIER, (_match, quote: string | undefined, segment: string | undefined) => `${quote ?? segment ?? ""}@corabase${quote ? "/" : ""}`));
         if (next === text) return;
-        if (!dryRun) fs.writeFileSync(full, next);
+        writeSource(full, next, dryRun, drafts);
         changed.push(relativeTo(projectRoot, full));
     });
     return changed.sort();
@@ -1680,6 +1695,8 @@ export function rewriteLegacyImports(projectRoot: string, dryRun = false, git: G
 
 /** The source files the Row rename reads: what ts-morph parses. */
 const ROW_NAMES_SOURCE = /\.(?:[cm]?[jt]sx?)$/;
+/** The component formats whose imports are read, and reported, but not rewritten. */
+const COMPONENT_SOURCE = /\.(?:vue|svelte|astro)$/;
 
 /**
  * Rewrite the admin names renamed for 1.0 (Entity and Record became Row) in
@@ -1698,7 +1715,7 @@ const ROW_NAMES_SOURCE = /\.(?:[cm]?[jt]sx?)$/;
  * Returns the files changed (or that would change, under `dryRun`), relative
  * to the project root with forward slashes.
  */
-export async function rewriteRowNames(projectRoot: string, dryRun = false, git: GitRunner = runGit): Promise<string[]> {
+export async function rewriteRowNames(projectRoot: string, dryRun = false, git: GitRunner = runGit, drafts: SourceDrafts = new Map()): Promise<string[]> {
     const candidates: { full: string; kind: "source" | "prose" | "preferences" }[] = [];
     walkProjectSource(projectRoot, git, (full, name, dir) => {
         if (isAgentInstructions(name, dir)) candidates.push({ full, kind: "prose" });
@@ -1710,7 +1727,7 @@ export async function rewriteRowNames(projectRoot: string, dryRun = false, git: 
     for (const { full, kind } of candidates) {
         let text: string;
         try {
-            text = fs.readFileSync(full, "utf8");
+            text = drafts.get(full) ?? fs.readFileSync(full, "utf8");
         } catch {
             continue;
         }
@@ -1729,17 +1746,100 @@ export async function rewriteRowNames(projectRoot: string, dryRun = false, git: 
             next = upgradeUiConfigFile(text);
         }
         if (next === text) continue;
-        if (!dryRun) fs.writeFileSync(full, next);
+        writeSource(full, next, dryRun, drafts);
         changed.push(relativeTo(projectRoot, full));
     }
     return changed.sort();
 }
 
-/** Something the slots rewrite left for the project: where, and what to do. */
-export interface SlotLeftoverInFile {
+/** Something a rewrite left for the project: where, and what to do. */
+export interface NameLeftoverInFile {
     file: string;
     line: number;
     message: string;
+}
+
+/** The same, of the slots rewrite. */
+export type SlotLeftoverInFile = NameLeftoverInFile;
+
+/** A rewrite of the names 0.43 removed: the files it changed, and what it left by file and line. */
+export interface RemovedNamesRewrite {
+    changed: string[];
+    leftovers: NameLeftoverInFile[];
+}
+
+/** The project's source as the passes that read across files take it (path from the root → text), and the instruction files. */
+function readProjectSource(projectRoot: string, git: GitRunner, drafts: SourceDrafts): { source: Map<string, string>; prose: Map<string, string> } {
+    const source = new Map<string, string>();
+    const prose = new Map<string, string>();
+    walkProjectSource(projectRoot, git, (full, name, dir) => {
+        const instructions = isAgentInstructions(name, dir);
+        if (!instructions && !ROW_NAMES_SOURCE.test(name) && !COMPONENT_SOURCE.test(name)) return;
+        try {
+            (instructions ? prose : source).set(relativeTo(projectRoot, full), drafts.get(full) ?? fs.readFileSync(full, "utf8"));
+        } catch {
+            // Unreadable: left as it is, like every other pass leaves it.
+        }
+    });
+    return { source, prose };
+}
+
+/**
+ * Rewrite what 0.43 removed in the project's own source: the exports a file
+ * imports ({@link rewriteRemovedExports}: `createRebaseClient`, the `rebase`
+ * singleton, `EntityFormPanel`), then the members and arguments
+ * ({@link rewriteRemovedMembers}: `ctx.rebase`, a factory's positional
+ * arguments, `entityId`). The agent instruction files take the names as words.
+ *
+ * `positional` says the project comes from a release whose factories still
+ * took positional arguments.
+ *
+ * Returns the files changed (or that would change, under `dryRun`) and what is
+ * left for the project, relative to the project root with forward slashes.
+ */
+export async function rewriteRemovedNames(
+    projectRoot: string,
+    { dryRun = false, git = runGit, drafts = new Map(), positional = true }: { dryRun?: boolean; git?: GitRunner; drafts?: SourceDrafts; positional?: boolean } = {}
+): Promise<RemovedNamesRewrite> {
+    const { source, prose } = readProjectSource(projectRoot, git, drafts);
+    const changed = new Set<string>();
+    const write = (file: string, text: string): void => {
+        writeSource(path.join(projectRoot, file), text, dryRun, drafts);
+        changed.add(file);
+    };
+    for (const [file, text] of prose) {
+        const next = rewriteRemovedNamesInProse(text);
+        if (next !== text) write(file, next);
+    }
+    const leftovers: NameLeftoverInFile[] = [];
+    if ([...source.values()].some(text => text.includes("@corabase/"))) {
+        const tsm = await import("ts-morph");
+        for (const pass of [rewriteRemovedExports, (files: ReadonlyMap<string, string>) => rewriteRemovedMembers(files, tsm, { positional })]) {
+            const result = pass(source, tsm);
+            for (const [file, text] of result.texts) {
+                source.set(file, text);
+                write(file, text);
+            }
+            for (const [file, found] of result.leftovers) for (const leftover of found) leftovers.push({ file, ...leftover });
+        }
+    }
+    leftovers.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+    return { changed: [...changed].sort(), leftovers };
+}
+
+/**
+ * Type the wrappers {@link rewriteSlots} just put in slots as the slot hands
+ * them their props ({@link rewriteSlotWrappers}); what it cannot is left.
+ */
+async function typeSlotWrappers(projectRoot: string, dryRun: boolean, git: GitRunner, drafts: SourceDrafts): Promise<RemovedNamesRewrite> {
+    const { source } = readProjectSource(projectRoot, git, drafts);
+    if (![...source.values()].some(text => text.includes("OriginalComponent"))) return { changed: [], leftovers: [] };
+    const result = rewriteSlotWrappers(source, await import("ts-morph"));
+    for (const [file, text] of result.texts) writeSource(path.join(projectRoot, file), text, dryRun, drafts);
+    return {
+        changed: [...result.texts.keys()],
+        leftovers: [...result.leftovers].flatMap(([file, found]) => found.map(leftover => ({ file, ...leftover })))
+    };
 }
 
 /**
@@ -1747,13 +1847,14 @@ export interface SlotLeftoverInFile {
  * way 1.0 keeps ({@link rewriteSlotsInSource}): override maps become slot
  * lists, `components` becomes `slots`, the element props (`appBar`,
  * `homePage`, `loginView`, …) move into `<Corabase slots>`, and
- * `useComponentOverride` is `useSlotComponent`. The agent instruction files
- * follow ({@link rewriteSlotsInProse}).
+ * `useComponentOverride` is `useSlotComponent`. A wrapper that typed the part it
+ * wraps by hand takes the slot's own props ({@link rewriteSlotWrappers}). The
+ * agent instruction files follow ({@link rewriteSlotsInProse}).
  *
  * Returns the files changed (or that would change, under `dryRun`) and what
  * was left for the project, relative to the project root with forward slashes.
  */
-export async function rewriteSlots(projectRoot: string, dryRun = false, git: GitRunner = runGit): Promise<{ changed: string[]; leftovers: SlotLeftoverInFile[] }> {
+export async function rewriteSlots(projectRoot: string, dryRun = false, git: GitRunner = runGit, drafts: SourceDrafts = new Map()): Promise<{ changed: string[]; leftovers: SlotLeftoverInFile[] }> {
     const candidates: { full: string; kind: "source" | "prose" }[] = [];
     walkProjectSource(projectRoot, git, (full, name, dir) => {
         if (isAgentInstructions(name, dir)) candidates.push({ full, kind: "prose" });
@@ -1765,7 +1866,7 @@ export async function rewriteSlots(projectRoot: string, dryRun = false, git: Git
     for (const { full, kind } of candidates) {
         let text: string;
         try {
-            text = fs.readFileSync(full, "utf8");
+            text = drafts.get(full) ?? fs.readFileSync(full, "utf8");
         } catch {
             continue;
         }
@@ -1784,11 +1885,13 @@ export async function rewriteSlots(projectRoot: string, dryRun = false, git: Git
             next = rewriteSlotsInProse(text);
         }
         if (next === text) continue;
-        if (!dryRun) fs.writeFileSync(full, next);
+        writeSource(full, next, dryRun, drafts);
         changed.push(relativeTo(projectRoot, full));
     }
+    const wrappers = await typeSlotWrappers(projectRoot, dryRun, git, drafts);
+    leftovers.push(...wrappers.leftovers);
     leftovers.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-    return { changed: changed.sort(), leftovers };
+    return { changed: [...new Set([...changed, ...wrappers.changed])].sort(), leftovers };
 }
 
 /** A `ui-config.json` (`{ tables: { <slug>: preferences } }`) with every table's preferences upgraded; the text as it was when nothing changes or it is not that file. */

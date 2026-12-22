@@ -116,7 +116,7 @@ describe("cora upgrade --json", () => {
         expect(await run(["--to", "0.21.0", "--no-install", "--json"], fake)).toBe(0);
 
         const doc = JSON.parse(stdout.join("\n"));
-        expect(Object.keys(doc)).toEqual(["target", "changed", "skipped", "overrides", "unreadable", "installed", "dryRun", "wouldRefuse", "skills", "projectFiles", "rowNames", "slots", "slotLeftovers", "runtimeImage", "legacyCommands", "runtimeVersionPins"]);
+        expect(Object.keys(doc)).toEqual(["target", "changed", "skipped", "overrides", "unreadable", "installed", "dryRun", "wouldRefuse", "skills", "projectFiles", "removedNames", "nameLeftovers", "rowNames", "slots", "slotLeftovers", "runtimeImage", "legacyCommands", "runtimeVersionPins"]);
         expect(doc).toMatchObject({ target: "0.21.0", installed: false, dryRun: false, wouldRefuse: null });
         expect(doc.changed).toEqual([
             { file: "backend/package.json", name: "@corabase/server", field: "dependencies", from: "^0.19.1", to: "^0.21.0" },
@@ -928,5 +928,70 @@ describe("cora upgrade refreshes the project's agent skills", () => {
 
         expect(read("package.json")).toContain("0.21.0");
         expect(stdout.join("\n")).toContain("were not refreshed. Run `cora skills install`");
+    });
+});
+
+describe("the names 0.43 removed", () => {
+    /** A project on 0.42 whose hello function reads `ctx.rebase`. */
+    function onRebaseNames(extra = ""): void {
+        project();
+        write("package.json", JSON.stringify({ devDependencies: { "@corabase/cli": "0.42.0" } }, null, 2) + "\n");
+        write("backend/package.json", JSON.stringify({ dependencies: { "@corabase/server": "^0.42.0" } }, null, 2) + "\n");
+        write("pnpm-workspace.yaml", "packages:\n  - backend\n");
+        write("backend/functions/hello.ts", `import { defineFunction } from "@corabase/server";\n${extra}export default defineFunction((app, { rebase }) => { rebase.data; });\n`);
+    }
+
+    it("follow the pins, and the run ends in the next step when nothing is left", async () => {
+        onRebaseNames();
+        expect(await run(["--to", "0.43.0"], io())).toBe(0);
+
+        expect(read("backend/functions/hello.ts")).toContain("(app, { corabase }) => { corabase.data; }");
+        const text = stdout.join("\n");
+        expect(text).toContain("Renamed what 0.43 removed");
+        expect(text).toContain("✓ Moved 2 entries");
+        expect(text).toContain("Then build and deploy it the way this project does.");
+    });
+
+    it("are listed last, with no tick, when one is left to the project", async () => {
+        onRebaseNames("import { callerScopes } from \"@corabase/server\";\n");
+        expect(await run(["--to", "0.43.0"], io())).toBe(0);
+
+        const text = stdout.join("\n");
+        expect(text).not.toContain("✓");
+        expect(text).toContain("⚠ Moved 2 entries");
+        const end = stdout.filter(line => line !== "").slice(-3).join("\n");
+        expect(end).toContain("1 place in your source to finish by hand");
+        expect(end).toContain("backend/functions/hello.ts:2  `callerScopes` is no longer exported by `@corabase/server`: write `getScopes(c) ?? []`");
+        expect(end).toContain("When they are done: build and deploy it the way this project does.");
+
+        // The next run, with nothing to move, still does not say the project is ready.
+        installedPackages("0.43.0");
+        stdout = [];
+        expect(await run(["--to", "0.43.0"], io())).toBe(0);
+        expect(stdout.join("\n")).not.toContain("✓");
+        expect(stdout.join("\n")).toContain("hello.ts:2");
+    });
+
+    it("are reported the same by a dry run, which writes nothing", async () => {
+        onRebaseNames("import { callerScopes, rebase as db } from \"@rebasepro/server\";\ndb.data;\n");
+        const before = read("backend/functions/hello.ts");
+        expect(await run(["--to", "0.43.0", "--dry-run", "--json"], io())).toBe(0);
+        const dry = JSON.parse(stdout.join("\n"));
+        expect(read("backend/functions/hello.ts")).toBe(before);
+
+        stdout = [];
+        expect(await run(["--to", "0.43.0", "--no-install", "--json"], io())).toBe(0);
+        const real = JSON.parse(stdout.join("\n"));
+        expect(dry.removedNames).toEqual(["backend/functions/hello.ts"]);
+        expect(dry.nameLeftovers).toHaveLength(1);
+        for (const key of ["removedNames", "nameLeftovers", "rowNames", "slots", "slotLeftovers"]) expect(dry[key]).toEqual(real[key]);
+    });
+
+    it("stay as they are on a move to a release that still has them", async () => {
+        onRebaseNames();
+        write("frontend/src/a.tsx", "import { RecordForm } from \"@corabase/cms\";\nexport const A = RecordForm;\n");
+        expect(await run(["--to", "0.42.1", "--json"], io())).toBe(0);
+        expect(read("backend/functions/hello.ts")).toContain("{ rebase }");
+        expect(read("frontend/src/a.tsx")).toContain("RecordForm");
     });
 });

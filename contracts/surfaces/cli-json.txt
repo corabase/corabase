@@ -222,8 +222,10 @@ cora upgrade changed[].to string
 cora upgrade dryRun boolean
 cora upgrade installed boolean
 cora upgrade legacyCommands array
+cora upgrade nameLeftovers array
 cora upgrade overrides array
 cora upgrade projectFiles array
+cora upgrade removedNames array
 cora upgrade rowNames array
 cora upgrade runtimeImage array
 cora upgrade runtimeVersionPins array
