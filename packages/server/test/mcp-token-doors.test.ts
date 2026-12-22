@@ -11,7 +11,6 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { createServer } from "node:http";
-import path from "node:path";
 import { Hono } from "hono";
 import type { DataDriver } from "@corabase/types";
 import type { HonoEnv } from "../src/api/types";
@@ -30,17 +29,21 @@ beforeAll(async () => {
         // Never listened on: the backend only attaches its websocket to it.
         server: createServer(),
         ...tablesFrom([{ name: "jobs", slug: "jobs", table: "jobs", properties: { id: { name: "ID", type: "string", isId: "uuid" } } }]),
-        functionsDir: path.join(__dirname, "fixtures", "functions"),
+        // As a value: a file would be loaded through `import()`, which fails now
+        // and then in a jest worker that other suites have used, and this is not
+        // about loading.
+        functions: { reviews: new Hono<HonoEnv>().get("/hello", c => c.text("hello")) },
         cronPersistence: false,
         auth: { jwtSecret: "mcp-token-doors-test-secret-1234567890" },
         bootstrappers: [{
             type: "fake",
             isDefault: true,
             initializeDriver: async () => {
-                const driver: DataDriver = fakeDataDriver({
+                const driver: DataDriver = Object.assign(fakeDataDriver({
                     fetchCollection: async () => [],
                     count: async () => 0,
-                    admin: { executeSql: async () => [] },
+                    admin: { executeSql: async () => [] }
+                }), {
                     // The endpoint is mounted only where a call can run as its caller.
                     withAuth: async () => driver
                 });
@@ -67,7 +70,7 @@ const listTools = (token: string, headers: Record<string, string> = {}) => app.r
 });
 
 describe("an MCP access token", () => {
-    it.each(["/api/functions/valid-app/hello", "/api/data/jobs", "/api/admin/apps/mcp"])("is a 401 at %s, where the person's session is answered", async (url) => {
+    it.each(["/api/functions/reviews/hello", "/api/data/jobs", "/api/admin/apps/mcp"])("is a 401 at %s, where the person's session is answered", async (url) => {
         const asked = (token: string) => url.endsWith("/mcp") ? listTools(token) : app.request(url, { headers: { Authorization: `Bearer ${token}` } });
         expect((await asked(await generateAccessToken("admin-1", ["admin"]))).status).toBe(200);
         expect((await asked(await mcpToken())).status).toBe(401);
