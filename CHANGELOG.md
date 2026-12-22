@@ -38,11 +38,11 @@
 - **With `offline` on, a page read from a cursor no longer repeats a row created offline, and is refused offline if the server never answered it.** It was answered with the first page.
 - **A realtime channel's `leave()` releases its `onError` handlers, and `join()` after one that could not be sent asks again.**
 - **The panel shows a `time` column's value.** Every one read as empty, and duplicating a record lost it.
-- **The panel's date fields show dates inside lists.** A date in an array column, in a map inside a list or in a list's typed blocks reached its field as text and was blank.
+- **The panel's date fields show dates inside lists.** A date in an array column, in a map inside a list or in a list's typed blocks reached its field as text and was blank. Saving such a document sends the dates nobody changed as they were stored.
 - **An update with `ifMatch` through the panel's data layer is refused when its data source cannot check it.** The version was ignored and the write saved. `search(term, { explain: true })` keeps `explain` there too.
-- **`DatabaseOf<typeof schema>` names a derived foreign key as the server does.** A relation `author_two` was typed `author_twoId` where the server serves `authorTwoId`. A name the server changes in a way a type cannot follow (`campus`, `URLRef`) has no typed key any more, instead of one the server refuses: give the relation a `localKey`, or declare the column.
+- **`DatabaseOf<typeof schema>` names a derived foreign key as the server does.** A relation `author_two` was typed `author_twoId` where the server serves `authorTwoId`. A name the server changes in a way a type cannot follow (`campus`, `media`, `children`, `URLRef`) has no typed key any more, instead of one the server refuses, so code that spells it stops compiling: give the relation a `localKey`, or declare the column.
 - **The migration from collections keeps `requiredMessage` on references and on booleans, geopoints and maps inside a document.** It was dropped without a note.
-- **A picker keeps the values it could not read.** Opening the picker of a relation, reference or filter that held records not loaded yet, deleted or not visible to you, and picking another one, dropped them. They stay until you remove them.
+- **A picker keeps the values it could not read.** Opening the picker of a relation, reference or filter that held records not loaded yet, deleted or not visible to you, and picking another one, dropped them. They stay until you remove them. `useSelectionDialog` and `ReferenceWidget` report such a row with its key columns only. A second pick made before the caller hands the first one back is kept.
 - **A relation selector keeps what it holds while its records load, and says when its list fails to load.** A pick made before the held records were read replaced them, and a failed load looked like an empty list.
 - **A `CollectionPanel` given another collection starts afresh.** It kept the rows ticked in the previous one, so a bulk delete removed those, and its filter.
 - **The History tab shows a failed load.** Retry asks for the page that failed. Record ids with special characters are encoded in history requests.
@@ -51,7 +51,7 @@
 - **A kanban card goes back when its drag is cancelled.** After Escape or a drop outside the board, it stayed in the column it had been dragged over.
 - **Switching a filter preset off takes back only what it set.** It removed filters another active preset shares, and cleared a sort the preset never stated.
 - **The command palette's arrow keys follow the order on screen.**
-- **A text column's filter is still text after a reload.** `1.10` came back as the number 1.1, `1e3` as 1000, and the text `null` as "no value".
+- **A text column's filter is still text after a reload.** `1.10` came back as the number 1.1, `1e3` as 1000, and the text `null` as "no value". The same holds for a list of strings and for a text field inside a map.
 - **A label or width saved in the panel survives a field's `dynamicProps`.** The form showed the one from the code.
 - **Saving a board's order field no longer hides or disables a column the code shows.**
 - **A saved `display` preference keeps the slots it does not name.** Saving a title dropped the image and subtitle declared in code.
