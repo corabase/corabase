@@ -524,6 +524,38 @@ describe("serveSPA conditional requests", () => {
         expect(res.headers.get("etag")).not.toBe(etag);
     });
 
+    it("gives a deep link the document of a frontend rebuilt in place", async () => {
+        // The old document names chunks the rebuild deleted, so the page is
+        // blank, at every address but `/`.
+        const { app, dir } = build();
+        expect((await get(app, "/c/posts/123")).body).toBe("<html>SITE</html>");
+        fs.writeFileSync(path.join(dir, "index.html"), "<html>REBUILT</html>");
+
+        expect((await get(app, "/c/posts/123")).body).toBe("<html>REBUILT</html>");
+        expect((await app.request("/c/posts/123")).headers.get("etag")).toBe((await app.request("/")).headers.get("etag"));
+    });
+
+    it("keeps answering deep links while the rebuild has removed the document", async () => {
+        const { app, dir } = build();
+        await get(app, "/c/posts/123");
+        fs.rmSync(path.join(dir, "index.html"));
+
+        expect(await get(app, "/c/posts/123")).toEqual({ status: 200, body: "<html>SITE</html>" });
+    });
+
+    it("reads the document once for as long as it does not change", async () => {
+        const { app } = build();
+        const readFile = jest.spyOn(fs.promises, "readFile");
+        const readFileSync = jest.spyOn(fs, "readFileSync");
+        for (let i = 0; i < 3; i++) await get(app, `/c/posts/${i}`);
+
+        const ofIndex = (calls: unknown[][]) => calls.filter(([file]) => String(file).endsWith("index.html"));
+        expect(ofIndex(readFile.mock.calls)).toHaveLength(1);
+        expect(ofIndex(readFileSync.mock.calls)).toHaveLength(0);
+        readFile.mockRestore();
+        readFileSync.mockRestore();
+    });
+
     it("sends the whole body for a validator that does not match", async () => {
         const { app } = build();
         const res = await app.request("/favicon.svg", { headers: { "If-None-Match": "W/\"nope\"" } });

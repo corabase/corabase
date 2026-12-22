@@ -964,12 +964,12 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
     }
 
 
-    // Cache the index.html content to avoid re-reading from disk on every navigation request.
-    // Its validators are those of the file it was read from — the same ones `/`
-    // carries when `serveStatic` answers it — taken when it is read, so a
-    // deep link revalidates to a 304 like any file.
-    let cachedHtml: string | null = null;
-    let cachedHtmlFile: StaticFile | null = null;
+    // The index.html deep links answer with, kept so it is not read from disk on
+    // every navigation. Its validators are those of the file it was read from —
+    // the same ones `/` carries when `serveStatic` answers it — so a deep link
+    // revalidates to a 304 like any file. They also say when to read it again:
+    // a frontend rebuilt in place names new chunks, and the old ones are gone.
+    let index: { html: string; file: StaticFile } | null = null;
 
     // SPA fallback - serve index.html for all non-excluded routes under basePath.
     //
@@ -996,14 +996,18 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
 
         const indexPath = path.join(frontendPath, indexFile);
 
-        if (!cachedHtml) {
+        const file = await statStaticFile(indexPath);
+        // Gone for the moment a rebuild takes: the one held is still answered.
+        if (file && file.etag !== index?.file.etag) {
             try {
-                cachedHtmlFile = await statStaticFile(indexPath);
-                cachedHtml = await fsp.readFile(indexPath, "utf-8");
+                index = { html: await fsp.readFile(indexPath, "utf-8"), file };
             } catch {
-                logger.warn(`⚠️ Index file not found: ${indexPath}`);
-                return next();
+                // Removed since the stat.
             }
+        }
+        if (!index) {
+            logger.warn(`⚠️ Index file not found: ${indexPath}`);
+            return next();
         }
 
         // The document, whatever the URL looks like. The cache middleware
@@ -1012,12 +1016,11 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
         // (`/invoices/INV-2024ABCD.pdf`) would otherwise pin this index.html
         // in the browser for a year under that URL.
         c.header("Cache-Control", REVALIDATE_CACHE);
-        if (cachedHtmlFile) {
-            if (isNotModified(c, cachedHtmlFile.etag, cachedHtmlFile.mtimeMs)) return notModified(c, cachedHtmlFile);
-            c.header("ETag", cachedHtmlFile.etag);
-            c.header("Last-Modified", cachedHtmlFile.lastModified);
-        }
-        return c.html(cachedHtml);
+        const { html, file: served } = index;
+        if (isNotModified(c, served.etag, served.mtimeMs)) return notModified(c, served);
+        c.header("ETag", served.etag);
+        c.header("Last-Modified", served.lastModified);
+        return c.html(html);
     });
 
     logger.info(`✅ SPA serving enabled at ${basePath} from: ${frontendPath}`);
