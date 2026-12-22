@@ -364,6 +364,13 @@ export class WebhookDispatcher {
         }
     }
 
+    /** Send a single test delivery through the same SSRF guard and HMAC signer. */
+    async sendTest(webhook: WebhookConfig, payload: Record<string, unknown>): Promise<WebhookDeliveryResult> {
+        const deliveryId = randomUUID();
+        const attempt = await this.deliver(webhook, "test", payload, 1, deliveryId);
+        return attempt.result;
+    }
+
     /**
      * Deliver one queued job, as the worker runs it.
      *
@@ -378,19 +385,23 @@ export class WebhookDispatcher {
      * sends its real `X-Webhook-Attempt`, and a row queued without a delivery
      * id still sends the same `X-Webhook-Delivery` on every retry (the job's
      * id). Without it, every attempt says it is the first.
+     *
+     * `reload` is asked to read the webhooks again when this one is not among
+     * them: the process that queued the delivery may know a webhook this one
+     * has not heard of yet, and dropping it would record as sent what never
+     * was.
      */
-    /** Send a single test delivery through the same SSRF guard and HMAC signer. */
-    async sendTest(webhook: WebhookConfig, payload: Record<string, unknown>): Promise<WebhookDeliveryResult> {
-        const deliveryId = randomUUID();
-        const attempt = await this.deliver(webhook, "test", payload, 1, deliveryId);
-        return attempt.result;
-    }
-
     async deliverQueuedJob(
         job: QueuedWebhookDelivery,
-        context?: { id?: string; attempt?: number }
+        context?: { id?: string; attempt?: number },
+        reload?: () => Promise<void>
     ): Promise<void> {
-        const webhook = this.webhooks.find(w => w.id === job.webhookId);
+        const find = () => this.webhooks.find(w => w.id === job.webhookId);
+        let webhook = find();
+        if (!webhook && reload) {
+            await reload();
+            webhook = find();
+        }
         if (!webhook) {
             // Deleted or disabled between the enqueue and now. Not an error:
             // the operator's most recent instruction is that this endpoint

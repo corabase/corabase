@@ -4301,19 +4301,20 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             jobQueue
         });
         activeWebhookDispatcher = dispatcher;
+        const store = createWebhooksStore(defaultSqlAdmin, dispatcher);
+        webhooksStore = store;
         if (jobQueue) {
             jobQueue.register<QueuedWebhookDelivery>(WEBHOOK_DELIVERY_TASK, (ctx) =>
-                dispatcher.deliverQueuedJob(ctx.payload, ctx));
+                dispatcher.deliverQueuedJob(ctx.payload, ctx, store.reload));
             // Deliveries queued before the rename to Corabase, under the old task name.
             jobQueue.register<QueuedWebhookDelivery>(LEGACY_WEBHOOK_DELIVERY_TASK, (ctx) =>
-                dispatcher.deliverQueuedJob(ctx.payload, ctx));
+                dispatcher.deliverQueuedJob(ctx.payload, ctx, store.reload));
         }
-        webhooksStore = createWebhooksStore(defaultSqlAdmin, dispatcher);
-        await webhooksStore.reload();
+        await store.reload();
         if (surfaces.admin) {
             const whRouter = new Hono<HonoEnv>();
             applyAdminGate(whRouter, "Webhooks", { read: "database:read", write: "database:write" });
-            whRouter.route("/", createWebhookAdminRoutes(webhooksStore, dispatcher));
+            whRouter.route("/", createWebhookAdminRoutes(store, dispatcher));
             webhooksSurface = whRouter;
         }
     }
