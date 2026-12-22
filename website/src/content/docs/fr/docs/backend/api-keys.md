@@ -1,5 +1,5 @@
 ---
-sourceHash: 258d704091864ce7
+sourceHash: 2293d54d01a089d4
 title: Clés API
 sidebar_label: Clés API
 description: "Clés longue durée pour les scripts, la CI, les agents et les intégrations : clés de service et clés personnelles, leurs scopes, leur composition avec la sécurité au niveau des lignes (RLS), et les routes qui les gèrent."
@@ -186,6 +186,8 @@ Seul un compte peut avoir des clés personnelles. Une clé API, la clé de servi
 
 `data:read`, `data:write` et `data:delete`, généraux ou restreints à une seule table (`data:read:posts`). L'opération découle de la méthode HTTP : `GET`, `HEAD` et `OPTIONS` lisent, `POST`, `PUT` et `PATCH` écrivent, `DELETE` supprime. `POST /api/data/:slug/bulk/delete` compte comme une suppression, bien qu'il s'agisse d'un `POST`.
 
+`data:stage` permet à une clé de proposer des modifications à une fonction qui les enregistre pour qu'une personne les approuve. À lui seul, il ne lit et n'écrit rien : les écritures REST, bulk, batch, realtime et MCP refusent une clé qui le détient sans `data:write` ni `data:delete`.
+
 Sur un chemin imbriqué, l'opération est vérifiée par rapport à la table où se termine le chemin, et chaque table traversée nécessite `data:read`. Une clé ne détenant que `data:read:posts` se voit refuser `/api/data/authors/1/posts` tant qu'elle ne peut pas également lire `authors`.
 
 ### Stockage
@@ -194,7 +196,7 @@ Sur un chemin imbriqué, l'opération est vérifiée par rapport à la table où
 
 ### Fonctions
 
-`functions:invoke` appelle toutes les fonctions personnalisées. `functions:invoke:<name>` en appelle une seule. Lister les fonctions via `GET /api/functions` nécessite le scope général.
+`functions:invoke` appelle toutes les fonctions personnalisées. `functions:invoke:<name>` en appelle une seule. Lister les fonctions via `GET /api/functions` nécessite le scope général. Une fonction peut aussi [admettre une clé par un autre scope](/docs/backend/custom-functions/#scopes-and-app-scopes).
 
 N'accordez pas `functions:invoke` à une clé que vous souhaitez restreindre en lecture seule. Une fonction est du code, et elle peut écrire. À l'intérieur d'une fonction, `getScopes(c)` et `hasScope(c, …)` lisent les scopes détenus par la clé, et une application peut déclarer ses propres scopes pour qu'une fonction les vérifie. Voir [Fonctions personnalisées](/docs/backend/custom-functions/#scopes-and-app-scopes).
 

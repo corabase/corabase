@@ -1,5 +1,5 @@
 ---
-sourceHash: d12e94b49d94daa9
+sourceHash: bc9989e045f0927b
 title: Rôles et scopes
 sidebar_label: Rôles et scopes
 description: "Ce qu'un appelant peut faire : le plan de données dont chaque personne dispose, le plan d'administration octroyé par les rôles, les scopes qu'une application déclare pour elle-même et comment chaque identifiant les transporte."
@@ -34,6 +34,7 @@ en détient la totalité. Tout autre rôle détient ce que l'application déclar
 | `data:read` | data | collection | Lire des lignes, selon la sécurité au niveau des lignes de l'appelant |
 | `data:write` | data | collection | Créer et mettre à jour des lignes, selon la sécurité au niveau des lignes de l'appelant |
 | `data:delete` | data | collection | Supprimer des lignes, selon la sécurité au niveau des lignes de l'appelant |
+| `data:stage` | data | collection | Proposer des modifications qu'une personne approuve d'abord. N'écrit aucune ligne et ne fait rien sans une fonction ou un outil qui l'accepte |
 | `storage:read` | data | storage source | Lister et télécharger des fichiers |
 | `storage:write` | data | storage source | Téléverser des fichiers et créer des dossiers |
 | `storage:delete` | data | storage source | Supprimer des fichiers |
@@ -282,7 +283,7 @@ table des utilisateurs, clés de service).
 | Session d'une personne | la personne | le plan de données, chaque scope d'application et les scopes de ses rôles. Un administrateur détient tout |
 | [Clé de service](/docs/backend/api-keys/#service-keys) `rk_live_…` | `api-key:<id>`, avec les rôles RLS `service` plus ses propres `roles` | exactement ses scopes |
 | [Clé personnelle](/docs/backend/api-keys/#personal-keys) `rk_live_…` | son propriétaire, avec les rôles du propriétaire tels qu'ils sont à chaque requête | ses scopes, restreints à ce que le propriétaire détient actuellement |
-| [Jeton MCP](/docs/ai/remote-mcp/) | la personne qui l'a connecté | `data:read`, `data:write`, `data:delete` selon ce qui a été accordé, facultativement par table |
+| [Jeton MCP](/docs/ai/remote-mcp/) | la personne qui l'a connecté | `data:read`, `data:write`, `data:delete` selon ce qui a été accordé, facultativement par table. `data:stage` aussi, lorsqu'un outil en a besoin |
 | `CORABASE_SERVICE_KEY` | `service`, avec le rôle `admin` | tout |
 
 Une clé ou un jeton ne contourne jamais la sécurité au niveau des lignes. Ses scopes constituent un plafond,

@@ -1,5 +1,5 @@
 ---
-sourceHash: 7e0b00fb15558f05
+sourceHash: d66acfb329f088fb
 title: Fonctions personnalisées
 sidebar_label: Fonctions personnalisées
 description: Ajoutez des points de terminaison d'API Hono personnalisés aux côtés de vos routes CRUD Corabase. Détectés automatiquement à partir d'un répertoire, avec un accès complet à l'instance backend.
@@ -279,7 +279,7 @@ export default defineFunction((app) => {
 });
 ```
 
-Chaque utilisateur connecté possède toutes les portées de l'application, donc pour une personne physique, `requireScope` ne tranche rien : vérifiez dans le gestionnaire si cette personne a le droit de déployer ce projet. Ce que la portée apporte, c'est un moyen de **restreindre une clé** : une clé détenant `project:deploy:p1` sera acceptée pour `p1` uniquement. Une clé a également besoin de `functions:invoke`, ou de `functions:invoke:<name>`, pour pouvoir simplement atteindre la fonction. Voir [Portées d'application](/docs/backend/roles-and-scopes/#app-scopes).
+Chaque utilisateur connecté possède toutes les portées de l'application, donc pour une personne physique, `requireScope` ne tranche rien : vérifiez dans le gestionnaire si cette personne a le droit de déployer ce projet. Ce que la portée apporte, c'est un moyen de **restreindre une clé** : une clé détenant `project:deploy:p1` sera acceptée pour `p1` uniquement. Une clé a également besoin de `functions:invoke`, ou de `functions:invoke:<name>`, pour pouvoir simplement atteindre la fonction. Voir [Portées d'application](/docs/backend/roles-and-scopes/#app-scopes). Une fonction peut aussi nommer une portée qui laisse entrer une clé à elle seule, `defineFunction(…, { admitScopes: ["data:stage"] })` : une clé qui la détient sur n'importe quelle cible atteint cette fonction et aucune autre, et la fonction vérifie la cible avec `requireScope` ou `hasScope`.
 
 ### Limites de débit (Rate limits)
 

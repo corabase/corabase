@@ -1,5 +1,5 @@
 ---
-sourceHash: 7e0b00fb15558f05
+sourceHash: d66acfb329f088fb
 title: Funções Personalizadas
 sidebar_label: Funções Personalizadas
 description: Adicione endpoints de API Hono personalizados junto às suas rotas CRUD do Corabase. Descoberta automática a partir de um diretório, com acesso total à instância do backend.
@@ -287,7 +287,7 @@ export default defineFunction((app) => {
 });
 ```
 
-Toda pessoa autenticada possui todos os escopos da aplicação, portanto, para uma pessoa, `requireScope` não decide nada: verifique no manipulador se essa pessoa pode fazer deploy deste projeto. O que o escopo adiciona é uma forma de **restringir uma chave**: uma chave que contém `project:deploy:p1` passa apenas para `p1`. Uma chave também precisa de `functions:invoke`, ou `functions:invoke:<name>`, antes mesmo de chegar à função. Veja [Escopos da aplicação](/docs/backend/roles-and-scopes/#app-scopes).
+Toda pessoa autenticada possui todos os escopos da aplicação, portanto, para uma pessoa, `requireScope` não decide nada: verifique no manipulador se essa pessoa pode fazer deploy deste projeto. O que o escopo adiciona é uma forma de **restringir uma chave**: uma chave que contém `project:deploy:p1` passa apenas para `p1`. Uma chave também precisa de `functions:invoke`, ou `functions:invoke:<name>`, antes mesmo de chegar à função. Veja [Escopos da aplicação](/docs/backend/roles-and-scopes/#app-scopes). Uma função pode, em vez disso, indicar um escopo que por si só deixa entrar uma chave, `defineFunction(…, { admitScopes: ["data:stage"] })`: uma chave que o possua sobre qualquer alvo chega a esta função e a nenhuma outra, e a função verifica o alvo com `requireScope` ou `hasScope`.
 
 ### Limites de taxa (Rate limits)
 

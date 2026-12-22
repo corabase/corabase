@@ -1,5 +1,5 @@
 ---
-sourceHash: 258d704091864ce7
+sourceHash: 2293d54d01a089d4
 title: Chiavi API
 sidebar_label: Chiavi API
 description: "Chiavi a lunga durata per script, CI, agenti e integrazioni: chiavi di servizio e chiavi personali, gli scope che detengono, come si integrano con la row-level security e le route che le gestiscono."
@@ -186,6 +186,8 @@ Solo un account può avere chiavi personali. Una chiave API, la chiave di serviz
 
 `data:read`, `data:write` e `data:delete`, generici o ristretti a una singola tabella (`data:read:posts`). L'operazione deriva dal metodo HTTP: `GET`, `HEAD` e `OPTIONS` leggono, `POST`, `PUT` e `PATCH` scrivono, `DELETE` elimina. `POST /api/data/:slug/bulk/delete` è considerata un'eliminazione, sebbene sia una `POST`.
 
+`data:stage` permette a una chiave di proporre modifiche a una funzione che le registra perché una persona le approvi. Da solo non legge e non scrive nulla: le scritture REST, bulk, batch, realtime e MCP rifiutano una chiave che lo possiede senza `data:write` o `data:delete`.
+
 Su un percorso annidato, l'operazione viene verificata sulla tabella in cui termina il percorso, e ogni tabella attraversata richiede `data:read`. A una chiave che possiede solo `data:read:posts` viene rifiutato l'accesso a `/api/data/authors/1/posts` finché non può leggere anche `authors`.
 
 ### Storage
@@ -194,7 +196,7 @@ Su un percorso annidato, l'operazione viene verificata sulla tabella in cui term
 
 ### Funzioni
 
-`functions:invoke` richiama tutte le funzioni personalizzate. `functions:invoke:<name>` ne richiama una specifica. L'elenco delle funzioni tramite `GET /api/functions` richiede lo scope generico.
+`functions:invoke` richiama tutte le funzioni personalizzate. `functions:invoke:<name>` ne richiama una specifica. L'elenco delle funzioni tramite `GET /api/functions` richiede lo scope generico. Una funzione può anche [ammettere una chiave tramite un altro scope](/docs/backend/custom-functions/#scopes-and-app-scopes).
 
 Non assegnare `functions:invoke` a una chiave che intendi mantenere di sola lettura. Una funzione è codice e può eseguire operazioni di scrittura. All'interno di una funzione, `getScopes(c)` e `hasScope(c, …)` leggono ciò che la chiave detiene, e un'applicazione può dichiarare i propri scope personalizzati affinché una funzione li verifichi. Consulta [Funzioni personalizzate](/docs/backend/custom-functions/#scopes-and-app-scopes).
 

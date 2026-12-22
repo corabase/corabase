@@ -1572,6 +1572,8 @@
     "studio_scope_data_delete_label": ["3566e099","23d3252f","98df9442","d804e049","17105508","960424a3","57b45de2"],
     "studio_scope_data_read_description": ["f42b5ae5","e3ac50f5","ef2c7c53","3a7be040","0757e69d","fdc3f58e","8e7bea1d"],
     "studio_scope_data_read_label": ["c99cb755","d31dfced","00de1504","f4822570","c8ad80ba","52fd7475","2c96ec1f"],
+    "studio_scope_data_stage_description": ["85d59621","0a4c69c6","8653806e","331b2d9e","099de3af","f174fa98","b9a02fb8"],
+    "studio_scope_data_stage_label": ["bbe432ed","1b1295b3","278f9be9","0b0d0bc1","f38215c0","3deb8295","2713feb5"],
     "studio_scope_data_write_description": ["f2442d6b","c2f3a695","45eb209c","32e04505","61f52d7d","2ae3615b","d572de15"],
     "studio_scope_data_write_label": ["95df4245","538374c3","4929dc8a","542da652","a6cfc2d4","b264c29a","f7bd8b56"],
     "studio_scope_database_read_description": ["a4fdd3ff","ebde9e6b","8f640014","f0e49b91","a0c00f18","66a12ebe","cee7f4e5"],

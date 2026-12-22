@@ -1,5 +1,5 @@
 ---
-sourceHash: 7e0b00fb15558f05
+sourceHash: d66acfb329f088fb
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Aggiungi endpoint API Hono personalizzati insieme alle tue route CRUD di Corabase. Individuazione automatica da una directory, con accesso completo all'istanza backend.
@@ -287,7 +287,7 @@ export default defineFunction((app) => {
 });
 ```
 
-Ogni utente autenticato possiede tutti gli app scope; pertanto, nel caso di un utente, `requireScope` non determina l'accesso: verifica all'interno del gestore se tale persona è autorizzata a distribuire questo progetto. Ciò che lo scope introduce è la possibilità di **limitare i permessi di una chiave**: una chiave dotata di `project:deploy:p1` sarà valida esclusivamente per `p1`. Una chiave deve inoltre disporre di `functions:invoke` o `functions:invoke:<name>` prima ancora di poter raggiungere la funzione. Vedi [App scope](/docs/backend/roles-and-scopes/#app-scopes).
+Ogni utente autenticato possiede tutti gli app scope; pertanto, nel caso di un utente, `requireScope` non determina l'accesso: verifica all'interno del gestore se tale persona è autorizzata a distribuire questo progetto. Ciò che lo scope introduce è la possibilità di **limitare i permessi di una chiave**: una chiave dotata di `project:deploy:p1` sarà valida esclusivamente per `p1`. Una chiave deve inoltre disporre di `functions:invoke` o `functions:invoke:<name>` prima ancora di poter raggiungere la funzione. Vedi [App scope](/docs/backend/roles-and-scopes/#app-scopes). Una funzione può invece indicare uno scope che da solo fa entrare una chiave, `defineFunction(…, { admitScopes: ["data:stage"] })`: una chiave che lo possiede su qualsiasi target raggiunge questa funzione e nessun'altra, e la funzione controlla il target con `requireScope` o `hasScope`.
 
 ### Rate limit
 

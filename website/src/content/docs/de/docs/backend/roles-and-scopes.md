@@ -1,5 +1,5 @@
 ---
-sourceHash: d12e94b49d94daa9
+sourceHash: bc9989e045f0927b
 title: Rollen und Scopes
 sidebar_label: Rollen und Scopes
 description: "Was ein Aufrufer tun darf: die Datenebene, die jede Person besitzt, die Admin-Ebene, die durch Rollen gewährt wird, die Scopes, die eine App für sich selbst deklariert, und wie jedes Credential sie trägt."
@@ -37,6 +37,7 @@ für sie deklariert.
 | `data:read` | data | Collection | Zeilen lesen, unter Berücksichtigung der Row-Level Security des Aufrufers |
 | `data:write` | data | Collection | Zeilen erstellen und aktualisieren, unter Berücksichtigung der Row-Level Security des Aufrufers |
 | `data:delete` | data | Collection | Zeilen löschen, unter Berücksichtigung der Row-Level Security des Aufrufers |
+| `data:stage` | data | Collection | Änderungen vorschlagen, die zuerst eine Person freigibt. Schreibt keine Zeile und bewirkt nichts ohne eine Funktion oder ein Tool, das den Scope annimmt |
 | `storage:read` | data | Storage-Quelle | Dateien auflisten und herunterladen |
 | `storage:write` | data | Storage-Quelle | Dateien hochladen und Ordner erstellen |
 | `storage:delete` | data | Storage-Quelle | Dateien löschen |
@@ -301,7 +302,7 @@ die Benutzertabelle, Service-Schlüssel), mit `400 INVALID_ROLE` abgelehnt.
 | Session einer Person | die Person | die Datenebene, jeden App-Scope und die Scopes ihrer Rollen. Ein Admin besitzt alles |
 | [Service-Schlüssel](/docs/backend/api-keys/#service-keys) `rk_live_…` | `api-key:<id>`, mit den RLS-Rollen `service` plus seinen eigenen `roles` | exakt seine Scopes |
 | [Persönlicher Schlüssel](/docs/backend/api-keys/#personal-keys) `rk_live_…` | sein Eigentümer, mit den Rollen des Eigentümers zum Zeitpunkt jeder Anfrage | seine Scopes, begrenzt auf das, was der Eigentümer aktuell besitzt |
-| [MCP-Token](/docs/ai/remote-mcp/) | die Person, die es verbunden hat | `data:read`, `data:write`, `data:delete` wie gewährt, optional pro Tabelle |
+| [MCP-Token](/docs/ai/remote-mcp/) | die Person, die es verbunden hat | `data:read`, `data:write`, `data:delete` wie gewährt, optional pro Tabelle. `data:stage` ebenfalls, wenn ein Tool es braucht |
 | `CORABASE_SERVICE_KEY` | `service`, mit der `admin`-Rolle | alles |
 
 Ein Schlüssel oder ein Token umgeht niemals die Row-Level Security. Seine Scopes bilden

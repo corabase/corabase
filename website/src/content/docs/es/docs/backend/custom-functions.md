@@ -1,5 +1,5 @@
 ---
-sourceHash: 7e0b00fb15558f05
+sourceHash: d66acfb329f088fb
 title: Funciones personalizadas
 sidebar_label: Funciones personalizadas
 description: Agrega endpoints de API de Hono personalizados junto con tus rutas CRUD de Corabase. Detección automática desde un directorio, con acceso completo a la instancia del backend.
@@ -285,7 +285,7 @@ export default defineFunction((app) => {
 });
 ```
 
-Cualquier persona que haya iniciado sesión tiene todos los scopes de la aplicación, por lo que para una persona `requireScope` no decide nada: verifica en el manejador si esta persona puede desplegar este proyecto. Lo que aporta el scope es una forma de **restringir una clave**: una clave que contenga `project:deploy:p1` pasa solo para `p1`. Una clave también necesita `functions:invoke`, o `functions:invoke:<name>`, antes de poder llegar a la función. Consulta [Scopes de aplicación](/docs/backend/roles-and-scopes/#app-scopes).
+Cualquier persona que haya iniciado sesión tiene todos los scopes de la aplicación, por lo que para una persona `requireScope` no decide nada: verifica en el manejador si esta persona puede desplegar este proyecto. Lo que aporta el scope es una forma de **restringir una clave**: una clave que contenga `project:deploy:p1` pasa solo para `p1`. Una clave también necesita `functions:invoke`, o `functions:invoke:<name>`, antes de poder llegar a la función. Consulta [Scopes de aplicación](/docs/backend/roles-and-scopes/#app-scopes). Una función puede, en cambio, nombrar un scope que deja entrar a una clave por sí solo, `defineFunction(…, { admitScopes: ["data:stage"] })`: una clave que lo tenga sobre cualquier destino llega a esta función y a ninguna otra, y la función comprueba el destino con `requireScope` o `hasScope`.
 
 ### Límites de tasa (Rate limits)
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 258d704091864ce7
+sourceHash: 2293d54d01a089d4
 title: Chaves de API
 sidebar_label: Chaves de API
 description: "Chaves de longa duração para scripts, CI, agentes e integrações: chaves de serviço e chaves pessoais, os escopos que elas possuem, como elas se compõem com a segurança em nível de linha (RLS) e as rotas que as gerenciam."
@@ -259,6 +259,8 @@ recurso desativado, todas as rotas respondem com `403 PERSONAL_KEYS_DISABLED`.
 e `OPTIONS` leem, `POST`, `PUT` e `PATCH` escrevem, `DELETE` exclui.
 `POST /api/data/:slug/bulk/delete` conta como uma exclusão, embora seja um `POST`.
 
+`data:stage` permite que uma chave proponha alterações a uma função que as registra para uma pessoa aprovar. Sozinho, não lê nem grava nada: as gravações por REST, bulk, batch, realtime e MCP recusam uma chave que o possua sem `data:write` ou `data:delete`.
+
 Em um caminho aninhado, a operação é verificada em relação à tabela final do
 caminho, e cada tabela intermediária precisa de `data:read`. Uma chave que possui
 apenas `data:read:posts` tem o acesso recusado a `/api/data/authors/1/posts` até
@@ -279,7 +281,7 @@ com a identidade da chave.
 
 `functions:invoke` chama todas as funções customizadas. `functions:invoke:<name>`
 chama uma função específica. Listar as funções em `GET /api/functions` requer o
-escopo genérico.
+escopo genérico. Uma função também pode [admitir uma chave por outro escopo](/docs/backend/custom-functions/#scopes-and-app-scopes).
 
 Não atribua `functions:invoke` a uma chave que você deseja que seja somente
 leitura. Uma função é código e pode realizar gravações. Dentro de uma função,

@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d26bb4ea7bd15a5
+sourceHash: 9d41430f47a668ca
 title: Der Remote-MCP-Endpunkt
 sidebar_label: Remote-MCP-Endpunkt
 description: Stellen Sie MCP von einem bereitgestellten Backend unter /mcp bereit, sodass Nutzer Ihrer App Claude oder Cursor in ihrem eigenen Namen verbinden können – OAuth mit Zustimmungsbildschirm, siebzehn Tools unter drei Scopes, jeder Aufruf unter deren eigener Row-Level Security.
@@ -255,6 +255,8 @@ was mit den siebzehn Daten-Tools geschieht:
 | `mcp.tools` | werden durch Ihre ersetzt | einen Endpunkt, der etwas völlig anderes bereitstellt, so wie die Corabase Cloud Control Plane Projekte bereitstellt |
 
 Beide Optionen können angegeben werden: `extraTools` wird dann nach `tools` aufgeführt.
+
+Ein Tool, dessen `requiredScope` `data:stage` ist, das also eine Änderung zur Freigabe durch eine Person festhält, statt sie zu schreiben, fügt diesen Scope dem Angebot des Endpunkts hinzu. Ein Client, der nichts anfordert, erhält dann `data:read data:stage`.
 
 ```ts
 import { createCorabaseBackend, mcpCallerDriver, McpToolError } from "@corabase/server";

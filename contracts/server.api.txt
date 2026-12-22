@@ -54,9 +54,11 @@ const MCP_VIEW_TOOLS
 const PROBE_HEADER
 const PROBE_REQUESTS_METRIC
 const RUNTIME_BUNDLE_MOUNT
+const RUNTIME_DATABASE_WAIT_ENV
 const RUNTIME_DEFAULT_MAX_BODY_SIZE
 const RUNTIME_HEALTH_PATH
 const RUNTIME_LIVENESS_PATH
+const RUNTIME_MAX_DATABASE_WAIT_SECONDS
 const RUNTIME_MIN_TERMINATION_GRACE_SECONDS
 const RUNTIME_PRESTOP_DRAIN_SECONDS
 const RUNTIME_PROBE_PATHS { liveness, readiness, startup }
@@ -405,7 +407,7 @@ interface DbInsightsRoutesOptions { admin, getServedTables, loadRlsCheck, source
 interface DdlBootstrapper { ensureObject, isReadable, step }
 interface DeclaredErrorAnswer { code, details, expected, message, status }
 interface DeclaredTables { defs, descriptors, rpc, source, tables }
-interface DefineFunctionOptions { timeoutMs }
+interface DefineFunctionOptions { admitScopes, timeoutMs }
 interface DevEmailSink { clear, list, sendEmail }
 interface DriverConnection { connectionString, db, pool, query }
 interface DriverRegistry { get, getDefault, getOrDefault, has, list, register, size }
@@ -2238,7 +2240,7 @@ function waitUntil
 interface ApiResponse { data, error, meta }
 interface CheckRateLimitOptions { key, limit, name, windowMs }
 interface CorabaseFunctionContext { corabase, rebase }
-interface DefineFunctionOptions { timeoutMs }
+interface DefineFunctionOptions { admitScopes, timeoutMs }
 interface FunctionRateLimit { limit, name, windowMs }
 interface FunctionUser { email, roles, uid }
 interface Logger { child, debug, error, info, warn }

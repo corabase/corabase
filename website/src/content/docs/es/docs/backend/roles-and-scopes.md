@@ -1,5 +1,5 @@
 ---
-sourceHash: d12e94b49d94daa9
+sourceHash: bc9989e045f0927b
 title: Roles y scopes
 sidebar_label: Roles y scopes
 description: "Lo que un solicitante puede hacer: el plano de datos que cada persona posee, el plano de administración que otorgan los roles, los scopes que una aplicación declara para sí misma y cómo los porta cada credencial."
@@ -34,6 +34,7 @@ por completo. Cualquier otro rol posee lo que la aplicación declare para él.
 | `data:read` | datos | colección | Leer filas, mediante la seguridad a nivel de fila del solicitante |
 | `data:write` | datos | colección | Crear y actualizar filas, mediante la seguridad a nivel de fila del solicitante |
 | `data:delete` | datos | colección | Eliminar filas, mediante la seguridad a nivel de fila del solicitante |
+| `data:stage` | datos | colección | Proponer cambios que antes aprueba una persona. No escribe ninguna fila y no hace nada sin una función o herramienta que lo acepte |
 | `storage:read` | datos | fuente de almacenamiento | Listar y descargar archivos |
 | `storage:write` | datos | fuente de almacenamiento | Subir archivos y crear carpetas |
 | `storage:delete` | datos | fuente de almacenamiento | Eliminar archivos |
@@ -282,7 +283,7 @@ la tabla de usuarios, claves de servicio).
 | Sesión de una persona | la persona | el plano de datos, todos los scopes de aplicación y los scopes de sus roles. Un admin posee todo |
 | [Clave de servicio](/docs/backend/api-keys/#service-keys) `rk_live_…` | `api-key:<id>`, con los roles de RLS `service` más sus propios `roles` | exactamente sus scopes |
 | [Clave personal](/docs/backend/api-keys/#personal-keys) `rk_live_…` | su propietario, con los roles del propietario tal como estén en cada solicitud | sus scopes, limitados a lo que el propietario posea en ese momento |
-| [Token MCP](/docs/ai/remote-mcp/) | la persona que lo conectó | `data:read`, `data:write`, `data:delete` según lo otorgado, opcionalmente por tabla |
+| [Token MCP](/docs/ai/remote-mcp/) | la persona que lo conectó | `data:read`, `data:write`, `data:delete` según lo otorgado, opcionalmente por tabla. También `data:stage`, cuando una herramienta lo necesita |
 | `CORABASE_SERVICE_KEY` | `service`, con el rol `admin` | todo |
 
 Una clave o un token nunca elude la seguridad a nivel de fila. Sus scopes constituyen un límite,
