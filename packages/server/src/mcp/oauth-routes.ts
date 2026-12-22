@@ -71,6 +71,13 @@ const AUTHORIZE_REQUEST_TTL_SECONDS = 600;
  */
 const MAX_REGISTERED_CLIENTS = 5_000;
 
+/**
+ * How long a registration may wait to be approved before a full table takes it
+ * back. Longer than the consent screen it leads to can stay open
+ * (`AUTHORIZE_REQUEST_TTL_SECONDS`), so no sign-in under way loses its client.
+ */
+const UNUSED_CLIENT_GRACE_MS = 60 * 60 * 1000;
+
 export interface OAuthRoutesConfig {
     store: OAuthStore;
     /**
@@ -270,7 +277,10 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             }
         }
 
-        if (await store.countClients() >= MAX_REGISTERED_CLIENTS) {
+        // Anyone can register, so the cap alone was a way to close the door for
+        // good: what was never approved makes room for whoever comes next.
+        if (await store.countClients() >= MAX_REGISTERED_CLIENTS
+            && await store.reclaimUnusedClients(new Date(Date.now() - UNUSED_CLIENT_GRACE_MS)) === 0) {
             logger.error("[oauth] Registration refused: client cap reached", { cap: MAX_REGISTERED_CLIENTS });
             return c.json({
                 error: "invalid_client_metadata",

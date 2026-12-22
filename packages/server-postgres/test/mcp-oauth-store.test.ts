@@ -202,6 +202,45 @@ describe("clients", () => {
     });
 });
 
+describe("reclaimUnusedClients", () => {
+    const HOUR = 3_600_000;
+    const register = async (clientId: string, ageMs = 2 * HOUR) => {
+        await store.registerClient({ ...CLIENT, clientId });
+        await db.query("UPDATE cora.oauth_clients SET created_at = $1 WHERE client_id = $2", [new Date(Date.now() - ageMs).toISOString(), clientId]);
+    };
+    const reclaim = () => store.reclaimUnusedClients(new Date(Date.now() - HOUR));
+    const left = async () => (await db.query<{ client_id: string }>("SELECT client_id FROM cora.oauth_clients ORDER BY 1")).rows.map(row => row.client_id);
+
+    it("forgets what nobody approved, and nothing a person still uses", async () => {
+        for (const id of ["abandoned", "lapsed", "consented", "refreshing", "redeeming"]) await register(id);
+        await register("just-registered", 60_000);
+
+        // Approved once, and every token of it long expired: still theirs.
+        await store.recordConsent("user-1", "consented", "data:read");
+        // Connected with the consent row gone, or not written yet.
+        await store.saveRefreshToken("live", { ...REFRESH_RECORD, clientId: "refreshing" }, soon());
+        await store.saveAuthorizationCode("open", { ...CODE_RECORD, clientId: "redeeming" }, soon());
+        // Nothing left of it but history.
+        await store.saveRefreshToken("spent", { ...REFRESH_RECORD, clientId: "lapsed", family: "f2" }, soon());
+        await store.consumeRefreshToken("spent");
+        await store.saveRefreshToken("expired", { ...REFRESH_RECORD, clientId: "lapsed", family: "f3" }, past());
+        await store.saveAuthorizationCode("expired-code", { ...CODE_RECORD, clientId: "lapsed" }, past());
+
+        expect(await reclaim()).toBe(2);
+        expect(await left()).toEqual(["consented", "just-registered", "redeeming", "refreshing"]);
+        expect(await reclaim()).toBe(0);
+    });
+
+    it("takes the oldest first, a batch at a time", async () => {
+        await db.query(`INSERT INTO cora.oauth_clients
+                (client_id, client_name, redirect_uris, grant_types, scope, token_endpoint_auth_method, created_at)
+            SELECT 'c' || lpad(n::text, 4, '0'), 'x', '{}', '{}', '', 'none', now() - interval '3 hours' + n * interval '1 second'
+              FROM generate_series(1, 502) n`);
+        expect(await reclaim()).toBe(500);
+        expect(await left()).toEqual(["c0501", "c0502"]);
+    });
+});
+
 describe("authorization codes", () => {
     it("round-trips a code and its roles", async () => {
         await store.saveAuthorizationCode("code-1", CODE_RECORD, soon());

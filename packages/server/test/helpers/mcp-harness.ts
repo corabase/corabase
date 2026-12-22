@@ -39,6 +39,7 @@ export const JWT_SECRET = "test-secret-for-the-mcp-oauth-flow-0123456789";
 
 export function memoryStore(): OAuthStore {
     const clients = new Map<string, OAuthClient>();
+    const registeredAt = new Map<string, number>();
     const codes = new Map<string, { record: AuthorizationCodeRecord; expiresAt: number; consumed: boolean }>();
     const refresh = new Map<string, {
         record: RefreshTokenRecord; issuedAt: number; expiresAt: number; consumed: boolean; revoked: boolean;
@@ -48,9 +49,18 @@ export function memoryStore(): OAuthStore {
 
     return {
         async ensureTables() { /* nothing to create */ },
-        async registerClient(client) { clients.set(client.clientId, client); },
+        async registerClient(client) { clients.set(client.clientId, client); registeredAt.set(client.clientId, Date.now()); },
         async getClient(id) { return clients.get(id) ?? null; },
         async countClients() { return clients.size; },
+        async reclaimUnusedClients(registeredBefore) {
+            const inUse = new Set([...consents.keys()].map(key => key.slice(key.lastIndexOf(":") + 1)));
+            for (const entry of [...refresh.values(), ...codes.values()]) {
+                if (!entry.consumed && !("revoked" in entry && entry.revoked) && entry.expiresAt > Date.now()) inUse.add(entry.record.clientId);
+            }
+            const unused = [...clients.keys()].filter(id => !inUse.has(id) && (registeredAt.get(id) ?? 0) < registeredBefore.getTime());
+            for (const id of unused) clients.delete(id);
+            return unused.length;
+        },
 
         async saveAuthorizationCode(code, record, expiresAt) {
             codes.set(code, { record, expiresAt: expiresAt.getTime(), consumed: false });

@@ -57,6 +57,12 @@ export interface OAuthClient {
     tokenEndpointAuthMethod: string;
 }
 
+/**
+ * How many unused registrations one full table gives back. Enough that the
+ * next few hundred do not each pay for the scan.
+ */
+const RECLAIM_BATCH = 500;
+
 export interface AuthorizationCodeRecord {
     clientId: string;
     uid: string;
@@ -103,6 +109,18 @@ export interface OAuthStore {
     registerClient(client: OAuthClient): Promise<void>;
     getClient(clientId: string): Promise<OAuthClient | null>;
     countClients(): Promise<number>;
+    /**
+     * Forget registrations nothing came of, oldest first and a batch at a time.
+     *
+     * Registration is open to anyone and a client that registers has no
+     * account behind it, so the table fills with ones nobody ever approved.
+     * Only those go: registered before `registeredBefore`, consented to by no
+     * one, and holding no live refresh token and no code still to be redeemed.
+     * A client a person approved stays until they disconnect it.
+     *
+     * @returns how many were forgotten.
+     */
+    reclaimUnusedClients(registeredBefore: Date): Promise<number>;
 
     saveAuthorizationCode(code: string, record: AuthorizationCodeRecord, expiresAt: Date): Promise<void>;
     /**
@@ -402,6 +420,30 @@ export function createOAuthStore(
         async countClients() {
             const rows = await exec(`SELECT count(*)::int AS n FROM ${CLIENTS}`);
             return Number(rows[0]?.n ?? 0);
+        },
+
+        async reclaimUnusedClients(registeredBefore) {
+            const rows = await exec(
+                `DELETE FROM ${CLIENTS}
+                  WHERE client_id IN (
+                        SELECT cl.client_id
+                          FROM ${CLIENTS} cl
+                         WHERE cl.created_at < $1
+                           AND NOT EXISTS (SELECT 1 FROM ${CONSENTS} c WHERE c.client_id = cl.client_id)
+                           AND NOT EXISTS (
+                                SELECT 1 FROM ${REFRESH} r
+                                 WHERE r.client_id = cl.client_id
+                                   AND r.revoked_at IS NULL AND r.consumed_at IS NULL AND r.expires_at > now())
+                           AND NOT EXISTS (
+                                SELECT 1 FROM ${CODES} k
+                                 WHERE k.client_id = cl.client_id
+                                   AND k.consumed_at IS NULL AND k.expires_at > now())
+                         ORDER BY cl.created_at
+                         LIMIT ${RECLAIM_BATCH})
+              RETURNING client_id`,
+                [registeredBefore.toISOString()]
+            );
+            return rows.length;
         },
 
         async saveAuthorizationCode(code, record, expiresAt) {
