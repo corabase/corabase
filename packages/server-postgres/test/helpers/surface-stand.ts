@@ -21,7 +21,7 @@ import { createAdaptorServer } from "@hono/node-server";
 import { PGlite } from "@electric-sql/pglite";
 import { Hono } from "hono";
 import { col, defineAuthTable, defineRpc, defineTable, json, rel, type AnyTableDef, type DataDriver } from "@corabase/types";
-import { ApiError, clearActiveDevEmailSink, createDevEmailSink, initializeCorabaseBackend, registerDevEmailSink, type DevEmailSink } from "@corabase/server";
+import { ApiError, clearActiveDevEmailSink, createDevEmailSink, initializeCorabaseBackend, registerDevEmailSink, type CorabaseAuthConfig, type CorabaseBackendConfig, type DevEmailSink } from "@corabase/server";
 
 import type { HonoEnv } from "../../../server/src/api/types";
 import { createPostgresAdapter } from "../../src/PostgresAdapter";
@@ -115,16 +115,27 @@ export interface SurfaceStand {
     close(): Promise<void>;
 }
 
-/** @param options.ownUsers `false` declares no users table, so Corabase keeps its own, `cora.users`. */
-export async function surfaceStand({ ownUsers = true }: { ownUsers?: boolean } = {}): Promise<SurfaceStand> {
-    const before = Object.fromEntries(Object.keys(ENV).map(name => [name, process.env[name]]));
+/**
+ * @param options.ownUsers `false` declares no users table, so Corabase keeps its own, `cora.users`.
+ * @param options.env Environment on top of {@link ENV}, for a surface no recorded baseline needs.
+ * @param options.auth Auth options on top of the stand's own, for the same.
+ * @param options.config Backend options on top of the stand's own, for the same.
+ */
+export async function surfaceStand({ ownUsers = true, env = {}, auth = {}, config = {} }: {
+    ownUsers?: boolean;
+    env?: Record<string, string>;
+    auth?: Partial<CorabaseAuthConfig>;
+    config?: Partial<Omit<CorabaseBackendConfig, "auth">>;
+} = {}): Promise<SurfaceStand> {
+    const environment = { ...ENV, ...env };
+    const before = Object.fromEntries(Object.keys(environment).map(name => [name, process.env[name]]));
     const apply = (values: Record<string, string | undefined>) => {
         for (const [name, value] of Object.entries(values)) {
             if (value === undefined) delete process.env[name];
             else process.env[name] = value;
         }
     };
-    apply(ENV);
+    apply(environment);
     const files = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-surface-"));
     const db = new PGlite();
     await db.waitReady;
@@ -159,7 +170,8 @@ export async function surfaceStand({ ownUsers = true }: { ownUsers?: boolean } =
                 resetPasswordUrl: "https://surface.example/reset",
                 verifyEmailUrl: "https://surface.example/verify",
                 magicLinkUrl: "https://surface.example/magic"
-            }
+            },
+            ...auth
         },
         storage: { type: "local", basePath: files },
         storageAuthorize: () => true,
@@ -176,7 +188,8 @@ export async function surfaceStand({ ownUsers = true }: { ownUsers?: boolean } =
         schemaVersion: "v2:surface",
         runtimeVersion: "0.0.0-surface",
         enableSwagger: true,
-        logging: { level: "error" }
+        logging: { level: "error" },
+        ...config
     });
     await db.exec(SEED);
 

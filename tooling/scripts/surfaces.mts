@@ -88,7 +88,11 @@ function nonEmpty(surface: string, section: string, lines: string[]): string[] {
 // ── http ────────────────────────────────────────────────────────────────────
 
 function collectHttp(): Section[] {
-    const { routeSpecs } = collectRoutes(ROOT) as { routeSpecs: { method: string; path: string }[] };
+    const { routeSpecs, findings } = collectRoutes(ROOT) as { routeSpecs: { method: string; path: string }[]; findings: { kind: string; message: string }[] };
+    // A route the scan cannot place is one no baseline would hold. One it knew
+    // and that is gone shows below, as the removal it is.
+    const unread = findings.filter(finding => finding.kind !== "gone");
+    if (unread.length > 0) throw new Error(`the route scan does not cover the server:\n  ${unread.map(finding => finding.message).join("\n  ")}`);
     const routes = routeSpecs.map(r => `${r.method} ${r.path}`);
     // The names a listing skips as filters, and every name a data-API route
     // file reads off the request itself (`?on_conflict=` is no filter's
@@ -397,10 +401,13 @@ const SURFACES: Surface[] = [
         collect: collectHttp,
         title: "HTTP surface: routes, query grammar, error codes.",
         intro: `
-Routes are every route the server registers (the scan \`check:endpoint-index\`
-uses); a data-driven family (a table's CRUD, a project's functions) is one
-line. Query is the reserved parameters and the filter operators. Errors are the
-API error codes with every status each is raised with.`
+Routes are every route the server registers, those behind an option included
+(the scan the endpoint index is checked with), held to a booted server's by
+packages/server-postgres/test/surface-routes.test.ts. A name a project chooses
+(a table, a function, an RPC) is a parameter, and \`*\` is the rest of the path:
+/api/data/:parent/:parentId/* is every nested path. Query is the reserved
+parameters and the filter operators. Errors are the API error codes with every
+status each is raised with.`
     },
     {
         name: "wire",
