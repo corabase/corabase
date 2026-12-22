@@ -2,7 +2,7 @@ import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { AnyPgColumn } from "drizzle-orm/pg-core";
 import { JUNCTION_PIVOT_KEY, type ColumnDescriptor, type RelationDescriptor } from "@corabase/types";
 import { soleJoinCondition } from "@corabase/types";
-import type { RelationOfKind } from "@corabase/common";
+import { normalizeWriteValues, pivotTable, type RelationOfKind } from "@corabase/common";
 import { ApiError, logger } from "@corabase/server";
 import { DrizzleClient } from "../interfaces";
 import { DrizzleConditionBuilder } from "../utils/drizzle-conditions";
@@ -171,7 +171,11 @@ export class RelationWriteService {
 
         const label = `${hop.parent.slug}.${hop.relationKey}`;
         const binding = bindThroughJunction(this.registry, hop.relation, label);
-        const values = serializePivot(pivot, hop.relation.through.pivot, label);
+        const values = serializePivot(
+            normalizeWriteValues(pivotTable(hop.parent.descriptor, hop.relation), pivot),
+            hop.relation.through.pivot,
+            label
+        );
 
         if (Object.keys(values).length === 0) {
             throw ApiError.badRequest(

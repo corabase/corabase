@@ -22,6 +22,7 @@ import {
     isIntegerFamilyType,
     keyForColumn,
     normalizeInclude,
+    normalizeWriteValues,
     pivotTable,
     relationsOfKind,
     restrictedKeys,
@@ -1086,6 +1087,10 @@ function collectMissingRequired(
  * as `""` is refused on every write, whatever the status: NOT NULL would store
  * it.
  *
+ * `trim`, `lowercase` and `uppercase` change the value rather than judge it:
+ * the driver applies them to what it stores, so every other rule is asked of
+ * the value they produce, as the panel's form asks it.
+ *
  * A value of the wrong *type* is not this function's business — that reaches
  * Postgres, which types every column and gives a 400 through the driver's
  * SQLSTATE mapping. Rules are checked against values of the right type, plus
@@ -1104,11 +1109,12 @@ function collectMissingRequired(
  * path.
  */
 export function assertWriteValuesValid(
-    values: Record<string, unknown>,
+    sent: Record<string, unknown>,
     table: TableDescriptor,
     options?: { rowIndex?: number; status?: "new" | "existing" | "copy" }
 ): void {
-    if (!values) return;
+    if (!sent) return;
+    const values = normalizeWriteValues(table, sent);
 
     const isCreate = options?.status === "new" || options?.status === "copy";
     const violations: WriteViolation[] = [];

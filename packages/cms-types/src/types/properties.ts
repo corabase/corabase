@@ -1248,22 +1248,20 @@ export interface StringPropertyValidationSchema extends PropertyValidationSchema
      * A transform, not a check: it changes the value that is written, which is
      * what makes it the fix for "the same tag twice, one with a trailing space".
      *
-     * **Admin form only — not enforced by the API or the database.** The panel
-     * applies it on its way to the API; a value written any other way arrives
-     * as it was sent. A transform that must always happen is a `beforeSave`
-     * callback, which runs on the server for every write.
+     * The panel applies it before it validates and sends the value, and a
+     * Corabase server applies the column's own `validate({ trim })` to every
+     * write, whichever door it came through. The database does not: a value
+     * written with raw SQL is stored as sent.
      */
     trim?: boolean;
     /**
-     * Lowercase the value before saving. A transform, like {@link trim}.
-     *
-     * **Admin form only — not enforced by the API or the database.**
+     * Lowercase the value before saving. A transform, applied where
+     * {@link trim} is.
      */
     lowercase?: boolean;
     /**
-     * Uppercase the value before saving. A transform, like {@link trim}.
-     *
-     * **Admin form only — not enforced by the API or the database.**
+     * Uppercase the value before saving. A transform, applied where
+     * {@link trim} is.
      */
     uppercase?: boolean;
 }

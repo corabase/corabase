@@ -1,9 +1,10 @@
 import type { Properties } from "@corabase/cms-types";
-import type { ArrayProperty, MapProperty, NumberProperty, Property, BooleanProperty, DateProperty, GeopointProperty, ReferenceProperty, RelationProperty, StringProperty, StringPropertyValidationSchema, VectorProperty, BinaryProperty } from "@corabase/cms-types";
+import type { ArrayProperty, MapProperty, NumberProperty, Property, BooleanProperty, DateProperty, GeopointProperty, ReferenceProperty, RelationProperty, StringProperty, VectorProperty, BinaryProperty } from "@corabase/cms-types";
 ;
 import { z, ZodTypeAny } from "zod";
 import { deepEqual as isDeepEqual } from "fast-equals";
 import { DEFAULT_ONE_OF_TYPE, DEFAULT_ONE_OF_VALUE, isPropertyBuilder, enumToObjectEntries } from "@corabase/cms-types";
+import { normalizeText } from "@corabase/common";
 import { getValueInPath, hydrateRegExp, isPlainObject, prettifyIdentifier } from "@corabase/utils";
 
 /** Whether an authored relation yields many rows. Derived from its kind. */
@@ -255,7 +256,7 @@ function getZodStringSchema({
             { message: `${fieldLabel(property, name)} must be exactly ${validation.length} characters long` }
         );
         if (validation.trim || validation.lowercase || validation.uppercase) schema = z.preprocess(
-            (v: unknown) => typeof v === "string" ? transformString(v, validation) : v,
+            (v: unknown) => typeof v === "string" ? normalizeText(v, validation) : v,
             schema
         );
     }
@@ -302,27 +303,13 @@ function toMatchesPattern(matches: string | RegExp): RegExp | undefined {
 }
 
 /**
- * A string's declared transforms — `trim`, `lowercase`, `uppercase` — applied.
- * The one definition of them: validation judges its result, and
- * {@link applyValueTransforms} writes it.
- */
-function transformString(value: string, validation: StringPropertyValidationSchema): string {
-    let result = value;
-    if (validation.trim) result = result.trim();
-    if (validation.lowercase) result = result.toLowerCase();
-    if (validation.uppercase) result = result.toUpperCase();
-    return result;
-}
-
-/**
  * The values as they are to be written: every `trim`, `lowercase` and
  * `uppercase` a string property declares applied to its value, inside maps and
  * arrays too.
  *
- * They are documented as changing the value that is written, and only the
- * panel applies them — the server checks what it receives. Validation judges
- * the transformed value, so without this the form passed "my-slug" and sent
- * "  My-Slug ", which a `matches` on the server then refused.
+ * A Corabase server applies the same rules (`normalizeText`) to what it stores.
+ * They are applied here too so the form holds the value that will be stored,
+ * and for a data source that is not a Corabase server.
  *
  * Returns `values` itself when nothing changes.
  */
@@ -342,7 +329,7 @@ function transformValue(property: Property, value: unknown): unknown {
     if (!property || typeof property !== "object") return value;
     if (property.type === "string") {
         return typeof value === "string" && property.validation
-            ? transformString(value, property.validation)
+            ? normalizeText(value, property.validation)
             : value;
     }
     if (property.type === "map" && property.properties && isPlainObject(value)) {
