@@ -108,10 +108,11 @@ signal });
             setHasMore(result.meta.hasMore);
         } catch (err) {
             // Don't set error state for intentional aborts
-            if (err instanceof DOMException && err.name === "AbortError") return;
+            if (signal?.aborted) return;
             setError(err instanceof Error ? err : new Error(String(err)));
         } finally {
-            setIsLoading(false);
+            // One that was cancelled leaves it to the request that replaced it.
+            if (!signal?.aborted) setIsLoading(false);
         }
     }, [apiConfig, apiBase, slug, entityId, entityKey, enabled, pageSize, simulated]);
 
@@ -128,7 +129,10 @@ signal });
             setHasMore(true);
         }
 
-        if (!enabled || !hasEntityId(entityId)) return;
+        if (!enabled || !hasEntityId(entityId)) {
+            setIsLoading(false);
+            return;
+        }
 
         abortRef.current = new AbortController();
         fetchEntries(0, abortRef.current.signal);
