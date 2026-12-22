@@ -29,8 +29,11 @@ export interface RateLimiterOptions {
      * verify a token to find one, and verification is asynchronous (see
      * `jwt-crypto.ts`). Returning a plain string is still fine, and is what
      * every IP-keyed generator does.
+     *
+     * `callerAddress` is the default key — the caller's address, read past the
+     * proxies this limiter trusts — for a generator that falls back to it.
      */
-    keyGenerator?: (c: Parameters<MiddlewareHandler<HonoEnv>>[0]) => string | Promise<string>;
+    keyGenerator?: (c: Parameters<MiddlewareHandler<HonoEnv>>[0], callerAddress: () => string) => string | Promise<string>;
     /** Custom message for rate limit responses */
     message?: string;
     /**
@@ -144,13 +147,21 @@ function warnIfProxiedButUntrusted(hasForwardedFor: boolean): void {
  */
 let sharedRateLimitStore: RateLimitStore | undefined;
 
+/** How the installed backend reads a caller's address, beside its store and for the same reason. */
+let processClientAddress: ((c: Parameters<MiddlewareHandler<HonoEnv>>[0]) => string) | undefined;
+
 /**
  * Point every named limiter of the process default at a shared store — or,
  * with `undefined`, back at its own memory. `setDefaultBackend` calls it with
- * the store the installed backend shares (SQL, or one the operator supplied).
+ * the store the installed backend shares (SQL, or one the operator supplied),
+ * and with the way that backend reads a caller's address.
  */
-export function setSharedRateLimitStore(store: RateLimitStore | undefined): void {
+export function setSharedRateLimitStore(
+    store: RateLimitStore | undefined,
+    clientAddress?: (c: Parameters<MiddlewareHandler<HonoEnv>>[0]) => string
+): void {
     sharedRateLimitStore = store;
+    processClientAddress = clientAddress;
 }
 
 /** @internal The process default's shared store, to snapshot or restore it. */
@@ -175,17 +186,24 @@ function namedStore(name: string, windowMs: number): RateLimitStore {
  * Uses a sliding window: only hits within the last `windowMs` are counted.
  */
 export function createRateLimiter(options: RateLimiterOptions = {}): MiddlewareHandler<HonoEnv> {
-    const trustedProxyHops = resolveTrustedProxyHops(options.trustedProxyHops);
     const {
         windowMs = 15 * 60 * 1000,
         limit = 100,
-        keyGenerator = (c: Parameters<MiddlewareHandler<HonoEnv>>[0]) => defaultKeyGenerator(c, trustedProxyHops),
+        trustedProxyHops,
+        keyGenerator = (_c: Parameters<MiddlewareHandler<HonoEnv>>[0], callerAddress: () => string) => callerAddress(),
         message = "Too many requests, please try again later.",
         name,
         store = name ? namedStore(name, windowMs) : new MemoryRateLimitStore(windowMs),
         resolveLimit,
         cost
     } = options;
+    // A limiter of the process default's set follows the installed backend's
+    // proxy rule as it follows its store.
+    const followsProcess = name !== undefined && options.store === undefined && trustedProxyHops === undefined;
+    const callerAddress = (c: Parameters<MiddlewareHandler<HonoEnv>>[0]): string =>
+        followsProcess && processClientAddress
+            ? rateLimitAddress(processClientAddress(c))
+            : defaultKeyGenerator(c, trustedProxyHops);
 
     return async (c, next) => {
         const effectiveLimit = resolveLimit ? await resolveLimit(c) : limit;
@@ -194,7 +212,7 @@ export function createRateLimiter(options: RateLimiterOptions = {}): MiddlewareH
         if (effectiveLimit === null) return next();
         const activeLimit = effectiveLimit ?? limit;
 
-        const key = await keyGenerator(c);
+        const key = await keyGenerator(c, () => callerAddress(c));
         let decision = await store.hit(key, windowMs, activeLimit);
         const charge = cost ? Math.max(1, Math.floor(await cost(c))) : 1;
         for (let hit = 1; hit < charge && decision.allowed; hit++) {
@@ -272,20 +290,16 @@ function socketAddress(c: Parameters<MiddlewareHandler<HonoEnv>>[0]): string | u
  * raw `X-Forwarded-For` (whose leftmost entry the caller chooses) or
  * `"unknown"` for every direct connection.
  */
-export function requestClientAddress(c: Parameters<MiddlewareHandler<HonoEnv>>[0]): string {
-    return addressOf(c, resolveTrustedProxyHops());
+export function requestClientAddress(c: Parameters<MiddlewareHandler<HonoEnv>>[0], trustedProxyHops?: number): string {
+    return clientAddress((name) => c.req.header(name), () => socketAddress(c), resolveTrustedProxyHops(trustedProxyHops));
 }
 
 /** The limiters' key for a request: its client address, one spelling per caller. */
 function defaultKeyGenerator(
     c: Parameters<MiddlewareHandler<HonoEnv>>[0],
-    trustedProxyHops: number = resolveTrustedProxyHops()
+    trustedProxyHops?: number
 ): string {
-    return rateLimitAddress(addressOf(c, trustedProxyHops));
-}
-
-function addressOf(c: Parameters<MiddlewareHandler<HonoEnv>>[0], trustedProxyHops: number): string {
-    return clientAddress((name) => c.req.header(name), () => socketAddress(c), trustedProxyHops);
+    return rateLimitAddress(requestClientAddress(c, trustedProxyHops));
 }
 
 /**
@@ -430,9 +444,9 @@ const RECIPIENT_EMAIL_LIMIT: NamedRateLimiterOptions = {
     name: "auth-recipient-email",
     windowMs: 15 * 60 * 1000,
     limit: 5,
-    keyGenerator: (c) => {
+    keyGenerator: (c, callerAddress) => {
         const email = c.get("recipientEmail") as string | undefined;
-        return email ? `recipient-email:${email}` : `recipient-email:ip:${defaultKeyGenerator(c)}`;
+        return email ? `recipient-email:${email}` : `recipient-email:ip:${callerAddress()}`;
     },
     message: "Too many emails requested for this address, please try again later."
 };
@@ -469,11 +483,11 @@ const VERIFICATION_EMAIL_LIMIT: NamedRateLimiterOptions = {
     name: "auth-verification-email",
     windowMs: 15 * 60 * 1000,
     limit: 5,
-    keyGenerator: (c) => {
+    keyGenerator: (c, callerAddress) => {
         const user = c.get("user") as { uid?: string } | undefined;
         return user?.uid
             ? `verification-email:user:${user.uid}`
-            : `verification-email:ip:${defaultKeyGenerator(c)}`;
+            : `verification-email:ip:${callerAddress()}`;
     },
     message: "Too many verification emails requested, please try again later."
 };
@@ -512,12 +526,14 @@ export interface AuthLimiters {
  * With `store` — a shared one: SQL, or what the operator passed as
  * `rateLimit.store` — every limiter counts there under its own name, so the
  * replicas of one deployment agree. Without one each limiter counts in its own
- * memory.
+ * memory. `trustedProxyHops` is the backend's `rateLimit.trustedProxyHops`;
+ * left out, `TRUSTED_PROXY_HOPS` decides.
  */
-export function createAuthLimiters(store?: RateLimitStore): AuthLimiters {
+export function createAuthLimiters(store?: RateLimitStore, trustedProxyHops?: number): AuthLimiters {
     const named = (options: NamedRateLimiterOptions): MiddlewareHandler<HonoEnv> => {
         const windowMs = options.windowMs ?? 15 * 60 * 1000;
         return createRateLimiter({
+            trustedProxyHops,
             ...options,
             windowMs,
             store: store
@@ -541,12 +557,15 @@ export function createAuthLimiters(store?: RateLimitStore): AuthLimiters {
  * Falls back to IP-based keying when the request is not authenticated
  * via an API key.
  */
-export function apiKeyKeyGenerator(c: Parameters<MiddlewareHandler<HonoEnv>>[0]): string {
+export function apiKeyKeyGenerator(
+    c: Parameters<MiddlewareHandler<HonoEnv>>[0],
+    callerAddress: () => string = () => defaultKeyGenerator(c)
+): string {
     const apiKey = c.get("apiKey") as { id: string } | undefined;
     if (apiKey) {
         return `api-key:${apiKey.id}`;
     }
-    return defaultKeyGenerator(c);
+    return callerAddress();
 }
 
 /** How the data API's limits are apportioned. All fields optional. */

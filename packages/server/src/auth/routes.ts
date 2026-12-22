@@ -1413,7 +1413,7 @@ message: "Password has been reset successfully" });
         name: "auth-change-password",
         windowMs: 15 * 60 * 1000,
         limit: 10,
-        keyGenerator: (c) => `change-password:${(c.get("user") as { uid?: string } | undefined)?.uid ?? requestClientAddress(c)}`,
+        keyGenerator: (c, callerAddress) => `change-password:${(c.get("user") as { uid?: string } | undefined)?.uid ?? callerAddress()}`,
         message: "Too many password change attempts for this account, please try again later."
     });
 

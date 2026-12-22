@@ -27,7 +27,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { HonoEnv } from "../api/types.js";
 import { logger } from "../utils/logger.js";
-import { createRateLimiter } from "../auth/rate-limiter.js";
+import { createRateLimiter, type AuthLimiters } from "../auth/rate-limiter.js";
 import { randomHex, constantTimeEqual, sha256Hex } from "../utils/portable-crypto.js";
 import { processJwtService, type AccessTokenPayload, type JwtService } from "../auth/jwt.js";
 import type { AuthRepository } from "../auth/interfaces.js";
@@ -93,6 +93,8 @@ export interface OAuthRoutesConfig {
     authBasePath: string;
     /** Whether open registration is permitted. */
     allowDynamicRegistration: boolean;
+    /** The backend's auth limiters: these routes' own count where they do. The process default's when omitted. */
+    limiters?: Pick<AuthLimiters, "named">;
     /**
      * Who a grant's user is now. Absent when the auth adapter exposes no user
      * repository, and then a grant carries the roles it was consented with.
@@ -175,6 +177,11 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
     // rest fail for a reason that has nothing to do with what they assert. A
     // limiter whose scope is wider than the thing it protects is a limiter that
     // will eventually refuse something nobody meant it to.
+    //
+    // Built as the auth routes' are, so they count in the backend's shared
+    // store when it has one and read a caller's address by its proxy rule.
+    const limiter = config.limiters?.named ?? createRateLimiter;
+
     /**
      * Registration is an unauthenticated write, so it gets the tightest limit here.
      *
@@ -185,7 +192,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
      * against one. Ten registrations in fifteen minutes is generous for the real
      * pattern, which is a person connecting an application once.
      */
-    const registrationLimiter = createRateLimiter({
+    const registrationLimiter = limiter({
+        name: "oauth-register",
         windowMs: 15 * 60 * 1000,
         limit: 10,
         message: "Too many client registrations from this address. Try again later."
@@ -201,7 +209,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
      * a code or a client secret pointless: both are 256 bits, so the limit is
      * belt-and-braces rather than the actual protection.
      */
-    const tokenLimiter = createRateLimiter({
+    const tokenLimiter = limiter({
+        name: "oauth-token",
         windowMs: 15 * 60 * 1000,
         limit: 120,
         message: "Too many token requests, please try again later."
@@ -215,7 +224,8 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
      * between the two because they are two halves of one flow and a limit that
      * only covers the cheap half is decorative.
      */
-    const authorizeLimiter = createRateLimiter({
+    const authorizeLimiter = limiter({
+        name: "oauth-authorize",
         windowMs: 15 * 60 * 1000,
         limit: 60,
         message: "Too many authorization requests, please try again later."

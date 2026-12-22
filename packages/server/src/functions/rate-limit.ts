@@ -44,7 +44,8 @@ export interface FunctionRateLimit {
 export interface RateLimitOptions extends FunctionRateLimit {
     /**
      * Whom the count is for. Defaults to the caller's address, read by the
-     * deployment's proxy rule (`TRUSTED_PROXY_HOPS`) — see {@link clientAddress}.
+     * deployment's proxy rule (`rateLimit.trustedProxyHops`, or
+     * `TRUSTED_PROXY_HOPS`) — see {@link clientAddress}.
      */
     key?: (c: Context<HonoEnv>) => string | Promise<string>;
     /** The 429's message. */
@@ -75,8 +76,8 @@ function storeFor(c: Context<HonoEnv>, windowMs: number): RateLimitStore {
 
 /**
  * The caller's address, as the backend's own limiters judge it: the socket's,
- * or behind `TRUSTED_PROXY_HOPS` proxies the one they report — never a header
- * the caller wrote. `"unknown"` outside a backend's routes, which is one
+ * or behind the proxies the deployment declares the one they report — never a
+ * header the caller wrote. `"unknown"` outside a backend's routes, which is one
  * shared bucket: callers nobody can tell apart throttle each other rather than
  * nobody.
  */

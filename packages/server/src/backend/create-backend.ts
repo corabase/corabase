@@ -1651,10 +1651,14 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             : undefined
     );
     const rateLimitStore = sharedRateLimitStore ?? new MemoryRateLimitStore(rateLimitWindowMs);
-    // The auth limiters too — login, reset, the OTP and MFA attempt budgets —
-    // this backend's own, counting in the shared store when there is one and
-    // in their own memory otherwise.
-    const authLimiters = createAuthLimiters(sharedRateLimitStore);
+    // The auth limiters too — login, reset, the OTP and MFA attempt budgets,
+    // the OAuth server's — this backend's own, counting in the shared store
+    // when there is one and in their own memory otherwise. They read a
+    // caller's address past as many proxies as the data limiters do; what
+    // they do not follow is `enabled: false`, which switches off the data
+    // API's allowance and never the limit on guessing a password.
+    const trustedProxyHops = config.rateLimit?.trustedProxyHops;
+    const authLimiters = createAuthLimiters(sharedRateLimitStore, trustedProxyHops);
     const authConfigLimiter = authLimiters.named(AUTH_CONFIG_LIMIT);
     const rateLimitConfig: DataRateLimitConfig | undefined =
         config.rateLimit?.enabled !== false
@@ -1672,7 +1676,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         access,
         authLimiters,
         rateLimitStore: sharedRateLimitStore,
-        clientAddress: requestClientAddress,
+        clientAddress: (c) => requestClientAddress(c, trustedProxyHops),
         apiKeyStore,
         tables: () => tableRegistry.list(),
         provision: !provision.off
@@ -2122,6 +2126,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             publicUrlAliases,
             mcpPath,
             authBasePath: `${basePath}/auth`,
+            limiters: authLimiters,
             // Open registration is what makes the Claude connector flow work at
             // all — there is nobody to hand a client ID to in advance. A
             // deployment that would rather pre-register can switch it off and

@@ -45,7 +45,7 @@ export interface BackendServices {
     rateLimitStore?: RateLimitStore;
     /**
      * Where a request comes from, by this deployment's proxy rule
-     * (`TRUSTED_PROXY_HOPS`): the address the auth limiters count by. Here so
+     * (`rateLimit.trustedProxyHops`, or `TRUSTED_PROXY_HOPS`): the address the auth limiters count by. Here so
      * a function's `rateLimit` keys by the same address without importing the
      * Node-only code that reads the socket.
      */

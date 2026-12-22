@@ -45,7 +45,7 @@ export function setDefaultBackend(backend: { corabase: CorabaseServerClient; ser
     setDefaultAccessControl(services.access);
     configureCredentials({ apiKeyStore: services.apiKeyStore, authAdapter: services.authAdapter });
     configureUserPicking(services.tables);
-    setSharedRateLimitStore(services.rateLimitStore);
+    setSharedRateLimitStore(services.rateLimitStore, services.clientAddress);
     _initCorabase(backend.corabase);
     setDefaultBackendScope({ corabase: backend.corabase, topics: services.topics, queues: services.queues });
 }
