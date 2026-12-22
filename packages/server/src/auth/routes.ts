@@ -1867,10 +1867,14 @@ aal: sessionAal };
         // Housekeeping, deliberately after the new token exists and never
         // allowed to fail the request: rotation adds a row per refresh, and
         // nothing else would ever remove them.
+        //
+        // Under "revoke-session" a superseded row is what a replay is
+        // recognised by, however late it comes, so it stays until it expires:
+        // no rotation predates the epoch, which leaves the prune the expired.
         authRepo.pruneRefreshTokens?.(
             storedToken.uid,
             session.id,
-            new Date(Date.now() - reuseWindowMs)
+            config.refreshTokenReuse === "revoke-session" ? new Date(0) : new Date(Date.now() - reuseWindowMs)
         ).catch((err: unknown) => {
             logger.warn("[Auth] Refresh token prune failed", {
                 error: err instanceof Error ? err.message : String(err)

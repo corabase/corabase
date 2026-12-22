@@ -260,7 +260,12 @@ export class MemoryAuthStore {
                     if (row.sessionId === sessionId) row.revoked = true;
                 }
             },
-            pruneRefreshTokens: async () => undefined,
+            pruneRefreshTokens: async (uid, sessionId, supersededBefore) => {
+                this.refreshTokens = this.refreshTokens.filter(r => r.uid !== uid || !(
+                    r.expiresAt < new Date()
+                    || (r.sessionId === sessionId && r.rotatedAt && r.rotatedAt < supersededBefore)
+                ));
+            },
             getAccountAccessState: async (uid, sessionId) => {
                 const user = this.users.get(uid);
                 if (!user) return null;
