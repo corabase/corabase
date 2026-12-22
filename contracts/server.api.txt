@@ -792,7 +792,7 @@ interface BucketOptions { account, default, engine, label, orphanSweep, publicRe
 interface BuiltInTableSpec { noun, remedy, table }
 interface ByIdReadOptions { include }
 interface CallerCredential { id, kind, name }
-interface CallerSqlOptions { params, write }
+interface CallerSqlOptions { apiValues, params, write }
 interface ChangeColumnPatch { column, key, op, table }
 interface ChangeRelationPatch { name, op, relation, table }
 interface ChannelBus { kind, maxFrameBytes, publish, publishesOnDemand, start, stop }

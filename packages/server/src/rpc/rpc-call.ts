@@ -15,14 +15,15 @@
  *
  * The answer follows PostgREST: a set-returning function answers an array (of
  * rows, or of values for `SETOF integer`), any other the row or the value
- * (`null` for `void`, or a row that is all nulls).
+ * (`null` for `void`, or a row that is all nulls). Its values are spelled as
+ * `/api/data` spells them (`apiValues`).
  *
  * @module
  */
 import type { AnyRpcDef } from "@corabase/types";
 
 /** Runs one statement as the caller: `getSql(c)`. */
-export type RpcSqlRunner = (query: string, options?: { params?: unknown[]; write?: boolean }) => Promise<Record<string, unknown>[]>;
+export type RpcSqlRunner = (query: string, options?: { params?: unknown[]; write?: boolean; apiValues?: boolean }) => Promise<Record<string, unknown>[]>;
 
 /** One parameter of a function, as `pg_proc` lists it. */
 export interface RpcParameter {

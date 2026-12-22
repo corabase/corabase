@@ -4135,7 +4135,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
             // columns this caller may not read come out, as the API's do.
             return withoutUnreadableColumns(
                 // Instants as `/api/data` returns them, not Postgres's text.
-                withInstantsAsRfc3339(result, rowsOfResult(result)),
+                withInstantsAsRfc3339(result, rowsOfResult(result), options?.apiValues === true),
                 fieldsOfResult(result),
                 { roles: this.user?.roles ?? [] },
                 this.delegate.registry?.tables().map(table => table.descriptor) ?? [],

@@ -537,6 +537,14 @@ export interface CallerSqlOptions {
      * read-only, and an `INSERT`, `UPDATE` or `DELETE` fails with `25006`.
      */
     write?: boolean;
+    /**
+     * Answer values as `/api/data` spells them, for a result served as JSON:
+     * a `numeric` as a number, and an array of numbers or dates as an array,
+     * each item as a column of its type. A number is the nearest double, so
+     * digits past the seventeenth are lost. Off by default: a `numeric` stays
+     * the text Postgres sent, with every digit.
+     */
+    apiValues?: boolean;
 }
 
 /**

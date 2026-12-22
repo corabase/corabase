@@ -956,7 +956,7 @@ POST /api/rpc/:name (rows) 200 [].labels array
 POST /api/rpc/:name (rows) 200 [].labels[] string
 POST /api/rpc/:name (rows) 200 [].opens_at string
 POST /api/rpc/:name (rows) 200 [].pages number
-POST /api/rpc/:name (rows) 200 [].price string
+POST /api/rpc/:name (rows) 200 [].price number
 POST /api/rpc/:name (rows) 200 [].published_on string
 POST /api/rpc/:name (rows) 200 [].rating number
 POST /api/rpc/:name (rows) 200 [].title string

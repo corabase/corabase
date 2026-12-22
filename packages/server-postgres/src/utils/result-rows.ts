@@ -1,3 +1,5 @@
+import { parsePgArrayLiteral } from "./pg-array-null-patch";
+
 /**
  * The rows a query answered with, whatever shape the driver handed them in.
  *
@@ -44,14 +46,44 @@ export function int8AsNumber(value: unknown): unknown {
     return Number.isSafeInteger(n) ? n : value;
 }
 
+/** `numeric`'s type oid. */
+const NUMERIC_OID = 1700;
+
+/**
+ * A `numeric` as `GET /api/data` returns one: the nearest double. `NaN`, and
+ * a value past the range of a double, become a number JSON writes as `null`.
+ */
+function numericAsNumber(value: unknown): unknown {
+    return typeof value === "string" ? Number(value) : value;
+}
+
+/** Each item of an array, which arrives parsed or as Postgres's literal, through `item`. */
+function arrayOf(item: (value: unknown) => unknown): (value: unknown) => unknown {
+    const each = (value: unknown): unknown => Array.isArray(value) ? value.map(each) : item(value);
+    return value => each(typeof value === "string" ? parsePgArrayLiteral(value) : value);
+}
+
+/** What {@link withInstantsAsRfc3339} converts besides, for a result served as JSON: by type oid. */
+const API_VALUE_CONVERTERS: ReadonlyMap<unknown, (value: unknown) => unknown> = new Map([
+    [NUMERIC_OID, numericAsNumber],
+    // `numeric[]`, `bigint[]` and `timestamptz[]`.
+    [1231, arrayOf(numericAsNumber)],
+    [1016, arrayOf(int8AsNumber)],
+    [1185, arrayOf(rfc3339Instant)],
+    // `date[]`, `timestamp[]` and `interval[]`: arrays, not their literal.
+    [1182, arrayOf(value => value)],
+    [1115, arrayOf(value => value)],
+    [1187, arrayOf(value => value)]
+]);
+
 /**
  * The rows of a caller-SQL result with values spelled as `/api/data` spells
  * them: every `timestamptz` column RFC 3339 (see {@link rfc3339Instant}),
  * every `bigint` a number when it fits (see {@link int8AsNumber}). Read from
  * the result's field types, so a column named anything, computed or aliased,
- * is covered.
+ * is covered. `apiValues`: see `CallerSqlOptions.apiValues`.
  */
-export function withInstantsAsRfc3339(result: unknown, rows: Record<string, unknown>[]): Record<string, unknown>[] {
+export function withInstantsAsRfc3339(result: unknown, rows: Record<string, unknown>[], apiValues = false): Record<string, unknown>[] {
     const last = Array.isArray(result) ? result[result.length - 1] : result;
     const fields = typeof last === "object" && last !== null && "fields" in last ? (last as { fields: unknown }).fields : undefined;
     if (!Array.isArray(fields)) return rows;
@@ -62,6 +94,10 @@ export function withInstantsAsRfc3339(result: unknown, rows: Record<string, unkn
         const name = String((field as { name: unknown }).name);
         if (oid === TIMESTAMPTZ_OID) convert.set(name, rfc3339Instant);
         else if (oid === INT8_OID) convert.set(name, int8AsNumber);
+        else if (apiValues) {
+            const converter = API_VALUE_CONVERTERS.get(oid);
+            if (converter) convert.set(name, converter);
+        }
     }
     if (convert.size === 0) return rows;
     return rows.map(row => {
