@@ -49,6 +49,14 @@ list. `:slug` is a table's slug (its name, unless `defineTable` sets `slug`).
 | `PATCH` | `/api/data/:slug/bulk` | RLS | Update many rows by id — [REST API](/docs/backend/api/) |
 | `POST` | `/api/data/:slug/bulk/delete` | RLS | Delete many rows by id — [REST API](/docs/backend/api/) |
 | `POST` | `/api/data/_batch` | RLS | Write across tables in one transaction — [Writing over REST](/docs/backend/writes/#cross-table-batches) |
+| `GET` | `/api/data/:parent/:parentId/*` | RLS | The rows of a relation, or one of them, under a row the caller may read — [Nested routes](/docs/backend/api/#nested-routes) |
+| `GET` | `/api/data/:parent/:parentId/*/count` | RLS | How many rows that relation has |
+| `POST` | `/api/data/:parent/:parentId/*` | RLS | Create a row in the relation, or link one |
+| `POST` | `/api/data/:parent/:parentId/*/query` | RLS | The nested listing, query parameters in the body |
+| `POST` | `/api/data/:parent/:parentId/*/count` | RLS | The nested count, query parameters in the body |
+| `PATCH` | `/api/data/:parent/:parentId/*` | RLS | Update a row of the relation, or its link's own columns |
+| `PUT` | `/api/data/:parent/:parentId/*` | RLS | Deprecated alias of that `PATCH` |
+| `DELETE` | `/api/data/:parent/:parentId/*` | RLS | Delete a row of the relation; on a many-to-many, remove the link |
 | `GET` | `/api/data/:slug/:id/history` | RLS | [Entity History](/docs/backend/history/) |
 | `POST` | `/api/data/:slug/:id/history/:historyId/revert` | RLS | [Entity History](/docs/backend/history/) |
 
@@ -56,7 +64,12 @@ list. `:slug` is a table's slug (its name, unless `defineTable` sets `slug`).
 column's value, in the key's order, joined by `:::` (each part URL-encoded):
 a table keyed on `(agency_id, id)` addresses a row as
 `/api/data/proposals/<agency_id>:::<id>`. An address with the wrong number of
-parts is refused with `400 COMPOSITE_KEY_ADDRESS`, naming the key columns.
+parts is refused with `400 COMPOSITE_KEY_ADDRESS`, naming the key columns. When a part
+contains `:::` or ends in a colon, start the address with `:::` and write `~` as `~0` and
+`:` as `~1` inside the parts: the key `("a:", "b")` is `:::a~1:::b`.
+
+A row whose key is a route's own name, such as `count`, has no address of its own. Read it
+with a filter on the key: `?id=eq.count`.
 
 Counting and aggregation are routes of their own, registered before `/:id` so
 that `aggregate` is not read as an entity id. `?select=` and `?groupBy=` are
@@ -81,12 +94,12 @@ as a single `404 NO_TABLES`. See [Backend only](/docs/getting-started/headless/)
 | `GET` | `/api/auth/me` | session | [Auth endpoints](/docs/backend/auth-endpoints/) |
 | `PATCH` | `/api/auth/me` | session | [Auth endpoints](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/sessions` | session | [Auth endpoints](/docs/backend/auth-endpoints/) |
-| `DELETE` | `/api/auth/sessions` | session | Revokes every other session |
+| `DELETE` | `/api/auth/sessions` | session | Revokes every session, this one included |
 | `DELETE` | `/api/auth/sessions/:id` | session | Revokes one |
 | `POST` | `/api/auth/forgot-password` | none | [Authentication](/docs/backend/authentication/) |
 | `POST` | `/api/auth/reset-password` | none (a reset token) | [Authentication](/docs/backend/authentication/) |
 | `POST` | `/api/auth/change-password` | session | [Authentication](/docs/backend/authentication/) |
-| `POST` | `/api/auth/change-email` | session | Mails a confirmation link to the new address — [Changing an email address](/docs/backend/auth-endpoints/#changing-an-email-address) |
+| `POST` | `/api/auth/change-email` | session | Needs the current password. Mails a confirmation link to the new address — [Changing an email address](/docs/backend/auth-endpoints/#changing-an-email-address) |
 | `POST` | `/api/auth/confirm-email-change` | none (a link token) | Moves the account onto the new address — [Changing an email address](/docs/backend/auth-endpoints/#changing-an-email-address) |
 | `POST` | `/api/auth/send-verification` | session | [Authentication](/docs/backend/authentication/) |
 | `GET` | `/api/auth/verify-email` | none (a verification token) | [Authentication](/docs/backend/authentication/) |
@@ -104,8 +117,9 @@ as a single `404 NO_TABLES`. See [Backend only](/docs/getting-started/headless/)
 | `POST` | `/api/auth/anonymous/link` | session (a guest) | Turns a guest into an account |
 | `POST` | `/api/auth/find-user` | session | Off unless `AUTH_ALLOW_USER_LOOKUP` — it is an enumeration surface |
 | `POST` | `/api/auth/:provider` | none | One per configured OAuth/OIDC provider |
-| `POST` | `/api/auth/link/:provider` | session | Links a provider to the signed-in account |
-| `POST` | `/api/auth/mfa/enroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/link/:provider/start` | session | Body `{ password? }`, answers `{ linkProof, expiresAt }` for the link below — [Auth endpoints](/docs/backend/auth-endpoints/) |
+| `POST` | `/api/auth/link/:provider` | session | Links a provider to the signed-in account. Needs the `linkProof` of `/start`, or, without a password, a sign-in within the last 10 minutes |
+| `POST` | `/api/auth/mfa/enroll` | session | The first factor needs the current `password` — [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `POST` | `/api/auth/mfa/verify` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/mfa/factors` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `DELETE` | `/api/auth/mfa/unenroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
@@ -114,7 +128,7 @@ as a single `404 NO_TABLES`. See [Backend only](/docs/getting-started/headless/)
 | `POST` | `/api/auth/mfa/challenge/verify` | none (a challenge id) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/scopes` | session | Every scope this backend knows, and the ones the caller holds — [Roles and scopes](/docs/backend/roles-and-scopes/) |
 | `GET` | `/api/auth/keys` | session (an account) | The caller's own [personal keys](/docs/backend/api-keys/#personal-keys) |
-| `POST` | `/api/auth/keys` | session (an account) | The plaintext key is returned once. `403 PERSONAL_KEYS_DISABLED` unless the auth table sets `auth.personalKeys` |
+| `POST` | `/api/auth/keys` | session (an account) | Needs a sign-in within the last 10 minutes, or the current `password`. The plaintext key is returned once. `403 PERSONAL_KEYS_DISABLED` unless the auth table sets `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (an account) | Revokes one of the caller's own keys |
 | `GET` | `/.well-known/jwks.json` | none | The public JWKS, when [asymmetric signing](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) is configured |
 
@@ -182,8 +196,8 @@ a table reaches none of this. See [Roles and scopes](/docs/backend/roles-and-sco
 | `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Applies a reconcile plan, only if its `digest` is the `confirm` sent |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Re-introspects PostgreSQL and reloads REST, Realtime, OpenAPI, storage policies, webhooks, roles, and scheduled jobs in place without a restart |
 | `GET` | `/api/admin/db/tables` | `database:read` | Lists user PostgreSQL tables with columns, indexes, RLS policies, and `cora.table_meta` overlays |
-| `POST` | `/api/admin/db/tables` | `database:write` | Creates a PostgreSQL table with optional initial RLS policies and metadata (`dryRun: true` previews SQL), then reloads live |
-| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renames a table, toggles Row Level Security (`rlsEnabled`), or updates `cora.table_meta` API overlay settings (`meta`: only the keys sent change; `null`, `[]` or `{}` clears one), then reloads live |
+| `POST` | `/api/admin/db/tables` | `database:write` | Creates a PostgreSQL table with optional initial RLS policies and metadata (`dryRun: true` previews SQL), then reloads live. `meta` for a table declared in code is `409` |
+| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renames a table, toggles Row Level Security (`rlsEnabled`), or updates `cora.table_meta` API overlay settings (`meta`: only the keys sent change; `null`, `[]` or `{}` clears one), then reloads live. `meta` for a table declared in code is `409`: its settings are in the declaration |
 | `DELETE` | `/api/admin/db/tables/:table` | `database:write` | Drops a PostgreSQL table (requires `{ confirm: "<table>" }` unless `dryRun: true`) |
 | `POST` | `/api/admin/db/tables/:table/columns` | `database:write` | Adds a column to a PostgreSQL table and reloads live |
 | `PATCH` | `/api/admin/db/tables/:table/columns/:column` | `database:write` | Alters a column (rename, type, nullability, default) and reloads live |
