@@ -59,7 +59,7 @@ import {
 import { apiHiddenKeys, restrictedKeys } from "@corabase/common";
 import type { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
-import { scopeDataDriver, type ScopeIdentity } from "./rls-scope";
+import { requestUserOf, scopeDataDriver, type ScopeIdentity } from "./rls-scope";
 import { scopesOfBoth, type ImpersonationCredential, type ImpersonationUserResolver } from "./impersonation";
 import type { ApiKeyStore } from "./api-keys/api-key-store";
 import { credentialOf, identityOfKey } from "./api-keys/api-key-middleware";
@@ -80,6 +80,8 @@ const ANONYMOUS_ROLES: ReadonlySet<string> = new Set(["anon", "anonymous"]);
 /** Who a granted simulation runs as. */
 export interface SimulatedIdentity {
     uid: string;
+    /** The account's address. Absent for a role or a key, which have none. */
+    email?: string;
     roles: string[];
     isAnonymous: boolean;
     claims?: Record<string, unknown>;
@@ -242,6 +244,7 @@ export async function decideSimulation(request: SimulationRequest): Promise<Simu
         }
         identity = {
             uid: target.uid,
+            email: target.email,
             roles: target.roles,
             isAnonymous: target.isAnonymous === true,
             ...(target.claims ? { claims: target.claims } : {}),
@@ -333,7 +336,7 @@ export async function applySimulation(
     // over-reported what anonymous callers reach. Only the driver is anonymous.
     c.set("user", identity.uid === ANONYMOUS_USER_ID
         ? undefined
-        : { uid: identity.uid, roles: identity.roles, isAnonymous: identity.isAnonymous });
+        : requestUserOf(identity));
     c.set("impersonator", { uid: decision.simulator });
     c.set("scopes", identity.scopes);
     c.set("apiKey", identity.apiKey);

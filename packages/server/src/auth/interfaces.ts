@@ -200,6 +200,8 @@ export interface AccountAccessState {
     sessionActive?: boolean;
     /** The account is switched off (`UserData.disabled`). */
     disabled?: boolean;
+    /** The account's address now. `undefined` when the store does not say. */
+    email?: string | null;
 }
 
 /**

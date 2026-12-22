@@ -31,7 +31,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { hasAdminRole, IMPERSONATE_HEADER, intersectScopes, scopesForRoles, type AccessModel, type AuthenticatedUser, type DataDriver } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
-import { scopeDataDriver } from "./rls-scope";
+import { requestUserOf, scopeDataDriver } from "./rls-scope";
 import { logger } from "../utils/logger";
 import { accessOf } from "./access";
 import { carriesSimulation } from "./simulation";
@@ -243,7 +243,7 @@ export async function applyImpersonation(
 
     const target = decision.granted;
     const isAnonymous = target.isAnonymous === true;
-    c.set("user", { uid: target.uid, email: target.email, roles: target.roles, isAnonymous });
+    c.set("user", requestUserOf(target));
     c.set("scopes", target.scopes);
     c.set("impersonator", { uid: decision.impersonator });
     try {

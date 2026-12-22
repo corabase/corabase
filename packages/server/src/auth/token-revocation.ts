@@ -99,6 +99,8 @@ export type AccessTokenVerdict =
          * not say (it reads neither the account nor its roles).
          */
         roles?: string[];
+        /** The account's address now, where the repository could say. */
+        email?: string;
     }
     | { live: false; refusal: AccessTokenRefusal };
 
@@ -146,6 +148,7 @@ async function readAccessVerdict(
     payload: Pick<AccessTokenPayload, "uid" | "iat" | "sid">
 ): Promise<AccessTokenVerdict> {
     let roles: string[] | undefined;
+    let email: string | null | undefined;
     let validAfter: Date | null = null;
 
     if (typeof authRepo.getAccountAccessState === "function") {
@@ -153,6 +156,7 @@ async function readAccessVerdict(
         if (!state) return { live: false, refusal: "account-deleted" };
         if (state.disabled) return { live: false, refusal: "account-disabled" };
         roles = state.roles;
+        email = state.email;
         validAfter = state.tokensValidAfter;
         // Only an explicit `false`: a token minted before `sid` existed, or a
         // store that cannot group sessions, is judged by the watermark alone.
@@ -163,6 +167,7 @@ async function readAccessVerdict(
             if (!account) return { live: false, refusal: "account-deleted" };
             if (account.user.disabled) return { live: false, refusal: "account-disabled" };
             roles = account.roles;
+            email = account.user.email;
         }
         if (typeof authRepo.getTokensValidAfter === "function") {
             validAfter = await authRepo.getTokensValidAfter(payload.uid);
@@ -170,7 +175,7 @@ async function readAccessVerdict(
     }
 
     if (issuedBefore(payload, validAfter)) return { live: false, refusal: "revoked" };
-    return { live: true, roles };
+    return { live: true, roles, ...(email ? { email } : {}) };
 }
 
 /**

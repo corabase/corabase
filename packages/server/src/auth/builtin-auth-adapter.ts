@@ -238,12 +238,12 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
     }
 
     /**
-     * The roles a verified access token runs with now, or why it must not be
-     * honoured at all: revoked, or its account deleted or disabled. See
+     * The roles a verified access token runs with now and the account's
+     * address, which the token does not carry, or why it must not be honoured at all: revoked, or its account deleted or disabled. See
      * `judgeAccessToken`. A repository that cannot answer refuses the
      * request (503), as `resolveLiveRoles` does.
      */
-    async function liveRoles(payload: AccessTokenPayload): Promise<string[] | AccessTokenRefusal> {
+    async function liveAccount(payload: AccessTokenPayload): Promise<{ roles: string[]; email?: string } | AccessTokenRefusal> {
         let verdict: AccessTokenVerdict;
         try {
             verdict = await judgeAccessToken(authRepository, payload);
@@ -258,7 +258,7 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
             });
             return verdict.refusal;
         }
-        return verdict.roles ?? await resolveLiveRoles(payload.uid);
+        return { roles: verdict.roles ?? await resolveLiveRoles(payload.uid), email: verdict.email };
     }
 
     /**
@@ -291,12 +291,13 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
         // This is the read that makes `logout`, `change-password`,
         // `reset-password`, `DELETE /auth/sessions` and deleting the account
         // reach the access token instead of only the refresh row.
-        const roles = await liveRoles(payload);
-        if (!Array.isArray(roles)) return roles;
+        const account = await liveAccount(payload);
+        if (typeof account === "string") return account;
+        const { roles } = account;
 
         return {
             uid: payload.uid,
-            email: payload.email ?? "",
+            email: account.email ?? payload.email ?? "",
             displayName: payload.displayName ?? null,
             roles,
             isAdmin: hasAdminRole(roles),
@@ -370,10 +371,13 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
             // What a token minted for this account now would carry, through
             // the same hook and the same filter as a real one: the hook adds
             // facts about the session, and the identity claims it was handed
-            // are dropped, exactly as `verifyAccessToken` drops them.
+            // are dropped, exactly as `verifyAccessToken` drops them. As JSON,
+            // which is how a token carries them: a date is text there, and an
+            // `undefined` is absent.
             let claims: Record<string, unknown> | undefined;
             if (resolvedOps.customizeAccessToken) {
-                claims = customClaimsOf(await resolvedOps.customizeAccessToken({ uid, roles, aal: "aal1" }, user));
+                const minted = await resolvedOps.customizeAccessToken({ uid, roles, aal: "aal1" }, user);
+                claims = customClaimsOf(JSON.parse(JSON.stringify(minted)));
             }
 
             return {

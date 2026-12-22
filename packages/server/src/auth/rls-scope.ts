@@ -13,6 +13,7 @@
  */
 
 import type { CallerCredential, DataDriver } from "@corabase/types";
+import type { HonoEnv } from "../api/types";
 
 /**
  * The identity the trusted server plane runs as: `corabase.dataAsAdmin`, and any
@@ -51,6 +52,26 @@ export interface ScopeIdentity {
     isAnonymous?: boolean;
     claims?: Record<string, unknown>;
     credential?: CallerCredential;
+}
+
+/**
+ * The request's `user`, as handlers and `getUser(c)` read it: the same for a
+ * person's own session, an administrator impersonating them, and a simulation.
+ */
+export function requestUserOf(user: {
+    uid: string;
+    email?: string;
+    roles: string[];
+    isAnonymous?: boolean;
+    claims?: Record<string, unknown>;
+}): NonNullable<HonoEnv["Variables"]["user"]> {
+    return {
+        uid: user.uid,
+        ...(user.email === undefined ? {} : { email: user.email }),
+        roles: user.roles,
+        isAnonymous: user.isAnonymous === true,
+        ...(user.claims ? { claims: user.claims } : {})
+    };
 }
 
 /**

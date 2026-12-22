@@ -213,7 +213,8 @@ code: "SESSION_REVOKED" });
             const at = new Date(Date.now() - 10 * MINUTE);
             await repo.setTokensValidAfter(uid, at);
             expect(await repo.getTokensValidAfter(uid)).toEqual(at);
-            expect((await repo.getAccountAccessState(uid))?.tokensValidAfter).toEqual(at);
+            expect(await repo.getAccountAccessState(uid)).toMatchObject({ tokensValidAfter: at,
+email: (await repo.getUserById(uid))?.email });
 
             await rotate(await session(new Date()), 4);
         });

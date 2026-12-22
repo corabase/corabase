@@ -112,7 +112,9 @@ export function getUser(c: CtxLike): FunctionUser | undefined {
         ? record.roles.filter((role): role is string => typeof role === "string")
         : [];
 
-    return { ...record,
+    // The token's own claims beside the identity, which they never replace.
+    return { ...(typeof record.claims === "object" ? record.claims : {}),
+        ...record,
         uid,
         roles } as FunctionUser;
 }

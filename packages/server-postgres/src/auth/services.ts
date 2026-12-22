@@ -811,14 +811,17 @@ export class UserService implements UserRepository {
         const disabled = await this.hasDisabledColumn()
             ? sql`u.disabled_at IS NOT NULL`
             : sql`FALSE`;
+        const emailColumn = getColumn(this.usersTable, "email");
+        const email = emailColumn ? sql`u.${sql.identifier(emailColumn.name)}` : sql`NULL::text`;
         const result = await this.db.execute(sql`
-            SELECT u.roles, ${watermark} AS tokens_valid_after, ${sessionActive} AS session_active, ${disabled} AS disabled
+            SELECT u.roles, ${email} AS email, ${watermark} AS tokens_valid_after, ${sessionActive} AS session_active, ${disabled} AS disabled
             FROM ${sql.raw(usersTableName)} u WHERE u.id = ${uid}
         `);
         if (result.rows.length === 0) return null;
-        const row = result.rows[0] as { roles: string[] | null; tokens_valid_after: Date | string | null; session_active: boolean | null; disabled: boolean };
+        const row = result.rows[0] as { roles: string[] | null; email: string | null; tokens_valid_after: Date | string | null; session_active: boolean | null; disabled: boolean };
         return {
             roles: row.roles ?? [],
+            email: row.email,
             tokensValidAfter: readOptionalInstant(row.tokens_valid_after),
             ...(row.session_active === null ? {} : { sessionActive: row.session_active }),
             ...(row.disabled ? { disabled: true } : {})

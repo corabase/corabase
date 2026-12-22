@@ -24,7 +24,7 @@ import type { DataDriver, AuthAdapter, AuthenticatedUser } from "@corabase/types
 import { ANONYMOUS_USER_ID, hasAdminRole } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
 import type { ApiKeyStore } from "./api-keys/api-key-store";
-import { scopeDataDriver, SERVICE_IDENTITY } from "./rls-scope";
+import { requestUserOf, scopeDataDriver, SERVICE_IDENTITY } from "./rls-scope";
 import { validateApiKey } from "./api-keys/api-key-middleware";
 import { applyImpersonation } from "./impersonation";
 import { applySimulation } from "./simulation";
@@ -118,7 +118,6 @@ function warnIfAdminFlagWithoutAdminRole(user: AuthenticatedUser): void {
     );
 }
 
-/** The request's `user` for an account the adapter recognised. */
 /**
  * The scopes the adapter named for this caller, where `getScopes` and
  * `hasScope` read a credential's: `AuthenticatedUser.scopes` is what the
@@ -129,15 +128,6 @@ function warnIfAdminFlagWithoutAdminRole(user: AuthenticatedUser): void {
  */
 function setAdapterScopes(c: Context<HonoEnv>, user: AuthenticatedUser): void {
     if (user.scopes) c.set("scopes", [...user.scopes]);
-}
-
-function requestUserOf(user: AuthenticatedUser): NonNullable<HonoEnv["Variables"]["user"]> {
-    return {
-        uid: user.uid,
-        email: user.email,
-        roles: user.roles,
-        isAnonymous: user.isAnonymous === true
-    };
 }
 
 /**
