@@ -34,6 +34,7 @@ import { createMiddleware } from "hono/factory";
 import type { MiddlewareHandler } from "hono";
 import { HonoEnv } from "../api/types";
 import { ApiError } from "../api/errors";
+import { requestClientAddress } from "./rate-limiter";
 import { logger } from "../utils/logger";
 import { timerDelay } from "../utils/timer-delay";
 
@@ -251,9 +252,12 @@ export function createCaptchaMiddleware(options: {
             );
         }
 
+        // Read as the rate limits read it: a header names the caller only when
+        // a proxy that sets it is declared. Anyone else can write one too.
+        const address = requestClientAddress(c);
         const result = await options.verify({
             token,
-            remoteIp: c.req.header("cf-connecting-ip") ?? undefined
+            remoteIp: address === "unknown" ? undefined : address
         });
 
         if (!result.success) {
