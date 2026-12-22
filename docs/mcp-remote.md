@@ -266,7 +266,8 @@ escaped, length-capped and always rendered as a quoted, untrusted string.
 ordinary session token, never an MCP one: an application the user connected must
 not be able to enumerate or revoke the others.
 
-Disconnecting revokes every refresh token in the grant and forgets the consent.
+Disconnecting revokes every refresh token in the grant, and any authorization
+code still to be redeemed, and forgets the consent.
 **An access token already issued keeps working until it expires**, at most an
 hour — these are self-contained JWTs verified with no database round trip, which
 is what makes `/mcp` cheap. The endpoint says so in its response rather than
@@ -293,7 +294,7 @@ thief, so both lose.
 
 - **A grant is re-checked against the account at every refresh, not every
   call.** Each refresh re-reads the account's roles, refuses an account that no
-  longer exists, and refuses a token minted before the account's revocation
+  longer exists, and refuses a token or a code minted before the account's revocation
   watermark — the one "sign out everywhere" and every password change stamp —
   revoking the whole family. So a demotion, a deletion or a sign-out reaches a
   grant within one access-token lifetime, at most an hour. With an auth

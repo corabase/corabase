@@ -31,7 +31,7 @@ import { createRateLimiter, type AuthLimiters } from "../auth/rate-limiter.js";
 import { randomHex, constantTimeEqual, sha256Hex } from "../utils/portable-crypto.js";
 import { processJwtService, type AccessTokenPayload, type JwtService } from "../auth/jwt.js";
 import type { AuthRepository } from "../auth/interfaces.js";
-import { isAccessTokenRevoked, judgeAccessToken } from "../auth/token-revocation.js";
+import { judgeAccessToken } from "../auth/token-revocation.js";
 import type { GrantSource, OAuthStore } from "./oauth-store.js";
 import { AUTHORIZATION_CODE_TTL_MS } from "./oauth-store.js";
 import {
@@ -469,6 +469,10 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             );
         }
 
+        // The code is dated from before the session is checked: a sign-out
+        // everywhere that lands after the check then still voids it.
+        const askedAt = Date.now();
+
         // Who is consenting is decided HERE, by the same checks `/api/data`
         // makes, and never by a form field naming a user.
         const session = await verifiedSession(sessionToken);
@@ -502,7 +506,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             codeChallengeMethod: request.codeChallengeMethod,
             scope: request.scope,
             resource: request.resource
-        }, new Date(Date.now() + AUTHORIZATION_CODE_TTL_MS));
+        }, new Date(askedAt + AUTHORIZATION_CODE_TTL_MS));
 
         await store.recordConsent(session.uid, request.clientId, request.scope);
 
@@ -606,6 +610,10 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             return c.json({ error: "invalid_target", error_description: "resource does not match the authorization request." }, 400);
         }
 
+        // "Sign out everywhere" ends a consent still on its way back to the
+        // application, as it ends one that has been answered.
+        if (await signedOutSince(record.uid, record.issuedAt)) return grantRevoked(c, record, "Code");
+
         const roles = await rolesNow(c, record.uid, record.roles);
         if (roles instanceof Response) return roles;
         if (!roles) {
@@ -619,7 +627,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             scope: record.scope,
             resource: record.resource,
             family: randomHex(16)
-        });
+        }, { code }, record.issuedAt);
     }
 
     async function handleRefreshGrant(
@@ -632,8 +640,6 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             return c.json({ error: "invalid_request", error_description: "refresh_token is required." }, 400);
         }
 
-        const invalid = () => invalidRefreshToken(c);
-
         // Read, check, and only then spend — see `peekRefreshToken`. Every
         // refusal below is decided before the token is touched.
         const record = await store.peekRefreshToken(presented);
@@ -642,7 +648,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             // a replay. Spending it is what runs the replay response, a rule
             // the store owns; a token that is not live has nothing left to lose.
             await store.consumeRefreshToken(presented);
-            return invalid();
+            return invalidGrant(c);
         }
         if (record.clientId !== client.clientId) {
             await store.revokeFamily(record.family);
@@ -678,16 +684,9 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
         // "Sign out everywhere" and every password change stamp a watermark
         // on the account; a refresh token minted before it is void, as a
         // session's is. The whole family goes, not just this token.
-        const revocation = config.identity?.revocation;
-        if (revocation && await isAccessTokenRevoked(revocation, {
-            uid: record.uid,
-            iat: Math.floor(record.issuedAt.getTime() / 1000)
-        })) {
+        if (await signedOutSince(record.uid, record.issuedAt)) {
             await store.revokeFamily(record.family);
-            logger.warn("[oauth] Refresh refused: the account revoked its sessions since this token was issued", {
-                uid: record.uid, clientId: record.clientId
-            });
-            return invalid();
+            return grantRevoked(c, record, "Refresh token");
         }
 
         const roles = await rolesNow(c, record.uid, record.roles);
@@ -697,13 +696,13 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             logger.warn("[oauth] Refresh refused: the account no longer exists", {
                 uid: record.uid, clientId: record.clientId
             });
-            return invalid();
+            return invalidGrant(c);
         }
 
         // Spent last, and still the single-use guarantee: a second refresh
         // racing this one between the read and here loses, and the store
         // treats the loser as the replay it is.
-        if (!await store.consumeRefreshToken(presented)) return invalid();
+        if (!await store.consumeRefreshToken(presented)) return invalidGrant(c);
 
         // The account's roles as they are now — see `rolesNow`. `/mcp`
         // re-reads them on every request too, so a demotion does not wait
@@ -715,7 +714,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             scope,
             resource: record.resource,
             family: record.family
-        }, { refreshToken: presented });
+        }, { refreshToken: presented }, record.issuedAt);
     }
 
     /**
@@ -746,14 +745,41 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
         }
     }
 
-    function invalidRefreshToken(c: Context<HonoEnv>) {
-        return c.json({ error: "invalid_grant", error_description: "Refresh token is invalid, expired or revoked." }, 400);
+    function invalidGrant(c: Context<HonoEnv>, credential: "Code" | "Refresh token" = "Refresh token") {
+        return c.json({ error: "invalid_grant", error_description: `${credential} is invalid, expired or revoked.` }, 400);
+    }
+
+    function grantRevoked(c: Context<HonoEnv>, grant: { uid: string; clientId: string }, credential: "Code" | "Refresh token") {
+        logger.warn("[oauth] Grant refused: the account revoked its sessions since it was issued", {
+            uid: grant.uid, clientId: grant.clientId
+        });
+        return invalidGrant(c, credential);
+    }
+
+    /**
+     * Has the account signed out everywhere, or changed its password, since
+     * this moment? To the millisecond, which `isAccessTokenRevoked` cannot be
+     * (`iat` is whole seconds): in the same second as the sign-out, a code or
+     * a refresh token would have outlived it by months, not by an hour.
+     *
+     * Fails open, as that one does and for the same reasons.
+     */
+    async function signedOutSince(uid: string, moment: Date): Promise<boolean> {
+        try {
+            const validAfter = await config.identity?.revocation?.getTokensValidAfter?.(uid);
+            return !!validAfter && moment <= validAfter;
+        } catch (error) {
+            logger.warn("[oauth] Could not read the token revocation watermark; allowing the grant", { uid, error });
+            return false;
+        }
     }
 
     async function issueTokens(
         c: Context<HonoEnv>,
         grant: { clientId: string; uid: string; roles: string[]; scope: string; resource: string; family: string },
-        issuedFrom?: GrantSource
+        issuedFrom: GrantSource,
+        /** When what it was issued from was. */
+        since: Date
     ) {
         const accessToken = await jwt.generateMcpAccessToken({
             uid: grant.uid,
@@ -774,8 +800,14 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             family: grant.family
         }, new Date(Date.now() + REFRESH_TOKEN_TTL_MS), issuedFrom);
         // Revoked while this was being answered: the access token above is not
-        // handed out either.
-        if (!stored) return invalidRefreshToken(c);
+        // handed out either. A sign-out everywhere is asked about again, now
+        // that a later one finds the new token by its date.
+        const credential = "code" in issuedFrom ? "Code" : "Refresh token";
+        if (!stored) return invalidGrant(c, credential);
+        if (await signedOutSince(grant.uid, since)) {
+            await store.revokeFamily(grant.family);
+            return invalidGrant(c, credential);
+        }
 
         // `no-store` is RFC 6749 §5.1 and it is not boilerplate: this body is a
         // bearer credential, and a proxy that caches it hands it to the next

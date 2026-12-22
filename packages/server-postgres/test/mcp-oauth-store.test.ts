@@ -244,7 +244,10 @@ describe("reclaimUnusedClients", () => {
 describe("authorization codes", () => {
     it("round-trips a code and its roles", async () => {
         await store.saveAuthorizationCode("code-1", CODE_RECORD, soon());
-        expect(await store.consumeAuthorizationCode("code-1")).toEqual(CODE_RECORD);
+        const issued = Date.now();
+        const spent = await store.consumeAuthorizationCode("code-1");
+        expect(spent).toMatchObject(CODE_RECORD);
+        expect(Math.abs((spent?.issuedAt.getTime() ?? 0) - issued)).toBeLessThan(5_000);
     });
 
     it("is single-use", async () => {
@@ -495,6 +498,21 @@ describe("consent and grants", () => {
         expect(await store.listGrants("user-1")).toEqual([]);
     });
 
+    it("voids the codes too: one still to be redeemed, and one being redeemed", async () => {
+        await store.saveAuthorizationCode("open", CODE_RECORD, soon());
+        await store.saveAuthorizationCode("spent", CODE_RECORD, soon());
+        await store.saveAuthorizationCode("theirs", { ...CODE_RECORD, uid: "user-2" }, soon());
+        await store.recordConsent("user-1", "mcp_abc", "data:read");
+        await store.consumeAuthorizationCode("spent");
+
+        await store.revokeGrant("user-1", "mcp_abc");
+
+        expect(await store.consumeAuthorizationCode("open")).toBeNull();
+        expect(await store.saveRefreshToken("rt-1", REFRESH_RECORD, soon(), { code: "spent" })).toBe(false);
+        expect(await store.consumeAuthorizationCode("theirs")).not.toBeNull();
+        expect(await store.saveRefreshToken("rt-2", { ...REFRESH_RECORD, uid: "user-2" }, soon(), { code: "theirs" })).toBe(true);
+    });
+
     it("revokes every token in the grant, not only the newest", async () => {
         await store.recordConsent("user-1", "mcp_abc", "data:read");
         await store.saveRefreshToken("rt-1", REFRESH_RECORD, soon());
@@ -550,7 +568,7 @@ describe("hostile input reaches the database as data", () => {
 
     it.each(NASTY)("survives %j as an authorization code", async (code) => {
         await store.saveAuthorizationCode(code, CODE_RECORD, soon());
-        expect(await store.consumeAuthorizationCode(code)).toEqual(CODE_RECORD);
+        expect(await store.consumeAuthorizationCode(code)).toMatchObject(CODE_RECORD);
     });
 
     it.each(NASTY)("survives %j as a uid", async (uid) => {

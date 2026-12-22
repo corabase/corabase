@@ -166,6 +166,17 @@ describe("disconnecting", () => {
         expect((await app.request(url, { method: "DELETE", headers: { Authorization: `Bearer ${session}` } })).status).toBe(404);
     });
 
+    it("voids a code the application has yet to redeem", async () => {
+        const { app } = buildApp();
+        const { clientId, code, verifier } = await authorize(app, { uid: "user-1" });
+        const disconnected = await app.request(`/api/oauth/grants/${clientId}`, {
+            method: "DELETE", headers: { Authorization: `Bearer ${await sessionFor("user-1")}` }
+        });
+        expect(disconnected.status).toBe(200);
+        const { res, body } = await redeem(app, clientId, code, verifier);
+        expect([res.status, body.error, body.access_token]).toEqual([400, "invalid_grant", undefined]);
+    });
+
     it("lets the user reconnect afterwards", async () => {
         // Revocation forgets the consent, so the next authorization is a fresh
         // decision rather than a permanent block.
@@ -199,6 +210,19 @@ describe("a refresh under way when its grant is revoked", () => {
         const res = await refreshWith(app, clientId, refreshToken);
         return { status: res.status, body: await res.json() as Record<string, unknown> };
     }
+
+    it("hands out nothing for a code when the Disconnect lands while it is redeemed", async () => {
+        const { app, store } = buildApp();
+        const { clientId, code, verifier } = await authorize(app, { uid: "user-1" });
+        const consume = store.consumeAuthorizationCode.bind(store);
+        store.consumeAuthorizationCode = async presented => {
+            const spent = await consume(presented);
+            await store.revokeGrant("user-1", clientId);
+            return spent;
+        };
+        const { res, body } = await redeem(app, clientId, code, verifier);
+        expect([res.status, body.error, body.access_token]).toEqual([400, "invalid_grant", undefined]);
+    });
 
     it.each([
         ["a Disconnect", ({ store, clientId }) => store.revokeGrant("user-1", clientId)],
@@ -415,6 +439,9 @@ describe("a grant follows the account it was made for", () => {
             roles,
             /** What `revokeAllSessions` stamps. A second ahead, so every token minted so far predates it. */
             signOutEverywhere(uid: string) { validAfter.set(uid, new Date(Date.now() + 1000)); },
+            signOutAt(uid: string, at: number) { validAfter.set(uid, new Date(at)); },
+            /** The same, dated as it is really dated. */
+            signOutEverywhereNow(uid: string) { validAfter.set(uid, new Date()); },
             failNextLookup() { failLookups = 1; }
         };
     }
@@ -464,6 +491,69 @@ describe("a grant follows the account it was made for", () => {
         // would no longer say so.
         account.identity.revocation = undefined;
         expect((await refreshWith(app, clientId, refreshToken)).status).toBe(400);
+    });
+
+    /** Half a second into a second, where whole seconds cannot tell before from after. */
+    function midSecond() {
+        const clock = { at: Math.floor(Date.now() / 1000) * 1000 + 200 };
+        jest.spyOn(Date, "now").mockImplementation(() => clock.at);
+        return clock;
+    }
+
+    it("refuses to redeem a code once the account signed out everywhere", async () => {
+        const account = accounts();
+        const { app, store } = buildApp({ identity: account.identity });
+        const { clientId, code, verifier } = await authorize(app);
+        await new Promise(resolve => setTimeout(resolve, 2));
+        account.signOutEverywhereNow("user-1");
+
+        const { res, body } = await redeem(app, clientId, code, verifier);
+        expect([res.status, body.error, body.access_token]).toEqual([400, "invalid_grant", undefined]);
+        expect((await store.listGrants("user-1"))[0]?.activeTokens ?? 0).toBe(0);
+    });
+
+    it("ends a refresh token minted earlier in the second of the sign-out", async () => {
+        const account = accounts();
+        const { app } = buildApp({ identity: account.identity });
+        const clock = midSecond();
+        try {
+            const { clientId, refreshToken } = await connectedClient(app);
+            clock.at += 300;
+            account.signOutAt("user-1", clock.at);
+            clock.at += 5000;
+            expect((await refreshWith(app, clientId, refreshToken)).status).toBe(400);
+        } finally {
+            jest.restoreAllMocks();
+        }
+    });
+
+    it.each(["code", "refresh token"])("hands out nothing for a %s when the sign-out lands while it is answered", async (kind) => {
+        const account = accounts();
+        const { app, store } = buildApp({ identity: account.identity });
+        const connected = await connectedClient(app);
+        const pending = await authorize(app);
+        await new Promise(resolve => setTimeout(resolve, 2));
+        const save = store.saveRefreshToken.bind(store);
+        store.saveRefreshToken = async (...args) => {
+            account.signOutEverywhereNow("user-1");
+            await new Promise(resolve => setTimeout(resolve, 2));
+            return save(...args);
+        };
+        const res = kind === "code"
+            ? (await redeem(app, pending.clientId, pending.code, pending.verifier)).res
+            : await refreshWith(app, connected.clientId, connected.refreshToken);
+        expect(res.status).toBe(400);
+        const live = (await store.listGrants("user-1")).find(grant => grant.clientId === (kind === "code" ? pending : connected).clientId);
+        expect(live?.activeTokens ?? 0).toBe(0);
+    });
+
+    it("still connects an application after a sign-out everywhere", async () => {
+        const account = accounts();
+        const { app } = buildApp({ identity: account.identity });
+        account.signOutEverywhereNow("user-1");
+        await new Promise(resolve => setTimeout(resolve, 1100));
+        const { clientId, refreshToken } = await connectedClient(app);
+        expect((await refreshWith(app, clientId, refreshToken)).status).toBe(200);
     });
 
     it("mints each refreshed token with the roles the account has now", async () => {

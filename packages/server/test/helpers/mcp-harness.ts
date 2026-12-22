@@ -25,6 +25,7 @@ import { createOAuthRoutes } from "../../src/mcp/oauth-routes";
 import { createMcpRoutes, createMcpWellKnownRoutes, type McpRoutesConfig } from "../../src/mcp/mcp-routes";
 import { base64UrlEncode } from "../../src/mcp/oauth-metadata";
 import { sha256Bytes } from "../../src/utils/portable-crypto";
+import { AUTHORIZATION_CODE_TTL_MS } from "../../src/mcp/oauth-store";
 import type {
     OAuthStore, OAuthClient, AuthorizationCodeRecord, RefreshTokenRecord
 } from "../../src/mcp/oauth-store";
@@ -69,11 +70,11 @@ export function memoryStore(): OAuthStore {
             const entry = codes.get(code);
             if (!entry || entry.consumed || entry.expiresAt < Date.now()) return null;
             entry.consumed = true;
-            return entry.record;
+            return { ...entry.record, issuedAt: new Date(entry.expiresAt - AUTHORIZATION_CODE_TTL_MS) };
         },
 
         async saveRefreshToken(token, record, expiresAt, issuedFrom) {
-            if (issuedFrom && refresh.get(issuedFrom.refreshToken)?.revoked !== false) return false;
+            if (issuedFrom && ("code" in issuedFrom ? !codes.has(issuedFrom.code) : refresh.get(issuedFrom.refreshToken)?.revoked !== false)) return false;
             refresh.set(token, {
                 record, issuedAt: Date.now(), expiresAt: expiresAt.getTime(), consumed: false, revoked: false
             });
@@ -147,6 +148,9 @@ export function memoryStore(): OAuthStore {
         },
 
         async revokeGrant(uid, clientId) {
+            for (const [code, { record }] of codes) {
+                if (record.uid === uid && record.clientId === clientId) codes.delete(code);
+            }
             let touched = false;
             for (const entry of refresh.values()) {
                 if (entry.record.uid === uid && entry.record.clientId === clientId && !entry.revoked) {
