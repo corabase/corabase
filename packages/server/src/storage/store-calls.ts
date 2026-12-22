@@ -123,7 +123,9 @@ export async function* chunksWithReaderPauses(body: AsyncIterable<Uint8Array>): 
     const socket = "socket" in body && body.socket instanceof Socket ? body.socket : undefined;
     let paused = false;
     const rearm = setInterval(() => {
-        if (paused && socket && !socket.destroyed) socket.setTimeout(STORE_LIMITS.idleMs);
+        // Once the body is all here, its connection is another call's.
+        const arrived = "complete" in body && body.complete === true;
+        if (paused && !arrived && socket && !socket.destroyed) socket.setTimeout(STORE_LIMITS.idleMs);
     }, Math.max(1, Math.floor(STORE_LIMITS.idleMs / 4)));
     rearm.unref?.();
     try {
