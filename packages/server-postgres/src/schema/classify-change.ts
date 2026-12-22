@@ -1324,7 +1324,8 @@ function classifyEnum(
 export function defaultChangeStatements(
     before: readonly CompiledTable[],
     after: readonly CompiledTable[],
-    existingTables: Map<string, Set<string>>
+    /** What the database has; without it, every column both sides declare counts as there. */
+    existingTables?: Map<string, Set<string>>
 ): string[] {
     const beforePlan = tryPlan(before);
     const afterPlan = tryPlan(after);
@@ -1335,7 +1336,7 @@ export function defaultChangeStatements(
         if (!was) continue;
         for (const column of table.columns) {
             const old = was.columns.find(c => c.column === column.column);
-            if (!old || !existingTables.get(table.qualified)?.has(column.column)) continue;
+            if (!old || (existingTables && !existingTables.get(table.qualified)?.has(column.column))) continue;
             if (old.default?.kind === "identity" || column.default?.kind === "identity" || column.generated) continue;
             const from = defaultText(old);
             const to = defaultText(column);

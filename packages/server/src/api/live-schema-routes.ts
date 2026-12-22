@@ -1028,6 +1028,13 @@ export function createLiveSchemaRoutes(config: LiveSchemaRoutesConfig): Hono<Hon
         return { plan: admin.planSchemaReconcile.bind(admin) };
     };
 
+    /**
+     * The tables of the database the reconcile reads and alters. Planned with
+     * another database's, a table that only shares its name with one of those
+     * would be relaxed, or have columns dropped, to match it.
+     */
+    const storedHere = () => config.getCompiledTables().filter(onDefaultDatabase);
+
     const readReconcileRequest = async (c: Context<HonoEnv>): Promise<{ drop: string[]; confirm?: string }> => {
         const body = await readBody(c);
         if (!isRecord(body)) throw ApiError.badRequest("Expected a JSON object.", "INVALID_RECONCILE");
@@ -1041,7 +1048,7 @@ export function createLiveSchemaRoutes(config: LiveSchemaRoutesConfig): Hono<Hon
 
     router.post("/reconcile/plan", async (c) => {
         const { drop } = await readReconcileRequest(c);
-        const plan = await requireReconciler().plan(config.getCompiledTables(), { drop });
+        const plan = await requireReconciler().plan(storedHere(), { drop });
         return c.json(plan);
     });
 
@@ -1065,7 +1072,7 @@ export function createLiveSchemaRoutes(config: LiveSchemaRoutesConfig): Hono<Hon
         const reconciler = requireReconciler();
 
         return oneApplyAtATime(async () => {
-            const plan = await reconciler.plan(config.getCompiledTables(), { drop });
+            const plan = await reconciler.plan(storedHere(), { drop });
             if (plan.problems.length > 0) {
                 throw ApiError.badRequest(
                     "This reconcile cannot be applied:\n" + plan.problems.map(p => `  • ${p}`).join("\n"),

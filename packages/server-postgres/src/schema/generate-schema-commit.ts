@@ -39,7 +39,9 @@
  */
 import {
     DEFAULT_COMMIT_PATHS,
+    DEFAULT_DATA_SOURCE_KEY,
     type CompiledTable,
+    type SchemaChange,
     type SchemaCommitPaths
 } from "@corabase/types";
 import { generateSchema } from "./generate-drizzle-schema-logic";
@@ -51,7 +53,7 @@ import {
 } from "./ensure-tables";
 import { planSchema } from "./plan/plan-schema";
 import { renderViewsDdl } from "./plan/render-ddl";
-import { changedViews, classifyTableChanges, defaultChangeStatements, type ClassifiedChanges, type SchemaFacts } from "./classify-change";
+import { changedViews, classificationOf, classifyTableChanges, defaultChangeStatements, type ClassifiedChanges, type SchemaFacts } from "./classify-change";
 
 /**
  * Re-exported from the shared kernel. `@corabase/server` derives these for a
@@ -173,6 +175,85 @@ function viewStatements(before: readonly CompiledTable[], after: readonly Compil
     return [renderViewsDdl(next).replace(/^(?:--[^\n]*\n|\n)+/, "")];
 }
 
+/** The database a table is stored on. */
+const databaseOf = (table: CompiledTable): string => table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY;
+
+/**
+ * Classify an edit of a project's tables, whatever database each is stored on.
+ *
+ * The statements of a live edit run on the default database, so a change to
+ * what another one stores is not theirs to make: run there, it would create the
+ * table in the wrong database, or alter one that only shares its name. It is
+ * refused with where it belongs, and can be committed as source: a start
+ * provisions every database with its own tables. A change that needs no
+ * statement, or only policies (reported deferred), is applied like any other.
+ */
+export function classifySchemaEdit(
+    before: readonly CompiledTable[],
+    after: readonly CompiledTable[],
+    facts?: SchemaFacts
+): ClassifiedChanges {
+    const wasOn = new Map(before.map(table => [table.descriptor.slug, databaseOf(table)]));
+    const moved = after.filter(table => (wasOn.get(table.descriptor.slug) ?? databaseOf(table)) !== databaseOf(table));
+    const movedSlugs = new Set(moved.map(table => table.descriptor.slug));
+    const changes: SchemaChange[] = moved.map(table => {
+        const { slug } = table.descriptor;
+        const [from, to] = [wasOn.get(slug), databaseOf(table)];
+        return {
+            kind: "rename-table",
+            verdict: "needs-migration",
+            collection: slug,
+            detail: `"${slug}" moves from database "${from}" to "${to}", which would create it empty there and leave every row on "${from}".`,
+            remedy: "Copy the rows in a migration you have read, then change the table definition to match.",
+            sourceOnly: `The next start creates the table empty on "${to}"; every row stays on "${from}".`,
+            kept: `rows of ${slug} stay on ${from}`
+        };
+    });
+    const databases = new Set([DEFAULT_DATA_SOURCE_KEY, ...before.map(databaseOf), ...after.map(databaseOf)]);
+    for (const database of databases) {
+        const was = before.filter(table => databaseOf(table) === database);
+        const is = after.filter(table => databaseOf(table) === database);
+        const found = database === DEFAULT_DATA_SOURCE_KEY
+            ? classifyTableChanges(was, is, facts).changes
+            : changesElsewhere(database, was, is);
+        changes.push(...found.filter(change => !movedSlugs.has(change.collection)));
+    }
+    return classificationOf(changes);
+}
+
+/** The changes to what another database stores, each one that needs a statement refused. */
+function changesElsewhere(database: string, before: readonly CompiledTable[], after: readonly CompiledTable[]): SchemaChange[] {
+    const { changes } = classifyTableChanges(before, after);
+    // A proposal the planner refuses is already refused, and cannot be planned here either.
+    if (changes.some(change => change.kind === "invalid-collection")) return changes;
+    const needsStatements = additiveStatements(before, after).length > 0
+        || viewStatements(before, after).length > 0
+        || defaultChangeStatements(before, after).length > 0;
+    if (!needsStatements) return changes;
+
+    const refused = (change: SchemaChange): SchemaChange => ({
+        ...change,
+        verdict: "needs-migration",
+        detail: `${change.detail} It is stored on database "${database}", and a live edit changes the default database only.`,
+        remedy: `Commit it as source only, or restart the server if the source already has it: a start makes the change on "${database}".`,
+        sourceOnly: `Database "${database}" gets the change when the server next starts.`,
+        kept: `${database} changed at next start`
+    });
+    // What these two say needs no statement: a key renamed over its column, and
+    // policies, which are written apart from the statements.
+    const free = new Set<SchemaChange["kind"]>(["change-security-rules", "rename-property"]);
+    const held = changes.map(change => (change.verdict === "safe" && !free.has(change.kind) ? refused(change) : change));
+    if (held.some(change => change.verdict !== "safe")) return held;
+    // A statement that no change above names is refused as well.
+    return [...held, refused({
+        kind: "change-constraint",
+        verdict: "safe",
+        collection: after.find(table => JSON.stringify(table.descriptor) !== JSON.stringify(before.find(was =>
+            was.descriptor.slug === table.descriptor.slug)?.descriptor))?.descriptor.slug ?? "",
+        detail: "The new definition needs a statement."
+    })];
+}
+
 /**
  * The commit of an "Edit source only": what changed in the source, and what
  * the database keeps — `chore(schema): remove sku from products (source only —
@@ -227,8 +308,11 @@ export async function generateSchemaCommit(input: SchemaCommitInput): Promise<Sc
     // before it runs. See `ConstraintPolicy` for why the unattended boot does
     // not get the same latitude.
     const options: EnsureOptions = { constraints: "converge" };
-    const classified = classifyTableChanges(input.before, input.after, input.existing);
-    const { before, after } = input;
+    const classified = classifySchemaEdit(input.before, input.after, input.existing);
+    // The statements run on the default database, and are planned from its tables alone.
+    const stored = (tables: readonly CompiledTable[]) => tables.filter(table => databaseOf(table) === DEFAULT_DATA_SOURCE_KEY);
+    const before = stored(input.before);
+    const after = stored(input.after);
 
     if (input.sourceOnly) {
         // A change with no account of what it leaves behind is one that may

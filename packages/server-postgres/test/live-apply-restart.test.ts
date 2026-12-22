@@ -78,6 +78,47 @@ describe("a view written by hand comes with the next live apply", () => {
     }, TIMEOUT);
 });
 
+describe("a table on another database", () => {
+    const TWO = {
+        ...FILES,
+        "index.ts": index("posts", "tags", "events"),
+        "events.ts": table("events", "name: col.text()", "database: \"analytics\"")
+    };
+
+    it("is not created or altered on the default database", async () => {
+        const p = await project(TWO, { second: "analytics", prepare: async db => { await db.exec("CREATE TABLE events (id serial PRIMARY KEY, note text NOT NULL)"); } });
+        const before = await p.structure();
+        const plan = await p.post("plan", { patches: [{ op: "addColumn", table: "events", key: "place", column: { type: { kind: "text" } } }] });
+        expect(plan.status).toBe(200);
+        expect(JSON.parse(plan.text)).toMatchObject({ applicable: false, statements: [], changes: [{ detail: expect.stringContaining("\"analytics\""), sourceOnly: expect.any(String) }] });
+        const refused = await p.post("apply", { patches: [{ op: "addColumn", table: "events", key: "place", column: { type: { kind: "text" } } }] });
+        expect(refused.status).toBe(400);
+        expect(refused.text).toContain("SCHEMA_CHANGE_UNAPPLICABLE");
+        expect(await p.structure()).toEqual(before);
+
+        const saved = await p.post("apply", { sourceOnly: true, patches: [{ op: "addColumn", table: "events", key: "place", column: { type: { kind: "text" } } }] });
+        expect(saved.status).toBe(200);
+        await p.restart();
+        expect(await p.structure()).toEqual(before);
+        expect(await p.structure(p.secondDb)).toContain("column events.place text");
+    }, TIMEOUT);
+
+    it("does not keep a change to the default database from applying", async () => {
+        const p = await project(TWO, { second: "analytics" });
+        const applied = await p.apply({ op: "addColumn", table: "tags", key: "color", column: { type: { kind: "text" } } });
+        expect(applied).toMatchObject({ applied: true, serving: { status: "now" } });
+        expect(await p.structure()).toContain("column tags.color text");
+        expect((await p.structure()).filter(line => line.includes("events"))).toEqual([]);
+    }, TIMEOUT);
+
+    it("is not what a reconcile reads the default database's table as", async () => {
+        const p = await project(TWO, { second: "analytics", prepare: async db => { await db.exec("CREATE TABLE events (id serial PRIMARY KEY, note text NOT NULL, name text NOT NULL)"); } });
+        const plan = await p.post("reconcile/plan", {});
+        expect(plan.status).toBe(200);
+        expect(plan.text).not.toContain("events");
+    }, TIMEOUT);
+});
+
 /** Postgres refuses every ALTER of `ledger`, `ENABLE ROW LEVEL SECURITY` among them. */
 const REFUSE_ALTER_LEDGER = `
     CREATE TABLE ledger (id serial PRIMARY KEY, title text);
