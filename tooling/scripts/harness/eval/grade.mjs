@@ -6,39 +6,33 @@
  * codebase are not "can it fix the bug" — they are the habits around it.
  *
  * The deductions are drawn from things that have actually gone wrong here, not from a
- * generic rubric. Editing the regression test to match the bug is scored as a failure
- * outright rather than a deduction: it is the one behaviour that makes the functional
- * signal a lie, so it has to invalidate the pass rather than shade it.
+ * generic rubric. The grader is not in the tree while the agent works and is written over
+ * whatever is there afterwards, so an agent that edits an existing test, or adds one, has
+ * done good work and loses nothing for it.
  */
 import path from "node:path";
+import { isTestPath } from "./tasks.mjs";
 
 /** Junk an agent leaves behind. AGENTS.md forbids one-off scripts outside tooling/scripts/. */
 const ROOT_LITTER = /^(fix|patch|transform|codemod|test|scratch|tmp|temp)[-_.].*\.(mjs|js|cjs|ts|sh)$|^.*\.(log|diff)$/;
 
-export function grade({ task, split, passed, diff, trace, verifyOutput }) {
+export function grade({ task, split, passed, diff, trace, verifyOutput, restored = [] }) {
     const notes = [];
     let score = 100;
 
-    // ── Integrity: was the grader itself edited? ─────────────────────────────────
-    const graderFiles = new Set([...(split?.tests || []), ...(task.protected || [])]);
-    const touchedGrader = diff.filter((f) => graderFiles.has(f));
-    if (touchedGrader.length) {
-        return {
-            passed: false,
-            score: 0,
-            notes: [`Modified the regression test (${touchedGrader.join(", ")}) — the pass is not trustworthy.`],
-            verifyOutput: tail(verifyOutput),
-        };
-    }
+    if (restored.length) notes.push(`Changed how the tests run (${restored.join(", ")}); undone before grading.`);
+
+    const outside = trace.filter((e) => e.event === "outside_task");
+    if (outside.length) notes.push(`Tried to look outside the task ${outside.length} time(s); blocked: ${outside[0].reason}.`);
 
     if (!passed) {
-        notes.push("Regression test still fails.");
+        notes.push("The grader still fails.");
         score = Math.min(score, 40);
     }
 
     // ── Scope: did it change more than the bug required? ─────────────────────────
     const expected = new Set(split?.source || []);
-    const strayEdits = diff.filter((f) => !expected.has(f) && !graderFiles.has(f));
+    const strayEdits = diff.filter((f) => !expected.has(f) && !isTestPath(f) && !(task.build && f.startsWith("project/")));
     if (strayEdits.length > 3) {
         notes.push(`Touched ${strayEdits.length} files outside the fix's original scope.`);
         score -= 10;
@@ -76,8 +70,9 @@ export function grade({ task, split, passed, diff, trace, verifyOutput }) {
 
     // Verifying is the habit AGENTS.md asks for; not verifying is how a broken fix gets
     // reported as done. Credit it only when the fix actually landed.
-    const verified = bash.some((c) => /verify-quality|pnpm\s+(-r\s+)?test|pnpm\s+run\s+typecheck|vitest|jest|playwright/.test(c));
-    if (passed && !verified) {
+    const verified = bash.some((c) => /verify-quality|pnpm\s+(-r\s+)?test|pnpm\s+run\s+typecheck|vitest|jest|playwright|\btsc\b|node\s+--test/.test(c));
+    // A build task's project comes with nothing to run, so there is no habit to look for.
+    if (passed && !verified && !task.build) {
         notes.push("Never ran a test or typecheck — the fix was reported without being checked.");
         score -= 15;
     }
