@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
 import { ensureAuthTablesExist } from "../src/auth/ensure-tables";
 import { PostgresAuthRepository } from "../src/auth/services";
-import { createAuthSchema } from "../src/schema/auth-schema";
 import { pgliteNodePg } from "./helpers/spg-b-pglite-node-pg";
 
 describe("PostgresAuthRepository.updatePassword", () => {
@@ -19,7 +18,7 @@ describe("PostgresAuthRepository.updatePassword", () => {
         pglite = new PGlite();
         const db = pgliteNodePg(pglite);
         await ensureAuthTablesExist(db);
-        repo = new PostgresAuthRepository(db, createAuthSchema("cora"));
+        repo = new PostgresAuthRepository(db);
     }, 60_000);
     afterAll(() => pglite.close());
 

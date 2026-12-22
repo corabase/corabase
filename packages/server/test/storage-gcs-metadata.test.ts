@@ -18,7 +18,7 @@ import { createStorageRoutes } from "../src/storage/routes";
 import { configureJwt } from "../src/auth/jwt";
 
 const mockGetMetadata = vi.fn<() => Promise<unknown>>();
-const mockGetSignedUrl = vi.fn<() => Promise<unknown>>();
+const mockGetSignedUrl = vi.fn<(options: unknown) => Promise<unknown>>();
 const mockFile = vi.fn((_path: string) => ({ getMetadata: mockGetMetadata, getSignedUrl: mockGetSignedUrl }));
 const mockBucket = vi.fn((_name: string) => ({ file: mockFile }));
 

@@ -4,6 +4,7 @@ import { missingBaasCatalogTables } from "../src/baas/catalog-ddl";
 import { createStoragePoliciesStore } from "../src/baas/storage-policies-store";
 import { createWebhooksStore } from "../src/baas/webhooks-store";
 import { createRolesStore } from "../src/baas/roles-and-crons-store";
+import { WebhookDispatcher } from "../src/services/webhook-service";
 
 /**
  * A backend that provisions nothing, on a database `cora db push` made: none of
@@ -19,7 +20,7 @@ describe("a database without the zero-code catalog", () => {
         const policies = createStoragePoliciesStore(failing(code));
         await expect(policies.reload()).resolves.toBeUndefined();
         expect(policies.hasEnabledPolicies()).toBe(false);
-        await expect(createWebhooksStore(failing(code)).list()).resolves.toEqual([]);
+        await expect(createWebhooksStore(failing(code), new WebhookDispatcher()).list()).resolves.toEqual([]);
         await expect(createRolesStore(failing(code)).list()).resolves.toEqual([]);
     });
 
