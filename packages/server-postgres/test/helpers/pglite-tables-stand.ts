@@ -16,6 +16,8 @@ import { errorHandler } from "../../../server/src/api/errors";
 import { PostgresBackendDriver } from "../../src/PostgresBackendDriver";
 import { ensureHistoryTableExists } from "../../src/history/ensure-history-table";
 import { HistoryService } from "../../src/history/HistoryService";
+import { RLS_BOOTSTRAP_SQL } from "../../src/schema/rls-bootstrap-sql";
+import { CORABASE_USER_ROLE } from "../../src/security/rls-enforcement";
 import { PostgresTableRegistry } from "../../src/model/PostgresTableRegistry";
 import { readCatalogueSchema } from "../../src/schema/catalogue-schema";
 import { planSchema } from "../../src/schema/plan/plan-schema";
@@ -37,12 +39,20 @@ export interface RestBody extends Row {
 export const PLAIN = testUser({ uid: "plain", roles: ["user"] });
 export const ADMIN = testUser({ uid: "admin", roles: ["admin"] });
 
-export async function pgliteStand(defs: readonly AnyTableDef[], seed: string) {
+/**
+ * `policies`: the tables' `rls` rendered as boot renders it, and every request
+ * run as the restricted role it binds. Without it nothing narrows a caller.
+ */
+export async function pgliteStand(defs: readonly AnyTableDef[], seed: string, options: { policies?: boolean } = {}) {
     const compiled = compileSchema(defs);
     const db = new PGlite();
     await db.waitReady;
+    if (options.policies) {
+        await db.exec(`CREATE ROLE ${CORABASE_USER_ROLE} NOLOGIN; CREATE ROLE cora_admin NOLOGIN;`);
+        await db.exec(RLS_BOOTSTRAP_SQL);
+    }
     await db.exec(renderPostgresDdl(planSchema(compiled, { databaseExtensions: [] }), {
-        includePolicies: false, includeSearch: false, includeVector: false
+        includePolicies: options.policies === true, includeSearch: false, includeVector: false
     }));
     const client = {
         query: async <T = unknown>(statement: string, values?: unknown[]) => ({ rows: (await db.query<T>(statement, values)).rows })
@@ -56,6 +66,16 @@ export async function pgliteStand(defs: readonly AnyTableDef[], seed: string) {
     const realtime = new RealtimeService(orm, registry);
     const driver = new PostgresBackendDriver(orm, realtime, registry, undefined, undefined, history);
     realtime.setDataDriver(driver);
+    if (options.policies) {
+        driver.rlsUserRole = CORABASE_USER_ROLE;
+        await db.exec(`
+            GRANT USAGE ON SCHEMA public, cora TO ${CORABASE_USER_ROLE};
+            GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA cora TO ${CORABASE_USER_ROLE};
+            GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${CORABASE_USER_ROLE};
+            GRANT INSERT ON ALL TABLES IN SCHEMA cora TO ${CORABASE_USER_ROLE};
+            GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public, cora TO ${CORABASE_USER_ROLE};
+        `);
+    }
     await db.exec(seed);
 
     const routes = new RestApiGenerator({ descriptors: compiled.map(table => table.descriptor) }, driver).generateRoutes();

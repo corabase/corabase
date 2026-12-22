@@ -1735,10 +1735,12 @@ export interface SDKTableClient<
      * ```
      *
      * Matching nothing is not an error: the answer is `[]`. Row-level
-     * security applies as to any write. On a table whose writes run
+     * security narrows the match, as it does in Postgres: a row the caller may
+     * read and not write is left out. On a table whose writes run
      * per-row work — a save hook, history, tenancy, a `beforeQuery`, a trash,
      * per-field access — the matching rows are read under the caller's scope
-     * and updated one by one through the full pipeline, in one transaction.
+     * and updated one by one through the full pipeline, in one transaction,
+     * and a hook that refuses one of them refuses them all.
      *
      * The filter takes at least one condition ({@link FilteredWriteParams}).
      * Shares `createMany`'s row cap when it runs row by row.

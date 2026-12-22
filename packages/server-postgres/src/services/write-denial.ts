@@ -1,7 +1,8 @@
-import { and, sql, SQL } from "drizzle-orm";
-import { PgTable } from "drizzle-orm/pg-core";
+import { and, or, sql, SQL } from "drizzle-orm";
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { ApiError } from "@corabase/server";
 import { DrizzleClient } from "../interfaces";
+import { rowsOfResult } from "../utils/result-rows";
 
 /**
  * Explain a write that matched no rows.
@@ -52,4 +53,33 @@ export async function explainZeroRowWrite(
     }
 
     return ApiError.notFound(missing);
+}
+
+/**
+ * What the caller's row-level security policies ask of a row before a DELETE
+ * reaches it, as a condition for a SELECT from `table`. `undefined` when none
+ * bind this role.
+ *
+ * Postgres has no statement that says which rows a DELETE would reach without
+ * running it (a row lock answers for UPDATE alone), so the policies are read
+ * back from the catalogue and combined as Postgres combines them: any
+ * permissive one, and every restrictive one. They run as the caller either
+ * way. The SELECT policies a DELETE is held to as well apply to the SELECT.
+ */
+export async function deletePolicyCondition(handle: DrizzleClient, table: PgTable): Promise<SQL | undefined> {
+    const { schema, name } = getTableConfig(table);
+    const quoted = [...(schema ? [schema] : []), name].map(part => `"${part.replace(/"/g, "\"\"")}"`).join(".");
+    const policies = rowsOfResult(await handle.execute(sql`
+        SELECT p.polpermissive AS permissive, pg_get_expr(p.polqual, p.polrelid) AS condition
+        FROM pg_catalog.pg_class c
+        LEFT JOIN pg_catalog.pg_policy p ON p.polrelid = c.oid AND p.polcmd IN ('d', '*') AND p.polqual IS NOT NULL
+            AND EXISTS (SELECT 1 FROM unnest(p.polroles) AS r(oid) WHERE r.oid = 0 OR pg_has_role(r.oid, 'USAGE'))
+        WHERE c.oid = to_regclass(${quoted}) AND row_security_active(c.oid)`));
+    if (policies.length === 0) return undefined;
+    const conditions = (permissive: boolean) => policies
+        .filter(policy => policy.permissive === permissive && typeof policy.condition === "string")
+        .map(policy => sql.raw(`(${String(policy.condition)})`));
+    const permitted = or(...conditions(true));
+    // No permissive policy for DELETE: nothing may be deleted.
+    return permitted ? and(permitted, ...conditions(false)) : sql`false`;
 }

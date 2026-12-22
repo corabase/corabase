@@ -105,9 +105,10 @@ describe("deleteWhere for a caller who may not update (E2E)", () => {
         expect(await notes()).toEqual([]);
     });
 
-    it("still refuses a row the caller may read but not delete", async () => {
-        await expect((await asAda()).deleteWhere({ where: { rev: [">=", 5] } })).rejects.toMatchObject({ code: "WRITE_DENIED" });
-        expect(await revs()).toHaveLength(4);
+    it("leaves a row the caller may read but not delete, and runs no hook for it", async () => {
+        expect(await (await asAda()).deleteWhere({ where: { rev: [">=", 5] } })).toBe(1);
+        expect((await revs()).map(row => row.id)).toEqual([1, 2, 4]);
+        expect(await notes()).toEqual(["delete 3"]);
     });
 
     it("deletes for a role that holds no UPDATE privilege on the table at all", async () => {

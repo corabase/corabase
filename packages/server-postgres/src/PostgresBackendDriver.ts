@@ -2586,8 +2586,9 @@ export class PostgresBackendDriver implements DataDriver {
     /**
      * Update every row a filter matches. One statement (`PersistService.updateWhere`)
      * when nothing needs the rows one by one; otherwise the rows the caller
-     * reads through the filter, updated by {@link updateMany} through the full
-     * pipeline, in one transaction. A filter matching nothing answers `[]`.
+     * reads through the filter and may update, updated by {@link updateMany}
+     * through the full pipeline, in one transaction. A filter matching nothing
+     * answers `[]`.
      */
     async updateWhere<M extends Record<string, unknown>>(props: UpdateWhereProps<M>): Promise<Record<string, unknown>[]> {
         const { path, filter, logical, values } = props;
@@ -2614,16 +2615,19 @@ export class PostgresBackendDriver implements DataDriver {
             });
             if (stored) return this.answerRowsWritten(stored, stored.map(() => stamped), resolved, path, hooks);
         }
-        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids) => ids.length === 0
-            ? []
-            : driver.updateMany<M>({ path, updates: ids.map(id => ({ id, values })) }));
+        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids, locked) => {
+            const updatable = locked ? ids.filter(id => locked.has(id)) : ids;
+            return updatable.length === 0
+                ? []
+                : driver.updateMany<M>({ path, updates: updatable.map(id => ({ id, values })) });
+        });
     }
 
     /**
      * Delete every row a filter matches, under the rules of {@link updateWhere}:
      * one `DELETE` when nothing needs the rows one by one, else
-     * {@link deleteMany} over the rows the caller reads through the filter.
-     * Answers how many rows went.
+     * {@link deleteMany} over the rows the caller reads through the filter and
+     * may delete. Answers how many rows went.
      */
     async deleteWhere<M extends Record<string, unknown>>(props: DeleteWhereProps<M>): Promise<number> {
         const { path, filter, logical, hard } = props;
@@ -2650,12 +2654,16 @@ export class PostgresBackendDriver implements DataDriver {
             }
             return deleted.length;
         }
-        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids, locked) => {
-            const held = ids.filter(id => locked.has(id));
+        return this.onLockedMatches(resolved, path, filter, logical, async (driver, matched, locked) => {
+            if (matched.length === 0) return 0;
+            // A move to the trash is an UPDATE of the row.
+            const writable = softDeleting ? locked : await driver.dataService.getPersistService().deletableRows(path, matched);
+            const ids = writable ? matched.filter(id => writable.has(id)) : matched;
+            const held = ids.filter(id => locked?.has(id));
             if (held.length > 0) await driver.deleteMany<M>({ path, ids: held, hard });
             let deleted = held.length;
             for (const id of ids) {
-                if (!locked.has(id) && await driver.deleteWhileMatching(path, id, { filter, logical }, hard)) deleted += 1;
+                if (!locked?.has(id) && await driver.deleteWhileMatching(path, id, { filter, logical }, hard)) deleted += 1;
             }
             return deleted;
         }, hard && filterNamesTrash(resolved, filter, logical));
@@ -2739,16 +2747,19 @@ export class PostgresBackendDriver implements DataDriver {
      * read, locked, and read again — a row another write moved out of the
      * filter meanwhile is left alone, as `UPDATE … WHERE` would leave it.
      * Only rows matching both times are written; one that came to match in
-     * between was never locked. `write` is told which rows are locked: one the
-     * caller may read but not update is not, and while its update is refused,
-     * its delete may be allowed.
+     * between was never locked.
+     *
+     * `write` leaves out the rows the caller's policies do not let them write,
+     * as the one statement would. For an update those are the rows not in
+     * `locked`; a delete may be allowed all the same. `locked` is `undefined`
+     * for a role that may not lock at all, whose write says why it is refused.
      */
     private async onLockedMatches<T>(
         table: RuntimeTable,
         path: string,
         filter: FilterValues<string> | undefined,
         logical: LogicalCondition | undefined,
-        write: (driver: PostgresBackendDriver, ids: string[], locked: ReadonlySet<string>) => Promise<T>,
+        write: (driver: PostgresBackendDriver, ids: string[], locked: ReadonlySet<string> | undefined) => Promise<T>,
         withDeleted?: boolean
     ): Promise<T> {
         const run = async (driver: PostgresBackendDriver): Promise<T> => {

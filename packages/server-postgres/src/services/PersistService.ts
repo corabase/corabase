@@ -37,7 +37,7 @@ import { ApiError, logger, splitFieldOps } from "@corabase/server";
 import { brokenFieldOpBounds, compileFieldOpBounds, compileFieldOps, fieldOpBoundsError } from "./field-op-sql";
 import { extractPgError, extractCauseMessage, pgErrorToFriendlyMessage, isRowLevelSecurityDenial } from "../utils/pg-error-utils";
 import { declaredCheckViolation } from "../utils/check-violation";
-import { explainZeroRowWrite } from "./write-denial";
+import { deletePolicyCondition, explainZeroRowWrite } from "./write-denial";
 import { planUnreadableInsert } from "./unreadable-insert";
 import { writeIsUndoneWhole } from "./write-transaction-scope";
 import { canonicalValue } from "./realtime-prefilter";
@@ -277,11 +277,12 @@ export class PersistService {
     /**
      * {@link lockRow} for the rows `ids` address in one table, in key order,
      * so two callers locking the same rows wait for each other instead of
-     * deadlocking. Answers the ids it locked: Postgres locks only a row the
-     * caller may update, and refuses the lock to a role with no UPDATE
-     * privilege, which may be allowed to delete all the same.
+     * deadlocking. Answers the ids it locked, which are the rows the caller's
+     * policies let them update: Postgres locks no other. `undefined` when it
+     * refuses the lock to a role with no UPDATE privilege, which may be
+     * allowed to delete all the same.
      */
-    async lockRows(collectionPath: string, ids: readonly string[]): Promise<Set<string>> {
+    async lockRows(collectionPath: string, ids: readonly string[]): Promise<Set<string> | undefined> {
         const runtime = requireTableAt(collectionPath, this.registry);
         const table = pgTableOf(runtime, this.registry);
         const idInfoArray = requirePrimaryKeys(runtime, this.registry);
@@ -301,9 +302,32 @@ export class PersistService {
             });
         } catch (error) {
             if (extractPgError(error)?.code !== "42501") throw error;
-            return new Set();
+            return undefined;
         }
         return locked;
+    }
+
+    /**
+     * Which of the rows `ids` address the caller's policies let them delete,
+     * asked before anything runs for a row a `DELETE … WHERE` would leave out.
+     */
+    async deletableRows(collectionPath: string, ids: readonly string[]): Promise<Set<string>> {
+        const runtime = requireTableAt(collectionPath, this.registry);
+        const table = pgTableOf(runtime, this.registry);
+        const allowed = await deletePolicyCondition(this.db, table);
+        if (!allowed) return new Set(ids);
+        const idInfoArray = requirePrimaryKeys(runtime, this.registry);
+        const keys: Record<string, AnyPgColumn> = Object.fromEntries(
+            idInfoArray.map(info => [info.fieldName, table[info.fieldName as keyof typeof table] as AnyPgColumn])
+        );
+        const deletable = new Set<string>();
+        for (let start = 0; start < ids.length; start += BATCH_MAX_ROWS) {
+            const named = ids.slice(start, start + BATCH_MAX_ROWS)
+                .map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath));
+            const rows = await this.db.select(keys).from(table).where(and(or(...named), allowed));
+            for (const row of rows) deletable.add(deriveRowAddress(row, runtime, this.registry, idInfoArray));
+        }
+        return deletable;
     }
 
     /**
