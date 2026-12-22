@@ -813,18 +813,29 @@ export function planSchema(compiledTables: readonly CompiledTable[], options: Pl
     // Every descriptor: a view declares no junction, but one may be a target.
     const tableJunctions = resolveTableJunctions(descriptors);
     const resolvePolicyTable = policyTableResolver(descriptors);
+    // By `schema.table`: two tables may share a SQL name in different schemas,
+    // and each is created and secured.
     const tableEntries = new Map<string, TableEntry>();
+    const enterTable = (descriptor: TableDescriptor): void => {
+        const qualified = `${descriptor.schema}.${descriptor.table}`;
+        if (!tableEntries.has(qualified)) tableEntries.set(qualified, { kind: "table", descriptor });
+    };
     const junctionShapes = new Map<string, { keys: string; claim: string }>();
     for (const descriptor of tableDescriptors) {
-        tableEntries.set(descriptor.table, { kind: "table", descriptor });
+        enterTable(descriptor);
         for (const relation of descriptor.relations) {
             if (relation.kind !== "manyToMany") continue;
             const junctionTable = relation.through.table;
             assertOneJunctionShape(junctionShapes, junctionTable, descriptor, relation, targetOf(relation.target));
-            if (tableEntries.has(junctionTable)) continue;
+            const declared = declaredJunction(tableDescriptors, descriptor, junctionTable);
+            if (declared) {
+                enterTable(declared);
+                continue;
+            }
             const junction = tableJunctions.get(bareTableName(junctionTable));
             if (!junction) throw new Error(`Internal: the junction table "${junctionTable}" of "${descriptor.slug}" was not resolved.`);
-            tableEntries.set(junctionTable, { kind: "junction", junction });
+            const qualified = `${junction.schema}.${junctionTable}`;
+            if (!tableEntries.has(qualified)) tableEntries.set(qualified, { kind: "junction", junction });
         }
     }
 
@@ -844,12 +855,18 @@ export function planSchema(compiledTables: readonly CompiledTable[], options: Pl
 
     const triggerFunctionNeeded = { value: false };
 
+    const varNameOf = tableVarNames(tableDescriptors);
     const tables: TablePlan[] = [];
     for (const entry of tableEntries.values()) {
         tables.push(entry.kind === "junction"
             ? planJunctionTable(entry.junction, targetOf, resolvePolicyTable, triggerFunctionNeeded)
-            : planCollectionTable(entry.descriptor, resolvePolicyTable, targetOf, triggerFunctionNeeded));
+            : {
+                ...planCollectionTable(entry.descriptor, resolvePolicyTable, targetOf, triggerFunctionNeeded),
+                varName: varNameOf(entry.descriptor)
+            });
     }
+
+    renameSharedEnumVariables(tables, enums);
 
     assertNoTruncationCollisions(tables, enums);
 
@@ -887,7 +904,7 @@ export function planSchema(compiledTables: readonly CompiledTable[], options: Pl
         enums,
         tables,
         views: planViews(descriptors),
-        relations: planRelations(tableDescriptors, tableEntries, targetOf),
+        relations: planRelations(tableDescriptors, [...tableEntries.values()], targetOf, varNameOf),
         extensions,
         functions,
         ...(rollups.length > 0 ? { rollups } : {}),
@@ -1062,8 +1079,9 @@ function assertOneJunctionShape(
     relation: RelationOfKind<"manyToMany">,
     target: TableDescriptor
 ): void {
-    const sourceTable = descriptor.table;
-    const targetTable = target.table;
+    const named = (table: TableDescriptor) => table.schema === "public" ? table.table : `${table.schema}.${table.table}`;
+    const sourceTable = named(descriptor);
+    const targetTable = named(target);
     const { sourceKey, targetKey } = relation.through;
     const keys = JSON.stringify([[sourceKey, sourceTable], [targetKey, targetTable]].sort());
     const claim = `the relation "${relation.name}" of table "${descriptor.slug}" ` +
@@ -1078,7 +1096,7 @@ function assertOneJunctionShape(
         `Two many-to-many relations resolve to the junction table "${junctionTable}" with different key ` +
         `columns: ${first.claim} and ${claim}. Only one table is created, so one of them would read ` +
         "and write columns that do not exist. Give the second its own junction — " +
-        `\`through: "${sourceTable}_${toSnakeCase(relation.name)}"\` — or, if both are meant to ` +
+        `\`through: "${sourceTable.replace(".", "_")}_${toSnakeCase(relation.name)}"\` — or, if both are meant to ` +
         "be one link, declare it once."
     );
 }
@@ -1087,6 +1105,57 @@ function assertOneJunctionShape(
 type TableEntry =
     | { kind: "table"; descriptor: TableDescriptor }
     | { kind: "junction"; junction: TableJunction };
+
+/**
+ * An unnamed enum's variable is named after its table and column, so two
+ * tables of one SQL name can give two types one variable: the second type and
+ * every column of it take a variable that says the schema.
+ */
+function renameSharedEnumVariables(tables: readonly TablePlan[], enums: EnumPlan[]): void {
+    const taken = new Set<string>();
+    const renamed = new Map<string, string>();
+    for (const type of enums) {
+        if (taken.has(type.varName)) {
+            type.varName = sharedEnumVarName(type.schema, type.name);
+            renamed.set(`${type.schema}.${type.name}`, type.varName);
+        }
+        taken.add(type.varName);
+    }
+    if (renamed.size === 0) return;
+    for (const column of tables.flatMap(table => table.columns)) {
+        const type = definedEnumOf(column.type);
+        const varName = type && renamed.get(`${type.schema}.${type.name}`);
+        if (type && varName) type.varName = varName;
+    }
+}
+
+/**
+ * The Drizzle variable of each table. Named after the table; of several that
+ * share a SQL name, the one in `public` (or else the first) keeps that name,
+ * and the others say their schema, since the file is one namespace.
+ */
+function tableVarNames(tables: readonly TableDescriptor[]): (descriptor: TableDescriptor) => string {
+    const plain = new Map<string, TableDescriptor>();
+    for (const table of tables) {
+        if (!plain.has(table.table) || table.schema === "public") plain.set(table.table, table);
+    }
+    return descriptor => {
+        const holder = plain.get(descriptor.table);
+        return getTableVarName(holder === undefined || holder.schema === descriptor.schema
+            ? descriptor.table
+            : `${descriptor.schema}_${descriptor.table}`);
+    };
+}
+
+/**
+ * The declared table that is the junction of `source`'s relation, if one is. A
+ * relation names its junction without a schema, so any declared table of that
+ * name is it: the one beside `source` first.
+ */
+function declaredJunction(tables: readonly TableDescriptor[], source: TableDescriptor, junctionTable: string): TableDescriptor | undefined {
+    const named = tables.filter(table => table.table === junctionTable);
+    return named.find(table => table.schema === source.schema) ?? named[0];
+}
 
 /** Where a junction's pivot column lands. */
 const junctionSite = (junction: TableJunction, column: ColumnDescriptor): DefinedColumnSite => ({
@@ -1767,8 +1836,9 @@ function planJunctionTable(
  */
 function planRelations(
     tables: readonly TableDescriptor[],
-    tableEntries: ReadonlyMap<string, TableEntry>,
-    targetOf: (slug: string) => TableDescriptor
+    tableEntries: readonly TableEntry[],
+    targetOf: (slug: string) => TableDescriptor,
+    varNameOf: (descriptor: TableDescriptor) => string
 ): RelationPlan[] {
     const plans: RelationPlan[] = [];
     const keyOf = (descriptor: TableDescriptor, via: string): string => tableKeyTarget(descriptor, via).key;
@@ -1787,12 +1857,12 @@ function planRelations(
         }
     }
 
-    for (const [tableName, entry] of tableEntries) {
-        const tableVar = getTableVarName(tableName);
-
+    for (const entry of tableEntries) {
         if (entry.kind === "junction") {
             // The side the junction was first reached from.
             const { relation, descriptor: source } = entry.junction.endpoints[0];
+            const tableName = relation.through.table;
+            const tableVar = getTableVarName(tableName);
             const target = targetOf(relation.target);
             const via = `relation "${source.slug}.${relation.name}"`;
             // Each `one()` here pairs with a `many(junction, { relationName })`
@@ -1810,7 +1880,7 @@ function planRelations(
                 tableVar,
                 key: relation.through.sourceKey,
                 kind: "one",
-                targetVar: getTableVarName(source.table),
+                targetVar: varNameOf(source),
                 relationName: owningRelationName,
                 fields: [relation.through.sourceKey],
                 references: [keyOf(source, via)]
@@ -1824,7 +1894,7 @@ function planRelations(
                 tableVar,
                 key: relation.through.targetKey,
                 kind: "one",
-                targetVar: getTableVarName(target.table),
+                targetVar: varNameOf(target),
                 relationName: inverseRelationName,
                 fields: [relation.through.targetKey],
                 references: [keyOf(target, via)]
@@ -1833,6 +1903,7 @@ function planRelations(
         }
 
         const descriptor = entry.descriptor;
+        const tableVar = varNameOf(descriptor);
         // An alias entry for the same foreign key would otherwise emit twice.
         const emitted = new Set<string>();
         for (const relation of descriptor.relations) {
@@ -1840,7 +1911,7 @@ function planRelations(
             // A link into a view is not a relation this file can describe: it
             // declares no table for one.
             if (target.kind === "view") continue;
-            const targetVar = getTableVarName(target.table);
+            const targetVar = varNameOf(target);
             const relationName = tableRelationName(relation, descriptor, targetOf);
             const dedupe = `${relationName}::${relation.kind}`;
             if (emitted.has(dedupe)) continue;
@@ -1884,15 +1955,17 @@ function planRelations(
                 case "hasMany":
                     plans.push({ tableVar, key: relation.name, kind: "many", targetVar, relationName });
                     break;
-                case "manyToMany":
+                case "manyToMany": {
+                    const junction = declaredJunction(tables, descriptor, relation.through.table);
                     plans.push({
                         tableVar,
                         key: relation.name,
                         kind: "many",
-                        targetVar: getTableVarName(relation.through.table),
+                        targetVar: junction ? varNameOf(junction) : getTableVarName(relation.through.table),
                         relationName
                     });
                     break;
+                }
                 case "via":
                     // A join chain is resolved at query time, not modelled as a
                     // Drizzle relation.
@@ -1908,7 +1981,7 @@ function planRelations(
             const dedupe = `${relationName}::belongsTo`;
             if (emitted.has(dedupe)) continue;
             emitted.add(dedupe);
-            const otherVar = getTableVarName(other.table);
+            const otherVar = varNameOf(other);
             const fieldKey = servedKeyOf(descriptor, otherRel.foreignKey);
             plans.push({
                 tableVar,

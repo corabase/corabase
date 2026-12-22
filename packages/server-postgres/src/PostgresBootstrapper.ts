@@ -51,7 +51,7 @@ import { applyTableMetaOverlays, readTableMetaOverlays } from "./schema/table-me
 import { buildBaasSchema, readCatalogueSchema } from "./schema/catalogue-schema";
 import { diffGeneratedSchemaAgainstCatalogue, warnOnGeneratedSchemaDrift } from "./schema/generated-schema-diff";
 import type { TableMeta } from "./schema/introspect-db-logic";
-import { findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdUnprotectedTables } from "./security/served-table-protection";
+import { findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
 import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, ensureConnectionInheritsAdminRole, findExposedInternalTables, findOtherRoleMembers, findUngrantableTables, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner } from "./security/rls-enforcement";
 import { resolveRlsSettings, rlsConfigFromEnv, rlsHandoverNotes, type PostgresRlsConfig, type RlsSettings } from "./security/rls-settings";
 import { CDC_CHANNEL, installedCdcChannel, provisionTriggerCdc, settleInstalledCapture, type CdcTableRef } from "./services/cdc/trigger-cdc";
@@ -1082,8 +1082,9 @@ export async function openPostgresDriver(
     const readCatalogue: RawSqlRunner = async (text) => (await rawClient.query(text)).rows;
     const withholdUnprotectedIn = async (target: PostgresTableRegistry): Promise<void> => {
         if (introspectedHere) return;
-        const own = target.tables()
-            .filter(table => table.pg && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey)
+        const here = target.tables()
+            .filter(table => table.pg && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey);
+        const own = withholdNamesakes(target, here, pgConfig.introspectionSchema ?? "public")
             .map(table => table.compiled);
         const protection = await findServedTableProtection(readCatalogue, own, {
             adminRoleAvailable: adminPoliciesLive,

@@ -46,13 +46,16 @@
  *
  * @module
  */
+import { getTableConfig } from "drizzle-orm/pg-core";
 import type { CompiledTable, TableDescriptor } from "@corabase/types";
 import { DEFAULT_DATA_SOURCE_KEY, declaredDatabaseRls } from "@corabase/types";
 import { viaJoinTableNames } from "@corabase/common";
 import { logger } from "@corabase/server";
 import { planTablePolicies, quoteSqlLiteral } from "../schema/generate-postgres-ddl-logic";
 import { planSchema } from "../schema/plan/plan-schema";
+import { schemaOfTable } from "../schema/catalogue-schema";
 import type { PostgresTableRegistry } from "../model/PostgresTableRegistry";
+import type { RuntimeTable } from "../model/runtime-table";
 import type { RawSqlRunner } from "./rls-enforcement";
 
 /** A declared table the database does not protect, and how to protect it. */
@@ -424,6 +427,33 @@ export function withholdUnprotectedTables(
             table.remediationSql.split("\n").map(line => `      ${line}`).join("\n")
         );
     }
+}
+
+/**
+ * Withhold each table the registry would answer from another schema's table of
+ * the same SQL name.
+ *
+ * The registry holds one catalogue table per SQL name, the first schema's that
+ * asked. A second table of that name would be read and written there: another
+ * table's rows, under this one's column rules and hooks.
+ *
+ * @returns the tables left to serve.
+ */
+export function withholdNamesakes(registry: PostgresTableRegistry, tables: readonly RuntimeTable[], defaultSchema: string): RuntimeTable[] {
+    return tables.filter(({ descriptor, pg }) => {
+        const schema = schemaOfTable(descriptor, defaultSchema);
+        const answering = pg && (getTableConfig(pg).schema ?? "public");
+        if (answering === undefined || answering === schema) return true;
+        registry.withhold(descriptor.slug, `The table "${descriptor.slug}" is not served: another table of this server has its SQL name, ` +
+            "in another schema, and a server tells the tables of one database apart by that name. The server's boot log names both.");
+        logger.error(
+            `[schema] Not serving "${descriptor.slug}" (${schema}.${descriptor.table}): ${answering}.${descriptor.table} has the same SQL ` +
+            "name and is served, and a server tells the tables of one database apart by that name, so requests for " +
+            `"${descriptor.slug}" would read and write ${answering}.${descriptor.table}. Its table and policies are in the database; ` +
+            "to serve it, give one of the two another SQL name (`table`)."
+        );
+        return false;
+    });
 }
 
 /**
