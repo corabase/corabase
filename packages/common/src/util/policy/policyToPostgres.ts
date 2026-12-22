@@ -376,7 +376,9 @@ function dollarQuoteTagAt(sql: string, at: number): string | undefined {
 function compileExistsIn(expr: ExistsInPolicyExpression, scope: CompileScope): string {
     const join = scope.resolveTable?.(expr.table);
     const joinTable = join ? join.table : toSnakeCase(expr.table);
-    const joinSchema = join?.schema ?? scope.outerTable?.schema ?? "public";
+    // A declared table that states no schema is in `public`, wherever the
+    // rule's own table is. A name no table answers to is taken to be beside it.
+    const joinSchema = join ? join.schema ?? "public" : scope.outerTable?.schema ?? "public";
     const alias = `_ex${scope.alias.n++}`;
 
     // `outerField` inside the subquery must be qualified with the outer table,

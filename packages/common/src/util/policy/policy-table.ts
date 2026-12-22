@@ -55,8 +55,7 @@ export interface PolicyTable {
     table: string;
     /**
      * The Postgres schema the table is declared in. Absent when it was not
-     * stated (the table lives in `public`); an `existsIn` join into such a
-     * table qualifies it with the outer table's schema.
+     * stated: the table lives in `public`.
      */
     schema?: string;
     /** The key of the database the table lives in, when not the default one. */
@@ -161,9 +160,7 @@ export function policyTableFromDescriptor(descriptor: TableDescriptor): PolicyTa
     return {
         slug: descriptor.slug,
         table: descriptor.table,
-        // `public` is where an undeclared table lives; the compiler treats an
-        // undeclared schema as "the outer table's" inside a join, so the
-        // default is not spelled out.
+        // `public` is where a table that states no schema lives.
         ...(descriptor.schema !== "public" ? { schema: descriptor.schema } : {}),
         ...(descriptor.database !== undefined ? { database: descriptor.database } : {}),
         columns,
@@ -184,6 +181,9 @@ export function policyTableFromDescriptor(descriptor: TableDescriptor): PolicyTa
  * A resolver over compiled tables, by slug or SQL table name (an `existsIn`
  * may name either). Each table's view is built once.
  *
+ * A name that is no slug and is the SQL name of several tables, in different
+ * schemas, is refused: whichever answered would decide who reads what.
+ *
  * @group Policies
  */
 export function policyTableResolver(descriptors: readonly TableDescriptor[]): ResolvePolicyTable {
@@ -197,7 +197,13 @@ export function policyTableResolver(descriptors: readonly TableDescriptor[]): Re
         return table;
     };
     return (slug: string) => {
-        const found = descriptors.find(d => d.slug === slug) ?? descriptors.find(d => d.table === slug);
+        const bySlug = descriptors.find(d => d.slug === slug);
+        if (bySlug) return view(bySlug);
+        const [found, ...others] = descriptors.filter(d => d.table === slug);
+        if (others.length > 0) {
+            const tables = [found, ...others].map(d => `"${d.schema}"."${d.table}" (slug "${d.slug}")`).join(", ");
+            throw new Error(`A security rule names the table "${slug}", which is the SQL name of several tables: ${tables}. Name the one it means by its slug.`);
+        }
         return found ? view(found) : undefined;
     };
 }

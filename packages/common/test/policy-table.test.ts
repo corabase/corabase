@@ -109,7 +109,7 @@ describe("compiling against a compiled table", () => {
             table: "orgs",
             where: policy.compare(policy.field("id"), "eq", policy.outerField("org"))
         }), table, { resolveTable });
-        expect(sql).toBe("EXISTS (SELECT 1 FROM \"content\".\"orgs\" \"_ex0\" WHERE \"_ex0\".id = \"content\".\"posts\".org_id)");
+        expect(sql).toBe("EXISTS (SELECT 1 FROM \"public\".\"orgs\" \"_ex0\" WHERE \"_ex0\".id = \"content\".\"posts\".org_id)");
     });
 
     it("injects the tenant gate but no baseline under defaultPolicies: false; the auth rules on the auth table", () => {
