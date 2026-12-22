@@ -985,13 +985,17 @@ async function readSchemaGrants(
     schemas: string[],
     role: string = CORABASE_USER_ROLE,
     managedTables?: readonly ManagedTable[],
-    declared: readonly ManagedTable[] = []
+    declared: readonly ManagedTable[] = [],
+    unprotected: readonly ManagedTable[] = []
 ): Promise<Map<string, SchemaGrants>> {
+    const pairs = (tables: readonly ManagedTable[]): string =>
+        `(SELECT * FROM unnest(${textArray(tables.map((t) => t.schema))}, ${textArray(tables.map((t) => t.table))}))`;
     // `grants: "managed"`: only the tables Corabase serves, and the sequences
     // those tables own (serial and identity columns).
-    const managed = managedTables
-        ? `(SELECT * FROM unnest(${textArray(managedTables.map((t) => t.schema))}, ${textArray(managedTables.map((t) => t.table))}))`
-        : undefined;
+    const managed = managedTables ? pairs(managedTables) : undefined;
+    const notUnprotected = unprotected.length > 0
+        ? `AND NOT ((n.nspname, c.relname::text) IN ${pairs(unprotected)} AND NOT c.relrowsecurity)`
+        : "";
     const onlyManagedTables = managed ? `AND (n.nspname, c.relname::text) IN ${managed}` : "";
     const onlyManagedSequences = managed
         ? `AND EXISTS (SELECT 1 FROM pg_depend d JOIN pg_class t ON t.oid = d.refobjid
@@ -1020,6 +1024,7 @@ async function readSchemaGrants(
                      AND NOT (${isWithheldTable("c", "n", declared)} AND NOT c.relrowsecurity)
                      AND ${mayGrant("table", "c.oid", "c.relowner", DML)}
                      ${onlyManagedTables}
+                     ${notUnprotected}
                      AND NOT ${viewRows("c")}
                      AND ${held("c.relacl", DML, "c.relowner")} < ${DML.length}
                    ORDER BY 1
@@ -1104,6 +1109,12 @@ export interface AppRoleGrantOptions {
      * ARE Corabase's tokens); the next boot, which knows, settles it.
      */
     declaredTablesUnknown?: boolean;
+    /**
+     * Tables whose privileges the policies step took back because row-level
+     * security could not be enabled on them. Not granted while it is off:
+     * granted, SQL run as the caller would reach every row.
+     */
+    unprotectedTables?: readonly ManagedTable[];
 }
 
 /**
@@ -1560,7 +1571,7 @@ export async function ensureAppRoleGrants(run: RawSqlRunner, schemas: string[], 
     if (mode === "none") return;
     const uniqueSchemas = Array.from(new Set(schemas.filter(Boolean)));
     const declared = options.declaredTables ?? options.managedTables ?? [];
-    const grants = await readSchemaGrants(run, uniqueSchemas, role, mode === "managed" ? options.managedTables ?? [] : undefined, declared);
+    const grants = await readSchemaGrants(run, uniqueSchemas, role, mode === "managed" ? options.managedTables ?? [] : undefined, declared, options.unprotectedTables);
     for (const schema of uniqueSchemas) {
         const state = grants.get(schema);
         // Not there (yet): a later call, once provisioning has created it, grants it.

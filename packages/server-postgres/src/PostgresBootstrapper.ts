@@ -216,6 +216,12 @@ export interface PostgresDriverInternals {
     /** The tables this driver serves, read from the registry when asked — for `grants: "managed"`. */
     managedTables?: () => ManagedTable[];
     /**
+     * The tables the last policies step took the request role's privileges
+     * from, because row-level security could not be enabled on them. A live
+     * schema edit grants the tables it added, and leaves these out.
+     */
+    unprotectedTables?: ManagedTable[];
+    /**
      * How authenticated requests are isolated on this connection, in one
      * line: run as the restricted role, or filtered natively.
      *
@@ -2058,29 +2064,33 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         const addedLinks = collectJunctionLinks(next).filter(link => !linkedBefore.has(`${link.schema}.${link.table}`)
             && own.some(descriptor => descriptor.slug === link.parentSlug));
         const addedNames = [...new Set([...added.map(table => table.slug), ...addedLinks.map(link => link.table)])];
-        if (provision && addedNames.length > 0) {
+        if (provision && driver.rlsUserRole) {
             const runSql: RawSqlRunner = async (text) => {
                 const res = await schemaAwareDb.execute(sql.raw(text));
                 return (res.rows ?? []) as Record<string, unknown>[];
             };
-            if (driver.rlsUserRole) {
-                // A table in a schema the role had no usage on, or any new
-                // table under `grants: "managed"`, is unreachable until granted.
-                const schemas = ["public", "cora", ...next.tables()
-                    .map(({ descriptor }) => declaredSchemaOf(descriptor))
-                    .filter((s): s is string => typeof s === "string")];
-                try {
-                    for (const role of rls.roles) {
-                        await ensureAppRoleGrants(runSql, schemas, { role, mode: rls.grants, managedTables: managedTablesOf(next) });
-                    }
-                } catch (err) {
-                    logger.warn(
-                        `⚠️ RLS enforcement: could not grant ${rls.roles.map((r) => `"${r}"`).join(", ")} on the tables a schema edit ` +
-                        `added (${addedNames.join(", ")}). Requests that touch them will be refused with ` +
-                        `"permission denied" until a boot can: ${err instanceof Error ? err.message : String(err)}`
-                    );
+            // A table in a schema the role had no usage on, or any new table
+            // under `grants: "managed"`, is unreachable until granted — and so
+            // is a view the edit dropped and created again. Reads the
+            // catalogue, and writes only what is missing.
+            const schemas = ["public", "cora", ...next.tables()
+                .map(({ descriptor }) => declaredSchemaOf(descriptor))
+                .filter((s): s is string => typeof s === "string")];
+            try {
+                for (const role of rls.roles) {
+                    await ensureAppRoleGrants(runSql, schemas, {
+                        role, mode: rls.grants, managedTables: managedTablesOf(next), unprotectedTables: internals.unprotectedTables
+                    });
                 }
+            } catch (err) {
+                logger.warn(
+                    `⚠️ RLS enforcement: could not grant ${rls.roles.map((r) => `"${r}"`).join(", ")} on the tables a schema edit left` +
+                    `${addedNames.length > 0 ? ` (it added ${addedNames.join(", ")})` : ""}. Requests that touch one without the grant are refused with ` +
+                    `"permission denied" until a boot can: ${err instanceof Error ? err.message : String(err)}`
+                );
             }
+        }
+        if (provision && addedNames.length > 0) {
             const captured = [
                 ...added.filter(table => table.descriptor.kind !== "view").map(table => ({
                     schema: table.descriptor.schema,
@@ -2161,7 +2171,9 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
                 const schemas = ["public", "cora", pgSchemaName];
                 try {
                     for (const role of rls.roles) {
-                        await ensureAppRoleGrants(runSql, schemas, { role, mode: rls.grants, managedTables: managedTablesOf(next) });
+                        await ensureAppRoleGrants(runSql, schemas, {
+                            role, mode: rls.grants, managedTables: managedTablesOf(next), unprotectedTables: internals.unprotectedTables
+                        });
                     }
                 } catch (err) {
                     logger.warn(
@@ -2865,6 +2877,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                 const dot = u.table.indexOf(".");
                 withheldTables.set(u.table, { schema: u.table.slice(0, dot), table: u.table.slice(dot + 1) });
             }
+            if (internals) internals.unprotectedTables = [...withheldTables.values()];
 
             for (const skip of outcome.skipped) {
                 logger.warn(`🔐 [rls] Policies not applied to "${skip.table}": ${skip.reason}`);
@@ -3043,7 +3056,9 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // It used to repeat every grant and every internal-table revoke the
             // connect-time call had just made.
             const rls = internals.rls ?? resolveRlsSettings(undefined);
-            const grantOptions = (role: string) => ({ role, mode: rls.grants, managedTables: internals.managedTables?.() ?? [] });
+            const grantOptions = (role: string) => ({
+                role, mode: rls.grants, managedTables: internals.managedTables?.() ?? [], unprotectedTables: [...withheldTables.values()]
+            });
             if (driver.rlsUserRole) {
                 try {
                     for (const role of rls.roles) await ensureAppRoleGrants(runSql, managedSchemas, grantOptions(role));

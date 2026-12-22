@@ -16,23 +16,10 @@
  * the same database and compares.
  */
 import { afterEach, describe, expect, it } from "@jest/globals";
-import { execFileSync } from "node:child_process";
-import { createServer } from "node:http";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { Hono } from "hono";
-import { PGlite } from "@electric-sql/pglite";
 import type { TablePatch } from "@corabase/types";
-import { initializeCorabaseBackend } from "@corabase/server";
 
-import { createPostgresAdapter } from "../src/PostgresAdapter";
-import { generateAccessToken } from "../../server/src/auth/jwt";
-import type { HonoEnv } from "../../server/src/api/types";
-import type { AuthRepository } from "../../server/src/auth/interfaces";
-import { pgliteNodePg } from "./helpers/spg-b-pglite-node-pg";
+import { liveApplyProject, type Answer, type Observed } from "./helpers/live-apply-stand";
 
-const JWT_SECRET = "live-apply-policies-test-jwt-secret-0123456789";
 const TIMEOUT = 120_000;
 
 const MEMBER_RULES = "[{ operations: [\"select\", \"insert\", \"update\", \"delete\"], access: \"authenticated\" }]";
@@ -67,124 +54,12 @@ function schemaFiles(posts: { rls?: string; extra?: string } = {}): Record<strin
 
 const TENANT: TablePatch = { op: "setOption", table: "posts", option: "tenant", value: { field: "org_id", from: { claim: "org_id" } } };
 
-interface Applied {
-    applied: boolean;
-    policies?: { status: string; tables: string[]; error?: string; message?: string };
-    serving?: { status: string };
-    classified: { changes: { detail: string }[] };
-    summary: string;
-}
-interface Answer { status: number; titles: string[] | string }
-interface Observed { catalogue: unknown[]; grants: unknown[]; answers: Record<string, Answer> }
-
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
     while (cleanups.length > 0) await cleanups.pop()!();
 });
 
-/** A project on disk, its database, and the server running it. */
-async function project(files: Record<string, string>, prepare?: (db: PGlite) => Promise<void>) {
-    const originalNodeEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = "development";
-    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "live-apply-policies-")));
-    const root = path.join(base, "project");
-    const schemaDir = path.join(root, "backend", "schema");
-    fs.mkdirSync(schemaDir, { recursive: true });
-    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(schemaDir, name), text);
-    fs.writeFileSync(path.join(root, "corabase.json"), "{}\n");
-    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: root, stdio: "pipe" });
-    git("init", "-q");
-    git("add", "-A");
-    git("commit", "-qm", "init");
-
-    const db = new PGlite();
-    await db.waitReady;
-    await prepare?.(db);
-
-    const boot = async (dir: string) => {
-        const app = new Hono<HonoEnv>();
-        const backend = await initializeCorabaseBackend({
-            app,
-            server: createServer(),
-            schemaDir: dir,
-            database: createPostgresAdapter({ connection: pgliteNodePg(db), rls: { grants: "managed" } }),
-            cronPersistence: false,
-            // No housekeeping beside the requests: PGlite is one connection.
-            ownership: { cronScheduler: false },
-            auth: { jwtSecret: JWT_SECRET }
-        });
-        return { app, backend };
-    };
-    let running = await boot(schemaDir);
-    cleanups.push(async () => {
-        await running.backend.shutdown(500);
-        await db.close();
-        fs.rmSync(base, { recursive: true, force: true });
-        process.env.NODE_ENV = originalNodeEnv;
-    });
-
-    const accounts = running.backend.auth?.authRepository as AuthRepository | undefined;
-    if (!accounts) throw new Error("the boot set up no auth repository");
-    const signIn = async (name: string, roles: string[], claims?: Record<string, unknown>) => {
-        const user = await accounts.createUser({ email: `${name}@live-apply-policies.test`, emailVerified: true });
-        await accounts.setUserRoles(user.id, roles);
-        return generateAccessToken(user.id, roles, "aal1", claims);
-    };
-    const callers = {
-        admin: await signIn("admin", ["admin"]),
-        orgA: await signIn("org-a", [], { org_id: "org-a" }),
-        noOrg: await signIn("no-org", [])
-    };
-    const get = async (token: string, url: string): Promise<Answer> => {
-        const res = await running.app.request(url, { headers: { authorization: `Bearer ${token}` } });
-        const text = await res.text();
-        if (res.status !== 200) {
-            const refused: { error?: { code?: string } } = JSON.parse(text);
-            return { status: res.status, titles: refused.error?.code ?? text };
-        }
-        const body: { data: Record<string, unknown>[] } = JSON.parse(text);
-        return { status: res.status, titles: body.data.map(row => JSON.stringify([row.title, row.tags])).sort() };
-    };
-
-    return {
-        db,
-        schemaDir,
-        async seed() {
-            await db.exec("INSERT INTO posts (title, org_id) VALUES ('a', 'org-a'), ('b', 'org-b'); INSERT INTO tags (label) VALUES ('urgent');");
-        },
-        async apply(...patches: TablePatch[]): Promise<Applied> {
-            const res = await running.app.request("/api/admin/schema/apply", {
-                method: "POST",
-                headers: { authorization: `Bearer ${callers.admin}`, "content-type": "application/json" },
-                body: JSON.stringify({ patches })
-            });
-            const text = await res.text();
-            if (res.status !== 200) throw new Error(`apply answered ${res.status}: ${text}`);
-            return JSON.parse(text) as Applied;
-        },
-        async observe(query = ""): Promise<Observed> {
-            const catalogue = await db.query(`
-                SELECT c.relname, c.relrowsecurity, p.policyname, p.permissive, p.roles::text, p.cmd, p.qual, p.with_check
-                  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                  LEFT JOIN pg_policies p ON p.schemaname = n.nspname AND p.tablename = c.relname
-                 WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1, 3`);
-            const grants = await db.query(`
-                SELECT c.relname, has_table_privilege('cora_user', c.oid, 'SELECT') AS reads, has_table_privilege('cora_user', c.oid, 'INSERT') AS writes
-                  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                 WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1`);
-            const answers: Record<string, Answer> = {};
-            for (const [who, token] of Object.entries(callers)) answers[who] = await get(token, `/api/data/posts${query}`);
-            return { catalogue: catalogue.rows, grants: grants.rows, answers };
-        },
-        /** Start again from the edited source, on the same database. */
-        async restart() {
-            await running.backend.shutdown(500);
-            const copy = path.join(base, "restarted");
-            fs.cpSync(root, copy, { recursive: true });
-            running = await boot(path.join(copy, "backend", "schema"));
-        }
-    };
-}
+const project = (files: Record<string, string>) => liveApplyProject(files, cleanups);
 
 const firstOf = (text: string): unknown => {
     const row: unknown = JSON.parse(text);
