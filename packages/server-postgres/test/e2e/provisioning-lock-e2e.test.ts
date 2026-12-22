@@ -107,6 +107,21 @@ describe("provisioning one database from several processes", () => {
         expect(await holders(project)).toEqual([]);
     }, 60_000);
 
+    it("names the holder to a role that may not read how long it has been there", async () => {
+        const project = await projects.create("few_rights");
+        await project.client.query("CREATE ROLE few_rights LOGIN PASSWORD 'x'");
+        const asFewRights = new URL(project.url);
+        asFewRights.username = "few_rights";
+        asFewRights.password = "x";
+        const said: string[] = [];
+        const options = { warn: (message: string) => said.push(message), timing: { sayAfterMs: 0, giveUpAfterMs: 100 } };
+        const release = await holdProvisioningLock({ connectionString: project.url }, { ...options, purpose: "db push" });
+        await holdProvisioningLock({ connectionString: asFewRights.href }, { ...options, purpose: "boot" });
+        await release?.();
+
+        expect(said[0]).toMatch(/: corabase db push \(pid \d+\), backend \d+\./);
+    }, 60_000);
+
     it("goes on without the lock rather than not at all", async () => {
         const project = await projects.create("stuck");
         const said: string[] = [];

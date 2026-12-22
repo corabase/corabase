@@ -132,11 +132,12 @@ async function waitForLock(client: Client, options: ProvisioningLockOptions): Pr
     }
 }
 
+/** A role without `pg_read_all_stats` sees another role's name and pid, not its address or since when. */
 async function describeWait(client: Client, waitedMs: number): Promise<string> {
-    const { rows: [holder] } = await client.query<{ pid: number; name: string; address: string | null; seconds: number }>(HOLDER_SQL);
+    const { rows: [holder] } = await client.query<{ pid: number; name: string; address: string | null; seconds: number | null }>(HOLDER_SQL);
     const waited = `Waiting for another process to finish provisioning this database (${Math.round(waitedMs / 1000)} s so far)`;
     if (!holder) return `${waited}.`;
-    return `${waited}: ${holder.name || "a connection with no name"}${holder.address ? ` from ${holder.address}` : ""}, for ${holder.seconds} s, ` +
+    return `${waited}: ${holder.name || "a connection with no name"}${holder.address ? ` from ${holder.address}` : ""}${holder.seconds === null ? "" : `, for ${holder.seconds} s`}, ` +
         `backend ${holder.pid}. If that process is gone, free the lock with: SELECT pg_terminate_backend(${holder.pid});`;
 }
 
