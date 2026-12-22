@@ -183,6 +183,11 @@ describe("whether the visual editor can hold a text", () => {
         ["prose", "# Title\n\nSome *formatted* text, foo**bar**, `code`, &copy; and caf&eacute; <kbd>K</kbd>.\nA second line.\n\n<!-- more -->"],
         ["lists", "1. one\n1. two\n   - [x] three\n\n3) four"],
         ["images and links", "[![a *b*](https://x.co/%C3%A9.png \"T\")](https://x.co/caf\u00e9) [ref][Some Name] <https://x.co>\n\n[some name]: https://x.co/ref \"Ref\""],
+        ["markup in another order", "**[bold link](https://x.co)** and [**link**](https://x.co), ***both** one*\n\n* a\n* b\n\n+ c"],
+        ["lines wrapped by hand", "A long sentence that\n**goes on**, costs\n$5 or [so] and\n#1 is `$$` or `[[x]]`."],
+        ["placeholders on one line", "Hello {{ user.name }}, see $a_1$ and {% include x %}\n\n{{< video id >}}\n\n[![npm](https://x.co/b.svg)](https://x.co) [[#12](https://x.co/12)]"],
+        ["dialect markup inside code", "```yaml\n---\na: [b]\n---\n:::tip\n$$\n[^1]: x\n```\n\n---\n\nText\n\n---"],
+        ["what it wrote of a footnote itself", "Text\\[^1\\].\n\n\\[^1\\]: A foot."],
         ["code and tables", "```ts title=x\nconst a = \"&eacute;\";\n```\n\n| A \\| B | C |\n|:--|--:|\n| 1 |\n| `a \\| b` | c |"],
         ["nothing", ""]
     ])("yes, for %s", (_what, markdown) => {
@@ -192,7 +197,27 @@ describe("whether the visual editor can hold a text", () => {
     it.each([
         ["cells past the end of a table's header", "| A |\n|---|\n| kept | dropped |"],
         ["a link definition nothing uses", "Text\n\n[note]: https://x.co/unused"],
-        ["a link with no text", "See [](https://x.co/empty) here"]
+        ["a link with no text", "See [](https://x.co/empty) here"],
+        // The document has all of it; what is written back is another text.
+        ["a heading that opens a list item", "- # Head\n- b"],
+        ["code that opens a list item", "- ```js\n  x\n  ```\n- b"],
+        ["emphasis that is not one when it is written", "***Note**: read this.*"],
+        ["an address in angle brackets that are text", "By Ann &lt;ann@x.co&gt;"],
+        // Written with Markdown this editor does not know.
+        ["front matter", "---\ntitle: Hello\ntags: [a, b]\n---\n\n# Hi"],
+        ["front matter of one line", "---\ntitle: Hello\n---\n\nText"],
+        ["front matter with blank lines and Windows line ends", "---\r\ntitle: A\r\n\r\nlist:\r\n  - b\r\n---\r\n\r\nText"],
+        ["TOML front matter", "+++\ntitle = \"x\"\n+++\n\nText"],
+        ["footnotes", "Text[^1].\n\n[^1]: A foot."],
+        ["a footnote that is a URL", "Text[^1]\n\n[^1]: https://x.co"],
+        ["a formula block", "Text\n\n$$\nx = y\n$$"],
+        ["a formula with a command", "The sum $\\sum_i x_i$ here"],
+        ["a directive", ":::tip Title\nBody\n:::"],
+        ["a directive in a list", "- item\n\n  :::note\n  Body\n  :::"],
+        ["a callout", "> [!NOTE]\n> Useful"],
+        ["a callout with a blank line", "> [!NOTE]\n>\n> Useful"],
+        ["a wiki link", "See [[Some page]]"],
+        ["an abbreviation", "HTML\n\n*[HTML]: Hyper Text"]
     ])("no, for %s", (_what, markdown) => {
         expect(visualEditorKeeps(markdown)).toBe(false);
     });

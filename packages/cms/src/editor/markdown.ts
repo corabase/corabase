@@ -218,8 +218,20 @@ md.core.ruler.after("github-task-lists", "task-lists-to-nodes", (state) => {
     state.tokens = out;
 });
 
-export const markdownParser = new MarkdownParser(schema, md, parserTokens);
+/** What one tokenizer run leaves for its caller. */
+interface MarkdownEnv {
+    references?: Record<string, unknown>;
+    tokens?: Token[];
+}
 
+// Tokenizing is most of the work of reading a text, so who wants the tokens
+// as well as the document takes them from the same run.
+md.core.ruler.push("keep-tokens", (state) => {
+    const env: MarkdownEnv = state.env;
+    env.tokens = state.tokens;
+});
+
+export const markdownParser = new MarkdownParser(schema, md, parserTokens);
 
 /** Letters and digits, which is what a text says; the rest is how it is marked up. */
 const WORDS = /[\p{L}\p{N}]+/gu;
@@ -261,21 +273,113 @@ links: [] };
     return content;
 }
 
+/** Whether `list`, right after `previous`, reads as more of the same list. */
+function continuesList(previous: Node | null, list: Node): boolean {
+    if (previous?.type !== list.type) return false;
+    return list.type === schema.nodes.bullet_list
+        || list.type === schema.nodes.task_list
+        || (list.type === schema.nodes.ordered_list && list.attrs.order === previous.attrs.order + previous.childCount);
+}
+
+/**
+ * A document as one string: its blocks, and in them each word with its marks.
+ *
+ * What Markdown can spell in two ways is left out: the order of marks around
+ * the same words, whether a space between them is marked, and where a list
+ * ends and one that continues it starts.
+ */
+function shapeOfDoc(doc: Node): string {
+    const shape: string[] = [];
+    const walk = (parent: Node) => {
+        let marks = "";
+        parent.forEach((node, _offset, index) => {
+            if (node.isText) {
+                const nodeMarks = node.marks.map(mark => JSON.stringify([mark.type.name, mark.attrs])).sort().join();
+                for (const part of node.text?.match(/\s+|\S+/g) ?? []) {
+                    if (/^\s/.test(part)) {
+                        if (shape[shape.length - 1] !== " ") shape.push(" ");
+                    } else {
+                        if (nodeMarks !== marks) shape.push(`\u0000marks ${nodeMarks}\u0000`);
+                        marks = nodeMarks;
+                        shape.push(part);
+                    }
+                }
+                return;
+            }
+            if (continuesList(index > 0 ? parent.child(index - 1) : null, node)) shape.pop();
+            else shape.push(`\u0000${node.type.name} ${JSON.stringify(node.attrs)}\u0000`);
+            walk(node);
+            // The space at the end of a line is no part of it.
+            if (shape[shape.length - 1] === " ") shape.pop();
+            shape.push("\u0000end\u0000");
+        });
+    };
+    walk(doc);
+    return shape.join("");
+}
+
+/** The marks a line has for being in a quote or a list. */
+const LINE_CONTAINERS = /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*/;
+
+/**
+ * Whether a text starts with YAML front matter. To Markdown that is a rule and
+ * a heading, and it is written back as those.
+ */
+function hasFrontMatter(source: string): boolean {
+    const [first, second, ...rest] = source.split(/\r?\n/);
+    if (first.trimEnd() !== "---" || !second?.trim()) return false;
+    const end = rest.findIndex(line => /^(?:---|\.\.\.)\s*$/.test(line));
+    return end >= 0 && [second, ...rest.slice(0, end)].some(line => /^[\w.-]+[ \t]*:/.test(line));
+}
+
+/**
+ * The start of a line that is one of its own in a dialect Markdown does not
+ * know: a formula, a directive, a template tag, a footnote, an abbreviation, a
+ * callout, a table of contents.
+ */
+const DIALECT_LINE = /^(?:\$\$|:::|\+\+\+|!!!|\?\?\?|%%|\{[%{:]|\\begin\{|\[\^[^\]\n]+\]:|\*\[[^\]\n]+\]:|\[![\w-]+\]|\[toc\])/i;
+
+/** The wiki links of a text, and its formulas that have a command in them. */
+function dialectInline(source: string): string[] {
+    const wikiLinks: string[] = source.match(/\[\[[^[\]\n]+\]\](?![(\[])/g) ?? [];
+    const formulas = source.split("\n").flatMap(line => line.split("$").slice(1, -1))
+        .filter(formula => /\\[a-zA-Z]/.test(formula))
+        .map(formula => `$${formula}$`);
+    return [...wikiLinks, ...formulas];
+}
+
+/**
+ * Whether the dialect markup of `source` is in `written` as it was. To
+ * Markdown it is text: its lines are joined and its brackets escaped, which
+ * says the same in Markdown and nothing in the dialect.
+ */
+function dialectsKept(source: string, written: string): boolean {
+    if (hasFrontMatter(source)) return false;
+    if (dialectInline(source).some(markup => !written.includes(markup))) return false;
+    const linesOf = (text: string) => text.split(/\r?\n/).map(line => line.replace(LINE_CONTAINERS, "").trimEnd());
+    const dialectLines = linesOf(source).filter(line => DIALECT_LINE.test(line));
+    if (dialectLines.length === 0) return true;
+    const writtenLines = new Set(linesOf(written));
+    return dialectLines.every(line => writtenLines.has(line));
+}
+
 /**
  * Whether the visual editor can hold everything a text says.
  *
  * It writes back only what it parsed, so opening a text it cannot hold and
  * editing one word deletes the rest. Such a text is edited as Markdown.
  *
- * Two comparisons. What the tokenizer read against the document made of it:
- * the same text, every image and every link. And each word of the source
- * against that document, for what the tokenizer itself leaves out: the cells
- * of a row longer than its table's header, a link definition nothing uses.
+ * What the tokenizer read is compared with the document made of it: the same
+ * text, every image and every link. The document is compared with what is read
+ * from the text it is written as. And the source is compared with that text,
+ * for what the tokenizer itself leaves out (the cells of a row longer than its
+ * table's header, a link definition nothing uses) and for the markup of
+ * dialects it takes for text.
  */
 export function visualEditorKeeps(source: string): boolean {
-    const env: { references?: Record<string, unknown> } = {};
-    const parsed = contentOfTokens(md.parse(source, env));
-    const doc = markdownParser.parse(source);
+    const env: MarkdownEnv = {};
+    const doc = markdownParser.parse(source, env);
+    const parsed = contentOfTokens(env.tokens ?? []);
     const kept = contentOfDoc(doc);
 
     const withoutSpace = (text: string) => text.replace(/\s+/g, "");
@@ -284,10 +388,16 @@ export function visualEditorKeeps(source: string): boolean {
     const keptLinks = new Set(kept.links);
     if (parsed.links.some(href => !keptLinks.has(href))) return false;
 
+    const written = markdownSerializer.serialize(doc);
+    if (!dialectsKept(source, written)) return false;
+    if (written !== source.trimEnd()) {
+        const reopened = markdownParser.parse(written);
+        if (!reopened.eq(doc) && shapeOfDoc(reopened) !== shapeOfDoc(doc)) return false;
+    }
+
     // As it is written back, and as it reads: `&copy;` is written `©`, and a
     // `%C3%A9` in a URL may have been typed as `é`. A reference's name is
     // markup; the link it stands for is in the document.
-    const written = markdownSerializer.serialize(doc);
     const haystack = [
         written,
         md.utils.unescapeAll(written),
