@@ -3,13 +3,16 @@
 import {
     MarkdownParser,
     MarkdownSerializer,
+    type MarkdownSerializerState,
     defaultMarkdownParser,
     defaultMarkdownSerializer
 } from "prosemirror-markdown";
-import markdownIt from "markdown-it";
+import markdownIt, { type Token } from "markdown-it";
 import markdownItTaskLists from "markdown-it-task-lists";
 import markdownItMark from "markdown-it-mark";
 import markdownItIns from "markdown-it-ins";
+
+import type { Node } from "prosemirror-model";
 
 import { schema } from "./schema";
 
@@ -24,8 +27,25 @@ declare module "prosemirror-markdown" {
     }
 }
 
+/** The text of an image's alt, whose formatted parts are tokens of their own. */
+function plainText(tokens: Token[]): string {
+    return tokens.map(tok => tok.type === "softbreak" || tok.type === "hardbreak"
+        ? " "
+        : tok.children ? plainText(tok.children) : tok.content).join("");
+}
+
+const imageAttrs = (tok: Token) => ({
+    src: tok.attrGet("src"),
+    title: tok.attrGet("title") || null,
+    alt: plainText(tok.children ?? []) || null
+});
+
 const parserTokens: any = {
     ...defaultMarkdownParser.tokens,
+    image: { node: "image",
+getAttrs: imageAttrs },
+    inline_image: { node: "inline_image",
+getAttrs: imageAttrs },
     em: { mark: "italic" },
     strong: { mark: "bold" },
     html_inline: { ignore: true,
@@ -61,20 +81,26 @@ const md = markdownIt({ html: false })
     .use(markdownItMark)
     .use(markdownItIns);
 
-// Unwrap images from paragraphs so they can be parsed as block nodes by ProseMirror
-md.core.ruler.after("inline", "image-to-block", (state: any) => {
+// An image alone in its paragraph is the block `image` node, which is what an
+// upload inserts. Any other image — beside text or another image, in a link or
+// a heading — is an `inline_image`: the block node does not fit where text
+// goes, and the parser dropped the whole paragraph around it. So is the first
+// thing in a list item, which has to start with a paragraph.
+md.core.ruler.after("inline", "image-to-block", (state) => {
     const tokens = state.tokens;
-    for (let i = tokens.length - 2; i >= 1; i--) {
+    for (let i = tokens.length - 1; i >= 0; i--) {
+        const children = tokens[i].type === "inline" ? tokens[i].children ?? [] : [];
         if (
-            tokens[i - 1] && tokens[i - 1].type === "paragraph_open" &&
-            tokens[i] && tokens[i].type === "inline" &&
-            tokens[i + 1] && tokens[i + 1].type === "paragraph_close"
+            children.length === 1 && children[0].type === "image" &&
+            tokens[i - 1]?.type === "paragraph_open" &&
+            tokens[i + 1]?.type === "paragraph_close" &&
+            tokens[i - 2]?.type !== "list_item_open"
         ) {
-            const inlineTokens = tokens[i].children || [];
-            if (inlineTokens.length === 1 && inlineTokens[0].type === "image") {
-                state.tokens.splice(i - 1, 3, inlineTokens[0]);
-                // No need to adjust index when looping backward!
-            }
+            tokens.splice(i - 1, 3, children[0]);
+            continue;
+        }
+        for (const child of children) {
+            if (child.type === "image") child.type = "inline_image";
         }
     }
 });
@@ -104,6 +130,13 @@ md.core.ruler.after("inline", "tables-wrap-paragraphs", (state: any) => {
 export const markdownParser = new MarkdownParser(schema, md, parserTokens);
 
 
+function imageMarkdown(state: MarkdownSerializerState, node: Node): string {
+    const rawSrc: string = node.attrs.src || "";
+    const src = rawSrc.replace(/ /g, "%20");
+    return "![" + state.esc(node.attrs.alt || "") + "](" + src.replace(/[\(\)]/g, "\\$&") +
+        (node.attrs.title ? ' "' + node.attrs.title.replace(/"/g, '\\"') + '"' : "") + ")";
+}
+
 export const markdownSerializer = new MarkdownSerializer(
     {
         ...defaultMarkdownSerializer.nodes,
@@ -125,11 +158,13 @@ export const markdownSerializer = new MarkdownSerializer(
             state.closeBlock(node);
         },
         image(state, node) {
-            const rawSrc = node.attrs.src || "";
-            const src = rawSrc.replace(/ /g, "%20");
-            state.write("![" + state.esc(node.attrs.alt || "") + "](" + src.replace(/[\(\)]/g, "\\$&") +
-                (node.attrs.title ? ' "' + node.attrs.title.replace(/"/g, '\\"') + '"' : "") + ")");
+            state.write(imageMarkdown(state, node));
             state.closeBlock(node);
+        },
+        inline_image(state, node) {
+            // `text`, not `write`: inside a line, `write` puts the blank line the
+            // block before is owed into the middle of this one.
+            state.text(imageMarkdown(state, node), false);
         },
         table(state, node) {
             // The internal `.out` accumulator, declared on the class above.
@@ -146,7 +181,9 @@ export const markdownSerializer = new MarkdownSerializer(
                     let first = true;
                     cell.forEach((block) => {
                         if (!first) stateInternal.out += "<br>";
-                        state.renderInline(block);
+                        // An uploaded image is a block, with no content to render.
+                        if (block.type.name === "image") state.write(imageMarkdown(state, block));
+                        else state.renderInline(block);
                         first = false;
                     });
                     const cellContent = stateInternal.out.slice(startLen);

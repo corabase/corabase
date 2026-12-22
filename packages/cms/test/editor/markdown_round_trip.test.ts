@@ -1,0 +1,91 @@
+/**
+ * @jest-environment jsdom
+ */
+import { describe, expect, it } from "@jest/globals";
+import { DOMParser, DOMSerializer } from "prosemirror-model";
+import { EditorState } from "prosemirror-state";
+import { markdownParser, markdownSerializer } from "../../src/editor/markdown";
+import { parseSanitizedHtml } from "../../src/editor/sanitize-html";
+import { schema } from "../../src/editor/schema";
+
+/**
+ * What the editor reads from a text, it writes back.
+ *
+ * The markdown editor parses the stored text into a document and writes the
+ * document back on the first edit, so anything the parser drops is deleted
+ * from the row by an edit somewhere else in the text.
+ */
+
+const reopen = (markdown: string) => markdownSerializer.serialize(markdownParser.parse(markdown));
+
+/** The text as the editor writes it, checked to stay so when it is opened again. */
+function written(markdown: string): string {
+    const once = reopen(markdown);
+    expect(reopen(once)).toBe(once);
+    return once;
+}
+
+describe("images beside other content", () => {
+    it.each([
+        ["inside a sentence", "Intro.\n\nSee ![logo](https://x.co/a.png) here for details.\n\nEnd."],
+        ["two on a line", "![a](https://x.co/a.png) ![b](https://x.co/b.png)\n\nEnd."],
+        ["linked", "[![badge](https://x.co/b.svg)](https://x.co)\n\nEnd."],
+        ["two linked badges and text", "[![a](https://x.co/a.svg)](https://x.co/a) [![b](https://x.co/b.svg)](https://x.co/b) build status"],
+        ["in a heading", "# Title ![a](https://x.co/a.png)\n\nEnd."],
+        ["in a table cell", "| A | B |\n|---|---|\n| ![a](https://x.co/a.png) | text |\n| see ![b](https://x.co/b.png) ok | d |\n"],
+        ["in a quote", "> See ![a](https://x.co/a.png)\n>\n> ![b](https://x.co/b.png)"],
+        ["in bold text", "**bold ![a](https://x.co/a.png) text**"],
+        ["with a title and a storage reference", "See ![a \\[1\\]](corabase-storage:posts/a.png \"The \\\"title\\\"\") here"],
+        ["on its own", "Before\n\n![a](https://x.co/a.png)\n\nAfter"]
+    ])("keeps an image %s", (_where, markdown) => {
+        expect(written(markdown)).toBe(markdown);
+    });
+
+    it("keeps an image and the caption on the line below it", () => {
+        // A single line break is a space in markdown.
+        expect(written("![a](https://x.co/a.png)\nCaption text\n\nEnd.")).toBe("![a](https://x.co/a.png) Caption text\n\nEnd.");
+    });
+
+    it("keeps an image in a list item, alone or in a sentence", () => {
+        expect(written("- one\n- ![a](https://x.co/a.png)\n- see ![b](https://x.co/b.png) ok\n- four"))
+            .toBe("- one\n\n- ![a](https://x.co/a.png)\n\n- see ![b](https://x.co/b.png) ok\n\n- four");
+    });
+
+    it("keeps the whole alt text when part of it is formatted", () => {
+        expect(written("![the *red* `door`](https://x.co/a.png)")).toBe("![the red door](https://x.co/a.png)");
+    });
+});
+
+describe("the image node uploads and stored documents use", () => {
+    const image = schema.nodes.image.create({ src: "https://x.co/a.png" });
+
+    it("is still what an image on its own reads as", () => {
+        const doc = markdownParser.parse("Before\n\n![a](https://x.co/a.png)\n\nAfter");
+        expect(doc.child(1).type.name).toBe("image");
+    });
+
+    it("still goes in at a position in a paragraph", () => {
+        const state = EditorState.create({ doc: markdownParser.parse("Hello world") });
+        const next = state.apply(state.tr.replaceWith(6, 6, image));
+        expect(markdownSerializer.serialize(next.doc)).toBe("Hello\n\n![](https://x.co/a.png)\n\n world");
+    });
+
+    it("stays inside its line when the line is cut and pasted", () => {
+        const html = document.createElement("div");
+        const line = markdownParser.parse("See ![a](https://x.co/a.png) here");
+        html.appendChild(DOMSerializer.fromSchema(schema).serializeFragment(line.content, { document }));
+        const pasted = DOMParser.fromSchema(schema).parse(parseSanitizedHtml(html.innerHTML));
+        expect(pasted.toJSON()).toEqual(line.toJSON());
+    });
+
+    it("is written when it was put in a table cell", () => {
+        const table = markdownParser.parse("| A |\n|---|\n| text |\n");
+        const state = EditorState.create({ doc: table });
+        let end = 0;
+        state.doc.descendants((node, pos) => {
+            if (node.isText && node.text === "text") end = pos + node.nodeSize;
+        });
+        const next = state.apply(state.tr.replaceWith(end, end, image));
+        expect(markdownSerializer.serialize(next.doc)).toContain("| text<br>![](https://x.co/a.png)");
+    });
+});
