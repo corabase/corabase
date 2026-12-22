@@ -794,12 +794,13 @@ export class UserService implements UserRepository {
      */
     async getAccountAccessState(uid: string, sessionId?: string): Promise<AccountAccessState | null> {
         const usersTableName = this.getQualifiedUsersTableName();
-        const watermark = getColumnKey(this.usersTable, "tokensValidAfter", "tokens_valid_after")
-            ? sql`u.tokens_valid_after`
-            : sql`NULL::timestamptz`;
+        const hasWatermark = Boolean(getColumnKey(this.usersTable, "tokensValidAfter", "tokens_valid_after"));
+        const watermark = hasWatermark ? sql`u.tokens_valid_after` : sql`NULL::timestamptz`;
         // A session is live while one of its refresh tokens is not revoked:
         // logout and `DELETE /auth/sessions/:id` revoke every row of it, and
-        // signing out everywhere deletes them. Asked only for an id shaped like
+        // signing out everywhere deletes them. A refresh in flight can write one
+        // after that delete, so a session that began before the revocation mark
+        // is not live either: `/auth/refresh` refuses it for the same. Asked only for an id shaped like
         // the ones sign-in mints, so a `uuid` column is never handed text it
         // cannot cast, and only where the table groups tokens by session.
         const tokens = this.refreshTokensTable;
@@ -809,10 +810,13 @@ export class UserService implements UserRepository {
         const revokedClause = getColumnKey(tokens, "revoked")
             ? sql`AND rt.revoked IS NOT TRUE`
             : sql``;
+        const endedClause = hasWatermark && getColumnKey(tokens, "sessionStartedAt", "session_started_at")
+            ? sql`AND (u.tokens_valid_after IS NULL OR rt.session_started_at IS NULL OR rt.session_started_at >= u.tokens_valid_after)`
+            : sql``;
         const sessionActive = canAskSession
             ? sql`EXISTS (
                 SELECT 1 FROM ${sql.raw(qualifiedTableName(tokens))} rt
-                WHERE rt.uid = u.id AND rt.session_id = ${sessionId} ${revokedClause}
+                WHERE rt.uid = u.id AND rt.session_id = ${sessionId} ${revokedClause} ${endedClause}
             )`
             : sql`NULL::boolean`;
         const disabled = await this.hasDisabledColumn()

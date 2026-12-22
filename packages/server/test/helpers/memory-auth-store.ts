@@ -284,7 +284,8 @@ export class MemoryAuthStore {
                     roles: [...(this.roles.get(uid) ?? [])],
                     tokensValidAfter: this.validAfter.get(uid) ?? null,
                     ...(sessionId
-                        ? { sessionActive: this.refreshTokens.some(r => r.uid === uid && r.sessionId === sessionId && !r.revoked) }
+                        ? { sessionActive: this.refreshTokens.some(r => r.uid === uid && r.sessionId === sessionId && !r.revoked
+                            && (r.sessionStartedAt ?? r.createdAt) >= (this.validAfter.get(uid) ?? new Date(0))) }
                         : {})
                 };
             },
