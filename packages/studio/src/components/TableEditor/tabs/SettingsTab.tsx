@@ -29,6 +29,7 @@ export function SettingsTab({ table, onChanged, onTableReplaced }: SettingsTabPr
     const { requestJson } = useAdminFetch();
     const snackbar = useSnackbarController();
     const { confirm, dialog } = useDdlConfirm();
+    const fromCode = table.declared || table.undeclared;
     const base = `/admin/db/tables/${encodeURIComponent(table.name)}`;
 
     const [slug, setSlug] = useState("");
@@ -93,16 +94,17 @@ export function SettingsTab({ table, onChanged, onTableReplaced }: SettingsTabPr
                 <Typography variant="subtitle1">{t("studio_tables_meta_heading")}</Typography>
                 {/* Its declaration decides these; a save would say it worked and change nothing. */}
                 {table.declared && <Alert color="info">{t("studio_tables_settings_declared")}</Alert>}
-                <TextField label={t("studio_tables_slug_label")} value={slug} disabled={table.declared}
+                {table.undeclared && <Alert color="info">{t("studio_tables_settings_undeclared")}</Alert>}
+                <TextField label={t("studio_tables_slug_label")} value={slug} disabled={fromCode}
                     onChange={(event) => setSlug(event.target.value)} placeholder={table.name}/>
-                <TextField label={t("description")} value={description} disabled={table.declared}
+                <TextField label={t("description")} value={description} disabled={fromCode}
                     onChange={(event) => setDescription(event.target.value)}
                     placeholder={t("studio_tables_description_placeholder")}/>
-                <BooleanSwitchWithLabel label={t("studio_tables_expose_label")} value={exposed} disabled={table.declared} onValueChange={setExposed}/>
-                <BooleanSwitchWithLabel label={t("studio_tables_read_only_label")} value={readOnly} disabled={table.declared} onValueChange={setReadOnly}/>
-                <BooleanSwitchWithLabel label={t("studio_tables_soft_delete_label")} value={softDelete} disabled={table.declared} onValueChange={setSoftDelete}/>
-                <BooleanSwitchWithLabel label={t("studio_tables_history_label")} value={history} disabled={table.declared} onValueChange={setHistory}/>
-                {!table.declared && <div className="flex justify-end">
+                <BooleanSwitchWithLabel label={t("studio_tables_expose_label")} value={exposed} disabled={fromCode} onValueChange={setExposed}/>
+                <BooleanSwitchWithLabel label={t("studio_tables_read_only_label")} value={readOnly} disabled={fromCode} onValueChange={setReadOnly}/>
+                <BooleanSwitchWithLabel label={t("studio_tables_soft_delete_label")} value={softDelete} disabled={fromCode} onValueChange={setSoftDelete}/>
+                <BooleanSwitchWithLabel label={t("studio_tables_history_label")} value={history} disabled={fromCode} onValueChange={setHistory}/>
+                {!fromCode && <div className="flex justify-end">
                     <Button variant="filled" color="primary" disabled={saving} onClick={() => void saveMeta()}>
                         {saving ? t("saving") : t("studio_tables_save_settings")}
                     </Button>

@@ -7,7 +7,8 @@
  * refused with a 409 that names the declaration: it answered 200 and saved a
  * row nothing reads. A row left from before the table was declared changes
  * nothing either, now or at the next boot, and the list the settings are drawn
- * from says what the declaration says.
+ * from says what the declaration says. A table the project's code leaves out is
+ * not served at all, so its settings are refused too.
  */
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { createServer } from "node:http";
@@ -142,14 +143,32 @@ describe("the settings of a table declared in code", () => {
         expect(await rls()).toBe(true);
     });
 
-    it("refuses them through a create and a rename as well, and saves those of a table no code declares", async () => {
+    it("refuses them through a create and a rename as well", async () => {
         const columns = [{ name: "id", type: "integer", primaryKey: true }];
         expect((await refusal("POST", "/api/admin/db/tables", { name: "notes", columns, meta: { slug: "n" } })).message).toContain("defineTable(\"notes\", …)");
-        await send("POST", "/api/admin/db/tables", { name: "scratch", columns, meta: { description: "Mine" } });
-        expect((await refusal("PATCH", "/api/admin/db/tables/scratch", { renameTo: "plain", meta: { exposed: true } })).message)
-            .toContain("defineTable(\"plain\", …)");
-        await send("PATCH", "/api/admin/db/tables/scratch", { meta: { description: "Still mine" } });
-        expect(await listed("scratch")).toMatchObject({ declared: false, meta: { description: "Still mine" } });
+        await send("POST", "/api/admin/db/tables", { name: "scratch", columns });
+        expect((await refusal("PATCH", "/api/admin/db/tables/scratch", { renameTo: "plain", meta: { exposed: true } })).status).toBe(409);
+    });
+
+    it("refuses those of a table no code declares, which nothing serves", async () => {
+        const columns = [{ name: "id", type: "integer", primaryKey: true }];
+        const saves: [string, string, Record<string, unknown>][] = [
+            ["PATCH", "/api/admin/db/tables/scratch", { rlsEnabled: false, meta: { exposed: true } }],
+            ["POST", "/api/admin/db/tables", { name: "draft", columns, meta: { description: "Mine" } }]
+        ];
+        for (const [method, path, body] of saves) {
+            const { status, message } = await refusal(method, path, body);
+            expect(status).toBe(409);
+            expect(message).toContain("is not declared in backend/schema");
+        }
+        expect(await savedSettings()).toBe(0);
+        const { rows } = await db.query<{ table: string, rls: boolean }>(
+            "SELECT relname AS table, relrowsecurity AS rls FROM pg_class WHERE relname IN ('scratch', 'draft')");
+        expect(rows).toEqual([{ table: "scratch", rls: true }]);
+
+        // Nor is a row left from before the project declared its tables shown as in force.
+        await db.query("INSERT INTO cora.table_meta (schema_name, table_name, exposed, description) VALUES ('public', 'scratch', true, 'Old')");
+        expect(await listed("scratch")).toMatchObject({ declared: false, served: false, exposed: false, meta: null });
     });
 
     it("keeps recording history over a row saved before it was declared, and after a restart", async () => {

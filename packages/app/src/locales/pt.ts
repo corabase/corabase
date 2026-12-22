@@ -2865,4 +2865,8 @@ export const pt: CorabaseTranslations = {
 
     // ─── Committing a change as source only ──────────────────────
     schema_change_commit_source_only_body: "O commit grava o código-fonte e deixa o banco de dados como está, inclusive suas políticas de acesso. Cada alteração abaixo diz o que faz e quando entra em vigor.",
+
+    // ─── Studio: a table the project's code leaves out ───────────
+    studio_tables_not_served_not_declared: "este projeto declara as suas tabelas em código (backend/schema), e esta não está entre elas.",
+    studio_tables_settings_undeclared: "Este projeto declara as suas tabelas em código, e esta não está entre elas: a API não a serve e estas definições nunca são lidas. Declare-a em backend/schema para a servir.",
 };

@@ -3062,4 +3062,8 @@ export interface CorabaseTranslations {
 
     // ─── Committing a change as source only ──────────────────────
     schema_change_commit_source_only_body?: string;
+
+    // ─── Studio: a table the project's code leaves out ───────────
+    studio_tables_not_served_not_declared?: string;
+    studio_tables_settings_undeclared?: string;
 }

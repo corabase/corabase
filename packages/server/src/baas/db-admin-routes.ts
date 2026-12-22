@@ -222,9 +222,9 @@ export function createDbAdminRoutes(options: DbAdminRoutesOptions): Hono<HonoEnv
  * {@link createDbAdminRoutes}, told where the tables come from.
  *
  * With `tablesDeclared`, the served tables are the ones the project declares
- * in code. They run on their declaration, and nothing reads a
- * `cora.table_meta` row for one, so the table list answers with what the
- * declaration says.
+ * in code. They run on their declaration, no other table is served, and
+ * nothing reads a `cora.table_meta` row for either, so the table list answers
+ * with what the declarations say and settings are refused.
  *
  * @internal
  */
@@ -271,13 +271,19 @@ export function dbAdminRoutes(
     };
 
     /**
-     * Refuse settings for a table declared in code. It runs on its declaration,
-     * so the row would be saved, answered with a 200, and never read.
+     * Refuse settings where the project declares its tables in code. A declared
+     * table runs on its declaration and any other is not served, so the row
+     * would be saved, answered with a 200, and never read.
      */
-    const assertSettingsNotDeclared = (schema: string, table: string): void => {
+    const assertSettingsAreRead = (schema: string, table: string): void => {
         if (!tablesDeclared) return;
         const declared = getServedTables().find(served => served.schema === schema && served.table === table);
-        if (!declared) return;
+        if (!declared) {
+            throw ApiError.conflict(
+                `Table "${table}" is not declared in backend/schema, and this project serves only the tables its code declares: `
+                + "`meta` saved here would never be read. Nothing was changed. Declare the table there instead."
+            );
+        }
         throw ApiError.conflict(
             `Table "${table}" is declared in code, as ${declarationOf(declared)} in backend/schema, and its settings come from there: `
             + "`meta` saved here would never be read. Nothing was changed. Edit that declaration instead."
@@ -471,14 +477,15 @@ export function dbAdminRoutes(
             const name = String(row.table_name ?? "");
             const served = servedByTable.get(name);
             const declared = tablesDeclared && served !== undefined;
-            const meta = declared ? declaredTableMeta(served) : metaByTable.get(name) ?? null;
+            // A saved row counts only where the tables come from the database.
+            const meta = declared ? declaredTableMeta(served) : tablesDeclared ? null : metaByTable.get(name) ?? null;
             return {
                 schema,
                 name,
                 slug: served?.slug ?? (meta && typeof meta.slug === "string" ? meta.slug : null),
                 served: Boolean(served),
                 declared,
-                exposed: meta ? meta.exposed !== false : true,
+                exposed: tablesDeclared ? declared : meta ? meta.exposed !== false : true,
                 kind: row.relkind === "v" || row.relkind === "m" ? "view" : "table",
                 materialized: row.relkind === "m",
                 rowEstimate: rowEstimates.get(name) ?? null,
@@ -504,7 +511,7 @@ export function dbAdminRoutes(
         const schema = assertSchema(body.schema);
         const table = assertIdent(body.name, "Table name");
         const dryRun = body.dryRun === true;
-        if (isRecord(body.meta)) assertSettingsNotDeclared(schema, table);
+        if (isRecord(body.meta)) assertSettingsAreRead(schema, table);
 
         if (!Array.isArray(body.columns) || body.columns.length === 0) {
             throw ApiError.badRequest("`columns` must be a non-empty array of column definitions.", "INVALID_INPUT");
@@ -580,8 +587,8 @@ export function dbAdminRoutes(
 
         // Before any statement runs, and in a preview too: half the request must not land.
         if (isRecord(body.meta)) {
-            assertSettingsNotDeclared(schema, table);
-            assertSettingsNotDeclared(schema, activeTable);
+            assertSettingsAreRead(schema, table);
+            assertSettingsAreRead(schema, activeTable);
         }
 
         const hasMeta = !dryRun && isRecord(body.meta);

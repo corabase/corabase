@@ -72,6 +72,8 @@ export interface DbTableInfo {
     served: boolean;
     /** Declared in the project's code, which alone decides its settings. */
     declared: boolean;
+    /** Left out of the code that declares the others: never served, its settings never read. */
+    undeclared: boolean;
     comment: string | null;
     rowEstimate: number | null;
     columns: DbColumnInfo[];
@@ -219,6 +221,7 @@ function parseTable(raw: unknown): DbTableInfo | null {
         exposed: asBoolean(raw.exposed, true),
         served: asBoolean(raw.served, false),
         declared: asBoolean(raw.declared, false),
+        undeclared: false,
         comment: asNullableString(raw.comment),
         rowEstimate: typeof estimate === "number" ? estimate : null,
         columns: listOf(raw.columns, parseColumn),
@@ -231,7 +234,9 @@ function parseTable(raw: unknown): DbTableInfo | null {
 
 export function parseTablesResponse(raw: unknown): DbTableInfo[] {
     if (!isRecord(raw) || !Array.isArray(raw.tables)) return [];
-    return listOf(raw.tables, parseTable);
+    const tables = listOf(raw.tables, parseTable);
+    const inCode = tables.some(table => table.declared);
+    return inCode ? tables.map(table => ({ ...table, undeclared: !table.declared })) : tables;
 }
 
 /** A table's live policies in the shape the RLS editor compares against declarations. */
@@ -252,6 +257,7 @@ export function asPostgresPolicies(table: DbTableInfo): PostgresPolicy[] {
  * the one reason that holds. The translation key of the sentence.
  */
 export function notServedReasonKey(table: DbTableInfo): string {
+    if (table.undeclared) return "studio_tables_not_served_not_declared";
     if (!table.rlsEnabled) return "studio_tables_not_served_rls_off";
     if (!(table.meta?.exposed ?? table.exposed)) return "studio_tables_not_served_not_exposed";
     return "studio_tables_not_served_not_picked_up";

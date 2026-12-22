@@ -2868,4 +2868,8 @@ export const en: CorabaseTranslations = {
 
     // ─── Committing a change as source only ──────────────────────
     schema_change_commit_source_only_body: "Committing writes the source and leaves the database as it is, its access policies too. Each change below says what it does and when it takes effect.",
+
+    // ─── Studio: a table the project's code leaves out ───────────
+    studio_tables_not_served_not_declared: "this project declares its tables in code (backend/schema), and this one is not among them.",
+    studio_tables_settings_undeclared: "This project declares its tables in code, and this one is not among them: the API does not serve it, and these settings are never read. Declare it in backend/schema to serve it.",
 };

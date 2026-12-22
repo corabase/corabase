@@ -397,9 +397,9 @@ export function TableEditorView() {
                                 <Alert color="warning" size="small">
                                     <div className="flex items-center justify-between gap-4">
                                         <span>{t("studio_tables_not_served", { reason: t(notServedReasonKey(selectedTable)) })}</span>
-                                        <Button size="small" variant="outlined" onClick={() => void handleEnableAndExpose(selectedTable)} startIcon={<ShieldIcon/>}>
+                                        {!selectedTable.undeclared && <Button size="small" variant="outlined" onClick={() => void handleEnableAndExpose(selectedTable)} startIcon={<ShieldIcon/>}>
                                             {t("studio_tables_enable_and_expose")}
-                                        </Button>
+                                        </Button>}
                                     </div>
                                 </Alert>
                             </div>
