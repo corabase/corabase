@@ -1138,7 +1138,8 @@ describe("a write whose answer was lost before it was queued", () => {
 
         expect(errors).toEqual([]);
         expect(server.rows.get(String((parent as Row).id))).toMatchObject({ title: "Project" });
-        expect(server.sent[0].key).toBe(server.sent[2].key);
+        // The task waited for the project it names, so the project's replay is next.
+        expect(server.sent[1].key).toBe(server.sent[0].key);
     });
 
     it("replays a createMany under the key and request it was first sent with", async () => {

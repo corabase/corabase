@@ -427,6 +427,28 @@ function renumbered(op: PendingMutation, { collection, from, to, minted }: Renum
     return next === op ? undefined : next;
 }
 
+/** A write being made — see `OfflineManager.inLine`. */
+interface WriteInLine {
+    slug: string;
+    /** The rows it is for; none given, it may be any of the table's. */
+    ids: ReadonlySet<string> | undefined;
+    done: Promise<void>;
+    release: () => void;
+    /** Waiting for the queue to be sent. */
+    syncing: boolean;
+}
+
+const namedIds = (ids: readonly unknown[]): (string | number)[] =>
+    ids.filter((id): id is string | number => typeof id === "string" || typeof id === "number");
+
+/** The ids in a list of rows, or of `{ id, data }` entries, given by the app and not checked yet. */
+const rowIds = (rows: readonly unknown[]): (string | number)[] =>
+    Array.isArray(rows) ? namedIds(rows.map((row) => isPlainObject(row) ? row.id : undefined)) : [];
+
+/** The rows an upsert is for: the one its key names, or whichever the server finds. */
+const upsertRows = (data: AnyRow, options?: { onConflict?: readonly string[] }): (string | number)[] | "any" =>
+    options?.onConflict?.length || data.id === undefined ? "any" : rowIds([data]);
+
 /** What one step does to the queue: writes to store, ids to remove — see `OfflineManager.changeQueue`. */
 interface QueueStep<T> {
     put?: PendingMutation[];
@@ -850,6 +872,10 @@ export class OfflineManager {
      * {@link inTurn}.
      */
     private queueTurn: Promise<unknown> = Promise.resolve();
+    /** The writes being made now — see {@link inLine}. */
+    private readonly writing = new Set<WriteInLine>();
+    /** How many `onConflict` callbacks are running. */
+    private resolving = 0;
     /** Whether another tab may be writing to the same store. */
     private readonly shared: boolean;
     private flushPromise?: Promise<{ flushed: number; remaining: number }>;
@@ -1115,15 +1141,91 @@ export class OfflineManager {
      * A filtered write runs on the server or not at all: refused while writes
      * are being queued, and while this table has queued writes the
      * server has not seen — the filter would be judged against rows they are
-     * about to change.
+     * about to change. Nor when it names a row still waiting to be created.
      */
-    private assertOnlineForFilteredWrite(slug: string, method: string): void {
-        if (this.sendsWrites() && !this.hasPendingIn(slug)) return;
+    private assertOnlineForFilteredWrite(slug: string, method: string, values: unknown): void {
+        if (this.sendsWrites() && !this.isBehindQueue(slug, "any", values)) return;
         throw new CorabaseClientError(
             `${method}() on "${slug}" needs the server: which rows a filter matches is the server's answer, ` +
             "so a filtered write is not queued offline, nor sent ahead of writes this table still has queued.",
             { code: "OFFLINE_FILTERED_WRITE_UNSUPPORTED" }
         );
+    }
+
+    /**
+     * Make a write once the earlier ones to its rows have been: answered by the
+     * server, or put in the queue.
+     *
+     * Whether one on the wire will have to be queued is not known until its
+     * request fails. Another write to the row sent meanwhile got there first,
+     * and the queued one then replayed over it.
+     *
+     * Called before the write's first await, which is also when its ticket has
+     * to be taken. `rows` is `"any"` for a write whose rows only the server can
+     * tell.
+     */
+    private async inLine<T>(
+        slug: string,
+        rows: readonly (string | number)[] | "any",
+        write: (ticket: ScopeTicket, line: WriteInLine) => Promise<T>
+    ): Promise<T> {
+        const held = this.ticket();
+        const ids = rows === "any" ? undefined : new Set(rows.map(String));
+        const ahead = [...this.writing].filter((other) =>
+            other.slug === slug && (!ids || !other.ids || [...ids].some((id) => other.ids?.has(id))));
+        let release = () => {};
+        const done = new Promise<void>((resolve) => { release = resolve; });
+        const line: WriteInLine = { slug, ids, done, release, syncing: false };
+        this.writing.add(line);
+        try {
+            const ticket = held ?? await this.nextTicket();
+            for (const other of ahead) await other.done;
+            await this.ensureCollection(slug);
+            return await write(ticket, line);
+        } finally {
+            this.writing.delete(line);
+            release();
+        }
+    }
+
+    /** Before a write is sent: have the queue as it is now, other tabs' writes included. */
+    private async readQueueAhead(ticket: ScopeTicket): Promise<void> {
+        if (!this.sendsWrites(ticket)) return;
+        await this.ensureQueueLoaded();
+        await (this.shared ? this.reloadQueue() : this.queueTurn);
+    }
+
+    /**
+     * Whether an earlier write is still queued that this one must not overtake:
+     * one to any of its rows, or the create of a row its `values` name. Sent
+     * now, it would be overwritten when that one replays, or refused over a
+     * row the server has not heard of.
+     */
+    private isBehindQueue(slug: string, rows: readonly (string | number)[] | "any", values?: unknown): boolean {
+        if (this.queue.length === 0) return false;
+        if (rows === "any" ? this.hasPendingIn(slug) : rows.some((id) => this.hasPending(slug, id))) return true;
+        return this.queue.some((op) =>
+            op.type === "create" && op.generatedId === true && op.id !== undefined && replaceMintedId(values, op.id, "").changed);
+    }
+
+    /**
+     * Send what is queued ahead of a write that cannot itself be queued, since
+     * only the server can tell which row it is for or whether it applies.
+     *
+     * Not from within `onConflict`: the replay is waiting for that to return.
+     */
+    private async settleQueueAhead(
+        slug: string,
+        rows: readonly (string | number)[] | "any",
+        values: unknown,
+        ticket: ScopeTicket,
+        line: WriteInLine
+    ): Promise<void> {
+        await this.readQueueAhead(ticket);
+        if (this.resolving > 0 || !this.sendsWrites(ticket) || !this.isBehindQueue(slug, rows, values)) return;
+        line.syncing = true;
+        await this.sync().catch(() => undefined);
+        line.syncing = false;
     }
 
     /**
@@ -1347,15 +1449,14 @@ export class OfflineManager {
                 return row;
             },
 
-            create: async (data: Partial<M>, id?: string | number, options?: WriteOptions) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            create: (data: Partial<M>, id?: string | number, options?: WriteOptions) => this.inLine(slug, namedIds([id ?? (data as AnyRow).id]), async (ticket) => {
                 // Named before it is sent: if the answer is lost, the queued
                 // replay presents the same key on the same request, and the
                 // server can tell it from a second create.
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites(ticket)) {
+                await this.readQueueAhead(ticket);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, namedIds([id ?? (data as AnyRow).id]), data)) {
                     try {
                         const row = await inner.create(data, id, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1382,23 +1483,24 @@ export class OfflineManager {
                 }, ticket);
                 this.notifyCollection(slug);
                 return row;
-            },
+            }),
 
-            createMany: async (
+            createMany: (
                 data: Partial<M>[],
                 options?: { upsert?: boolean; onConflict?: readonly string[] } & WriteOptions
-            ) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            ) => this.inLine(slug, options?.onConflict?.length ? "any" : rowIds(data), async (ticket, line) => {
                 if (!Array.isArray(data)) {
                     throw invalidBulkBody("createMany expects an array of records.");
                 }
                 if (data.length === 0) return [];
+                const targets = options?.onConflict?.length ? "any" : rowIds(data);
+                if (targets === "any") await this.settleQueueAhead(slug, targets, data, ticket, line);
                 // As in `create`: the key the batch is sent under is the key
                 // its replay is sent under.
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites(ticket)) {
+                await this.readQueueAhead(ticket);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, targets, data)) {
                     try {
                         const rows = await inner.createMany(data, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1443,7 +1545,7 @@ export class OfflineManager {
                 }, ticket);
                 this.notifyCollection(slug);
                 return rows;
-            },
+            }),
 
             /**
              * Upsert, with the one case that cannot be resolved without the
@@ -1456,13 +1558,16 @@ export class OfflineManager {
              * keep, and inventing an id would insert a duplicate the moment the
              * queue drains — the exact outcome upsert exists to prevent.
              */
-            upsert: async (data: Partial<M>, options?: UpsertOptions<M>) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            upsert: (data: Partial<M>, options?: UpsertOptions<M>) => this.inLine(slug, upsertRows(data as AnyRow, options), async (ticket, line) => {
+                const target = upsertRows(data as AnyRow, options);
+                if (target === "any" || options?.where || options?.ignoreDuplicates) {
+                    await this.settleQueueAhead(slug, target, data, ticket, line);
+                }
                 // As in `create`: the key it is sent under is its replay's.
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites(ticket)) {
+                await this.readQueueAhead(ticket);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, target, data)) {
                     try {
                         const row = await inner.upsert(data, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1505,14 +1610,12 @@ export class OfflineManager {
                 }, ticket);
                 this.notifyCollection(slug);
                 return row;
-            },
+            }),
 
-            updateMany: async (
+            updateMany: (
                 updates: { id: string | number; data: Partial<M> | UpdateValues<Partial<M>> }[],
                 options?: WriteOptions
-            ) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            ) => this.inLine(slug, rowIds(updates), async (ticket) => {
                 if (!Array.isArray(updates)) {
                     throw invalidBulkBody("updateMany expects an array of { id, data } entries.");
                 }
@@ -1522,11 +1625,11 @@ export class OfflineManager {
                 // later — would break the one guarantee a batch makes, that its
                 // rows land together, and would reorder writes against a row
                 // whose own create has not landed yet.
-                const anyPending = updates.some((u) => this.hasPending(slug, u.id));
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
                 let sendFailure: unknown;
-                if (this.sendsWrites(ticket) && !anyPending) {
+                await this.readQueueAhead(ticket);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, rowIds(updates), updates.map((u) => u.data))) {
                     try {
                         const rows = await inner.updateMany(updates, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1552,7 +1655,7 @@ data: u.data as AnyRow })),
                 }, ticket);
                 this.notifyCollection(slug);
                 return updates.map(({ id }, i) => optimisticRow<M>(rows[i] ?? {}, id));
-            },
+            }),
 
             /**
              * Online only. Which rows a filter matches is the server's answer —
@@ -1560,41 +1663,37 @@ data: u.data as AnyRow })),
              * never applied locally or queued. The rows it updated are folded
              * into the store; a filtered delete refreshes the table.
              */
-            updateWhere: async (query: FilteredWriteParams<M>, data: Partial<M> | UpdateValues<Partial<M>>, options?: WriteOptions) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            updateWhere: (query: FilteredWriteParams<M>, data: Partial<M> | UpdateValues<Partial<M>>, options?: WriteOptions) => this.inLine(slug, "any", async (ticket) => {
+                await this.readQueueAhead(ticket);
                 if (this.authorLeft(ticket)) throw accountChangedError();
-                this.assertOnlineForFilteredWrite(slug, "updateWhere");
+                this.assertOnlineForFilteredWrite(slug, "updateWhere", [query, data]);
                 const rows = await inner.updateWhere(query, data, options);
                 this.connectivity.markSuccess();
                 await this.ingest(slug, rows, ticket);
                 this.notifyCollection(slug);
                 this.scheduleRefresh(slug);
                 return rows;
-            },
+            }),
 
-            deleteWhere: async (query: FilteredWriteParams<M>, options?: WriteOptions) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            deleteWhere: (query: FilteredWriteParams<M>, options?: WriteOptions) => this.inLine(slug, "any", async (ticket) => {
+                await this.readQueueAhead(ticket);
                 if (this.authorLeft(ticket)) throw accountChangedError();
-                this.assertOnlineForFilteredWrite(slug, "deleteWhere");
+                this.assertOnlineForFilteredWrite(slug, "deleteWhere", query);
                 const deleted = await inner.deleteWhere(query, options);
                 this.connectivity.markSuccess();
                 this.scheduleRefresh(slug);
                 return deleted;
-            },
+            }),
 
-            deleteMany: async (ids: (string | number)[], options?: WriteOptions) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            deleteMany: (ids: (string | number)[], options?: WriteOptions) => this.inLine(slug, Array.isArray(ids) ? ids : [], async (ticket) => {
                 if (!Array.isArray(ids)) {
                     throw invalidBulkBody("deleteMany expects an array of ids.");
                 }
                 if (ids.length === 0) return;
-                const anyPending = ids.some((id) => this.hasPending(slug, id));
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites(ticket) && !anyPending) {
+                await this.readQueueAhead(ticket);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, ids)) {
                     try {
                         await inner.deleteMany(ids, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1615,15 +1714,13 @@ data: u.data as AnyRow })),
                     ...(sent ? { sent: { idempotencyKey } } : {})
                 }, ticket);
                 this.notifyCollection(slug);
-            },
+            }),
 
-            update: async (
+            update: (
                 id: string | number,
                 data: Partial<M> | UpdateValues<Partial<M>>,
                 options?: WriteOptions
-            ) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            ) => this.inLine(slug, [id], async (ticket) => {
                 // As in `create`: the key the edit is sent under is the key
                 // its replay is sent under, so a replay of an edit that already
                 // committed is answered from the server's record of it rather
@@ -1637,7 +1734,8 @@ data: u.data as AnyRow })),
                 // straight to a server that had never heard of the row and came
                 // back 404 — the caller's edit failing on a row they could see.
                 // Queuing keeps the order the app issued the writes in.
-                if (this.sendsWrites(ticket) && !this.hasPending(slug, id)) {
+                await this.readQueueAhead(ticket);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, [id], data)) {
                     try {
                         const row = await inner.update(id, data, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1671,11 +1769,9 @@ data: u.data as AnyRow })),
                 }, ticket);
                 this.notifyCollection(slug);
                 return optimisticRow<M>(row ?? {}, id);
-            },
+            }),
 
-            delete: async (id: string | number, options?: WriteOptions) => {
-                const ticket = this.ticket() ?? await this.nextTicket();
-                await this.ensureCollection(slug);
+            delete: (id: string | number, options?: WriteOptions) => this.inLine(slug, [id], async (ticket) => {
                 // Keyed from the first attempt, because a delete is the write
                 // a lost answer hurts most: its replay finds the row gone and
                 // answers 404, which the queue takes for a refusal — rolling
@@ -1685,7 +1781,8 @@ data: u.data as AnyRow })),
                 // As in `update`: a delete must not overtake this row's own
                 // queued create, or it 404s and the create then lands behind
                 // it, leaving the row the caller just deleted.
-                if (this.sendsWrites(ticket) && !this.hasPending(slug, id)) {
+                await this.readQueueAhead(ticket);
+                if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, [id])) {
                     try {
                         await inner.delete(id, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1707,7 +1804,7 @@ data: u.data as AnyRow })),
                     ...(options?.ifMatch ? { ifMatch: options.ifMatch } : {})
                 }, ticket);
                 this.notifyCollection(slug);
-            },
+            }),
 
             count: async (params?: FindParams<M>): Promise<number> => {
                 const ticket = this.ticket() ?? await this.nextTicket();
@@ -3876,10 +3973,16 @@ data: u.data as AnyRow })),
     private async resolveConflict(op: PendingMutation, error: CorabaseApiError, ticket: ScopeTicket): Promise<ConflictResolution> {
         let resolution: ConflictResolution = "overwrite";
         if (this.onConflict) {
+            this.resolving++;
+            // A write the callback makes must not wait for one that is itself
+            // waiting for this replay.
+            for (const line of this.writing) if (line.syncing) line.release();
             try {
                 resolution = await this.onConflict(error, op) === "discard" ? "discard" : "overwrite";
             } catch (callbackError) {
                 console.error("Error in offline onConflict:", callbackError);
+            } finally {
+                this.resolving--;
             }
         }
         if (resolution === "overwrite") {
@@ -4094,8 +4197,9 @@ data: u.data as AnyRow })),
             const scope = this.scope;
             const queue = await this.readQueue(`${scope}|`).catch(() => undefined);
             if (!queue || this.scope !== scope) return;
+            const resized = queue.length !== this.queue.length;
             this.queue = queue;
-            this.afterQueueChange(false);
+            if (resized) this.afterQueueChange(false);
         });
     }
 
