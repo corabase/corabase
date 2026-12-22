@@ -319,6 +319,10 @@ await channel.join();                             // socket opens here
 
 This matters for apps with meaningful signed-out traffic — marketing pages, public read-only views, anonymous-first tools — which previously paid a connection on every page load simply to have realtime available.
 
+A table subscription needs a signed-in user (an anonymous sign-in is enough). A
+visitor without a session is refused with `Authentication required`, on a table
+whose rows `find()` returns to them too. Channels do not need one.
+
 Two related behaviours:
 
 - `realtime: false` remains a hard opt-out: no socket ever, and `client.realtime.channel()` throws. So do `listen()` and `listenById()` — they are always there to call, and on a client with no socket they throw a `CorabaseClientError` naming the option that would enable them. `observe()` does not: it degrades to a single fetch.

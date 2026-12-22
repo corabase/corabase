@@ -1123,9 +1123,18 @@ export class PostgresBackendDriver implements DataDriver {
             ? { tenants: [], complete: true }
             : await this.resolveCallerTenants(tenant);
 
+        // The tenant may be named by its relation (`organization` for
+        // `organizationId`), like every other foreign key.
+        const relation = table?.descriptor.relations.find(r => r.kind === "belongsTo" && r.localField === tenant.field)?.name;
+        const written: Record<string, unknown> = { ...values };
+        if (relation && written[tenant.field] === undefined && written[relation] !== undefined && written[relation] !== null) {
+            written[tenant.field] = written[relation];
+            delete written[relation];
+        }
+
         const decision = resolveTenantWrite({
             tenant,
-            values: values as Record<string, unknown>,
+            values: written,
             status,
             callerTenants: tenants,
             callerTenantsComplete: complete,

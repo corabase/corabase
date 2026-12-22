@@ -62,6 +62,16 @@ describe("write-path errors keep their SQLSTATE", () => {
         expect(translated.code).toBe("WRITE_DENIED");
     });
 
+    it("answers 409 for a row an exclusion constraint refuses, in a trigger's own words when one raised it", () => {
+        const overlap = translate(pgFailure("23P01", 'conflicting key value violates exclusion constraint "no_overlap"')) as { statusCode?: number };
+        expect(overlap.statusCode).toBe(409);
+
+        const raised = translate(pgFailure("23P01", "That time is taken.")) as Error & { statusCode?: number };
+        expect(raised.statusCode).toBe(409);
+        expect(raised.message).toContain("That time is taken.");
+        expect(raised.message).not.toContain("Database error");
+    });
+
     it("keeps the cause when no SQLSTATE was found at all", () => {
         // A dropped connection mid-statement carries no SQLSTATE, and the
         // reason still sits one link down.

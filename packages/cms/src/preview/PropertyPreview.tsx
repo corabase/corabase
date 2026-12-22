@@ -1,4 +1,4 @@
-import type { ArrayProperty, MapProperty, NumberProperty, Property, StringProperty } from "@corabase/cms-types";
+import type { ArrayProperty, MapProperty, NumberProperty, PreviewType, Property, StringProperty } from "@corabase/cms-types";
 import React, { createElement, Suspense } from "react";
 import { deepEqual as equal } from "fast-equals"
 
@@ -29,8 +29,21 @@ import { RelationPreview } from "./components/RelationPreview";
 import { InlineEntityListPreview } from "./components/InlineEntityListPreview";
 import { useIsNestedEntityPreview } from "../components/EntityPreviewNesting";
 import { markdownToPlainText } from "./compact_text";
-import { getDatePropertyMode, getDatePropertyTimezone } from "./util";
+import { getDatePropertyMode, getDatePropertyTimezone, isFetchableImageUrl } from "./util";
+import { contentTypeOfUrl } from "./components/storageRenditions";
 import { UserPreview } from "./components/UserPreview";
+
+/**
+ * How to draw the URL a storage field's `previewUrl` answered: as the field's
+ * `urlPreview` says, else by the file extension of the URL or of the stored
+ * key, else as an image.
+ */
+function previewTypeOf(property: StringProperty, url: string, storedValue: string): PreviewType {
+    const declared = property.admin?.urlPreview;
+    if (typeof declared === "string") return declared;
+    const family = (contentTypeOfUrl(url) ?? contentTypeOfUrl(storedValue))?.split("/", 1)[0];
+    return family === "video" || family === "audio" ? family : "image";
+}
 
 /**
  * @group Preview components
@@ -92,7 +105,15 @@ export const PropertyPreview = React.memo(function PropertyPreview<P extends Pro
         if (typeof value === "string") {
             if (stringProperty.storage) {
                 const filePath = stringProperty.storage.previewUrl ? stringProperty.storage.previewUrl(value) : value;
-                content = <StorageThumbnail
+                const isUrl = stringProperty.storage.previewUrl !== undefined
+                    && (isFetchableImageUrl(filePath) || filePath.startsWith("/"));
+                content = isUrl ? <UrlComponentPreview
+                    interactive={interactive}
+                    size={props.size}
+                    fill={fill}
+                    url={filePath}
+                    hint={value}
+                    previewType={previewTypeOf(stringProperty, filePath, value)}/> : <StorageThumbnail
                     interactive={interactive}
                     storeUrl={property.storage?.storeUrl ?? false}
                     storageSourceKey={stringProperty.storage.storageSource === undefined ? undefined : resourceKeyOf(stringProperty.storage.storageSource)}

@@ -25,6 +25,7 @@ import {
     pivotTable,
     relationsOfKind,
     restrictedKeys,
+    tenantOf,
     textMaxLength,
     validationPattern
 } from "@corabase/common";
@@ -1047,8 +1048,12 @@ function collectMissingRequired(
         return value !== undefined && value !== null;
     };
 
+    // Left empty, the tenant is the driver's to fill or to refuse with
+    // `TENANT_REQUIRED` (`resolveTenantWrite`): only it knows the caller's.
+    const tenantField = tenantOf(table)?.field;
+
     for (const column of table.columns) {
-        if (column.nullable || column.primaryKey) continue;
+        if (column.nullable || column.primaryKey || column.key === tenantField) continue;
         const key = column.key;
         // Sent empty: the caller supplied the key, so no default fills it, and
         // the row would store `""`.

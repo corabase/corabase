@@ -80,7 +80,7 @@ import { ensureDevDatabase, probeTcp } from "../utils/dev-preflight";
 import { DEV_BACKEND_URL_ENV, getProjectPort } from "../utils/dev-server";
 import { forgetDevRun, preparedDatabaseUrl, recordDevBackendUrl, recordDevRun } from "../utils/dev-run";
 import { freshestProjectPath, PROJECT_FILES, projectWritePath, removeProjectFile } from "../utils/project-files";
-import { runDriverDbCommand, runDriverSchemaCommand } from "./db";
+import { DATABASE_SOURCE_ENV, runDriverDbCommand, runDriverSchemaCommand } from "./db";
 import dotenv from "dotenv";
 import { recordEvent } from "../telemetry";
 
@@ -305,8 +305,9 @@ function devRuntimeEnv(projectRoot: string): Record<string, string> {
 /**
  * Directories `tsx watch` must be told about explicitly, as absolute paths.
  *
- * tsx restarts on a change to anything the entrypoint *imports*. Functions and
- * crons are not imported: the runtime scans their directories at boot. So
+ * tsx restarts on a change to anything the entrypoint *imports*. Functions,
+ * crons and the files of `backend/sql` are not imported: the runtime scans their
+ * directories at boot. So
  * adding `backend/functions/new.ts` while `cora dev` ran did nothing —
  * `GET /api/functions/new` stayed 404, and a new cron never registered — until
  * somebody restarted by hand. The schema directory is imported, but it is
@@ -322,9 +323,11 @@ function devRuntimeEnv(projectRoot: string): Record<string, string> {
  */
 export function devWatchIncludes(
     projectRoot: string,
-    paths: { CORABASE_DEV_FUNCTIONS?: string; CORABASE_DEV_CRONS?: string }
+    paths: { CORABASE_DEV_FUNCTIONS?: string; CORABASE_DEV_CRONS?: string; CORABASE_DEV_TABLES?: string }
 ): string[] {
-    const dirs = [paths.CORABASE_DEV_FUNCTIONS, paths.CORABASE_DEV_CRONS]
+    // `backend/sql` sits beside the tables, and boot applies what is in it.
+    const sqlDir = paths.CORABASE_DEV_TABLES ? path.join(path.dirname(paths.CORABASE_DEV_TABLES), "sql") : undefined;
+    const dirs = [paths.CORABASE_DEV_FUNCTIONS, paths.CORABASE_DEV_CRONS, sqlDir]
         .filter((entry): entry is string => Boolean(entry))
         .map(entry => path.resolve(projectRoot, entry));
     return dirs;
@@ -434,7 +437,7 @@ const TSX_DEFAULT_IGNORES = ["**/.*/**", "**/.*", "**/{node_modules,bower_compon
  */
 export function devWatchArgs(
     projectRoot: string,
-    paths: { CORABASE_DEV_FUNCTIONS?: string; CORABASE_DEV_CRONS?: string },
+    paths: { CORABASE_DEV_FUNCTIONS?: string; CORABASE_DEV_CRONS?: string; CORABASE_DEV_TABLES?: string },
     entryTarget: string,
     restartTrigger: string | null,
     envFile: string | null = null
@@ -1984,6 +1987,9 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         // `schema` and `doctor` already pass this to their driver children;
         // the backend is the one that had to guess.
         if (prepared) env[DEV_DATABASE_KIND_ENV] = prepared.database.kind;
+        // What named the database, which its "cannot connect" remedies go by:
+        // without it a stopped managed database was blamed on Docker and .env.
+        if (prepared) env[DATABASE_SOURCE_ENV] = prepared.database.source;
 
         // Always inject PORT so the backend uses our resolved port instead of
         // its hardcoded default (3001). This prevents cross-project collisions
@@ -2298,6 +2304,15 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
 
         /** The verdict, printed once per failure rather than once per line. */
         let backendDownReported = false;
+        const reportBackendSlow = (headline: string) => {
+            if (shuttingDown || backendDownReported) return;
+            console.log("");
+            console.error(chalk.yellow(`  ⚠ ${headline}`));
+            console.error(chalk.gray("    If an error is printed above, fix it and save: the watcher starts it again."));
+            console.error(chalk.gray("    Otherwise it is still starting; a first boot on a busy machine can take longer than this."));
+            console.log("");
+            if (backendOnly) process.exitCode = 1;
+        };
         const reportBackendDown = (headline: string) => {
             if (shuttingDown || backendDownReported) return;
             backendDownReported = true;
@@ -2338,7 +2353,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             if (readyTimeoutMs <= 0) return;
             readyDeadline = setTimeout(() => {
                 if (backendAnnounced) return;
-                reportBackendDown(headline);
+                reportBackendSlow(headline);
             }, readyTimeoutMs);
             readyDeadline.unref?.();
         };
@@ -2616,6 +2631,9 @@ ${chalk.green.bold("Which port")}
   ${chalk.gray("PORT")} in the project's .env is ${chalk.bold("not")} read here: this command resolves
   its port before .env is loaded and then sets ${chalk.gray("PORT")} for the backend from
   what it resolved. Export it in your shell, or pass ${chalk.blue("--port")}.
+
+  All of this is the backend's port. The frontend's is derived from the
+  project's path; ${chalk.gray("CORABASE_FRONTEND_PORT=<n>")} in the shell environment pins it.
 
 ${chalk.green.bold("Description")}
   Starts both the backend (tsx watch + Hono) and frontend (Vite)

@@ -49,7 +49,8 @@ fails the boot rather than the first upload.
 
 ### As data: `STORAGE_POLICIES`
 
-The managed runtime cannot read a predicate from your code, and a project on
+The managed runtime does not read `storagePolicies` from your code (of
+`backend/storage.ts` it runs `storageAuthorize`, below), and a project on
 Corabase Cloud's stock backend has no code to read. So the same rules can be set
 as JSON in the `STORAGE_POLICIES` environment variable, with the two predicates
 nearly every app writes named instead of coded:

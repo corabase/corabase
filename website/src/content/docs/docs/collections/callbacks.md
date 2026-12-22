@@ -53,7 +53,7 @@ and the delete hooks receive the row as `values`. The upgrade guide for this
 release lists the renames.
 :::
 
-## The seven hooks
+## The hooks
 
 | Hook | Runs | Returns |
 |---|---|---|
@@ -61,9 +61,14 @@ release lists the renames.
 | `afterRead` | on every row leaving the server | the row to serve |
 | `beforeSave` | before a create or an update, inside its transaction | the values to write; throw to refuse |
 | `afterSave` | after the write, before the commit | nothing; throw to roll the write back |
+| `afterCommit` | after the write's transaction has committed | nothing; a throw is logged and the write stands |
 | `afterSaveError` | after a write failed and rolled back | nothing |
 | `beforeDelete` | before a delete, inside its transaction | `false` or throw to refuse |
 | `afterDelete` | after the delete, before the commit | nothing; throw to roll the delete back |
+
+`afterCommit` is the place for a notification: it never runs for a write that
+rolled back. It is best effort, so work that must happen belongs in a
+[job](/docs/backend/jobs/) enqueued from `afterSave`, which commits with the write.
 
 Every hook may be `async`. Every hook receives:
 
@@ -132,6 +137,10 @@ Runs before a row is written, and returns the values to write. `values` holds
 every value on a create and the changed ones on an update; `previousValues` is
 the row as it was, on an update; `status` is `"new"`, `"existing"` or `"copy"`;
 `id` is absent on a create whose key the database generates.
+
+`values` has the keys the caller sent. A foreign key can be written under its
+column (`authorId`) or its relation (`author`), and the hook sees the one that was
+used, so a hook that reads or sets a link looks at both.
 
 It runs inside the write's transaction, so it holds a pooled connection for as
 long as it runs. See [A hook holds a connection](/docs/collections/context-data-api/#a-hook-holds-a-connection).

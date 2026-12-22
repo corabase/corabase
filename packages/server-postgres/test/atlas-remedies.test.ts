@@ -318,6 +318,15 @@ describe("a retype PostgreSQL has no implicit cast for (42804)", () => {
         });
     });
 
+    it("reads an auto-increment key retyped to a uuid, and names the way out in development", async () => {
+        const stderr = 'Error: sql/migrate: executing statement "ALTER TABLE \\"public\\".\\"recipes\\" ALTER COLUMN \\"id\\" TYPE uuid;" '
+            + 'from version "20261222101530": pq: identity column type must be smallint, integer, or bigint (22023)';
+        expect(parseUncastableRetype(stderr)).toMatchObject({ column: "id", type: "uuid" });
+        const hint = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr });
+        expect(hint).toContain('"public"."recipes"."id" cannot be converted to uuid automatically');
+        expect(hint).toContain("cora db reset");
+    });
+
     it("prints the ALTER … USING to run and the other ways past it, on the dry-run too", async () => {
         const hint = await diagnoseAtlasFailure({
             domain: "schema",

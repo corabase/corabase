@@ -230,7 +230,13 @@ and in `.include(...)`, so `posts.include("authr")` is a compile error rather
 than a 400 `UNKNOWN_RELATION`. The rows a read returns still type each relation
 as optional; `RowWith<A, I>` is that row with every included relation made
 **required**, for annotating what you read — so after asking for the author,
-a `RowWith<"posts", ["author"]>` needs no `?.` on `row.author.name`.
+a `RowWith<"posts", ["author"]>` needs no `?.` on `row.author.name`. The read
+itself does not return that type, so say it where you use the rows:
+
+```typescript no-verify
+const { data } = await client.data.posts.find({ include: ["author"] });
+const posts = data as RowWith<"posts", ["author"]>[];
+```
 
 Without a generated `Database`, `include` stays a plain `string[]` or tree: a
 hand-written row type has no relations in it to check against, and the server's

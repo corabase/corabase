@@ -72,7 +72,7 @@ export interface PgliteExtension {
  * from the database no matter what the migration says.
  *
  * The module is spelled out per extension rather than derived from the name,
- * because they do not all live in the same place: the two contrib ones are
+ * because they do not all live in the same place: the contrib ones are
  * subpaths of PGlite itself, and pgvector is a package of its own. Deriving the
  * path is what left `vector` off this list — `@electric-sql/pglite/contrib/vector`
  * does not exist, so a project declaring a `{ type: "vector" }` property could
@@ -80,6 +80,7 @@ export interface PgliteExtension {
  */
 export const PGLITE_EXTENSIONS: readonly PgliteExtension[] = [
     { name: "pg_trgm", module: "@electric-sql/pglite/contrib/pg_trgm", export: "pg_trgm" },
+    { name: "btree_gist", module: "@electric-sql/pglite/contrib/btree_gist", export: "btree_gist" },
     { name: "unaccent", module: "@electric-sql/pglite/contrib/unaccent", export: "unaccent" },
     { name: "vector", module: "@electric-sql/pglite-pgvector", export: "vector" }
 ];

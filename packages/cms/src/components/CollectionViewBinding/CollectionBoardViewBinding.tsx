@@ -32,6 +32,7 @@ import {
     useCustomizationController,
     useData,
     useCorabaseContext,
+    useSnackbarController,
     useTranslation,
     useSlot
 } from "@corabase/app";
@@ -90,6 +91,7 @@ export function CollectionBoardViewBinding<M extends Record<string, unknown> = R
     const sidePanelController = useSidePanel();
     const analyticsController = useAnalyticsController();
     const { t } = useTranslation();
+    const snackbarController = useSnackbarController();
     const configuredPlugins = customizationController.plugins;
     const plugins = useMemo(() => configuredPlugins ?? [], [configuredPlugins]);
 
@@ -438,25 +440,32 @@ parentEntityIds,
                         data: dataClient,
                         context,
                         afterSave: () => {},
-                        afterSaveError: (e) => console.error("Backfill save failed:", e)
+                        // Rethrown by the save, and counted below.
+                        afterSaveError: () => {}
                     }).then(() => {})
                 );
             });
 
-            await Promise.all(updates);
+            const failed = (await Promise.allSettled(updates))
+                .filter((result): result is PromiseRejectedResult => result.status === "rejected");
             setShowBackfillDialog(false);
 
-            // Reset missing count to hide banner
-            setMissingOrderCount(0);
+            // What is still without a key; none hides the banner.
+            setMissingOrderCount(failed.length);
 
             // Refresh the board data
             boardDataController.refreshAll();
+            if (failed.length > 0) throw failed[0].reason;
         } catch (e) {
             console.error("Backfill error:", e);
+            snackbarController.open({
+                type: "error",
+                message: e instanceof Error && e.message ? e.message : t("error_saving_data")
+            });
         } finally {
             setBackfillLoading(false);
         }
-    }, [orderProperty, fullPath, collection, dataClient, context, boardDataController, analyticsController]);
+    }, [orderProperty, fullPath, collection, dataClient, context, boardDataController, analyticsController, snackbarController, t]);
 
     const handleEntityClick = useCallback((entity: Entity<M>) => {
         onEntityClick?.(entity);

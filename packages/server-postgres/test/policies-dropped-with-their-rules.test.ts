@@ -81,6 +81,28 @@ describe("provisioning a collection that lost its rules", () => {
         }
     }, 30_000);
 
+    // Declaring a junction as its own table replaces the rules derived from its
+    // two ends. Left behind, those permissive grants kept admitting what the
+    // declared rules refuse.
+    it("drops the rules derived for a junction once the table declares its own", async () => {
+        const { db, queryable } = await database();
+        try {
+            await db.exec(`
+                CREATE POLICY "posts_default_edge_read" ON "public"."posts" FOR SELECT USING (true);
+                CREATE POLICY "posts_default_edge_write_insert" ON "public"."posts" FOR INSERT WITH CHECK (true);
+                CREATE POLICY "posts_default_edge_mine" ON "public"."posts" FOR SELECT USING (true);
+            `);
+            await ensureTablePolicies(queryable, compileSet([posts([{ operation: "all", ownerField: "author_id" }])]));
+            const names = await policyNames(db);
+            expect(names).not.toContain("posts_default_edge_read");
+            expect(names).not.toContain("posts_default_edge_write_insert");
+            // Not a name Corabase writes, so it is somebody's own.
+            expect(names).toContain("posts_default_edge_mine");
+        } finally {
+            await db.close();
+        }
+    }, 30_000);
+
     it("says nothing on a boot that changes nothing", async () => {
         const { db, queryable } = await database();
         try {

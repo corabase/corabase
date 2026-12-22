@@ -43,6 +43,20 @@ headers: { "content-type": "application/json" } }
         );
     }
 
+    it("arms the refresh so that it does not itself keep a finished script running", async () => {
+        globalThis.fetch = jest.fn<typeof fetch>(async () => loginResponse(Date.now() + 60 * 60 * 1000));
+        const timers = jest.spyOn(globalThis, "setTimeout");
+        const client = createCorabaseClient({ baseUrl: "http://localhost:9999", realtime: false });
+        await client.auth.signInWithEmail("user@example.test", "password");
+
+        const refresh = timers.mock.results
+            .filter((_, i) => Number(timers.mock.calls[i][1]) > 60_000)
+            .map(result => result.value as NodeJS.Timeout);
+        expect(refresh).toHaveLength(1);
+        expect(refresh[0].hasRef()).toBe(false);
+        client.close();
+    });
+
     it("clears the scheduled token refresh, so a signed-in script can exit", async () => {
         jest.useFakeTimers();
 

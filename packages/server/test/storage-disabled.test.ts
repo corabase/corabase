@@ -133,7 +133,8 @@ describe("storage routes with no backend configured", () => {
         const app = await boot(resolveStorageSources({}, undefined, "/tmp/rebase-storage-disabled-test"));
 
         expect(errors.mock.calls.map(([message]) => message).filter(m => /storage/i.test(String(m)))).toEqual([]);
-        expect(infos.mock.calls.some(([message]) => String(message).startsWith("File storage is off"))).toBe(true);
+        const line = infos.mock.calls.map(([message]) => String(message)).find(message => message.startsWith("File storage is off"));
+        expect(line).toContain("FORCE_LOCAL_STORAGE=true");
         expect((await app.request("/api/storage/upload", { method: "POST" })).status).toBe(501);
         errors.mockRestore();
         infos.mockRestore();

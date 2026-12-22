@@ -18,7 +18,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react";
 
 let origin = "https://one.example.com";
 const contentTypes: Record<string, string> = {};
-const getSignedUrl = jest.fn(async (key: string) => ({
+const getSignedUrl = jest.fn(async (key: string): Promise<{ url: string; metadata?: { contentType: string } }> => ({
     url: `${origin}/api/storage/file/${key}?token=t`,
     metadata: { contentType: contentTypes[key] ?? "image/jpeg" }
 }));
@@ -101,6 +101,14 @@ describe("a thumbnail of a stored image", () => {
 
         for (const src of await sources(container, 2)) expect(src).not.toContain("width=");
         expect(probes).toHaveLength(0);
+    });
+
+    it("draws a public image, whose source answers a URL and no metadata", async () => {
+        const path = "public/covers/soup.png";
+        getSignedUrl.mockImplementationOnce(async () => ({ url: `${origin}/api/storage/file/${path}` }));
+        const { container } = thumbnails([path]);
+
+        expect(await sources(container, 1)).toEqual([`${origin}/api/storage/file/${path}?width=96&format=webp`]);
     });
 
     it("leaves a URL that is not the storage file route alone", async () => {

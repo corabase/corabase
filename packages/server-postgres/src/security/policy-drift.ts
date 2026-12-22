@@ -509,6 +509,21 @@ export function isGeneratedPolicyName(name: string, table: string): boolean {
         .test(name);
 }
 
+/**
+ * Is this the name of a rule derived for a many-to-many junction nobody
+ * declared (`getJunctionSecurityRules`): `<table>_default_edge_read`, or
+ * `<table>_default_edge_write_<op>`?
+ *
+ * Declaring the junction as a table of its own replaces the derived rules with
+ * the table's `rls`. The derived grants stay in the database under these names
+ * and, permissive as they are, keep admitting what the declared rules refuse —
+ * so one no plan produces is dropped like a superseded generated policy.
+ */
+export function isDerivedJunctionPolicyName(name: string, table: string): boolean {
+    if (!name.startsWith(`${table}_default_edge_`)) return false;
+    return /^(read|write)(_(select|insert|update|delete))?$/.test(name.slice(`${table}_default_edge_`.length));
+}
+
 export interface OrphanCleanup {
     /** Superseded generated policies that were dropped. */
     dropped: PolicyRef[];
@@ -551,7 +566,7 @@ export function partitionOrphans(drift: PolicyDrift, compiledTables: readonly Co
         // rule earns (`checkPolicyDrift` leaves out the ones that do): its rule
         // was removed, renamed or narrowed, and it would go on admitting every
         // admin to every row. Dropped like a superseded generated policy.
-        const droppable = isGeneratedPolicyName(p.name, p.table) || ADMIN_REQUEST_POLICY_SUFFIX.test(p.name);
+        const droppable = isGeneratedPolicyName(p.name, p.table) || isDerivedJunctionPolicyName(p.name, p.table) || ADMIN_REQUEST_POLICY_SUFFIX.test(p.name);
         if (managed.has(`${p.schema}.${p.table}`) && droppable) cleanup.dropped.push(p);
         else cleanup.kept.push(p);
     }
@@ -612,8 +627,9 @@ export function formatPolicyDrift(drift: PolicyDrift): string {
         // hand or by another tool, and may be the table's whole access model —
         // "left behind by an earlier push" was false of it, and telling its
         // author to drop it would take that access away.
-        const superseded = drift.orphaned.filter((p) => isGeneratedPolicyName(p.name, p.table));
-        const unowned = drift.orphaned.filter((p) => !isGeneratedPolicyName(p.name, p.table));
+        const isOurs = (p: PolicyRef): boolean => isGeneratedPolicyName(p.name, p.table) || isDerivedJunctionPolicyName(p.name, p.table);
+        const superseded = drift.orphaned.filter(isOurs);
+        const unowned = drift.orphaned.filter((p) => !isOurs(p));
         lines.push("  Orphaned — in the database, described by no table:");
         for (const p of drift.orphaned) lines.push(`    • ${p.schema}.${p.table} → "${p.name}" (${p.command} TO ${p.roles.join(", ")})`);
         if (superseded.length > 0) {

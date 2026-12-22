@@ -379,6 +379,12 @@ describe("policyToPostgres — row-independent parts become initPlans", () => {
 });
 
 describe("policyToPostgres — role names", () => {
+    it("compiles a comparison with a literal null to IS NULL / IS NOT NULL, never = NULL", () => {
+        expect(policyToPostgres(policy.compare(policy.field("ownerId"), "eq", policy.literal(null)))).toMatch(/ IS NULL$/);
+        expect(policyToPostgres(policy.compare(policy.literal(null), "eq", policy.field("ownerId")))).toMatch(/ IS NULL$/);
+        expect(policyToPostgres(policy.compare(policy.field("ownerId"), "neq", policy.literal(null)))).toMatch(/ IS NOT NULL$/);
+    });
+
     it("escapes a quote in a role name rather than closing the literal", () => {
         expect(policyToPostgres(policy.rolesOverlap(["o'reilly", "admin"])))
             .toBe("(SELECT string_to_array(cora.roles(), ',') && ARRAY['admin','o''reilly'])");

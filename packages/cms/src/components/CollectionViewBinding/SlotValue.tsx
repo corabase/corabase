@@ -2,6 +2,7 @@ import React from "react";
 import type { PreviewSize } from "../../types/components/PropertyPreviewProps";
 import { PropertyPreview } from "../../preview";
 import { StorageThumbnail } from "../../preview/components/StorageThumbnail";
+import { isFetchableImageUrl } from "../../preview/util";
 import { UrlComponentPreview } from "../../preview/components/UrlComponentPreview";
 import { Chip } from "@corabase/ui";
 import type { PreviewSlot } from "./usePreviewSlots";
@@ -110,19 +111,6 @@ export function TagChips({ slot, max = 4 }: { slot: PreviewSlot, max?: number })
             <span className="text-xs text-surface-400 dark:text-surface-500 shrink-0">+{hidden}</span>
         )}
     </>;
-}
-
-/**
- * Whether a computed image string can be fetched as-is, or has to be resolved
- * through storage first.
- *
- * Exported because it is the whole decision: rendering either branch needs a
- * provider (a storage source, a DOM), and the thing worth pinning is which
- * branch a given string takes. `//host/x` is protocol-relative and equally
- * fetchable; `data:` and `blob:` are already the bytes.
- */
-export function isFetchableImageUrl(value: string): boolean {
-    return /^(https?:)?\/\//i.test(value) || /^(data|blob):/i.test(value);
 }
 
 /**

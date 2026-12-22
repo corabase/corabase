@@ -667,6 +667,20 @@ export async function resetManagedDatabase(projectRoot: string): Promise<void> {
 }
 
 /**
+ * What `cora db reset` says once the data is gone. A `cora dev` that is
+ * running created its schema at boot and does not start the database again,
+ * so it has to be restarted; without one, the next `cora dev` does it all.
+ */
+export function resetManagedDatabaseLines(projectRoot: string): string[] {
+    const backend = runningBackendUrl(projectRoot);
+    if (!backend) return ["✓ Development database deleted. `cora dev` will create a fresh one."];
+    return [
+        "✓ Development database deleted.",
+        `  The backend at ${backend} was using it and cannot continue: stop \`cora dev\` and run it again to create a fresh one.`
+    ];
+}
+
+/**
  * Keep the generated directory out of git.
  *
  * `.corabase/` holds a Postgres data directory and a log. A project that commits

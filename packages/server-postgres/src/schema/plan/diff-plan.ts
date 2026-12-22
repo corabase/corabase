@@ -762,6 +762,10 @@ export function diffPlanAgainstCatalogue(
         if (!column.default || column.default.kind === "identity" || column.generated) return;
         const key = `${table.qualified}.${column.column}`;
         if (existing.columnDefaults?.has(key)) return;
+        // A column still of its old type cannot take the new type's default
+        // (`gen_random_uuid()` on an integer identity): the statement fails and
+        // the boot with it, hiding the type drift this plan already reports.
+        if (columnTypeDrift.some(drift => drift.table === table.qualified && drift.column === column.column)) return;
         const expression = column.default.kind === "sql" ? column.default.expression : column.default.sql;
         actions.push({
             kind: "set-default",
@@ -917,6 +921,7 @@ export function diffPlanAgainstCatalogue(
         // turn an insert-time failure into a boot failure.
         for (const column of table.columns) {
             if (!column.primaryKey) continue;
+            if (!isScalarProperty(table, column)) reportTypeDrift(table, column);
             if (column.source.kind !== "implicit-id" && !isUuidKeyDefault(column)) continue;
             if (existing.tables.get(table.qualified)?.has(column.column) !== true) continue;
             planMissingDefault(table, column);

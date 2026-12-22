@@ -39,6 +39,7 @@ vi.mock("../dev-db/prepare", () => ({
 vi.mock("../dev-db/daemon", () => ({
     stopManagedDatabase: vi.fn(async () => false),
     stoppedManagedDatabaseLines: vi.fn(() => ["✓ Development database stopped. Data is kept.", "  The backend at http://localhost:3755 cannot reach it until it is back."]),
+    resetManagedDatabaseLines: vi.fn(() => ["✓ Development database deleted."]),
     findRunningDaemon: vi.fn(async () => null),
     resetManagedDatabase: vi.fn()
 }));

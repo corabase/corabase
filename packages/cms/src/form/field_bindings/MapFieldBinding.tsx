@@ -11,6 +11,7 @@ import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { PropertyFieldBinding } from "../PropertyFieldBinding";
 import { cls, ExpandablePanel } from "@corabase/ui";
+import { arrayItemTitle } from "../array_item_title";
 
 /**
  * Field that renders the children property fields
@@ -101,7 +102,7 @@ expanded }
                     propertyKey={propertyKey}
                     icon={getIconForProperty(property, "small")}
                     required={property.validation?.required}
-                    title={property.name ?? propertyKey}
+                    title={property.name ?? (partOfArray ? arrayItemTitle(propertyKey) : propertyKey)}
                     className={"text-text-secondary dark:text-text-secondary-dark"}/>}>
                 {mapFormView}
             </ExpandablePanel>}

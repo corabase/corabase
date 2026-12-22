@@ -116,7 +116,9 @@ export function stampModifier(stamp: ColumnStamp): string {
  *   under it one level deep, so `{ notify: false }` keeps `notify` and still
  *   gains the siblings it did not mention. In that default document a field
  *   with no default of its own holds its kind's empty value (`null`; `false`
- *   for a boolean; `[]` for an array; an object's own fields recursively).
+ *   for a boolean; `[]` for an array; an object's own fields recursively);
+ * - an object inside a JSON array the caller sent gains the `.default()` of
+ *   each field it left out, and nothing for a field without one.
  *
  * Exactly what `applyDefaultValuesOnCreate` (common's `util/entities`) did with
  * `defaultValue`, `databaseDefault` and map defaults, read off the descriptor.
@@ -140,10 +142,13 @@ export function applyCreateDefaults(
             ?? (column.json?.default !== undefined ? { value: column.json.default } : undefined);
         if (own) {
             if (result[key] === undefined) result[key] = cloneDefault(own.value);
+            else if (column.json) result[key] = fillItems(column.json, result[key]);
             continue;
         }
         const shape = column.json;
-        if (!shape || shape.kind !== "object" || !fieldsDeclareDefault(shape)) continue;
+        if (!shape) continue;
+        if (result[key] !== undefined) result[key] = fillItems(shape, result[key]);
+        if (shape.kind !== "object" || !fieldsDeclareDefault(shape)) continue;
         const document = objectDefault(shape);
         if (result[key] === undefined) {
             if (document !== undefined) result[key] = document;
@@ -152,6 +157,49 @@ export function applyCreateDefaults(
         }
     }
     return result;
+}
+
+/**
+ * A sent JSON value with the array items in it completed: an item object gains
+ * the default of each field it left out, at every depth inside the item.
+ * Objects outside an array are only walked through. Returns `value` itself when
+ * nothing was missing.
+ */
+function fillItems(node: JsonShape, value: unknown, insideItem = false): unknown {
+    switch (node.kind) {
+        case "array": {
+            if (!Array.isArray(value)) return value;
+            const items = value.map(item => fillItems(node.of, item, true));
+            return items.some((item, index) => item !== value[index]) ? items : value;
+        }
+        case "object": {
+            if (!isPlainObject(value)) return value;
+            const next: Record<string, unknown> = { ...value };
+            let changed = false;
+            for (const [field, child] of Object.entries(node.fields)) {
+                const current = value[field];
+                if (current === undefined) {
+                    if (!insideItem || child.default === undefined) continue;
+                    next[field] = cloneDefault(child.default);
+                } else {
+                    next[field] = fillItems(child, current, insideItem);
+                    if (next[field] === current) continue;
+                }
+                changed = true;
+            }
+            return changed ? next : value;
+        }
+        case "oneOf": {
+            if (!isPlainObject(value)) return value;
+            const type = value[node.typeField];
+            if (typeof type !== "string" || !Object.prototype.hasOwnProperty.call(node.variants, type)) return value;
+            const current = value[node.valueField];
+            const filled = fillItems(node.variants[type], current, insideItem);
+            return filled === current ? value : { ...value, [node.valueField]: filled };
+        }
+        default:
+            return value;
+    }
 }
 
 /** How a write stamps: whether it creates the row, the instant, the caller. */

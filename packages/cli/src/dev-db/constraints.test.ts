@@ -20,8 +20,9 @@ describe("PGLITE_EXTENSIONS", () => {
     it("covers every extension the schema generator emits a CREATE EXTENSION for", () => {
         // `searchExtensionStatements` emits pg_trgm and unaccent;
         // `vectorExtensionStatement` emits vector. A managed dev database that
-        // is missing one cannot run the project's own migrations.
-        expect(PGLITE_EXTENSIONS.map(e => e.name).sort()).toEqual(["pg_trgm", "unaccent", "vector"]);
+        // is missing one cannot run the project's own migrations. `btree_gist`
+        // is for a project's own SQL: "no two bookings overlap" needs it.
+        expect(PGLITE_EXTENSIONS.map(e => e.name).sort()).toEqual(["btree_gist", "pg_trgm", "unaccent", "vector"]);
     });
 
     it.each(PGLITE_EXTENSIONS.map(e => [e.name, e] as const))(

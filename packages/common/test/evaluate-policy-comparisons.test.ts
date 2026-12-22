@@ -116,8 +116,18 @@ describe("comparisons that cannot be ordered", () => {
     it("is `unknown` when either side is null, for every operator", () => {
         for (const op of ["gt", "gte", "lt", "lte", "eq", "neq"] as const) {
             expect({ op, result: compare(null, op, 1) }).toEqual({ op, result: "unknown" });
+        }
+        for (const op of ["gt", "gte", "lt", "lte"] as const) {
             expect({ op, result: compare(1, op, null) }).toEqual({ op, result: "unknown" });
         }
+    });
+
+    it("reads a literal null as a null test, as it compiles: IS NULL / IS NOT NULL", () => {
+        expect(compare(null, "eq", null)).toBe(true);
+        expect(compare(undefined, "eq", null)).toBe(true);
+        expect(compare(1, "eq", null)).toBe(false);
+        expect(compare(null, "neq", null)).toBe(false);
+        expect(compare(1, "neq", null)).toBe(true);
     });
 
     it("is `unknown` when the row does not have the field, as when it is null", () => {

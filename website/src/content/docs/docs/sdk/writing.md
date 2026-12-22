@@ -58,8 +58,8 @@ outside the caller's `beforeQuery` scope is a 404.
 the writes an upsert is reached for: keyed on a serial id that is a plain
 insert, because the caller does not know the id — so a re-runnable import
 duplicates every row on the second run. Name the natural key instead. It must
-carry a uniqueness guarantee the database can match on — `validation: { unique:
-true }` on the property, or the columns of a `unique: true`
+carry a uniqueness guarantee the database can match on — `.unique()` on the
+column, or the columns of a `unique: true`
 [index](/docs/backend/indexes/) — and anything else is a 400 listing the targets
 that do exist, rather than an error raised from inside a transaction.
 

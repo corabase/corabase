@@ -1006,8 +1006,16 @@ export function formatGeneratedColumnRefusalBanner(
  */
 export function parseUncastableRetype(text: string): { column: string; type: string; statement: string | null } | null {
     const match = /column "((?:[^"]|"")+)" cannot be cast automatically to type ([^\n(]+?)\s*(?:\(42804\)|$|\n)/m.exec(text);
-    if (!match) return null;
+    if (!match) return parseIdentityRetype(text);
     return { column: match[1], type: match[2].trim(), statement: parseFailedStatement(text) };
+}
+
+/** An auto-increment key retyped to something that cannot count (22023): integer → `uuid`. */
+function parseIdentityRetype(text: string): { column: string; type: string; statement: string | null } | null {
+    if (!/identity column type must be smallint, integer, or bigint/.test(text)) return null;
+    const statement = parseFailedStatement(text);
+    const retype = statement ? /ALTER\s+COLUMN\s+"((?:[^"]|"")+)"\s+(?:SET\s+DATA\s+)?TYPE\s+([^;,]+?)\s*(?:USING\b|[;,]|$)/i.exec(statement) : null;
+    return retype ? { column: retype[1], type: retype[2], statement } : null;
 }
 
 /** The `ALTER … USING` a developer would run, and the other ways past it. Boot's drift report says the same. */
@@ -1036,6 +1044,10 @@ export function formatUncastableRetypeBanner(refusal: { column: string; type: st
         `       UPDATE, then remove the old property.\n` +
         `    3. Keep the column as it is — put the property's type back, or pin the\n` +
         `       database type with ${chalk.bold("columnType")}.\n` +
+        `\n` +
+        `  A key that changes from a number to a uuid has no cast at all. If the\n` +
+        `  rows are only development data, ${chalk.gray("cora db reset")} starts the managed\n` +
+        `  development database over, with the new type.\n` +
         `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
     );

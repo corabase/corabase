@@ -2,6 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { resetDeprecationWarningsForTests } from "@corabase/common";
 import {
     detectDestructiveStatements,
+    renamedColumnHint,
     splitSqlStatements,
     decidePushSafety,
     destructiveOptInFlag,
@@ -336,5 +337,16 @@ describe("db push --yes on a destructive plan: deprecated, still honoured for on
         warnIfYesApprovedDestructive("--yes", 0);
         warnIfYesApprovedDestructive(undefined, 3);
         expect(warn).not.toHaveBeenCalled();
+    });
+});
+
+describe("renamedColumnHint", () => {
+    it("gives the UPDATE that keeps a renamed column's values", () => {
+        const found = detectDestructiveStatements('ALTER TABLE "public"."visits" DROP COLUMN "note", ADD COLUMN "remarks" text;');
+        expect(renamedColumnHint(found).join("\n")).toContain('UPDATE "public"."visits" SET "<new column>" = "note";');
+    });
+
+    it("says nothing when no column is dropped", () => {
+        expect(renamedColumnHint(detectDestructiveStatements('DROP TABLE "visits";'))).toEqual([]);
     });
 });

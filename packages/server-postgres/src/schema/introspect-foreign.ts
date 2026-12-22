@@ -147,14 +147,14 @@ export function plainIndexes(
 
 /** One line of the "not carried over" report, and the SQL to recreate it where there is one. */
 export interface LeftBehind {
-    kind: "function" | "trigger" | "extension" | "check" | "index" | "foreign key";
+    kind: "function" | "trigger" | "view" | "extension" | "check" | "index" | "foreign key";
     name: string;
     table?: string;
     why: string;
     sql?: string;
 }
 
-/** Functions, triggers and extensions, which no table definition carries. */
+/** Functions, triggers, views and extensions, which no table definition carries. */
 export function objectsLeftBehind(objects: readonly DatabaseObjectRow[]): LeftBehind[] {
     return objects.map(object => ({
         kind: object.kind,
@@ -162,6 +162,8 @@ export function objectsLeftBehind(objects: readonly DatabaseObjectRow[]): LeftBe
         ...(object.table_name ? { table: object.table_name } : {}),
         why: object.kind === "extension"
             ? "an extension of the database; enable it on the new one (`CREATE EXTENSION`) if the app uses it"
+            : object.kind === "view"
+            ? "a view is not written as a table, so the API does not serve it: declare it with `defineView` to read it there"
             : `a ${object.kind} is not part of a table definition; apply its SQL after \`db push\` (\`cora cloud db query --file\` on Corabase Cloud)`,
         ...(object.definition ? { sql: object.definition } : {})
     }));

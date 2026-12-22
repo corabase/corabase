@@ -191,5 +191,6 @@ export function runningDevOnDatabase(projectRoot: string, databaseUrl: string | 
 export function devServerAppliesSchemaNote(run: DevRun): string {
     const where = run.backendUrl ? ` at ${run.backendUrl}` : "";
     return `ℹ \`cora dev\` is running on this database${where} (pid ${run.pid}). It applies new tables and columns ` +
-        "as you save, so a change it has already applied is not listed here.";
+        "as you save, so a change it has already applied is not listed here. If this push dropped, renamed or retyped " +
+        "a column, restart `cora dev`: the running server still reads the one it booted with.";
 }

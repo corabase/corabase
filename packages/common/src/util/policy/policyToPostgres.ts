@@ -175,6 +175,8 @@ function compile(expr: PolicyExpression, scope: CompileScope): string {
         case "not":
             return `NOT (${compile(expr.operand, scope)})`;
         case "compare": {
+            const nullTest = nullTestSql(expr, scope);
+            if (nullTest) return nullTest;
             // `cora.uid()` returns text; cast the column side so uuid / integer
             // id columns compare cleanly instead of failing with
             // "operator does not exist: uuid = text" at CREATE POLICY time.
@@ -391,6 +393,18 @@ function compileExistsIn(expr: ExistsInPolicyExpression, scope: CompileScope): s
         inInitPlan: scope.inInitPlan
     };
     return `EXISTS (SELECT 1 FROM "${joinSchema}"."${joinTable}" "${alias}" WHERE ${compile(expr.where, innerScope)})`;
+}
+
+/**
+ * `= NULL` and `!= NULL` answer NULL for every row, so a comparison with a
+ * literal `null` is the test it reads as: `IS NULL` / `IS NOT NULL`.
+ */
+function nullTestSql(expr: Extract<PolicyExpression, { kind: "compare" }>, scope: CompileScope): string | undefined {
+    if (expr.op !== "eq" && expr.op !== "neq") return undefined;
+    const isNull = (operand: PolicyOperand): boolean => operand.kind === "literal" && operand.value === null;
+    const tested = isNull(expr.right) ? expr.left : isNull(expr.left) ? expr.right : undefined;
+    if (!tested) return undefined;
+    return `${operandToSql(tested, scope)} IS ${expr.op === "eq" ? "" : "NOT "}NULL`;
 }
 
 const COMPARE_SQL: Record<PolicyCompareOperator, string> = {

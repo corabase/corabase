@@ -20,6 +20,12 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 
 - **A redeploy to Corabase Cloud does not upload unchanged dependencies again.** When a bundle vendors its `node_modules`, `cora cloud deploy` uploads that tree as a separate layer named by a hash of its contents (each file's bytes, permissions and links, and the platform it was vendored for, but not timestamps), and only when the project does not already hold that layer. The rest of the bundle is uploaded on every deploy. On a typical project a repeat deploy uploads 6.2 MB instead of 20.0 MB. A runtime that predates layers is served both layers as one archive at the URL it already uses. A control plane that does not take layers gets the single archive, as before.
 - **A deploy to Corabase Cloud uploads a smaller bundle.** The archive the CLI uploads leaves out the top-level copies of `@corabase/server`, `@corabase/types`, `@corabase/client`, `@corabase/common`, `@corabase/utils`, `zod`, `hono` and `@hono/node-server` (and the `@rebasepro/*` names of the first five), which every runtime since 0.26.0 deletes at boot and replaces with its own. A copy nested under another package, and every other dependency, are still uploaded. `dist-bundle` on disk is unchanged. On a typical project the archive is about a third smaller (30.9 MB to 20.9 MB), so the upload is faster, and each new instance downloads and unpacks less before it starts.
+- **The managed development database has the btree_gist extension,** so an exclusion constraint such as "no two bookings overlap" can be tried in `cora dev`.
+- **The dev server restarts when a file in the SQL directory is added or changed,** as it does for functions and crons. Boot applies the files of `backend/sql`, and nothing said a restart was needed.
+- **The SDK's insert type lets a create leave out what the server fills:** a required link with `.serverDefault()`, a default or a stamp. A required foreign key with options of its own (`.userId()`, `.describe()`) is satisfied by its column or by its relation; the type demanded both. Run `cora generate-sdk` to get the new types.
+- **An exclusion constraint a write breaks (`23P01`) answers 409,** like a duplicate key, instead of 400. A trigger that raises that code keeps its own message.
+- **A push that drops a column says what to do if it was renamed.** A rename is planned as a drop and an add, and the drop takes the values. The refusal now prints the `UPDATE` that copies them first.
+- **Introspection lists the views it did not carry over,** and says that a CHECK stays enforced in the database it read, which it does.
 
 ### Fixed
 
@@ -33,6 +39,21 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **The server singleton's raw SQL is always a function.** `CorabaseServerClient` declares `sql` as always present, but on a data source that is not a SQL database it was left off the object, so `corabase.sql(...)` failed with "is not a function". It is now there on every backend and, where the source cannot run SQL, rejects with a message naming the source and pointing to `corabase.dataAsAdmin`, the way `email`, `push` and `bucket` already refuse.
 - **A date property's default value survives the collection editor.** Saved and read back, it came back as an ISO string where the property expects a `Date`; it is a `Date` again.
 - **Array previews and fields read a value that is not a list as empty.** A single string on an array-of-images property previewed its first character as a broken image, a repeat field holding a non-list split it into characters on the next add, and the array previews could fail on a non-list value. All of them now treat it as an empty list.
+- **Declaring a many-to-many junction as a table of its own removes the policies derived for it.** Before the junction is declared, Corabase derives permissive rules from its two ends. They stayed in the database after the table declared its own `rls`, and kept admitting links the declared rules refuse. Boot and `cora db push` now drop them.
+- **`cora doctor --database` no longer advises inheriting Corabase's admin role.** The policies written for admin requests were reported as never applying, with `rls.inheritRoles = ["cora_admin_request"]` as the fix, which would have given every caller an admin's rows.
+- **Changing a key's type no longer breaks boot.** An integer identity redeclared as `col.uuid().defaultRandom()` made boot run `SET DEFAULT gen_random_uuid()` on the integer column and stop with a raw Postgres error. Boot now reports the type drift like any other, and `cora db push` explains the refusal. Both name `cora db reset` for development data.
+- **A create on a `tenant` table can leave the tenant out, as documented.** The API refused it with "'orgId' is required" before the tenant was filled in, so `TENANT_REQUIRED` was never reached either. A tenant named by its relation (`organization` for `organizationId`) is now read as the tenant.
+- **`policy.compare(field, "eq", policy.literal(null))` compiles to `IS NULL`,** and `"neq"` to `IS NOT NULL`. It compiled to `= NULL`, which is never true, so the rule admitted nothing.
+- **A default declared inside the items of a JSON list is applied on create.** `json.array(json.object({ unit: json.string().default("g") }))` left `unit` out.
+- **An image in public storage, or with its own preview URL, is drawn in lists, cards and tables.** A file whose metadata was not read showed a document icon, and the URL the property's preview function returned was looked up as a storage key.
+- **A field customized `hidden: true` is left out of list rows and cards.** A hidden relation was still drawn as a chip, and a hidden enum or date could still fill the status or date.
+- **Initializing a kanban board's order says when a card could not be written.** One refused card left the dialog open with no message. The dialog now closes, the other cards keep their order, and the reason is shown.
+- **A signed-in Node script exits when it is done.** The client's scheduled token refresh kept the process alive for up to an hour unless `client.close()` was called.
+- **`cora doctor` sees a foreign key to a table in another schema,** such as `cora.users`. It reported every one as missing.
+- **Resetting the development database says to restart a running dev server,** which cannot continue without the database it was using, and `cora db push` says to restart it after a column is dropped or retyped.
+- **`cora dev` no longer says "Fix the error above" when there is none.** A slow first boot is reported as still starting. A lost managed database is no longer blamed on Docker or `.env`.
+- **A filter on a field called `search` or `q` points to `searchString`,** and the warning that file storage is off in production names `FORCE_LOCAL_STORAGE`.
+- **A scaffolded `.env` says it was generated,** not that it is a reference to leave alone, and the scaffold's comments name the CLI `cora`.
 
 ### Security
 

@@ -1038,11 +1038,7 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
             // The offline retry timer is unref'd but the `online` listener is
             // not, and neither should outlive the client.
             offlineManager?.dispose();
-            // The scheduled token refresh is a plain setTimeout up to a token
-            // lifetime away, and not unref'd — so on Node it holds the event
-            // loop open all by itself. Without this, closing a SIGNED-IN client
-            // released the socket and the process still never exited, which is
-            // the opposite of what this method exists to guarantee.
+            // A closed client refreshes no further tokens.
             auth.stopAutoRefresh();
         },
         setToken: (token: string | null) => {

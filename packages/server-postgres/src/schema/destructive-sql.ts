@@ -602,6 +602,27 @@ export function describeDestructiveFindings(found: readonly DestructiveStatement
     return parts.join(", and ");
 }
 
+/**
+ * What to do first when a dropped column was in fact renamed. A renamed column
+ * is planned as one dropped and one added, so its values go with the old name
+ * unless they are copied before the push.
+ */
+export function renamedColumnHint(found: readonly DestructiveStatement[]): string[] {
+    const updates = found.filter(item => item.kind === "DROP COLUMN").flatMap(item => {
+        const table = /\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?((?:"(?:[^"]|"")+"|\w+)(?:\.(?:"(?:[^"]|"")+"|\w+))?)/i.exec(item.statement)?.[1];
+        if (!table) return [];
+        return Array.from(item.statement.matchAll(/\bDROP\s+COLUMN\s+(?:IF\s+EXISTS\s+)?("(?:[^"]|"")+"|\w+)/gi),
+            match => `         UPDATE ${table} SET "<new column>" = ${match[1]};`);
+    });
+    if (updates.length === 0) return [];
+    return [
+        "",
+        "       A renamed column is planned as a drop, and its values go with it. If you renamed one,",
+        "       copy them into the new column first (`cora dev` has already added it), then push again:",
+        ...updates
+    ];
+}
+
 export type PushDecision = "apply" | "confirm" | "refuse";
 
 /**

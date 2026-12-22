@@ -185,6 +185,14 @@ describe("pg-error-utils", () => {
             expect(result.violations).toEqual([]);
         });
 
+        it("maps 23P01 (exclusion_violation) to a conflict, and keeps what a trigger wrote", () => {
+            const database = pgErrorToFriendlyMessage(
+                Object.assign(new Error('conflicting key value violates exclusion constraint "no_overlap"'), { code: "23P01", constraint: "no_overlap" }), "visits");
+            expect(database.message).toContain('conflicts with an existing one in "visits"');
+            const trigger = pgErrorToFriendlyMessage(Object.assign(new Error("That slot is taken."), { code: "23P01" }), "visits");
+            expect(trigger.message).toContain("That slot is taken.");
+        });
+
         it("maps 42501 (insufficient_privilege) to permission denied", () => {
             const pgError = Object.assign(new Error("permission denied for table clients"), {
                 code: "42501",

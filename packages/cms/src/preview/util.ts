@@ -51,6 +51,17 @@ export function sanitizeUrl(url: string | undefined): string {
     }
 }
 
+/**
+ * Whether a image string can be fetched as-is, or has to be resolved
+ * through storage first.
+ *
+ * `//host/x` is protocol-relative and equally
+ * fetchable; `data:` and `blob:` are already the bytes.
+ */
+export function isFetchableImageUrl(value: string): boolean {
+    return /^(https?:)?\/\//i.test(value) || /^(data|blob):/i.test(value);
+}
+
 export const SMALL_THUMBNAIL = 40;
 export const MEDIUM_THUMBNAIL = 100;
 export const LARGE_THUMBNAIL = 200;

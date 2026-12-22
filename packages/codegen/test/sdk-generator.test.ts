@@ -412,8 +412,7 @@ describe("relations and foreign keys", () => {
         });
         const ts = generate(posts, uuidAuthors);
         expect(keysOf(block(ts, "Row", "posts"))).toEqual(["id", "authorRef", "title", "author"]);
-        expect(block(ts, "Insert", "posts")).toContain("authorRef: string;");
-        expect(block(ts, "Insert", "posts")).toContain("author: string;");
+        expect(ts).toContain("} & ({ authorRef: string } | { author: string });");
     });
 
     it("lists a column that is nothing but the link with the relations, as a derived one is", () => {
@@ -674,6 +673,21 @@ describe("views and tenants", () => {
             rls: "admin-only"
         }));
         expect(block(ts, "Row", "projects")).toContain("orgId: string;");
+    });
+
+    it("lets a create leave out a required link the server fills", () => {
+        const uuidAuthors = defineTable("authors", { columns: { id: col.uuid().primaryKey().defaultRandom() }, rls: "admin-only" });
+        const ts = generate(defineTable("posts", {
+            columns: {
+                id: col.uuid().primaryKey().defaultRandom(),
+                authorId: col.uuid("author_id").notNull().serverDefault()
+            },
+            relations: { author: rel.belongsTo(() => uuidAuthors, { localKey: "author_id" }) },
+            rls: "admin-only"
+        }), uuidAuthors);
+        expect(block(ts, "Insert", "posts")).toContain("authorId?: string;");
+        expect(block(ts, "Insert", "posts")).toContain("author?: string;");
+        expect(ts).not.toContain("} & (");
     });
 });
 

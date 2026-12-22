@@ -63,7 +63,7 @@ import { forAtlas, redactConnectionPasswords } from "./utils/connection-string";
 import { ADMIN_POLICY_ROLE_SQL, dropLegacyAuthSchema, RLS_BOOTSTRAP_SQL, REQUEST_ROLE_FUNCTION_SQL } from "./schema/rls-bootstrap-sql";
 import { declaredRlsPolicyShape, CORABASE_ADMIN_ROLE } from "@corabase/types";
 
-import { describeDestructiveFindings, detectDestructiveStatements, decidePushSafety, destructiveOptInFlag, extractPlanStatements, warnIfYesApprovedDestructive, type DestructiveStatement, type ExistingColumnType } from "./schema/destructive-sql";
+import { describeDestructiveFindings, detectDestructiveStatements, decidePushSafety, destructiveOptInFlag, extractPlanStatements, renamedColumnHint, warnIfYesApprovedDestructive, type DestructiveStatement, type ExistingColumnType } from "./schema/destructive-sql";
 import type { LegacyRename } from "./schema/push-legacy-renames";
 import { declaredIndexesIfNotExists, indexAdoptionStatement, type IndexAdoption } from "./schema/index-adoption";
 import {
@@ -497,8 +497,9 @@ async function makeDeclaredIndexesAdoptable(schemaDir: string): Promise<void> {
  * describe the same statement the same way.
  */
 function destructiveLines(destructive: readonly DestructiveStatement[]): string[] {
-    return destructive.map(d =>
+    const lines = destructive.map(d =>
         chalk.red(`       ${d.kind}${d.detail ? ` (${d.detail})` : ""}: `) + chalk.gray(d.statement.replace(/\s+/g, " ")));
+    return [...lines, ...renamedColumnHint(destructive).map(line => chalk.yellow(line))];
 }
 
 /**

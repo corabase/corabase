@@ -60,6 +60,11 @@ describe("devWatchIncludes", () => {
         ]);
     });
 
+    it("watches the sql directory beside the tables, which boot applies", () => {
+        expect(devWatchIncludes("/srv/app", { CORABASE_DEV_TABLES: "backend/schema" }))
+            .toEqual([path.join("/srv/app", "backend", "sql")]);
+    });
+
     it("drops an entry the manifest did not resolve", () => {
         expect(devWatchIncludes("/srv/app", { CORABASE_DEV_FUNCTIONS: "backend/functions" }))
             .toEqual([path.join("/srv/app", "backend", "functions")]);

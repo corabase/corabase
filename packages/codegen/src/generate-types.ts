@@ -195,6 +195,11 @@ function insertOptional(column: ColumnDescriptor): boolean {
     return kind === "smallserial" || kind === "serial" || kind === "bigserial";
 }
 
+/** A create may leave the column out and the server fills it: a default, a stamp, `.serverDefault()`. */
+function filledByServer(column: ColumnDescriptor): boolean {
+    return column.default !== undefined || column.stamp !== undefined;
+}
+
 /** Nobody may read it: `.private()`, or `access({ read: [] })`. */
 function unreadable(column: ColumnDescriptor): boolean {
     return column.private === true || column.access?.read?.length === 0;
@@ -568,9 +573,16 @@ function emitRow(lines: string[], plan: TablePlan, run: Run): void {
 function emitInsert(lines: string[], plan: TablePlan, run: Run): void {
     lines.push("    Insert: {");
     const emitted = new Set<string>(plan.unwritable);
+    // A required foreign key with options of its own (`.userId()`, a
+    // description, …) is listed as a column, and is still satisfied by the
+    // relation's name: left to `emitWritableRelations` below.
+    const writtenEitherWay = new Set(plan.links
+        .filter(({ relation }) => relation.constraint && !plan.unwritable.has(relation.name))
+        .map(({ relation }) => relation.localField));
     for (const column of plan.columns) {
         if (emitted.has(column.key)) continue;
-        lines.push(line(column.key, writableType(column, columnType(column)), insertOptional(column)));
+        if (writtenEitherWay.has(column.key) && !column.nullable && !column.primaryKey && !filledByServer(column)) continue;
+        lines.push(line(column.key, writableType(column, columnType(column)), insertOptional(column) || filledByServer(column)));
         emitted.add(column.key);
     }
     const eitherSpelling = emitWritableRelations(lines, plan, run, emitted, false);
@@ -747,10 +759,12 @@ function emitWritableRelations(
     const eitherSpelling: string[] = [];
     const emit = (key: string, relation: BelongsTo): void => {
         if (emittedKeys.has(key)) return;
-        const required = plan.byKey.get(relation.localField)?.nullable === false;
+        const column = plan.byKey.get(relation.localField);
+        const notNull = column?.nullable === false;
+        const required = notNull && !filledByServer(column);
         // A foreign key that is not required can be unassigned, which is a
         // write of `null` — see `writableType`.
-        const type = required ? targetKeyType(relation, run, plan) : `${targetKeyType(relation, run, plan)} | null`;
+        const type = notNull ? targetKeyType(relation, run, plan) : `${targetKeyType(relation, run, plan)} | null`;
         const names = spellings.get(relation) ?? [key];
         const oneOfSeveral = required && !allOptional && names.length > 1;
         lines.push(line(key, type, allOptional || !required || oneOfSeveral));

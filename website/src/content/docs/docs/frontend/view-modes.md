@@ -7,9 +7,9 @@ description: "Show a table's rows as a list, a spreadsheet, cards or a kanban bo
 Every collection can be shown four ways, from the switcher in its toolbar:
 
 - **Table**: a virtualized spreadsheet with inline editing, sorting, filtering
-  and multi-select. Where a collection opens unless told otherwise.
+  and multi-select.
 - **List**: one line per record, with its image, title, subtitle, status and
-  date.
+  date. Where a collection opens unless told otherwise.
 - **Cards**: a grid of cards, for image-heavy content.
 - **Kanban**: a board grouped by a column with a closed set of values.
 
@@ -79,8 +79,8 @@ export const tasksCms = customizeTable<typeof tasks>("tasks", {
 ## Kanban
 
 `kanban.columnField` names the column the board groups by. It must hold one
-closed set of strings, a `col.enum([...])` or a text column with
-`.oneOf([...])`; anything else is a type error. The columns are drawn in the
+closed set of strings, a `col.enum([...])` or a
+`col.text({ enum: [...] })`; anything else is a type error. The columns are drawn in the
 column's own order, or in `enumOrder`, with the labels and colours of
 `enumLabels`. Dragging a card to another column writes `columnField`.
 

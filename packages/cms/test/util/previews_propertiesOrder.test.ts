@@ -289,3 +289,25 @@ describe("getEntityTitlePropertyKey does not pick a storage/image property as ti
         expect(slotKeys.titleKey).not.toBe(slotKeys.imageKey);
     });
 });
+
+describe("a field hidden from the collection takes no slot of a row or card", () => {
+    const hidden = { hideFromCollection: true };
+
+    it("draws no chip for a hidden relation, and infers no status or date from a hidden field", () => {
+        const collection: AdminCollection = {
+            name: "Deals",
+            slug: "deals",
+            properties: {
+                title: { name: "Title", type: "string" },
+                organization: { ...projectRelation, admin: hidden },
+                project: projectRelation,
+                stage: { name: "Stage", type: "string", enum: [{ id: "won", label: "Won" }], admin: hidden },
+                createdAt: { name: "Created", type: "date", admin: hidden }
+            }
+        };
+        const keys = resolveCollectionSlotKeys(collection, mockAuthController, fields);
+        expect(keys.relationKeys).toEqual(["project"]);
+        expect(keys.statusKey).toBeUndefined();
+        expect(keys.dateKey).toBeUndefined();
+    });
+});

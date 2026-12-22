@@ -1,6 +1,8 @@
+import { col, defineTable } from "@corabase/types";
 import { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { assertKnownWriteFields, assertWriteValuesValid } from "../src/api/rest/write-validation";
 import { tableFrom } from "./helpers/tables";
+import { compileSchemaDefs } from "../src/schema/load-schema";
 
 /**
  * A write naming a field the collection does not have is a request problem, and
@@ -343,5 +345,19 @@ validation: { matches: /[a-z]+/g } } }
         };
         expect(() => assertWriteValuesValid({ ref: "abc" }, tableFrom(collection))).not.toThrow();
         expect(() => assertWriteValuesValid({ ref: "abc" }, tableFrom(collection))).not.toThrow();
+    });
+});
+
+describe("the tenant column of a create", () => {
+    const projects = compileSchemaDefs([defineTable("projects", {
+        columns: { id: col.serial().primaryKey(), name: col.text().notNull(), orgId: col.text().notNull() },
+        tenant: { field: "orgId", from: { claim: "org_id" } },
+        rls: "admin-only"
+    })]);
+    const table = projects.descriptors[0];
+
+    it("is not reported missing: the driver fills it from the caller, or refuses", () => {
+        expect(() => assertWriteValuesValid({ name: "p" }, table, { status: "new" })).not.toThrow();
+        expect(() => assertWriteValuesValid({}, table, { status: "new" })).toThrow(/name/);
     });
 });
