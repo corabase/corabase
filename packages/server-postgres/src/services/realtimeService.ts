@@ -31,11 +31,11 @@ import {
 import { DUAL_SENT_FIELD, PgNotifyListener, isDualSentCopy } from "./pg-notify-listener";
 import { terminateIfBacklogged } from "./socket-liveness";
 import { noteServerClose, socketStats } from "./socket-stats";
-import { deriveRowAddress, getPrimaryKeys, type PrimaryKeyInfo } from "./collection-helpers";
+import { COMPOSITE_ID_SEPARATOR, deriveRowAddress, getPrimaryKeys, type PrimaryKeyInfo } from "./collection-helpers";
 import type { RuntimeTable } from "../model/runtime-table";
 import { isNestedPath } from "./nested-path";
 import { afterReadApplies, afterReadOnRows, resolveTableHooks } from "./table-hooks";
-import { changeMayReach, compileListPrefilter, imageIndexKey, MAX_IMAGE_VALUE_LENGTH, type ListPrefilter, type RowChangeImage } from "./realtime-prefilter";
+import { canonicalValue, changeMayReach, compileListPrefilter, imageIndexKey, MAX_IMAGE_VALUE_LENGTH, type ListPrefilter, type RowChangeImage } from "./realtime-prefilter";
 import { ChannelHistoryStore, type ResolvedRetention } from "./channel-history";
 import { ChannelPresenceStore } from "./channel-presence";
 import { CHANNEL_BUS_NOTIFY_CHANNEL, LEGACY_CHANNEL_BUS_NOTIFY_CHANNEL, ChannelBus, ChannelBusFrame, MemoryChannelBus, PostgresChannelBus, frameByteLength } from "./channel-bus";
@@ -1468,7 +1468,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         onError?: (error: unknown) => void
     ): void {
         const key = this.subscriptionKey(config.clientId, subscriptionId);
-        const target = { type: "single" as const, path: config.path, id: config.id };
+        const target = { type: "single" as const, path: config.path, id: this.storedId(config.path, config.id) };
         this.registerSubscription(key, {
             subscriptionId,
             clientId: config.clientId,
@@ -1899,7 +1899,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             const target = {
                 type: "single" as const,
                 path: request.path,
-                id: request.id,
+                id: this.storedId(request.path, request.id),
                 include: request.include,
                 ...(request.etag === true && { etag: true }),
                 authContext
@@ -2130,6 +2130,9 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         // The same row under the other paths a subscriber can address it by —
         // see `aliasPaths`.
         const aliases = this.aliasPaths(path);
+        // A captured change carries the id the database wrote; a write made
+        // through the API may carry the one its caller typed.
+        if (origin !== "cdc") id = this.storedId(path, id);
 
         let echoOf: AppEmit | undefined;
         if (this.cdcActive) {
@@ -2876,6 +2879,31 @@ roles: ["anon"] };
             if (held.slug === slug) aliases.add(subscribed);
         }
         return [...aliases];
+    }
+
+    /**
+     * A row's id as the database spells it. Postgres reads a uuid in any case,
+     * and an integer with leading zeros, as the same key; a change reports the
+     * stored spelling, and subscriptions are matched to it by text. A part with
+     * no one spelling known here (an instant, a decimal) is left as it is.
+     */
+    private storedId<T extends string | number>(path: string, id: T): T | string {
+        if (typeof id === "number" || id === ANY_ROW) return id;
+        let served: RuntimeTable | undefined;
+        try {
+            served = this.registry.tableAt(path);
+        } catch {
+            return id; // as in `collectionSlugAt`
+        }
+        const keys = served ? getPrimaryKeys(served, this.registry) : [];
+        const parts = keys.length === 1 ? [id] : id.split(COMPOSITE_ID_SEPARATOR);
+        if (!keys.length || parts.length !== keys.length) return id;
+        return parts.map((part, i) => {
+            const kind = served?.columnsByKey.get(keys[i].fieldName)?.type.kind;
+            const spelled = kind && canonicalValue(kind, part);
+            if (spelled === undefined || kind === "boolean") return part;
+            return kind === "uuid" ? spelled.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-") : spelled;
+        }).join(COMPOSITE_ID_SEPARATOR);
     }
 
     /** The slug of the collection a path lands on, or `undefined` for one that names none. */
