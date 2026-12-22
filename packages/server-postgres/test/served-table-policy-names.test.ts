@@ -35,6 +35,13 @@ describe("a table a boot has just provisioned", () => {
         const tables = [table("t".repeat(length), [EVERYONE, { operations: ["select", "update"], mode: "restrictive", ownerField: "ownerId" }])];
         expect(await check(tables, tables)).toEqual({ unprotected: [], narrowed: [], servedUnprotected: [], superseded: [] });
     }, 60_000);
+
+    // They spare an administrator's reads a check and grant nobody a row, and
+    // neither push nor migrate is asked to write them.
+    it("is not called narrower for the admin companions it does not have", async () => {
+        const tables = [table("docs", [EVERYONE])];
+        expect((await check(tables, tables, { adminRequestRoleAvailable: true })).narrowed).toEqual([]);
+    }, 60_000);
 });
 
 describe("a policy of a rule edited since, on a server that provisions nothing", () => {

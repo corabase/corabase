@@ -281,7 +281,9 @@ export async function findServedTableProtection(
         const stored = (policy: { name: string }) => existing.get(toPostgresIdentifier(policy.name));
         const present = declared.filter(policy => stored(policy) !== undefined);
         const restrictiveMissing = declared.filter(policy => policy.restrictive && stored(policy)?.permissive !== false);
-        const permissiveMissing = declared.filter(policy => !policy.restrictive && stored(policy) === undefined);
+        // The admin companions grant nothing the policy beside them does not:
+        // without one an administrator's read is slower, and refused nothing.
+        const permissiveMissing = declared.filter(policy => !policy.restrictive && !policy.adminRequestTarget && stored(policy) === undefined);
         if (present.length === 0 || restrictiveMissing.length > 0) {
             const missing = present.length === 0 ? declared : restrictiveMissing;
             unprotected.push({
