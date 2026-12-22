@@ -475,7 +475,9 @@ A `manyToMany` may target a view.
 `client.data.posts.include("author", "tags").find()`. A row always carries the
 foreign key (`post.authorId`) and carries `post.author` only when included. A
 write sets a to-one link by key (`{ author: "u7" }`) and a to-many link as a
-list (`{ tags: ["t1", "t2"] }`); junction columns travel as `_pivot`. In the
+list (`{ tags: ["t1", "t2"] }`); junction columns travel as `_pivot`. Adding,
+editing or removing a link is an update of the row whose relation holds it: it
+needs that row's update rules and runs its save hooks, never the target's. In the
 CMS, every to-many relation becomes a tab under the record.
 
 Refused when the schema compiles: a target that is not a table or view of the

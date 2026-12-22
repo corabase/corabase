@@ -18,7 +18,7 @@
 | `cora dev` | Start development server (backend + frontend concurrently) |
 | `cora build` | Build the apps declared in corabase.json into a deployable bundle |
 | `cora start` | Run the built bundle, as a deployment does, in the `NODE_ENV` you set (the scaffold's `.env` says `development`) |
-| `cora upgrade` | Move every `@corabase/*` pin in the project to one release (`--to <version\|tag>`, default `latest`), then install, then refresh the project's agent skills from the new CLI. `--dry-run`, `--no-install`, `--allow-downgrade`, `--drop-local-overrides`, `--json` |
+| `cora upgrade` | Move every `@corabase/*` pin in the project to one release (`--to <version\|tag>`, default `latest`), then install, rename in the source what the release removed, and refresh the project's agent skills from the new CLI. `✓` means nothing is left; `⚠` lists each place left as `file:line`, still with exit code 0 (`nameLeftovers` under `--json`). `--dry-run`, `--no-install`, `--allow-downgrade`, `--drop-local-overrides`, `--json` |
 | `cora apps list` | Show the apps `corabase.json` declares and their build outputs. `apps init` writes a `corabase.json` inferred from the project and takes no app name; `--force` replaces an existing one, keeping each app's name, `path` and `cms` (0.25+); `apps config <app>` prints an app's client configuration |
 | `cora eject [app]` | Take ownership of the server process: writes the backend entrypoint and a Dockerfile, and sets `runtime: "custom"`. One-way — platform runtime upgrades stop reaching the project. `--dry-run` lists the changes |
 
