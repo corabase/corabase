@@ -27,6 +27,8 @@ const HOST = "shop.example.test";
 class Browser {
     jar: Cookie[] = [];
     origin: string | undefined = `https://${HOST}`;
+    /** What a form of another page's says of itself, in place of a fetch of the app's own. */
+    form: Record<string, string> = {};
     constructor(private app: { request(url: string, init: RequestInit): Response | Promise<Response> }) {}
 
     private put(cookie: Cookie, gone: boolean) {
@@ -60,7 +62,8 @@ class Browser {
                 headers: {
                     host: HOST, "content-type": "application/json",
                     cookie: sent.map(k => `${k.name}=${k.value}`).join("; "),
-                    ...(this.origin ? { origin: this.origin, "sec-fetch-site": "same-origin" } : {})
+                    ...(this.origin ? { origin: this.origin, "sec-fetch-site": "same-origin" } : {}),
+                    ...this.form
                 },
                 body: JSON.stringify(body)
             });
@@ -137,6 +140,16 @@ describe("a refresh cookie tossed by a sibling host", () => {
         expect(await browser.load()).toMatchObject(NOBODY);
         await w.signIn(browser);
         expect(await browser.load()).toMatchObject(VICTIM);
+    });
+
+    it.each(["http://evil.example.test", "https://evil.example.test", "null"])("is not traded for the `__Host-` one by a form posted from %s", async origin => {
+        const w = await world();
+        const browser = w.browser();
+        browser.toss(LEGACY, await w.fresh(), "/auth");
+        browser.form = { origin, "sec-fetch-site": "cross-site", "content-type": "text/plain" };
+        expect(await browser.post("/auth/refresh")).toMatchObject({ status: 401 });
+        browser.form = {};
+        expect(await browser.load()).toMatchObject(NOBODY);
     });
 
     it("is not taken for the visitor's own under a respelling, twice over", async () => {

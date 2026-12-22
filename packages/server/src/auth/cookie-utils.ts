@@ -292,8 +292,10 @@ const MAX_LOOKUPS = 5;
  * older server: a token of this one comes with a `__Host-` cookie, so by itself
  * it was put there by somebody else.
  *
- * Only a browser is asked, and only on https: a browser on plain http may keep
- * no `__Host-` cookie, and a program has no sibling hosts writing to its jar.
+ * Only a browser is asked: a program has no sibling hosts writing to its jar.
+ * Nor is a page on `http://localhost`, whose browser may keep no `__Host-`
+ * cookie. Any other page is, on http too: a sibling host may serve one, and
+ * have it post a form here.
  */
 export async function presentedRefreshToken(
     c: Context<HonoEnv>,
@@ -308,7 +310,7 @@ export async function presentedRefreshToken(
     const trusted = decodeCookieValue(cookieValues(c, hostName)[0] ?? "") || undefined;
     const plain = [...new Set(cookieValues(c, getCookieSettings(config).name))];
     const origin = c.req.header("origin");
-    const asked = origin !== undefined && !origin.startsWith("http://");
+    const asked = origin !== undefined && !isLocalHttp(origin);
 
     const trustedRow = trusted ? await look(trusted) : null;
     if (trusted && trustedRow?.usable) return { token: trusted };
@@ -341,6 +343,13 @@ export async function presentedRefreshToken(
     if (older.length === 0 || c.req.query(TRIAL_PARAM) !== undefined) return otherwise;
     askWhoSetIt(c, config, trialName, older);
     return { redirect: `?${TRIAL_PARAM}=set` };
+}
+
+/** Whether a page of this origin is served over plain http by the visitor's own machine. */
+function isLocalHttp(origin: string): boolean {
+    if (!URL.canParse(origin)) return false;
+    const { protocol, hostname } = new URL(origin);
+    return protocol === "http:" && (/^(.+\.)?localhost$/.test(hostname) || /^127(\.\d+){3}$/.test(hostname) || hostname === "[::1]");
 }
 
 /**
