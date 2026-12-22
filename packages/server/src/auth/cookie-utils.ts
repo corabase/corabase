@@ -328,8 +328,10 @@ export async function presentedRefreshToken(
     if (couldBeForged(c)) return otherwise;
 
     const trialName = `${hostName}_trial`;
-    const trial = cookieValues(c, trialName)[0];
-    if (trial) {
+    const trial = cookieValues(c, trialName)[0]?.split("!");
+    // Without the value written to ask, an older server has answered in our
+    // place since, or a sign-in there: what the trial noted is out of date.
+    if (trial && plain.includes(trial[0])) {
         writeHostCookie(c, config, trialName, "", 0);
         const ours = whichWasOurs(trial, plain);
         if (ours) return { token: ours };
@@ -369,9 +371,7 @@ function askWhoSetIt(c: Context<HonoEnv>, config: CookieAuthConfig, trialName: s
 }
 
 /** The token {@link askWhoSetIt} replaced, when the browser's answer singles one out. */
-function whichWasOurs(trial: string, sentNow: string[]): string | undefined {
-    const [respelled, ...sentBefore] = trial.split("!");
-    if (!sentNow.includes(respelled)) return undefined;
+function whichWasOurs([, ...sentBefore]: string[], sentNow: string[]): string | undefined {
     const replaced = sentBefore.filter(value => !sentNow.includes(value));
     return replaced.length === 1 ? decodeCookieValue(replaced[0]) : undefined;
 }

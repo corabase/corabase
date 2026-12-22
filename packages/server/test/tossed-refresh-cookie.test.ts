@@ -29,6 +29,8 @@ class Browser {
     origin: string | undefined = `https://${HOST}`;
     /** What a form of another page's says of itself, in place of a fetch of the app's own. */
     form: Record<string, string> = {};
+    /** Another server that answers a request to this address in place of this one. */
+    answeredBy: (url: string) => (() => Promise<void>) | undefined = () => undefined;
     constructor(private app: { request(url: string, init: RequestInit): Response | Promise<Response> }) {}
 
     private put(cookie: Cookie, gone: boolean) {
@@ -54,6 +56,8 @@ class Browser {
     async post(path: string, body: unknown = {}): Promise<{ status: number; who?: string; code?: string }> {
         let url = `https://${HOST}${path}`;
         for (let hops = 0; hops < 4; hops++) {
+            const elsewhere = this.answeredBy(url);
+            if (elsewhere) { await elsewhere(); return { status: 200 }; }
             const { pathname } = new URL(url);
             const sent = this.jar.filter(k => k.path === "/" || pathname === k.path || pathname.startsWith(`${k.path}/`))
                 .sort((a, b) => b.path.length - a.path.length);
@@ -231,6 +235,16 @@ describe("an older server beside this one", () => {
         // The row this server's own cookie names is long gone by now.
         w.store.refreshTokens = w.store.refreshTokens.filter(row => !row.rotatedAt);
         expect(await browser.load()).toMatchObject(VICTIM);
+    });
+
+    it("answers for a browser this one has asked, and hands the session back", async () => {
+        const w = await world();
+        const browser = w.browser();
+        browser.receive(`${LEGACY}=${await w.older(w.victim.user.uid)}; Path=/; HttpOnly; Secure`);
+        browser.answeredBy = url => url.includes("?") ? () => olderServerRefreshes(w, browser) : undefined;
+        await browser.load();
+        browser.answeredBy = () => undefined;
+        for (let i = 0; i < 3; i++) expect(await browser.load()).toMatchObject(VICTIM);
     });
 
     it("reads the session of a browser this one has begun to ask about", async () => {
