@@ -236,11 +236,13 @@ export function BranchesView() {
                         </div>
                     ) : (
                         branches.map(branch => (
-                            <div
+                            <button
                                 key={branch.name}
+                                type="button"
+                                aria-current={selectedBranch === branch.name || undefined}
                                 onClick={() => setSelectedBranch(branch.name)}
                                 className={cls(
-                                    "flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors duration-150",
+                                    "w-full text-left flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors duration-150",
                                     selectedBranch === branch.name
                                         ? "bg-surface-active text-text-primary dark:text-text-primary-dark"
                                         : "hover:bg-surface-hover"
@@ -258,7 +260,7 @@ export function BranchesView() {
                                         {formatSize(branch.sizeBytes)}
                                     </Typography>
                                 )}
-                            </div>
+                            </button>
                         ))
                     )}
                 </div>

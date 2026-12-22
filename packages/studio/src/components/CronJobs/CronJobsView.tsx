@@ -371,11 +371,13 @@ message: e instanceof Error ? e.message : String(e) });
                 )}
                 <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
                     {jobs.map(job => (
-                        <div
+                        <button
                             key={job.id}
+                            type="button"
+                            aria-current={selectedId === job.id || undefined}
                             onClick={() => setSelectedId(job.id)}
                             className={cls(
-                                "flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors duration-150",
+                                "w-full text-left flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors duration-150",
                                 selectedId === job.id
                                     ? "bg-surface-active text-text-primary dark:text-text-primary-dark"
                                     : "hover:bg-surface-hover"
@@ -387,7 +389,7 @@ message: e instanceof Error ? e.message : String(e) });
                                 <Typography variant="caption" color="secondary" className="truncate text-xs font-mono">{job.schedule}</Typography>
                             </div>
                             {job.state === "running" && <CircularProgress size="smallest"/>}
-                        </div>
+                        </button>
                     ))}
                 </div>
             </div>

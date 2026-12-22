@@ -52,8 +52,10 @@ function SidebarSection({ title, icon, expanded, onToggle, count, children }: {
 }) {
     return (
         <div className="mb-2">
-            <div
-                className="flex items-center p-1.5 cursor-pointer hover:bg-surface-hover rounded transition-colors"
+            <button
+                type="button"
+                aria-expanded={expanded}
+                className="w-full text-left flex items-center p-1.5 cursor-pointer hover:bg-surface-hover rounded transition-colors"
                 onClick={onToggle}
             >
                 <svg className={cls("w-3 h-3 mr-1.5 transition-transform text-text-disabled dark:text-text-disabled-dark", expanded ? "rotate-90" : "")} fill="currentColor" viewBox="0 0 20 20"><path d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"/></svg>
@@ -62,7 +64,7 @@ function SidebarSection({ title, icon, expanded, onToggle, count, children }: {
                 {count !== undefined && (
                     <span className="text-[10px] text-text-disabled dark:text-text-disabled-dark font-medium tabular-nums mr-1">{count}</span>
                 )}
-            </div>
+            </button>
             {expanded && (
                 <div className="ml-3 mt-0.5 space-y-0.5">
                     {children}
@@ -81,10 +83,12 @@ function SidebarTableRow({ table, isSelected, onSelect, badge, dimmed, t }: {
     t: (key: string) => string;
 }) {
     return (
-        <div
+        <button
+            type="button"
+            aria-current={isSelected || undefined}
             onClick={onSelect}
             className={cls(
-                "flex items-center p-1 cursor-pointer rounded transition-colors group relative",
+                "w-full text-left flex items-center p-1 cursor-pointer rounded transition-colors group relative",
                 isSelected
                     ? "bg-surface-active text-text-primary dark:text-text-primary-dark font-medium"
                     : "hover:bg-surface-hover text-text-secondary dark:text-text-secondary-dark",
@@ -112,7 +116,7 @@ function SidebarTableRow({ table, isSelected, onSelect, badge, dimmed, t }: {
                     {table.policies.length}
                 </span>
             </div>
-        </div>
+        </button>
     );
 }
 

@@ -474,10 +474,12 @@ function KeyListItem({ apiKey, catalogue, selected, onClick }: {
     const { t } = useTranslation();
     const status = keyStatus(apiKey);
     return (
-        <div
+        <button
+            type="button"
+            aria-current={selected || undefined}
             onClick={onClick}
             className={cls(
-                "flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors duration-150",
+                "w-full text-left flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors duration-150",
                 selected
                     ? "bg-surface-active text-text-primary dark:text-text-primary-dark"
                     : "hover:bg-surface-hover"
@@ -499,7 +501,7 @@ function KeyListItem({ apiKey, catalogue, selected, onClick }: {
                     {scopeBrief(t, groupKeyScopes(apiKey.scopes, catalogue))}
                 </Typography>
             </div>
-        </div>
+        </button>
     );
 }
 

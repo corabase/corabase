@@ -17,6 +17,7 @@ import {
     TableIcon,
     Typography
 } from "@corabase/ui";
+import { coveringButton } from "../../utils/covering_button";
 import type { TableInfo } from "./sql_editor_types";
 import { tableStatementTemplates } from "../../utils/sql_utils";
 import { ErrorView, useTranslation } from "@corabase/app";
@@ -61,14 +62,16 @@ export const SchemaBrowser = ({
                     </div>
                 ) : Object.entries(schemas).map(([schemaName, tables]) => (
                     <div key={schemaName} className="mb-2">
-                        <div
-                            className="flex items-center p-1 cursor-pointer hover:bg-surface-hover rounded transition-colors"
+                        <button
+                            type="button"
+                            aria-expanded={!!expandedSchemas[schemaName]}
+                            className="w-full text-left flex items-center p-1 cursor-pointer hover:bg-surface-hover rounded transition-colors"
                             onClick={() => setExpandedSchemas(prev => ({ ...prev,
 [schemaName]: !prev[schemaName] }))}
                         >
                             <ChevronRightIcon size={12} className={cls("mr-1 shrink-0 transition-transform", expandedSchemas[schemaName] ? "rotate-90" : "")}/>
                             <Typography variant="body2" className="text-text-primary dark:text-text-primary-dark font-medium text-xs truncate flex-grow">{schemaName}</Typography>
-                        </div>
+                        </button>
 
                         {expandedSchemas[schemaName] && (
                             <div className="ml-3 mt-1 space-y-1">
@@ -76,12 +79,18 @@ export const SchemaBrowser = ({
                                     <div key={table.tableName}>
                                         <div
                                             className="flex items-center p-1 cursor-pointer hover:bg-surface-hover rounded transition-colors group relative"
-                                            onClick={() => setExpandedTables(prev => ({ ...prev,
-[`${schemaName}.${table.tableName}`]: !prev[`${schemaName}.${table.tableName}`] }))}
                                         >
                                             <ChevronRightIcon size={12} className={cls("mr-1 shrink-0 transition-transform", expandedTables[`${schemaName}.${table.tableName}`] ? "rotate-90" : "")}/>
                                             <TableIcon size={14} className="mr-1 shrink-0 text-text-disabled dark:text-text-disabled-dark"/>
-                                            <Typography variant="body2" className="text-text-secondary dark:text-text-secondary-dark text-xs truncate flex-1 min-w-0">{table.tableName}</Typography>
+                                            <button
+                                                type="button"
+                                                aria-expanded={!!expandedTables[`${schemaName}.${table.tableName}`]}
+                                                className={cls(coveringButton, "flex-1 min-w-0 text-left cursor-pointer")}
+                                                onClick={() => setExpandedTables(prev => ({ ...prev,
+[`${schemaName}.${table.tableName}`]: !prev[`${schemaName}.${table.tableName}`] }))}
+                                            >
+                                                <Typography variant="body2" className="text-text-secondary dark:text-text-secondary-dark text-xs truncate">{table.tableName}</Typography>
+                                            </button>
 
                                             <div className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100 absolute right-1 items-center bg-surface-raised px-1 gap-1 rounded transition-opacity">
                                                 <IconButton aria-label={t("copy_table_name")}

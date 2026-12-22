@@ -127,7 +127,9 @@ describe("a key's detail", () => {
         listKeys.mockResolvedValue({ keys: [serviceKey({ roles: ["admin"] })] });
         render(<ApiKeysView/>);
 
-        fireEvent.click(await screen.findByText("Nightly export"));
+        const row = await screen.findByRole("button", { name: /Nightly export/ });
+        fireEvent.click(row);
+        expect(row.getAttribute("aria-current")).toBe("true");
 
         expect(await screen.findByText(en.studio_api_keys_admin_bypasses_rls!)).toBeTruthy();
     });

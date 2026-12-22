@@ -65,7 +65,9 @@ beforeEach(() => {
 async function runNow() {
     listJobs.mockResolvedValue({ jobs: [nightly] });
     render(<CronJobsView/>);
-    fireEvent.click(await screen.findByText("Nightly sync"));
+    const row = await screen.findByRole("button", { name: /Nightly sync/ });
+    fireEvent.click(row);
+    expect(row.getAttribute("aria-current")).toBe("true");
     fireEvent.click(await screen.findByText("Run now"));
     await waitFor(() => expect(openSnackbar).toHaveBeenCalled());
 }

@@ -4,6 +4,7 @@ import { Chip, cls, defaultBorderMixin, HeartIcon, IconButton, iconSize, SearchB
 import { useTranslation } from "@corabase/app";
 import { SchemaBrowser } from "./SchemaBrowser";
 import type { TableInfo } from "./sql_editor_types";
+import { coveringButton } from "../../utils/covering_button";
 
 /** Who sees a snippet the project keeps: its owner, or everyone who opens the console. */
 export type SnippetVisibility = "personal" | "team";
@@ -42,12 +43,13 @@ function SnippetCard({ snippet, onSelect, onDelete, onToggleFavorite }: {
     const { t } = useTranslation();
     return (
         <div
-            className={cls("group p-2 rounded-lg border bg-surface-card hover:bg-surface-card-hover transition-colors cursor-pointer flex items-start gap-1", defaultBorderMixin)}
-            onClick={() => onSelect(snippet.sql)}
+            className={cls("group p-2 rounded-lg border bg-surface-card hover:bg-surface-card-hover transition-colors cursor-pointer relative flex items-start gap-1", defaultBorderMixin)}
         >
             <div className="min-w-0 flex-grow">
                 <div className="flex items-center gap-1.5 min-w-0">
-                    <Typography variant="body2" className="font-medium text-[13px] truncate">{snippet.name}</Typography>
+                    <button type="button" className={cls(coveringButton, "min-w-0 text-left")} onClick={() => onSelect(snippet.sql)}>
+                        <Typography variant="body2" className="font-medium text-[13px] truncate">{snippet.name}</Typography>
+                    </button>
                     {snippet.visibility === "team" && (
                         <Chip size="smallest" className="shrink-0">{t("studio_sql_snippet_team")}</Chip>
                     )}
@@ -58,10 +60,8 @@ function SnippetCard({ snippet, onSelect, onDelete, onToggleFavorite }: {
                 <IconButton
                     aria-label={snippet.isFavorite ? t("studio_sql_remove_from_favorites") : t("studio_sql_add_to_favorites")}
                     size="smallest"
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleFavorite(snippet);
-                    }}
+                    className="relative"
+                    onClick={() => onToggleFavorite(snippet)}
                 >
                     <HeartIcon size={iconSize.smallest} fill={snippet.isFavorite ? "currentColor" : "none"} className={snippet.isFavorite ? "text-red-500" : "text-text-disabled dark:text-text-disabled-dark"}/>
                 </IconButton>
@@ -69,11 +69,8 @@ function SnippetCard({ snippet, onSelect, onDelete, onToggleFavorite }: {
             <IconButton
                 aria-label={t("studio_sql_sidebar_delete_snippet")}
                 size="smallest"
-                className="text-text-disabled dark:text-text-disabled-dark hover:text-red-500"
-                onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(snippet.id);
-                }}
+                className="relative text-text-disabled dark:text-text-disabled-dark hover:text-red-500"
+                onClick={() => onDelete(snippet.id)}
             >
                 <Trash2Icon size={iconSize.smallest}/>
             </IconButton>
@@ -196,14 +193,15 @@ export const SQLEditorSidebar = ({
                                 </div>
                             ) : (
                                 matchingHistory.map((sql, i) => (
-                                    <div
+                                    <button
                                         key={i}
-                                        className="p-2 py-1.5 rounded hover:bg-surface-hover cursor-pointer group transition-colors flex items-start"
+                                        type="button"
+                                        className="w-full text-left p-2 py-1.5 rounded hover:bg-surface-hover cursor-pointer group transition-colors flex items-start"
                                         onClick={() => onSelectSnippet(sql)}
                                     >
                                         <svg className="w-3 h-3 mt-1 mr-2 text-text-disabled dark:text-text-disabled-dark group-hover:text-primary transition-colors flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                                         <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark group-hover:text-text-primary dark:group-hover:text-text-primary-dark text-xs line-clamp-2 leading-tight flex-grow">{sql}</Typography>
-                                    </div>
+                                    </button>
                                 ))
                             )}
                         </div>

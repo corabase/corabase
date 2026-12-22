@@ -20,6 +20,7 @@ import {
     Trash2Icon,
     Typography
 } from "@corabase/ui";
+import { coveringButton } from "../../utils/covering_button";
 
 export interface JSSnippet {
     id: string;
@@ -171,10 +172,11 @@ export const JSEditorSidebar = ({
                         </div>
                         <div className="flex-grow overflow-y-auto p-2 space-y-2 no-scrollbar">
                             {quickReference(t).map((ref, i) => (
-                                <div
+                                <button
                                     key={i}
+                                    type="button"
                                     className={cls(
-                                        "group p-2.5 rounded-lg border hover:border-primary/40 dark:hover:border-primary/40",
+                                        "block w-full text-left group p-2.5 rounded-lg border hover:border-primary/40 dark:hover:border-primary/40",
                                         "bg-surface-card transition-all cursor-pointer",
                                         defaultBorderMixin
                                     )}
@@ -189,7 +191,7 @@ export const JSEditorSidebar = ({
                                     <Typography variant="caption" className="text-text-disabled dark:text-text-disabled-dark text-xs leading-tight">
                                         {ref.description}
                                     </Typography>
-                                </div>
+                                </button>
                             ))}
                         </div>
                     </div>
@@ -263,16 +265,17 @@ export const JSEditorSidebar = ({
                                 </div>
                             ) : (
                                 [...history].reverse().map((code, i) => (
-                                    <div
+                                    <button
                                         key={i}
-                                        className="p-2 py-1.5 rounded hover:bg-surface-hover cursor-pointer group transition-colors flex items-start"
+                                        type="button"
+                                        className="w-full text-left p-2 py-1.5 rounded hover:bg-surface-hover cursor-pointer group transition-colors flex items-start"
                                         onClick={() => onSelectSnippet(code)}
                                     >
                                         <ClockIcon size={12} className="mt-1 mr-2 text-text-disabled dark:text-text-disabled-dark group-hover:text-primary transition-colors flex-shrink-0"/>
                                         <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark group-hover:text-text-primary dark:group-hover:text-text-primary-dark text-xs line-clamp-2 leading-tight flex-grow font-mono">
                                             {code.length > 120 ? code.substring(0, 120) + "…" : code}
                                         </Typography>
-                                    </div>
+                                    </button>
                                 ))
                             )}
                         </div>
@@ -293,19 +296,24 @@ function CollectionItem({ collection, onInsertCode }: { collection: TableInfo; o
         <div>
             <div
                 className="flex items-center p-1 cursor-pointer hover:bg-surface-hover rounded transition-colors group relative"
-                onClick={() => setExpanded(!expanded)}
             >
                 <ChevronRightIcon size={12} className={cls("mr-1 shrink-0 transition-transform", expanded && "rotate-90")}/>
                 <DatabaseIcon size={14} className="mr-1 shrink-0 text-text-disabled dark:text-text-disabled-dark"/>
-                <Typography variant="body2" className="text-text-secondary dark:text-text-secondary-dark text-xs truncate flex-1 min-w-0">
-                    {collection.slug}
-                </Typography>
+                <button
+                    type="button"
+                    aria-expanded={expanded}
+                    className={cls(coveringButton, "flex-1 min-w-0 text-left cursor-pointer")}
+                    onClick={() => setExpanded(!expanded)}
+                >
+                    <Typography variant="body2" className="text-text-secondary dark:text-text-secondary-dark text-xs truncate">
+                        {collection.slug}
+                    </Typography>
+                </button>
                 <Tooltip title={t("studio_js_insert_find_snippet")}>
                     <IconButton aria-label={t("studio_js_insert_find_snippet")}
                         size="smallest"
-                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 text-text-disabled hover:text-primary transition-all"
-                        onClick={(e) => {
-                            e.stopPropagation();
+                        className="relative opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 text-text-disabled hover:text-primary transition-all"
+                        onClick={() => {
                             onInsertCode(`const result = await ${tableAccessExpression(collection)}.find({ limit: 20 });\nreturn result;`);
                         }}
                     >
@@ -316,14 +324,15 @@ function CollectionItem({ collection, onInsertCode }: { collection: TableInfo; o
             {expanded && collection.columns.length > 0 && (
                 <div className={cls("ml-5 mt-1 space-y-0.5 border-l", defaultBorderMixin)}>
                     {collection.columns.map(prop => (
-                        <div
+                        <button
                             key={prop}
-                            className="flex items-center p-1 pl-2 hover:bg-surface-hover rounded-r cursor-pointer transition-colors group/prop relative min-h-[28px]"
+                            type="button"
+                            className="w-full text-left flex items-center p-1 pl-2 hover:bg-surface-hover rounded-r cursor-pointer transition-colors group/prop relative min-h-[28px]"
                             onClick={() => onInsertCode(`"${prop}"`)}
                         >
                             <ColumnsIcon size={12} className="mr-1.5 shrink-0 text-text-disabled dark:text-text-disabled-dark"/>
                             <Typography variant="caption" className="text-text-primary dark:text-text-primary-dark text-xs truncate flex-grow font-mono">{prop}</Typography>
-                        </div>
+                        </button>
                     ))}
                 </div>
             )}
@@ -336,21 +345,19 @@ function SnippetItem({ snippet, onSelect, onDelete }: { snippet: JSSnippet; onSe
     return (
         <div
             className={cls("group p-2 rounded border hover:border-hairline-strong bg-surface-card transition-all cursor-pointer relative", defaultBorderMixin)}
-            onClick={() => onSelect(snippet.code)}
         >
-            <Typography variant="body2" className="text-text-primary dark:text-text-primary-dark font-medium text-[13px] truncate pr-6">
-                {snippet.name}
-            </Typography>
+            <button type="button" className={cls(coveringButton, "block w-full text-left cursor-pointer")} onClick={() => onSelect(snippet.code)}>
+                <Typography variant="body2" className="text-text-primary dark:text-text-primary-dark font-medium text-[13px] truncate pr-6">
+                    {snippet.name}
+                </Typography>
+            </button>
             <Typography variant="caption" className="text-text-secondary dark:text-text-secondary-dark text-xs block mt-1 truncate font-mono">
                 {snippet.code}
             </Typography>
             <IconButton aria-label={t("delete")}
                 size="smallest"
                 className="absolute right-1 top-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 text-text-disabled hover:text-red-500 transition-opacity"
-                onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(snippet.id);
-                }}
+                onClick={() => onDelete(snippet.id)}
             >
                 <Trash2Icon size={iconSize.smallest}/>
             </IconButton>
