@@ -21,17 +21,23 @@ export interface SliderProps {
     inverted?: boolean;
     form?: string;
     size?: "small" | "regular";
+    /** Names the slider. With several thumbs, the group they are in. */
+    "aria-label"?: string;
+    /** The id of the element whose text names it. */
+    "aria-labelledby"?: string;
 }
 
 function SliderThumb(props: {
     props: Omit<React.PropsWithoutRef<SliderProps>, "size" | "className">,
     index: number,
     hovered: boolean,
-    classes: string
+    classes: string,
+    names?: Pick<SliderProps, "aria-label" | "aria-labelledby">
 }) {
     return <TooltipPrimitive.Root open={props.hovered}>
         <TooltipPrimitive.Trigger asChild>
             <SliderPrimitive.Thumb
+                {...props.names}
                 className={cls({
                         "border-primary bg-primary outline-none": !props.props.disabled,
                         "border-surface-raised-hover bg-surface-raised-hover": props.props.disabled
@@ -61,6 +67,8 @@ const Slider = React.forwardRef<
 >(({
        className,
        size = "regular",
+       "aria-label": ariaLabel,
+       "aria-labelledby": ariaLabelledBy,
        ...props
    }, ref) => {
     const [hovered, setHovered] = React.useState(false);
@@ -69,6 +77,14 @@ const Slider = React.forwardRef<
         size === "small"
             ? "h-4 w-4" // Smaller size for the thumb
             : "h-6 w-6"; // Default size
+
+    const values = props.value ?? props.defaultValue ?? [0];
+    // The thumb is the slider: it has the role and takes the focus, so it is
+    // what has to be named. Of several, each keeps the name Radix gives it by
+    // position ("Minimum"), inside a group with the caller's.
+    const names = { "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy };
+    const single = values.length === 1;
+    const named = ariaLabel !== undefined || ariaLabelledBy !== undefined;
 
     return (
         <TooltipPrimitive.Provider delayDuration={200}>
@@ -81,6 +97,7 @@ const Slider = React.forwardRef<
                     className
                 )}
                 {...props}
+                {...(named && !single ? { role: "group", ...names } : undefined)}
             >
                 <SliderPrimitive.Track
                     style={{ height: size === "small" ? 4 : 8 }}
@@ -94,11 +111,12 @@ const Slider = React.forwardRef<
                     />
                 </SliderPrimitive.Track>
 
-                {(props.value ?? props.defaultValue ?? [0]).map((_, index) => <SliderThumb
+                {values.map((_, index) => <SliderThumb
                     key={index}
                     index={index}
                     props={props}
                     hovered={hovered}
+                    names={named && single ? names : undefined}
                     classes={thumbSizeClasses}/>)}
             </SliderPrimitive.Root>
         </TooltipPrimitive.Provider>
