@@ -684,10 +684,19 @@ export class RelationWriteService {
                 );
             }
 
-            // Now set the FK on the target row
-            await tx.update(targetTable)
+            // Now set the FK on the target row. With no row to set it on, the
+            // refusal undoes the unlinking above.
+            const linked = await tx.update(targetTable)
                 .set({ [targetFKColName]: parentFKValue })
-                .where(and(named, visible));
+                .where(and(named, visible))
+                .returning({ linked: sql`1` });
+            if (linked.length === 0) {
+                throw await explainZeroRowWrite(
+                    tx, targetTable, visible ? [named, visible] : [named],
+                    `Not allowed to link '${target.slug}' row '${newTargetId}' as '${label}'.`,
+                    `No '${target.slug}' row '${newTargetId}' to link as '${label}'.`
+                );
+            }
         }
     }
 

@@ -125,13 +125,15 @@ const authorOf = async () =>
 
 describe("a one-to-one via write", () => {
     it("does not take a row the caller's scope hides", async () => {
-        await driverOver(db, TENANT_USER).save({ path: "posts", id: 1, values: { profile: 3 }, status: "existing" });
-        expect((await authorOf())["other-b"]).toBe(2);
+        await expect(driverOver(db, TENANT_USER).save({ path: "posts", id: 1, values: { profile: 3 }, status: "existing" }))
+            .rejects.toMatchObject({ statusCode: 404 });
+        expect(await authorOf()).toEqual({ "free-a": null, "trashed-a": 2, "other-b": 2, "hidden-b": 1 });
     });
 
     it("does not take a trashed row", async () => {
-        await driverOver(db, TENANT_USER).save({ path: "posts", id: 1, values: { profile: 2 }, status: "existing" });
-        expect((await authorOf())["trashed-a"]).toBe(2);
+        await expect(driverOver(db, TENANT_USER).save({ path: "posts", id: 1, values: { profile: 2 }, status: "existing" }))
+            .rejects.toMatchObject({ statusCode: 404 });
+        expect(await authorOf()).toEqual({ "free-a": null, "trashed-a": 2, "other-b": 2, "hidden-b": 1 });
     });
 
     it("links a visible row, detaching only the visible ones it replaces", async () => {
