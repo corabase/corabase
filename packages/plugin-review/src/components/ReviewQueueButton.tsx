@@ -11,7 +11,8 @@ import { ReviewQueueView } from "./ReviewQueueView";
  *
  * The count is read when the collection opens and again whenever the queue
  * reloads; it renders nothing for a collection the configuration does not
- * review.
+ * review. Inside an assistant's app it also renders nothing until the count
+ * is read: a server that does not offer the queue there has none to open.
  */
 export function ReviewQueueButton({ config, slug, name = slug }: {
     config: ReviewConfig;
@@ -48,7 +49,7 @@ limit: 1 }).then(result => result.total);
 
     const onCountChange = useCallback((value: number) => setCount(value), []);
 
-    if (!review) return null;
+    if (!review || (api.readOnly && count === undefined)) return null;
     return (
         <>
             <Button size="small" variant="text" color="neutral" onClick={() => setOpen(true)} data-testid="review-queue-button"

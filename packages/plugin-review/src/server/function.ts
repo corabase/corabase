@@ -27,7 +27,8 @@ import { createReviewService, type ReviewCaller, type RowReader } from "./servic
 import { createStagedChangeStore, isStagedChangeId, type SqlExecutor } from "./store";
 
 const DEFAULT_PAGE = 50;
-const MAX_PAGE = 100;
+/** The most changes one page of the queue holds. */
+export const MAX_PAGE = 100;
 const MAX_BATCH = 100;
 
 /** Options for {@link reviewFunction}. @group Review */
@@ -43,6 +44,17 @@ export interface ReviewFunctionOptions {
      * `corabase.dataAsAdmin` of the backend serving the request.
      */
     rows?: RowReader;
+}
+
+/** Options for `reviewTools()`. @group Review */
+export interface ReviewToolsOptions extends ReviewFunctionOptions {
+    /**
+     * Where the admin panel is, as an absolute URL with its path
+     * (`https://example.com/admin`): the queue an assistant's app shows is
+     * read-only, and links there to decide. Defaults to `FRONTEND_URL`, the
+     * base of the links this backend emails. With neither, no link is shown.
+     */
+    panelUrl?: string;
 }
 
 type ReviewContext = Context<HonoEnv>;

@@ -2,8 +2,9 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SnackbarProvider } from "notistack";
-import { ApiConfigProvider, AuthControllerContext } from "@corabase/app";
+import { ApiConfigProvider, AuthControllerContext, setCorabaseEmbedHost, type CorabaseEmbedHost } from "@corabase/app";
 import type { AuthController } from "@corabase/cms-types";
+import { ReviewQueueButton } from "../src/components/ReviewQueueButton";
 import { ReviewQueueView } from "../src/components/ReviewQueueView";
 import { formatReviewValue } from "../src/components/StagedChangeDiff";
 import type { ReviewConfig, StagedChange } from "../src/config";
@@ -362,6 +363,107 @@ hidden_fields: ["margin"] };
         await waitFor(() => expect(items()).toHaveLength(0));
         expect(calls.filter(call => call.method === "PATCH").at(-1)?.body).toEqual({ status: "rejected" });
         expect(screen.getByText("Nothing is waiting for review.")).toBeTruthy();
+    });
+
+    describe("inside an assistant's app", () => {
+        const PANEL = "https://shop.test/admin/c/orders";
+        let tools: { name: string; args: Record<string, unknown> }[];
+        let opened: string[];
+
+        /** The host of an MCP App view: tools and links in place of a network. */
+        const embed = (overrides: Partial<CorabaseEmbedHost> = {}) => {
+            // Only what the queue reads of the host.
+            const host: Partial<CorabaseEmbedHost> = {
+                callTool: async (name, args) => {
+                    tools.push({ name,
+args });
+                    const offset = typeof args.offset === "number" ? args.offset : 0;
+                    const limit = typeof args.limit === "number" ? args.limit : 20;
+                    return { data: pending.slice(offset, offset + limit),
+meta: { total: pending.length,
+limit,
+offset,
+hasMore: offset + limit < pending.length },
+panel_url: PANEL };
+                },
+                openLink: async url => {
+                    opened.push(url);
+                },
+                ...overrides
+            };
+            act(() => setCorabaseEmbedHost(host as CorabaseEmbedHost));
+        };
+
+        beforeEach(() => {
+            tools = [];
+            opened = [];
+        });
+        afterEach(() => act(() => setCorabaseEmbedHost(undefined)));
+
+        it("shows the queue through the server's tool, with nothing to decide it with", async () => {
+            embed();
+            renderQueue("orders");
+            await waitFor(() => expect(items()).toHaveLength(3));
+
+            expect(tools).toEqual([{ name: "list_review_queue",
+args: { table: "orders",
+limit: 100 } }]);
+            expect(calls).toEqual([]);
+            expect(within(items()[0]).getByText("Customer asked for an upgrade")).toBeTruthy();
+            expect(screen.queryAllByRole("checkbox")).toEqual([]);
+            expect(screen.queryAllByRole("textbox")).toEqual([]);
+            expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(["Reload", "Open the admin panel"]);
+
+            // The keys that decide do nothing; the ones that move still do.
+            const list = screen.getByTestId("review-queue");
+            for (const key of ["a", "r", " "]) fireEvent.keyDown(list, { key });
+            fireEvent.keyDown(list, { key: "j" });
+            expect(items()[1].getAttribute("aria-current")).toBe("true");
+            expect(calls).toEqual([]);
+            expect(tools).toHaveLength(1);
+        });
+
+        it("opens the panel through the host, and shows the address when the host does not", async () => {
+            embed();
+            const { unmount } = renderQueue("orders");
+            fireEvent.click(await screen.findByRole("button", { name: "Open the admin panel" }));
+            expect(opened).toEqual([PANEL]);
+            unmount();
+
+            embed({ openLink: () => Promise.reject(new Error("refused")) });
+            renderQueue("orders");
+            fireEvent.click(await screen.findByRole("button", { name: "Open the admin panel" }));
+            expect(await screen.findByText(PANEL)).toBeTruthy();
+        });
+
+        it("reads a state-field queue through the view's data, and only shows it", async () => {
+            const read = jest.fn(async (_props: unknown) => rows);
+            const driver: Partial<CorabaseEmbedHost["dataDriver"]> = { fetchCollection: read as CorabaseEmbedHost["dataDriver"]["fetchCollection"],
+count: async () => 2 };
+            embed({ dataDriver: driver as CorabaseEmbedHost["dataDriver"] });
+            renderQueue("posts");
+            await waitFor(() => expect(items()).toHaveLength(2));
+            expect(read).toHaveBeenCalledWith({ path: "posts",
+filter: { status: ["==", "draft"] },
+limit: 100 });
+            expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+            expect(calls).toEqual([]);
+        });
+
+        it("offers no button where the server has no queue to read", async () => {
+            const button = () => screen.queryByTestId("review-queue-button");
+            const view = <SnackbarProvider><ReviewQueueButton config={config} slug="orders"/></SnackbarProvider>;
+            const refused = jest.fn(() => Promise.reject(new Error("Unknown tool: list_review_queue")));
+            embed({ callTool: refused });
+            const { unmount } = render(view);
+            await waitFor(() => expect(refused).toHaveBeenCalled());
+            expect(button()).toBeNull();
+            unmount();
+
+            embed();
+            render(view);
+            await waitFor(() => expect(button()?.textContent).toBe("Review queue (3)"));
+        });
     });
 });
 

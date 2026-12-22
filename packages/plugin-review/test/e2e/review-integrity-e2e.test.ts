@@ -10,6 +10,8 @@
  * - An insert is written under the id it is shown with.
  * - A change is compared with its row on every field it sets: a masked column
  *   and a to-many relation too, and whatever an `afterRead` hook shows whom.
+ * - An assistant is shown the queue as the person it works for is, and has no
+ *   way to decide it.
  * - A pending insert is listed to those whose policies would show them the row.
  *
  * Requires Docker.
@@ -25,7 +27,7 @@ import { startPgContainer, stopPgContainer, type PgContainer } from "../../../se
 import { createPostgresAdapter } from "../../../server-postgres/src/PostgresAdapter.js";
 import { createPostgresDatabaseConnection } from "../../../server-postgres/src/connection.js";
 import { initializeCorabaseBackend, _resetCorabaseMock } from "../../../server/src/index.js";
-import { generateAccessToken } from "../../../server/src/auth/jwt.js";
+import { generateAccessToken, generateMcpAccessToken } from "../../../server/src/auth/jwt.js";
 import type { HonoEnv } from "../../../server/src/api/types.js";
 import type { AuthRepository } from "../../../server/src/auth/interfaces.js";
 import { createStagedChangeStore, reviewFunction, reviewTools, type ReviewConfig, type StagedChange, type StagedTableReview } from "../../src/server/index.js";
@@ -114,7 +116,7 @@ describe("what a review rests on (E2E)", () => {
             database: createPostgresAdapter({ connection: connection.db, connectionString: container.connectionString }),
             auth: { jwtSecret: JWT_SECRET },
             surfaces: { mcp: true },
-            mcp: { extraTools: reviewTools(review) },
+            mcp: { extraTools: reviewTools(review, { panelUrl: "https://shop.test/admin/" }) },
             functions: { review: reviewFunction(review) }
         });
         stop = async () => {
@@ -444,6 +446,67 @@ describe("what a review rests on (E2E)", () => {
             expect(proposed.failed, proposed.text).toBe(false);
             expect((await tool("list_proposed_changes", {})).text).toContain("Expired");
             expect(await listed(token.finance, "docs")).toHaveLength(1);
+        });
+    });
+
+    describe("the queue in an assistant's app", () => {
+        /** A person's connection from an assistant, as the consent page grants it. */
+        const connect = async (role: string, scope: string) => {
+            const bearer = await generateMcpAccessToken({
+                uid: uid[role], roles: [role], scope, clientId: "claude",
+                aud: "http://review.test/mcp", iss: "http://review.test"
+            }, 600);
+            return async (method: string, params: Record<string, unknown>) => {
+                const { json } = await call("/mcp", bearer, { method: "POST", body: { jsonrpc: "2.0", id: 1, method, params } });
+                const { result } = json as { result?: { isError?: boolean; tools?: { name: string }[]; content?: { text: string }[]; structuredContent?: unknown } };
+                if (!result) throw new Error(JSON.stringify(json));
+                return result;
+            };
+        };
+        const queue = (rpc: Awaited<ReturnType<typeof connect>>, args: Record<string, unknown> = { table: "docs" }) =>
+            rpc("tools/call", { name: "list_review_queue", arguments: args });
+
+        it("is what the panel shows the same person: their rows, their columns", async () => {
+            await propose({ collection: "docs", operation: "update", recordId: DOC, data: { iban: "DE009999", title: "Lease 2" }, reason: "New bank" });
+            for (const role of ["ops", "finance"]) {
+                const shown = (await queue(await connect(role, "data:read"))).structuredContent as { data: StagedChange[]; panel_url?: string };
+                expect(shown.data).toEqual(await listed(token[role], "docs"));
+                expect(shown.data).toHaveLength(1);
+                expect(shown.panel_url).toBe("https://shop.test/admin/c/docs");
+            }
+            // The masked column is masked here too.
+            expect(JSON.stringify(await queue(await connect("ops", "data:read")))).not.toContain("DE009999");
+        });
+
+        it("is empty to somebody who neither reviews nor proposed, and refused without a grant to read", async () => {
+            await propose({ collection: "docs", operation: "update", recordId: DOC, data: { title: "Lease 2" } });
+            expect((await queue(await connect("agent", "data:read"))).structuredContent).toMatchObject({ data: [], meta: { total: 0 } });
+            const names = async (scope: string) => (await (await connect("ops", scope))("tools/list", {})).tools?.map(tool => tool.name) ?? [];
+            expect(await names("data:stage")).not.toContain("list_review_queue");
+            expect(await names("data:read")).toContain("list_review_queue");
+        });
+
+        it("pages, and refuses a page it does not serve", async () => {
+            for (const title of ["a", "b", "c"]) await propose({ collection: "docs", operation: "update", recordId: DOC, data: { title } });
+            const rpc = await connect("ops", "data:read");
+            const page = (await queue(rpc, { table: "docs", limit: 2, offset: 2 })).structuredContent as { data: StagedChange[] };
+            expect(page).toMatchObject({ meta: { total: 3, limit: 2, offset: 2, hasMore: false } });
+            expect(page.data).toHaveLength(1);
+            for (const args of [{ table: "docs", limit: 101 }, { table: "docs", offset: -1 }, { table: "docs", limit: "2" }, { table: "members" }]) {
+                expect((await queue(rpc, args)).isError, JSON.stringify(args)).toBe(true);
+            }
+        });
+
+        it("offers no tool that decides, and a person's MCP token does not decide over HTTP either", async () => {
+            const change = await propose({ collection: "docs", operation: "update", recordId: DOC, data: { title: "Lease 2" } });
+            const all = "data:read data:write data:delete data:stage";
+            const names = (await (await connect("ops", all))("tools/list", {})).tools?.map(tool => tool.name) ?? [];
+            expect(names.filter(name => /approve|reject|decide/.test(name))).toEqual([]);
+            const bearer = await generateMcpAccessToken({
+                uid: uid.ops, roles: ["ops"], scope: all, clientId: "claude", aud: "http://review.test/mcp", iss: "http://review.test"
+            }, 600);
+            expect((await approve(change.id, bearer)).status).toBeGreaterThanOrEqual(400);
+            expect(await listed(token.ops, "docs")).toHaveLength(1);
         });
     });
 });

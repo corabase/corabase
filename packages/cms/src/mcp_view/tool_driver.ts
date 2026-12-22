@@ -298,9 +298,7 @@ export function createToolDriver(options: ToolDriverOptions): ToolDriver {
     let readsQueued = false;
 
     const call = async (action: ToolAction, args: Record<string, unknown>): Promise<unknown> => {
-        const result = await callTool(action.tool, { ...action.arguments, ...args });
-        if (result.isError) throw new Error(textOf(result) ?? "The server refused this call.");
-        return result.structuredContent ?? parseText(result);
+        return answerOf(await callTool(action.tool, { ...action.arguments, ...args }));
     };
 
     /**
@@ -827,6 +825,12 @@ function parseText(result: ToolResult): unknown {
     } catch {
         return undefined;
     }
+}
+
+/** What a tool answered: its structured result, or the JSON of its text. A refusal throws the server's reason. */
+export function answerOf(result: ToolResult): unknown {
+    if (result.isError) throw new Error(textOf(result) ?? "The server refused this call.");
+    return result.structuredContent ?? parseText(result);
 }
 
 export function textOf(result: ToolResult): string | undefined {

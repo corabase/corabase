@@ -15,7 +15,8 @@
  *  - `ui/update-model-context`, to tell the model what the person did here;
  *  - `ui/notifications/size-changed`, so the host sizes the iframe to fit;
  *  - `ui/request-display-mode`, to open the view fullscreen where the host
- *    offers it.
+ *    offers it;
+ *  - `ui/open-link`, to open an address in the person's browser.
  */
 
 export const APPS_PROTOCOL_VERSION = "2026-01-26";
@@ -62,6 +63,8 @@ export interface ViewBridge {
     updateModelContext(text: string): Promise<void>;
     requestDisplayMode(mode: DisplayMode): Promise<DisplayMode | undefined>;
     sizeChanged(height: number): void;
+    /** Open an address outside the view. Absent where the channel has no way to. */
+    openLink?(url: string): Promise<void>;
 }
 
 /** The host end of the channel: the parent window, in a host. */
@@ -152,6 +155,15 @@ export class McpAppBridge implements ViewBridge {
     async requestDisplayMode(mode: DisplayMode): Promise<DisplayMode | undefined> {
         const result = await this.request("ui/request-display-mode", { mode });
         return isRecord(result) && isDisplayMode(result.mode) ? result.mode : undefined;
+    }
+
+    /**
+     * Ask the host to open `url` in the person's browser: the sandbox lets
+     * this frame open nothing. The host may ask them, and may refuse.
+     */
+    async openLink(url: string): Promise<void> {
+        const result = await this.request("ui/open-link", { url });
+        if (isRecord(result) && result.isError === true) throw new Error("The host did not open the link.");
     }
 
     /** The document's height, for the host to size the iframe to. Sent when it changes. */

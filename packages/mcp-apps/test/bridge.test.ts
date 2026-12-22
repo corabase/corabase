@@ -160,5 +160,18 @@ describe("display modes", () => {
         answer({ mode: "fullscreen" });
         await expect(switching).resolves.toBe("fullscreen");
     });
+
+    it("asks the host to open a link, and says when it did not", async () => {
+        const bridge = new McpAppBridge(host);
+        await connected(bridge);
+        const opening = bridge.openLink("https://shop.test/admin");
+        expect(sent.at(-1)).toEqual(expect.objectContaining({ method: "ui/open-link", params: { url: "https://shop.test/admin" } }));
+        answer({});
+        await expect(opening).resolves.toBeUndefined();
+
+        const refused = bridge.openLink("https://shop.test/admin");
+        answer({ isError: true });
+        await expect(refused).rejects.toThrow("did not open");
+    });
 });
 

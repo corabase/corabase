@@ -8,7 +8,7 @@ The package is private: it is not on npm yet.
 | Entry | Loaded by | What it holds |
 |---|---|---|
 | `@corabase/plugin-review/config` | `backend/schema` table files, the function, the panel | `ReviewConfig`, `reviewRls()`, the config checks, `diffStagedChange()` |
-| `@corabase/plugin-review/server` | a function file, `mcp.extraTools` | `reviewFunction()`: propose, list, approve, reject. `reviewTools()`: the same proposals over MCP |
+| `@corabase/plugin-review/server` | a function file, `mcp.extraTools` | `reviewFunction()`: propose, list, approve, reject. `reviewTools()`: the same proposals over MCP, and the queue to read |
 | `@corabase/plugin-review` | the admin panel | `useReviewPlugin()` — the review queue |
 
 ```ts

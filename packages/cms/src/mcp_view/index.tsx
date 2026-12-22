@@ -38,7 +38,7 @@ import type { AdminCollection, AuthController } from "@corabase/cms-types";
 import type { SecurityOperation, SecurityRule, User } from "@corabase/types";
 import { Alert } from "@corabase/ui";
 import { McpAppBridge, type HostContext, type ToolResult, type ViewBridge } from "./bridge";
-import { createToolDriver, describeChanges, describeRefusal, needsConfirmation, type ToolDriver, type ViewChange, type WriteFailure, type WriteIntent } from "./tool_driver";
+import { answerOf, createToolDriver, describeChanges, describeRefusal, needsConfirmation, type ToolDriver, type ViewChange, type WriteFailure, type WriteIntent } from "./tool_driver";
 import { findCollection, parseResult, type Screen, type TableGrant } from "./payload";
 import { collectionsFromTables } from "../tables";
 import { describeAppError, type AppError } from "./code_app";
@@ -157,6 +157,8 @@ function embedHost(bridge: ViewBridge, screen: Screen): CorabaseEmbedHost {
             drawn = narrowCollections(collections, screen.grants);
             return [...drawn];
         },
+        callTool: async (name, args) => answerOf(await bridge.callTool(name, args)),
+        ...(bridge.openLink && { openLink: (url: string) => bridge.openLink?.(url) ?? Promise.reject(new Error("This view cannot open links.")) }),
         renderCms: () => (
             <McpScreen
                 bridge={bridge}

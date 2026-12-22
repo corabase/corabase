@@ -183,6 +183,9 @@ export const STAGED_CHANGE_STATUSES: readonly StagedChangeStatus[] = ["pending",
 /** The function name used when {@link ReviewConfig.functionName} is unset. @group Review */
 export const DEFAULT_REVIEW_FUNCTION_NAME = "review";
 
+/** The MCP tool the queue reads through inside an assistant's app. @group Review */
+export const REVIEW_QUEUE_TOOL = "list_review_queue";
+
 /** Who proposed a change: a key, a signed-in person, or an assistant connected over MCP. @group Review */
 export type StagedChangeActorType = "api_key" | "user" | "mcp_client";
 

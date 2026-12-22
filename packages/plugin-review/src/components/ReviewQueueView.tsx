@@ -18,7 +18,7 @@ import {
 } from "@corabase/ui";
 import { AuthControllerContext, useSnackbarController } from "@corabase/app";
 import type { ReviewConfig, StagedChange, StagedChangeConflict, StagedChangeOperation, StagedTableReview, StateFieldReview } from "../config/types";
-import { useReviewApi, type ReviewApi, type ReviewRow } from "../hooks/useReviewApi";
+import { useReviewApi, type ReviewApi, type ReviewQueueAnswer, type ReviewRow } from "../hooks/useReviewApi";
 import { useReviewTranslation, type ReviewTranslationKey } from "../i18n";
 import { fieldRowMixin, formatReviewValue, StagedChangeDiff } from "./StagedChangeDiff";
 
@@ -82,7 +82,8 @@ export function ReviewQueueList({
     onDecide,
     onReload,
     allowReject,
-    page
+    page,
+    readOnly
 }: {
     items: ReviewQueueItem[];
     loading: boolean;
@@ -91,8 +92,11 @@ export function ReviewQueueList({
     onReload: () => void;
     allowReject: boolean;
     page?: ReviewQueuePage;
+    /** The queue is shown, not decided: what stands above the list in place of the controls. */
+    readOnly?: React.ReactNode;
 }) {
     const { t } = useReviewTranslation();
+    const deciding = readOnly === undefined;
     const [active, setActive] = useState(0);
     const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
     const [busy, setBusy] = useState(false);
@@ -179,6 +183,10 @@ export function ReviewQueueList({
                 event.preventDefault();
                 setActive(index => Math.max(index - 1, 0));
                 return;
+            default:
+        }
+        if (!deciding) return;
+        switch (event.key) {
             case " ":
                 if (!focused) return;
                 event.preventDefault();
@@ -195,7 +203,7 @@ export function ReviewQueueList({
                 return;
             default:
         }
-    }, [active, allowReject, decide, items, targets, toggle]);
+    }, [active, allowReject, decide, deciding, items, targets, toggle]);
 
     const approvable = items.filter(item => selected.has(item.id) && item.blocked === undefined).length;
     const allSelected = items.length > 0 && selected.size === items.length;
@@ -205,20 +213,22 @@ export function ReviewQueueList({
         <div className="flex flex-col h-full min-h-0 outline-none focus-visible:outline-none focus-visible:ring-0" ref={queue} tabIndex={0} onKeyDown={onKeyDown}
              aria-label={t("review_queue")} data-testid="review-queue">
             <div className="flex items-center gap-2 px-4 py-2">
-                <Checkbox
+                {deciding && <Checkbox
                     size="small"
                     checked={allSelected}
                     indeterminate={selected.size > 0 && !allSelected}
                     disabled={items.length === 0}
                     aria-label={t("review_select_all")}
-                    onCheckedChange={checked => setSelected(checked ? new Set(items.map(item => item.id)) : new Set())}/>
+                    onCheckedChange={checked => setSelected(checked ? new Set(items.map(item => item.id)) : new Set())}/>}
                 <Typography variant="caption" color="secondary" className="flex-grow truncate">
-                    {t("review_keyboard_hint")}
+                    {t(deciding ? "review_keyboard_hint" : "review_keyboard_hint_read_only")}
                 </Typography>
                 <Button size="small" variant="text" color="neutral" onClick={onReload} disabled={loading || busy}>
                     {t("review_reload")}
                 </Button>
             </div>
+
+            {readOnly && <div className="px-4 pb-2">{readOnly}</div>}
 
             <div className="flex-grow overflow-auto px-4 pt-1 pb-4 flex flex-col gap-2" role="list">
                 {loading && items.length === 0 && (
@@ -249,14 +259,14 @@ export function ReviewQueueList({
                                 "rounded-lg p-3 flex gap-3 scroll-my-1",
                                 isActive ? cardSelectedMixin : surfaceHoverMixin
                             )}>
-                            <div className="pt-0.5">
+                            {deciding && <div className="pt-0.5">
                                 <Checkbox size="small" checked={isSelected} aria-label={t("review_select_change")}
                                           onCheckedChange={() => toggle(item.id)}/>
-                            </div>
+                            </div>}
                             <div className="flex-grow min-w-0 flex flex-col gap-2">
                                 {item.header}
                                 {item.body}
-                                <div className="flex flex-wrap items-center gap-2">
+                                {deciding && <div className="flex flex-wrap items-center gap-2">
                                     <Button size="small" variant="outlined" color="neutral" disabled={busy || item.blocked !== undefined}
                                             onClick={() => void decide("approve", [item.id])}>
                                         {t("review_approve")}
@@ -270,14 +280,14 @@ export function ReviewQueueList({
                                     {item.blocked !== undefined && (
                                         <Typography variant="caption" color="secondary">{item.blocked}</Typography>
                                     )}
-                                </div>
+                                </div>}
                             </div>
                         </div>
                     );
                 })}
             </div>
 
-            <div className="flex flex-col gap-2 px-4 py-3 bg-surface-card">
+            {(deciding || (page && page.total > PAGE_SIZE)) && <div className="flex flex-col gap-2 px-4 py-3 bg-surface-card">
                 {page && page.total > PAGE_SIZE && (
                     <div className="flex items-center justify-end gap-1">
                         <Typography variant="caption" color="secondary" className="flex-grow">
@@ -295,8 +305,8 @@ total: page.total })}
                         </IconButton>
                     </div>
                 )}
-                <TextField size="small" value={note} onChange={event => setNote(event.target.value)}
-                           placeholder={t("review_note_placeholder")}/>
+                {deciding && <TextField size="small" value={note} onChange={event => setNote(event.target.value)}
+                           placeholder={t("review_note_placeholder")}/>}
                 {selected.size > 0 && (
                     <div className="flex gap-2 justify-end">
                         {allowReject && (
@@ -310,8 +320,31 @@ total: page.total })}
                         </Button>
                     </div>
                 )}
-            </div>
+            </div>}
         </div>
+    );
+}
+
+/**
+ * Said above a queue that is only shown: where its changes are decided, with
+ * a way there. An address the person's browser was not sent to is shown, to
+ * copy.
+ */
+function ReadOnlyNotice({ api, panelUrl }: { api: ReviewApi; panelUrl?: string }) {
+    const { t } = useReviewTranslation();
+    const [unopened, setUnopened] = useState(false);
+    const { openLink } = api;
+    return (
+        <Alert color="info" size="small" role={null} action={panelUrl && openLink && !unopened ? (
+            <Button size="small" variant="text" color="neutral" onClick={() => {
+                openLink(panelUrl).catch(() => setUnopened(true));
+            }}>
+                {t("review_open_panel")}
+            </Button>
+        ) : undefined}>
+            {t("review_read_only")}
+            {panelUrl && (!openLink || unopened) && <span className="block break-all select-all">{panelUrl}</span>}
+        </Alert>
     );
 }
 
@@ -432,7 +465,7 @@ function StagedChangesQueue({ api, slug, allowSelfApproval, onCountChange }: {
 status: "pending",
 limit: PAGE_SIZE,
 offset }), [api, offset, slug]);
-    const { value, loading, error, reload } = useLoader(load, { data: [],
+    const { value, loading, error, reload } = useLoader<ReviewQueueAnswer>(load, { data: [],
 meta: { total: 0,
 limit: 0,
 offset: 0,
@@ -460,7 +493,8 @@ hasMore: false } });
     const onDecide = useCallback((action: "approve" | "reject", ids: string[], note?: string) =>
         settle(action, async () => (await api.decide(action, ids, note)).length), [api, settle]);
     return <ReviewQueueList items={items} loading={loading} error={error} onDecide={onDecide} onReload={() => void reload()} allowReject
-                            page={{ offset, total: value.meta.total, onOffsetChange: setOffset }}/>;
+                            page={{ offset, total: value.meta.total, onOffsetChange: setOffset }}
+                            readOnly={api.readOnly ? <ReadOnlyNotice api={api} panelUrl={value.panelUrl}/> : undefined}/>;
 }
 
 /** The fields of a row worth showing a reviewer: everything but its id and its state. */
@@ -527,7 +561,8 @@ value: state });
             </Typography>
             <ReviewQueueList items={items} loading={loading} error={error} onDecide={onDecide}
                              onReload={() => void reload()} allowReject={review.rejectedValue !== undefined}
-                             page={{ offset, total: value.total, onOffsetChange: setOffset }}/>
+                             page={{ offset, total: value.total, onOffsetChange: setOffset }}
+                             readOnly={api.readOnly ? <ReadOnlyNotice api={api}/> : undefined}/>
         </div>
     );
 }
