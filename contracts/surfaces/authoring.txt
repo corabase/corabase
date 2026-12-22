@@ -2172,7 +2172,8 @@ DatabaseAdmin.planSchemaChange(options).sourceOnly?: boolean
 DatabaseAdmin.planSchemaReconcile?(tables: readonly CompiledTable[], options?: {…}): Promise<SchemaReconcilePlan>
 DatabaseAdmin.planSchemaReconcile(options).drop?: string[]
 DatabaseAdmin.poolStats?(): DatabasePoolStats[]
-DatabaseAdmin.probe?(timeoutMs: number): Promise<void>
+DatabaseAdmin.probe?(timeoutMs: number): Promise<void | {…}>
+DatabaseAdmin.probe().readOnly?: boolean
 DatabaseAdmin.runSqlScript?(sql: string, options?: {…}): Promise<SqlScriptResult>
 DatabaseAdmin.runSqlScript(options).database?: string
 DatabaseAdmin.runSqlScript(options).role?: string
