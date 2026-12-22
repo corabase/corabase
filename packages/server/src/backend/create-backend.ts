@@ -5303,6 +5303,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 server: shutdownOptions.server,
                 cronScheduler,
                 jobQueue,
+                webhooks: activeWebhookDispatcher,
                 rlsAudit,
                 authTokenSweep,
                 historyRetentionSweep,

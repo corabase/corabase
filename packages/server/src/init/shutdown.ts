@@ -14,6 +14,8 @@ interface ShutdownConfig {
     cronScheduler?: { stop(timeoutMs?: number): Promise<void> | void };
     /** Structural, for the same no-circular-imports reason as the backend below. */
     jobQueue?: { stop(timeoutMs?: number): Promise<void> };
+    /** The webhook deliveries held in memory; with a job queue there are none. */
+    webhooks?: { flush(timeoutMs?: number): Promise<boolean> };
     /** Structural, same reason. */
     rlsAudit?: { stop(): void };
     /** The expired-token sweep: its timer, and the tick it may have running. */
@@ -233,6 +235,23 @@ export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => 
                 }
             };
 
+            // The last steps, once nothing in this backend can write or send:
+            // the webhook deliveries still in memory — queued by the writes
+            // above, the last request's included, and gone with the process —
+            // then the email transport.
+            const finish = async (): Promise<void> => {
+                const flushBudget = Math.min(5_000, timeLeft() ?? 5_000);
+                if (await config.webhooks?.flush(flushBudget) === false) {
+                    logger.warn(
+                        `Some webhook deliveries did not finish within ${flushBudget}ms and are being dropped. ` +
+                        "With the job queue (`jobs`) they are rows, and the next process sends them."
+                    );
+                }
+                clearTimeout(forceTimer);
+                closeEmail();
+                resolve();
+            };
+
             (async () => {
                 logger.info("Shutting down Corabase Backend...");
 
@@ -333,10 +352,7 @@ export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => 
                 // a connection still serving a request is never touched.
                 const server = config.server;
                 if (!server) {
-                    clearTimeout(forceTimer);
-                    // 4. The email transport, once nothing in this backend can send.
-                    closeEmail();
-                    resolve();
+                    await finish();
                     return;
                 }
                 const sweepIdle = setInterval(() => server.closeIdleConnections?.(), 100);
@@ -351,12 +367,7 @@ export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => 
                     // cut off by the pool closing and `exit(0)`, unwarned.
                     // Every request has finished now; what remains of the
                     // budget is what this may spend.
-                    void drainWaitUntil(Math.min(5_000, timeLeft() ?? 5_000), true).then(() => {
-                        clearTimeout(forceTimer);
-                        // 4. The email transport, once no request can send.
-                        closeEmail();
-                        resolve();
-                    });
+                    void drainWaitUntil(Math.min(5_000, timeLeft() ?? 5_000), true).then(finish);
                 });
             })();
         });
