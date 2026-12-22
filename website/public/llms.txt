@@ -64,6 +64,7 @@
 - [Upgrading 0.13 to 0.14](https://corabase.dev/docs/upgrading/0-13-to-0-14.md): Every wire key becomes camelCase, anonymous sign-in becomes opt-in, and one package is removed.
 - [Upgrading 0.12 to 0.13](https://corabase.dev/docs/upgrading/0-12-to-0-13.md): The auth schema removal, the package renames, and the three ways access could be granted that you did not ask for.
 - [Compatibility](https://corabase.dev/docs/compatibility.md): What Corabase promises across versions and what it does not — the six versioned contracts, how each one fails, and what may still change in a minor.
+- [Compatibility gates](https://corabase.dev/docs/compatibility-gates.md): The tests that hold what Corabase promises across versions, what no test holds yet, and the steps for changing a versioned contract.
 - [Changelog](https://corabase.dev/docs/changelog.md): Every released change to Corabase — new features, fixes, and the breaking changes each version asks you to migrate.
 - [Backend only (headless)](https://corabase.dev/docs/getting-started/headless.md): Run Corabase as a headless Backend-as-a-Service over your own PostgreSQL — a REST API, auth, storage and realtime, with no admin panel and no backend/schema.
 - [Running on an existing or shared database](https://corabase.dev/docs/deployment/existing-database.md): Run Corabase on a PostgreSQL database it does not own — a cluster shared with other apps, a second Corabase project, Supabase, or a database a DBA locks down — with the rls settings, cora doctor --database and cora db request-role migrate.
