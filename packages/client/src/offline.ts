@@ -419,8 +419,9 @@ const isOutcomeUnknown = (error: unknown): boolean => {
  *
  * - `"unavailable"`: nothing. The server was not there to judge it, or was too
  *   busy to, and would have answered any other write the same.
- * - `"stopped"`: nothing, but something between here and the API may have
- *   objected to this write alone (a company's filter, say).
+ * - `"stopped"`: nothing, but others may fare better: something between here
+ *   and the API objected to it (a company's filter, say), or the server is not
+ *   set up for its table.
  * - `"signIn"`: that it takes somebody signed in.
  * - `"failing"`: the server failed over it. Maybe this once.
  * - `"refused"`: no.
@@ -429,6 +430,13 @@ type Verdict = "unavailable" | "stopped" | "signIn" | "failing" | "refused";
 
 /** Statuses a proxy answers over the size of the very request it was sent. */
 const TOO_LARGE = new Set([413, 414, 431]);
+
+/**
+ * A 500 over how the server is deployed: a database behind its code, a missing
+ * grant, a relation that does not resolve. Whoever runs it puts that right, and
+ * the write is then as good as any. A policy's refusal is a 403, not one of these.
+ */
+const SERVER_NOT_SET_UP = new Set(["DATABASE_SCHEMA_STALE", "SCHEMA_DRIFT", "DB_PERMISSION_DENIED", "RELATION_MISCONFIGURED"]);
 
 function verdictOn(error: unknown, signedOut: boolean): Verdict {
     // Not sent at all, or its token can be renewed later.
@@ -445,7 +453,8 @@ function verdictOn(error: unknown, signedOut: boolean): Verdict {
     // lasts. A 409 like a duplicate's, and nothing to do with this write.
     if (error.code === "READ_ONLY_TRANSACTION") return "unavailable";
     if (isRetryableError(error)) return "unavailable";
-    return error.status >= 500 ? "failing" : "refused";
+    if (error.status < 500) return "refused";
+    return error.code !== undefined && SERVER_NOT_SET_UP.has(error.code) ? "stopped" : "failing";
 }
 
 /**

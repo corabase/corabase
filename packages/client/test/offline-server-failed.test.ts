@@ -158,6 +158,24 @@ describe("a queued write the server fails over", () => {
         offline.dispose();
     });
 
+    it.each(["DATABASE_SCHEMA_STALE", "SCHEMA_DRIFT", "DB_PERMISSION_DENIED", "RELATION_MISCONFIGURED"])(
+        "never counts %s, which is about the server, and lets the other tables' writes go", async (code) => {
+            const { world, told, offline, failFor } = await queued(async (table) => {
+                for (const title of ["boom 1", "boom 2", "boom 3"]) await table("posts").create({ title });
+                await table("notes").create({ text: "fine" });
+            }, { maxRetries: 2 });
+            failFor((request) => request.includes("boom"), () => new CorabaseApiError("Not deployed right", { status: 500, code }));
+            for (let i = 0; i < 12; i++) await offline.sync();
+            expect(told).toEqual([]);
+            expect(world.rows("notes").size).toBe(1);
+            expect((await offline.api.pending()).map(({ attempts }) => attempts)).toEqual(Array(3).fill(undefined));
+
+            world.state.fault = undefined;
+            expect(await offline.sync()).toEqual({ flushed: 3, remaining: 0 });
+            offline.dispose();
+        }
+    );
+
     it("counts it when another queued write goes through, without a read to find out", async () => {
         const { world, told, offline, failFor } = await queued(async (table) => {
             await table("posts").create({ title: "boom" });

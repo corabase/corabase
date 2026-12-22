@@ -68,6 +68,8 @@ interface Write {
 /** Statuses that say nothing about a write, so none of them may be the end of a queued one. */
 const NOT_A_REFUSAL = new Set([0, 401, 408, 425, 429, 500, 502, 503, 504]);
 const crashed = () => new CorabaseApiError("Internal server error", { status: 500, code: "INTERNAL_ERROR" });
+/** The database is behind the code: reads are answered, and no write is. */
+const behind = () => new CorabaseApiError("Schema drift", { status: 500, code: "DATABASE_SCHEMA_STALE" });
 const signInNeeded = () => new CorabaseApiError("Sign in", { status: 401, code: "UNAUTHORIZED" });
 
 /** Who can be at the browser. Nobody signed in is one of them, with a queue like theirs. */
@@ -82,7 +84,7 @@ interface PlayOptions {
     people?: boolean;
     /** Now and then every tab is closed for a day, and the server forgets its keys. */
     days?: boolean;
-    /** For a while the server fails over everything: a bad deploy. Nothing else gets a 500 then. */
+    /** For a while the server fails over everything, or, every other time, over every write: a bad deploy. Nothing else gets a 500 then. */
     deploys?: boolean;
 }
 
@@ -173,6 +175,7 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
     world.state.answerGate = () => wait(below(40));
     let trouble = 0;
     let badDeploy = false;
+    let badDeploys = 0;
     /** The session the browser holds, which its tabs share. */
     let session: Person = people ? pick(PEOPLE) : undefined;
     /** Who the request going out now is sent as. */
@@ -197,7 +200,8 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
         if ((days || people) && !fromQueue) {
             for (const row of [request.data].flat() as (Row | undefined)[]) if (isTemporary(row?.parent)) heldTooLong.add(row?.uid);
         }
-        if (badDeploy) return crashed();
+        if (badDeploy && badDeploys % 2 === 1) return crashed();
+        if (badDeploy && !request.op.startsWith("find")) return behind();
         if (lockedOut.has(asking)) return signInNeeded();
         if (JSON.stringify(request.data ?? null).includes("\"bad\"")) return refused();
         if (!chance(trouble)) return undefined;
@@ -419,6 +423,7 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
     for (let step = 0; step < STEPS; step++) {
         if (deploys && chance(0.08)) {
             badDeploy = !badDeploy;
+            if (badDeploy) badDeploys++;
             continue;
         }
         if (people && chance(0.12)) {
