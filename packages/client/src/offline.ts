@@ -4325,6 +4325,7 @@ data: u.data as AnyRow })),
                 id: op.id,
                 data: { ...part },
                 queuedAt: op.queuedAt,
+                ...(op.schemaVersion !== undefined ? { schemaVersion: op.schemaVersion } : {}),
                 // The version the first edit was made against; the rest were
                 // made on top of it.
                 ...(index === 0 && op.ifMatch ? { ifMatch: op.ifMatch } : {}),
