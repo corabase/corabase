@@ -12,6 +12,7 @@ import {
     DialogActions,
     DialogContent,
     DialogTitle,
+    FilterChip,
     PencilIcon,
     IconButton,
     iconSize,
@@ -383,38 +384,38 @@ export function WebhooksView() {
                     />
                     <div className="flex flex-col gap-1.5">
                         <Typography variant="subtitle2">{t("studio_events")}</Typography>
-                        <div className="flex items-center gap-2">
+                        <div role="group" aria-label={t("studio_events")} className="flex items-center gap-2">
                             {WEBHOOK_EVENTS.map((ev) => (
-                                <Chip
+                                <FilterChip
                                     key={ev}
                                     size="small"
-                                    colorScheme={events.includes(ev) ? "purpleLight" : "grayLight"}
+                                    active={events.includes(ev)}
                                     onClick={() => toggleEvent(ev)}
                                 >
                                     {ev}
-                                </Chip>
+                                </FilterChip>
                             ))}
                         </div>
                     </div>
                     <div className="flex flex-col gap-1.5">
                         <Typography variant="subtitle2">{t("studio_webhooks_target_table")}</Typography>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                            <Chip
+                        <div role="group" aria-label={t("studio_webhooks_target_table")} className="flex items-center gap-1.5 flex-wrap">
+                            <FilterChip
                                 size="small"
-                                colorScheme={selectedTable === "*" ? "blueLight" : "grayLight"}
+                                active={selectedTable === "*"}
                                 onClick={() => setSelectedTable("*")}
                             >
                                 {t("studio_webhooks_all_tables")}
-                            </Chip>
+                            </FilterChip>
                             {descriptors.map((d) => (
-                                <Chip
+                                <FilterChip
                                     key={d.slug}
                                     size="small"
-                                    colorScheme={selectedTable === d.slug ? "blueLight" : "grayLight"}
+                                    active={selectedTable === d.slug}
                                     onClick={() => setSelectedTable(d.slug)}
                                 >
                                     {d.slug}
-                                </Chip>
+                                </FilterChip>
                             ))}
                         </div>
                     </div>

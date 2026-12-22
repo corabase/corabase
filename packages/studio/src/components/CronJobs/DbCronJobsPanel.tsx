@@ -13,6 +13,7 @@ import {
     DialogActions,
     DialogContent,
     DialogTitle,
+    FilterChip,
     PencilIcon,
     IconButton,
     iconSize,
@@ -262,9 +263,9 @@ export function DbCronJobsPanel() {
                     <TextField label={t("studio_cron_db_schedule_label")} value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="*/5 * * * *" />
                     <div className="flex items-center gap-1.5 flex-wrap">
                         {SCHEDULE_PRESETS.map((p) => (
-                            <Chip key={p.value} size="small" colorScheme={schedule === p.value ? "blueLight" : "grayLight"} onClick={() => setSchedule(p.value)}>
+                            <FilterChip key={p.value} size="small" active={schedule === p.value} onClick={() => setSchedule(p.value)}>
                                 {t(p.labelKey)}
-                            </Chip>
+                            </FilterChip>
                         ))}
                     </div>
                     <Select

@@ -13,6 +13,7 @@ import {
     DialogActions,
     DialogContent,
     DialogTitle,
+    FilterChip,
     PencilIcon,
     IconButton,
     iconSize,
@@ -351,16 +352,16 @@ export function StoragePoliciesPanel() {
                     />
                     <div className="flex flex-col gap-1.5">
                         <Typography variant="subtitle2">{t("studio_storage_policies_allowed_operations")}</Typography>
-                        <div className="flex items-center gap-1.5 flex-wrap">
+                        <div role="group" aria-label={t("studio_storage_policies_allowed_operations")} className="flex items-center gap-1.5 flex-wrap">
                             {OPERATIONS.map((op) => (
-                                <Chip
+                                <FilterChip
                                     key={op}
                                     size="small"
-                                    colorScheme={operations.includes(op) ? "blueLight" : "grayLight"}
+                                    active={operations.includes(op)}
                                     onClick={() => toggleOp(op)}
                                 >
                                     {op}
-                                </Chip>
+                                </FilterChip>
                             ))}
                         </div>
                     </div>
