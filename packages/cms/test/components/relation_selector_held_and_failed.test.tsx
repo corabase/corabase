@@ -148,7 +148,10 @@ describe("a relation picker of one record, whose value changes before it is read
         render(<Field/>);
         expect(reading()).toBe(true);
         openList();
-        await act(async () => { fireEvent.click(screen.getByText("option 3")); });
+        // A single picker lists its records as previews, not by label.
+        const listed = document.querySelector("[cmdk-item]");
+        if (!listed) throw new Error("the list holds no record");
+        await act(async () => { fireEvent.click(listed); });
         expect(reading()).toBe(false);
         expect(shown()).toEqual(["3"]);
 
