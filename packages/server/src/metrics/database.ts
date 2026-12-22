@@ -95,9 +95,24 @@ export function recordDatabasePools(registry: MetricsRegistry, sources: readonly
     });
 }
 
-/** Write one source's sample into the registry. A field the sample lacks leaves its gauge as it was. */
+/** The connection states each source has reported to a registry. */
+const reportedStates = new WeakMap<MetricsRegistry, Map<string, Set<string>>>();
+
+/**
+ * Write one source's sample into the registry. A field the sample lacks leaves
+ * its gauge as it was. A connection state it lacks is one no connection is in
+ * any more, so that one goes to zero.
+ */
 export function applyHealthSample(registry: MetricsRegistry, source: string, sample: DatabaseHealthSample): void {
     if (sample.connections) {
+        const bySource = reportedStates.get(registry) ?? new Map<string, Set<string>>();
+        reportedStates.set(registry, bySource);
+        const states = bySource.get(source) ?? new Set<string>();
+        bySource.set(source, states);
+        for (const state of states) {
+            if (!(state in sample.connections)) registry.setGauge(DB_CONNECTIONS_METRIC, 0, { source, state });
+        }
+        for (const state of Object.keys(sample.connections)) states.add(state);
         for (const [state, count] of Object.entries(sample.connections)) {
             registry.setGauge(DB_CONNECTIONS_METRIC, count, { source, state });
         }
