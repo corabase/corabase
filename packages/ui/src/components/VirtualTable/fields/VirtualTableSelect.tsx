@@ -49,7 +49,9 @@ export function VirtualTableSelect(props: {
     }, [multiple, updateValue, options]);
 
     const renderValue = (val?: string | number) => {
-        const option = options.find(o => o.value === val);
+        // The select hands back the string it was given, whatever the option's type.
+        const option = options.find(o => String(o.value) === String(val));
+        if (!option && (val === undefined || val === "")) return null;
         return (
             <Chip size={small ? "small" : "medium"}>
                 {option ? option.label : String(val)}
@@ -91,7 +93,7 @@ export function VirtualTableSelect(props: {
             position={"item-aligned"}
             disabled={disabled}
             padding={false}
-            value={validValue ? String(value) : ""}
+            value={validValue ? String(value ?? "") : ""}
             onValueChange={onChange}
             onOpenChange={handleOpenChange}
             renderValue={renderValue}
