@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- **MCP App views built with Vite 8.4 open again.** Vite follows its preload marker with a hash since 8.4, and the view's build replaced the marker alone, which left the document with a syntax error: `show_table`, `show_record` and `show_app` drew an empty frame. A project that builds its own view needs to build it again.
 - **A create over REST can leave out the tenant column.** On a table with `tenant`, the docs and the OpenAPI document say the server fills in the caller's tenant, but `POST /api/data/<table>`, its bulk form and a create in `/batch` answered `400` with "'siteId' is required." unless the table had a `beforeSave` hook. The tenant is now stamped, or refused with `TENANT_REQUIRED` when the caller has none or several.
 - **`cora doctor` and a refused `cora db push` name fixes that exist in a tables project.** A primary-key mismatch said to mark the property with `isId`, and a NOT NULL refusal said to write `validation: { required: true }` or `defaultValue`, which `defineTable` does not have. They now say `.primaryKey()`, `.notNull()` and `col.text().notNull().default("…")`.
 - **`cora db push | generate | migrate --database ""` is refused.** An empty key, which is what `--database "$DB_KEY"` becomes when the variable is unset, ran the command on the default database. It now stops like an unknown key does, lists the declared databases, and runs nothing.
