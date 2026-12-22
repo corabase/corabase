@@ -48,9 +48,10 @@ import { extractSurface, staleDistMessage, staleTargets } from "./api-surface.mj
 import { collectRoutes } from "./docs-verify/check-endpoint-index.mjs";
 import { collectErrorCodes } from "./docs-verify/check-error-codes.mjs";
 import { ENV_REGISTRY, FOREIGN_ENV_NAMES } from "./env-registry.mjs";
+import { RECORDED_SURFACES, recordedFile } from "./recorded-surface.mjs";
 import {
     braced, cliFlags, codeEnvNames, compareSurface, configKeyPaths, decide, deprecatedReexports, docsEnvNames, envRegistryProblems,
-    markDeprecatedShortFlag, mustBeEmptyViolations, queryParamNames, renderSurface, sourceFiles, stripComments
+    markDeprecatedShortFlag, mustBeEmptyViolations, queryParamNames, parseSurface, renderSurface, sourceFiles, stripComments
 } from "./surfaces-lib.mjs";
 import type { EnvEntry } from "./surfaces-lib.mjs";
 
@@ -566,5 +567,13 @@ strict });
         failed = true;
         console.log(`    ${surface.name} is enforced: a removal is a break. Put it back, or bank it on purpose with \`pnpm write:surfaces\`.`);
     }
+}
+// The surfaces only a running server shows are compared by the tests that record
+// them. That their baselines are there needs no server, and is said here too.
+for (const name of wantSource ? Object.keys(RECORDED_SURFACES) : []) {
+    const baseline = path.join(ROOT, recordedFile(name));
+    if (fs.existsSync(baseline) && parseSurface(fs.readFileSync(baseline, "utf8")).size > 0) continue;
+    failed = true;
+    console.log(`✗ ${name}: ${recordedFile(name)} is missing or empty, so nothing holds this surface. Restore it, or record it with \`pnpm write:surfaces:recorded\`.`);
 }
 process.exit(failed ? 1 : 0);

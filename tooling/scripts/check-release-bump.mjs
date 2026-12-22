@@ -93,14 +93,22 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 export const SURFACE = "contracts/server.api.txt";
 export const DERIVED_NAMES = "contracts/derived-names.txt";
 export const CLI_SURFACE = "contracts/surfaces/cli.txt";
-/** The other generated surfaces: the file, and who holds the names in it. */
+/**
+ * The other generated surfaces: the file, who holds the names in it, and — for
+ * one that was first recorded after this check was written — the release it was
+ * first recorded for. Before that release there was no such surface to compare
+ * with, which is not the same as a baseline that went missing.
+ */
 export const OTHER_SURFACES = [
     ["contracts/surfaces/http.txt", "Clients call these."],
     ["contracts/surfaces/wire.txt", "Deployed clients, proxies and databases hold these."],
     ["contracts/surfaces/env.txt", "Deployments set these."],
     ["contracts/surfaces/config.txt", "Every project's corabase.json holds these."],
     ["contracts/surfaces/exports.txt", "Projects import these."],
-    ["contracts/surfaces/runtime-exports.txt", "Deployed bundles import these from the runtime image."]
+    ["contracts/surfaces/runtime-exports.txt", "Deployed bundles import these from the runtime image."],
+    ["contracts/surfaces/responses.txt", "Deployed clients read these keys.", "0.44.0"],
+    ["contracts/surfaces/cli-json.txt", "Scripts and CI jobs parse these.", "0.44.0"],
+    ["contracts/surfaces/cora-tables.txt", "A running older server still reads this column.", "0.44.0"]
 ];
 export const MANIFEST = "packages/types/src/types/project_manifest.ts";
 export const CHANGELOG = "CHANGELOG.md";
@@ -111,6 +119,13 @@ const bold = s => `\x1b[1m${s}\x1b[0m`;
 
 function git(args) {
     return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+}
+
+/** Whether release `a` came before release `b`, both `x.y.z`. */
+function isOlder(a, b) {
+    const [left, right] = [a, b].map(version => version.split(".").map(part => Number.parseInt(part, 10)));
+    const at = left.findIndex((part, index) => part !== right[index]);
+    return at !== -1 && left[at] < right[at];
 }
 
 /**
@@ -349,10 +364,14 @@ export function checkReleaseBump({
     }
 
     // ── Axis 2c: every other generated surface ──────────────────
-    for (const [file, holders] of OTHER_SURFACES) {
+    for (const [file, holders, since] of OTHER_SURFACES) {
         const before = readAtTag(file);
         if (before === null) {
-            unguarded.push(file);
+            if (since && isOlder(previous, since)) {
+                console.log(`  · ${file} is first recorded for ${since}, so ${from} has nothing to compare it with.`);
+            } else {
+                unguarded.push(file);
+            }
             continue;
         }
         for (const line of removedCliLines(before, readNow(file))) breaks.push(`${file}: REMOVED ${line}. ${holders}`);

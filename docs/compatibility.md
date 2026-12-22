@@ -530,7 +530,8 @@ None of the above is a convention — each has a test that fails when it breaks:
 | `pnpm check:api-surface` | every export, and its members, of the five packages the image supplies — `@corabase/server`, `types`, `client`, `common`, `utils` — plus three subpaths, `@corabase/server/functions`, `@corabase/server/schema` and `@corabase/common/migrate`, against the eight sections of `contracts/server.api.txt`. These are the packages `infra/docker/entrypoint.mjs` symlinks over a deployed bundle's own copies, so removing an export from one is not a compile error for anyone — it is a boot failure across the fleet, during a rollout nobody asked for |
 | `pnpm check:surfaces` | a baseline per public surface in `contracts/surfaces/`: `http.txt` (routes, query names, error codes), `wire.txt` (headers, cookies, socket frames, roles, the `cora.*` SQL functions, API key prefixes), `cli.txt` (commands and flags), `config.txt` (`corabase.json` keys), `env.txt` (environment variables) and `deprecated.txt` (aliases editors cannot see), which must stay empty and fails when it is not. In the others a removal fails, locally and in CI, until it is banked on purpose; an addition is written into the file and warned about in CI. See [Not yet gated](#not-yet-gated) |
 | `pnpm check:surfaces:exports` | the built `.d.ts` exports of `@corabase/app`, `cms`, `server-postgres`, `studio` and `ui`, against `contracts/surfaces/exports.txt`, and every JavaScript export of the five packages the image supplies, the names hidden from their types included, against `runtime-exports.txt`. Enforced like the above. It runs after the build and refuses a stale `dist` |
-| `pnpm test:gates` | the gates' own tests, over fixtures — eighty files, `check:api-surface` and the release-bump check below among them — so a gate that stops seeing what it guards fails here. `check:api-surface` spent its whole life unable to see a member disappear from `const corabase` |
+| `pnpm check:surfaces:recorded` | the shape of what a running server answers, recorded on PGlite: `responses.txt` (keys and JSON types of the HTTP answers and socket frames, for an SDK below 0.43 and one from it), `cli-json.txt` (what a command prints under `--json` when it succeeds) and `cora-tables.txt` (the tables and columns of the `cora` schema, held because an older server may be running on the same database). A key that goes or changes type fails, a new one passes until it is recorded. `pnpm test` runs the same three tests. See [Not yet gated](#not-yet-gated) |
+| `pnpm test:gates` | the gates' own tests, over fixtures — eighty-one files, `check:api-surface` and the release-bump check below among them — so a gate that stops seeing what it guards fails here. `check:api-surface` spent its whole life unable to see a member disappear from `const corabase` |
 | `node tooling/scripts/check-release-bump.mjs` | that the bump level a release ships under matches what the release did to the baselines above — run by `publish.yml` before the changelog is stamped |
 | saas CI | the control plane built against this repo's `main`, on its own pushes and nightly |
 
@@ -543,13 +544,12 @@ backfilled after the fact.
 The table above is what holds. These are the parts of the policy nothing holds
 yet, listed so that nobody reads a promise into them:
 
-- **The surface baselines pin names, not shapes.** `check:surfaces` and
-  `check:surfaces:exports` fail when a name leaves the HTTP wire format, the
-  CLI, `corabase.json`, the environment variables or the admin packages'
-  exports. A changed response body is still caught only by an e2e suite that
-  happens to read it, apart from the error envelope and the socket error frame,
-  which have a JSON Schema. What a CLI command prints under `--json` when it
-  succeeds, and the columns of the `cora` tables, have no baseline either.
+- **The recorded shapes stop where the recording does.**
+  `check:surfaces:recorded` compares the answers of a fixed scenario, so a key
+  that appears only in a case the scenario does not reach is held by nothing.
+  `/mcp`, the `/api/oauth` flow, resumable uploads, sign-in through a provider
+  and `/metrics` are not in it, nor is most of `/api/admin`. `cli-json.txt`
+  lists the commands it does not record, most of `cora cloud` among them.
 - **`data:stage` and `defineFunction`'s `admitScopes` are experimental.** They
   serve the review queue, which is not published yet, and may still be renamed.
 - **Fixes reach the latest minor only.** No older minor receives fixes,

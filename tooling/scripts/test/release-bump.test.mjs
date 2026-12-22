@@ -352,6 +352,33 @@ test("the same line under another section is a different line", () => {
     assert.deepEqual(removedCliLines(CLI_BEFORE, moved), ["exit codes: 1 failure"]);
 });
 
+test("a surface first recorded for 0.44.0 is new to an older release, and unguarded from there on", () => {
+    const responses = "contracts/surfaces/responses.txt";
+    const messages = [];
+    const { log, error } = console;
+    console.log = console.error = message => messages.push(message);
+    const release = (from, version) => checkReleaseBump({
+        version,
+        from,
+        // Every baseline is at the tag but this one, as at v0.43.0.
+        readAtTag: file => file === responses ? null : file === MANIFEST ? MANIFEST_TEXT : "",
+        readNow: file => file === MANIFEST ? MANIFEST_TEXT : "",
+        templatePins: () => 0,
+        manifests: () => []
+    });
+    try {
+        assert.equal(release("v0.43.0", "0.43.1"), 0);
+        assert.match(messages.join("\n"), /responses\.txt is first recorded for 0\.44\.0/);
+        messages.length = 0;
+        // A tag that should have it and does not is a baseline that was lost.
+        for (const [from, version] of [["v0.44.0", "0.44.1"], ["v1.0.0", "1.0.1"]]) assert.equal(release(from, version), 1, from);
+        assert.match(messages.join("\n"), /responses\.txt did not exist at v0\.44\.0/);
+    } finally {
+        console.log = log;
+        console.error = error;
+    }
+});
+
 test("a name that left any other generated surface cannot ship as a patch", () => {
     for (const [file] of OTHER_SURFACES) {
         assert.equal(run({ version: "0.13.1", now: { [file]: "## names\nkept\n" } }), 1, file);
