@@ -8,7 +8,8 @@ import { storageReference } from "@corabase/types";
 
 import { LocalStorageController } from "../src/storage/LocalStorageController";
 import { DefaultStorageRegistry } from "../src/storage/storage-registry";
-import { findOrphans, keysNamedBy, moveObjects, verifyMove, walkObjects } from "../src/storage/maintenance";
+import { findOrphans, moveObjects, verifyMove, walkObjects } from "../src/storage/maintenance";
+import { namedKeyRemover } from "../src/storage/named-keys";
 import { createStorageMaintenanceRoutes } from "../src/storage/maintenance-routes";
 import { errorHandler } from "../src/api/errors";
 import { fakeDataDriver } from "./helpers/server-b-fakes";
@@ -52,18 +53,6 @@ async function age(root: string, key: string, hours: number): Promise<void> {
     const when = new Date(Date.now() - hours * HOUR);
     await fs.promises.utimes(path.join(root, "default", key), when, when);
 }
-
-describe("the keys a stored string names", () => {
-    it("reads every spelling a file field or a text stores", () => {
-        expect(keysNamedBy("posts/a.png")).toContain("posts/a.png");
-        expect(keysNamedBy("local://default/posts/a.png")).toContain("posts/a.png");
-        expect(keysNamedBy("s3://acme-media/posts/a.png")).toContain("posts/a.png");
-        expect(keysNamedBy("gs://acme/posts/a.png")).toContain("posts/a.png");
-        expect(keysNamedBy("https://api.example.com/api/storage/file/posts/My%20Photo.png?token=x")).toContain("posts/My Photo.png");
-        expect(keysNamedBy(`# Post\n\n![a](${storageReference("posts/in text.png")})`)).toContain("posts/in text.png");
-        expect(keysNamedBy("default/posts/a.png")).toContain("posts/a.png");
-    });
-});
 
 describe("storage orphans", () => {
     let root: string;
@@ -109,6 +98,56 @@ describe("storage orphans", () => {
         expect(report.recent).toBe(1);
         expect(report.objects).toBe(6);
         expect(report.unscanned).toEqual([]);
+    });
+
+    it("are never a file a text names, however the text writes it", async () => {
+        const named: Record<string, unknown> = {
+            "uploads/json.png": JSON.stringify({ image: "uploads/json.png" }),
+            "uploads/escaped.png": "{\"image\":\"uploads\\/escaped.png\",\"alt\":\"x\"}",
+            "uploads/n\u00e9.png": "{\"image\":\"uploads/n\\u00e9.png\"}",
+            "uploads/line.png": JSON.stringify(JSON.stringify("first\nuploads/line.png\nlast")),
+            "uploads/md.png": "![x](uploads/md.png)",
+            "uploads/my photo (1).png": "![x](uploads/my photo (1).png)",
+            "uploads/first.png": "uploads/first.png,uploads/second.png",
+            "uploads/second.png": null,
+            "uploads/scheme.png": "see s3://acme/uploads/scheme.png here",
+            "uploads/sentence.png": "The file is uploads/sentence.png.",
+            "uploads/chinese.png": "\u8bf7\u770buploads/chinese.png\u6587\u4ef6",
+            "uploads/cdn.png": "https://cdn.acme.com/uploads/cdn.png",
+            "uploads/prefixed.png": "https://cdn.acme.com/media/v2/uploads/prefixed.png?w=100",
+            "uploads/\u65e5\u672c 1.png": "<img src=\"https://cdn.acme.com/uploads/%E6%97%A5%E6%9C%AC%201.png\">",
+            "uploads/a&b.png": "<img src=\"/uploads/a&amp;b.png\">",
+            "uploads/next image.png": "/_next/image?url=https%3A%2F%2Fcdn.acme.com%2Fuploads%2Fnext%2520image.png&w=64",
+            "uploads/form name.png": "?file=uploads%2Fform+name.png",
+            "uploads/100%25.png": "uploads/100%25.png",
+            "uploads/property.png": { captions: { "uploads/property.png": "A caption" } },
+            "logo": "/logo"
+        };
+        const store = new LocalStorageController({ type: "local", basePath: path.join(root, "texts") });
+        // A name that is only part of a longer one is not named by it.
+        const unnamed = ["uploads/md.pn", "ploads/md.png", "uploads/gone.png"];
+        for (const key of [...Object.keys(named), ...unnamed]) await put(store, key);
+
+        const report = await findOrphans({
+            controller: store,
+            tables: [users],
+            driverFor: () => driverOver(Object.values(named).map((text, id) => ({ id, text }))),
+            olderThanMs: 24 * HOUR,
+            now: Date.now() + 48 * HOUR
+        });
+        expect(report.orphans.map(o => o.key).sort()).toEqual([...unnamed].sort());
+    });
+
+    it("costs a scan the length of its text, not that times the number of files", () => {
+        const keys = new Set(Array.from({ length: 50_000 }, (_, i) => `uploads/${i}/cover.png`));
+        const remove = namedKeyRemover(keys);
+        const text = "A paragraph with a cover.png and uploads/none/cover.png in it. ".repeat(5_000);
+        const started = performance.now();
+        remove(`${text}uploads/77/cover.png`);
+        // Milliseconds here; a pass over the text per file takes minutes.
+        expect(performance.now() - started).toBeLessThan(5_000);
+        expect(keys.size).toBe(49_999);
+        expect(keys.has("uploads/77/cover.png")).toBe(false);
     });
 
     it("reads every page of a table", async () => {

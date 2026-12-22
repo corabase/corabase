@@ -12,10 +12,10 @@
  * it at all.
  */
 import type { DataDriver, TableDescriptor, TableHooks, TransformNode } from "@corabase/types";
-import { storageTargetsInText } from "@corabase/types";
 import type { RegisteredTable } from "../schema/table-registry";
 import type { StorageController } from "./types";
 import { isRenditionKey } from "./rendition-cache";
+import { namedKeyRemover } from "./named-keys";
 import { randomUUID } from "crypto";
 
 /** One stored object, as a listing describes it. */
@@ -102,42 +102,9 @@ export async function walkObjects(
 }
 
 /**
- * The keys one stored string could name an object by.
- *
- * A file field stores a bare key, a `local://`, `s3://` or `gs://` URL with the
- * bucket, or — with `storeUrl` — a download URL; text stores
- * `corabase-storage:` references (and `rebase-storage:`, their name before 0.43), and from before those, download URLs. Each
- * spelling yields the key it names, and a key under a leading `default/` is
- * also read without it, as the routes read it.
+ * Calls `visit` with every string anywhere in a row's value, the property names
+ * of its JSON included: a map of captions by file names its files there.
  */
-export function keysNamedBy(value: string): string[] {
-    const keys = new Set<string>();
-    const add = (key: string) => {
-        const trimmed = key.replace(/^\/+/, "");
-        if (!trimmed) return;
-        keys.add(trimmed);
-        if (trimmed.toLowerCase().startsWith("default/")) keys.add(trimmed.slice("default/".length));
-    };
-
-    if (value.length <= 2048) {
-        add(value);
-        const scheme = /^(?:local|s3|gs):\/\/[^/]+\/(.+)$/.exec(value);
-        if (scheme) add(scheme[1]);
-    }
-    if (value.includes("/storage/file/")) {
-        for (const match of value.matchAll(/\/storage\/file\/([^\s?#"'<>)]+)/g)) {
-            try {
-                add(match[1].split("/").map(decodeURIComponent).join("/"));
-            } catch {
-                add(match[1]);
-            }
-        }
-    }
-    for (const target of storageTargetsInText(value)) add(target.key);
-    return [...keys];
-}
-
-/** Calls `visit` with every string anywhere in a row's value. */
 function forEachString(value: unknown, visit: (text: string) => void, depth = 0): void {
     if (depth > 32 || value === null || value === undefined) return;
     if (typeof value === "string") {
@@ -145,7 +112,11 @@ function forEachString(value: unknown, visit: (text: string) => void, depth = 0)
     } else if (Array.isArray(value)) {
         for (const element of value) forEachString(element, visit, depth + 1);
     } else if (typeof value === "object" && !(value instanceof Date)) {
-        for (const element of Object.values(value)) forEachString(element, visit, depth + 1);
+        for (const [name, element] of Object.entries(value)) {
+            // At the top they are the row's column names.
+            if (depth > 0) visit(name);
+            forEachString(element, visit, depth + 1);
+        }
     }
 }
 
@@ -216,10 +187,7 @@ export async function removeReferencedKeys(
     const scanned: string[] = [];
     const unscanned: UnscannedCollection[] = [];
     const progress = options.progress;
-    const visit = (text: string) => {
-        if (keys.size === 0) return;
-        for (const key of keysNamedBy(text)) keys.delete(key);
-    };
+    const visit = namedKeyRemover(keys);
     const pageRead = (rows: readonly unknown[]) => {
         for (const row of rows) forEachString(row, visit);
         if (progress) progress.rowsScanned += rows.length;
@@ -302,12 +270,11 @@ async function removeKeysInHistory(
     if (!history.scanStoredValues) {
         return { collection: HISTORY_SCAN_NAME, reason: "this backend's history service cannot be scanned" };
     }
+    const visit = namedKeyRemover(keys);
     try {
         for await (const values of history.scanStoredValues()) {
             if (keys.size === 0) return undefined;
-            forEachString(values, (text) => {
-                for (const key of keysNamedBy(text)) keys.delete(key);
-            });
+            forEachString(values, visit);
             if (options.progress) options.progress.historyEntriesScanned += values.length;
             options.onProgress?.();
             options.signal?.throwIfAborted();
