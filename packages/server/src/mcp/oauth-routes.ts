@@ -634,7 +634,9 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
 
         // "Sign out everywhere" ends a consent still on its way back to the
         // application, as it ends one that has been answered.
-        if (await signedOutSince(record.uid, record.issuedAt)) return grantRevoked(c, record, "Code");
+        const signedOut = await signedOutSince(c, record.uid, record.issuedAt);
+        if (signedOut instanceof Response) return signedOut;
+        if (signedOut) return grantRevoked(c, record, "Code");
 
         const roles = await rolesNow(c, record.uid, record.roles);
         if (roles instanceof Response) return roles;
@@ -706,7 +708,9 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
         // "Sign out everywhere" and every password change stamp a watermark
         // on the account; a refresh token minted before it is void, as a
         // session's is. The whole family goes, not just this token.
-        if (await signedOutSince(record.uid, record.issuedAt)) {
+        const signedOut = await signedOutSince(c, record.uid, record.issuedAt);
+        if (signedOut instanceof Response) return signedOut;
+        if (signedOut) {
             await store.revokeFamily(record.family);
             return grantRevoked(c, record, "Refresh token");
         }
@@ -760,11 +764,15 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             return await config.identity.currentRoles(uid);
         } catch (error) {
             logger.error("[oauth] Could not read the account behind a grant", { uid, error });
-            return c.json({
-                error: "temporarily_unavailable",
-                error_description: "The account behind this grant could not be read. Try again."
-            }, 503);
+            return accountUnreadable(c);
         }
+    }
+
+    function accountUnreadable(c: Context<HonoEnv>): Response {
+        return c.json({
+            error: "temporarily_unavailable",
+            error_description: "The account behind this grant could not be read. Try again."
+        }, 503);
     }
 
     function invalidGrant(c: Context<HonoEnv>, credential: "Code" | "Refresh token" = "Refresh token") {
@@ -784,15 +792,16 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
      * (`iat` is whole seconds): in the same second as the sign-out, a code or
      * a refresh token would have outlived it by months, not by an hour.
      *
-     * Fails open, as that one does and for the same reasons.
+     * A mark that cannot be read is a 503, as roles that cannot be are: what
+     * is about to be issued renews itself for months.
      */
-    async function signedOutSince(uid: string, moment: Date): Promise<boolean> {
+    async function signedOutSince(c: Context<HonoEnv>, uid: string, moment: Date): Promise<boolean | Response> {
         try {
             const validAfter = await config.identity?.revocation?.getTokensValidAfter?.(uid);
             return !!validAfter && moment <= validAfter;
         } catch (error) {
-            logger.warn("[oauth] Could not read the token revocation watermark; allowing the grant", { uid, error });
-            return false;
+            logger.error("[oauth] Could not read the token revocation watermark", { uid, error });
+            return accountUnreadable(c);
         }
     }
 
@@ -826,9 +835,10 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
         // that a later one finds the new token by its date.
         const credential = "code" in issuedFrom ? "Code" : "Refresh token";
         if (!stored) return invalidGrant(c, credential);
-        if (await signedOutSince(grant.uid, since)) {
+        const signedOut = await signedOutSince(c, grant.uid, since);
+        if (signedOut) {
             await store.revokeFamily(grant.family);
-            return invalidGrant(c, credential);
+            return signedOut instanceof Response ? signedOut : invalidGrant(c, credential);
         }
 
         // `no-store` is RFC 6749 §5.1 and it is not boilerplate: this body is a

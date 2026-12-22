@@ -441,6 +441,7 @@ describe("a grant follows the account it was made for", () => {
         const roles = new Map<string, string[]>([["user-1", ["admin"]]]);
         const validAfter = new Map<string, Date>();
         let failLookups = 0;
+        let failMark = false;
         const identity: McpGrantIdentity = {
             async currentRoles(uid) {
                 if (failLookups > 0) {
@@ -449,7 +450,15 @@ describe("a grant follows the account it was made for", () => {
                 }
                 return roles.get(uid) ?? null;
             },
-            revocation: { async getTokensValidAfter(uid) { return validAfter.get(uid) ?? null; } }
+            revocation: {
+                async getTokensValidAfter(uid) {
+                    if (failMark) {
+                        failMark = false;
+                        throw new Error("connection terminated");
+                    }
+                    return validAfter.get(uid) ?? null;
+                }
+            }
         };
         return {
             identity,
@@ -459,7 +468,8 @@ describe("a grant follows the account it was made for", () => {
             signOutAt(uid: string, at: number) { validAfter.set(uid, new Date(at)); },
             /** The same, dated as it is really dated. */
             signOutEverywhereNow(uid: string) { validAfter.set(uid, new Date()); },
-            failNextLookup() { failLookups = 1; }
+            failNextLookup() { failLookups = 1; },
+            failNextMarkRead() { failMark = true; }
         };
     }
 
@@ -508,6 +518,41 @@ describe("a grant follows the account it was made for", () => {
         // would no longer say so.
         account.identity.revocation = undefined;
         expect((await refreshWith(app, clientId, refreshToken)).status).toBe(400);
+    });
+
+    it("renews nothing while it cannot read whether the account signed out, and the retry works", async () => {
+        const account = accounts();
+        const { app } = buildApp({ identity: account.identity });
+        const { clientId, refreshToken } = await connectedClient(app, { roles: ["admin"] });
+
+        account.failNextMarkRead();
+        const refused = await refreshed(await refreshWith(app, clientId, refreshToken));
+        expect([refused.status, refused.body.error]).toEqual([503, "temporarily_unavailable"]);
+        expect((await refreshWith(app, clientId, refreshToken)).status).toBe(200);
+    });
+
+    it("redeems no code while it cannot read whether the account signed out", async () => {
+        const account = accounts();
+        const { app } = buildApp({ identity: account.identity });
+        const { clientId, code, verifier } = await authorize(app);
+
+        account.failNextMarkRead();
+        const { res, body } = await redeem(app, clientId, code, verifier);
+        expect([res.status, body.error, body.access_token]).toEqual([503, "temporarily_unavailable", undefined]);
+    });
+
+    it("hands out nothing when the mark cannot be read again after the token was stored", async () => {
+        const account = accounts();
+        const { app, store } = buildApp({ identity: account.identity });
+        const { clientId, code, verifier } = await authorize(app);
+        const save = store.saveRefreshToken.bind(store);
+        store.saveRefreshToken = async (...args) => {
+            account.failNextMarkRead();
+            return save(...args);
+        };
+        const { res, body } = await redeem(app, clientId, code, verifier);
+        expect([res.status, body.error, body.access_token]).toEqual([503, "temporarily_unavailable", undefined]);
+        expect((await store.listGrants("user-1"))[0]?.activeTokens ?? 0).toBe(0);
     });
 
     /** Half a second into a second, where whole seconds cannot tell before from after. */

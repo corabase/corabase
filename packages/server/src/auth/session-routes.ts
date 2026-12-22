@@ -148,8 +148,9 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
             // presented. Rotation can leave siblings alive (a second tab, a
             // replay inside the reuse window), and deleting one row would
             // leave the others perfectly usable — a logout that does not log
-            // you out is worse than no logout at all.
-            const stored = await authRepo.findRefreshTokenByHash(tokenHash).catch(() => null);
+            // you out is worse than no logout at all. So is one that could not
+            // read which sign-in it is: that fails, and can be tried again.
+            const stored = await authRepo.findRefreshTokenByHash(tokenHash);
             signedOutUid ??= stored?.uid;
             const sessionId = stored?.sessionId;
             if (sessionId && authRepo.revokeRefreshTokenSession) {
@@ -276,8 +277,9 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
 
         // The id names one token row, but the user is revoking a device — so
         // resolve it to its session and take the whole family down. Deleting
-        // the single row would leave that device holding a live sibling.
-        const owned = await authRepo.listRefreshTokensForUser(userCtx.uid).catch(() => []);
+        // the single row would leave that device holding a live sibling, so a
+        // session that cannot be read is a failure, not a row to delete.
+        const owned = await authRepo.listRefreshTokensForUser(userCtx.uid);
         const target = owned.find(t => t.id === id);
         if (target?.sessionId && authRepo.revokeRefreshTokenSession) {
             await authRepo.revokeRefreshTokenSession(target.sessionId);

@@ -1917,9 +1917,10 @@ message: "Verification email sent" });
         // A session that began before the user's revocation mark is void, even
         // if its row survived. This closes the race in which a refresh already
         // in flight inserts a rotated token microseconds after a password reset
-        // has deleted every row it could see.
+        // has deleted every row it could see. A mark that cannot be read is no
+        // answer: the refresh fails, and the token is good for the next try.
         const sessionStartedAt = storedToken.sessionStartedAt ?? storedToken.createdAt;
-        const tokensValidAfter = await authRepo.getTokensValidAfter?.(storedToken.uid).catch(() => null);
+        const tokensValidAfter = await authRepo.getTokensValidAfter?.(storedToken.uid);
         if (tokensValidAfter && sessionStartedAt < tokensValidAfter) {
             await authRepo.deleteRefreshToken(tokenHash);
             clearRefreshCookie(c, config.cookieAuth);

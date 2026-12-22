@@ -276,6 +276,11 @@ async function authHeader(uid = "user-1", roles = ["editor"]) {
 // TESTS
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** A refused connection, as the driver raises it. */
+const databaseDown = () => Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), {
+    code: "ECONNREFUSED", syscall: "connect", address: "127.0.0.1", port: 5432
+});
+
 describe("Auth Routes (Integration)", () => {
     beforeAll(() => {
         configureJwt({ secret: TEST_SECRET,
@@ -1067,6 +1072,14 @@ withEmail: false }); // Hack to pass empty list of providers
 
     // ── Logout ──────────────────────────────────────────────────────────
     describe("POST /auth/logout", () => {
+        it("does not answer that a session is over when it could not tell which one", async () => {
+            // Deleting the presented token alone leaves its siblings alive.
+            const app = createApp();
+            mockAuthRepo.findRefreshTokenByHash.mockRejectedValueOnce(databaseDown());
+            const res = await app.request("/auth/logout", json({ refreshToken: "rt-to-delete" }));
+            expect(res.status).toBe(503);
+        });
+
         it("deletes refresh token on logout", async () => {
             const app = createApp();
             const res = await app.request("/auth/logout", json({ refreshToken: "rt-to-delete" }));
@@ -1518,6 +1531,18 @@ createdAt: new Date() }
             expect(mockAuthRepo.revokeRefreshTokenSession).toHaveBeenCalledTimes(1);
             expect(mockAuthRepo.revokeRefreshTokenSession).toHaveBeenCalledWith("sess-phone");
             // …and the row-level fallback is not also fired.
+            expect(mockAuthRepo.deleteRefreshTokenById).not.toHaveBeenCalled();
+        });
+
+        it("DELETE /auth/sessions/:id does not answer that a device is out when it could not read its session", async () => {
+            const app = createApp();
+            mockAuthRepo.listRefreshTokensForUser.mockRejectedValueOnce(databaseDown());
+            const token = await generateAccessToken("user-1", ["editor"]);
+            const res = await app.request("/auth/sessions/tok-phone", {
+                method: "DELETE",
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            expect(res.status).toBe(503);
             expect(mockAuthRepo.deleteRefreshTokenById).not.toHaveBeenCalled();
         });
 
