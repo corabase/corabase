@@ -513,7 +513,16 @@ export function mountMfaRoutes(opts: MfaRoutesConfig): void {
             principal.uid,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { skipMfaGate: true, aal: "aal2", method: "mfa" }
+            {
+                skipMfaGate: true,
+                aal: "aal2",
+                method: "mfa",
+                // What stood for the first factor is held to the mark again:
+                // it may have been voided while the code was judged.
+                stillAccepted: async () => {
+                    await resolveLiveStepUpPrincipal(c);
+                }
+            }
         );
 
         if (ops.onAuthenticated) {

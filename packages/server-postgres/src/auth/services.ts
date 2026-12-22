@@ -1,4 +1,4 @@
-import { eq, getTableName, is, sql, type SQL } from "drizzle-orm";
+import { and, eq, getTableName, is, sql, type SQL } from "drizzle-orm";
 import { getTableConfig, PgTable, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { asCorabasePgTable, type CorabasePgTable } from "../types";
 import { users, refreshTokens, passwordResetTokens, userIdentities, magicLinkTokens, createAuthSchema } from "../schema/auth-schema";
@@ -629,20 +629,26 @@ export class UserService implements UserRepository {
 
     /**
      * Update user's password hash; `null` removes the password.
+     *
+     * @see UserRepository.updatePassword for `replacing`
      */
-    async updatePassword(id: string, passwordHash: string | null): Promise<void> {
+    async updatePassword(id: string, passwordHash: string | null, replacing?: string): Promise<boolean> {
         const idCol = getColumn(this.usersTable, "id");
-        if (!idCol) return;
+        if (!idCol) return false;
         const passwordHashColKey = getColumnKey(this.usersTable, "passwordHash", "password_hash") || "passwordHash";
         const updatedAtColKey = getColumnKey(this.usersTable, "updatedAt", "updated_at") || "updatedAt";
 
-        await this.withServerContext(async (db) => db
+        const written = await this.withServerContext(async (db) => db
             .update(this.usersTable)
             .set({
                 [passwordHashColKey]: passwordHash,
                 [updatedAtColKey]: instantFor(this.usersTable[updatedAtColKey], new Date())
             })
-            .where(eq(idCol, id)));
+            .where(replacing === undefined
+                ? eq(idCol, id)
+                : and(eq(idCol, id), sql`${this.physicalColumn("passwordHash", "password_hash")} = ${replacing}`))
+            .returning({ id: idCol }));
+        return written.length > 0;
     }
 
     /**
@@ -1680,8 +1686,8 @@ export class PostgresAuthRepository implements AuthRepository {
         return this.userService.firstUserIds(limit);
     }
 
-    async updatePassword(id: string, passwordHash: string | null): Promise<void> {
-        await this.userService.updatePassword(id, passwordHash);
+    async updatePassword(id: string, passwordHash: string | null, replacing?: string): Promise<boolean> {
+        return this.userService.updatePassword(id, passwordHash, replacing);
     }
 
     async setEmailVerified(id: string, verified: boolean): Promise<void> {

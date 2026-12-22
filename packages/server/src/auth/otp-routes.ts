@@ -56,6 +56,7 @@ import { logger } from "../utils/logger";
 import { redactRefreshToken } from "./cookie-utils";
 import { apiKeysOf, confirmAddressOwnership } from "./address-ownership";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
+import { sessionsStillStand } from "./token-revocation";
 
 /** How long a code is good for. */
 export const OTP_TTL_MS = 10 * 60 * 1000;
@@ -349,6 +350,9 @@ export function mountOtpRoutes(deps: {
             throw ApiError.badRequest("Invalid or expired code", "INVALID_CODE");
         }
 
+        const refusal = () => ApiError.badRequest("Invalid or expired code", "INVALID_CODE");
+        let untouched = await sessionsStillStand(authRepo, storedToken.uid);
+
         // One-time use: of two requests that found the code valid, only the
         // one whose mark takes it signs in.
         if (await authRepo.markMagicLinkTokenUsed(tokenHash) === false) {
@@ -366,13 +370,20 @@ export function mountOtpRoutes(deps: {
         if (!user.emailVerified) {
             await confirmAddressOwnership(authRepo, user, null, { apiKeys: apiKeysOf(c) });
             user = { ...user, emailVerified: true, passwordHash: null };
+            // The proof ended every session itself.
+            untouched = await sessionsStillStand(authRepo, user.id);
         }
 
         const { roleIds, accessToken, refreshToken } = await createSessionAndTokens(
             user.id,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { method: "otp" }
+            {
+                method: "otp",
+                stillAccepted: async () => {
+                    if (!(await untouched())) throw refusal();
+                }
+            }
         );
 
         if (ops.onAuthenticated) {

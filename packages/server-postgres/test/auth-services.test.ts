@@ -543,7 +543,7 @@ email: "user2@example.com" })
 
         describe("updatePassword", () => {
             it("should update password hash", async () => {
-                mockUpdateWhere.mockResolvedValueOnce(undefined);
+                mockUpdateWhere.mockReturnValueOnce({ returning: async () => [{ id: "user-123" }] });
 
                 await userService.updatePassword("user-123", "new-hash");
 
@@ -555,7 +555,7 @@ email: "user2@example.com" })
             });
 
             it("removes the password when handed null", async () => {
-                mockUpdateWhere.mockResolvedValueOnce(undefined);
+                mockUpdateWhere.mockReturnValueOnce({ returning: async () => [{ id: "user-123" }] });
 
                 await userService.updatePassword("user-123", null);
 

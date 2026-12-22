@@ -169,9 +169,11 @@ export class MemoryAuthStore {
                 const offset = options?.offset ?? 0;
                 return { users: all.slice(offset, offset + limit).map(u => this.snapshot(u)), total: all.length, limit, offset };
             },
-            updatePassword: async (id, passwordHash) => {
+            updatePassword: async (id, passwordHash, replacing) => {
                 const user = this.users.get(id);
-                if (user) user.passwordHash = passwordHash;
+                if (!user || (replacing !== undefined && user.passwordHash !== replacing)) return false;
+                user.passwordHash = passwordHash;
+                return true;
             },
             setEmailVerified: async (id, verified) => {
                 const user = this.users.get(id);

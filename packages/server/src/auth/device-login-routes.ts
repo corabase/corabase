@@ -46,6 +46,7 @@ import type { DeviceLoginRecord, DeviceLoginStore } from "./device-login-store";
 import { requestClientAddress, type AuthLimiters } from "./rate-limiter";
 import type { AccountProof } from "./reauthentication";
 import type { AuthModuleConfig, CreateSessionAndTokens } from "./routes";
+import { sessionsStillStand } from "./token-revocation";
 
 /** How long a pending device sign-in lives: RFC 8628's example, and long enough to sign in from scratch. */
 export const DEVICE_LOGIN_TTL_SECONDS = 10 * 60;
@@ -257,6 +258,7 @@ export function mountDeviceLoginRoutes(deps: {
         const approved = await store.consume(deviceCode);
         if (!approved) throw refuse("invalid_grant", "This device sign-in has already been used.");
 
+        const signedOut = () => refuse("invalid_grant", "This device sign-in was approved before the account signed out everywhere. Start it again.");
         // An approval waiting to be collected is a credential like a session,
         // and ends with them: everything that ends every session — sign out
         // everywhere, a password change or reset, the owner's first proof of
@@ -266,13 +268,14 @@ export function mountDeviceLoginRoutes(deps: {
         // wait for the owner to prove it, and collect a fresh session. A
         // pending sign-in names no account until someone approves it, and
         // approving takes a session the watermark has not ended.
+        const untouched = await sessionsStillStand(authRepo, approved.uid);
         const validAfter = await authRepo.getTokensValidAfter?.(approved.uid) ?? null;
         if (validAfter && approved.decidedAt.getTime() < validAfter.getTime()) {
             logger.warn("[Security Audit] Device sign-in refused: approved before the account's sessions were ended", {
                 eventType: "auth.device.revoked_approval",
                 uid: approved.uid
             });
-            throw refuse("invalid_grant", "This device sign-in was approved before the account signed out everywhere. Start it again.");
+            throw signedOut();
         }
 
         const user = await authRepo.getUserById(approved.uid);
@@ -285,7 +288,14 @@ export function mountDeviceLoginRoutes(deps: {
             user.id,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { method: "device", skipMfaGate: true, aal: approved.aal }
+            {
+                method: "device",
+                skipMfaGate: true,
+                aal: approved.aal,
+                stillAccepted: async () => {
+                    if (!(await untouched())) throw signedOut();
+                }
+            }
         );
 
         logger.info("[Security Audit] Device sign-in completed", { eventType: "auth.device.signed_in", uid: user.id });

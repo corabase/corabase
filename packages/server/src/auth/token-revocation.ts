@@ -217,10 +217,11 @@ function issuedBefore(payload: Pick<AccessTokenPayload, "iat">, validAfter: Date
  * voids what the delete cannot see: a refresh already in flight that inserts
  * its rotated token a moment after the delete ran, and every access token
  * already handed out, which {@link isAccessTokenRevoked} refuses from here on.
+ * It is stamped first, so that a sign-in whose row lands after the delete finds
+ * the stamp when it looks ({@link sessionsStillStand}).
  *
  * The watermark write does not fail the caller. By the time it runs the
- * credential has usually already changed and the rows are gone, so a 500 would
- * tell someone their password did not change when it did. It is logged, because
+ * credential has usually already changed, so a 500 would tell someone their password did not change when it did. It is logged, because
  * a failure here leaves access tokens working until they expire.
  *
  * And a change of address still waiting on its link is cancelled
@@ -235,7 +236,6 @@ export async function revokeAllSessions(
     uid: string,
     options: SessionEndingOptions = {}
 ): Promise<void> {
-    await authRepo.deleteAllRefreshTokensForUser(uid);
     try {
         await authRepo.setTokensValidAfter?.(uid, new Date());
     } catch (error) {
@@ -244,7 +244,26 @@ export async function revokeAllSessions(
             error
         });
     }
+    await authRepo.deleteAllRefreshTokensForUser(uid);
     if (!options.keepEmailChange) await cancelEmailChange(authRepo, uid);
+}
+
+/**
+ * Whether the account's sessions have been left alone since this was called:
+ * the question a sign-in asks after it has stored its session, about the time
+ * since before it judged what it was presented.
+ *
+ * A session is stored a moment after its credential is accepted, and everything
+ * may be ended in between. The marks are compared with each other and never
+ * with this process's clock, which another process's may be ahead of.
+ */
+export async function sessionsStillStand(
+    authRepo: Pick<AuthRepository, "getTokensValidAfter">,
+    uid: string
+): Promise<() => Promise<boolean>> {
+    const mark = async () => (await authRepo.getTokensValidAfter?.(uid))?.getTime();
+    const before = await mark();
+    return async () => await mark() === before;
 }
 
 /** How {@link revokeAllSessions} treats what is not a session. */
@@ -254,6 +273,12 @@ interface SessionEndingOptions {
      * and the caller applies it next.
      */
     keepEmailChange?: boolean;
+}
+
+/** How {@link replaceUserPassword} writes. */
+interface PasswordReplacementOptions extends SessionEndingOptions {
+    /** Only while this is still the stored hash: the one the caller judged. */
+    replacing?: string;
 }
 
 /** What {@link revokeAllSessions} writes through. */
@@ -295,20 +320,27 @@ export async function cancelEmailChange(
  *
  * `null` removes the password instead, for the same reason and with the same
  * revocation: see `confirmAddressOwnership`.
+ *
+ * Resolves `false`, having done nothing, when `options.replacing` is no longer
+ * the stored hash.
  */
 export async function replaceUserPassword(
     authRepo: Pick<AuthRepository, "updatePassword"> & SessionEndingRepository
         & Partial<Pick<AuthRepository, "deleteAllPasswordResetTokensForUser">>,
     uid: string,
     passwordHash: string | null,
-    options: SessionEndingOptions = {}
-): Promise<void> {
-    await authRepo.updatePassword(uid, passwordHash);
+    options: PasswordReplacementOptions = {}
+): Promise<boolean> {
+    const written = options.replacing === undefined
+        ? await authRepo.updatePassword(uid, passwordHash)
+        : await authRepo.updatePassword(uid, passwordHash, options.replacing);
+    if (written === false) return false;
     await revokeAllSessions(authRepo, uid, options);
     // A reset link still in someone's inbox would set the password again for
     // the rest of its hour — the one just replaced, perhaps because a link
     // went to the wrong place. Every outstanding one goes with the old password.
     await authRepo.deleteAllPasswordResetTokensForUser?.(uid);
+    return true;
 }
 
 /**
@@ -320,15 +352,17 @@ export async function replaceUserPassword(
  * moment its holder proves the password. The password does not change, so
  * nobody who could sign in before is shut out after, and ending the account's
  * other sessions, or the reset links in its inbox, would punish the holder for
- * signing in. `newHash` must be a hash of the password just verified, never of
- * a new one: a new password goes through `replaceUserPassword`.
+ * signing in. `newHash` must be a hash of the password just verified against
+ * `oldHash`, never of a new one: a new password goes through
+ * `replaceUserPassword`. Resolves `false` when `oldHash` is no longer stored.
  * `test/password-change-revokes-sessions.test.ts` holds this file as the only
  * caller of `updatePassword`.
  */
 export async function rehashUserPassword(
     authRepo: Pick<AuthRepository, "updatePassword">,
     uid: string,
+    oldHash: string,
     newHash: string
-): Promise<void> {
-    await authRepo.updatePassword(uid, newHash);
+): Promise<boolean> {
+    return await authRepo.updatePassword(uid, newHash, oldHash) !== false;
 }

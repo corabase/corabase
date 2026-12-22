@@ -161,9 +161,14 @@ export async function confirmAddressOwnership(
     // in the same place, and is the one being confirmed.
     const upgrading = guestUpgradeToken !== undefined;
     const emailChangeWaiting = upgrading ? null : await authRepo.getPendingEmailChange?.(user.id) ?? null;
+    // A password that is kept was judged a moment ago: one that replaced it
+    // meanwhile stays, and the proof is refused.
+    const keeping = passwordHash !== null && passwordHash === user.passwordHash ? passwordHash : undefined;
     // Sessions first: nobody holding one can mint a key, a factor or an
     // address change while the rest is cleared.
-    await replaceUserPassword(authRepo, user.id, passwordHash, { keepEmailChange: upgrading });
+    if (!(await replaceUserPassword(authRepo, user.id, passwordHash, { keepEmailChange: upgrading, replacing: keeping }))) {
+        throw ApiError.unauthorized("That is not this account's password.", "INVALID_CREDENTIALS");
+    }
     const revokedApiKeys = await revokePersonalKeys(options.apiKeys, user.id);
     const removedMfaFactors = await removeMfa(authRepo, user.id);
     const cancelledEmailChange = !upgrading && (await cancelEmailChange(authRepo, user.id) || emailChangeWaiting !== null);

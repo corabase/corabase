@@ -447,8 +447,15 @@ export interface UserRepository {
     /**
      * Update user's password hash. `null` removes the password: the account
      * then signs in only by link, code or provider.
+     *
+     * With `replacing`, only while that is still the stored hash, decided by
+     * the statement that writes it; resolves `false` when it was not, and
+     * nothing was written. A password takes a while to judge and another to
+     * hash, and a reset that landed meanwhile must not be written over.
+     * Anything else means it was written. A repository that ignores
+     * `replacing` keeps that race.
      */
-    updatePassword(id: string, passwordHash: string | null): Promise<void>;
+    updatePassword(id: string, passwordHash: string | null, replacing?: string): Promise<boolean | void>;
 
     /**
      * Set email verification status

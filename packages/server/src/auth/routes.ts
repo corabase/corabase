@@ -255,6 +255,14 @@ export interface SessionOptions {
     /** Only for the route that has just seen the second factor. */
     skipMfaGate?: boolean;
     aal?: "aal1" | "aal2";
+    /**
+     * Throws the door's refusal when what it accepted would no longer be:
+     * the password replaced, or every session ended, since it was judged.
+     * Asked once the session is stored, which it then takes back. Left out
+     * where nothing that ends sessions also voids the credential: a provider's
+     * own sign-in, an account made by this request.
+     */
+    stillAccepted?: () => Promise<void>;
 }
 
 /** Mint a session, as every sign-in door does. See `createSessionAndTokens`. */
@@ -388,13 +396,13 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
      * one the holder just typed, so nothing about who may sign in changes, and
      * ending the account's other sessions would be wrong. A failure is logged
      * and the sign-in goes on: the bcrypt hash still works, and the next
-     * sign-in tries again.
+     * sign-in tries again. A hash that changed meanwhile is left alone.
      */
     async function upgradeImportedPasswordHash(uid: string, storedHash: string, password: string): Promise<void> {
         if (ops.hashPassword !== builtinHashPassword || ops.verifyPassword !== builtinVerifyPassword) return;
         if (!isBcryptHash(storedHash)) return;
         try {
-            await rehashUserPassword(authRepo, uid, await builtinHashPassword(password));
+            if (!(await rehashUserPassword(authRepo, uid, storedHash, await builtinHashPassword(password)))) return;
             logger.info("[Security Audit] Imported password hash upgraded", { eventType: "auth.password.rehashed", uid, from: "bcrypt" });
         } catch (error) {
             logger.warn("Could not upgrade an imported password hash; the account keeps signing in with it", {
@@ -402,6 +410,23 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
                 error: error instanceof Error ? error.message : error
             });
         }
+    }
+
+    /**
+     * `stillAccepted` for a door that took the account's password: refuses, with
+     * the door's own `refusal`, when the password was replaced since. The hash
+     * alone may have changed, by another sign-in that upgraded an imported one,
+     * so a different one is asked about the password itself. A repository
+     * whose `getUserById` leaves the hash out says nothing either way, and an
+     * account gone by now is refused by what judges its tokens.
+     */
+    function passwordStillAccepted(uid: string, judgedHash: string, password: string, refusal: () => ApiError): () => Promise<void> {
+        return async () => {
+            const stored = (await authRepo.getUserById(uid))?.passwordHash;
+            if (stored === undefined || stored === judgedHash) return;
+            if (stored && await ops.verifyPassword(password, stored)) return;
+            throw refusal();
+        };
     }
 
     /**
@@ -636,7 +661,13 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         options: SessionOptions
     ) {
         if (!options.skipMfaGate) {
-            await assertMfaSatisfied(authRepo, uid, jwt);
+            try {
+                await assertMfaSatisfied(authRepo, uid, jwt);
+            } catch (error) {
+                // The refusal carries a token that stands for the first factor.
+                await options.stillAccepted?.();
+                throw error;
+            }
         }
         const aal = options.aal ?? "aal1";
         const roleIds = await authRepo.getUserRoleIds(uid);
@@ -679,15 +710,24 @@ aal };
         const sessionId = randomUUID();
         const accessToken = await jwt.generateAccessToken(uid, roleIds, aal, customClaims, isAnonymous, sessionId);
         const refreshToken = generateRefreshToken();
+        const refreshTokenHash = await hashRefreshToken(refreshToken);
 
         await authRepo.createRefreshToken(
             uid,
-            await hashRefreshToken(refreshToken),
+            refreshTokenHash,
             jwt.getRefreshTokenExpiry(),
             userAgent,
             ipAddress,
             { id: sessionId, startedAt: new Date(), aal, method: options.method }
         );
+        // After the row is stored, not before: whatever ends the account's
+        // sessions from here on finds it.
+        try {
+            await options.stillAccepted?.();
+        } catch (error) {
+            await authRepo.deleteRefreshToken(refreshTokenHash);
+            throw error;
+        }
 
         return { roleIds,
 accessToken,
@@ -871,6 +911,8 @@ displayName: user.displayName });
         }
 
         let user;
+        const refusal = () => ApiError.unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
+        let stillAccepted: (() => Promise<void>) | undefined;
 
         if (ops.verifyCredentials) {
             // Full credential verification override
@@ -901,6 +943,7 @@ displayName: user.displayName });
                 throw ApiError.unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
             }
             await upgradeImportedPasswordHash(user.id, user.passwordHash, password);
+            stillAccepted = passwordStillAccepted(user.id, user.passwordHash, password, refusal);
         }
 
         // Only after the password is proven, so the answer tells nobody but
@@ -923,7 +966,7 @@ displayName: user.displayName });
             user.id,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { method: "password" }
+            { method: "password", stillAccepted }
         );
 
         // Fire onAuthenticated hook (fire-and-forget)
@@ -1503,9 +1546,10 @@ message: "Password has been reset successfully" });
         }
 
         // Verify old password
+        const refusal = () => ApiError.unauthorized("Current password is incorrect", "INVALID_CREDENTIALS");
         const isValidOldPassword = await ops.verifyPassword(oldPassword, user.passwordHash);
         if (!isValidOldPassword) {
-            throw ApiError.unauthorized("Current password is incorrect", "INVALID_CREDENTIALS");
+            throw refusal();
         }
 
         // Validate new password strength
@@ -1520,14 +1564,28 @@ message: "Password has been reset successfully" });
         // one just proved the old password, so it gets a fresh session at the
         // level it already had, rather than a success answer and a session the
         // server had just revoked (which signed the app out on its next call).
+        //
+        // Written over the hash just judged and no other: the owner's reset
+        // may have landed while this was hashing. A sign-in may have upgraded
+        // an imported hash as well, so the old password is asked again.
         const passwordHash = await ops.hashPassword(newPassword);
-        await replaceUserPassword(authRepo, user.id, passwordHash);
+        let replacing = user.passwordHash;
+        while (!(await replaceUserPassword(authRepo, user.id, passwordHash, { replacing }))) {
+            const stored = (await authRepo.getUserById(user.id))?.passwordHash;
+            if (!stored || !(await ops.verifyPassword(oldPassword, stored))) throw refusal();
+            replacing = stored;
+        }
 
         const { roleIds, accessToken, refreshToken } = await createSessionAndTokens(
             user.id,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { skipMfaGate: true, aal: userCtx.aal === "aal2" ? "aal2" : "aal1", method: "password" }
+            {
+                skipMfaGate: true,
+                aal: userCtx.aal === "aal2" ? "aal2" : "aal1",
+                method: "password",
+                stillAccepted: passwordStillAccepted(user.id, passwordHash, newPassword, refusal)
+            }
         );
         const authResponse = buildAuthResponse(user, roleIds, accessToken, refreshToken, "password");
         const transformedResponse = await applyTransformHook(authResponse, "login", c.req.raw, user.id);
@@ -1713,7 +1771,15 @@ message: "Verification email sent" });
             user.id,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { method: "password" }
+            {
+                method: "password",
+                ...(password !== undefined && user.passwordHash
+                    ? {
+                        stillAccepted: passwordStillAccepted(user.id, user.passwordHash, password, () =>
+                            ApiError.unauthorized("That is not this account's password.", "INVALID_CREDENTIALS"))
+                    }
+                    : {})
+            }
         );
         const verified = { ...user, emailVerified: true, isAnonymous: false };
         const authResponse = buildAuthResponse(verified, roleIds, accessToken, refreshToken, "password");

@@ -20,6 +20,7 @@ import { logger } from "../utils/logger";
 import { redactRefreshToken } from "./cookie-utils";
 import { apiKeysOf, confirmAddressOwnership } from "./address-ownership";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
+import { sessionsStillStand } from "./token-revocation";
 
 /**
  * Magic link token expiry (15 minutes from now)
@@ -180,6 +181,9 @@ export function mountMagicLinkRoutes(deps: {
             throw ApiError.badRequest("Invalid or expired magic link", "INVALID_TOKEN");
         }
 
+        const refusal = () => ApiError.badRequest("Invalid or expired magic link", "INVALID_TOKEN");
+        let untouched = await sessionsStillStand(authRepo, storedToken.uid);
+
         // One-time use. Two requests can both find the link valid; only the
         // one whose mark takes it signs in.
         if (await authRepo.markMagicLinkTokenUsed(tokenHash) === false) {
@@ -198,6 +202,8 @@ export function mountMagicLinkRoutes(deps: {
         if (!user.emailVerified) {
             await confirmAddressOwnership(authRepo, user, null, { apiKeys: apiKeysOf(c) });
             user = { ...user, emailVerified: true, passwordHash: null };
+            // The proof ended every session itself.
+            untouched = await sessionsStillStand(authRepo, user.id);
         }
 
         // Create session
@@ -205,7 +211,12 @@ export function mountMagicLinkRoutes(deps: {
             user.id,
             c.req.header("user-agent") || "unknown",
             requestClientAddress(c),
-            { method: "magic-link" }
+            {
+                method: "magic-link",
+                stillAccepted: async () => {
+                    if (!(await untouched())) throw refusal();
+                }
+            }
         );
 
         // Fire onAuthenticated hook (fire-and-forget)
