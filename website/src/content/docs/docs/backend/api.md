@@ -354,7 +354,8 @@ table's `relations`; the slug and snake_case spellings older releases also
 tried are not. Related rows come back in the relation's declared
 [`orderBy`](/docs/collections/relations/) when the request names none, and a
 foreign key a relation generates on a `bigint` or `numeric` column is served
-as a number.
+as a number. A `bigint` past 2⁵³ − 1 is served as a string of its digits, here and
+everywhere else, and is accepted back as one.
 
 ### Narrowing one relation
 

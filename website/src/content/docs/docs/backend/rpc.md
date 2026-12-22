@@ -130,7 +130,10 @@ The answer follows the function's return type, as PostgREST's does:
 | `void` | `null` |
 
 Values are spelled as `/api/data` spells them: a `timestamptz` in RFC 3339, a
-`bigint` as a number when it fits.
+`bigint` as a number when it fits, a `numeric` as a number, an array as an array. `NaN` and a
+`numeric` too large for a double are `null`. Return `text` where every digit matters.
+[`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller) keeps a
+`numeric` as text.
 
 ## Who it runs as
 

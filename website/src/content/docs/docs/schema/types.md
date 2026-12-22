@@ -37,8 +37,8 @@ export type PostPatch = InferUpdate<typeof posts>;
 ```
 
 These are wire types: what REST returns, what the SDK hands back and what hooks
-receive. A timestamp is an ISO string, a `bigint` is a `number`, and a foreign
-key is the key.
+receive. A timestamp is an ISO string, a `bigint` is a `number` (past 2⁵³ − 1 the
+server sends a string of its digits, which the type does not say), and a foreign key is the key.
 
 ## The rules
 
