@@ -10,7 +10,7 @@ Corabase runs table hooks at two levels, both of the `TableHooks` type from
 `@corabase/server/schema`:
 
 - **[Table hooks](/docs/collections/callbacks)**: the `hooks` key of a `defineTable`. They run only for that table.
-- **Global hooks**: exported as `hooks` from `backend/hooks.ts`. They fire on **every** table, on every data path (REST API, WebSocket / realtime, MCP, server-side `corabase.dataAsAdmin`). The one writer they do not see is the auth system: sign-up, OAuth sign-in and the admin's user management write user rows directly and run the [auth hooks](/docs/backend/authentication/) (`afterUserCreate`, …) instead.
+- **Global hooks**: exported as `hooks` from `backend/hooks.ts`. They fire on **every** table, on every data path (REST API, WebSocket / realtime, MCP, server-side `corabase.dataAsAdmin`). The one writer they do not see is the auth system: sign-up, OAuth sign-in and the admin's user management write user rows directly and run the [auth hooks](/docs/backend/authentication/) (`afterUserCreate`, …) instead. A many-to-many link runs the hooks of the row that owns it: see [Relations](/docs/collections/relations/#manytomany--through-a-junction).
 
 Use global hooks for:
 - **Row scoping** — `beforeQuery` on every table, so a tenant's reads are narrowed in one place instead of per table. See [`beforeQuery`](/docs/collections/callbacks#beforequery).

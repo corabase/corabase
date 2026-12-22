@@ -193,7 +193,9 @@ field an `afterRead` computed (before 0.24, a save recorded the row as
 `afterRead` showed it), or a relation stored as the admin panel's view of it.
 A revert writes the row's columns and leaves those keys out, an owning
 relation going back as its foreign key, and names what it left out in
-`meta.dropped_fields`. A value an old `afterRead` masked (`********`) has a
+`meta.dropped_fields`. A read-only column keeps its current value and is named
+there when the entry holds another one. Generated, rollup and stamped columns keep
+theirs too. A value an old `afterRead` masked (`********`) has a
 column, so it is written back as it was recorded. The same goes for an entry of
 0.42 or older whose writer is served a column masked (`.access({ mask })`): it
 holds the mask. Look at the value before you revert to one.

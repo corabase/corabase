@@ -323,6 +323,9 @@ const [saved] = await client.data.saves.updateWhere(
 );
 ```
 
+Rows the caller may not write are skipped and not counted, on every table. A hook that
+refuses one of the rows refuses the whole request, and nothing is written.
+
 A filter with no condition is refused with `FILTER_REQUIRED` rather than run —
 it would address every row — and a field that is not a column is refused as it
 is on a read, never dropped. A filtered update cannot set a key column.

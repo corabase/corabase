@@ -141,7 +141,9 @@ queue, so a receiver that is down delays only its own deliveries, never another 
 Each webhook's queue holds at most
 10,000 deliveries waiting; while it is full, a new delivery is refused and reported to `onDelivery`
 with `success: false`, `statusCode: 0`, `attemptNumber: 0` and `responseBody: "queue full"`, and
-the server log says so once. Call `await dispatcher.flush(10_000)` on shutdown: it waits for what
+the server log says so once. The server gives the webhooks made in Studio up to five seconds to
+finish when it stops. A dispatcher you build is yours to finish: call
+`await dispatcher.flush(10_000)` on shutdown: it waits for what
 is queued and resolves `false` if the budget runs out first, because a receiver that is down can
 hold each of its deliveries for up to ~36 seconds of retries.
 
@@ -157,6 +159,21 @@ Every delivery is a `POST` with a JSON body and these headers:
 | `X-Webhook-Attempt` | Which attempt this is, from `1` |
 | `X-Webhook-Signature` | `sha256=` and the hex HMAC-SHA256 of the raw body, keyed with the webhook's `secret` (only when it has one) |
 
+The body says what changed:
+
+```json
+{
+  "type": "UPDATE",
+  "table": "orders",
+  "record": { "id": 42, "status": "paid" },
+  "old_record": { "id": 42, "status": "new" },
+  "schema": "public",
+  "timestamp": "2026-12-22T09:14:00.000Z"
+}
+```
+
+`old_record` is there for an `UPDATE` only.
+
 Deliveries are at-least-once: a receiver that answered too slowly, or a worker that died after the
 `POST`, means the same delivery arrives again. Deduplicate on `X-Webhook-Delivery`, and check the
 signature over the body exactly as it arrived — before parsing it:
@@ -170,6 +187,20 @@ export function isSignedByCorabase(rawBody: string, header: string | null, secre
     return received.length === expected.length && timingSafeEqual(received, expected);
 }
 ```
+
+### Webhooks made in Studio
+
+Studio's **Webhooks** view makes the same deliveries without code. A webhook there names
+one table, or "All tables" (`*`), which means every table of yours. Users, sessions, API
+keys and Corabase's other tables are sent only to a webhook that names them. Two things
+to know before you choose "All tables":
+
+- If the receiver writes back to your API, each delivery causes the next one. Name the
+  tables it should hear about instead.
+- Each write reads the stored row first, to fill `old_record`.
+
+A sign-up or a provider sign-in writes the user directly, so it sends no webhook. Use the
+[auth hooks](/docs/backend/authentication/), such as `afterUserCreate`, for those.
 
 ### Calling an endpoint directly
 

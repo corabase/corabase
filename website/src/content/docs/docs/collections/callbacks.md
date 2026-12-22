@@ -117,7 +117,9 @@ export const tickets = defineTable("tickets", {
 - **It runs on every read path**: the listing, a single get, the count, the
   aggregate, the search, the vector read, a nested-path listing, the realtime
   refetch behind a `.listen()`, and the rows loaded for a relation or an
-  `?include=`, where it is the **target** table's hook that applies.
+  `?include=`, where it is the **target** table's hook that applies. On a nested
+  path (`/tickets/2/labels`) the hook of the row above runs too: if it hides
+  ticket 2, the path answers as if the ticket did not exist, for reads and writes.
 - **A filter it cannot compile refuses the request.** Naming a column the table
   does not have is a 400, never a dropped condition.
 - **A write to a row it excludes is a 404.** An update or a delete addressed at

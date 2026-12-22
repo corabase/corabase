@@ -198,6 +198,15 @@ rows cannot say which one a related row belongs to. A row whose `sourceKey` is
 row-level security of its own. Removing a link deletes the junction row, never
 the target.
 
+A link belongs to the row whose relation holds it. Adding one, editing its `_pivot` or
+removing it, through `projects/1/members` or as part of a `PATCH` of the project, is an
+update of the project: it needs the right to update it, and it runs the project's save
+hooks, update stamps, webhook and realtime event. A `beforeSave` that throws refuses the
+link. The target's hooks run only when the target itself is created or written, so
+removing a link never runs its delete hooks.
+
+A link to a row you cannot see is stored; an id that does not exist is refused.
+
 ```ts
 import { defineTable, col, rel } from "@corabase/server/schema";
 import { users } from "./users";
@@ -344,6 +353,10 @@ When `onDelete` is not set, a nullable `belongsTo` empties the pointer
 cannot exist without its parent; it does not say deleting the parent should
 delete the row. Ask for `"cascade"` when that is what you mean: it is the one
 value that removes rows you did not name.
+
+Postgres carries out these rules itself, and Corabase does not see the rows they touch.
+They run no hooks, record no history and send no webhooks. Delete the rows through the API
+first when that matters.
 
 ## Names
 
