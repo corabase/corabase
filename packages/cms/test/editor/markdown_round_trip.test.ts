@@ -56,6 +56,27 @@ describe("images beside other content", () => {
     });
 });
 
+describe("line breaks", () => {
+    it.each([
+        ["the first paragraph", "one\\\ntwo\n\nEnd."],
+        ["a later paragraph", "Intro.\n\none\\\ntwo\\\nthree\n\nEnd."],
+        ["a heading's paragraph", "# Title\n\none\\\ntwo"],
+        ["a quote", "> Intro.\n>\n> one\\\n> two"],
+        ["a list item", "- one\n\n- two\\\n  three"]
+    ])("keeps a line break in %s", (_where, markdown) => {
+        expect(written(markdown)).toBe(markdown);
+    });
+
+    it("writes one in a table cell as the break a cell can hold", () => {
+        const { doc, paragraph, table, table_row: row, table_header: header, table_cell: cell, hard_break: br } = schema.nodes;
+        const text = (...content: string[]) => paragraph.create(null, content.flatMap((t, i) => i ? [br.create(), schema.text(t)] : [schema.text(t)]));
+        expect(markdownSerializer.serialize(doc.create(null, [table.create(null, [
+            row.create(null, [header.create(null, [text("A")])]),
+            row.create(null, [cell.create(null, [text("one", "two")])])
+        ])]))).toBe("| A |\n|---|\n| one<br>two |\n");
+    });
+});
+
 describe("the image node uploads and stored documents use", () => {
     const image = schema.nodes.image.create({ src: "https://x.co/a.png" });
 

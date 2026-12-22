@@ -166,6 +166,16 @@ export const markdownSerializer = new MarkdownSerializer(
             // block before is owed into the middle of this one.
             state.text(imageMarkdown(state, node), false);
         },
+        hard_break(state, node, parent, index) {
+            // Not after the line's last text, where a break is not one. `text`
+            // for the reason above.
+            for (let i = index + 1; i < parent.childCount; i++) {
+                if (parent.child(i).type !== node.type) {
+                    state.text("\\\n", false);
+                    return;
+                }
+            }
+        },
         table(state, node) {
             // The internal `.out` accumulator, declared on the class above.
             const stateInternal = state;
@@ -189,7 +199,7 @@ export const markdownSerializer = new MarkdownSerializer(
                     const cellContent = stateInternal.out.slice(startLen);
                     // Remove the rendered content from state.out; we'll re-add it escaped
                     stateInternal.out = stateInternal.out.slice(0, startLen);
-                    state.write(cellContent.replace(/\|/g, "\\|").replace(/\n/g, " "));
+                    state.write(cellContent.replace(/\|/g, "\\|").replace(/\\\n/g, "<br>").replace(/\n/g, " "));
                     state.write(" |");
                 });
                 state.write("\n");
