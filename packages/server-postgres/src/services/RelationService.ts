@@ -245,6 +245,18 @@ function rankedKeyFields(
 }
 
 /**
+ * One parent's related rows, each target once, where it first appears.
+ *
+ * A join has a row per path: a `via` chain reaches one target along several,
+ * and a junction without a key on its pair may link one twice. The nested
+ * listing, `_count` and a limit's rank all count the target once.
+ */
+function eachOnce<T extends { id: string | number }>(rows: T[]): T[] {
+    const seen = new Set<string>();
+    return rows.filter(({ id }) => !seen.has(String(id)) && seen.add(String(id)));
+}
+
+/**
  * Record one parent's total from a ranked row, for {@link RelatedRowWindow.totals}.
  *
  * Every row of a parent carries the same total, so the first one seen wins and
@@ -728,18 +740,13 @@ export class RelationService {
                 andSoftDelete(relatedNarrowing, target, targetTable)
             ));
 
-            if (options.limit) {
-                query = query.limit(options.limit);
-            }
-
-            const results = await query;
-
+            // The limit is on related rows, and the join has one per path.
             const rows: RelatedRow<M>[] = [];
-            for (const row of results as Array<Record<string, unknown>>) {
+            for (const row of await query as Array<Record<string, unknown>>) {
                 rows.push(this.toRelatedRow<M>(rowOf(row, path.endName), target, targetPks, render));
             }
-
-            return rows;
+            const once = eachOnce(rows);
+            return options.limit ? once.slice(0, options.limit) : once;
         }
 
         // The query builder compares the target's foreign key against a value,
@@ -1215,7 +1222,7 @@ export class RelationService {
                 resultMap.set(parentId, arr);
             }
 
-            return resultMap;
+            return new Map([...resultMap].map(([parentId, rows]) => [parentId, eachOnce(rows)]));
         }
 
         if (relation.kind === "manyToMany") {
@@ -1280,7 +1287,7 @@ export class RelationService {
                 resultMap.set(parentId, arr);
             }
 
-            return resultMap;
+            return new Map([...resultMap].map(([parentId, rows]) => [parentId, eachOnce(rows)]));
         }
 
         // A `belongsTo` is to-one: it has no list of rows to load.
