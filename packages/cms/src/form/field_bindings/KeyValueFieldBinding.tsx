@@ -443,6 +443,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                              propertyKey={propertyKey}
                              onPendingKeyChange={onPendingKeyChange}
                              fieldName={fieldKey}
+                             disabled={valueDisabled}
                              setValue={(updatedValue) => {
                                  setValue({
                                      ...value,
@@ -494,7 +495,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
                 </div>
                 <div className={"flex flex-col"}>
                     <Menu
-                        trigger={<IconButton aria-label={t("change_value_type")} size={"smallest"}>
+                        trigger={<IconButton aria-label={t("change_value_type")} size={"smallest"} disabled={disabled}>
                             <ChevronDownIcon size={iconSize.small}/>
                         </IconButton>}
                     >
@@ -514,6 +515,7 @@ function MapKeyValueRow<T extends Record<string, unknown>>({
 
                     <IconButton aria-label="delete"
                                 size={"smallest"}
+                                disabled={disabled}
                                 onClick={onDeleteClick}>
                         <MinusIcon size={iconSize.smallest}/>
                     </IconButton>
@@ -535,7 +537,8 @@ function ArrayKeyValueRow<T>({
                                  value,
                                  propertyKey,
                                  onPendingKeyChange,
-                                 setValue
+                                 setValue,
+                                 disabled
                              }: {
     id: number,
     index: number,
@@ -560,6 +563,7 @@ function ArrayKeyValueRow<T>({
                               aria-label={`Value ${index + 1}`}
                               type={type === "number" ? "number" : "text"}
                               size={"medium"}
+                              disabled={disabled}
                               onChange={(event) => {
                                   if (type === "number") {
                                       const numberValue = event.target.value ? parseFloat(event.target.value) : undefined;
@@ -578,6 +582,7 @@ function ArrayKeyValueRow<T>({
             return <DateTimeField value={entryValue as Date | null | undefined}
                                   size={"medium"}
                                   locale={locale}
+                                  disabled={disabled}
                                   onChange={(date) => {
                                       setValue(date as T);
                                   }}/>;
@@ -585,6 +590,7 @@ function ArrayKeyValueRow<T>({
             return <BooleanSwitchWithLabel value={entryValue as boolean | null}
                                            size={"small"}
                                            position={"start"}
+                                           disabled={disabled}
                                            onValueChange={(v) => {
                                                setValue(v as T);
                                            }}/>;
@@ -598,6 +604,7 @@ function ArrayKeyValueRow<T>({
                 <MapEditView value={mapValue}
                              propertyKey={propertyKey}
                              onPendingKeyChange={onPendingKeyChange}
+                             disabled={disabled}
                              setValue={(updatedValue) => {
                                  setValue(updatedValue as T | null);
                              }}/>
@@ -621,6 +628,7 @@ function ArrayKeyValueRow<T>({
 
                 <Menu
                     trigger={<IconButton aria-label={t("change_value_type")} size={"small"}
+                                         disabled={disabled}
                                          className="h-7 w-7">
                         <ChevronDownIcon/>
                     </IconButton>}>

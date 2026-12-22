@@ -96,7 +96,7 @@ export function RepeatFieldBinding({
         value={Array.isArray(value) ? value : []}
         buildEntry={buildEntry}
         onInternalIdAdded={setLastAddedId}
-        disabled={isSubmitting || isDisabled(property)}
+        disabled={disabled || isSubmitting || isDisabled(property)}
         canAddElements={canAddElements}
         sortable={sortable}
         newDefaultEntry={getDefaultValueFor(property.of)}

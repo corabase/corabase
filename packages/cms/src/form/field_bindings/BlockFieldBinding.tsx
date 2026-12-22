@@ -67,6 +67,7 @@ export function BlockFieldBinding({
             valueField={property.oneOf!.valueField ?? DEFAULT_ONE_OF_VALUE}
             properties={property.oneOf!.properties}
             autoFocus={internalId === lastAddedId}
+            disabled={disabled}
             context={context}
             storeProps={storeProps}
             storedProps={storedProps}/>;
@@ -88,8 +89,8 @@ export function BlockFieldBinding({
                                  addLabel={property.name ? t("add_to_field", { fieldName: property.name }) : t("add_entry")}
                                  buildEntry={buildEntry}
                                  onInternalIdAdded={setLastAddedId}
-                                 disabled={isSubmitting || isDisabled(property)}
-                                 canAddElements={!isDisabled(property)}
+                                 disabled={disabled || isSubmitting || isDisabled(property)}
+                                 canAddElements={!disabled && !isDisabled(property)}
                                  onValueChange={(value) => setFieldValue(propertyKey, value)}
                                  newDefaultEntry={{
                                      [property.oneOf!.typeField ?? DEFAULT_ONE_OF_TYPE]: firstOneOfKey,
@@ -135,6 +136,7 @@ interface BlockEntryProps {
     valueField: string;
 
     autoFocus: boolean;
+    disabled?: boolean;
     /**
      * Record of properties, where the key is the `type` and the value
      * is the corresponding property
@@ -164,6 +166,7 @@ function BlockEntry({
                         valueField,
                         properties,
                         autoFocus,
+                        disabled,
                         context,
                         storedProps,
                         storeProps
@@ -208,6 +211,7 @@ function BlockEntry({
             property,
             context,
             autoFocus,
+            disabled,
             partOfArray: false,
             partOfBlock: true,
             minimalistView: true,
@@ -235,6 +239,7 @@ function BlockEntry({
                 placeholder={<Typography variant={"caption"}
                                          className={"px-4 py-2 font-medium"}>{t("type")}</Typography>}
                 size={"medium"}
+                disabled={disabled}
                 fullWidth={true}
                 position={"item-aligned"}
                 value={typeValue !== undefined && typeValue !== null ? typeValue as string : ""}
