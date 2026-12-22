@@ -59,9 +59,9 @@ import { deriveRowAddress, getPrimaryKeys, parseIdValues, tableKeys } from "./se
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments } from "./services/nested-path";
 import { filterNamesTrash, resolveSoftDelete, rowInTrashError } from "./services/soft-delete";
 import type { RuntimeTable } from "./model/runtime-table";
-import { currentWriteScope, runInWriteScope, WriteTransactionScope } from "./services/write-transaction-scope";
+import { currentWriteScope, inSavepointLevel, oneAtATime, runInWriteScope, startedWritesSettled, WriteTransactionScope } from "./services/write-transaction-scope";
 import { AfterCommitQueue, afterCommitTask, deferAfterCommit, hasAfterCommit, runAfterCommitTasks } from "./services/after-commit-hooks";
-import { currentWriteDepth, inWriteFrame, type WriteFrame } from "./services/write-depth";
+import { currentWriteDepth, currentWriteFrame, inWriteFrame, type WriteFrame } from "./services/write-depth";
 import { afterDelete, afterReadOnRow, afterReadOnRows, afterSave, afterSaveError, beforeDeleteVetoes, beforeSave, declaresAnyHook, hasAfterRead, hasBeforeQueryHook, hasBeforeSave, hasRowHook, requireHookTable, resolveTableHooks, type TableHookSet } from "./services/table-hooks";
 import { storedRowOf, stripUnreadable } from "./services/row-pipeline";
 import { saveStatusOf } from "./services/save-status";
@@ -458,6 +458,88 @@ function withoutViewCollection<Q extends object>(query: Q): Q {
     const copy = { ...query };
     Reflect.deleteProperty(copy, "collection");
     return copy;
+}
+
+/** What {@link PostgresBackendDriver}'s writes announce once they have committed. */
+type PendingNotifications = PostgresBackendDriver["_pendingNotifications"];
+
+/**
+ * The drivers bound to an open transaction, with the write each was bound in.
+ * A write called on one of them from that same write (or from outside any) is
+ * the framework's own; called from a later one, a hook started it.
+ */
+const boundIn = new WeakMap<PostgresBackendDriver, { write: WriteFrame | undefined }>();
+
+/**
+ * Do a write's work on its transaction, then finish what its hooks started
+ * before the transaction may end, and refuse to commit one that a caught
+ * failure aborted. `scope` is absent for a read.
+ */
+async function workBeforeCommit<T>(scope: WriteTransactionScope | undefined, work: () => Promise<T>): Promise<T> {
+    let out: T;
+    try {
+        out = await work();
+    } catch (error) {
+        // A write a hook started and nobody waited for would otherwise go on
+        // after the ROLLBACK, on this connection in autocommit, and commit.
+        await startedWritesSettled();
+        // Closed before the rethrow, so before the ROLLBACK is queued, for
+        // the same reason.
+        scope?.close();
+        throw error;
+    }
+    // Last, inside the transaction: whatever the callbacks started on it
+    // finishes before the commit rather than after it.
+    await startedWritesSettled();
+    await scope?.settle();
+    // A failure a callback caught has still aborted the transaction, and its
+    // COMMIT would be a ROLLBACK that reports success. Refused here, so the
+    // caller is told.
+    await scope?.assertCommittable();
+    return out;
+}
+
+/** Run a transaction, then what waited for it to commit, or to be over. */
+async function announcingCommit<T>(
+    scope: WriteTransactionScope | undefined,
+    notifications: PendingNotifications,
+    realtimeService: RealtimeService,
+    transaction: () => Promise<T>
+): Promise<T> {
+    let result: T;
+    try {
+        result = await transaction();
+    } catch (error) {
+        scope?.close();
+        scope?.discardCommitted();
+        await scope?.settled();
+        throw error;
+    }
+    scope?.close();
+    scope?.committed();
+    await scope?.settled();
+
+    for (const notification of notifications) {
+        try {
+            await realtimeService.notifyUpdate(
+                notification.path,
+                notification.id,
+                notification.row,
+                notification.databaseId,
+                true,
+                "app",
+                notification.image
+            );
+        } catch (error) {
+            logger.error("[DataDriver] Error flushing deferred notification", { error });
+        }
+    }
+
+    // Last: the tables' `afterCommit` hooks, in write order, as the caller on
+    // a fresh connection scope. Each is guarded, so none can turn this
+    // committed write into a failed answer.
+    await scope?.runCommitted();
+    return result;
 }
 
 export class PostgresBackendDriver implements DataDriver {
@@ -1499,7 +1581,8 @@ export class PostgresBackendDriver implements DataDriver {
         // the request's transaction. See `write-depth.ts`.
         const status = saveStatusOf(props);
         const written = { ...props, status, values: this.normalizeWrite(this.tableAt(props.path), props.values, status) };
-        return inWriteFrame(props.path, "save", frame => this.saveInFrame(written, frame, undefined, rule));
+        return this.undoneWhole(driver =>
+            inWriteFrame(props.path, "save", frame => driver.saveInFrame(written, frame, undefined, rule)));
     }
 
     /**
@@ -1740,6 +1823,7 @@ export class PostgresBackendDriver implements DataDriver {
         } catch (callbackError) {
             throw toCallbackError(callbackError, "beforeSave", path);
         }
+        await startedWritesSettled();
         const afterHooks: Partial<M> = updatedValues;
         if (status === "existing" && isPresentKey(id)) {
             assertKeyUnchanged(runtime, this.registry, id, updatedValues as Record<string, unknown>, path);
@@ -1858,7 +1942,7 @@ export class PostgresBackendDriver implements DataDriver {
                         : {})
                 }, frame),
                 this._afterCommit,
-                "rollback" in this.db
+                this.onTransaction()
             );
 
             // `afterSave` runs INSIDE the write's transaction and is awaited, so a
@@ -1883,6 +1967,7 @@ export class PostgresBackendDriver implements DataDriver {
             } catch (callbackError) {
                 throw toCallbackError(callbackError, "afterSave", path);
             }
+            await startedWritesSettled();
 
             // Awaited, inside the write's transaction, so the entry commits with
             // its row. It used to be dispatched and dropped — the promise was
@@ -1986,40 +2071,50 @@ export class PostgresBackendDriver implements DataDriver {
         }
     }
 
+    /** Whether this driver's statements run on an open transaction, rather than on the pool. */
+    private onTransaction(): boolean {
+        // `rollback` is what a transaction handle has and the pool does not.
+        return boundIn.has(this) || "rollback" in this.db;
+    }
+
     /**
-     * Write many rows through the same pipeline as {@link save}.
+     * Run a write so that its failure undoes all of it, whoever catches it:
+     * the row, what its hooks wrote, its history, jobs, webhooks, realtime
+     * events and `afterCommit`.
      *
-     * The batch runs in one transaction of its own, so a failure part-way leaves
-     * nothing behind — the point of a batch is that a re-run starts from a known
-     * state. When this driver is already inside a transaction (the authenticated
-     * path, via `withTransaction`) the nested call becomes a savepoint, which is
-     * still atomic and still commits once.
-     *
-     * Rows are applied in order, so a batch that touches the same key twice ends
-     * with the last write winning, exactly as separate calls would.
+     * A write a caller started on its transaction needs nothing for that — the
+     * transaction rolls back whole. One a hook started gets a savepoint, since
+     * the hook may catch the failure.
      */
+    private undoneWhole<T>(write: (driver: PostgresBackendDriver) => Promise<T>): Promise<T> {
+        if (!this.onTransaction()) return write(this);
+        const startedByAHook = boundIn.get(this)?.write !== currentWriteFrame();
+        return !startedByAHook ? write(this) : this.inBatchTransaction(write);
+    }
+
     /**
-     * Run a batch in one transaction of its own, on a driver bound to it, and
-     * tell realtime subscribers about its rows only once it has committed.
-     *
-     * Inside a request's transaction the events already wait for that one to
-     * commit, and the batch adds to its list. On the server's own driver they
-     * did not wait at all: each row was announced as it was written, before
-     * the COMMIT — a subscriber's refetch found nothing yet, and a batch that
-     * then rolled back had announced rows that never existed.
+     * Run a batch, or a write that has to be undone whole, in one transaction
+     * of its own, on a driver bound to it: a savepoint when this driver is on
+     * a transaction already. Its rows are announced only once the outermost
+     * transaction has committed.
      */
     private async inBatchTransaction<T>(run: (txDriver: PostgresBackendDriver) => Promise<T>): Promise<T> {
+        if (this.onTransaction()) return inSavepointLevel(() => this.inSavepoint(run));
+
+        return this.inSavepoint(run);
+    }
+
+    private async inSavepoint<T>(run: (txDriver: PostgresBackendDriver) => Promise<T>): Promise<T> {
         const ownNotifications = !this._deferNotifications;
-        const pending: PostgresBackendDriver["_pendingNotifications"] = ownNotifications ? [] : this._pendingNotifications;
-        // The batch's `afterCommit` hooks, held until its transaction ends:
-        // a savepoint that rolls back (a hook caught the batch failing) takes
-        // its rows' hooks with it, and one that is released hands them to
-        // the transaction around it.
+        const pending: PendingNotifications = ownNotifications ? [] : this._pendingNotifications;
+        // The `afterCommit` hooks of its rows, held until the savepoint ends:
+        // one that rolls back (a hook caught the failure) takes them with it,
+        // and one that is released hands them to the transaction around it.
         const afterCommit = new AfterCommitQueue();
-        // The lists the batch shares with the transaction around it — realtime
-        // events, and the webhooks and job wake-ups on its write scope — go
-        // back to where they were when the batch rolls back, for the same
-        // reason: a caller that catches the failure still commits.
+        // The lists shared with the transaction around it — realtime events,
+        // and the webhooks and job wake-ups on its write scope — go back to
+        // where they were when it rolls back, for the same reason: a caller
+        // that catches the failure still commits.
         const announced = pending.length;
         const dropCommitHooks = currentWriteScope()?.markCommitHooks();
         let result: T;
@@ -2029,7 +2124,11 @@ export class PostgresBackendDriver implements DataDriver {
                 txDriver._deferNotifications = true;
                 txDriver._pendingNotifications = pending;
                 txDriver._afterCommit = afterCommit;
-                return run(txDriver);
+                try {
+                    return await run(txDriver);
+                } finally {
+                    await startedWritesSettled();
+                }
             });
         } catch (error) {
             pending.length = Math.min(pending.length, announced);
@@ -2037,20 +2136,10 @@ export class PostgresBackendDriver implements DataDriver {
             throw error;
         }
         const runNow = afterCommit.drain()
-            .map(task => deferAfterCommit(task, this._afterCommit, "rollback" in this.db))
+            .map(task => deferAfterCommit(task, this._afterCommit, true))
             .filter(task => task !== undefined);
-        if (ownNotifications) {
-            for (const notification of pending) {
-                try {
-                    await this.realtimeService.notifyUpdate(
-                        notification.path, notification.id, notification.row, notification.databaseId, true, "app", notification.image
-                    );
-                } catch (error) {
-                    logger.error("[DataDriver] Error flushing deferred notification", { error });
-                }
-            }
-        }
-        // The batch was its own transaction, and it has committed.
+        if (ownNotifications) await announcingCommit(undefined, pending, this.realtimeService, async () => undefined);
+        // Only on a transaction nobody published a scope for.
         if (runNow.length > 0) await runAfterCommitTasks(runNow, this.buildCallContext());
         return result;
     }
@@ -2072,6 +2161,7 @@ export class PostgresBackendDriver implements DataDriver {
         txDriver._deferNotifications = this._deferNotifications;
         txDriver._pendingNotifications = this._pendingNotifications;
         txDriver._afterCommit = this._afterCommit;
+        boundIn.set(txDriver, { write: currentWriteFrame() });
         return txDriver;
     }
 
@@ -2102,6 +2192,18 @@ export class PostgresBackendDriver implements DataDriver {
         return txDriver.buildCallContext();
     }
 
+    /**
+     * Write many rows through the same pipeline as {@link save}.
+     *
+     * The batch runs in one transaction of its own, so a failure part-way leaves
+     * nothing behind — the point of a batch is that a re-run starts from a known
+     * state. When this driver is already inside a transaction (the authenticated
+     * path, via `withTransaction`) the nested call becomes a savepoint, which is
+     * still atomic and still commits once.
+     *
+     * Rows are applied in order, so a batch that touches the same key twice ends
+     * with the last write winning, exactly as separate calls would.
+     */
     async saveMany<M extends Record<string, unknown>>({
                                                           path,
                                                           rows,
@@ -2451,13 +2553,10 @@ export class PostgresBackendDriver implements DataDriver {
      * reads through the filter, updated by {@link updateMany} through the full
      * pipeline, in one transaction. A filter matching nothing answers `[]`.
      */
-    async updateWhere<M extends Record<string, unknown>>({
-        path,
-        filter,
-        logical,
-        values
-    }: UpdateWhereProps<M>): Promise<Record<string, unknown>[]> {
+    async updateWhere<M extends Record<string, unknown>>(props: UpdateWhereProps<M>): Promise<Record<string, unknown>[]> {
+        const { path, filter, logical, values } = props;
         this.assertWritable(path);
+        if (this.needsItsOwnTransaction(path)) return this.undoneWhole(driver => driver.updateWhere(props));
         const resolved = this.assertFilteredWrite(this.tableAt(path), path, filter, logical);
         const written = foldLinkSpellings(values as Record<string, unknown>, resolved.descriptor);
         assertUpdateDoesNotSoftDelete(resolved, written, path);
@@ -2490,13 +2589,10 @@ export class PostgresBackendDriver implements DataDriver {
      * {@link deleteMany} over the rows the caller reads through the filter.
      * Answers how many rows went.
      */
-    async deleteWhere<M extends Record<string, unknown>>({
-        path,
-        filter,
-        logical,
-        hard
-    }: DeleteWhereProps<M>): Promise<number> {
+    async deleteWhere<M extends Record<string, unknown>>(props: DeleteWhereProps<M>): Promise<number> {
+        const { path, filter, logical, hard } = props;
         this.assertWritable(path);
+        if (this.needsItsOwnTransaction(path)) return this.undoneWhole(driver => driver.deleteWhere(props));
         const resolved = this.assertFilteredWrite(this.tableAt(path), path, filter, logical);
         const softDeleting = !hard && resolveSoftDelete(resolved) !== undefined;
         if (!softDeleting && !resolved.descriptor.history && !declaresAnyHook(this.hooksAt(path))) {
@@ -2527,6 +2623,14 @@ export class PostgresBackendDriver implements DataDriver {
             }
             return deleted;
         }, hard && filterNamesTrash(resolved, filter, logical));
+    }
+
+    /**
+     * Whether a filtered write has to be given a transaction or a savepoint
+     * before it starts: a hook started it.
+     */
+    private needsItsOwnTransaction(path: string): boolean {
+        return this.onTransaction() && boundIn.get(this)?.write !== currentWriteFrame();
     }
 
     /**
@@ -2616,7 +2720,7 @@ export class PostgresBackendDriver implements DataDriver {
             return write(driver, matched.filter(id => still.has(id)), locked);
         };
         // A caller's write is already in its transaction.
-        return "rollback" in this.db ? run(this) : this.inBatchTransaction(run);
+        return this.onTransaction() ? this.undoneWhole(run) : this.inBatchTransaction(run);
     }
 
     /**
@@ -2763,7 +2867,8 @@ export class PostgresBackendDriver implements DataDriver {
     async delete<M extends Record<string, unknown>>(props: DeleteProps<M>): Promise<void> {
         this.assertWritable(props.row.path);
         // A frame per write, as `save` has: see `write-depth.ts`.
-        return inWriteFrame(props.row.path, "delete", frame => this.deleteInFrame(props, frame));
+        return this.undoneWhole(driver =>
+            inWriteFrame(props.row.path, "delete", frame => driver.deleteInFrame(props, frame)));
     }
 
     private async deleteInFrame<M extends Record<string, unknown>>({
@@ -2878,6 +2983,7 @@ export class PostgresBackendDriver implements DataDriver {
         } catch (callbackError) {
             throw toCallbackError(callbackError, "beforeDelete", targetPath);
         }
+        await startedWritesSettled();
 
         // A soft delete is a delete as far as everything above this line is
         // concerned — `beforeDelete` can still veto it, `afterDelete` still
@@ -2916,7 +3022,7 @@ export class PostgresBackendDriver implements DataDriver {
         const runAfterCommit = unlinking ? undefined : deferAfterCommit(
             afterCommitTask(hooks, { path: targetPath, operation: "delete", id: address, values: targetRow }, frame),
             this._afterCommit,
-            "rollback" in this.db
+            this.onTransaction()
         );
 
         // Same contract as `afterSave`: inside the transaction, awaited, and a
@@ -2929,6 +3035,7 @@ export class PostgresBackendDriver implements DataDriver {
         } catch (callbackError) {
             throw toCallbackError(callbackError, "afterDelete", targetPath);
         }
+        await startedWritesSettled();
 
         // Awaited, for the same reason the save's entry is: a delete is the one
         // change whose history nothing else can reconstruct, because the row it
@@ -3031,7 +3138,7 @@ export class PostgresBackendDriver implements DataDriver {
 
     async updateRelationPivot({ path, targetId, pivot }: UpdateRelationPivotProps): Promise<void> {
         this.assertWritable(path);
-        await this.dataService.updateRelationPivot(path, targetId, pivot);
+        await oneAtATime(() => this.dataService.updateRelationPivot(path, targetId, pivot));
         // The junction row itself is what changed. Under change capture the
         // junction table's trigger reaches the subscribers of
         // `<parent>/<id>/<relation>` — the same route a link or an unlink
@@ -3989,7 +4096,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         // (`pipelined-transaction.ts`). Any other handle (PGlite, a caller's
         // own drizzle) opens it statement by statement.
         const pipelined = pipelineTarget(db);
-        const pendingNotifications: PostgresBackendDriver["_pendingNotifications"] = [];
+        const pendingNotifications: PendingNotifications = [];
 
         // What a write's callbacks hand off — a job, a history entry, a
         // webhook — commits with the write or not at all, and is found through
@@ -4021,7 +4128,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         // exit from the pipeline needs it. `run` and not `enterWith`, so a
         // `dataAsAdmin` read nested inside a user request restores the user's
         // viewer when it returns.
-        const result = await withFieldViewer({ roles: this.user?.roles ?? [] }, async () =>
+        const transaction = () => withFieldViewer({ roles: this.user?.roles ?? [] }, async () =>
             await runInWriteScope(writeScope, () => {
                 const inTransaction = async (tx: DrizzleClient): Promise<T> => {
                 if (!this.user?.uid) {
@@ -4078,26 +4185,10 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 txDelegate._deferNotifications = true;
                 txDelegate._pendingNotifications = pendingNotifications;
                 txDelegate.client = this.delegate.client;
+                boundIn.set(txDelegate, { write: currentWriteFrame() });
 
                 writeScope?.bind(tx, (sqlText, params) => txEntityService.executeSql(sqlText, params));
-                let out: T;
-                try {
-                    out = await operation(txDelegate);
-                } catch (error) {
-                    // Closed before the rethrow, so before the ROLLBACK is
-                    // queued: a statement accepted after it would run on this
-                    // connection in autocommit, and commit.
-                    writeScope?.close();
-                    throw error;
-                }
-                // Last, inside the transaction: whatever the callbacks started
-                // on it finishes before the commit rather than after it.
-                await writeScope?.settle();
-                // A failure a callback caught has still aborted the
-                // transaction, and its COMMIT would be a ROLLBACK that
-                // reports success. Refused here, so the caller is told.
-                await writeScope?.assertCommittable();
-                return out;
+                return workBeforeCommit(writeScope, () => operation(txDelegate));
                 };
                 const auth = authContextOf(this.user);
                 // The transaction's own settings, without `loneWrite`; none at
@@ -4117,38 +4208,8 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                     await applyAuthContext(tx, auth, this.delegate.rlsRequest ?? this.delegate.rlsUserRole);
                     return inTransaction(tx);
                 }, config);
-            }).finally(() => writeScope?.close())
-        ).catch(async (error: unknown) => {
-            writeScope?.discardCommitted();
-            await writeScope?.settled();
-            throw error;
-        });
-
-        writeScope?.committed();
-        await writeScope?.settled();
-
-        for (const notification of pendingNotifications) {
-            try {
-                await this.delegate.realtimeService.notifyUpdate(
-                    notification.path,
-                    notification.id,
-                    notification.row,
-                    notification.databaseId,
-                    true,
-                    "app",
-                    notification.image
-                );
-            } catch (e) {
-                logger.error("[DataDriver] Error flushing deferred notification", { error: e });
-            }
-        }
-
-        // Last: the tables' `afterCommit` hooks, in write order, as the
-        // caller on a fresh connection scope. Each is guarded, so none can
-        // turn this committed write into a failed answer.
-        await writeScope?.runCommitted();
-
-        return result;
+            }));
+        return announcingCommit(writeScope, pendingNotifications, this.delegate.realtimeService, transaction);
     }
 
     async fetchCollection<M extends Record<string, unknown>>(props: FetchCollectionProps<M>): Promise<Record<string, unknown>[]> {

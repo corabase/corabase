@@ -39,8 +39,7 @@ import { extractPgError, extractCauseMessage, pgErrorToFriendlyMessage, isRowLev
 import { declaredCheckViolation } from "../utils/check-violation";
 import { explainZeroRowWrite } from "./write-denial";
 import { planUnreadableInsert } from "./unreadable-insert";
-import { currentWriteDepth } from "./write-depth";
-import { currentWriteScope } from "./write-transaction-scope";
+import { writeIsUndoneWhole } from "./write-transaction-scope";
 import { canonicalValue } from "./realtime-prefilter";
 import { filterNamesTrash, resolveSoftDelete, rowInTrashError, softDeleteColumn, withSoftDelete } from "./soft-delete";
 import { visibleParents } from "./parent-visibility";
@@ -113,21 +112,20 @@ const BATCH_MAX_PARAMS = 30_000;
 
 /**
  * Run `write` in a transaction of its own — a SAVEPOINT inside a write — or,
- * when nothing could catch its failure and carry on, straight on `db`.
+ * when the driver already gave the whole write one, straight on `db`.
  *
- * The savepoint exists for a write a hook started (`context.data`): a hook may
- * catch the database refusing it, and the write it runs inside must stay
- * usable. A write a caller started directly inside a request's transaction
- * (frame depth 1, an open write scope) has no such catcher — the REST route,
- * the socket handler and the bulk and batch loops all rethrow, and the
- * request's transaction rolls back whole — so its savepoint only cost two
- * round trips per row: 2,000 of a 1,000-row bulk's statements. Outside a
- * request's transaction (`db` is the pool) a real transaction is still opened,
- * so the row and its relation writes land together.
+ * The driver opens a savepoint around a write a hook started (`context.data`),
+ * its hooks included: a hook may catch its failure, and the write it runs
+ * inside must stay usable. A write a caller started has the transaction to
+ * itself: the REST route, the socket handler and the bulk and batch loops all
+ * rethrow, and it rolls back whole. A second savepoint here only cost two
+ * statements per row: 2,000 of a 1,000-row bulk's. Used without the driver
+ * (`db` is the pool) a real transaction is still opened, so the row and its
+ * relation writes land together.
  */
-function inOwnTransactionUnlessTopLevel<T>(db: DrizzleClient, write: (tx: DrizzleClient) => Promise<T>): Promise<T> {
+function inOwnTransactionUnlessUndoneWhole<T>(db: DrizzleClient, write: (tx: DrizzleClient) => Promise<T>): Promise<T> {
     // `rollback` is what a transaction handle has and the pool does not.
-    if ("rollback" in db && currentWriteDepth() === 1 && currentWriteScope()?.tx !== undefined) return write(db);
+    if ("rollback" in db && writeIsUndoneWhole()) return write(db);
     return db.transaction(tx => write(tx));
 }
 
@@ -341,7 +339,7 @@ export class PersistService {
                         "RELATION_NOT_UNLINKABLE"
                     );
                 }
-                await this.db.transaction(tx => this.relationWrites.unlinkRelatedEntity(tx, hop, id));
+                await inOwnTransactionUnlessUndoneWhole(this.db, tx => this.relationWrites.unlinkRelatedEntity(tx, hop, id));
                 return;
             }
             // Owned child (inverse FK): deleting the row is the right meaning,
@@ -367,7 +365,7 @@ export class PersistService {
         // TRANSACTION_ABORTED (or a 25P02 from the history entry after it).
         let result;
         try {
-            result = await inOwnTransactionUnlessTopLevel(this.db, tx => {
+            result = await inOwnTransactionUnlessUndoneWhole(this.db, tx => {
                 const statement = tx.delete(table).where(condition);
                 if (options?.commitsTransaction) commitWithNextStatement();
                 return statement;
@@ -695,7 +693,7 @@ export class PersistService {
                 if (options?.commitsTransaction && rowIsWrittenLast) commitWithNextStatement();
             };
             const conditional = Boolean(options?.ignoreDuplicates || options?.conflictWhere);
-            const kept = await inOwnTransactionUnlessTopLevel(this.db, async (tx): Promise<string | number | undefined> => {
+            const kept = await inOwnTransactionUnlessUndoneWhole(this.db, async (tx): Promise<string | number | undefined> => {
                 let currentId: string | number;
 
                 if (id && !options?.upsert) {

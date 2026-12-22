@@ -65,6 +65,11 @@ export function currentWriteDepth(): number {
     return frames.getStore()?.depth ?? 0;
 }
 
+/** The write the code running now belongs to, or `undefined` outside any. */
+export function currentWriteFrame(): WriteFrame | undefined {
+    return frames.getStore();
+}
+
 /**
  * Run `fn` as a hook of `frame`'s write, after that write has finished — an
  * `afterCommit`. A write the hook starts through `context.data` nests under

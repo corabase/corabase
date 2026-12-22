@@ -4,6 +4,7 @@ import { ApiError, logger, type AmbientTransaction } from "@corabase/server";
 import type { CorabaseCallContext } from "@corabase/types";
 import type { DrizzleClient } from "../interfaces";
 import { extractPgError } from "../utils/pg-error-utils";
+import { currentWriteFrame, type WriteFrame } from "./write-depth";
 
 type RunSql = (sqlText: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
 
@@ -56,7 +57,11 @@ export class WriteTransactionScope implements AmbientTransaction {
         if (!this.active) {
             return Promise.reject(new Error("This write's transaction is no longer open to new statements."));
         }
-        return this.track(this.run!(sqlText, params));
+        // Not between a sibling write's savepoint and its rollback, which
+        // would undo this statement with it.
+        return this.track(oneAtATime(() => this.active
+            ? this.run!(sqlText, params)
+            : Promise.reject(new Error("This write's transaction is no longer open to new statements."))));
     }
 
     /**
@@ -125,12 +130,10 @@ export class WriteTransactionScope implements AmbientTransaction {
      *
      * So one statement is asked of the transaction before its commit. On an
      * aborted one it fails with `25P02`, and the write is refused and rolled
-     * back instead. The database refusing a `context.data` create, update or
-     * delete is not caught by this: each of those statements runs in a
-     * savepoint, is undone on its own, and leaves the transaction usable —
-     * which is what makes catching one safe. (Deletes ran without one, so a
-     * caught refused delete landed here, under a message saying catching it
-     * was safe.)
+     * back instead. A `context.data` create, update or delete that failed is
+     * not caught by this: each runs in a savepoint, hooks included, is undone
+     * on its own, and leaves the transaction usable — which is what makes
+     * catching one safe.
      */
     async assertCommittable(): Promise<void> {
         if (!this.tx) return;
@@ -153,9 +156,8 @@ export class WriteTransactionScope implements AmbientTransaction {
                 "TRANSACTION_ABORTED",
                 "A statement on this write's transaction failed and its error was caught. That aborts the " +
                 "transaction in Postgres, so the write was rolled back and nothing was stored. Only a " +
-                "`context.data` create, update or delete the database refused is undone on its own and may " +
-                "be caught; any other failed statement — a read (including the one an update or delete makes " +
-                "to find its row), a job enqueue — has to be let through."
+                "`context.data` create, update or delete that failed is undone on its own and may " +
+                "be caught; any other failed statement — a read, a job enqueue — has to be let through."
             );
             refusal.cause = this.failure ?? error;
             throw refusal;
@@ -275,6 +277,86 @@ const storage: AsyncLocalStorage<WriteTransactionScope | undefined> =
     ((globalThis as Record<symbol, unknown>)[STORAGE_SLOT] ??=
         new AsyncLocalStorage<WriteTransactionScope | undefined>()) as AsyncLocalStorage<WriteTransactionScope | undefined>;
 
+/**
+ * One level of a write transaction: the transaction itself, or a savepoint
+ * opened in it for a write a hook started.
+ *
+ * Savepoints on one connection nest, they do not run side by side: rolling
+ * one back undoes every statement sent since, whoever sent it. A hook may
+ * start several writes at once (`Promise.all`), so the writes started at one
+ * level take turns, and a level ends only when the last of them has.
+ */
+class SavepointLevel {
+    /** The last turn taken, while it has not ended. */
+    private tail: Promise<void> | undefined;
+
+    constructor(
+        readonly scope: WriteTransactionScope,
+        /** The write this level was opened in: `undefined` for one a caller started. */
+        readonly openedIn: WriteFrame | undefined
+    ) {}
+
+    /** Run `work` once every turn before it has ended — at once when none is running. */
+    takeTurn<T>(work: () => Promise<T>): Promise<T> {
+        const start = async () => work();
+        const turn = this.tail ? this.tail.then(start) : start();
+        const ended: Promise<void> = turn.then(() => undefined, () => undefined).then(() => {
+            if (this.tail === ended) this.tail = undefined;
+        });
+        this.tail = ended;
+        return turn;
+    }
+
+    async idle(): Promise<void> {
+        while (this.tail) await this.tail;
+    }
+}
+
+const LEVEL_SLOT = Symbol.for("corabase.postgres.savepointLevel");
+type GlobalWithLevels = typeof globalThis & { [LEVEL_SLOT]?: AsyncLocalStorage<SavepointLevel> };
+const levels: AsyncLocalStorage<SavepointLevel> =
+    ((globalThis as GlobalWithLevels)[LEVEL_SLOT] ??= new AsyncLocalStorage<SavepointLevel>());
+
+/** The level of the open write transaction the caller is at, if any. */
+function currentLevel(): SavepointLevel | undefined {
+    const level = levels.getStore();
+    return level && level.scope === currentWriteScope() ? level : undefined;
+}
+
+/** Run `work` when no write started at the caller's level is in progress, and before the next one starts. */
+export function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+    const level = currentLevel();
+    return level ? level.takeTurn(work) : work();
+}
+
+/** Run `work`, which opens a savepoint, in its turn and as a level of its own. */
+export function inSavepointLevel<T>(work: () => Promise<T>): Promise<T> {
+    const level = currentLevel();
+    if (!level) return work();
+    return level.takeTurn(() => levels.run(new SavepointLevel(level.scope, currentWriteFrame()), work));
+}
+
+/**
+ * Wait for the writes started at this level, awaited by their hook or not:
+ * before a statement they must not be mixed with, and before the savepoint or
+ * the transaction they are part of ends.
+ */
+export async function startedWritesSettled(): Promise<void> {
+    await currentLevel()?.idle();
+}
+
+/**
+ * Whether the write the caller is inside has a savepoint, or the whole
+ * transaction, that is undone when it fails — so its statements need none of
+ * their own. True of the write a level was opened for and of each row of a
+ * batch; a write a hook starts gets a level of its own.
+ */
+export function writeIsUndoneWhole(): boolean {
+    const level = currentLevel();
+    const frame = currentWriteFrame();
+    return level !== undefined && frame !== undefined && frame.parent === level.openedIn;
+}
+
 /** The open write transaction the caller is inside, if any. */
 export function currentWriteScope(): WriteTransactionScope | undefined {
     const scope = storage.getStore();
@@ -286,7 +368,7 @@ export function currentWriteScope(): WriteTransactionScope | undefined {
  * it: a read nested inside a write's callback is not part of that write.
  */
 export function runInWriteScope<T>(scope: WriteTransactionScope | undefined, fn: () => Promise<T>): Promise<T> {
-    return storage.run(scope, fn);
+    return storage.run(scope, () => scope ? levels.run(new SavepointLevel(scope, currentWriteFrame()), fn) : fn());
 }
 
 /**
