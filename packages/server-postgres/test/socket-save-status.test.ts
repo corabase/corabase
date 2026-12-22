@@ -55,7 +55,7 @@ beforeEach(async () => {
 afterAll(() => socket.close());
 
 const stored = async (id: number) => (await socket.db.query<Record<string, unknown>>(
-    "SELECT title, created_by, created_at::date::text AS created, deleted_at IS NOT NULL AS trashed FROM docs WHERE id = $1", [id]
+    "SELECT title, created_by, (created_at AT TIME ZONE 'UTC')::date::text AS created, deleted_at IS NOT NULL AS trashed FROM docs WHERE id = $1", [id]
 )).rows[0];
 const LIVE = { title: "live", created_by: "owner", created: "2020-01-01", trashed: false };
 

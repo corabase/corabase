@@ -56,6 +56,9 @@
             "@corabase/server-postgres": [
                 "./packages/server-postgres/src"
             ],
+            "@corabase/server-postgres/*": [
+                "./packages/server-postgres/src/*"
+            ],
             "@corabase/mcp-apps": [
                 "./packages/mcp-apps/src"
             ],
