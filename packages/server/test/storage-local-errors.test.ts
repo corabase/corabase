@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 /**
- * What local storage answers when the disk says no: a file that is there but
- * cannot be read is not a missing one (404).
+ * What local storage answers when the disk says no: a key a file system cannot
+ * hold is the caller's to change (400), and a file that is there but cannot be
+ * read is not a missing one (404).
  */
 import * as fs from "fs";
 import * as os from "os";
@@ -28,7 +29,40 @@ beforeEach(() => {
 
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
+const upload = (key: string) => {
+    const form = new FormData();
+    form.append("file", new File(["x"], "n", { type: "text/plain" }));
+    form.append("key", key);
+    return app.request("/api/storage/upload", { method: "POST", body: form });
+};
+const createFolder = (folder: string) => app.request("/api/storage/folder", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: folder })
+});
+const refused = async (res: Response) => {
+    expect(await res.json()).toMatchObject({ error: { code: "INVALID_STORAGE_KEY" } });
+    expect(res.status).toBe(400);
+};
+const files = () => fs.readdirSync(path.join(root, "default"), { recursive: true, encoding: "utf-8" }).sort();
+
 describe("a key a file system cannot hold", () => {
+    it("stores a name as long as its metadata file leaves room for", async () => {
+        const name = `${"a".repeat(237)}.pdf`;
+        expect((await upload(`docs/${name}`)).status).toBe(201);
+        const res = await app.request(`/api/storage/file/docs/${name}`);
+        expect([res.status, await res.text()]).toEqual([200, "x"]);
+    });
+
+    it("refuses a longer one, and leaves nothing behind", async () => {
+        await upload("docs/a.txt");
+        const before = files();
+        for (const length of [242, 255, 300]) await refused(await upload(`docs/${"a".repeat(length)}`));
+        await refused(await upload(`${"a".repeat(300)}/a.txt`));
+        await refused(await createFolder("a".repeat(300)));
+        expect(files()).toEqual(before);
+    });
+
     it("finds nothing under a longer one", async () => {
         const name = "a".repeat(300);
         expect((await app.request(`/api/storage/file/${name}`)).status).toBe(404);
@@ -38,6 +72,16 @@ describe("a key a file system cannot hold", () => {
         expect(await controller.getObject(name)).toBeNull();
     });
 
+    it("refuses a file where a folder is, and a folder or a file under a file", async () => {
+        await upload("docs/a.txt");
+        const before = files();
+        await refused(await upload("docs"));
+        await refused(await upload("docs/a.txt/b.txt"));
+        await refused(await upload("docs/a.txt/b/c.txt"));
+        await refused(await createFolder("docs/a.txt"));
+        await refused(await createFolder("docs/a.txt/b"));
+        expect(files()).toEqual(before);
+    });
 });
 
 describe("a file that is there and cannot be read", () => {

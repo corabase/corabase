@@ -21,7 +21,7 @@ import {
     type StoredObjectStream
 } from "./types";
 import { bytesView, fileWebStream, readStreamFully } from "./streams";
-import { isAbsent, LocalStorageController } from "./LocalStorageController";
+import { isAbsent, LocalStorageController, unstorableKeyOr } from "./LocalStorageController";
 import { UnknownStorageSourceError, type StorageRegistry } from "./storage-registry";
 import { DEFAULT_STORAGE_SOURCE_KEY, isAnonymousUid, isPublicStorageKey, scopeGrants, type DownloadConfig, type DownloadMetadata, type StorageSourceDefinition, type AuthAdapter } from "@corabase/types";
 import {
@@ -1549,7 +1549,11 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
             // For local storage, create the directory
             const localController = resolved as LocalStorageController;
             const absolutePath = localController.getAbsolutePath(resolvedPath, bucket);
-            fs.mkdirSync(absolutePath, { recursive: true });
+            try {
+                fs.mkdirSync(absolutePath, { recursive: true });
+            } catch (error: unknown) {
+                throw unstorableKeyOr(error, resolvedPath);
+            }
         } else {
             // For S3/GCS-compatible storage, create a zero-byte marker object with trailing slash
             const key = resolvedPath.endsWith("/") ? resolvedPath : resolvedPath + "/";

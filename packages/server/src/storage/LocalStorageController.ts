@@ -47,7 +47,7 @@ const access = promisify(fs.access);
  */
 export const DEFAULT_BUCKET = "default";
 
-/** What a write in progress is named: `.<name>.<uuid>.partial`, beside its target. */
+/** What a write in progress is named: `.upload.<uuid>.partial`, beside its target. */
 const PARTIAL_SUFFIX = ".partial";
 
 /**
@@ -158,6 +158,21 @@ function errorCode(error: unknown): unknown {
 export function isAbsent(error: unknown): boolean {
     const code = errorCode(error);
     return code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR" || code === "ENAMETOOLONG";
+}
+
+/**
+ * A failed write as what to tell the caller: a 400 when the key is one a file
+ * system cannot hold beside what is stored, else the error as it is.
+ */
+export function unstorableKeyOr(error: unknown, key: string): unknown {
+    const code = errorCode(error);
+    const reason = code === "ENAMETOOLONG" ? "one of its names is too long for this server's file system"
+        : code === "EISDIR" ? "a folder has that name"
+            : code === "ENOTDIR" || code === "EEXIST" ? "a file has the name of one of its folders"
+                : undefined;
+    return reason
+        ? new ApiError(400, "INVALID_STORAGE_KEY", `Local storage cannot store "${key}": ${reason}. Choose another name.`)
+        : error;
 }
 
 /** A file's bytes, a chunk at a time. */
@@ -415,24 +430,34 @@ export class LocalStorageController implements StorageController {
         const fullStoragePath = key;
         const fullPath = this.getFullPath(fullStoragePath, usedBucket);
 
-        // Ensure parent directory exists
-        await this.ensureDir(path.dirname(fullPath));
+        const metadataPath = `${fullPath}${METADATA_SUFFIX}`;
+
+        // The bucket's own folder first: failing to make that one is about the
+        // storage root, not the key.
+        await this.ensureDir(this.getFullPath("", usedBucket));
+        try {
+            await this.ensureDir(path.dirname(fullPath));
+            // Whether the metadata's name, the longer of the two, fits — asked
+            // before the object is replaced.
+            await fs.promises.lstat(metadataPath);
+        } catch (error: unknown) {
+            if (errorCode(error) !== "ENOENT") throw unstorableKeyOr(error, key);
+        }
 
         // Streamed to disk a chunk at a time — read whole, the file was held
         // twice in memory (the read, then a copy). Written beside the target
         // and renamed over it, so a write that fails part-way leaves the old
         // object (or none), never a truncated one.
-        const partial = path.join(path.dirname(fullPath), `.${path.basename(fullPath)}.${randomUUID()}${PARTIAL_SUFFIX}`);
+        const partial = path.join(path.dirname(fullPath), `.upload.${randomUUID()}${PARTIAL_SUFFIX}`);
         try {
             await pipeline(Readable.from(chunks), fs.createWriteStream(partial));
             await fs.promises.rename(partial, fullPath);
         } catch (error: unknown) {
             await fs.promises.rm(partial, { force: true });
-            throw error;
+            throw unstorableKeyOr(error, key);
         }
 
         // Always save metadata file with at least contentType (required for preview)
-        const metadataPath = `${fullPath}.metadata.json`;
         await writeFile(metadataPath, JSON.stringify({
             ...(typeof metadata === "function" ? metadata() : metadata),
             uploadedAt: new Date().toISOString()
