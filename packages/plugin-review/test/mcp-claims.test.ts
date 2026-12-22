@@ -26,7 +26,6 @@ const CHANGE: StagedChange = {
     operation: "insert",
     target_record_id: null,
     before_data: null,
-    baseline_data: null,
     proposed_data: { name: "A", org: "acme" },
     status: "pending",
     actor_type: "api_key",
@@ -55,7 +54,10 @@ async function called(claims: Record<string, unknown> | undefined, name: string,
     const authAdapter: AuthAdapter = {
         id: "test",
         verifyRequest: async () => null,
-        getCapabilities: () => ({}),
+        getCapabilities: () => ({
+            hasBuiltInAuthRoutes: false, emailPasswordLogin: false, registrationEnabled: false, passwordReset: false, adminPasswordReset: false,
+            sessionManagement: false, profileUpdate: false, emailVerification: false, magicLink: false, anonymousLogin: false, enabledProviders: []
+        }),
         resolveUser: async () => ({ uid: "user-1", email: "", roles: ["ops"], isAdmin: false, isAnonymous: false, claims })
     };
     const { app } = buildApp({
