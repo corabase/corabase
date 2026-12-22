@@ -146,6 +146,8 @@ export interface SqlReference {
     call: boolean;
     /** Followed by `.`, so it qualifies something else: an alias or a table before a column. */
     qualifies: boolean;
+    /** Written in double quotes, so never a keyword. */
+    quoted: boolean;
 }
 
 /** Every name in a piece of SQL, dollar-quoted bodies included; and every string literal. */
@@ -165,7 +167,8 @@ export function sqlReferences(sql: string): { references: SqlReference[]; string
                     ...(qualifier !== undefined ? { schema: qualifier } : {}),
                     name: token.name,
                     call: tokens[i + 1]?.text === "(",
-                    qualifies: tokens[i + 1]?.text === "."
+                    qualifies: tokens[i + 1]?.text === ".",
+                    quoted: token.text.startsWith("\"")
                 });
             }
         });

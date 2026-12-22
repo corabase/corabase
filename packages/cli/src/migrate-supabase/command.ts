@@ -10,7 +10,8 @@ import path from "node:path";
 import chalk from "chalk";
 
 import { failAsJson, manifestFileIn } from "../utils/project";
-import { scaffoldDirectoryConflicts } from "../commands/init";
+import { scaffoldDirectoryConflicts, templatesPath } from "../commands/init";
+import { redactConnectionPasswords } from "../utils/redact";
 import { printReport, renderReport, REPORT_FILE, type MigrationReport } from "./report";
 import { readSupabaseSource, SupabaseSourceError } from "./source";
 
@@ -24,6 +25,9 @@ export interface MigrateSupabaseOptions {
 }
 
 const DEFAULT_DIR = "corabase-app";
+
+/** What this command exits with when it refuses. A run that leaves work for a person still succeeds, with 0. */
+const ExitCode = { Failure: 1 } as const;
 
 /** The help page. */
 export function printMigrateSupabaseHelp(): void {
@@ -54,7 +58,8 @@ ${chalk.bold("Access")}
 ${chalk.bold("Options")}
   --dry-run               Print the report and write nothing. Start here.
   --json                  One JSON document on stdout, for a script or an agent
-  --force                 Replace files the project already has
+  --force                 Replace files the project already has. Each is kept beside
+                          the new one as <file>.before-migration
   --expose-schema <name>  Let requests reach the tables of this schema too, under their policies.
                           Repeat it for several. Default: the schemas Supabase's API served
 
@@ -62,16 +67,20 @@ ${chalk.bold("Examples")}
   cora migrate supabase ./supabase my-app --dry-run
   cora migrate supabase "$SUPABASE_DB_URL" my-app
 
-The accounts, rows and files are not copied. The report ends with the steps for them.
+The accounts, rows and files are not copied. The report has the steps for them.
+Exits 0 when the project was written, with things left for a person or not: read the
+report, or "items" in --json. Exits 1 when nothing was written.
 `);
 }
 
-/** Print a refusal the way the caller reads it, and exit 1. */
-function refuse(json: boolean, message: string, code: string, hint?: string): never {
+/** Print a refusal the way the caller reads it, and exit. */
+function refuse(json: boolean, reason: string, code: string, hint?: string): never {
+    // What was typed may be a connection string.
+    const message = redactConnectionPasswords(reason);
     if (json) failAsJson(message, code, hint);
     console.error(chalk.red(`✗ ${message}`));
     if (hint) console.error(chalk.gray(`  ${hint}`));
-    process.exit(1);
+    process.exit(ExitCode.Failure);
 }
 
 /** Run the command. */
@@ -122,7 +131,10 @@ export async function runMigrateSupabase(options: MigrateSupabaseOptions, source
         project: target,
         exposedSchemas,
         files: [],
+        exposedSchemasAssumed: source.exposedSchemas === undefined && source.catalogue.exposedSchemas === null,
         accountsTable: migration.accounts.table,
+        replaced: [],
+        rows: migration.rows,
         items: migration.items
     };
     files.set(REPORT_FILE, "");
@@ -135,11 +147,12 @@ export async function runMigrateSupabase(options: MigrateSupabaseOptions, source
             files.set(indexFile, mergeIndexModule(fs.readFileSync(currentIndex, "utf8"), exported));
         }
         const taken = [...files].filter(([file]) => file !== indexFile && file !== REPORT_FILE)
-            .filter(([file, content]) => fs.existsSync(path.join(target, file)) && fs.readFileSync(path.join(target, file), "utf8") !== content).map(([file]) => file);
+            .filter(([file, content]) => fs.existsSync(path.join(target, file)) && !isUntouched(target, file) && fs.readFileSync(path.join(target, file), "utf8") !== content).map(([file]) => file);
         if (taken.length > 0 && !options.force) {
             refuse(json, `${dir} already has ${taken.length} of the files this writes, and nothing was written: ${taken.join(", ")}`, "files_exist",
-                "Migrate into a new directory, or pass --force to replace them.");
+                "Migrate into a new directory, or pass --force to replace them. It keeps each one beside the new file.");
         }
+        report.replaced = taken.map(file => ({ file, kept: freeName(target, file) }));
     }
     report.files = [...files.keys()].sort();
     files.set(REPORT_FILE, renderReport(report));
@@ -148,8 +161,9 @@ export async function runMigrateSupabase(options: MigrateSupabaseOptions, source
         if (!existing) {
             const failure = await scaffold(target);
             if (failure !== undefined) refuse(json, `Could not create the project in ${dir}: ${failure}`, "scaffold_failed");
-            if (migration.accounts.table !== "users") renameScaffoldAccounts(target, migration.accounts);
         }
+        for (const { file, kept } of report.replaced) fs.copyFileSync(path.join(target, file), path.join(target, kept));
+        if (migration.accounts.table !== "users") renameScaffoldAccounts(target, migration.accounts);
         for (const [file, content] of files) {
             const at = path.join(target, file);
             fs.mkdirSync(path.dirname(at), { recursive: true });
@@ -158,6 +172,25 @@ export async function runMigrateSupabase(options: MigrateSupabaseOptions, source
     }
     if (json) console.log(JSON.stringify(report, null, 2));
     else printReport(report, dir);
+}
+
+/** Files of the scaffold this command writes its own version of. */
+const SCAFFOLD_FILES: ReadonlySet<string> = new Set(["backend/schema/users.ts", "backend/resources.ts", "backend/storage.ts"]);
+
+/** Whether a file is still as `cora init` wrote it, so nothing of anybody's is in it. */
+function isUntouched(target: string, file: string): boolean {
+    if (!SCAFFOLD_FILES.has(file)) return false;
+    const text = (at: string): string => fs.readFileSync(at, "utf8").replace(/\r\n/g, "\n").trim();
+    const current = text(path.join(target, file));
+    return [templatesPath("template", file), templatesPath("overlays", "baas", file)].some(at => fs.existsSync(at) && text(at) === current);
+}
+
+/** `<file>.before-migration`, or the first numbered one that is not taken by an earlier run. */
+function freeName(target: string, file: string): string {
+    const base = `${file}.before-migration`;
+    let name = base;
+    for (let i = 2; fs.existsSync(path.join(target, name)); i++) name = `${base}-${i}`;
+    return name;
 }
 
 /**
@@ -179,10 +212,10 @@ function scaffold(target: string): Promise<string | undefined> {
 
 /**
  * Point the scaffold's Users customization at the accounts table when it is
- * not called `users` (the source has a table of that name).
+ * not called `users`: the source has a table of that name, and its file
+ * replaces the scaffold's.
  */
 function renameScaffoldAccounts(target: string, accounts: { table: string; identifier: string }): void {
-    fs.rmSync(path.join(target, "backend", "schema", "users.ts"), { force: true });
     const customization = path.join(target, "frontend", "src", "cms", "users.tsx");
     if (!fs.existsSync(customization)) return;
     const source = fs.readFileSync(customization, "utf8")

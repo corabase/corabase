@@ -95,6 +95,11 @@ const widest = (a: StorageGrant | undefined, b: StorageGrant): StorageGrant => a
 const both = (a: StorageGrant | undefined, b: StorageGrant | undefined): StorageGrant | undefined =>
     a === undefined || b === undefined ? undefined : a === "own-folder" || b === "own-folder" ? "own-folder" : "signed-in";
 
+const limitsOf = (bucket: SourceBucket): string[] => [
+    ...(bucket.fileSizeLimit !== null ? [`files of up to ${bucket.fileSizeLimit} bytes`] : []),
+    ...(bucket.allowedMimeTypes ? [`only ${bucket.allowedMimeTypes.join(", ")}`] : [])
+];
+
 /** The server opens `public/` in every bucket, before it asks the hook. */
 function publicKeysWarning({ publicKeys }: SourceBucket): string {
     const rule = "a file whose key starts with public/ is served to anyone here, signed in or not, whatever its bucket";
@@ -174,6 +179,8 @@ export function planStorage(catalogue: SupabaseCatalogue): StoragePlan {
     for (const [id, plan] of plans) {
         const grants = granted.get(id) ?? {};
         if (!plan.bucket.public) plan.notes.push(publicKeysWarning(plan.bucket));
+        const limits = limitsOf(plan.bucket);
+        if (limits.length > 0) plan.notes.push(`it took ${limits.join(", ")}, and a bucket here has no such limits: set them on the columns that upload to it`);
         if (restricted) {
             plan.notes.push("a restrictive policy on storage.objects was not translated, so only an administrator reaches this bucket");
             continue;
@@ -208,10 +215,7 @@ export function printResources(buckets: readonly BucketPlan[], extensions: reado
         `export const main = database(${extensions.length > 0 ? `{ extensions: [${extensions.map(name => JSON.stringify(name)).join(", ")}] }` : ""});`
     ];
     for (const plan of buckets) {
-        const limits = [
-            ...(plan.bucket.fileSizeLimit !== null ? [`files of up to ${plan.bucket.fileSizeLimit} bytes`] : []),
-            ...(plan.bucket.allowedMimeTypes ? [`only ${plan.bucket.allowedMimeTypes.join(", ")}`] : [])
-        ];
+        const limits = limitsOf(plan.bucket);
         lines.push("", `/** Supabase's bucket ${JSON.stringify(plan.bucket.id).replace(/\*\//g, "")}${limits.length > 0 ? `. It took ${limits.join(", ")}: set those limits on the columns that upload to it` : ""}. */`.replace(/\.\. \*\/$/, ". */"));
         lines.push(`export const ${plan.identifier} = bucket(${JSON.stringify(plan.key)}, { engine: "s3" });`);
     }

@@ -63,7 +63,8 @@ export interface SourceTrigger {
     functionName: string;
     /** The commands that fire it. `truncate` is left out: the API has no truncate. */
     commands: Command[];
-    enabled: boolean;
+    /** When it fires: `replica` only while rows are replicated, `always` then too. */
+    enabled: "origin" | "always" | "replica" | "disabled";
     /** The trigger's arguments, as text. */
     args: string[];
 }
@@ -113,6 +114,48 @@ export interface SourceBucket {
     publicKeys: number | null;
 }
 
+/** Extensions a Corabase database can always enable, the managed development database included. */
+export const AVAILABLE_EXTENSIONS: ReadonlySet<string> = new Set(["vector", "pg_trgm", "unaccent"]);
+
+/** A foreign key, with what its columns alone do not say. */
+export interface SourceForeignKey {
+    schema: string;
+    table: string;
+    name: string;
+    /** `pg_get_constraintdef`. */
+    definition: string;
+    columns: number;
+    /** `schema.table`. */
+    target: string;
+    onUpdate: "no action" | "restrict" | "cascade" | "set null" | "set default";
+    /** What a relation has no option for, each a clause that reads after "it": "is deferrable". */
+    undeclarable: string[];
+}
+
+/**
+ * What an index is behind and no index definition says: an `EXCLUDE`
+ * constraint, or one that needs an extension's operator class, which Postgres
+ * does not print when it is the default for the type.
+ */
+export interface SourceIndexObject {
+    schema: string;
+    table: string;
+    name: string;
+    kind: "index" | "constraint";
+    definition: string;
+    extensions: string[];
+}
+
+/** Accounts an import does not carry whole. */
+export interface AccountExceptions {
+    banned: number;
+    deleted: number;
+    withoutEmail: number;
+    guests: number;
+    /** With a verified second factor. */
+    secondFactor: number;
+}
+
 /** Everything read from the source. */
 export interface SupabaseCatalogue {
     /** The project's schemas, `public` first. */
@@ -141,6 +184,11 @@ export interface SupabaseCatalogue {
     cronJobs: { name: string; schedule: string; command: string }[];
     /** Accounts in `auth.users`. `null` when the table cannot be read. */
     users: number | null;
+    /** Those among them an import leaves out or changes. `null` when they were not counted. */
+    accountExceptions: AccountExceptions | null;
+    foreignKeys: SourceForeignKey[];
+    /** Left out of the schemas' `indexDefinitions`. */
+    indexObjects: SourceIndexObject[];
     /** The schemas PostgREST serves, when the database says so. */
     exposedSchemas: string[] | null;
 }
@@ -155,6 +203,8 @@ const asRoles = (roles: readonly string[]): ApiRole[] => API_ROLES.filter(role =
 function stringArray(value: unknown): string[] {
     return Array.isArray(value) ? value.map(String) : [];
 }
+
+const UPDATE_ACTIONS: Readonly<Record<string, SourceForeignKey["onUpdate"]>> = { a: "no action", r: "restrict", c: "cascade", n: "set null", d: "set default" };
 
 const TRIGGER_BITS: readonly (readonly [Command, number])[] = [["insert", 4], ["delete", 8], ["update", 16]];
 
@@ -251,6 +301,33 @@ export async function readSupabaseCatalogue(client: QueryableClient): Promise<Su
           AND (n.nspname IN (${own}) OR (n.nspname IN ('auth', 'storage') AND fn.nspname IN (${own})))
         ORDER BY 1, 2, 3`);
 
+    const foreignKeys = await all<{
+        schema: string; table: string; name: string; definition: string; columns: number; target: string; update: string;
+        deferrable: boolean; full: boolean; some: boolean; valid: boolean;
+    }>(`
+        SELECT n.nspname::text AS schema, c.relname::text AS table, con.conname::text AS name, pg_get_constraintdef(con.oid) AS definition,
+               cardinality(con.conkey) AS columns, tn.nspname || '.' || t.relname AS target, con.confupdtype::text AS update,
+               con.condeferrable AS deferrable, con.confmatchtype = 'f' AS full, con.convalidated AS valid,
+               COALESCE(to_jsonb(con) -> 'confdelsetcols', 'null'::jsonb) <> 'null'::jsonb AS some
+        FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_class t ON t.oid = con.confrelid JOIN pg_namespace tn ON tn.oid = t.relnamespace
+        WHERE con.contype = 'f' AND con.conparentid = 0 AND n.nspname IN (${own})
+        ORDER BY 1, 2, 3`);
+    const indexObjects = (await all<{ schema: string; table: string; name: string; exclusion: string | null; definition: string; extensions: unknown }>(`
+        SELECT n.nspname::text AS schema, t.relname::text AS table, ic.relname::text AS name,
+               pg_get_constraintdef(con.oid) AS exclusion, pg_get_indexdef(i.indexrelid) AS definition,
+               ARRAY(SELECT DISTINCT e.extname::text FROM unnest(i.indclass::oid[]) AS k(class)
+                     JOIN pg_depend d ON d.classid = 'pg_opclass'::regclass AND d.objid = k.class AND d.deptype = 'e' AND d.refclassid = 'pg_extension'::regclass
+                     JOIN pg_extension e ON e.oid = d.refobjid) AS extensions
+        FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+        LEFT JOIN pg_constraint con ON con.conindid = i.indexrelid AND con.contype = 'x'
+        WHERE n.nspname IN (${own}) AND NOT t.relispartition AND NOT i.indisprimary
+        ORDER BY 1, 2, 3`)).map((row): SourceIndexObject => ({
+        schema: row.schema, table: row.table, name: row.name, kind: row.exclusion === null ? "index" : "constraint",
+        definition: row.exclusion ?? row.definition, extensions: stringArray(row.extensions)
+    })).filter(row => row.kind === "constraint" || row.extensions.some(extension => !AVAILABLE_EXTENSIONS.has(extension)));
+    const apart = new Set(indexObjects.map(row => `${row.schema}.${row.name}`));
+
     const views = await all<{ schema: string; name: string; materialized: boolean; invoker: boolean; definition: string }>(`
         SELECT n.nspname::text AS schema, c.relname::text AS name, c.relkind = 'm' AS materialized,
                COALESCE((SELECT o.option_value::boolean FROM pg_options_to_table(c.reloptions) o WHERE o.option_name = 'security_invoker'), false) AS invoker,
@@ -320,8 +397,19 @@ export async function readSupabaseCatalogue(client: QueryableClient): Promise<Su
     }
 
     return {
-        schemas,
+        schemas: schemas.map(schema => ({ ...schema, indexDefinitions: schema.indexDefinitions?.filter(index => !apart.has(`${schema.schema}.${index.index_name}`)) })),
         grants: [...grants.values()],
+        foreignKeys: foreignKeys.map(row => ({
+            schema: row.schema, table: row.table, name: row.name, definition: row.definition, columns: row.columns, target: row.target,
+            onUpdate: UPDATE_ACTIONS[row.update] ?? "no action",
+            undeclarable: [
+                ...(row.deferrable ? ["is deferrable: a transaction could break it until it ended"] : []),
+                ...(row.full ? ["is MATCH FULL"] : []),
+                ...(row.some ? ["clears only some of its columns on delete"] : []),
+                ...(row.valid ? [] : ["is NOT VALID: rows already there may break it, and will not load"])
+            ]
+        })),
+        indexObjects,
         functions: functionRows.map(row => ({
             schema: row.schema,
             name: row.name,
@@ -342,7 +430,7 @@ export async function readSupabaseCatalogue(client: QueryableClient): Promise<Su
             functionSchema: row.fnschema,
             functionName: row.fnname,
             commands: TRIGGER_BITS.filter(([, bit]) => (row.type & bit) !== 0).map(([command]) => command),
-            enabled: row.enabled !== "D",
+            enabled: row.enabled === "D" ? "disabled" : row.enabled === "R" ? "replica" : row.enabled === "A" ? "always" : "origin",
             args: triggerArgs(row.args)
         })),
         views: views.map(view => ({ schema: view.schema, name: view.name, materialized: view.materialized, securityInvoker: view.invoker, definition: view.definition })),
@@ -370,6 +458,7 @@ export async function readSupabaseCatalogue(client: QueryableClient): Promise<Su
             FROM pg_policies WHERE schemaname <> 'cron' ORDER BY 1, 2, 3`),
         cronJobs: await readCronJobs(client),
         users: await countUsers(client),
+        accountExceptions: await countAccountExceptions(client),
         exposedSchemas: await readExposedSchemas(client)
     };
 }
@@ -436,6 +525,32 @@ async function countUsers(client: QueryableClient): Promise<number | null> {
     if (rows[0]?.readable !== true) return null;
     const counted = await client.query<{ count: string }>("SELECT count(*)::text AS count FROM auth.users");
     return Number(counted.rows[0]?.count ?? 0);
+}
+
+async function countAccountExceptions(client: QueryableClient): Promise<AccountExceptions | null> {
+    const { rows } = await client.query<{ readable: boolean }>(
+        "SELECT CASE WHEN to_regclass('auth.users') IS NULL THEN false ELSE has_schema_privilege('auth', 'USAGE') AND has_table_privilege(to_regclass('auth.users'), 'SELECT') AND NOT row_security_active(to_regclass('auth.users')) END AS readable");
+    if (rows[0]?.readable !== true) return null;
+    const { rows: columns } = await client.query<{ name: string }>(
+        "SELECT attname::text AS name FROM pg_attribute WHERE attrelid = to_regclass('auth.users') AND attnum > 0 AND NOT attisdropped");
+    const has = new Set(columns.map(column => column.name));
+    // A column an older project does not have counts nobody.
+    const test = (column: string, condition: string): string => has.has(column) ? condition : "false";
+    const guest = test("is_anonymous", "is_anonymous");
+    const { rows: [counts] } = await client.query<Record<"banned" | "deleted" | "nomail" | "guests", string>>(`
+        SELECT count(*) FILTER (WHERE ${test("banned_until", "banned_until > now()")})::text AS banned,
+               count(*) FILTER (WHERE ${test("deleted_at", "deleted_at IS NOT NULL")})::text AS deleted,
+               count(*) FILTER (WHERE COALESCE(email, '') = '' AND NOT ${guest})::text AS nomail,
+               count(*) FILTER (WHERE ${guest})::text AS guests
+        FROM auth.users`);
+    const { rows: [mfa] } = await client.query<{ readable: boolean }>(
+        "SELECT CASE WHEN to_regclass('auth.mfa_factors') IS NULL THEN false ELSE has_table_privilege(to_regclass('auth.mfa_factors'), 'SELECT') END AS readable");
+    const factors = mfa?.readable === true
+        ? await client.query<{ count: string }>("SELECT count(DISTINCT user_id)::text AS count FROM auth.mfa_factors WHERE status::text = 'verified'") : { rows: [] };
+    return {
+        banned: Number(counts?.banned ?? 0), deleted: Number(counts?.deleted ?? 0), withoutEmail: Number(counts?.nomail ?? 0),
+        guests: Number(counts?.guests ?? 0), secondFactor: Number(factors.rows[0]?.count ?? 0)
+    };
 }
 
 /** `pgrst.db_schemas` on the `authenticator` role, which is where a hosted project keeps the exposed schemas when it keeps them in the database. */

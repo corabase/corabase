@@ -139,4 +139,21 @@ export {
     type RlsSettings,
     type SharedRoleMode
 } from "./security/rls-settings";
-export * from "./schema/supabase";
+/** @internal What `cora migrate supabase` runs. */
+export {
+    mergeIndexModule,
+    planSupabaseMigration,
+    prepareSupabaseMigration,
+    readSupabaseCatalogue,
+    supabaseBaseSql,
+    SUPABASE_SESSION_SQL
+} from "./schema/supabase";
+/** @internal What `cora migrate supabase` runs. */
+export type {
+    MigrationItem,
+    MigrationOutcome,
+    PreparedMigration,
+    SupabaseCatalogue,
+    SupabaseMigration,
+    SupabaseMigrationOptions
+} from "./schema/supabase";

@@ -37,9 +37,41 @@ const QUERY_TIMEOUT_MS = 60_000;
 
 const isUrl = (source: string): boolean => /^postgres(?:ql)?:\/\//i.test(source);
 
+/** libpq's other form, `host=… password=…`. */
+const isKeywordString = (source: string): boolean => /(?:^|\s)(?:host|hostaddr|dbname|user|password|service)\s*=/i.test(source) && !fs.existsSync(source);
+
 /** Read a source: a connection string, a `supabase` folder, or its `migrations`. */
 export async function readSupabaseSource(source: string): Promise<SupabaseSource> {
-    return isUrl(source) ? readDatabase(source) : readFolder(path.resolve(source));
+    if (isUrl(source)) return readDatabase(source);
+    if (isKeywordString(source)) {
+        throw new SupabaseSourceError("The connection string is a list of keywords, and this command takes a URL.", "Write it as postgresql://user:password@host:5432/database.");
+    }
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(source)) {
+        throw new SupabaseSourceError(`${source.slice(0, source.indexOf(":"))}:// is not a database this reads.`, "A connection string starts with postgresql://.");
+    }
+    return readFolder(path.resolve(source));
+}
+
+/** Whether the connection stays on this machine: loopback, or a socket. */
+function isLocal(url: URL): boolean {
+    const host = (url.searchParams.get("host") ?? url.searchParams.get("hostaddr") ?? url.hostname).replace(/^\[(.+)\]$/, "$1");
+    return host === "" || host.startsWith("/") || host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
+/**
+ * How to connect: encrypted to any other machine, unless the URL says
+ * `sslmode=disable`. Supabase signs its certificates itself, so one is checked
+ * only when the URL asks (`verify-full`, with `sslrootcert`), which
+ * node-postgres reads itself.
+ */
+export function connectionFor(connectionString: string): { connectionString: string; ssl?: false | { rejectUnauthorized: false } } {
+    const url = new URL(connectionString);
+    const mode = url.searchParams.get("sslmode")?.toLowerCase() ?? { "false": "disable", "0": "disable", "true": "require", "1": "require" }[url.searchParams.get("ssl") ?? ""];
+    if (mode === "verify-ca" || mode === "verify-full" || (mode === undefined && isLocal(url))) return { connectionString };
+    // node-postgres lets the URL's own parameter override the option.
+    url.searchParams.delete("sslmode");
+    url.searchParams.delete("ssl");
+    return { connectionString: url.toString(), ssl: mode === "disable" ? false : { rejectUnauthorized: false } };
 }
 
 async function readDatabase(connectionString: string): Promise<SupabaseSource> {
@@ -51,11 +83,15 @@ async function readDatabase(connectionString: string): Promise<SupabaseSource> {
     }
     const { readSupabaseCatalogue } = await import("@corabase/server-postgres");
     const { Client } = await import("pg");
-    const client = new Client({ connectionString, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, query_timeout: QUERY_TIMEOUT_MS });
+    const client = new Client({ ...connectionFor(connectionString), connectionTimeoutMillis: CONNECT_TIMEOUT_MS, query_timeout: QUERY_TIMEOUT_MS });
     client.on("error", () => undefined);
     try {
         await client.connect();
     } catch (error) {
+        if (/does not support SSL/i.test(messageOf(error))) {
+            throw new SupabaseSourceError(`${host} takes no encrypted connection.`,
+                "Add ?sslmode=disable to the connection string to connect without encryption. The password and everything read then cross the network in the clear.");
+        }
         throw new SupabaseSourceError(`Could not connect to ${host}: ${messageOf(error)}`,
             "Use the connection string from the Supabase dashboard (Connect), as the postgres role. The direct one needs IPv6; the session pooler does not.");
     }
@@ -164,7 +200,7 @@ async function readFolder(given: string): Promise<SupabaseSource> {
         const functionsDir = path.join(root, "functions");
         return {
             // An empty auth.users or storage.objects is this copy's, not the project's.
-            catalogue: { ...catalogue, users: null, buckets: catalogue.buckets.map(bucket => ({ ...bucket, publicKeys: null })), extensions: [...catalogue.extensions, ...missing.map(name => ({ name, schema: "extensions" }))] },
+            catalogue: { ...catalogue, users: null, accountExceptions: null, buckets: catalogue.buckets.map(bucket => ({ ...bucket, publicKeys: null })), extensions: [...catalogue.extensions, ...missing.map(name => ({ name, schema: "extensions" }))] },
             label: path.relative(process.cwd(), migrations) || ".",
             kind: "migrations",
             ...(config.exposedSchemas ? { exposedSchemas: config.exposedSchemas } : {}),

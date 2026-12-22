@@ -5,15 +5,22 @@
  * Creating the project is `test/e2e/migrate-supabase.test.ts`'s.
  */
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
+import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
+import { supabaseBaseSql } from "@corabase/server-postgres";
 import { entry } from "../cli";
+import { connectionFor } from "./source";
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "__fixtures__", "team-notes");
 const INDEX = "backend/schema/index.ts";
+const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "templates", "template");
 
 class ExitCalled extends Error {}
 
@@ -98,6 +105,58 @@ describe("cora migrate supabase", { timeout: 90_000 }, () => {
         expect(out).toContain("Next steps");
     });
 
+    it("replaces the accounts, storage and resources files `cora init` wrote when nobody has edited them", async () => {
+        const dir = project();
+        fs.writeFileSync(path.join(dir, INDEX), "export { users } from \"./users\";\nexport { tags } from \"./tags\";\n");
+        for (const file of ["backend/schema/users.ts", "backend/storage.ts", "backend/resources.ts", "frontend/src/cms/users.tsx"]) {
+            fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+            fs.copyFileSync(path.join(TEMPLATE, file), path.join(dir, file));
+        }
+        await migrate(FIXTURE, dir);
+        const read = (file: string): string => fs.readFileSync(path.join(dir, file), "utf8");
+        // The source has a table called users, so the accounts moved.
+        expect(read("backend/schema/users.ts")).toContain("defineTable(\"users\"");
+        expect(read("backend/schema/auth_users.ts")).toContain("defineAuthTable(");
+        expect(read("frontend/src/cms/users.tsx")).toContain("typeof authUsers");
+        expect(read(INDEX)).toMatch(/users[\s\S]*tags[\s\S]*authUsers/);
+        expect(fs.readdirSync(path.join(dir, "backend")).some(name => name.includes("before-migration"))).toBe(false);
+    });
+
+    it("--force keeps a copy of every file it replaces, and says which", async () => {
+        const dir = project();
+        fs.writeFileSync(path.join(dir, "backend", "storage.ts"), "// my rules\n");
+        await expect(migrate(FIXTURE, dir)).rejects.toBeInstanceOf(ExitCalled);
+        await migrate(FIXTURE, dir, "--force");
+        expect(fs.readFileSync(path.join(dir, "backend", "storage.ts.before-migration"), "utf8")).toBe("// my rules\n");
+        expect(printed(log)).toContain("backend/storage.ts.before-migration");
+        fs.writeFileSync(path.join(dir, "backend", "storage.ts"), "// my later rules\n");
+        await migrate(FIXTURE, dir, "--force");
+        expect(fs.readFileSync(path.join(dir, "backend", "storage.ts.before-migration"), "utf8")).toBe("// my rules\n");
+        expect(fs.readFileSync(path.join(dir, "backend", "storage.ts.before-migration-2"), "utf8")).toBe("// my later rules\n");
+    });
+
+    it("gives the steps for the accounts and rows: who is left out, every schema, and no trigger twice", async () => {
+        const dir = project();
+        await migrate(FIXTURE, dir);
+        const written = fs.readFileSync(path.join(dir, "SUPABASE-MIGRATION.md"), "utf8");
+        expect(written).toMatch(/\\copy \(select id, email.*deleted_at is null and \(banned_until is null or banned_until < now\(\)\)/);
+        expect(written).toMatch(/pg_dump .*--data-only.* --schema=public/);
+        const [before, rows, after] = ["_before-rows.sql", "-f data.sql", "_after-rows.sql"].map(text => written.indexOf(text));
+        expect(before).toBeGreaterThan(-1);
+        expect(rows).toBeGreaterThan(before);
+        expect(after).toBeGreaterThan(rows);
+    });
+
+    it("says when it assumed which schemas the API served", async () => {
+        await migrate(FIXTURE, path.join(root, "x"), "--dry-run");
+        expect(printed(log)).not.toContain("assumed");
+        const bare = path.join(root, "bare");
+        fs.cpSync(path.join(FIXTURE, "supabase", "migrations"), path.join(bare, "migrations"), { recursive: true });
+        log.mockClear();
+        await migrate(bare, path.join(root, "y"), "--dry-run");
+        expect(printed(log)).toMatch(/assumed.*public/);
+    });
+
     it("refuses to replace a file, and writes nothing then; --force replaces it and keeps the index's other tables", async () => {
         const dir = project();
         const notes = path.join(dir, "backend", "schema", "notes.ts");
@@ -142,5 +201,80 @@ describe("cora migrate supabase", { timeout: 90_000 }, () => {
         await expect(migrate("postgresql://postgres:hunter2@127.0.0.1:1/postgres")).rejects.toBeInstanceOf(ExitCalled);
         expect(printed(error)).toContain("Could not connect to 127.0.0.1");
         expect(printed(error) + printed(log)).not.toContain("hunter2");
+    });
+
+    it.each([
+        "host=127.0.0.1 port=1 user=postgres password=hunter2 dbname=postgres",
+        "postgress://postgres:hunter2@127.0.0.1:1/postgres"
+    ])("does not repeat the password of a connection string it cannot read: %s", async source => {
+        await expect(migrate(source)).rejects.toBeInstanceOf(ExitCalled);
+        expect(printed(error) + printed(log)).not.toContain("hunter2");
+        if (source.startsWith("host=")) expect(printed(error)).toContain("postgresql://");
+    });
+
+    it("says how to go on when the server takes no encrypted connection", async () => {
+        let asked = 0;
+        const server = net.createServer(socket => socket.once("data", data => {
+            // An SSLRequest: length 8, then its code. "N" declines it.
+            asked = data.length === 8 ? data.readUInt32BE(4) : 0;
+            socket.end("N");
+        }));
+        await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+        const address = server.address();
+        const port = typeof address === "object" && address ? address.port : 0;
+        await expect(migrate(`postgresql://postgres:hunter2@127.0.0.1:${port}/postgres?sslmode=require`)).rejects.toBeInstanceOf(ExitCalled);
+        await new Promise(resolve => { server.close(resolve); });
+        expect(asked).toBe(80877103);
+        expect(printed(error)).toContain("sslmode=disable");
+    });
+
+    it("reads a database in one transaction that cannot write, and leaves it", async () => {
+        const db = await PGlite.create();
+        await db.exec(supabaseBaseSql());
+        await db.exec("CREATE TABLE public.t (id uuid PRIMARY KEY)");
+        const server = new PGLiteSocketServer({ db, host: "127.0.0.1", port: 0 });
+        await server.start();
+        const sent: string[] = [];
+        const refused: unknown[] = [];
+        const query = Client.prototype.query;
+        const spy = vi.spyOn(Client.prototype, "query").mockImplementation(async function(this: InstanceType<typeof Client>, ...args: unknown[]) {
+            sent.push(String(args[0]));
+            if (sent.length === 3) {
+                await Reflect.apply(query, this, ["SAVEPOINT s"]);
+                refused.push(await Promise.resolve(Reflect.apply(query, this, ["CREATE TABLE public.written ()"])).catch((failure: unknown) => typeof failure === "object" && failure !== null ? Reflect.get(failure, "code") : failure));
+                await Reflect.apply(query, this, ["ROLLBACK TO s"]);
+            }
+            return Reflect.apply(query, this, args);
+        });
+        try {
+            await migrate(`postgresql://postgres@${server.getServerConn()}/postgres?sslmode=disable`, path.join(root, "z"), "--dry-run", "--json");
+        } finally {
+            spy.mockRestore();
+            await server.stop();
+        }
+        expect(report().items).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "table", name: "public.t" })]));
+        expect(sent[0]).toContain("READ ONLY");
+        expect(refused).toEqual(["25006"]);
+        expect(sent.at(-1)).toBe("ROLLBACK");
+        expect(sent.slice(1, -1).filter(sql => !/^\s*(?:\/\*[\s\S]*?\*\/|--[^\n]*\n|\s)*(?:SELECT|WITH|SET LOCAL)\b/i.test(sql))).toEqual([]);
+        await db.close();
+    });
+});
+
+describe("the connection to a database", () => {
+    it.each([
+        ["encrypts to another machine", "postgresql://u:p@db.example.com/x", { rejectUnauthorized: false }],
+        ["encrypts when asked to, unverified", "postgresql://u:p@db.example.com/x?sslmode=require", { rejectUnauthorized: false }],
+        ["takes prefer as a yes", "postgresql://u:p@db.example.com/x?sslmode=prefer", { rejectUnauthorized: false }],
+        ["does not when told not to", "postgresql://u:p@db.example.com/x?sslmode=disable", false],
+        ["encrypts to a host given as a parameter", "postgresql://u:p@localhost/x?host=db.example.com", { rejectUnauthorized: false }],
+        ["leaves this machine to the driver", "postgresql://u:p@127.0.0.1:5432/x", undefined],
+        ["leaves a verified connection to the driver", "postgresql://u:p@db.example.com/x?sslmode=verify-full&sslrootcert=/ca.pem", undefined]
+    ])("%s", (_what, url, ssl) => {
+        const options = connectionFor(url);
+        expect(options.ssl).toEqual(ssl);
+        // node-postgres lets the URL override the option.
+        if (ssl !== undefined) expect(options.connectionString).not.toMatch(/ssl/);
+        else expect(options.connectionString).toBe(url);
     });
 });

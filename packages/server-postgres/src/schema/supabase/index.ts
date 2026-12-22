@@ -12,3 +12,4 @@ export {
 } from "./plan";
 export { prepareSupabaseMigration, supabaseBaseSql, SUPABASE_SESSION_SQL, type PreparedMigration } from "./shim";
 export { mergeIndexModule } from "../introspect-db-logic";
+export { redactSecrets } from "./analyse";

@@ -104,5 +104,15 @@ export function functionSql(fn: TranslatedObject<SourceFunction>): string {
 /** A trigger's definition, safe to run again. */
 export function triggerSql(trigger: TranslatedObject<SourceTrigger>): string {
     const { source, analysed } = trigger;
-    return `DROP TRIGGER IF EXISTS ${quoteName(source.name)} ON ${quoteName(source.schema)}.${quoteName(source.table)};\n${analysed.sql.trim().replace(/;$/, "")};`;
+    const table = `${quoteName(source.schema)}.${quoteName(source.table)}`;
+    return `DROP TRIGGER IF EXISTS ${quoteName(source.name)} ON ${table};\n${analysed.sql.trim().replace(/;$/, "")};` +
+        (source.enabled === "always" ? `\nALTER TABLE ${table} ENABLE ALWAYS TRIGGER ${quoteName(source.name)};` : "");
+}
+
+/** Whether it fires on an ordinary write. */
+export const firesOnWrites = (trigger: SourceTrigger): boolean => trigger.enabled === "origin" || trigger.enabled === "always";
+
+/** The SQL that turns a carried trigger off while rows are loaded, and back on as it was. */
+export function triggerSwitchSql({ source }: TranslatedObject<SourceTrigger>, on: boolean): string {
+    return `ALTER TABLE ${quoteName(source.schema)}.${quoteName(source.table)} ${on ? source.enabled === "always" ? "ENABLE ALWAYS" : "ENABLE" : "DISABLE"} TRIGGER ${quoteName(source.name)};`;
 }

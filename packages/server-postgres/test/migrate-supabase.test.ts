@@ -24,9 +24,11 @@ import {
     planSupabaseMigration,
     prepareSupabaseMigration,
     readSupabaseCatalogue,
+    redactSecrets,
     supabaseBaseSql,
     SUPABASE_SESSION_SQL,
     type MigrationItem,
+    type SupabaseCatalogue,
     type SupabaseMigration
 } from "../src/schema/supabase";
 import { ensureAppRole } from "../src/security/rls-enforcement";
@@ -44,12 +46,10 @@ async function supabase(sql: string): Promise<PGlite> {
     return db;
 }
 
-async function plan(db: PGlite, exposedSchemas = ["public"]): Promise<SupabaseMigration> {
-    const catalogue = await readSupabaseCatalogue({
-        query: async <R>(text: string, values?: unknown[]) => ({ rows: (await db.query<R>(text, values)).rows })
-    });
-    return planSupabaseMigration(catalogue, { exposedSchemas });
-}
+const catalogueOf = (db: PGlite): Promise<SupabaseCatalogue> => readSupabaseCatalogue({
+    query: async <R>(text: string, values?: unknown[]) => ({ rows: (await db.query<R>(text, values)).rows })
+});
+const plan = async (db: PGlite, exposedSchemas = ["public"]): Promise<SupabaseMigration> => planSupabaseMigration(await catalogueOf(db), { exposedSchemas });
 
 let source: PGlite;
 let migration: SupabaseMigration;
@@ -119,6 +119,88 @@ describe("the report", () => {
     it("carries no key into a file or the report", () => {
         expect([...migration.files.values()].join("\n")).not.toContain("eyJ");
         expect(JSON.stringify(migration.items)).not.toContain("eyJ");
+        for (const token of ["opaqueone77", "opaquetwo88", "opaquethree99"]) {
+            expect([...migration.files.values()].join("\n")).not.toContain(token);
+            expect(JSON.stringify(migration.items)).not.toContain(token);
+        }
+        // Still there to read, without the token.
+        expect(item("scheduled job", "ping").sql).toContain("https://example.com");
+    });
+
+    it("carries no two tables into one file or one identifier, and none into the schema's index", () => {
+        expect(item("table", "public.index").outcome).toBe("not-carried");
+        const names = [...migration.files.keys()].map(name => name.toLowerCase());
+        expect(new Set(names).size).toBe(names.length);
+        expect(migration.items.filter(({ kind, name, outcome }) => kind === "table" && /^public\.labels$/i.test(name) && outcome === "not-carried")).toHaveLength(1);
+        expect(migration.items.filter(({ kind, name, outcome }) => kind === "table" && /^public\.user_?tags$/i.test(name) && outcome === "not-carried")).toHaveLength(1);
+        const exported = [...file("backend/schema/index.ts").matchAll(/^export \{ (\w+) \}/gm)].map(match => match[1]);
+        expect(new Set(exported).size).toBe(exported.length);
+    });
+
+    it("lists a bucket's limits, which a bucket here does not enforce", () => {
+        expect(migration.items.filter(({ kind, name }) => kind === "bucket" && name === "limited").map(({ detail }) => detail).join(" ")).toMatch(/1000 bytes.*image\/png/);
+    });
+
+    it("keeps a trigger firing when it fired: not one for replicas, and ALWAYS as it was", () => {
+        expect(item("trigger", "on_replica on public.notes").outcome).toBe("needs-a-person");
+        expect(file("backend/sql/20-triggers.sql")).not.toContain("on_replica");
+        expect(file("backend/sql/20-triggers.sql")).toContain("ENABLE ALWAYS TRIGGER \"everywhere\"");
+    });
+
+    it("holds back a schema that has the name of the helpers' own", async () => {
+        const db = await supabase(`CREATE SCHEMA supabase; CREATE FUNCTION supabase.uid() RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid';
+            CREATE TABLE public.t (id uuid PRIMARY KEY); ALTER TABLE public.t ENABLE ROW LEVEL SECURITY; CREATE POLICY p ON public.t USING (id = supabase.uid());`);
+        const result = await plan(db);
+        await db.close();
+        expect(result.files.get("backend/schema/t.ts")).toContain("admin-only");
+        expect(result.files.get("backend/sql/10-functions.sql")).toBeUndefined();
+    });
+
+    it("leaves words that only name a credential alone", () => {
+        for (const sql of [
+            "kind IN ('api_key', 'session_token', 'authorization')",
+            "jsonb_build_object('Authorization', 'Bearer ' || token)",
+            "COMMENT ON COLUMN a.b IS 'the token, then the secret'",
+            "'{\"Content-type\":\"application/json\"}'",
+            "NEW.token := encode(gen_random_bytes(16), 'hex')"
+        ]) expect(redactSecrets(sql)).toBe(sql);
+    });
+
+    it.each([
+        ["Authorization: Basic", "'{\"authorization\": \"Basic dXNlcjpwYXNz\"}'", "dXNlcjpwYXNz"],
+        ["a joined scheme", "jsonb_build_object('Authorization', 'Bearer ' || 'plainword')", "plainword"],
+        ["a header with no scheme", "'{\"Authorization\":\"plainword\"}'", "plainword"],
+        ["a doubled quote", "EXECUTE 'SELECT f(''apikey'', ''opaque1234'')'", "opaque1234"],
+        ["a variable", "DECLARE api_key text := 'opaque1234';", "opaque1234"],
+        ["a URL's password", "'postgres://me:hunter2@db.example.com/x'", "hunter2"],
+        ["a query parameter", "'https://example.com/hook?token=opaque1234&x=1'", "opaque1234"],
+        ["a Slack hook", "'https://hooks.slack.com/services/T000/B000/abcdefgh'", "abcdefgh"],
+        ["an OpenAI key", "'sk-proj-abcdefghij1234567890'", "abcdefghij"]
+    ])("redacts %s", (_what, sql, secret) => {
+        expect(redactSecrets(sql)).not.toContain(secret);
+        expect(redactSecrets(sql)).toContain("<secret removed>");
+    });
+
+    it("says which accounts an import leaves out, with how many there are", async () => {
+        const db = await supabase(FIXTURE);
+        await db.exec(`SET session_replication_role = replica;
+            INSERT INTO auth.users (id, email) VALUES ('${A}', 'a@example.com');
+            INSERT INTO auth.users (id, email, banned_until) VALUES ('${B}', 'b@example.com', now() + interval '1 day');
+            INSERT INTO auth.users (id, email, deleted_at) VALUES ('${C}', 'c@example.com', now());
+            INSERT INTO auth.users (id, phone) VALUES (gen_random_uuid(), '123'), (gen_random_uuid(), '456');
+            INSERT INTO auth.users (id, is_anonymous) VALUES (gen_random_uuid(), true);
+            INSERT INTO auth.mfa_factors (id, user_id, status) VALUES (gen_random_uuid(), '${A}', 'verified'), (gen_random_uuid(), '${B}', 'unverified');`);
+        const detail = (await plan(db)).items.filter(({ kind }) => kind === "accounts").map(({ detail: text }) => text).join("\n");
+        // A folder has no accounts to count.
+        const uncounted = planSupabaseMigration({ ...await catalogueOf(db), users: null, accountExceptions: null }).items
+            .filter(({ kind }) => kind === "accounts").map(({ detail: text }) => text).join("\n");
+        await db.close();
+        expect(detail).toMatch(/1 is banned/);
+        expect(detail).toMatch(/1 is deleted/);
+        expect(detail).toMatch(/2 have no email/);
+        expect(detail).toMatch(/1 is a guest/);
+        expect(detail).toMatch(/1 has a second factor/);
+        for (const word of ["banned", "deleted", "second factor"]) expect(uncounted).toContain(word);
     });
 });
 
@@ -136,6 +218,9 @@ describe("access rules", () => {
         ["beta_features", "a function whose built SQL reads a table left out"],
         ["invoices", "row-level security with no policy"],
         ["unprotected", "row-level security off"],
+        ["by_setting", "a session setting, spelled with its schema"],
+        ["by_user", "the database role, as USER"],
+        ["no_email", "a caller with no email, which an unverified one has none of here"],
         ["audit", "a schema the API did not serve"]
     ])("closes %s: %s", name => {
         expect(table(name)).toContain("rls: \"admin-only\"");
@@ -144,6 +229,12 @@ describe("access rules", () => {
     it("keeps an untranslated policy's own SQL, and its table's other policies, in the report", () => {
         expect(item("policy", "\"by tenant claim\" on public.tenants")).toMatchObject({ outcome: "needs-a-person", sql: expect.stringContaining("app_metadata") });
         expect(item("policy", "\"all may add\" on public.tenants").outcome).toBe("needs-a-person");
+    });
+
+    it("tells a column called \"user\" from USER", () => {
+        expect(table("by_function")).not.toContain("admin-only");
+        expect(item("function", "public.who()").outcome).toBe("needs-a-person");
+        expect(item("function", "public.claims()").outcome).toBe("needs-a-person");
     });
 
     it("gives no update rule to a table whose update guard was not carried", () => {
@@ -254,6 +345,7 @@ const ROWS: readonly (readonly [string, readonly Record<string, unknown>[]])[] =
     ["public.handovers", OWNED],
     ["public.bounded", OWNED],
     ["public.ledger", OWNED],
+    ["public.shifts", OWNED],
     ["public.invites", [{ id: A, email: "a@example.com" }, { id: B, email: "b@example.com" }, { id: C, email: "c@example.com" }]],
     ["private.audit", [{ id: A, body: "x" }]]
 ];
@@ -280,6 +372,8 @@ describe("the same questions asked of both databases", () => {
     let target: PGlite;
     beforeAll(async () => {
         target = await pushed();
+        // Fires whatever the replication role; the rows below are not its business.
+        for (const db of [source, target]) await db.exec("ALTER TABLE public.notes ENABLE TRIGGER everywhere");
         for (const db of [source, target]) {
             await db.exec("SET session_replication_role = replica");
             for (const id of [A, B, C]) {
@@ -337,6 +431,34 @@ describe("the same questions asked of both databases", () => {
         // A comparison in which nobody was ever allowed anything proves nothing.
         if (!["public.invoices", "public.beta_features", "public.blank_rules"].includes(name)) expect(allowed).toBeGreaterThan(0);
     }, 60_000);
+
+    it("keeps every foreign key and exclusion constraint as it was, or reports it", async () => {
+        const read = async (db: PGlite): Promise<string[]> => (await db.query<{ line: string }>(`
+            SELECT con.conrelid::regclass::text || ' ' || CASE con.contype WHEN 'x' THEN pg_get_constraintdef(con.oid) ELSE
+                (SELECT string_agg(a.attname, ',' ORDER BY k.ord) FROM unnest(con.conkey) WITH ORDINALITY k(n, ord) JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.n)
+                || '>' || con.confrelid::regclass || ' ' || con.confupdtype::text || con.confdeltype::text || con.condeferrable::text || con.condeferred::text END AS line
+            FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE con.contype IN ('f', 'x') AND n.nspname = 'public' AND con.confrelid NOT IN (COALESCE(to_regclass('auth.users'), 1), COALESCE(to_regclass('cora.auth_users'), 1))
+            ORDER BY 1`)).rows.map(({ line }) => line);
+        const was = (await read(source)).filter(line => !line.startsWith("bookings swap"));
+        expect(was.length).toBeGreaterThan(5);
+        expect((await read(target)).filter(line => !line.startsWith("bookings swap"))).toEqual(was);
+        expect(item("constraint", "public.bookings: bookings_swap_fkey").outcome).toBe("needs-a-person");
+    });
+
+    it("loads rows without running the triggers, then turns them on again", async () => {
+        const row = "INSERT INTO public.notes (id, body) VALUES (900, 'old')";
+        const logged = async (): Promise<number> => (await target.query("SELECT id FROM public.note_log")).rows.length;
+        await target.exec("BEGIN");
+        await target.exec(file("backend/sql/_before-rows.sql"));
+        await target.exec(row);
+        expect(await logged()).toBe(0);
+        await target.exec(file("backend/sql/_after-rows.sql"));
+        await target.exec(row.replace("900", "901"));
+        expect(await logged()).toBe(1);
+        await target.exec("ROLLBACK");
+        expect(migration.rows).toEqual({ schemas: ["public", "private"], exclude: expect.arrayContaining(["public.settings", "public.index"]) });
+    });
 
     it("fills the owner of a new row, and refuses somebody else's", async () => {
         const [a] = CALLERS.slice(1);

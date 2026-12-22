@@ -13,9 +13,9 @@ import { generateSchemaModules, type ForeignKeyRow, type SchemaMetadata } from "
 import type { TableClassification } from "../introspect-db-structure";
 import { isUsableFileName } from "../introspect-db-queries";
 import { isAuthUsersReference, isCallerIdDefault } from "../introspect-foreign";
-import { API_ROLES, type Command, type SupabaseCatalogue, type TableGrants } from "./catalogue";
+import { API_ROLES, AVAILABLE_EXTENSIONS, type Command, type SourceForeignKey, type SupabaseCatalogue, type TableGrants } from "./catalogue";
 import { helperSql, HELPER_SCHEMA, redactSecrets, SqlAnalyser, type Helper } from "./analyse";
-import { functionSql, translateFunctions, triggerSql, type TranslatedFunctions } from "./functions";
+import { firesOnWrites, functionSql, translateFunctions, triggerSql, triggerSwitchSql, type TranslatedFunctions } from "./functions";
 import { translatePolicy, type TranslatedPolicy } from "./policies";
 import { planStorage, printResources, printStorageAuthorize, type BucketPlan } from "./storage";
 import { quoteName, rewriteNames } from "./sql-tokens";
@@ -57,6 +57,8 @@ export interface SupabaseMigration {
     accounts: { table: string; identifier: string; file: string; count: number | null };
     /** The schemas whose tables requests may reach. */
     exposedSchemas: string[];
+    /** For copying the rows: the schemas with a carried table, and the tables in them that are not carried. */
+    rows: { schemas: string[]; exclude: string[] };
 }
 
 /** Everything known about one source table. */
@@ -154,7 +156,7 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
     const items: MigrationItem[] = [];
     const files = new Map<string, string>();
     const report = (outcome: MigrationOutcome, kind: MigrationItem["kind"], name: string, detail: string, sql?: string): void => {
-        items.push({ outcome, kind, name, detail: redactSecrets(detail), ...(sql !== undefined ? { sql: redactSecrets(sql) } : {}) });
+        items.push({ outcome, kind, name: redactSecrets(name), detail: redactSecrets(detail), ...(sql !== undefined ? { sql: redactSecrets(sql) } : {}) });
     };
     const follows = (): void => {
         const last = items[items.length - 1];
@@ -172,12 +174,15 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
             tableNames.set(table.table_name, [...(tableNames.get(table.table_name) ?? []), schema.schema]);
         }
     }
-    const accountsTable = ["users", "auth_users", "corabase_users"].find(name => !tableNames.has(name)) ?? "corabase_accounts";
+    // Compared as files are on macOS and Windows, where case tells no two apart.
+    const lowerNames = new Set([...tableNames.keys()].map(name => name.toLowerCase()));
+    const accountsTable = ["users", "auth_users", "corabase_users"].find(name => !lowerNames.has(name)) ?? "corabase_accounts";
     const accountsIdentifier = tableIdentifier(accountsTable);
     const accountsSqlName = `cora.${quoteName(accountsTable)}`;
 
     // ── Which tables can be declared ────────────────────────────────────────
     const leaveOut = new Map<string, string>();
+    const claimed = new Map<string, string>([["index", ""]]);
     const customTypes = new Map(catalogue.types.filter(type => type.kind !== "enum").map(type => [type.name, type]));
     for (const schema of catalogue.schemas) {
         const homeEnums = new Set(schema.enumValues.map(value => value.enum_name));
@@ -185,12 +190,19 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
             const id = `${schema.schema}.${name}`;
             if (extensionTables.has(id)) continue;
             const others = (tableNames.get(name) ?? []).filter(other => other !== schema.schema);
+            const file = name.toLowerCase();
+            const identifier = tableIdentifier(name);
+            const holder = claimed.get(file) ?? claimed.get(`=${identifier}`);
             if (!isUsableFileName(name)) leaveOut.set(id, "its name cannot be a file name, and a table is declared in a file of its own");
             else if (others.length > 0 && schema.schema !== (tableNames.get(name) ?? [])[0]) {
                 leaveOut.set(id, `the schema "${others[0]}" has a table of the same name, and a project holds one table per name. Rename one and run this again`);
+            } else if (holder !== undefined) {
+                leaveOut.set(id, holder === "" ? "its file would be backend/schema/index.ts, which lists the tables. Rename it and run this again"
+                    : `its name makes the same file or export as ${holder}'s. Rename one and run this again`);
             } else if (!schema.pks.some(pk => pk.table_name === name)) {
                 leaveOut.set(id, "it has no primary key, and a row is addressed by its key. Add one and run this again");
             } else {
+                claimed.set(file, id).set(`=${identifier}`, id);
                 for (const column of schema.columns.filter(col => col.table_name === name)) {
                     const type = column.udt_name.replace(/^_/, "");
                     const custom = customTypes.get(type);
@@ -260,7 +272,7 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
     closeTables([...tables.values()], code, grants);
     for (const trigger of code.triggers) {
         const table = tables.get(`${trigger.source.schema}.${trigger.source.table}`);
-        if (!table || trigger.problems.length === 0 || !trigger.source.enabled) continue;
+        if (!table || trigger.problems.length === 0 || !firesOnWrites(trigger.source)) continue;
         for (const command of trigger.source.commands) {
             table.heldCommands.set(command, [...(table.heldCommands.get(command) ?? []), trigger.source.name]);
         }
@@ -287,6 +299,9 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
 
     // ── Tables ──────────────────────────────────────────────────────────────
     const lateSql: string[] = [];
+    // After every index: a foreign key needs the unique index it points at.
+    const lateForeignKeys: string[] = [];
+    const foreignKeys = new Map(catalogue.foreignKeys.map(fk => [`${fk.schema}.${fk.table}: ${fk.name}`, fk]));
     const indexEntries: { identifier: string; importPath: string }[] = [];
     for (const schema of catalogue.schemas) {
         const generation = generateSchemaModules({
@@ -306,8 +321,7 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
                 report("needs-a-person", "constraint", `${schema.schema}.${left.table ?? ""}: ${left.name}`, left.why);
                 continue;
             }
-            lateObject(left.kind === "index" ? "index" : "constraint", `${schema.schema}.${left.table ?? ""}: ${left.name}`, left.sql,
-                left.kind === "index" ? indexSql(left.sql) : constraintSql(schema.schema, left.table ?? "", left.name, left.sql));
+            if (left.kind === "index") lateObject("index", `${schema.schema}.${left.table ?? ""}: ${left.name}`, left.sql, indexSql(left.sql));
         }
         // `describeTables` leaves unique indexes over several columns to its reader.
         for (const index of schema.indexDefinitions ?? []) {
@@ -317,19 +331,42 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
             lateObject("index", `${schema.schema}.${index.table_name}: ${index.index_name}`, sql, indexSql(sql));
         }
     }
+    for (const object of catalogue.indexObjects) {
+        if (!tables.has(`${object.schema}.${object.table}`)) continue;
+        const sql = object.kind === "index" ? `${object.definition};`
+            : `ALTER TABLE ${qualified(object.schema, object.table)} ADD CONSTRAINT ${quoteName(object.name)} ${object.definition};`;
+        lateObject(object.kind, `${object.schema}.${object.table}: ${object.name}`, sql,
+            object.kind === "index" ? indexSql(sql) : constraintSql(object.schema, object.table, object.name, sql), { needs: object.extensions });
+    }
+    for (const [label, fk] of foreignKeys) {
+        if (!tables.has(`${fk.schema}.${fk.table}`)) continue;
+        if (fk.columns > 1) {
+            const sql = `ALTER TABLE ${qualified(fk.schema, fk.table)} ADD CONSTRAINT ${quoteName(fk.name)} ${fk.definition};`;
+            if (!tables.has(fk.target)) {
+                report("needs-a-person", "constraint", label, `Not created. It points at ${fk.target}, which is not carried over.`, sql);
+                continue;
+            }
+            lateObject("constraint", label, sql, constraintSql(fk.schema, fk.table, fk.name, sql), { into: lateForeignKeys });
+        } else if (fk.undeclarable.length > 0 && !items.some(item => item.kind === "constraint" && item.name === label)) {
+            report("needs-a-person", "constraint", label, `Declared as a relation, without what a relation cannot say. ${sentence(fk.undeclarable)}`,
+                `ALTER TABLE ${qualified(fk.schema, fk.table)} ADD CONSTRAINT ${quoteName(fk.name)} ${fk.definition};`);
+        }
+    }
 
     /** SQL a push runs after the tables: checked like a function, since it may call one. */
-    function lateObject(kind: MigrationItem["kind"], name: string, original: string, sql: string, how = "Kept as SQL in backend/sql/30-constraints.sql."): boolean {
+    function lateObject(kind: MigrationItem["kind"], name: string, original: string, sql: string,
+        { how = "Kept as SQL in backend/sql/30-constraints.sql.", needs = [], into = lateSql }: { how?: string; needs?: readonly string[]; into?: string[] } = {}): boolean {
         const read = analyser.analyse(sql, "function");
         const held = [...read.functions].filter(key => (code.functions.get(key)?.problems.length ?? 0) > 0).map(key => `calls ${key}, which is held back`);
-        const problems = [...read.problems, ...held];
+        const unavailable = needs.filter(extension => !AVAILABLE_EXTENSIONS.has(extension)).map(extension => `needs the ${extension} extension, which a push does not enable`);
+        const problems = [...read.problems, ...held, ...unavailable];
         if (problems.length > 0) {
             report("needs-a-person", kind, name, `Not created. ${sentence(problems)}`, original);
             return false;
         }
-        for (const extension of read.extensions) extensions.add(extension);
+        for (const extension of [...read.extensions, ...needs]) extensions.add(extension);
         for (const helper of read.helpers) helpers.add(helper);
-        lateSql.push(read.sql);
+        into.push(read.sql);
         report("converted", kind, name, how);
         return true;
     }
@@ -375,6 +412,12 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
             columns[at] = { ...column, foreignKeyOf: name };
         }
 
+        relations.forEach((relation, at) => {
+            if (relation.kind !== "belongsTo") return;
+            const fk = foreignKeyOn(schema, table.name, relation.localKey);
+            if (fk && fk.onUpdate !== "no action") relations[at] = { ...relation, onUpdate: fk.onUpdate };
+        });
+
         const checks: TableCheck[] = [];
         const names = new Set<string>();
         for (const row of schema.checks.filter(check => check.table_name === table.name)) {
@@ -400,6 +443,12 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
                 ? { posture: "rules", rules, defaultPolicies: true, declaredDefaultPolicies: true }
                 : { posture: "admin-only", rules: [], defaultPolicies: true }
         };
+    }
+
+    /** The foreign key of one column, when it is the column's own. */
+    function foreignKeyOn(schema: SchemaMetadata, table: string, column: string): SourceForeignKey | undefined {
+        const row = singleColumn([...schema.fks, ...(schema.externalFks ?? [])].filter(fk => fk.table_name === table)).find(fk => fk.column_name === column);
+        return row && foreignKeys.get(`${schema.schema}.${table}: ${row.constraint_name ?? ""}`);
     }
 
     function adjustColumn(column: ColumnDescriptor, table: TablePlan): ColumnDescriptor {
@@ -444,7 +493,7 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
             "$default$;",
             `CREATE OR REPLACE TRIGGER ${quoteName(name)} BEFORE INSERT ON ${qualified(schema.schema, table.name)} FOR EACH ROW EXECUTE FUNCTION ${fill};`
         ].join("\n");
-        if (lateObject("default", label, fallback, asTrigger, "Filled by a trigger in backend/sql/30-constraints.sql, which also fills an explicit NULL.")) return { ...out, default: { kind: "database" } };
+        if (lateObject("default", label, fallback, asTrigger, { how: "Filled by a trigger in backend/sql/30-constraints.sql, which also fills an explicit NULL." })) return { ...out, default: { kind: "database" } };
         const { default: _default, ...without } = out;
         return without;
     }
@@ -516,6 +565,7 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
         }
     }
     const triggerParts: string[] = [];
+    const carriedTriggers: TranslatedFunctions["triggers"] = [];
     const draftParts: string[] = [];
     const draft = (title: string, problems: readonly string[], sql: string): void => {
         draftParts.push(`${comment(redactSecrets(title))}\n${problems.map(problem => comment(redactSecrets(`It ${problem}.`))).join("\n")}\n${comment(redactSecrets(forAccounts(sql).trim()))}`);
@@ -530,14 +580,15 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
     }
     for (const trigger of code.triggers) {
         const name = `${trigger.source.name} on ${trigger.source.schema}.${trigger.source.table}`;
-        if (trigger.problems.length === 0 && trigger.source.enabled) {
+        if (trigger.problems.length === 0 && firesOnWrites(trigger.source)) {
             triggerParts.push(triggerSql(trigger));
+            carriedTriggers.push(trigger);
             for (const helper of trigger.analysed.helpers) helpers.add(helper);
             for (const extension of trigger.analysed.extensions) extensions.add(extension);
             report("converted", "trigger", name, "Kept as SQL in backend/sql/20-triggers.sql.");
             continue;
         }
-        const problems = trigger.problems.length > 0 ? trigger.problems : ["was disabled"];
+        const problems = trigger.problems.length > 0 ? trigger.problems : [trigger.source.enabled === "replica" ? "fires only while rows are replicated (ENABLE REPLICA)" : "was disabled"];
         draft(`trigger ${name}`, problems, `${trigger.source.definition};`);
         report("needs-a-person", "trigger", name, trigger.source.schema === "auth"
             ? `Held in backend/sql/_drafts.sql, rewritten for ${accountsSqlName}. Turn it on after the accounts are imported, or the import runs it for each one; or write it as the \`afterUserCreate\` auth hook.`
@@ -566,6 +617,15 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
     if (triggerParts.length > 0) {
         files.set("backend/sql/20-triggers.sql", redactSecrets(`${[comment("Triggers carried over from Supabase."), ...triggerParts].join("\n\n")}\n`));
     }
+    if (carriedTriggers.length > 0) {
+        for (const [name, on, about] of [
+            ["_before-rows.sql", false, "Run before the rows are loaded: they were written once already, and these triggers would run again for each."],
+            ["_after-rows.sql", true, "Run once the rows are loaded: turns the triggers on again."]
+        ] as const) {
+            files.set(`backend/sql/${name}`, `${comment(`${about}\nA push does not run it.`)}\n\n${carriedTriggers.map(trigger => triggerSwitchSql(trigger, on)).join("\n")}\n`);
+        }
+    }
+    lateSql.push(...lateForeignKeys);
     if (lateSql.length > 0) {
         files.set("backend/sql/30-constraints.sql", redactSecrets(`${[comment("Indexes, constraints and defaults a table definition does not state."), ...lateSql].join("\n\n")}\n`));
     }
@@ -594,7 +654,25 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
     files.set(`backend/schema/${accountsTable}.ts`, accountsModule(accountsTable, accountsIdentifier));
     files.set("backend/schema/index.ts", printIndexModule([{ identifier: accountsIdentifier, importPath: `./${accountsTable}` }, ...indexEntries]));
     report("needs-a-person", "accounts", "auth.users",
-        `${catalogue.users === null ? "The accounts go" : catalogue.users === 1 ? "The one account goes" : `The ${catalogue.users} accounts go`} into ${accountsSqlName} with their ids. Import them before any row that points at them. Nobody is made an administrator.`);
+        `${catalogue.users === null || catalogue.users === 0 ? "The accounts go" : catalogue.users === 1 ? "The one account goes" : `The ${catalogue.users} accounts go`} into ${accountsSqlName} with their ids. Import them before any row that points at them. Nobody is made an administrator.`);
+    const exceptions = catalogue.accountExceptions;
+    const some = (count: number | undefined, one: string, many: string, unread: string): string[] =>
+        count === undefined ? [unread] : count === 0 ? [] : [`${count} ${count === 1 ? one : many}`];
+    const left = [
+        ...some(exceptions?.banned, "is banned", "are banned", "banned"),
+        ...some(exceptions?.deleted, "is deleted", "are deleted", "deleted"),
+        ...some(exceptions?.withoutEmail, "has no email, only a phone number or a provider", "have no email, only a phone number or a provider", "without an email (phone sign-in)"),
+        ...some(exceptions?.guests, "is a guest", "are guests", "guests")
+    ].join(", ");
+    if (left !== "") {
+        report("needs-a-person", "accounts", "accounts left out",
+            `${exceptions ? `Of the accounts, ${left}` : `Check for accounts that are ${left}`}. An import would let a banned or deleted one sign in again and cannot hold one with no email, so the export in the next steps leaves them out. ` +
+            "Rows that point at one do not load until it exists: add it yourself with `disabled_at` set, or leave its rows out.");
+    }
+    if (exceptions === null || exceptions.secondFactor > 0) {
+        report("needs-a-person", "accounts", "second factors",
+            `${exceptions === null ? "An account with a second factor" : `${exceptions.secondFactor} ${exceptions.secondFactor === 1 ? "has a second factor, and" : "have a second factor, and each"}`} signs in without it after the import, until its owner sets it up again. Tell them, or keep those accounts out until they do.`);
+    }
     if (catalogue.realtimeTables.length > 0) {
         report("converted", "realtime", catalogue.realtimeTables.join(", "), "Nothing to declare: every table a caller may read can be subscribed to.");
     }
@@ -622,7 +700,12 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
         else if (!builtIn.has(extension.name)) report("needs-a-person", "extension", extension.name, "Not enabled: nothing carried over uses it.");
     }
     if (buckets.length > 0 || extensions.size > 0) files.set("backend/resources.ts", printResources(buckets, [...extensions].sort()));
-    return { files, items, accounts: { table: accountsTable, identifier: accountsIdentifier, file: `backend/schema/${accountsTable}.ts`, count: catalogue.users }, exposedSchemas };
+    const filled = new Set([...tables.values()].map(table => table.schema.schema));
+    const rows = {
+        schemas: [...filled],
+        exclude: catalogue.grants.filter(entry => filled.has(entry.schema) && !tables.has(`${entry.schema}.${entry.table}`)).map(entry => `${entry.schema}.${entry.table}`)
+    };
+    return { files, items, accounts: { table: accountsTable, identifier: accountsIdentifier, file: `backend/schema/${accountsTable}.ts`, count: catalogue.users }, exposedSchemas, rows };
 }
 
 /** The row key of each uuid column of a table. */

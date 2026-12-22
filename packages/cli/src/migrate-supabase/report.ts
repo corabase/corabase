@@ -18,10 +18,16 @@ export interface MigrationReport {
     project: string;
     /** Schemas whose tables requests may reach. */
     exposedSchemas: string[];
+    /** The source did not say which schemas its API served, so Supabase's default is taken. */
+    exposedSchemasAssumed: boolean;
     /** Paths written, relative to the project. */
     files: string[];
     /** The accounts table. */
     accountsTable: string;
+    /** Files `--force` replaced, and where the project's own version went. */
+    replaced: { file: string; kept: string }[];
+    /** What of the source a copy of the rows takes. */
+    rows: { schemas: string[]; exclude: string[] };
     items: MigrationItem[];
 }
 
@@ -42,17 +48,55 @@ export function countKinds(items: readonly MigrationItem[]): string {
     return [...counts].map(([kind, count]) => `${count} ${count === 1 ? kind : plural(kind)}`).join(", ");
 }
 
+/** A step, and the commands it is done with. */
+export interface Step {
+    text: string;
+    commands?: string[];
+}
+
+/** Banned and deleted accounts stay out, and so does one with no email: the import cannot say the first and refuses the last. */
+const EXPORT_ACCOUNTS = "psql \"$SUPABASE_DB_URL\" -c \"\\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users " +
+    "where deleted_at is null and (banned_until is null or banned_until < now()) and coalesce(email, '') <> '') to users.csv csv header\"";
+
+/** A name for `pg_dump --schema` or `--table`: quoted when it is not plain, for pg_dump and then for the shell. */
+const pattern = (name: string): string => {
+    const quoted = name.split(".").map(part => /^[a-z_][a-z0-9_]*$/.test(part) ? part : `"${part.replace(/"/g, "\"\"")}"`).join(".");
+    return quoted === name ? name : `'${quoted.replace(/'/g, "'\\''")}'`;
+};
+
 /** The steps left, in the order they have to happen. */
-export function nextSteps(report: MigrationReport): string[] {
+export function nextSteps(report: MigrationReport): Step[] {
     const has = (kind: MigrationItem["kind"]): boolean => report.items.some(item => item.kind === kind);
+    const triggers = report.files.includes("backend/sql/_before-rows.sql");
+    const { schemas, exclude } = report.rows;
     return [
-        "Read \"Needs a person\", and open the tables that should not stay closed.",
-        "Install the dependencies (`pnpm install`). With no `DATABASE_URL` in `.env` the project uses a local database of its own. Set it to a new, empty database when you move there, never to the Supabase one: a push changes the database it is given.",
-        "Run `cora db push`. It creates the tables, runs `backend/sql`, then creates the policies. On this first run use `push`, not `db generate` and `db migrate`: a migration does not run `backend/sql`, and policies here can call functions from it.",
-        `Import the accounts, then the rows. \`cora users import users.csv --password-hashes bcrypt\` keeps the ids and the passwords in \`cora.${report.accountsTable}\`.`,
-        ...(has("bucket") ? ["Copy the files of each bucket, keeping their keys."] : []),
-        "Sign in as an ordinary user and try what they should not be able to do."
+        ...(report.replaced.length > 0 ? [{ text: `Bring your own changes back from ${report.replaced.map(({ kept }) => `\`${kept}\``).join(", ")}, then delete ${report.replaced.length === 1 ? "it" : "them"}.` }] : []),
+        { text: "Read \"Needs a person\", and open the tables that should not stay closed." },
+        { text: "Install the dependencies (`pnpm install`). With no `DATABASE_URL` in `.env` the project uses a local database of its own. Set it to a new, empty database when you move there, never to the Supabase one: a push changes the database it is given." },
+        { text: "Run `cora db push`. It creates the tables, runs `backend/sql`, then creates the policies. On this first run use `push`, not `db generate` and `db migrate`: a migration does not run `backend/sql`, and policies here can call functions from it." },
+        {
+            text: `Import the accounts before the rows, with the project running. They keep their ids and passwords in \`cora.${report.accountsTable}\`. The file holds password hashes: delete it afterwards.`,
+            commands: [EXPORT_ACCOUNTS, "cora users import users.csv --password-hashes bcrypt"]
+        },
+        ...(schemas.length > 0 ? [{
+            text: `Copy the rows into the new database (\`TARGET_URL\`)${triggers ? ", with the carried triggers off: they ran for these rows once already" : ""}.`,
+            commands: [
+                `pg_dump "$SUPABASE_DB_URL" --data-only --no-owner${schemas.map(name => ` --schema=${pattern(name)}`).join("")}${exclude.map(name => ` --exclude-table=${pattern(name)}`).join("")} > data.sql`,
+                ...(triggers ? ["psql \"$TARGET_URL\" -v ON_ERROR_STOP=1 -f backend/sql/_before-rows.sql"] : []),
+                "psql \"$TARGET_URL\" -v ON_ERROR_STOP=1 --single-transaction -f data.sql",
+                ...(triggers ? ["psql \"$TARGET_URL\" -v ON_ERROR_STOP=1 -f backend/sql/_after-rows.sql"] : [])
+            ]
+        }] : []),
+        ...(has("bucket") ? [{ text: "Copy the files of each bucket, keeping their keys. In a private bucket, first move any whose key starts with `public/`: here those are served to anyone." }] : []),
+        { text: "Sign in as an ordinary user and try what they should not be able to do." }
     ];
+}
+
+/** Which schemas requests reach, and whether the source said so. */
+function reachOf(report: MigrationReport): string {
+    const names = report.exposedSchemas.length > 0 ? report.exposedSchemas.map(schema => `\`${schema}\``).join(", ") : "none (the source's API was off)";
+    return `Requests reach tables in: ${names}. Tables in other schemas are closed.` +
+        (report.exposedSchemasAssumed ? " This is assumed: the source does not say which schemas its API served, and Supabase's default is `public`. Check it under API settings in the Supabase dashboard; if `public` was not served there, its tables are more open here than they were." : "");
 }
 
 /** Text in a Markdown list item: no line of it can start a new block. */
@@ -73,11 +117,11 @@ export function renderReport(report: MigrationReport): string {
         "",
         "A table is never more open here than it was there. A policy that could not be translated exactly closes its table: administrators and the server's own code reach it, nobody else.",
         "",
-        `Requests reach tables in: ${report.exposedSchemas.length > 0 ? report.exposedSchemas.map(schema => `\`${schema}\``).join(", ") : "none (the source's API was off)"}. Tables in other schemas are closed.`,
+        reachOf(report),
         "",
         "## Next steps",
         "",
-        ...nextSteps(report).map((step, i) => `${i + 1}. ${step}`)
+        ...nextSteps(report).flatMap(({ text, commands }, i) => [`${i + 1}. ${text}`, ...(commands ? ["", "   ```bash", ...commands.map(command => `   ${command}`), "   ```", ""] : [])])
     ];
     for (const [outcome, title, about] of TITLES) {
         const items = of(report.items, outcome);
@@ -115,6 +159,10 @@ export function printReport(report: MigrationReport, projectArg: string): void {
             console.log(chalk.gray(`      ${item.detail}`));
         }
     }
+    if (report.exposedSchemasAssumed) {
+        console.log("");
+        console.log(chalk.yellow(`  ${reachOf(report)}`));
+    }
     console.log("");
     if (planned) {
         console.log(`  Dry run: nothing was written. ${report.files.length} files would be. Run without --dry-run to write them.`);
@@ -124,6 +172,9 @@ export function printReport(report: MigrationReport, projectArg: string): void {
     console.log(`  ${report.files.length} files written. Every item, with its SQL, is in ${chalk.cyan(`${projectArg}/${REPORT_FILE}`)}.`);
     console.log("");
     console.log(chalk.bold("  Next steps"));
-    nextSteps(report).forEach((step, i) => console.log(`    ${i + 1}. ${step}`));
+    nextSteps(report).forEach(({ text, commands }, i) => {
+        console.log(`    ${i + 1}. ${text}`);
+        for (const command of commands ?? []) console.log(chalk.cyan(`         ${command}`));
+    });
     console.log("");
 }

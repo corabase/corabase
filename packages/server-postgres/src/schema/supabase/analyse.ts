@@ -9,7 +9,7 @@
  * is missing.
  */
 import type { SourceFunction, SupabaseCatalogue } from "./catalogue";
-import { MANAGED_SCHEMAS } from "./catalogue";
+import { AVAILABLE_EXTENSIONS, MANAGED_SCHEMAS } from "./catalogue";
 import { rewriteNames, sqlReferences } from "./sql-tokens";
 
 /**
@@ -21,25 +21,71 @@ export const HELPER_SCHEMA = "supabase";
 /** Supabase's caller functions, as this project keeps them. */
 export type Helper = "uid" | "role" | "email" | "is_anonymous";
 
-/** Extensions a Corabase database can always enable, the managed development database included. */
-const AVAILABLE_EXTENSIONS: ReadonlySet<string> = new Set(["vector", "pg_trgm", "unaccent"]);
-
 /** Extension functions Postgres has a built-in for. */
 const RANDOM_UUID: ReadonlySet<string> = new Set(["uuid_generate_v4", "gen_random_uuid"]);
+
+/** Keywords that answer the role a session runs as. */
+const ROLE_KEYWORDS: ReadonlySet<string> = new Set(["current_user", "session_user", "current_role", "user", "system_user"]);
 
 /** Session settings a function may read or set without depending on how Supabase identifies a caller. */
 const NEUTRAL_SETTINGS = /^'(?:search_path|statement_timeout|lock_timeout|timezone|work_mem|TimeZone)'$/i;
 
-const SECRET = /eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*|\bsb_secret_[\w-]+|\bsbp_[0-9a-f]{20,}|\bsk_(?:live|test)_\w+|\bwhsec_\w+/g;
+const REMOVED = "<secret removed>";
 
-/** The SQL with anything that looks like a key replaced, so no file or report carries one. */
+/** Values that are credentials by their own shape. */
+const KNOWN_SECRET = new RegExp([
+    String.raw`eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*`,
+    String.raw`\bsb_secret_[\w-]+`, String.raw`\bsbp_[0-9a-f]{20,}`,
+    String.raw`\b[srp]k_(?:live|test)_\w+`, String.raw`\bwhsec_\w+`, String.raw`\bsk-[\w-]{16,}`, String.raw`\bre_\w{16,}`,
+    String.raw`\bgh[pousr]_\w{20,}`, String.raw`\bgithub_pat_\w{20,}`, String.raw`\bxox[a-z]-[\w-]{10,}`,
+    String.raw`\bAKIA[0-9A-Z]{16}\b`, String.raw`\bAIza[\w-]{30,}`, String.raw`\bSG\.[\w-]{16,}\.[\w-]{16,}`,
+    String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`
+].join("|"), "g");
+
+/** A quote as it stands in SQL, in JSON inside it, or in a string that is itself SQL. */
+const QUOTE = String.raw`(?:\\?"|'{1,4})`;
+const VALUE = String.raw`[^'"\\\s]`;
+/** Names whose value is a credential: headers, and variables or JSON keys called after one. */
+const AUTH_HEADER = String.raw`(?:proxy-)?authorization|api-?key`;
+const CREDENTIAL_NAME = String.raw`(?:[\w-]*[_-])?(?:api[_-]?key|secret|token|password|passwd|signature|service[_-]role[_-]key|access[_-]key)`;
+
+/** Long enough and odd enough to be generated, rather than a word (`'session_token'` in a list of kinds). */
+const opaque = (value: string): boolean => value.length >= 8 && /\d/.test(value) || value.length >= 24;
+
+/** The places a credential is written: what comes before it, itself, and what makes it one. */
+const PLACED_SECRETS: readonly { pattern: RegExp; when?: (value: string) => boolean }[] = [
+    // Bearer xyz, 'Bearer ' || 'xyz'
+    { pattern: new RegExp(String.raw`(\b(?:Bearer|Basic|Token)(?:\s+|\s*'{1,2}\s*\|\|\s*'{1,2}))(${VALUE}{6,})`, "gi"), when: value => !/^[%|(<$]/.test(value) },
+    // "Authorization": "xyz", authorization => 'xyz'
+    { pattern: new RegExp(String.raw`(\b(?:${AUTH_HEADER})(?:${QUOTE})?\s*(?::=|=>|:)\s*${QUOTE})((?!(?:Bearer|Basic|Token)\b)[^'"\\]{4,})`, "gi"), when: value => !/^[%<$]/.test(value.trim()) },
+    // 'apikey', 'xyz'; "x-hook-secret": "xyz"; api_key text := 'xyz'
+    { pattern: new RegExp(String.raw`(\b(?:${AUTH_HEADER}|${CREDENTIAL_NAME})${QUOTE}\s*(?:,|:|=>)\s*${QUOTE})(${VALUE}{6,})`, "gi"), when: opaque },
+    { pattern: new RegExp(String.raw`(\b${CREDENTIAL_NAME}(?:\s+(?:constant\s+)?(?:text|varchar))?(?:\s+not\s+null)?\s*(?::=|=>|=|default)\s*'{1,2})(${VALUE}{6,})`, "gi"), when: opaque },
+    // https://host/path?token=xyz
+    { pattern: new RegExp(String.raw`([?&](?:[\w-]*(?:key|token|secret|signature|sig|password))=)([^&'"\\\s]{4,})`, "gi"), when: value => !/^[%<$]/.test(value) },
+    // scheme://user:password@host
+    { pattern: /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@'"]*:)([^\s/@'"]+)(?=@)/gi },
+    { pattern: /(\bhooks\.slack\.com\/(?:services|workflows)\/)([\w/-]+)/gi },
+    { pattern: /(\bdiscord(?:app)?\.com\/api\/webhooks\/)([\w/-]+)/gi }
+];
+
+/**
+ * The SQL with what looks like a credential replaced, so no file or report
+ * carries one. By shape where a provider has one, and by place for the rest: a
+ * header, a variable or a URL parameter named after a credential.
+ */
 export function redactSecrets(sql: string): string {
-    return sql.replace(SECRET, "<secret removed>");
+    let out = sql.replace(KNOWN_SECRET, REMOVED);
+    for (const { pattern, when } of PLACED_SECRETS) {
+        out = out.replace(pattern, (match: string, before: string, value: string) =>
+            value.includes(REMOVED) || when?.(value) === false ? match : `${before}${REMOVED}`);
+    }
+    return out;
 }
 
-/** Whether the SQL holds what looks like a key. */
+/** Whether the SQL holds what looks like a credential. */
 export function holdsSecret(sql: string): boolean {
-    return new RegExp(SECRET.source).test(sql);
+    return redactSecrets(sql) !== sql;
 }
 
 /** `schema.name(args)`: one function among its overloads. */
@@ -119,6 +165,10 @@ export class SqlAnalyser {
         });
 
         const { references, strings } = sqlReferences(claimed);
+        // Read before the rewrite above adds names of its own.
+        if (this.schemas.has(HELPER_SCHEMA) && sqlReferences(sql).references.some(({ schema, name, qualifies }) => schema === HELPER_SCHEMA || (qualifies && name === HELPER_SCHEMA))) {
+            problems.add(`names the source's own "${HELPER_SCHEMA}" schema, a name this project keeps its caller functions under`);
+        }
         if (/\boperator\s*\(\s*"?extensions"?\s*\./i.test(claimed)) {
             const operators = this.installed.filter(extension => AVAILABLE_EXTENSIONS.has(extension));
             for (const extension of operators) extensions.add(extension);
@@ -157,10 +207,10 @@ export class SqlAnalyser {
                 else problems.add(`uses ${schema}.${name}, which Supabase owns`);
                 continue;
             }
-            if (schema === undefined && !reference.qualifies && (name === "current_user" || name === "session_user" || name === "current_role")) {
+            if (schema === undefined && !reference.qualifies && !reference.quoted && ROLE_KEYWORDS.has(name) || call && name === "pg_has_role") {
                 problems.add(`tests the database role (${name}); every Corabase request runs as cora_user, not anon or authenticated`);
             }
-            if (schema === undefined && call && (name === "current_setting" || name === "set_config")) {
+            if ((schema === undefined || schema === "pg_catalog") && call && (name === "current_setting" || name === "set_config")) {
                 const settings = strings.filter(text => /^'[a-z_]+(?:\.[\w.]+)?'$/i.test(text));
                 if (kind === "policy" || settings.length === 0 || !settings.every(text => NEUTRAL_SETTINGS.test(text))) {
                     problems.add(`reads or writes a session setting with ${name}()`);

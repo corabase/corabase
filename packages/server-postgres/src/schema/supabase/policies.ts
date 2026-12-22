@@ -74,6 +74,9 @@ function shapeOf(clause: string): Shape {
     return column !== undefined ? { kind: "owner", column } : { kind: "sql" };
 }
 
+/** `email()` tested for absence: an unverified caller has one in Supabase and none here. */
+const MISSING_EMAIL = /\bcoalesce \( (?:\( select )?(?:supabase|auth) \. email|\. email \( \)(?: as email)?(?: \))*(?: : : text)?(?: \))* is (?:null|not distinct|distinct)|\bdistinct from (?:\( )*(?:select )?(?:supabase|auth) \. email/;
+
 const sameShape = (a: Shape, b: Shape): boolean =>
     a.kind === b.kind && a.kind !== "sql" && (a.kind !== "owner" || (b.kind === "owner" && a.column === b.column));
 
@@ -142,6 +145,9 @@ export function translatePolicy(row: PolicyRow, context: PolicyContext): Transla
         const result = context.analyser.analyse(clause, "policy");
         analysed.set(clause, result);
         for (const problem of result.problems) problems.add(problem);
+        if (result.helpers.has("email") && MISSING_EMAIL.test(normalizeSql(result.sql))) {
+            problems.add("admits a caller who has no email, and here one who has not verified theirs counts as having none");
+        }
         for (const fn of result.functions) out.functions.add(fn);
         for (const relation of result.relations) out.relations.add(relation);
         for (const extension of result.extensions) out.extensions.add(extension);
