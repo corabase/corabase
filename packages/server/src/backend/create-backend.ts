@@ -219,7 +219,7 @@ import { createScopeRoutes } from "../auth/scope-routes";
 import { admittedScopesOf } from "../functions/admitted-scopes";
 import { mountableApp } from "../functions/hono-like";
 import { verifyCredentialAgainst, type VerifiedCredential } from "../auth/verify-credential";
-import { AUTH_CONFIG_LIMIT, createAuthLimiters, createDataRateLimiter, createDataRateLimitCheck, DEFAULT_FUNCTIONS_ANONYMOUS_LIMIT, requestClientAddress, type DataRateLimitConfig } from "../auth/rate-limiter";
+import { AUTH_CONFIG_LIMIT, createAuthLimiters, createDataRateLimiter, createDataRateLimitCheck, DEFAULT_FUNCTIONS_ANONYMOUS_LIMIT, clientAddressReader, type DataRateLimitConfig } from "../auth/rate-limiter";
 import { MemoryRateLimitStore } from "../auth/rate-limit-store";
 import { createSqlRateLimitStore } from "../auth/sql-rate-limit-store";
 import { resolveRateLimitStoreKind } from "../auth/resolve-rate-limit-store";
@@ -1654,12 +1654,10 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
     const rateLimitStore = sharedRateLimitStore ?? new MemoryRateLimitStore(rateLimitWindowMs);
     // The auth limiters too — login, reset, the OTP and MFA attempt budgets,
     // the OAuth server's — this backend's own, counting in the shared store
-    // when there is one and in their own memory otherwise. They read a
-    // caller's address past as many proxies as the data limiters do; what
-    // they do not follow is `enabled: false`, which switches off the data
-    // API's allowance and never the limit on guessing a password.
-    const trustedProxyHops = config.rateLimit?.trustedProxyHops;
-    const authLimiters = createAuthLimiters(sharedRateLimitStore, trustedProxyHops);
+    // when there is one and in their own memory otherwise. They do not follow
+    // `enabled: false`: that switches off the data API's allowance, never the
+    // limit on guessing a password.
+    const authLimiters = createAuthLimiters(sharedRateLimitStore);
     const authConfigLimiter = authLimiters.named(AUTH_CONFIG_LIMIT);
     const rateLimitConfig: DataRateLimitConfig | undefined =
         config.rateLimit?.enabled !== false
@@ -1677,7 +1675,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         access,
         authLimiters,
         rateLimitStore: sharedRateLimitStore,
-        clientAddress: (c) => requestClientAddress(c, trustedProxyHops),
+        clientAddress: clientAddressReader(config.rateLimit?.trustedProxyHops),
         apiKeyStore,
         tables: () => tableRegistry.list(),
         provision: !provision.off

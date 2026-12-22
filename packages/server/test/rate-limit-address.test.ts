@@ -15,7 +15,7 @@ import type { HonoEnv } from "../src/api/types";
 import type { BackendServices } from "../src/backend/services";
 import { rateLimitAddress } from "../src/auth/rate-limit-address";
 import {
-    apiKeyKeyGenerator, createAuthLimiters, createDataRateLimitCheck, createDataRateLimiter, createRateLimiter, requestClientAddress
+    apiKeyKeyGenerator, createAuthLimiters, createDataRateLimitCheck, createDataRateLimiter, createRateLimiter, clientAddressReader, requestClientAddress
 } from "../src/auth/rate-limiter";
 import { MemoryRateLimitStore } from "../src/auth/rate-limit-store";
 import { defaultJwtService } from "../src/auth/jwt";
@@ -84,7 +84,7 @@ function services(): BackendServices {
         access: processAccessControl,
         authLimiters: createAuthLimiters(),
         rateLimitStore: new MemoryRateLimitStore(),
-        clientAddress: (c) => requestClientAddress(c),
+        clientAddress: clientAddressReader(),
         tables: () => []
     };
 }

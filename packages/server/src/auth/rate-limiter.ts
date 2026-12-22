@@ -147,7 +147,7 @@ function warnIfProxiedButUntrusted(hasForwardedFor: boolean): void {
  */
 let sharedRateLimitStore: RateLimitStore | undefined;
 
-/** How the installed backend reads a caller's address, beside its store and for the same reason. */
+/** How the installed backend reads a caller's address, for a request no backend is serving. */
 let processClientAddress: ((c: Parameters<MiddlewareHandler<HonoEnv>>[0]) => string) | undefined;
 
 /**
@@ -197,14 +197,6 @@ export function createRateLimiter(options: RateLimiterOptions = {}): MiddlewareH
         resolveLimit,
         cost
     } = options;
-    // A limiter of the process default's set follows the installed backend's
-    // proxy rule as it follows its store.
-    const followsProcess = name !== undefined && options.store === undefined && trustedProxyHops === undefined;
-    const callerAddress = (c: Parameters<MiddlewareHandler<HonoEnv>>[0]): string =>
-        followsProcess && processClientAddress
-            ? rateLimitAddress(processClientAddress(c))
-            : defaultKeyGenerator(c, trustedProxyHops);
-
     return async (c, next) => {
         const effectiveLimit = resolveLimit ? await resolveLimit(c) : limit;
         // `null` means "not my bucket" — e.g. an API-key limiter looking at a
@@ -212,7 +204,7 @@ export function createRateLimiter(options: RateLimiterOptions = {}): MiddlewareH
         if (effectiveLimit === null) return next();
         const activeLimit = effectiveLimit ?? limit;
 
-        const key = await keyGenerator(c, () => callerAddress(c));
+        const key = await keyGenerator(c, () => defaultKeyGenerator(c, trustedProxyHops));
         let decision = await store.hit(key, windowMs, activeLimit);
         const charge = cost ? Math.max(1, Math.floor(await cost(c))) : 1;
         for (let hit = 1; hit < charge && decision.allowed; hit++) {
@@ -283,23 +275,40 @@ function socketAddress(c: Parameters<MiddlewareHandler<HonoEnv>>[0]): string | u
  */
 /**
  * Where a request comes from, as the rate limiters judge it: the socket's own
- * address, or — only behind as many proxies as `TRUSTED_PROXY_HOPS` declares —
+ * address, or — only behind as many proxies as `rateLimit.trustedProxyHops`, or
+ * `TRUSTED_PROXY_HOPS` when that is left out, declares —
  * the address they report, as they wrote it (a limiter counts by
  * {@link rateLimitAddress} of it). What a session row records as its IP, so the
  * sessions list shows the address the limiter counted, rather than the
  * raw `X-Forwarded-For` (whose leftmost entry the caller chooses) or
  * `"unknown"` for every direct connection.
  */
-export function requestClientAddress(c: Parameters<MiddlewareHandler<HonoEnv>>[0], trustedProxyHops?: number): string {
-    return clientAddress((name) => c.req.header(name), () => socketAddress(c), resolveTrustedProxyHops(trustedProxyHops));
+export function requestClientAddress(c: Parameters<MiddlewareHandler<HonoEnv>>[0]): string {
+    // The hop count is the backend's, and `services.clientAddress` is the one
+    // place it is kept: the limiters, the session rows and a function's
+    // `clientAddress` all come through here, so none can disagree.
+    const read = c.var.services?.clientAddress ?? processClientAddress ?? clientAddressReader();
+    return read(c);
 }
 
-/** The limiters' key for a request: its client address, one spelling per caller. */
+/**
+ * How a backend reads a caller's address: past `trustedProxyHops` proxies (its
+ * `rateLimit.trustedProxyHops`), or as many as `TRUSTED_PROXY_HOPS` says when
+ * that is left out. What {@link requestClientAddress} asks.
+ */
+export function clientAddressReader(trustedProxyHops?: number): (c: Parameters<MiddlewareHandler<HonoEnv>>[0]) => string {
+    return (c) => clientAddress((name) => c.req.header(name), () => socketAddress(c), resolveTrustedProxyHops(trustedProxyHops));
+}
+
+/**
+ * The limiters' key for a request: its client address, one spelling per
+ * caller. `trustedProxyHops` is a limiter's own count, when it was given one.
+ */
 function defaultKeyGenerator(
     c: Parameters<MiddlewareHandler<HonoEnv>>[0],
     trustedProxyHops?: number
 ): string {
-    return rateLimitAddress(requestClientAddress(c, trustedProxyHops));
+    return rateLimitAddress(trustedProxyHops === undefined ? requestClientAddress(c) : clientAddressReader(trustedProxyHops)(c));
 }
 
 /**
@@ -526,14 +535,12 @@ export interface AuthLimiters {
  * With `store` — a shared one: SQL, or what the operator passed as
  * `rateLimit.store` — every limiter counts there under its own name, so the
  * replicas of one deployment agree. Without one each limiter counts in its own
- * memory. `trustedProxyHops` is the backend's `rateLimit.trustedProxyHops`;
- * left out, `TRUSTED_PROXY_HOPS` decides.
+ * memory.
  */
-export function createAuthLimiters(store?: RateLimitStore, trustedProxyHops?: number): AuthLimiters {
+export function createAuthLimiters(store?: RateLimitStore): AuthLimiters {
     const named = (options: NamedRateLimiterOptions): MiddlewareHandler<HonoEnv> => {
         const windowMs = options.windowMs ?? 15 * 60 * 1000;
         return createRateLimiter({
-            trustedProxyHops,
             ...options,
             windowMs,
             store: store
