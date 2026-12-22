@@ -520,7 +520,7 @@ describe("a write's statements (E2E)", () => {
             expect(dropped.status).toBe(403);
             expect(dropped.json.error).toEqual({
                 code: "WRITE_DENIED",
-                message: "Not permitted to write this row in \"dropbox\": it does not satisfy the row-level security policy."
+                message: expect.stringMatching(/^Not permitted to add this row to "dropbox": .*`Prefer: return=minimal`/)
             });
             const { rows } = await admin.query("SELECT count(*)::int AS n FROM public.dropbox");
             expect(rows).toEqual([{ n: 0 }]);
@@ -529,7 +529,7 @@ describe("a write's statements (E2E)", () => {
             expect(toSomeoneElse.status).toBe(403);
             expect(toSomeoneElse.json.error).toEqual({
                 code: "WRITE_DENIED",
-                message: "Not permitted to write this row in \"letters\": it does not satisfy the row-level security policy."
+                message: expect.stringMatching(/^Not permitted to add this row to "letters": .*`Prefer: return=minimal`/)
             });
         });
 
@@ -583,9 +583,15 @@ describe("a write's statements (E2E)", () => {
             const [open, secret] = tasks.map(row => row.id);
 
             const answer = await http("PATCH", `/projects/${mine}`, { body: { tasks: [open, secret] } });
-            expect(answer.status).toBe(200);
+            // Refused as a row that is not there: the caller is not told it is.
+            expect(answer.status).toBe(404);
+            const absent = await http("PATCH", `/projects/${mine}`, { body: { tasks: [open, 999999] } });
+            expect(absent.json.error).toEqual({
+                ...answer.json.error,
+                message: answer.json.error.message.replaceAll(String(secret), "999999")
+            });
             const { rows } = await admin.query("SELECT id, project_id FROM public.tasks ORDER BY id");
-            expect(rows).toEqual([{ id: open, project_id: mine }, { id: secret, project_id: theirs }]);
+            expect(rows).toEqual([{ id: open, project_id: null }, { id: secret, project_id: theirs }]);
         });
     });
 
