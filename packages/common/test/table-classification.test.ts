@@ -6,6 +6,7 @@ import {
     detectJunctionTables,
     JUNCTION_TABLES_SQL
 } from "../src/table-classification";
+import { withheldTablesIn } from "../src/util/internal-tables";
 
 describe("table-classification", () => {
     describe("classifyTable", () => {
@@ -110,6 +111,10 @@ describe("table-classification", () => {
             expect(created.has("api_keys")).toBe(true);
             const unclassified = [...created].filter((table) => !isCorabaseInternalTable(table, "cora"));
             expect(unclassified).toEqual([]);
+            // And the schema-wide grant of a provisioning boot leaves it out:
+            // one missing here is handed to the request role on every boot.
+            const withheld = withheldTablesIn("cora");
+            expect([...created].filter((table) => !withheld.includes(table))).toEqual([]);
         });
 
         it("treats `users` in the cora schema as the customer's", () => {

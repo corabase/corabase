@@ -5,7 +5,7 @@
  * Used by both the server-side PostgresBackendDriver and the Studio RLS editor.
  */
 
-import { CORABASE_INTERNAL_TABLES } from "./util/internal-tables";
+import { AUTH_USERS_TABLE, CORABASE_INTERNAL_TABLES, CORA_SCHEMA_WITHHELD_TABLES } from "./util/internal-tables";
 
 /**
  * Possible categories a database table can belong to.
@@ -52,54 +52,13 @@ export const CORABASE_INTERNAL_PREFIXES: readonly string[] = [
 const CORABASE_SCHEMA = "cora";
 
 /**
- * The rest of the tables Corabase creates in `cora`, which classification
- * needs and the privilege revoke must not have.
- *
- * Kept off {@link CORABASE_INTERNAL_TABLES} on purpose: the boot's revoke
- * sweep applies that list, unqualified, to every schema a project uses, and
- * `roles`, `webhooks` or `push_subscriptions` in a project's own schema are its
- * data. These stores revoke on their own `cora` tables where they need to
- * (`catalog-ddl.ts` for the catalog). Here the names only decide within `cora`,
- * which is the one schema where they are always Corabase's.
- *
- * `test/table-classification.test.ts` scans the framework sources for every
- * `cora.<name>` table they create and fails on one this does not classify.
- */
-const CORA_SCHEMA_ONLY_TABLES: readonly string[] = [
-  // the BaaS catalog (`packages/server/src/baas/catalog-ddl.ts`)
-  "table_meta",
-  "storage_policies",
-  "webhooks",
-  "cron_jobs",
-  "roles",
-  // the legacy roles junction, migrated into `users.roles` and dropped at boot
-  "user_roles",
-  // auth and MCP stores (the MCP ones are also withheld from the request
-  // roles in `cora`: `CORA_SCHEMA_WITHHELD_TABLES`)
-  "auth_device_logins",
-  "oauth_clients",
-  "oauth_authorization_codes",
-  "oauth_refresh_tokens",
-  "oauth_consents",
-  "mcp_confirmations",
-  // platform services
-  "push_subscriptions",
-  "saved_apps",
-  "sql_snippets",
-  "sql_files",
-  // the review plugin's queue
-  "staged_changes"
-];
-
-/**
  * Corabase's own tables, by unqualified name.
  *
  * Reused from `util/internal-tables`, which maintains it for the privilege
- * revoke, plus {@link CORA_SCHEMA_ONLY_TABLES}, the `cora` tables that list
- * must not claim in every schema. It already excludes `users` for the reason that matters to this
- * function too: the auth user table is also a collection, with RLS and
- * policies, and hiding it would hide the one table almost every policy
- * references.
+ * revoke, plus {@link CORA_SCHEMA_WITHHELD_TABLES}, the `cora` tables that list
+ * must not claim in every schema. `users` is left out: the auth user table is
+ * also a collection, with RLS and policies, and hiding it would hide the one
+ * table almost every policy references.
  *
  * That list is deliberately willing to claim common nouns — `jobs`, `branches`,
  * `api_keys` — because its own caller re-checks each against `relrowsecurity`.
@@ -109,7 +68,7 @@ const CORA_SCHEMA_ONLY_TABLES: readonly string[] = [
  */
 const INTERNAL_TABLE_NAMES: ReadonlySet<string> = new Set([
   ...CORABASE_INTERNAL_TABLES,
-  ...CORA_SCHEMA_ONLY_TABLES
+  ...CORA_SCHEMA_WITHHELD_TABLES.filter((table) => table !== AUTH_USERS_TABLE.table)
 ]);
 
 export function classifyTable(
