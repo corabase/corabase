@@ -252,9 +252,10 @@ export const MultiSelect = React.forwardRef<
         const handleInputKeyDown = (
             event: React.KeyboardEvent<HTMLInputElement>
         ) => {
-            if (event.key === "Enter") {
-                onPopoverOpenChange(true);
-            } else if (event.key === "Backspace" && !event.currentTarget.value) {
+            // Enter picks the highlighted option, and that is the list's own: the
+            // box is only here while the list is open, and opening it again
+            // moved the options picked so far to the top, under the highlight.
+            if (event.key === "Backspace" && !event.currentTarget.value) {
                 const newSelectedValues = [...selectedValues];
                 newSelectedValues.pop();
                 updateValues(newSelectedValues);
