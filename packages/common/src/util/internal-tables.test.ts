@@ -66,6 +66,11 @@ describe("internal table access", () => {
             }
         });
 
+        it("withholds the review plugin's queue in `cora`, and leaves a project's own table of that name alone", () => {
+            expect(withheldTablesIn("cora")).toContain("staged_changes");
+            expect(withheldTablesIn("public")).not.toContain("staged_changes");
+        });
+
         it("leaves `users` out, because revoking there breaks sign-in", () => {
             // The auth user table is also a collection: RLS enabled, policies
             // applied, and users read their own row through it.

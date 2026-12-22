@@ -2149,6 +2149,8 @@ export const en: CorabaseTranslations = {
     studio_scope_data_write_description: "Create and update rows in tables, through the caller's row-level security.",
     studio_scope_data_delete_label: "Delete data",
     studio_scope_data_delete_description: "Delete rows from tables, through the caller's row-level security.",
+    studio_scope_data_stage_label: "Propose data changes",
+    studio_scope_data_stage_description: "Propose inserts, updates and deletes that a person approves first. Changes no row by itself, and needs the review queue.",
     studio_scope_storage_read_label: "Read files",
     studio_scope_storage_read_description: "List and download stored files.",
     studio_scope_storage_write_label: "Upload files",

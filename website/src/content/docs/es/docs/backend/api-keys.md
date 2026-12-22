@@ -1,5 +1,5 @@
 ---
-sourceHash: 258d704091864ce7
+sourceHash: 2293d54d01a089d4
 title: Claves de API
 sidebar_label: Claves de API
 description: "Claves de larga duración para scripts, CI, agentes e integraciones: claves de servicio y claves personales, los scopes que poseen, cómo se combinan con la seguridad a nivel de fila y las rutas que las gestionan."
@@ -186,6 +186,8 @@ Solo una cuenta puede tener claves personales. Una clave de API, la clave de ser
 
 `data:read`, `data:write` y `data:delete`, de forma global o limitados a una tabla específica (`data:read:posts`). La operación se determina a partir del método HTTP: `GET`, `HEAD` y `OPTIONS` corresponden a lectura; `POST`, `PUT` y `PATCH` a escritura; `DELETE` a eliminación. `POST /api/data/:slug/bulk/delete` cuenta como eliminación, aunque sea un `POST`.
 
+`data:stage` permite que una clave proponga cambios a una función que los registra para que una persona los apruebe. Por sí solo no lee ni escribe nada: las escrituras por REST, bulk, batch, realtime y MCP rechazan una clave que lo tenga sin `data:write` ni `data:delete`.
+
 En una ruta anidada, la operación se comprueba contra la tabla en la que termina la ruta, y cada tabla intermedia que atraviese requiere `data:read`. Una clave que solo posea `data:read:posts` no podrá acceder a `/api/data/authors/1/posts` hasta que también pueda leer `authors`.
 
 ### Almacenamiento
@@ -194,7 +196,7 @@ En una ruta anidada, la operación se comprueba contra la tabla en la que termin
 
 ### Funciones
 
-`functions:invoke` invoca todas las funciones personalizadas. `functions:invoke:<name>` invoca una en particular. Listar las funciones en `GET /api/functions` requiere el scope general.
+`functions:invoke` invoca todas las funciones personalizadas. `functions:invoke:<name>` invoca una en particular. Listar las funciones en `GET /api/functions` requiere el scope general. Una función también puede [admitir una clave por otro scope](/docs/backend/custom-functions/#scopes-and-app-scopes).
 
 No asigne `functions:invoke` a una clave que deba ser de solo lectura. Una función es código y puede escribir. Dentro de una función, `getScopes(c)` y `hasScope(c, …)` leen lo que la clave posee, y una aplicación puede declarar sus propios scopes para que una función los verifique. Consulte [Funciones personalizadas](/docs/backend/custom-functions/#scopes-and-app-scopes).
 

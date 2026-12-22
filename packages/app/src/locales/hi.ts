@@ -2141,6 +2141,8 @@ export const hi: CorabaseTranslations = {
     studio_scope_data_write_description: "कॉल करने वाले की रो-लेवल सिक्योरिटी के ज़रिए टेबल में पंक्तियाँ बनाएँ और अपडेट करें।",
     studio_scope_data_delete_label: "डेटा हटाएँ",
     studio_scope_data_delete_description: "कॉल करने वाले की रो-लेवल सिक्योरिटी के ज़रिए टेबल से पंक्तियाँ हटाएँ।",
+    studio_scope_data_stage_label: "डेटा में बदलाव प्रस्तावित करें",
+    studio_scope_data_stage_description: "पंक्तियाँ जोड़ने, बदलने और हटाने के प्रस्ताव दें, जिन्हें पहले कोई व्यक्ति मंज़ूर करता है। यह अपने आप कोई पंक्ति नहीं बदलता, और इसके लिए समीक्षा कतार ज़रूरी है।",
     studio_scope_storage_read_label: "फ़ाइलें पढ़ें",
     studio_scope_storage_read_description: "संग्रहीत फ़ाइलें सूचीबद्ध करें और डाउनलोड करें।",
     studio_scope_storage_write_label: "फ़ाइलें अपलोड करें",

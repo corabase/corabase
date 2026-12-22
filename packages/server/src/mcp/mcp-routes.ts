@@ -242,6 +242,8 @@ export interface McpRoutesConfig {
      * change after boot.
      */
     getTables(): readonly TableDescriptor[];
+    /** `false` on a backend that may not change its database's schema. Handed to the tools. */
+    provision?: boolean;
     /**
      * The UI preference layers a caller's views and describe_table present
      * the tables with: the workspace's (`ui-config.json` as the server knows
@@ -924,6 +926,7 @@ error });
             const result = await tool.run(args, {
                 driver,
                 tables: config.getTables(),
+                provision: config.provision,
                 authAdapter: config.getAuthAdapter?.(),
                 caller,
                 ...(storage && { storage }),

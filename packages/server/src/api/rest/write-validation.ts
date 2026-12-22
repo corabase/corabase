@@ -1021,6 +1021,9 @@ function isCallerSupplied(column: ColumnDescriptor): boolean {
  * A `belongsTo` foreign key is satisfied by either spelling: the column
  * (`authorId`) or the relation (`author`). Both put the same value in the same
  * column.
+ *
+ * A create may leave its tenant out: the driver stamps the caller's, or
+ * answers `TENANT_REQUIRED` when there is not exactly one to stamp.
  */
 function collectMissingRequired(
     values: Record<string, unknown>,
@@ -1056,6 +1059,7 @@ function collectMissingRequired(
     for (const column of table.columns) {
         if (column.nullable || column.primaryKey) continue;
         const key = column.key;
+        if (create && key === tenantField) continue;
         // Sent empty: the caller supplied the key, so no default fills it, and
         // the row would store `""`.
         const sentEmpty = isTextColumnType(column.type) && values[key] === "";

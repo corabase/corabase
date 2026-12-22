@@ -23,6 +23,8 @@ import { createApiKeyPreAuth, createFunctionScopeGuard, createTusScopeGuard } fr
 import { createBuiltinAuthAdapter } from "../src/auth/builtin-auth-adapter";
 import { RestApiGenerator } from "../src/api/rest/api-generator";
 import { errorHandler } from "../src/api/errors";
+import { admittedScopesOf } from "../src/functions/admitted-scopes";
+import { defineFunction } from "../src/functions/define-function";
 import type { ApiKeyStore } from "../src/auth/api-keys/api-key-store";
 import type { ApiKey } from "../src/auth/api-keys/api-key-types";
 import type { HonoEnv } from "../src/api/types";
@@ -413,6 +415,34 @@ describe("createFunctionScopeGuard", () => {
         expect((await app.request("/api/functions/send-email", { method: "POST" })).status).toBe(200);
         // Invoking is invoking, whatever the method.
         expect((await app.request("/api/functions/send-email")).status).toBe(200);
+    });
+
+    it("admits a key holding a scope the function declared for itself, to that function alone", async () => {
+        const review = defineFunction(app => { app.post("/", c => c.json({ ok: true })); }, { admitScopes: ["data:stage"] });
+        const plain = defineFunction(app => { app.post("/", c => c.json({ ok: true })); });
+        expect(admittedScopesOf(review)).toEqual(["data:stage"]);
+        expect(admittedScopesOf(plain)).toEqual([]);
+        const app = new Hono<HonoEnv>();
+        let scopes: string[] = [];
+        app.use("/*", async (c, next) => {
+            c.set("apiKey", maskedApiKey({ id: "k1", scopes }));
+            c.set("scopes", scopes);
+            await next();
+        });
+        app.use("/api/functions/*", createFunctionScopeGuard("/api/functions", name => name === "review" ? admittedScopesOf(review) : []));
+        app.route("/api/functions/review", review);
+        app.route("/api/functions/other", plain);
+        const status = async (name: string, held: string[]) => {
+            scopes = held;
+            return (await app.request(`/api/functions/${name}`, { method: "POST" })).status;
+        };
+        expect(await status("review", ["data:stage:orders"])).toBe(200);
+        expect(await status("review", ["data:read:orders", "data:write"])).toBe(403);
+        expect(await status("other", ["data:stage"])).toBe(403);
+    });
+
+    it("refuses to define a function that admits a scope nobody can hold", () => {
+        expect(() => defineFunction(() => undefined, { admitScopes: ["data:stagee"] })).toThrow(/admitScopes/);
     });
 
     it("refuses another function", async () => {

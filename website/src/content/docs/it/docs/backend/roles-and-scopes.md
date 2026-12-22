@@ -1,5 +1,5 @@
 ---
-sourceHash: d12e94b49d94daa9
+sourceHash: bc9989e045f0927b
 title: Ruoli e scope
 sidebar_label: Ruoli e scope
 description: "Cosa può fare un chiamante: il data plane posseduto da ogni persona, l'admin plane concesso dai ruoli, gli scope che un'app dichiara per se stessa e come ogni credenziale li trasporta."
@@ -34,6 +34,7 @@ lo possiede interamente. Qualsiasi altro ruolo possiede ciò che l'app dichiara 
 | `data:read` | data | collection | Legge le righe, tramite la row-level security del chiamante |
 | `data:write` | data | collection | Crea e aggiorna le righe, tramite la row-level security del chiamante |
 | `data:delete` | data | collection | Elimina le righe, tramite la row-level security del chiamante |
+| `data:stage` | data | collection | Proporre modifiche che prima approva una persona. Non scrive nessuna riga e non fa nulla senza una funzione o uno strumento che lo accetti |
 | `storage:read` | data | storage source | Elenca e scarica file |
 | `storage:write` | data | storage source | Carica file e crea cartelle |
 | `storage:delete` | data | storage source | Elimina file |
@@ -281,7 +282,7 @@ rifiutato con `400 INVALID_ROLE` ovunque venga scritto un ruolo (utenti, tabella
 | Sessione di una persona | la persona | il data plane, ogni scope dell'app e gli scope dei suoi ruoli. Un admin possiede tutto |
 | [Service key](/docs/backend/api-keys/#service-keys) `rk_live_…` | `api-key:<id>`, con i ruoli RLS `service` più i propri `roles` | esattamente i propri scope |
 | [Personal key](/docs/backend/api-keys/#personal-keys) `rk_live_…` | il suo proprietario, con i ruoli del proprietario aggiornati a ciascuna richiesta | i propri scope, limitati a quanto posseduto dal proprietario in quel momento |
-| [Token MCP](/docs/ai/remote-mcp/) | la persona che lo ha collegato | `data:read`, `data:write`, `data:delete` in base a quanto concesso, facoltativamente per tabella |
+| [Token MCP](/docs/ai/remote-mcp/) | la persona che lo ha collegato | `data:read`, `data:write`, `data:delete` in base a quanto concesso, facoltativamente per tabella. Anche `data:stage`, quando uno strumento ne ha bisogno |
 | `CORABASE_SERVICE_KEY` | `service`, con il ruolo `admin` | tutto |
 
 Una chiave o un token non aggirano mai la row-level security. I loro scope rappresentano un limite

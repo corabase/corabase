@@ -4,6 +4,7 @@ import {
     DEFAULT_REVIEW_FUNCTION_NAME,
     type ReviewConfig,
     type StagedChange,
+    type StagedChangeConflict,
     type StagedChangeListResponse,
     type StagedChangeStatus
 } from "../config/types";
@@ -43,6 +44,22 @@ function objectOf(value: unknown, what: string): Record<string, unknown> {
 const STATUSES = new Set(["pending", "approved", "rejected"]);
 const OPERATIONS = new Set(["insert", "update", "delete"]);
 
+/** The strings of a list, whatever else it holds. */
+const strings = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+
+/** Why a change no longer applies, or undefined when the server sent none. */
+function readConflict(value: unknown): StagedChangeConflict | undefined {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+    const conflict = objectOf(value, "a conflict");
+    const reason = conflict.reason === "missing" || conflict.reason === "unseen" ? conflict.reason : "changed";
+    return {
+        reason,
+        fields: strings(conflict.fields),
+        current: typeof conflict.current === "object" && conflict.current !== null ? objectOf(conflict.current, "a row") : null
+    };
+}
+
 /** A staged change as the review function sends it, checked field by field. */
 export function readStagedChange(value: unknown): StagedChange {
     const row = objectOf(value, "a staged change");
@@ -54,6 +71,8 @@ export function readStagedChange(value: unknown): StagedChange {
     if (!text("id") || !text("collection_slug") || !operation || !OPERATIONS.has(operation) || !status || !STATUSES.has(status)) {
         throw new ReviewRequestError(502, "The server answered with a staged change missing its id, collection, operation or status.");
     }
+    const hidden = strings(row.hidden_fields);
+    const conflict = readConflict(row.conflict);
     return {
         id: String(row.id),
         collection_slug: String(row.collection_slug),
@@ -62,14 +81,16 @@ export function readStagedChange(value: unknown): StagedChange {
         before_data: data("before_data"),
         proposed_data: data("proposed_data"),
         status: status === "approved" ? "approved" : status === "rejected" ? "rejected" : "pending",
-        actor_type: row.actor_type === "user" ? "user" : "api_key",
+        actor_type: row.actor_type === "user" || row.actor_type === "mcp_client" ? row.actor_type : "api_key",
         actor_id: text("actor_id"),
         actor_label: text("actor_label"),
         reason: text("reason"),
         reviewed_by: text("reviewed_by"),
         reviewed_at: text("reviewed_at"),
         review_note: text("review_note"),
-        created_at: text("created_at") ?? new Date(0).toISOString()
+        created_at: text("created_at") ?? new Date(0).toISOString(),
+        ...(hidden.length > 0 ? { hidden_fields: hidden } : {}),
+        ...(conflict ? { conflict } : {})
     };
 }
 
@@ -94,11 +115,11 @@ export type ReviewRow = Record<string, unknown>;
 export interface ReviewApi {
     /** False until the panel knows where the API is. */
     ready: boolean;
-    listChanges(params: { collection: string; status?: StagedChangeStatus; limit?: number }): Promise<StagedChangeListResponse>;
+    listChanges(params: { collection: string; status?: StagedChangeStatus; limit?: number; offset?: number }): Promise<StagedChangeListResponse>;
     countChanges(params: { collection: string; status?: StagedChangeStatus }): Promise<number>;
     decide(action: "approve" | "reject", ids: string[], note?: string): Promise<StagedChange[]>;
     /** Rows of a state-field collection in one state. */
-    listRowsInState(params: { collection: string; field: string; value: string; limit?: number }): Promise<{ rows: ReviewRow[]; total: number }>;
+    listRowsInState(params: { collection: string; field: string; value: string; limit?: number; offset?: number }): Promise<{ rows: ReviewRow[]; total: number }>;
     /** Set one row's state field: the approval or rejection of a state-field review. */
     setRowState(params: { collection: string; id: string; field: string; value: string }): Promise<void>;
 }
@@ -142,10 +163,11 @@ export function useReviewApi(config: ReviewConfig): ReviewApi {
         const fn = `/functions/${encodeURIComponent(functionName)}`;
         return {
             ready: !!apiBase,
-            listChanges: async ({ collection, status, limit }) => {
+            listChanges: async ({ collection, status, limit, offset: from }) => {
                 const query = new URLSearchParams({ collection,
 ...(status ? { status } : {}),
-...(limit ? { limit: String(limit) } : {}) });
+...(limit ? { limit: String(limit) } : {}),
+...(from ? { offset: String(from) } : {}) });
                 const body = await request(`${fn}/changes?${query}`);
                 const data = dataArray(body, "the review queue").map(readStagedChange);
                 const meta = objectOf(body, "the review queue").meta;
@@ -175,9 +197,10 @@ action,
 ids } });
                 return dataArray(answer, "a decision").map(readStagedChange);
             },
-            listRowsInState: async ({ collection, field, value, limit }) => {
+            listRowsInState: async ({ collection, field, value, limit, offset }) => {
                 const query = new URLSearchParams({ [field]: `eq.${value}`,
-limit: String(limit ?? 50) });
+limit: String(limit ?? 50),
+...(offset ? { offset: String(offset) } : {}) });
                 const body = await request(`/data/${encodeURIComponent(collection)}?${query}`);
                 const rows = dataArray(body, `the "${collection}" listing`).map(row => objectOf(row, "a row"));
                 return { rows,

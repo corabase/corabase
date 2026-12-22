@@ -2141,6 +2141,8 @@ export const it: CorabaseTranslations = {
     studio_scope_data_write_description: "Creare e aggiornare righe nelle tabelle, attraverso la sicurezza a livello di riga di chi chiama.",
     studio_scope_data_delete_label: "Eliminare dati",
     studio_scope_data_delete_description: "Eliminare righe dalle tabelle, attraverso la sicurezza a livello di riga di chi chiama.",
+    studio_scope_data_stage_label: "Proporre modifiche ai dati",
+    studio_scope_data_stage_description: "Proporre inserimenti, aggiornamenti ed eliminazioni che una persona approva prima. Da solo non modifica nessuna riga e richiede la coda di revisione.",
     studio_scope_storage_read_label: "Leggere file",
     studio_scope_storage_read_description: "Elencare e scaricare i file archiviati.",
     studio_scope_storage_write_label: "Caricare file",

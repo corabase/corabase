@@ -49,6 +49,11 @@ export interface CheckTableOperationOptions {
      * clause differently (e.g. raw SQL as `false`).
      */
     mapRule?: (rule: SecurityRule) => SecurityRule;
+    /**
+     * Judge this row rather than *some* row: its values by column key. A
+     * clause on a column it does not hold is still unknown.
+     */
+    row?: Record<string, unknown>;
 }
 
 /** The operations a rule covers, as the Postgres generator resolves them. */
@@ -65,13 +70,13 @@ function both(values: TriState[]): TriState {
 }
 
 /** One rule for one operation: USING for reads, updates and deletes; WITH CHECK for inserts and updates. */
-function ruleDecides(rule: SecurityRule, caller: RlsCaller, operation: SecurityOperation): TriState {
+function ruleDecides(rule: SecurityRule, caller: RlsCaller, operation: SecurityOperation, row: Record<string, unknown> | null): TriState {
     const { usingExpr, withCheckExpr } = securityRuleToConditions(rule);
     const ctx = {
         uid: caller.uid,
         roles: [...(caller.roles ?? [])],
         isAnonymous: caller.isAnonymous === true,
-        row: null
+        row
     };
     const clause = (expr: PolicyExpression | null): TriState => expr === null ? false : evaluatePolicy(expr, ctx);
     const results: TriState[] = [];
@@ -110,7 +115,7 @@ export function checkTableOperation(
     for (const declared of rls.rules) {
         if (!ruleCovers(declared, operation)) continue;
         const rule = options.mapRule ? options.mapRule(declared) : declared;
-        const decided = ruleDecides(rule, caller, operation);
+        const decided = ruleDecides(rule, caller, operation, options.row ?? null);
         const passed = decided === "unknown" ? unknownIs : decided;
         if (rule.mode === "restrictive") {
             if (!passed) return false;

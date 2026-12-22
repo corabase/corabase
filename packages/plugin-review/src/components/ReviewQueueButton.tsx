@@ -13,7 +13,12 @@ import { ReviewQueueView } from "./ReviewQueueView";
  * reloads; it renders nothing for a collection the configuration does not
  * review.
  */
-export function ReviewQueueButton({ config, slug }: { config: ReviewConfig; slug: string }) {
+export function ReviewQueueButton({ config, slug, name = slug }: {
+    config: ReviewConfig;
+    slug: string;
+    /** What the panel calls the collection. Defaults to the slug. */
+    name?: string;
+}) {
     const { t } = useReviewTranslation();
     const api = useReviewApi(config);
     const review = config.collections[slug];
@@ -52,11 +57,11 @@ limit: 1 }).then(result => result.total);
                     {count === undefined ? t("review_queue") : t("review_queue_count", { count })}
                 </span>
             </Button>
-            <Sheet open={open} onOpenChange={setOpen} side="right" title={t("review_queue_title", { collection: slug })}>
+            <Sheet open={open} onOpenChange={setOpen} side="right" title={t("review_queue_title", { collection: name })}>
                 <div className="w-[min(640px,100vw)] h-full flex flex-col bg-surface-card">
                     <div className="flex items-center gap-2 px-4 pt-4">
                         <Typography variant="subtitle2" className="flex-grow truncate">
-                            {t("review_queue_title", { collection: slug })}
+                            {t("review_queue_title", { collection: name })}
                         </Typography>
                         <IconButton size="small" aria-label={t("review_close")} onClick={() => setOpen(false)}>
                             <XIcon size={iconSize.small}/>

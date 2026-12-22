@@ -536,7 +536,7 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
             const readers = may("select");
             if ([...may("insert")].some(role => !readers.has(role))) {
                 report("needs-a-person", "access", table.id,
-                    "Somebody may add rows here and not read them, which is refused over the API: the server reads each new row back as the caller. Add them from a function in backend/functions that checks the caller, or let people read the rows they add.");
+                    "Somebody may add rows here and not read them. Add them with `returning: false` (`Prefer: return=minimal`): asked for the new row, the API refuses the insert, because the caller may not read it. On Supabase that is `.insert()` without `.select()`.");
             }
         }
     }

@@ -67,6 +67,26 @@ export const DATA_SCOPE_VOCABULARY: McpScopeVocabulary = {
     defaultScope: DEFAULT_MCP_SCOPE
 };
 
+/**
+ * The vocabulary of a backend that names none: the data scopes, and
+ * `data:stage` where a tool it added needs it (the review queue's
+ * `propose_change`). A backend that serves no such tool never asks a person to
+ * grant a scope that does nothing.
+ *
+ * Where it is served it is also asked for by default, beside `data:read`: the
+ * consent screen cannot widen what a client asks, and proposing writes no row.
+ */
+export function dataVocabularyFor(tools: readonly { requiredScope: string }[] = []): McpScopeVocabulary {
+    if (!tools.some(tool => tool.requiredScope === "data:stage")) return DATA_SCOPE_VOCABULARY;
+    return {
+        supported: [
+            ...DATA_SCOPE_VOCABULARY.supported,
+            { scope: "data:stage", description: "Propose changes to data, for a person to approve" }
+        ],
+        defaultScope: `${DEFAULT_MCP_SCOPE} data:stage`
+    };
+}
+
 /** The scope names a vocabulary issues. */
 export function supportedScopes(vocabulary: McpScopeVocabulary): string[] {
     return vocabulary.supported.map(entry => entry.scope);

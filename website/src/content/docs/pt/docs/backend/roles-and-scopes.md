@@ -1,5 +1,5 @@
 ---
-sourceHash: d12e94b49d94daa9
+sourceHash: bc9989e045f0927b
 title: Papéis e escopos
 sidebar_label: Papéis e escopos
 description: "O que um chamador pode fazer: o plano de dados que cada pessoa detém, o plano de administração concedido por papéis, os escopos que um aplicativo declara para si mesmo e como cada credencial os carrega."
@@ -34,6 +34,7 @@ Qualquer outro papel detém o que a aplicação declarar para ele.
 | `data:read` | data | collection | Ler linhas, por meio da segurança em nível de linha do chamador |
 | `data:write` | data | collection | Criar e atualizar linhas, por meio da segurança em nível de linha do chamador |
 | `data:delete` | data | collection | Excluir linhas, por meio da segurança em nível de linha do chamador |
+| `data:stage` | data | collection | Propor alterações que uma pessoa aprova primeiro. Não grava nenhuma linha e não faz nada sem uma função ou ferramenta que o aceite |
 | `storage:read` | data | storage source | Listar e baixar arquivos |
 | `storage:write` | data | storage source | Fazer upload de arquivos e criar pastas |
 | `storage:delete` | data | storage source | Excluir arquivos |
@@ -281,7 +282,7 @@ tabela de usuários, chaves de serviço).
 | A sessão de uma pessoa | a pessoa | o plano de dados, todos os escopos da aplicação e os escopos dos seus papéis. Um admin detém tudo |
 | [Chave de serviço](/docs/backend/api-keys/#service-keys) `rk_live_…` | `api-key:<id>`, com os papéis de RLS `service` mais seus próprios `roles` | exatamente os seus escopos |
 | [Chave pessoal](/docs/backend/api-keys/#personal-keys) `rk_live_…` | seu proprietário, com os papéis do proprietário conforme estão a cada requisição | seus escopos, reduzidos ao que o proprietário detém no momento |
-| [Token MCP](/docs/ai/remote-mcp/) | a pessoa que o conectou | `data:read`, `data:write`, `data:delete` conforme concedidos, opcionalmente por tabela |
+| [Token MCP](/docs/ai/remote-mcp/) | a pessoa que o conectou | `data:read`, `data:write`, `data:delete` conforme concedidos, opcionalmente por tabela. `data:stage` também, quando uma ferramenta precisa dele |
 | `CORABASE_SERVICE_KEY` | `service`, com o papel `admin` | tudo |
 
 Uma chave ou um token nunca ignora a segurança em nível de linha. Seus escopos são um limite

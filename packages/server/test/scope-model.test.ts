@@ -74,6 +74,17 @@ describe("scopeGrants", () => {
     });
 });
 
+describe("data:stage", () => {
+    it("is part of the data plane, targets a table, and stands in for no other verb", () => {
+        expect(DATA_PLANE_SCOPES).toContain("data:stage");
+        expect(scopeGrants(["data:stage:orders"], "data:stage", "orders")).toBe(true);
+        expect(scopeGrants(["data:stage:orders"], "data:stage", "invoices")).toBe(false);
+        for (const scope of ["data:read", "data:write", "data:delete"]) {
+            expect(scopeGrants(["data:stage"], scope, "orders")).toBe(false);
+        }
+    });
+});
+
 describe("never more than the minter", () => {
     it("finds what a request holds beyond the minter", () => {
         expect(scopesBeyond(["data:read:posts", "logs:read"], ["data:read"])).toEqual(["logs:read"]);
@@ -159,9 +170,10 @@ describe("keys stored before scopes", () => {
         });
     });
 
-    it("reads the wildcard as the whole data plane", () => {
+    it("reads the wildcard as the whole data plane those keys were granted", () => {
+        // `data:stage` came later. Such a key writes, so it proposes too.
         expect(read([{ collection: "*", operations: ["read", "write", "delete"] }]).scopes.sort()).toEqual(
-            [...DATA_PLANE_SCOPES].sort());
+            DATA_PLANE_SCOPES.filter(scope => scope !== "data:stage").sort());
     });
 
     it("gives a read-only wildcard no function calls", () => {

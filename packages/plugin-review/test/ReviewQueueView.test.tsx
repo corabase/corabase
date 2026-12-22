@@ -91,11 +91,12 @@ status: "draft" }
 method,
 body });
             if (url.includes("/functions/review/changes?")) {
-                return json({ data: pending,
+                const offset = Number(new URL(url).searchParams.get("offset") ?? 0);
+                return json({ data: pending.slice(offset, offset + 100),
 meta: { total: pending.length,
 limit: 100,
-offset: 0,
-hasMore: false } });
+offset,
+hasMore: offset + 100 < pending.length } });
             }
             const decision = url.match(/\/functions\/review\/changes\/([^/]+)\/(approve|reject)$/);
             if (decision) {
@@ -148,19 +149,19 @@ writable: true });
         await waitFor(() => expect(items()).toHaveLength(3));
         const [update, insert, remove] = items();
 
-        expect(within(update).getByText("UPDATE")).toBeTruthy();
+        expect(within(update).getByText("Update")).toBeTruthy();
         expect(within(update).getByText("rk_live_7c2… · outreach-agent")).toBeTruthy();
         expect(within(update).getByText("Customer asked for an upgrade")).toBeTruthy();
         const total = update.querySelector("[data-field=total]")!;
         expect(total.querySelector("del")?.textContent).toBe("10");
         expect(total.querySelector("ins")?.textContent).toBe("12");
         expect(total.querySelector("del")?.className).toContain("line-through");
-        expect(total.querySelector("ins")?.className).toContain("text-emerald-400");
+        expect(total.querySelector("ins")?.className).toContain("dark:text-emerald-400");
         expect(update.querySelector("[data-field=status]")?.getAttribute("data-kind")).toBe("unchanged");
 
-        expect(within(insert).getByText("INSERT")).toBeTruthy();
+        expect(within(insert).getByText("Insert")).toBeTruthy();
         expect(within(insert).getByText("No reason given")).toBeTruthy();
-        expect(within(remove).getByText("DELETE")).toBeTruthy();
+        expect(within(remove).getByText("Delete")).toBeTruthy();
         expect(remove.querySelector("[data-field=total] del")?.textContent).toBe("10");
         expect(calls[0].url).toBe("http://backend.test/api/functions/review/changes?collection=orders&status=pending&limit=100");
     });
@@ -206,7 +207,7 @@ writable: true });
         const batch = calls.find(call => call.url.endsWith("/changes/batch"));
         expect(batch?.body).toEqual({ action: "approve",
 ids: [IDS[0], IDS[2]] });
-        expect(within(items()[0]).getByText("INSERT")).toBeTruthy();
+        expect(within(items()[0]).getByText("Insert")).toBeTruthy();
     });
 
     it("does not offer a reviewer the approval of a change they proposed, unless the configuration allows it", async () => {
@@ -247,7 +248,7 @@ allowSelfApproval }} slug="orders"/>
         // Selecting everything and approving leaves the own change out of the batch.
         fireEvent.click(screen.getByLabelText("Select all"));
         await act(async () => {
-            fireEvent.click(screen.getByText("Approve 3"));
+            fireEvent.click(screen.getByText("Approve 2"));
         });
         await waitFor(() => expect(items()).toHaveLength(1));
         expect(calls.find(call => call.url.endsWith("/changes/batch"))?.body).toEqual({ action: "approve",
@@ -255,6 +256,81 @@ ids: [IDS[0], IDS[1]] });
 
         rerender(view(true));
         await waitFor(() => expect(within(items()[0]).getByText("Approve").closest("button")?.disabled).toBe(false));
+    });
+
+    it("flags a change whose row moved on, shows what it holds now, and leaves it out of an approval", async () => {
+        pending[0] = { ...pending[0],
+conflict: { reason: "changed",
+fields: ["total", "status"],
+current: { id: 7,
+total: 99,
+status: "closed" } } };
+        pending[1] = { ...pending[1],
+hidden_fields: ["margin"] };
+        renderQueue("orders");
+        await waitFor(() => expect(items()).toHaveLength(3));
+        const [moved, hidden] = items();
+        expect(within(moved).getByText("This row has changed since the change was proposed.")).toBeTruthy();
+        expect(moved.querySelector("[data-field=total]")?.textContent).toContain("Now: 99");
+        expect(moved.querySelector("[data-field=status]")?.textContent).toContain("Now: closed");
+        expect(within(moved).getByText("Approve").closest("button")?.disabled).toBe(true);
+        expect(hidden.querySelector("[data-field=margin]")?.textContent).toContain("You may not read all of this");
+        expect(within(hidden).getByText("Approve").closest("button")?.disabled).toBe(true);
+
+        // `a` on a flagged change asks nothing of the server, and a batch leaves it out.
+        fireEvent.keyDown(screen.getByTestId("review-queue"), { key: "a" });
+        expect(calls.filter(call => call.method === "POST")).toHaveLength(0);
+        fireEvent.click(screen.getByLabelText("Select all"));
+        await act(async () => {
+            fireEvent.click(screen.getByText("Approve 1"));
+        });
+        await waitFor(() => expect(items()).toHaveLength(2));
+        expect(calls.find(call => call.method === "POST")?.url).toContain(`/changes/${IDS[2]}/approve`);
+    });
+
+    it("takes the focus when it opens and gets it back after a decision, so the keys keep working", async () => {
+        renderQueue("orders");
+        await waitFor(() => expect(items()).toHaveLength(3));
+        const queue = screen.getByTestId("review-queue");
+        expect(document.activeElement).toBe(queue);
+        const approve = within(items()[0]).getByText("Approve");
+        approve.closest("button")?.focus();
+        await act(async () => {
+            fireEvent.click(approve);
+        });
+        await waitFor(() => expect(items()).toHaveLength(2));
+        expect(document.activeElement).toBe(queue);
+    });
+
+    it("pages through a queue longer than one batch, and steps back when the last page empties", async () => {
+        const id = (n: number) => `${String(n).padStart(8, "0")}-1111-4111-8111-111111111111`;
+        pending = Array.from({ length: 101 }, (_, n) => change(id(n)));
+        renderQueue("orders");
+        await waitFor(() => expect(items()).toHaveLength(100));
+        expect(screen.getByText("1–100 of 101")).toBeTruthy();
+        expect(screen.getByLabelText("Previous page").closest("button")?.disabled).toBe(true);
+
+        fireEvent.click(screen.getByLabelText("Next page"));
+        await waitFor(() => expect(items()).toHaveLength(1));
+        expect(items()[0].getAttribute("data-change-id")).toBe(id(100));
+        expect(screen.getByText("101–101 of 101")).toBeTruthy();
+
+        fireEvent.click(within(items()[0]).getByText("Reject"));
+        await waitFor(() => expect(items()).toHaveLength(100));
+        // One page is all there is again.
+        expect(screen.queryByLabelText("Next page")).toBeNull();
+    });
+
+    it("shows a long value in full on request, so nothing is approved unseen", async () => {
+        const text = `${"harmless ".repeat(40)}and the part that matters`;
+        pending = [change(IDS[0], { proposed_data: { total: text } })];
+        renderQueue("orders");
+        await waitFor(() => expect(items()).toHaveLength(1));
+        const field = items()[0].querySelector("[data-field=total]");
+        expect(field?.textContent).not.toContain("the part that matters");
+        fireEvent.click(screen.getByText(`Show all ${text.length} characters`));
+        expect(field?.textContent).toContain("the part that matters");
+        expect(screen.queryByText(/^Show all/)).toBeNull();
     });
 
     it("leaves keys typed into the note alone", async () => {
@@ -299,5 +375,9 @@ id: "42",
 path: "authors" })).toBe("42");
         expect(formatReviewValue({ a: 1 })).toBe("{\"a\":1}");
         expect(formatReviewValue("")).toBeUndefined();
+        expect(formatReviewValue(date, "de")).toBe(new Date(date).toLocaleString("de"));
+        expect(formatReviewValue("2026-10-20")).toBe("2026-10-20");
+        expect(formatReviewValue([2, 3])).toBe("2, 3");
+        expect(formatReviewValue([])).toBeUndefined();
     });
 });

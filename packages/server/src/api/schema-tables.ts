@@ -132,7 +132,7 @@ export interface SchemaViewOptions {
  */
 export type SchemaRefusal = { refused: "scope"; message: string };
 
-const DATA_SCOPES = ["data:read", "data:write", "data:delete"] as const;
+const DATA_SCOPES = ["data:read", "data:write", "data:delete", "data:stage"] as const;
 
 /**
  * The view a caller is served, or why it is refused.

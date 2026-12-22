@@ -216,6 +216,8 @@ describe("a table's seven hooks", () => {
     it("refuse a delete beforeDelete vetoes, and run afterDelete on one it allows", async () => {
         const [keep] = await stored("SELECT id FROM posts WHERE title = 'keep'");
         await expect(driver.delete({ row: { id: Number(keep.id), path: "posts" } })).rejects.toMatchObject({ code: "CALLBACK_REJECTED" });
+        // In bulk too the refusal keeps its own status, and is not a server failure.
+        await expect(driver.deleteMany!({ path: "posts", ids: [Number(keep.id)] })).rejects.toMatchObject({ code: "CALLBACK_REJECTED", statusCode: 403 });
         expect(await stored("SELECT title FROM posts WHERE title = 'keep'")).toHaveLength(1);
 
         const [hello] = await stored("SELECT id FROM posts WHERE title = 'Hello'");

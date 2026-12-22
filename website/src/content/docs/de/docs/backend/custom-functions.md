@@ -1,5 +1,5 @@
 ---
-sourceHash: 0833c53904f084ba
+sourceHash: a3b2b661d4a22e12
 title: Custom Functions
 sidebar_label: Custom Functions
 description: Fügen Sie benutzerdefinierte Hono-API-Endpunkte neben Ihren Corabase-CRUD-Routen hinzu. Automatisch aus einem Verzeichnis erkannt, mit vollem Zugriff auf die Backend-Instanz.
@@ -279,7 +279,7 @@ export default defineFunction((app) => {
 });
 ```
 
-Jede angemeldete Person besitzt jeden App-Scope, sodass `requireScope` für eine Person nichts entscheidet: Prüfen Sie im Handler, ob diese Person dieses Projekt deployen darf. Was der Scope hinzufügt, ist eine Möglichkeit, **einen Schlüssel einzuschränken**: Ein Schlüssel mit `project:deploy:p1` gilt nur für `p1`. Ein Schlüssel benötigt außerdem `functions:invoke` oder `functions:invoke:<name>`, bevor er die Funktion überhaupt erreicht. Siehe [App-Scopes](/docs/backend/roles-and-scopes/#app-scopes).
+Jede angemeldete Person besitzt jeden App-Scope, sodass `requireScope` für eine Person nichts entscheidet: Prüfen Sie im Handler, ob diese Person dieses Projekt deployen darf. Was der Scope hinzufügt, ist eine Möglichkeit, **einen Schlüssel einzuschränken**: Ein Schlüssel mit `project:deploy:p1` gilt nur für `p1`. Ein Schlüssel benötigt außerdem `functions:invoke` oder `functions:invoke:<name>`, bevor er die Funktion überhaupt erreicht. Siehe [App-Scopes](/docs/backend/roles-and-scopes/#app-scopes). Eine Funktion kann stattdessen einen Scope nennen, der einen Schlüssel allein zulässt, `defineFunction(…, { admitScopes: ["data:stage"] })`: Ein Schlüssel, der ihn für ein beliebiges Ziel besitzt, erreicht diese Funktion und keine andere, und die Funktion prüft das Ziel mit `requireScope` oder `hasScope`.
 
 ### Rate-Limits
 

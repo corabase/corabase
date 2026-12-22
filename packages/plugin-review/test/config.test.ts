@@ -222,6 +222,15 @@ reviewerRoles: undefined });
 });
 
 describe("diffStagedChange", () => {
+    it("takes one moment written two ways as unchanged", () => {
+        const kindOf = (before: string, after: string) => diffStagedChange({ operation: "update",
+before_data: { at: before },
+proposed_data: { at: after } })[0].kind;
+        expect(kindOf("2026-03-01T09:00:00.000Z", "2026-03-01T10:00:00+01:00")).toBe("unchanged");
+        expect(kindOf("2026-03-01T09:00:00.000Z", "2026-03-01T09:00:01Z")).toBe("changed");
+        expect(kindOf("2026", "2026.0")).toBe("changed");
+    });
+
     it("lists an update's fields as changed or unchanged against the snapshot", () => {
         expect(diffStagedChange({
             operation: "update",

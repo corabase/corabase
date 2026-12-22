@@ -1,5 +1,5 @@
 ---
-sourceHash: a761fbfcbcf89937
+sourceHash: f133c70fe687a076
 title: O Endpoint MCP Remoto
 sidebar_label: Endpoint MCP remoto
 description: Disponibilize o MCP a partir de um backend implantado em /mcp, para que as pessoas que usam seu aplicativo possam conectar o Claude ou o Cursor como elas mesmas — OAuth com uma tela de consentimento, dezessete ferramentas em três escopos, cada chamada sob sua própria segurança em nível de linha (RLS).
@@ -101,6 +101,8 @@ Um backend pode disponibilizar ferramentas escritas por ele mesmo, com código e
 | `mcp.tools` | são substituídas pelas suas | um endpoint que serve algo completamente diferente, da mesma forma que o plano de controle do Corabase Cloud gerencia projetos |
 
 Ambas podem ser fornecidas: `extraTools` é então listada após `tools`.
+
+Uma ferramenta cujo `requiredScope` é `data:stage`, ou seja, que registra uma alteração para uma pessoa aprovar em vez de gravá-la, acrescenta esse escopo aos que o endpoint oferece, e um cliente que não pede nada recebe então `data:read data:stage`.
 
 ```ts
 import { createCorabaseBackend, mcpCallerDriver, McpToolError } from "@corabase/server";

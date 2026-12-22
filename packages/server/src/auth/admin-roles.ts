@@ -41,6 +41,7 @@ const BUILT_IN_SCOPE_TARGETS: Readonly<Record<string, boolean>> = {
     "data:read": true,
     "data:write": true,
     "data:delete": true,
+    "data:stage": true,
     "storage:read": true,
     "storage:write": true,
     "storage:delete": true,

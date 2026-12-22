@@ -1,5 +1,5 @@
 ---
-sourceHash: a761fbfcbcf89937
+sourceHash: f133c70fe687a076
 title: Le point de terminaison MCP distant
 sidebar_label: Point de terminaison MCP distant
 description: Servez MCP depuis un backend déployé sur /mcp, afin que les utilisateurs de votre application puissent connecter Claude ou Cursor en leur propre nom — OAuth avec écran de consentement, dix-sept outils sous trois portées, chaque appel sous leur propre sécurité au niveau des lignes.
@@ -102,6 +102,8 @@ Un backend peut servir des outils qu'il écrit lui-même, avec du code qui s'ex�
 | `mcp.tools` | sont remplacés par les vôtres | un endpoint qui dessert tout autre chose, à l'image du plan de contrôle de Corabase Cloud qui gère les projets |
 
 Les deux peuvent être fournis : `extraTools` est alors listé après `tools`.
+
+Un outil dont le `requiredScope` est `data:stage`, c'est-à-dire qui enregistre une modification pour qu'une personne l'approuve au lieu de l'écrire, ajoute ce scope à ceux que propose le point de terminaison, et un client qui ne demande rien reçoit alors `data:read data:stage`.
 
 ```ts
 import { createCorabaseBackend, mcpCallerDriver, McpToolError } from "@corabase/server";

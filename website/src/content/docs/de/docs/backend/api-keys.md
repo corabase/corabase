@@ -1,5 +1,5 @@
 ---
-sourceHash: 258d704091864ce7
+sourceHash: 2293d54d01a089d4
 title: API-Schlüssel
 sidebar_label: API-Schlüssel
 description: "Langlebige Schlüssel für Skripte, CI, Agenten und Integrationen: Service-Schlüssel und persönliche Schlüssel, die Scopes, die sie besitzen, wie sie mit Row-Level Security zusammenspielen und die Routen, die sie verwalten."
@@ -264,6 +264,8 @@ HTTP-Methode ab: `GET`, `HEAD` und `OPTIONS` lesen, `POST`, `PUT` und `PATCH`
 schreiben, `DELETE` löscht. `POST /api/data/:slug/bulk/delete` zählt als
 Löschvorgang, obwohl es ein `POST` ist.
 
+`data:stage` erlaubt einem Schlüssel, einer Funktion Änderungen vorzuschlagen, die sie zur Freigabe durch eine Person festhält. Für sich allein liest und schreibt der Scope nichts: REST-, Bulk-, Batch-, Realtime- und MCP-Schreibzugriffe lehnen einen Schlüssel ab, der ihn ohne `data:write` oder `data:delete` besitzt.
+
 Bei einem verschachtelten Pfad wird die Operation gegen die Tabelle geprüft, an der
 der Pfad endet, und jede Tabelle, die er durchläuft, erfordert `data:read`. Einem
 Schlüssel, der nur `data:read:posts` besitzt, wird `/api/data/authors/1/posts`
@@ -284,7 +286,7 @@ Identität des Schlüssels ausgeführt.
 
 `functions:invoke` ruft jede benutzerdefinierte Funktion auf.
 `functions:invoke:<name>` ruft eine bestimmte auf. Das Auflisten der Funktionen unter
-`GET /api/functions` erfordert den allgemeinen Scope.
+`GET /api/functions` erfordert den allgemeinen Scope. Eine Funktion kann einen Schlüssel auch [über einen anderen Scope zulassen](/docs/backend/custom-functions/#scopes-and-app-scopes).
 
 Geben Sie `functions:invoke` keinem Schlüssel, der nur lesenden Zugriff haben soll.
 Eine Funktion ist Code und kann Schreiboperationen durchführen. Innerhalb einer

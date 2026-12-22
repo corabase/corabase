@@ -132,10 +132,11 @@ When the source does not say which schemas its API served, the command assumes
   switches one on.
 - **Second factors**, which are not imported: such an account signs in without
   one until its owner sets it up again.
-- **Tables people may add to and not read**, such as a contact form. The server
-  reads each new row back as the caller, so adding one over the API is refused.
-  Add it from a [function](/docs/backend/custom-functions/) that checks the caller, or let
-  people read the rows they add.
+- **Tables people may add to and not read**, such as a contact form, need one
+  option in your app. Add the row with `returning: false`
+  ([`Prefer: return=minimal`](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read)
+  over REST). Asked for the new row, the API refuses the insert, because the
+  caller may not read it. On Supabase this is `.insert()` without `.select()`.
 - **Bucket size and file type limits**, and foreign keys that are deferrable.
 
 Values that look like credentials are removed from every file and from the

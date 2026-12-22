@@ -240,11 +240,19 @@ export function createTusScopeGuard(): MiddlewareHandler<HonoEnv> {
  *                      `mountPath` the functions group recorded for this
  *                      request — wherever the application mounted it.
  *
+ * @param admittedScopes - The scopes a function declared for itself
+ *                      (`defineFunction(…, { admitScopes })`), by name. A key
+ *                      holding one on any target passes for that function; the
+ *                      function checks the target.
+ *
  * It also keeps "Simulate access" read-only here: a function called with a
  * simulation header by any verb but GET, HEAD or OPTIONS is refused
  * (`SIMULATION_READ_ONLY`), since it would run as the simulated identity.
  */
-export function createFunctionScopeGuard(mountPrefix?: string): MiddlewareHandler<HonoEnv> {
+export function createFunctionScopeGuard(
+    mountPrefix?: string,
+    admittedScopes: (functionName: string) => readonly string[] = () => []
+): MiddlewareHandler<HonoEnv> {
     return async (c, next) => {
         try {
             refuseSimulatedWrite(c, httpMethodToOperation(c.req.method));
@@ -271,7 +279,8 @@ export function createFunctionScopeGuard(mountPrefix?: string): MiddlewareHandle
 
         const allowed = functionName === ""
             ? scopeGrants(narrowed, "functions:invoke")
-            : scopeGrants(narrowed, "functions:invoke", functionName);
+            : scopeGrants(narrowed, "functions:invoke", functionName)
+                || admittedScopes(functionName).some(scope => scopeGrantsAny(narrowed, scope));
         if (!allowed) return forbidScope(c, "functions:invoke", functionName);
         return next();
     };

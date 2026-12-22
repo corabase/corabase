@@ -286,7 +286,7 @@ export default defineFunction((app) => {
 });
 ```
 
-Every signed-in person holds every app scope, so for a person `requireScope` decides nothing: check in the handler whether this person may deploy this project. What the scope adds is a way to **narrow a key**: a key holding `project:deploy:p1` passes for `p1` only. A key also needs `functions:invoke`, or `functions:invoke:<name>`, before it reaches the function at all. See [App scopes](/docs/backend/roles-and-scopes/#app-scopes).
+Every signed-in person holds every app scope, so for a person `requireScope` decides nothing: check in the handler whether this person may deploy this project. What the scope adds is a way to **narrow a key**: a key holding `project:deploy:p1` passes for `p1` only. A key also needs `functions:invoke`, or `functions:invoke:<name>`, before it reaches the function at all. See [App scopes](/docs/backend/roles-and-scopes/#app-scopes). A function can instead name a scope that lets a key in by itself, `defineFunction(…, { admitScopes: ["data:stage"] })`: a key holding it on any target reaches this function and no other, and the function checks the target with `requireScope` or `hasScope`.
 
 ### Rate limits
 

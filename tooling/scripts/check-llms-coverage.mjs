@@ -36,6 +36,12 @@ const red = (s) => `\x1b[31m${s}\x1b[0m`;
 const green = (s) => `\x1b[32m${s}\x1b[0m`;
 const dim = (s) => `\x1b[2m${s}\x1b[0m`;
 
+/** Whether a page's frontmatter says `draft: true`: the site is built without it, so no mirror may name it. */
+function isDraft(file) {
+    const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(fs.readFileSync(file, "utf8"))?.[1] ?? "";
+    return /^draft:\s*true\s*$/m.test(frontmatter);
+}
+
 /** Every `.md`/`.mdx` under `dir`, recursively. */
 function walk(dir) {
     /** @type {string[]} */
@@ -54,6 +60,7 @@ export function checkLlmsCoverage(root = ROOT) {
     // website/scripts/sidebar-slugs.js — even where the file is CamelCase, as
     // every UI reference page is.
     const pages = walk(path.join(root, "website/src/content/docs/docs"))
+        .filter(file => !isDraft(file))
         .map(file => path.relative(contentRoot, file).split(path.sep).join("/")
             .replace(/\.(mdx|md)$/, "")
             .replace(/\/index$/, "")

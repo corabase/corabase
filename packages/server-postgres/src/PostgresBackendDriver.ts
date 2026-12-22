@@ -65,6 +65,7 @@ import { currentWriteDepth, inWriteFrame, type WriteFrame } from "./services/wri
 import { afterDelete, afterReadOnRow, afterReadOnRows, afterSave, afterSaveError, beforeDeleteVetoes, beforeSave, declaresAnyHook, hasAfterRead, hasBeforeQueryHook, hasBeforeSave, hasRowHook, requireHookTable, resolveTableHooks, type TableHookSet } from "./services/table-hooks";
 import { storedRowOf, stripUnreadable } from "./services/row-pipeline";
 import { saveStatusOf } from "./services/save-status";
+import { refusalOf } from "./utils/refusal-of";
 import { HistoryService } from "./history/HistoryService";
 import { ApiError, logger, resolveBatchRefs } from "@corabase/server";
 import { inCurrentSchema } from "@corabase/types";
@@ -2156,11 +2157,7 @@ export class PostgresBackendDriver implements DataDriver {
                     const label = id !== undefined ? `id ${JSON.stringify(id)}` : "no id";
                     throw Object.assign(
                         new Error(`Row ${i} of ${rows.length} (${label}) failed: ${(error as Error)?.message ?? error}`, { cause: error }),
-                        {
-                            statusCode: (error as { statusCode?: number })?.statusCode,
-                            code: (error as { code?: string })?.code,
-                            name: (error as Error)?.name
-                        }
+                        refusalOf(error)
                     );
                 }
             }
@@ -2362,11 +2359,7 @@ export class PostgresBackendDriver implements DataDriver {
                     // unactionable at a thousand rows.
                     throw Object.assign(
                         new Error(`Update ${i} of ${updates.length} (id ${JSON.stringify(id)}) failed: ${(error as Error)?.message ?? error}`, { cause: error }),
-                        {
-                            statusCode: (error as { statusCode?: number })?.statusCode,
-                            code: (error as { code?: string })?.code,
-                            name: (error as Error)?.name
-                        }
+                        refusalOf(error)
                     );
                 }
             }
@@ -2410,11 +2403,7 @@ export class PostgresBackendDriver implements DataDriver {
                 } catch (error) {
                     throw Object.assign(
                         new Error(`Delete ${i} of ${ids.length} (id ${JSON.stringify(id)}) failed: ${(error as Error)?.message ?? error}`, { cause: error }),
-                        {
-                            statusCode: (error as { statusCode?: number })?.statusCode,
-                            code: (error as { code?: string })?.code,
-                            name: (error as Error)?.name
-                        }
+                        refusalOf(error)
                     );
                 }
             }
@@ -2723,11 +2712,7 @@ export class PostgresBackendDriver implements DataDriver {
                             + `${(error as Error)?.message ?? error}`,
                             { cause: error }
                         ),
-                        {
-                            statusCode: (error as { statusCode?: number })?.statusCode,
-                            code: (error as { code?: string })?.code,
-                            name: (error as Error)?.name
-                        }
+                        refusalOf(error)
                     );
                 }
             }

@@ -67,6 +67,12 @@ export interface BackendServices {
      */
     tables(): readonly TableDescriptor[];
     /**
+     * Whether this backend may change its database's schema: `false` with
+     * `provision: false` or `CORABASE_PROVISION=false`. A plugin that creates
+     * a table on first use asks it before it does. Absent, it may.
+     */
+    provision?: boolean;
+    /**
      * How this backend publishes to the topics `backend/resources.ts` declares,
      * into its own job queue. Absent when it declares none.
      */

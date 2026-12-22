@@ -3,6 +3,8 @@ import type { CorabaseServerClient, RegisteredDatabase } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
 import { corabase } from "../singleton";
 import { isHonoLike } from "./hono-like";
+import { declareAdmittedScopes } from "./admitted-scopes";
+import { scopeGuardProblem } from "../auth/admin-roles";
 
 /**
  * Typed context injected into a function authored with {@link defineFunction}.
@@ -81,6 +83,17 @@ export interface DefineFunctionOptions {
      * A positive number; a function cannot switch its timeout off.
      */
     timeoutMs?: number;
+    /**
+     * Scopes that let a key call this function without `functions:invoke`,
+     * on at least one target. For a function that is itself the door to one
+     * scope: the review queue's is reached by a key holding only
+     * `data:stage:orders`.
+     *
+     * It decides who reaches the function and nothing else. The function must
+     * check the scope on the target each request names, with `hasScope(c, …)`:
+     * a key holding `data:stage:orders` arrives here for `customers` too.
+     */
+    admitScopes?: readonly string[];
 }
 
 /** `options.timeoutMs`, checked as the file is loaded: a mistake fails the load, by name. */
@@ -94,6 +107,16 @@ function declaredTimeoutMs(options: DefineFunctionOptions): number | undefined {
         );
     }
     return Math.floor(value);
+}
+
+/** `options.admitScopes`, checked as the file is loaded: a scope nobody can hold admits nobody. */
+function declaredAdmitScopes(options: DefineFunctionOptions): readonly string[] {
+    const scopes = options.admitScopes ?? [];
+    for (const scope of scopes) {
+        const problem = scopeGuardProblem(scope);
+        if (problem) throw new TypeError(`defineFunction: \`admitScopes\` cannot name "${String(scope)}". ${problem}`);
+    }
+    return scopes;
 }
 
 /**
@@ -137,7 +160,8 @@ function declaredTimeoutMs(options: DefineFunctionOptions): number | undefined {
  *   Register routes on the provided `app` and return nothing, or return your
  *   own `Hono<HonoEnv>` app to use instead.
  * @param options What the function declares about itself: its own
- *   {@link DefineFunctionOptions.timeoutMs | timeout}.
+ *   {@link DefineFunctionOptions.timeoutMs | timeout}, and the scopes that
+ *   admit a key to it ({@link DefineFunctionOptions.admitScopes}).
  * @returns The Hono app to default-export from the function file.
  */
 export function defineFunction<DB = RegisteredDatabase>(
@@ -145,6 +169,7 @@ export function defineFunction<DB = RegisteredDatabase>(
     options: DefineFunctionOptions = {}
 ): Hono<HonoEnv> {
     const timeoutMs = declaredTimeoutMs(options);
+    const admitScopes = declaredAdmitScopes(options);
     // Declared to the functions router's timeout before any route of this
     // function runs. Outside that router (a test calling `app.request`) there
     // is nothing to declare it to, and nothing happens.
@@ -160,11 +185,11 @@ export function defineFunction<DB = RegisteredDatabase>(
     const returned: unknown = definition(app, { corabase: typedSingleton<DB>() });
     // Duck-typed, as the loader does: an app from another copy of `hono` is
     // not `instanceof` this one, and was replaced by the empty `app`.
-    if (!isHonoLike(returned)) return app;
-    if (!declareTimeout) return returned as Hono<HonoEnv>;
+    if (!isHonoLike(returned)) return declareAdmittedScopes(app, admitScopes);
+    if (!declareTimeout) return declareAdmittedScopes(returned as Hono<HonoEnv>, admitScopes);
     // An app of the definition's own never saw the declaration above.
     const declared = new Hono<HonoEnv>();
     declared.use("*", declareTimeout);
     declared.route("/", returned as Hono<HonoEnv>);
-    return declared;
+    return declareAdmittedScopes(declared, admitScopes);
 }

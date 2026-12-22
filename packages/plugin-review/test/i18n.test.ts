@@ -3,7 +3,7 @@ import { en } from "../src/i18n/en";
 import { interpolate, REVIEW_TRANSLATIONS, reviewBundleFor } from "../src/i18n";
 
 /** Keys whose English reads the same in some of the other languages ("Record {{id}}" is Italian too). */
-const SAME_EVERYWHERE = new Set(["review_field", "review_record"]);
+const SAME_EVERYWHERE = new Set(["review_field"]);
 
 describe("the plugin's own bundles", () => {
     it("ships the six panel languages", () => {

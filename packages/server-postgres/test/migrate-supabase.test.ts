@@ -447,7 +447,7 @@ describe("the same questions asked of both databases", () => {
     });
 
     it("says when people may add rows they cannot read, which the server's insert cannot do", async () => {
-        const said = migration.items.filter(({ kind, detail }) => kind === "access" && detail.includes("reads each new row back")).map(({ name }) => name);
+        const said = migration.items.filter(({ kind, detail }) => kind === "access" && detail.includes("with `returning: false`")).map(({ name }) => name);
         expect(said).toEqual(expect.arrayContaining(["public.contact_messages", "public.drop_box", "public.open_box"]));
         for (const name of ["public.notes", "public.documents"]) expect(said).not.toContain(name);
         const [, a] = CALLERS;
