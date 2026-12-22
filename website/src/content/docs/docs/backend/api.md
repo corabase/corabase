@@ -178,13 +178,13 @@ GET /api/data/orders?orderBy=createdAt:desc&limit=100&after=eyJrIjpbWyJjcmVhdGVk
 ```
 
 The cursor is **opaque** — it encodes the sort keys *and* the last row's values
-for them — so three rules follow, each a 400 rather than a wrong page:
+for them, less any an `afterRead` hook changed — so three rules follow, each a 400 rather than a wrong page:
 
 | Situation | Code |
 |-----------|------|
 | `after` with `offset` or `page` | `CURSOR_WITH_OFFSET` — both say where the page starts |
 | `after` with a different `orderBy` than it was issued under | `CURSOR_ORDER_MISMATCH` |
-| A cursor this API did not issue | `INVALID_CURSOR` |
+| A cursor this API did not issue, or one whose row is gone when a sort value has to be read from it | `INVALID_CURSOR` |
 
 A request that names no `orderBy` **adopts the cursor's**, so passing
 `meta.nextCursor` back without restating the sort works.

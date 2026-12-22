@@ -58,6 +58,15 @@
 - **The view of an external collection is remembered.** The server stores preferences only for tables it serves and refused the others, so view mode, widths and order were lost on reload. They are kept in the browser.
 - **A view change made just before the panel closes is saved.**
 - **Saving in the collection editor keeps what `ui-config.json` holds and this version cannot read.** Any save deleted entries with an unknown key, and every key beside `tables`. They are kept and logged, and saving over an invalid entry is refused (`409 UI_CONFIG_FILE_INVALID`) with the keys to fix.
+- **Linking a row with a composite key changes that row only.** A `hasMany`, `hasOne` or to-one `via` write matched on the key's first column and re-pointed other parents' rows. A to-many `via` stores the columns its steps join on.
+- **`updateWhere`, `deleteWhere` and an upsert's `where` are a compare-and-set on tables with hooks or history too.** Two callers could both be told they had saved the same revision.
+- **Paging by cursor over a large `numeric` or `bigint`, or over a column `afterRead` changes, serves each row once.** Pages repeated or lost rows. If such a cursor's row has been deleted, the answer is `INVALID_CURSOR`.
+- **An upsert finds its row however the key is spelled.** With an upper-case uuid or a timestamp ending in `Z`, a bulk upsert wrote each row twice, or answered that it had written none, and a single one told `beforeSave` and history it was a create.
+- **Linking a to-one `via` to a missing or trashed row is a 404 and keeps the current link.** It removed the current link and answered 200.
+- **An in-process `listen()` serves what `find()` serves.** A `where` in bare or wire form was ignored, so every row was delivered, and `include`, `fields` and `distinct` were dropped. `after` is refused with `CURSOR_NOT_LIVE`.
+- **`sum` and `avg` over a JSON path skip a value like `"1-5"`.** It failed the whole query.
+- **An array operator on a column that is not an array, or a bare value compared with an array column, is a 400.** Both answered 500.
+- **An in-process `find({ limit: 0 })` is refused with `INVALID_LIMIT`, as over HTTP.** It read the whole table: leave `limit` out for that.
 
 ### Security
 
@@ -65,6 +74,11 @@
 - **Dependencies are raised to their newest release in the same major, which clears the published advisories that reach shipped code.** `@corabase/server` and `@corabase/server-postgres` take `ws` 8.23.2: a peer that flooded pings while not reading made the server buffer pongs until it ran out of memory, and realtime sockets answer pings before they authenticate. `@corabase/firebase` takes `react-router` 8.5.4 (polynomial route matching on a crafted path) and accepts `firebase` 13. `@corabase/mcp` takes `@modelcontextprotocol/server` 2.5.0, which resolves `zod` 4.6.7 (memory exhaustion on oversized collections). `execa` now resolves `cross-spawn` 7.1.2 (command injection on Windows). New scaffolds start from `ws` ^8.23.2, `zod` ^4.6.7, `react-router` ^8.5.4, `react` ^19.3.1, `vite` ^8.4.2 and `@ariga/atlas` ^1.4.4, and the Windows guide and `cora doctor` point at the Atlas 1.4.4 Windows binary.
 - **A schema edit cannot run code on the server while it is only being planned.** The schema editor prints an edit into a table's file and loads that file to check it. A column's `precision`, `scale` and array item type, and an adopted table's relation `kind`, were printed as they arrived, so a string sent in their place was executed by `POST …/schema/plan`, which accepts an API key and a `schema:read` holder, both refused by `/apply`. Every member of a column type and every relation kind is now checked when the edit is parsed, at any depth, and the printer refuses to print anything but a number where a number belongs.
 - **UI preferences stay with the user who made them.** On a shared browser, a view change still waiting to be sent when the user changed was saved into the next user's preferences, and the next user was shown the previous one's when their own failed to load.
+- **A filter, count or sort through a relation no longer reaches rows the caller cannot see.** `?order.code=like.SECRET%`, a filter on a relation's id, an aggregate's `where` and `orderBy=max(order.amount)` ignored the related table's `beforeQuery`, so hidden values could be read one condition at a time. They now reach the rows `include` serves. Rows in the trash no longer match or count either.
+- **A page cursor no longer holds a value `afterRead` replaced.** The cursor is readable, and it carried what the hook had served in the value's place.
+- **A `beforeQuery` filter that states no condition refuses the read.** `{ filter: { tenant: "t1" } }`, from a hook in plain JavaScript, was ignored and the whole table was served. The error names the table, the field and the tuple to write. A null, an empty list and an empty `or` group are refused too.
+- **A restricted column whose name starts with `_` cannot be sorted on.** `?orderBy=_rank` served the order of a column the caller may not read.
+- **In-process `findById` and `aggregate` check every column they name.** An `include`'s `where` in `findById`, and the `where` of a single aggregate, could filter by a column the caller may not read.
 
 ## [0.42.0] - 2026-12-10
 
