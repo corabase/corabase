@@ -59,24 +59,31 @@ describe("a queued write answered by something that is not the API", () => {
         client.close();
     });
 
-    it.each([404, 405, 500])("is tried again after a proxy's %d, but not for ever", async (status) => {
-        const { client, posts, told, answers } = await open(list);
+    it.each([403, 404, 405, 429, 500, 502])("is kept through a proxy's %d, however often", async (status) => {
+        const { client, posts, told, sent, answers } = await open(list);
         await posts.find();
         answers(down);
         await posts.update("p1", { title: "edited" });
         await posts.delete("p2");
-        const proxy: Answer = () => new Response("<html><h1>nginx</h1></html>", { status, headers: { "Content-Type": "text/html" } });
-
-        answers(proxy);
-        for (let i = 0; i < 4; i++) await client.offline!.sync();
+        answers(() => new Response("<html><h1>nginx</h1></html>", { status, headers: { "Content-Type": "text/html" } }));
+        for (let i = 0; i < 12; i++) await client.offline!.sync();
         expect(told).toEqual([]);
         expect(await client.offline!.pending()).toHaveLength(2);
-        await client.offline!.sync();
-        expect(told).toHaveLength(1);
 
-        // A delete whose row nobody looked for has not been done either.
+        sent.length = 0;
+        answers(({ method }) => method === "DELETE" ? new Response(null, { status: 204 }) : json({ id: "p1", title: "edited" }));
+        expect(await client.offline!.sync()).toEqual({ flushed: 2, remaining: 0 });
+        client.close();
+    });
+
+    it("is given up on when a proxy says each time that it is too large", async () => {
+        const { client, posts, told, answers } = await open(list);
+        await posts.find();
+        answers(down);
+        await posts.update("p1", { title: "very long" });
+        answers(() => new Response("<html><h1>413</h1></html>", { status: 413, headers: { "Content-Type": "text/html" } }));
         for (let i = 0; i < 5; i++) await client.offline!.sync();
-        expect(told.map(({ mutation }) => mutation.type)).toEqual(["update", "delete"]);
+        expect(told).toHaveLength(1);
         client.close();
     });
 

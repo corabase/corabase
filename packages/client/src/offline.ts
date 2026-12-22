@@ -103,10 +103,12 @@ export interface OfflineConfig {
      */
     crossTab?: boolean;
     /**
-     * How many times a mutation rejected with a *retryable* status (429, 503,
-     * …) is replayed before it is given up on and rolled back. Network
-     * failures do not count against this: being offline is not an attempt.
-     * Defaults to 5.
+     * How many times a mutation answered with something that may pass, but may
+     * be about the mutation (a proxy says it is too large), is replayed before
+     * it is given up on, rolled back and reported. Only an answer about
+     * the mutation counts: no answer, a server that is busy or unavailable
+     * (429, 502, 503, 504) and a page from something other than the API do not,
+     * however often they come. Defaults to 5.
      */
     maxRetries?: number;
     /**
@@ -117,7 +119,8 @@ export interface OfflineConfig {
      * were built on a change that never happened. Each discarded mutation is
      * reported here.
      *
-     * Network failures are not errors: those mutations stay queued.
+     * Network failures are not errors, nor is a server that is unavailable:
+     * those mutations stay queued.
      */
     onSyncError?: (error: Error, mutation: PendingMutation) => void;
     /**
@@ -388,13 +391,14 @@ function isFieldRefusal(error: unknown): boolean {
     return error.status === 400 || error.status === 403 || error.status === 422;
 }
 
-/** Something else answered in the API's place, and said it went well. */
-const isPageInstead = (error: unknown): boolean =>
-    isForeignAnswer(error) && error instanceof CorabaseApiError && error.status !== undefined && error.status < 400;
-
 /** A success without what the method reads, so nothing says what became of the write. */
 const isUnexpectedAnswer = (error: unknown): boolean =>
     error instanceof CorabaseApiError && error.status !== undefined && error.status < 400 && error.code === "UNEXPECTED_RESPONSE";
+
+const isTimeout = (error: unknown): boolean =>
+    error instanceof CorabaseApiError && (error.status === 408 || error.status === 504);
+
+const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 /**
  * An answer that leaves open whether the request was carried out: a proxy that
@@ -406,6 +410,30 @@ const isOutcomeUnknown = (error: unknown): boolean => {
     if (!(error instanceof CorabaseApiError) || error.status === undefined) return false;
     return error.status === 408 || error.status === 502 || error.status === 504 || (error.status >= 500 && isForeignAnswer(error));
 };
+
+/**
+ * What an answer to a queued write says about it.
+ *
+ * - `"unavailable"`: nothing. The server was not there to judge it, or was too
+ *   busy to, and would have answered any other write the same.
+ * - `"failing"`: perhaps something. Maybe this once.
+ * - `"refused"`: no.
+ */
+type Verdict = "unavailable" | "failing" | "refused";
+
+/** Statuses a proxy answers over the size of the very request it was sent. */
+const TOO_LARGE = new Set([413, 414, 431]);
+
+function verdictOn(error: unknown): Verdict {
+    if (isTokenRefusedError(error)) return "unavailable";
+    if (isUnexpectedAnswer(error)) return "unavailable";
+    if (!(error instanceof CorabaseApiError) || error.status === undefined) return "refused";
+    if (isForeignAnswer(error)) {
+        if (TOO_LARGE.has(error.status)) return "failing";
+        return "unavailable";
+    }
+    return isRetryableError(error) ? "unavailable" : "refused";
+}
 
 /** How long the server asked to be left alone, when it said. */
 const retryAfterMs = (error: unknown): number | undefined =>
@@ -846,30 +874,6 @@ interface Observer {
 // made this whole file test as binary, so every `grep` over the repo skipped
 // all 1,700 lines of it in silence.
 const MISSING = "\u0000missing";
-
-/**
- * Replays to spend on a mutation whose idempotency key the server is still
- * holding, when the app has not asked for more.
- *
- * Retries double from a second and cap at the sync interval, so the default
- * budget of five covers about half a minute — less than the lease a server
- * gives a claim nobody came back for. This many outlast it with room for a slow
- * batch, and the count is what stops a server that never releases the key from
- * blocking the queue behind it indefinitely.
- */
-const IN_PROGRESS_MIN_RETRIES = 12;
-
-/**
- * How many attempts a write gets at an answer like this one.
- *
- * A key the server is still holding gets more than a busy server does. The
- * claim outlives the request that took it — the process was killed between the
- * write and its answer — so it is refused until the claim's lease runs out,
- * which is longer than the default five retries reach. Giving up on that
- * schedule rolls back precisely the write the key exists to save.
- */
-const attemptsAllowed = (error: unknown, maxRetries: number): number =>
-    isIdempotencyInProgressError(error) ? Math.max(maxRetries, IN_PROGRESS_MIN_RETRIES) : maxRetries;
 
 /** Where site data is blocked, a browser can throw at the mere mention of it. */
 function hasIndexedDB(): boolean {
@@ -3551,7 +3555,6 @@ data: u.data as AnyRow })),
                         continue;
                     }
                     const [op] = claimed;
-                    const tooSoon = op.retryAt !== undefined && Date.now() < op.retryAt;
                     try {
                         await this.replay(op, ticket);
                     } catch (error) {
@@ -3571,36 +3574,17 @@ data: u.data as AnyRow })),
                             await this.resolveConflict(op, error, ticket);
                             continue;
                         }
-                        op.lastError = (error as Error)?.message ?? String(error);
-                        // The token was refused, not the write: its refresh
-                        // failed for now (a rate limit, a restarting server) or
-                        // for good, which signs the user out and leaves their
-                        // queue for their next sign-in. Neither judges the
-                        // write, so it keeps its place and its attempts. Nor
-                        // does a page served in the API's place, which a hotel
-                        // puts there for as long as nobody signs in to it.
-                        if (isTokenRefusedError(error) || isPageInstead(error)) {
-                            await this.saveOutcome(op, ticket);
-                            this.connectivity.deferRetry();
-                            if (this.isCurrent(ticket)) this.patchStatus({ lastError: op.lastError });
+                        const verdict = verdictOn(error);
+                        // Kept with its place in line, since later writes may
+                        // depend on it, and with its attempts.
+                        if (verdict === "unavailable") {
+                            await this.postpone(op, error, ticket);
                             break;
                         }
-                        // An error from a proxy in front of the API is
-                        // likely to pass, but may be about this write (its
-                        // size, say), so it counts.
-                        const deferred = isRetryableError(error) || isForeignAnswer(error) || isUnexpectedAnswer(error);
-                        if (!(deferred && tooSoon)) op.attempts = (op.attempts ?? 0) + 1;
-                        if (deferred && (op.attempts ?? 0) < attemptsAllowed(error, this.maxRetries)) {
-                            // The server is busy, not unhappy. Keep the op — and
-                            // its place in line, since later writes may depend on
-                            // it — and come back after a backoff, or when the
-                            // server said to: five attempts in half a minute
-                            // are five refusals from a limit of one minute.
-                            const wait = retryAfterMs(error);
-                            op.retryAt = wait === undefined ? undefined : Date.now() + wait;
-                            await this.saveOutcome(op, ticket);
-                            this.connectivity.deferRetry(wait);
-                            this.patchStatus({ lastError: op.lastError });
+                        op.lastError = messageOf(error);
+                        op.attempts = (op.attempts ?? 0) + 1;
+                        if (verdict === "failing" && op.attempts < this.maxRetries) {
+                            await this.postpone(op, error, ticket);
                             break;
                         }
                         // Several edits merged into one request, refused as a
@@ -3736,21 +3720,19 @@ data: u.data as AnyRow })),
                 }
                 // Alone, each would go under a key of its own, and on a table
                 // that numbers its rows be a second one next to what this
-                // request wrote. Counted on the first member, so that a batch
-                // too big for a proxy to wait for does go one by one at last.
+                // request wrote. Timeouts are counted, on the first member, so
+                // that a batch too big for a proxy to wait for does go one by
+                // one at last.
                 if (!isOutcomeUnknown(error)) return "unbatch";
                 const [first] = run;
-                first.attempts = (first.attempts ?? 0) + 1;
-                if (first.attempts >= attemptsAllowed(error, this.maxRetries)) {
+                if (isTimeout(error)) first.attempts = (first.attempts ?? 0) + 1;
+                if ((first.attempts ?? 0) >= this.maxRetries) {
                     // On its own it starts over.
                     first.attempts = undefined;
                     await this.saveOutcome(first, ticket);
                     return "unbatch";
                 }
-                first.lastError = (error as Error).message;
-                await this.saveOutcome(first, ticket);
-                this.connectivity.deferRetry(retryAfterMs(error));
-                if (this.isCurrent(ticket)) this.patchStatus({ lastError: first.lastError });
+                await this.postpone(first, error, ticket);
                 return "later";
             }
             this.connectivity.markSuccess();
@@ -3939,7 +3921,7 @@ data: u.data as AnyRow })),
         try {
             await this.innerFor(slug).find({ limit: 1 });
         } catch (readError) {
-            if (isRetryableError(readError)) throw readError;
+            if (isNetworkError(readError) || verdictOn(readError) !== "refused") throw readError;
             if (isNotFoundError(readError)) throw error;
         }
     }
@@ -4035,7 +4017,15 @@ data: u.data as AnyRow })),
 
     /** Record how the last attempt at a write went, for the next one to count on. */
     private saveOutcome(op: PendingMutation, ticket: ScopeTicket): Promise<void> {
-        return this.amend(op, ticket, (stored) => ({ ...stored, attempts: op.attempts, lastError: op.lastError, retryAt: op.retryAt }));
+        return this.amend(op, ticket, (stored) => ({ ...stored, attempts: op.attempts, lastError: op.lastError }));
+    }
+
+    /** Keep a write as it is and come back after a backoff, or when the server said to. */
+    private async postpone(op: PendingMutation, error: unknown, ticket: ScopeTicket): Promise<void> {
+        op.lastError = messageOf(error);
+        await this.saveOutcome(op, ticket);
+        this.connectivity.deferRetry(retryAfterMs(error));
+        if (this.isCurrent(ticket)) this.patchStatus({ lastError: op.lastError });
     }
 
     /**

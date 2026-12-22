@@ -4,8 +4,7 @@ import { offlineWorld } from "./support/offline-world";
 
 /**
  * A server that limits how often it is written to says when to come back.
- * Asked again before that, it can only repeat itself, and a queued write has a
- * limited number of attempts.
+ * Asked again before that, it can only repeat itself.
  */
 describe("a queued write the server says to send later", () => {
     const START = 1_800_000_000_000;
@@ -50,17 +49,15 @@ describe("a queued write the server says to send later", () => {
         offline.dispose();
     });
 
-    it("does not count being asked again too soon, by the app or by a page loaded again", async () => {
+    it("is asked for again no sooner after a refusal than it says", async () => {
         const { world, told, offline } = await queued(1, 0);
-        for (let i = 0; i < 8; i++) await offline.sync();
+        await offline.sync();
+        world.requests.length = 0;
+        await jest.advanceTimersByTimeAsync(59_000);
+        expect(world.requests).toEqual([]);
+        await jest.advanceTimersByTimeAsync(11_000);
+        expect(world.requests).toHaveLength(1);
         expect(told).toEqual([]);
-        const [{ attempts }] = await offline.api.pending();
-        expect(attempts).toBe(1);
-
-        // Past the time it gave, a refusal counts again: the server is not asked for ever.
-        for (let i = 0; i < 100; i++) await jest.advanceTimersByTimeAsync(5_000);
-        expect(told).toEqual(["Too many requests"]);
-        expect(world.rows("posts").size).toBe(0);
         offline.dispose();
     });
 });
