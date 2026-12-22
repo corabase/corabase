@@ -2056,10 +2056,8 @@ export class PostgresBackendDriver implements DataDriver {
         // the row that fails.
         if (rows.length > 1 && this.writesRowsTogether(path)) {
             try {
-                const together = await this.inBatchTransaction(txDriver => {
-                    txDriver._commitsWithLastWrite = commitsWithLastWrite;
-                    return txDriver.saveRowsTogether<M>(path, rows, upsert === true, onConflict, rule);
-                });
+                const together = await this.inBatchTransaction(txDriver =>
+                    txDriver.saveRowsTogether<M>(path, rows, upsert === true, onConflict, rule));
                 if (together) return together;
             } catch (error) {
                 logger.debug(`[saveMany] A batch write to "${path}" failed; saving its rows one by one to name the row`, {
@@ -2171,8 +2169,7 @@ export class PostgresBackendDriver implements DataDriver {
         const stored = await this.dataService.getPersistService().saveRows(path, prepared, {
             upsert,
             onConflict,
-            ...rule,
-            commitsTransaction: this.lastWriteCommits(resolved, hooks)
+            ...rule
         });
         if (!stored) return undefined;
         // The rows a conflict rule kept were not written, and are not answered.
