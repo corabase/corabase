@@ -54,9 +54,22 @@ export interface Step {
     commands?: string[];
 }
 
-/** Banned and deleted accounts stay out, and so does one with no email: the import cannot say the first and refuses the last. */
+/** The accounts an import takes: it cannot say that one is banned or deleted, and refuses one with no email. */
+const IMPORTED = "deleted_at is null and (banned_until is null or banned_until < now()) and coalesce(email, '') <> ''";
+
 const EXPORT_ACCOUNTS = "psql \"$SUPABASE_DB_URL\" -c \"\\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users " +
-    "where deleted_at is null and (banned_until is null or banned_until < now()) and coalesce(email, '') <> '') to users.csv csv header\"";
+    `where ${IMPORTED}) to users.csv csv header"`;
+
+/**
+ * The other accounts, switched off. `anonymous.local` is the domain the server
+ * never sends mail to. Written as INSERTs, like the rows: the managed
+ * development database does not take `COPY … FROM stdin`, and hangs on it.
+ */
+const leftOutAccounts = (table: string): string[] => [
+    `psql "$SUPABASE_DB_URL" -Atc "select format('insert into cora.${table} (id, email, created_at, email_verified, disabled_at) values (%L, %L, %L, %L, now());', ` +
+        `id, coalesce(nullif(email, ''), id || '@anonymous.local'), coalesce(created_at, now()), email_confirmed_at is not null) from auth.users where not (${IMPORTED})" > left-out.sql`,
+    "psql \"$TARGET_URL\" -v ON_ERROR_STOP=1 --single-transaction -f left-out.sql"
+];
 
 /** A name for `pg_dump --schema` or `--table`: quoted when it is not plain, for pg_dump and then for the shell. */
 const pattern = (name: string): string => {
@@ -67,24 +80,26 @@ const pattern = (name: string): string => {
 /** The steps left, in the order they have to happen. */
 export function nextSteps(report: MigrationReport): Step[] {
     const has = (kind: MigrationItem["kind"]): boolean => report.items.some(item => item.kind === kind);
-    const triggers = report.files.includes("backend/sql/_before-rows.sql");
+    const triggers = report.files.includes("scripts/before-rows.sql");
+    const leftOut = report.items.some(item => item.kind === "accounts" && item.name === "accounts left out");
     const { schemas, exclude } = report.rows;
     return [
         ...(report.replaced.length > 0 ? [{ text: `Bring your own changes back from ${report.replaced.map(({ kept }) => `\`${kept}\``).join(", ")}, then delete ${report.replaced.length === 1 ? "it" : "them"}.` }] : []),
         { text: "Read \"Needs a person\", and open the tables that should not stay closed." },
-        { text: "Install the dependencies (`pnpm install`). With no `DATABASE_URL` in `.env` the project uses a local database of its own. Set it to a new, empty database when you move there, never to the Supabase one: a push changes the database it is given." },
+        { text: "Install the dependencies (`pnpm install`). With no `DATABASE_URL` in `.env` the project uses a local database of its own. Set it to a new, empty database when you move there, never to the Supabase one: a push changes the database it is given. " +
+            "Below, `SUPABASE_DB_URL` is the old database's connection string and `TARGET_URL` the new one's, which `cora db url` prints." },
         { text: "Run `cora db push`. It creates the tables, runs `backend/sql`, then creates the policies. On this first run use `push`, not `db generate` and `db migrate`: a migration does not run `backend/sql`, and policies here can call functions from it." },
         {
-            text: `Import the accounts before the rows, with the project running. They keep their ids and passwords in \`cora.${report.accountsTable}\`. The file holds password hashes: delete it afterwards.`,
-            commands: [EXPORT_ACCOUNTS, "cora users import users.csv --password-hashes bcrypt"]
+            text: `Import the accounts before the rows, with the project running. They keep their ids and passwords in \`cora.${report.accountsTable}\`. ${leftOut ? "The last two commands bring in the banned, deleted and email-less ones, switched off. " : ""}\`users.csv\` holds password hashes: delete it afterwards.`,
+            commands: [EXPORT_ACCOUNTS, "cora users import users.csv --password-hashes bcrypt", ...(leftOut ? leftOutAccounts(report.accountsTable) : [])]
         },
         ...(schemas.length > 0 ? [{
-            text: `Copy the rows into the new database (\`TARGET_URL\`)${triggers ? ", with the carried triggers off: they ran for these rows once already" : ""}.`,
+            text: `Copy the rows${triggers ? ", with the carried triggers off: they ran for these rows once already" : ""}. It is one transaction: if a row is refused, nothing is loaded${triggers ? " and the triggers are still on" : ""}. \`data.sql\` holds every row: delete it afterwards.`,
             commands: [
-                `pg_dump "$SUPABASE_DB_URL" --data-only --no-owner${schemas.map(name => ` --schema=${pattern(name)}`).join("")}${exclude.map(name => ` --exclude-table=${pattern(name)}`).join("")} > data.sql`,
-                ...(triggers ? ["psql \"$TARGET_URL\" -v ON_ERROR_STOP=1 -f backend/sql/_before-rows.sql"] : []),
-                "psql \"$TARGET_URL\" -v ON_ERROR_STOP=1 --single-transaction -f data.sql",
-                ...(triggers ? ["psql \"$TARGET_URL\" -v ON_ERROR_STOP=1 -f backend/sql/_after-rows.sql"] : [])
+                `pg_dump "$SUPABASE_DB_URL" --data-only --rows-per-insert=500 --no-owner${schemas.map(name => ` --schema=${pattern(name)}`).join("")}${exclude.map(name => ` --exclude-table=${pattern(name)}`).join("")} > data.sql`,
+                // The dump empties search_path, and every connection to the managed
+                // development database shares one session: the app would find no table.
+                `psql "$TARGET_URL" -v ON_ERROR_STOP=1 --single-transaction${triggers ? " -f scripts/before-rows.sql" : ""} -f data.sql${triggers ? " -f scripts/after-rows.sql" : ""} -c "reset all"`
             ]
         }] : []),
         ...(has("bucket") ? [{ text: "Copy the files of each bucket, keeping their keys. In a private bucket, first move any whose key starts with `public/`: here those are served to anyone." }] : []),

@@ -141,10 +141,36 @@ describe("cora migrate supabase", { timeout: 90_000 }, () => {
         const written = fs.readFileSync(path.join(dir, "SUPABASE-MIGRATION.md"), "utf8");
         expect(written).toMatch(/\\copy \(select id, email.*deleted_at is null and \(banned_until is null or banned_until < now\(\)\)/);
         expect(written).toMatch(/pg_dump .*--data-only.* --schema=public/);
-        const [before, rows, after] = ["_before-rows.sql", "-f data.sql", "_after-rows.sql"].map(text => written.indexOf(text));
-        expect(before).toBeGreaterThan(-1);
-        expect(rows).toBeGreaterThan(before);
-        expect(after).toBeGreaterThan(rows);
+        expect(written).toContain('--single-transaction -f scripts/before-rows.sql -f data.sql -f scripts/after-rows.sql -c "reset all"');
+        // A push offers a draft in backend/sql to be renamed and run every time.
+        expect(fs.readdirSync(path.join(dir, "backend", "sql")).filter(name => name.includes("rows"))).toEqual([]);
+        expect(fs.existsSync(path.join(dir, "scripts", "before-rows.sql"))).toBe(true);
+    });
+
+    it("exports every account once: the usable ones to import, the rest switched off", async () => {
+        const dir = project();
+        await migrate(FIXTURE, dir);
+        const written = fs.readFileSync(path.join(dir, "SUPABASE-MIGRATION.md"), "utf8");
+        const usable = /\\copy \((select .*)\) to users\.csv csv header/.exec(written)?.[1] ?? "";
+        const leftOut = /-Atc "(select format.*)" > left-out\.sql/.exec(written)?.[1] ?? "";
+        const db = await PGlite.create();
+        await db.exec(`${supabaseBaseSql()}
+            INSERT INTO auth.users (id, email, encrypted_password, created_at, email_confirmed_at, banned_until, deleted_at, is_anonymous)
+            SELECT ('00000000-0000-4000-8000-00000000000' || n)::uuid, email, 'hash', created, confirmed, banned, deleted, email IS NULL FROM (VALUES
+                (1, 'ok@x.test', now(), now(), NULL::timestamptz, NULL::timestamptz), (2, 'unverified@x.test', now(), NULL, NULL, NULL),
+                (3, 'ban-over@x.test', now(), now(), now() - interval '1 day', NULL), (4, 'banned@x.test', now(), now(), now() + interval '1 day', NULL),
+                (5, 'deleted@x.test', now(), now(), NULL, now()), (6, NULL, NULL, NULL, NULL, NULL), (7, '', now(), NULL, NULL, NULL)
+            ) AS v(n, email, created, confirmed, banned, deleted)`);
+        const ids = async (query: string): Promise<string[]> => (await db.query<{ n: string }>(`SELECT right(id::text, 1) AS n FROM (${query}) q ORDER BY 1`)).rows.map(({ n }) => n);
+        expect(await ids(usable)).toEqual(["1", "2", "3"]);
+        await db.exec("CREATE SCHEMA cora; CREATE TABLE cora.auth_users (id uuid PRIMARY KEY, email text NOT NULL UNIQUE, created_at timestamptz NOT NULL, email_verified boolean NOT NULL, disabled_at timestamptz NOT NULL)");
+        for (const { format } of (await db.query<{ format: string }>(leftOut)).rows) await db.exec(format);
+        const { rows } = await db.query<{ email: string }>("SELECT email FROM cora.auth_users ORDER BY id");
+        expect(rows.map(({ email }) => email)).toEqual(["banned@x.test", "deleted@x.test", "00000000-0000-4000-8000-000000000006@anonymous.local", "00000000-0000-4000-8000-000000000007@anonymous.local"]);
+        // The managed development database hangs on COPY … FROM stdin.
+        expect(written).toMatch(/pg_dump .*--rows-per-insert/);
+        expect(written).not.toMatch(/TARGET_URL.*\\copy/);
+        await db.close();
     });
 
     it("says when it assumed which schemas the API served", async () => {

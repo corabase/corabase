@@ -530,6 +530,14 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
                 report("needs-a-person", "access", table.id,
                     `Only administrators may ${command}: ${triggers.map(name => `"${name}"`).join(", ")} ran on every ${command} and is not carried over. Port it, then add ${command} back to the rules.`);
             }
+            const may = (command: "select" | "insert"): Set<string> => new Set(table.heldCommands.has(command) ? [] : table.policies
+                .filter(policy => policy.rules.some(rule => rule.mode !== "restrictive" && [rule.operation, ...(rule.operations ?? [])].some(own => own === "all" || own === command)))
+                .flatMap(policy => policy.callers));
+            const readers = may("select");
+            if ([...may("insert")].some(role => !readers.has(role))) {
+                report("needs-a-person", "access", table.id,
+                    "Somebody may add rows here and not read them, which is refused over the API: the server reads each new row back as the caller. Add them from a function in backend/functions that checks the caller, or let people read the rows they add.");
+            }
         }
     }
 
@@ -619,10 +627,11 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
     }
     if (carriedTriggers.length > 0) {
         for (const [name, on, about] of [
-            ["_before-rows.sql", false, "Run before the rows are loaded: they were written once already, and these triggers would run again for each."],
-            ["_after-rows.sql", true, "Run once the rows are loaded: turns the triggers on again."]
+            ["before-rows.sql", false, "Run before the rows are loaded: they were written once already, and these triggers would run again for each."],
+            ["after-rows.sql", true, "Run once the rows are loaded: turns the triggers on again."]
         ] as const) {
-            files.set(`backend/sql/${name}`, `${comment(`${about}\nA push does not run it.`)}\n\n${carriedTriggers.map(trigger => triggerSwitchSql(trigger, on)).join("\n")}\n`);
+            // Not in backend/sql: a push offers a draft there to be renamed and run every time.
+            files.set(`scripts/${name}`, `${comment(`${about}\nA push does not run it.`)}\n\n${carriedTriggers.map(trigger => triggerSwitchSql(trigger, on)).join("\n")}\n`);
         }
     }
     lateSql.push(...lateForeignKeys);
@@ -666,8 +675,8 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
     ].join(", ");
     if (left !== "") {
         report("needs-a-person", "accounts", "accounts left out",
-            `${exceptions ? `Of the accounts, ${left}` : `Check for accounts that are ${left}`}. An import would let a banned or deleted one sign in again and cannot hold one with no email, so the export in the next steps leaves them out. ` +
-            "Rows that point at one do not load until it exists: add it yourself with `disabled_at` set, or leave its rows out.");
+            `${exceptions ? `Of the accounts, ${left}` : `Check for accounts that are ${left}`}. An import would let a banned or deleted one sign in again and cannot hold one with no email, so the next steps bring these in switched off, for the rows that point at them. ` +
+            "One with no email gets a placeholder address. `cora users update <id> --enable` switches one on, once it has an email of its own; a ban that had an end date does not end by itself here.");
     }
     if (exceptions === null || exceptions.secondFactor > 0) {
         report("needs-a-person", "accounts", "second factors",

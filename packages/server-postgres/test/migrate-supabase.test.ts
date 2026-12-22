@@ -446,14 +446,24 @@ describe("the same questions asked of both databases", () => {
         expect(item("constraint", "public.bookings: bookings_swap_fkey").outcome).toBe("needs-a-person");
     });
 
+    it("says when people may add rows they cannot read, which the server's insert cannot do", async () => {
+        const said = migration.items.filter(({ kind, detail }) => kind === "access" && detail.includes("reads each new row back")).map(({ name }) => name);
+        expect(said).toEqual(expect.arrayContaining(["public.contact_messages", "public.drop_box", "public.open_box"]));
+        for (const name of ["public.notes", "public.documents"]) expect(said).not.toContain(name);
+        const [, a] = CALLERS;
+        const add = `INSERT INTO public.drop_box (id, owner) VALUES ('${B}', '${B}')`;
+        expect(await reach(target, a, "DELETE FROM public.drop_box;", add)).toEqual(["done"]);
+        expect(await reach(target, a, "DELETE FROM public.drop_box;", `${add} RETURNING id`)).toEqual([]);
+    });
+
     it("loads rows without running the triggers, then turns them on again", async () => {
         const row = "INSERT INTO public.notes (id, body) VALUES (900, 'old')";
         const logged = async (): Promise<number> => (await target.query("SELECT id FROM public.note_log")).rows.length;
         await target.exec("BEGIN");
-        await target.exec(file("backend/sql/_before-rows.sql"));
+        await target.exec(file("scripts/before-rows.sql"));
         await target.exec(row);
         expect(await logged()).toBe(0);
-        await target.exec(file("backend/sql/_after-rows.sql"));
+        await target.exec(file("scripts/after-rows.sql"));
         await target.exec(row.replace("900", "901"));
         expect(await logged()).toBe(1);
         await target.exec("ROLLBACK");

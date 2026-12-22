@@ -72,7 +72,7 @@ nothing was written.
 | `auth.users` | an accounts table: `cora.users`, or `cora.auth_users` when the source has a table called `users` |
 | Functions and triggers | `backend/sql/10-functions.sql` and `20-triggers.sql` |
 | Other indexes, `EXCLUDE` constraints, multi-column foreign keys, defaults that call a function | `backend/sql/30-constraints.sql` |
-| Turning the carried triggers off and on around loading the rows | `backend/sql/_before-rows.sql` and `_after-rows.sql` |
+| Turning the carried triggers off and on around loading the rows | `scripts/before-rows.sql` and `after-rows.sql` |
 | Buckets, and the policies on `storage.objects` | `backend/resources.ts` and `backend/storage.ts` |
 | What has to be ported by hand | `backend/sql/_drafts.sql`, commented out |
 | The report | `SUPABASE-MIGRATION.md` |
@@ -126,8 +126,16 @@ When the source does not say which schemas its API served, the command assumes
 - **Private buckets with files under `public/`.** Corabase serves a key that
   starts with `public/` to anyone, in every bucket. Move those files before you
   copy them. The report counts them when it reads a live database.
-- **Accounts that are banned, deleted, guests or without an email**, which the
-  export in the report leaves out, and second factors, which are not imported.
+- **Accounts that are banned, deleted, guests or without an email.** The report's
+  steps bring these in switched off, so the rows that point at them load. One
+  with no email gets a placeholder address. `cora users update <id> --enable`
+  switches one on.
+- **Second factors**, which are not imported: such an account signs in without
+  one until its owner sets it up again.
+- **Tables people may add to and not read**, such as a contact form. The server
+  reads each new row back as the caller, so adding one over the API is refused.
+  Add it from a [function](/docs/backend/custom-functions/) that checks the caller, or let
+  people read the rows they add.
 - **Bucket size and file type limits**, and foreign keys that are deferrable.
 
 Values that look like credentials are removed from every file and from the
@@ -153,8 +161,9 @@ Use `cora db push` the first time, not `cora db generate` and `cora db migrate`.
 A migration does not run `backend/sql`, and policies can call functions from it.
 
 Then follow "Next steps" in the report. It has the commands for the accounts and
-the rows, with every schema that has tables and with the carried triggers off
-while the rows load.
+the rows, with every schema that has tables. The rows load in one transaction
+with the carried triggers off. The commands work on the managed development
+database too, and `cora db url` prints the address they need.
 
 Never point `DATABASE_URL` at the Supabase database: a push changes the database
 it is given.
