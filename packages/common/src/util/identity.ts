@@ -42,6 +42,40 @@ function keyPart(value: unknown, key: PrimaryKeyInfo): string {
 /** Separator between the parts of a composite address. */
 export const COMPOSITE_ID_SEPARATOR = ":::";
 
+/** The parts of a composite address, joined with nothing escaped. */
+const joined = (parts: readonly string[]): string => parts.join(COMPOSITE_ID_SEPARATOR);
+
+/**
+ * A composite key's parts as one address. Every key has an address of its own.
+ *
+ * The parts joined by {@link COMPOSITE_ID_SEPARATOR}, whenever splitting that
+ * gives them back. It does not when a part holds the separator, or ends in a
+ * colon that runs into the next one: `("a:", "b")` joined is `a::::b`, which
+ * is the address of `("a", ":b")`. Such a key is written with one leading
+ * separator, and `~` and `:` inside its parts as `~0` and `~1`
+ * (`:::a~1:::b`). That has one part too many to be a joined address, so
+ * neither form can be read as the other. `~` because no URL encodes it.
+ */
+export function joinCompositeId(parts: readonly string[]): string {
+    const plain = joined(parts);
+    const read = plain.split(COMPOSITE_ID_SEPARATOR);
+    if (read.length === parts.length && read.every((part, i) => part === parts[i])) return plain;
+    return joined(["", ...parts.map(part => part.replace(/[~:]/g, char => (char === "~" ? "~0" : "~1")))]);
+}
+
+/**
+ * Invert {@link joinCompositeId}: the `count` parts an address names, or
+ * `undefined` when it is not the address of a key with that many.
+ */
+export function splitCompositeId(address: string, count: number): string[] | undefined {
+    const parts = address.split(COMPOSITE_ID_SEPARATOR);
+    if (parts.length === count) return parts;
+    if (parts.length !== count + 1 || parts[0] !== "") return undefined;
+    const unescaped = parts.slice(1).map(part => part.replace(/~[01]/g, code => (code === "~0" ? "~" : ":")));
+    // Only as it would be written: a second spelling would be a second address.
+    return joinCompositeId(unescaped) === address ? unescaped : undefined;
+}
+
 /** An integer as an address spells it: an optional minus and digits, nothing else. */
 const INTEGER_PATTERN = /^-?\d+$/;
 
@@ -66,8 +100,8 @@ export function numericKeyPart(part: string | number): string | number | undefin
 /**
  * Derive a row's address from its key columns.
  *
- * Single key → the value as a string. Composite → each part joined by
- * {@link COMPOSITE_ID_SEPARATOR}, in primary-key order, which is what
+ * Single key → the value as a string. Composite → its parts in primary-key
+ * order as {@link joinCompositeId} writes them, which is what
  * {@link parseIdValues} expects to invert.
  */
 export function buildCompositeId(values: Record<string, unknown>, primaryKeys: PrimaryKeyInfo[]): string {
@@ -77,7 +111,7 @@ export function buildCompositeId(values: Record<string, unknown>, primaryKeys: P
     if (primaryKeys.length === 1) {
         return keyPart(values[primaryKeys[0].fieldName], primaryKeys[0]);
     }
-    return primaryKeys.map(pk => keyPart(values[pk.fieldName], pk)).join(COMPOSITE_ID_SEPARATOR);
+    return joinCompositeId(primaryKeys.map(pk => keyPart(values[pk.fieldName], pk)));
 }
 
 /**
@@ -110,9 +144,10 @@ export function parseIdValues(idValue: string | number, primaryKeys: PrimaryKeyI
     }
 
     // Composite key
-    const parts = String(idValue).split(COMPOSITE_ID_SEPARATOR);
-    if (parts.length !== primaryKeys.length) {
-        throw new Error(`Composite ID parts mismatch. Expected ${primaryKeys.length}, got ${parts.length} for ID: ${idValue}`);
+    const parts = splitCompositeId(String(idValue), primaryKeys.length);
+    if (!parts) {
+        const named = String(idValue).split(COMPOSITE_ID_SEPARATOR).length;
+        throw new Error(`Composite ID parts mismatch. Expected ${primaryKeys.length}, got ${named} for ID: ${idValue}`);
     }
 
     for (let i = 0; i < primaryKeys.length; i++) {

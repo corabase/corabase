@@ -7,6 +7,8 @@ export {
     compilePolicyExpression,
     compileTableRulePolicies,
     COMPOSITE_ID_SEPARATOR,
+    joinCompositeId,
+    splitCompositeId,
     CORA_SCHEMA_WITHHELD_TABLES,
     CORABASE_INTERNAL_TABLES,
     CORABASE_USER_ROLE,

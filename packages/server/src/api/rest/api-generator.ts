@@ -4,7 +4,7 @@ import { QueryOptions, HonoEnv } from "../types";
 import { ApiError } from "../errors";
 import { hostEnv } from "../../utils/host";
 import { parseQueryOptions, orderByEntriesToTuples, parseAggregateSelect, parseGroupBy, parseWriteFilter, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type ListLimitOptions } from "./query-parser";
-import { apiHiddenKeys, COMPOSITE_ID_SEPARATOR, cursorToStartAfter, isSoftDeleteRestore, joinDataPath, pivotTable, relationOf } from "@corabase/common";
+import { apiHiddenKeys, COMPOSITE_ID_SEPARATOR, cursorToStartAfter, isSoftDeleteRestore, joinDataPath, pivotTable, relationOf, splitCompositeId } from "@corabase/common";
 import { routedSegments } from "../mount-path";
 import { isObject } from "@corabase/utils";
 import { assertNoHiddenAggregateNames, assertQueryFieldsReadable, assertReadableFields, requestViewer } from "./field-access-query";
@@ -130,8 +130,8 @@ function rowIdentity(row: Record<string, unknown>, table: TableDescriptor): unkn
 export function assertKeyAddress(table: Pick<TableDescriptor, "slug" | "primaryKey">, id: string): void {
     const keys = table.primaryKey;
     if (keys.length < 2) return;
+    if (splitCompositeId(id, keys.length)) return;
     const parts = id.split(COMPOSITE_ID_SEPARATOR).length;
-    if (parts === keys.length) return;
     throw new ApiError(
         400,
         "COMPOSITE_KEY_ADDRESS",

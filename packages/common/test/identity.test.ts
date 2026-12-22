@@ -10,6 +10,7 @@ import {
     COMPOSITE_ID_SEPARATOR,
     PrimaryKeyInfo
 } from "../src/util/identity";
+import { isAddressableId } from "../src/runtime/addressable-id";
 
 const numericId: PrimaryKeyInfo[] = [{ fieldName: "id",
 type: "number" }];
@@ -53,6 +54,49 @@ user_id: 2 }, composite)).toBe("1:::2");
         expect(buildCompositeId({ day: "2026-11-09", sid: "a" }, dayKey)).toBe("2026-11-09:::a");
         expect(buildCompositeId({ day: new Date("2026-11-09"), sid: "a" }, dayKey)).toBe("2026-11-09:::a");
         expect(parseIdValues("2026-11-09:::a", dayKey)).toEqual({ day: "2026-11-09", sid: "a" });
+    });
+});
+
+/**
+ * Every key has one address and every address one key. A part that holds the
+ * separator, or ends in a colon that runs into it, used to share its address
+ * with another row's.
+ */
+describe("composite parts that hold colons", () => {
+    const keysOf = (count: number): PrimaryKeyInfo[] =>
+        Array.from({ length: count }, (_, i) => ({ fieldName: `k${i}`, type: "string" }));
+    const rowOf = (parts: string[]) => Object.fromEntries(parts.map((part, i) => [`k${i}`, part]));
+
+    const PARTS = ["", "a", ":", "::", ":::", "::::", "a:", ":a", "a:b", "a:::", ":::a", "a:::b", "~", "~0", "~1", "~01", "a~1:", "%3A"];
+    const pairs = PARTS.flatMap(a => PARTS.map(b => [a, b]));
+    const triples = pairs.flatMap(pair => PARTS.map(c => [...pair, c]));
+
+    it.each([[2, pairs], [3, triples]])("gives every key of %s parts an address of its own, and reads it back", (count, keys) => {
+        const seen = new Map<string, string[]>();
+        for (const parts of keys) {
+            const address = buildCompositeId(rowOf(parts), keysOf(count));
+            expect([address, seen.get(address)]).toEqual([address, undefined]);
+            seen.set(address, parts);
+            expect(parseIdValues(address, keysOf(count))).toEqual(rowOf(parts));
+            expect(isAddressableId(address, keysOf(count))).toBe(true);
+        }
+    });
+
+    it("leaves every address that already named its own row as it was", () => {
+        for (const parts of [...pairs, ...triples]) {
+            const plain = parts.join(COMPOSITE_ID_SEPARATOR);
+            const reads = plain.split(COMPOSITE_ID_SEPARATOR);
+            const address = buildCompositeId(rowOf(parts), keysOf(parts.length));
+            if (JSON.stringify(reads) === JSON.stringify(parts)) expect(address).toBe(plain);
+            else expect(address.split(COMPOSITE_ID_SEPARATOR)).toHaveLength(parts.length + 1);
+        }
+        expect(buildCompositeId(rowOf(["a", ":b"]), keysOf(2))).toBe("a::::b");
+        expect(buildCompositeId(rowOf(["a:", "b"]), keysOf(2))).toBe(":::a~1:::b");
+    });
+
+    it.each([":::a:::b", ":::a~:::b", ":::a~2:::b", "a:::b:::c", "::::a:::b", ":::a~1:::b:::c"])("reads no key in %s", address => {
+        expect(() => parseIdValues(address, keysOf(2))).toThrow("Composite ID parts mismatch");
+        expect(isAddressableId(address, keysOf(2))).toBe(false);
     });
 });
 
@@ -127,11 +171,7 @@ name: "ignored" };
 user_id: 9 });
     });
 
-    it("is lossy when a string key contains the separator", () => {
-        // Documents a real limitation rather than pretending it round-trips: a
-        // value containing ":::" splits into the wrong number of parts. Single
-        // keys are unaffected (no split), so this only bites composite keys
-        // whose columns are free text.
+    it("survives a string key that contains the separator", () => {
         const twoStrings: PrimaryKeyInfo[] = [
             { fieldName: "a",
 type: "string" },
@@ -140,7 +180,8 @@ type: "string" }
         ];
         const built = buildCompositeId({ a: `x${COMPOSITE_ID_SEPARATOR}y`,
 b: "z" }, twoStrings);
-        expect(() => parseIdValues(built, twoStrings)).toThrow(/Composite ID parts mismatch/);
+        expect(parseIdValues(built, twoStrings)).toEqual({ a: `x${COMPOSITE_ID_SEPARATOR}y`,
+b: "z" });
     });
 
     it("a single string key containing the separator survives", () => {

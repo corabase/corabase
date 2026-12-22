@@ -9,7 +9,7 @@ import { Pool } from "pg";
 import { sql as drizzleSql } from "drizzle-orm";
 import { RealtimeProvider, CollectionSubscriptionConfig, SingleSubscriptionConfig, DrizzleClient, type PgSqlDatabase } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
-import { deserializeFilter, joinDataPath, normalizeDriverOrderBy, OrderBySpecError, parseOrderBySpecStrict, UnknownFilterOperatorError } from "@corabase/common";
+import { deserializeFilter, joinCompositeId, joinDataPath, normalizeDriverOrderBy, OrderBySpecError, parseOrderBySpecStrict, splitCompositeId, UnknownFilterOperatorError } from "@corabase/common";
 import { applyAuthContext } from "../security/rls-enforcement";
 import type { RequestIdentity } from "../security/rls-settings";
 import { withFieldViewer } from "./field-viewer";
@@ -31,7 +31,7 @@ import {
 import { DUAL_SENT_FIELD, PgNotifyListener, isDualSentCopy } from "./pg-notify-listener";
 import { terminateIfBacklogged } from "./socket-liveness";
 import { noteServerClose, socketStats } from "./socket-stats";
-import { COMPOSITE_ID_SEPARATOR, deriveRowAddress, getPrimaryKeys, type PrimaryKeyInfo } from "./collection-helpers";
+import { deriveRowAddress, getPrimaryKeys, type PrimaryKeyInfo } from "./collection-helpers";
 import type { RuntimeTable } from "../model/runtime-table";
 import { isNestedPath } from "./nested-path";
 import { afterReadApplies, afterReadOnRows, resolveTableHooks } from "./table-hooks";
@@ -2896,14 +2896,15 @@ roles: ["anon"] };
             return id; // as in `collectionSlugAt`
         }
         const keys = served ? getPrimaryKeys(served, this.registry) : [];
-        const parts = keys.length === 1 ? [id] : id.split(COMPOSITE_ID_SEPARATOR);
-        if (!keys.length || parts.length !== keys.length) return id;
-        return parts.map((part, i) => {
+        const parts = keys.length === 1 ? [id] : splitCompositeId(id, keys.length);
+        if (!keys.length || !parts) return id;
+        const spelledParts = parts.map((part, i) => {
             const kind = served?.columnsByKey.get(keys[i].fieldName)?.type.kind;
             const spelled = kind && canonicalValue(kind, part);
             if (spelled === undefined || kind === "boolean") return part;
             return kind === "uuid" ? spelled.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-") : spelled;
-        }).join(COMPOSITE_ID_SEPARATOR);
+        });
+        return keys.length === 1 ? spelledParts[0] : joinCompositeId(spelledParts);
     }
 
     /** The slug of the collection a path lands on, or `undefined` for one that names none. */
