@@ -2,7 +2,7 @@ import { buildCorabaseData, wrapAsEntityData } from "@corabase/cms-types";
 import type { CollectionConfig } from "@corabase/cms-types";
 import { buildSdkData } from "@corabase/common";
 import type { DataDriver, FindParams } from "@corabase/types";
-import { collectionEntityDataOptions } from "../src/data/collection_view_model";
+import { collectionEntityDataOptions, viewModelToWire } from "../src/data/collection_view_model";
 
 /** The view model of what the wire serves: a date is a `Date` wherever it is declared. */
 
@@ -69,4 +69,13 @@ it("search(…, { explain }) reaches the client", async () => {
     };
     await wrapAsEntityData(sdk, options).table("shops").search?.("x", { explain: true }).find();
     expect(asked).toEqual([expect.objectContaining({ searchString: "x", searchExplain: true })]);
+});
+
+it("a date in a document goes back as it was stored unless it was changed", async () => {
+    const stored = { closures: ["2026-01-01", "2026-01-02T03:04:05.123456+02:00"], slots: ["09:30"], visits: [{ at: "2026-01-01", by: "me" }] };
+    const { data: [entity] } = await buildCorabaseData(driverOf({ id: "1", ...stored }), options).table("shops").find();
+    const { closures, slots, visits } = entity.values;
+    expect(viewModelToWire({ closures, slots, visits }, shops.properties)).toEqual(stored);
+    if (!Array.isArray(closures)) throw new Error("closures is not a list");
+    expect(viewModelToWire({ closures: [new Date(at), closures[1]] }, shops.properties)).toEqual({ closures: [at, stored.closures[1]] });
 });
