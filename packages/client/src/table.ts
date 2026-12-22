@@ -477,13 +477,22 @@ function liveTablePath(slug: string): string {
 /**
  * A row id as one URL path segment. Encoded, which keeps a `/` or `?` inside
  * it; and refused when it is `.` or `..`, which encoding leaves as they are and
- * `fetch` resolves, moving the request up a level.
+ * `fetch` resolves, moving the request up a level. `routes` are the words the
+ * server answers with something else at this address: a row whose key is one
+ * would be read as the table's count, so it is refused too.
  */
-function rowIdSegment(id: string | number): string {
+function rowIdSegment(id: string | number, routes: readonly string[] = []): string {
     const segment = encodeURIComponent(String(id));
     if (isDotSegment(segment)) {
         throw new CorabaseClientError(
             `Invalid row id ${JSON.stringify(String(id))}: it would address the table, not a row.`,
+            { code: "INVALID_ID", details: { id } }
+        );
+    }
+    if (routes.includes(segment)) {
+        throw new CorabaseClientError(
+            `The row id ${JSON.stringify(segment)} cannot be used here: this address is the table's own \`${segment}\` route. ` +
+            "Read the row with `find()` and a filter on its key column, and change it with `updateMany()`.",
             { code: "INVALID_ID", details: { id } }
         );
     }
@@ -493,6 +502,10 @@ function rowIdSegment(id: string | number): string {
 export function createTableClient<M extends Record<string, unknown> = Record<string, unknown>>(transport: TableTransport, slug: string, ws?: TableRealtime): TableClient<M> {
     const basePath = `/data/${tablePathSegment(slug)}`;
     const livePath = liveTablePath(slug);
+    // A nested table has a count at its row addresses, and no other route.
+    const nested = slug.includes("/");
+    const readRoutes = nested ? ["count"] : ["count", "aggregate"];
+    const updateRoutes = nested ? [] : ["bulk"];
 
     /**
      * A listing — the live rows, or with `deleted` the trash's. One reader for
@@ -640,7 +653,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             try {
                 const meta: ResponseMeta = {};
                 const raw = await transport.request<Record<string, unknown>>(
-                    `${basePath}/${rowIdSegment(id)}${buildQueryString({ include: options?.include })}`,
+                    `${basePath}/${rowIdSegment(id, readRoutes)}${buildQueryString({ include: options?.include })}`,
                     { method: "GET" },
                     meta
                 );
@@ -761,7 +774,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
          */
         async update(id: string | number, data: Partial<M> | UpdateValues<Partial<M>>, options?: WriteOptions) {
             const meta: ResponseMeta = {};
-            const raw = await transport.request<Record<string, unknown>>(`${basePath}/${rowIdSegment(id)}`, {
+            const raw = await transport.request<Record<string, unknown>>(`${basePath}/${rowIdSegment(id, updateRoutes)}`, {
                 method: "PATCH",
                 body: JSON.stringify(data),
                 ...writeHeaders(options)

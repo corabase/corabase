@@ -46,6 +46,29 @@ describe("a collection path that would leave /data", () => {
     });
 });
 
+describe("a row whose key is the name of a route", () => {
+    it("is refused where the server would answer with that route", async () => {
+        const { transport, resolved } = recordingTransport();
+        const root = createTableClient(transport, "tags");
+        const nested = createTableClient(transport, "posts/1/tags");
+        await expect(root.findById("count")).rejects.toMatchObject({ code: "INVALID_ID" });
+        await expect(root.findById("aggregate")).rejects.toMatchObject({ code: "INVALID_ID" });
+        await expect(root.update("bulk", {})).rejects.toMatchObject({ code: "INVALID_ID" });
+        await expect(nested.findById("count")).rejects.toMatchObject({ code: "INVALID_ID" });
+        expect(resolved).toHaveLength(0);
+    });
+
+    it("is addressed where nothing else answers", async () => {
+        const { transport, resolved } = recordingTransport();
+        const root = createTableClient(transport, "tags");
+        await root.update("count", {});
+        await root.delete("count");
+        await root.findById("bulk");
+        await createTableClient(transport, "posts/1/tags").findById("aggregate");
+        expect(resolved).toEqual(["/api/data/tags/count", "/api/data/tags/count", "/api/data/tags/bulk", "/api/data/posts/1/tags/aggregate"]);
+    });
+});
+
 describe("a key in the path of a nested table", () => {
     it.each([
         ["posts/a?b/comments", "/api/data/posts/a%3Fb/comments"],
