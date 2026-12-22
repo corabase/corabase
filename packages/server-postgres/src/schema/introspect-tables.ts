@@ -40,7 +40,7 @@ import type {
     UnmappedTable
 } from "@corabase/types";
 import { isCorabaseInternalTable, policyToSecurityRule, tableGeneratedPolicyNames } from "@corabase/common";
-import { isAuthUsersReference, isCallerIdDefault, objectsLeftBehind, plainIndexes, translateSupabaseRoles, type LeftBehind } from "./introspect-foreign";
+import { detailsLeftBehind, isAuthUsersReference, isCallerIdDefault, objectsLeftBehind, plainIndexes, translateSupabaseRoles, type LeftBehind } from "./introspect-foreign";
 import { firstFreeKey, toWireKey } from "@corabase/utils";
 
 import {
@@ -396,6 +396,8 @@ export function describeTables(metadata: SchemaMetadata, options: DescribeTables
                 sql: `ALTER TABLE ${quoteIdent(schema)}.${quoteIdent(check.table_name)} ADD CONSTRAINT ${quoteIdent(check.constraint_name)} ${check.definition};`
             });
         }
+        const served = <T extends { table_name: string }>(rows: readonly T[] | undefined) => (rows ?? []).filter(row => servedNames.has(row.table_name));
+        if (metadata.details) leftBehind.push(...detailsLeftBehind(schema, served(metadata.details), served(metadata.comments)));
     }
     // Keys first, for every table: a relation names its target's key column.
     const shapes = new Map<string, TableShape>();

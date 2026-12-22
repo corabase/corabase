@@ -3,6 +3,7 @@ import { atlasExcludeSegment } from "../src/schema/atlas-exclude";
 import {
     UNDECLARABLE_CONSTRAINTS_SQL,
     declaredConstraintNames,
+    isAutomaticUniqueName,
     undeclaredConstraintExcludes,
     type ExistingConstraint
 } from "../src/schema/undeclarable-constraints";
@@ -33,6 +34,45 @@ describe("undeclaredConstraintExcludes", () => {
 
     it("keeps everything when there is no desired state to read", () => {
         expect(undeclaredConstraintExcludes([ORDERS_CHECK], "")).toEqual(["public.orders.orders_total_check"]);
+    });
+});
+
+/**
+ * A UNIQUE over two columns, which no column can declare, was dropped by the
+ * first push without a question, as was one over a column the schema does not
+ * call `.unique()`; from then on the database took the duplicates.
+ */
+describe("a UNIQUE constraint", () => {
+    const unique = (name: string, over: Partial<ExistingConstraint> = {}): ExistingConstraint =>
+        ({ schema: "public", table: "orders", name, kind: "unique", columns: 1, column: "code", plain: true, ...over });
+    const table = (code: string) => `CREATE TABLE "public"."orders" (\n  "id" INTEGER PRIMARY KEY,\n  "code" ${code}\n);\n`;
+
+    it("is kept when it spans several columns, whatever its name", () => {
+        const composite = unique("orders_code_total_key", { columns: 2, column: null, plain: false });
+        expect(undeclaredConstraintExcludes([composite], table("TEXT UNIQUE"))).toEqual(["public.orders.orders_code_total_key"]);
+    });
+
+    it("is kept under a name of its own on a column the schema does not call unique", () => {
+        expect(undeclaredConstraintExcludes([unique("one_code")], table("TEXT DEFAULT 'x'"))).toEqual(["public.orders.one_code"]);
+    });
+
+    it("goes to Atlas under the name `.unique()` gives it: it was declared, and is not any more", () => {
+        expect(undeclaredConstraintExcludes([unique("orders_code_key"), unique("orders_code_key1")], table("TEXT"))).toEqual([]);
+    });
+
+    it("is replaced by the declared one, unless it says more or the declared one is there", () => {
+        expect(undeclaredConstraintExcludes([unique("one_code")], table("TEXT UNIQUE NOT NULL"))).toEqual([]);
+        expect(undeclaredConstraintExcludes([unique("one_code", { plain: false })], table("TEXT UNIQUE"))).toEqual(["public.orders.one_code"]);
+        expect(undeclaredConstraintExcludes([unique("one_code"), unique("orders_code_key")], table("TEXT UNIQUE"))).toEqual(["public.orders.one_code"]);
+    });
+
+    it("asks before one is dropped, and not when it only takes the declared name", () => {
+        const found = detectDestructiveStatements(`ALTER TABLE "public"."orders" DROP CONSTRAINT "orders_code_key";`, [], [unique("orders_code_key")]);
+        expect(found.map(d => d.kind)).toEqual(["DROP CONSTRAINT"]);
+        expect(found[0].detail).toContain("loses UNIQUE \"orders_code_key\"");
+        expect(detectDestructiveStatements(
+            `ALTER TABLE "public"."orders" DROP CONSTRAINT "one_code", ADD CONSTRAINT "orders_code_key" UNIQUE ("code");`, [], [unique("one_code")]
+        )).toEqual([]);
     });
 });
 
@@ -104,7 +144,7 @@ describe("the gate, when a CHECK or EXCLUDE drop reaches the plan anyway", () =>
         expect(found[0].detail).toMatch(/loses CHECK "orders_total_check"/);
     });
 
-    it("does not read a foreign key's or a UNIQUE's drop as one, nor a namesake on another table", () => {
+    it("does not read the drop of a constraint the catalogue does not list as one, nor a namesake on another table", () => {
         const others = [
             `ALTER TABLE "public"."orders" DROP CONSTRAINT "orders_customer_id_fkey";`,
             `ALTER TABLE "public"."orders" DROP CONSTRAINT "orders_code_key";`,
@@ -122,6 +162,17 @@ describe("the gate, when a CHECK or EXCLUDE drop reaches the plan anyway", () =>
 describe("the catalogue read the excludes come from", () => {
     let db: PGlite;
 
+    // The name Postgres itself picks, for the ones cut to fit 63 bytes too.
+    it("knows the name an inline UNIQUE gets", async () => {
+        const names = [["t", "c"], ["a".repeat(50), "b".repeat(30)], ["a".repeat(20), "b".repeat(60)], ["é".repeat(31), "ñ".repeat(20)], ["x".repeat(63), "y".repeat(63)]];
+        for (const [table, column] of names) {
+            await db.exec(`CREATE TABLE "${table}" ("${column}" int UNIQUE)`);
+            const { rows } = await db.query<{ name: string }>("SELECT conname AS name FROM pg_constraint WHERE contype = 'u' AND conrelid = $1::regclass", [`"${table}"`]);
+            expect([rows[0].name, isAutomaticUniqueName(rows[0].name, table, column)]).toEqual([rows[0].name, true]);
+        }
+        expect(isAutomaticUniqueName("one_c", "t", "c")).toBe(false);
+    });
+
     beforeAll(async () => {
         db = new PGlite();
         await db.waitReady;
@@ -131,7 +182,7 @@ describe("the catalogue read the excludes come from", () => {
         await db.close();
     });
 
-    it("lists CHECK and EXCLUDE constraints, and foreign keys with how many columns they span", async () => {
+    it("lists CHECK, EXCLUDE and UNIQUE constraints, and foreign keys with how many columns they span", async () => {
         await db.exec(`
             CREATE SCHEMA shop;
             CREATE TABLE shop.customers (id serial PRIMARY KEY);
@@ -142,6 +193,7 @@ describe("the catalogue read the excludes come from", () => {
                 total numeric NOT NULL CONSTRAINT orders_total_check CHECK (total >= 0),
                 starts_at integer,
                 ends_at integer,
+                UNIQUE (code, total),
                 CONSTRAINT orders_no_overlap EXCLUDE USING gist (int4range(starts_at, ends_at) WITH &&)
             );
         `);
@@ -149,9 +201,11 @@ describe("the catalogue read the excludes come from", () => {
         expect(rows.filter(row => row.schema === "shop")
             .sort((a, b) => a.name.localeCompare(b.name)))
             .toEqual([
-                { schema: "shop", table: "orders", name: "orders_customer_id_fkey", kind: "foreign key", columns: 1 },
-                { schema: "shop", table: "orders", name: "orders_no_overlap", kind: "exclude", columns: 1 },
-                { schema: "shop", table: "orders", name: "orders_total_check", kind: "check", columns: 1 }
+                { schema: "shop", table: "orders", name: "orders_code_key", kind: "unique", columns: 1, column: "code", plain: true },
+                { schema: "shop", table: "orders", name: "orders_code_total_key", kind: "unique", columns: 2, column: null, plain: false },
+                { schema: "shop", table: "orders", name: "orders_customer_id_fkey", kind: "foreign key", columns: 1, column: null, plain: null },
+                { schema: "shop", table: "orders", name: "orders_no_overlap", kind: "exclude", columns: 1, column: null, plain: null },
+                { schema: "shop", table: "orders", name: "orders_total_check", kind: "check", columns: 1, column: null, plain: null }
             ]);
     });
 });

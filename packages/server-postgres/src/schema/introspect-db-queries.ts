@@ -17,6 +17,7 @@ import type {
     EnumValue,
     PrimaryKeyRow,
     ForeignKeyRow,
+    TableDetailRow,
     UniqueConstraintRow,
     IndexRow,
     CheckConstraintRow,
@@ -411,6 +412,45 @@ export const DATABASE_OBJECTS_QUERY = `
 `;
 
 /**
+ * What a table holds that `defineTable` has no word for, besides its CHECKs: a
+ * UNIQUE that is not one plain column, an EXCLUDE, a foreign key with an
+ * `ON UPDATE` or a deferral, an identity that refuses a given value, a
+ * column's own collation. Read only so the run can say so.
+ */
+export const TABLE_DETAILS_QUERY = `
+    SELECT CASE con.contype WHEN 'u' THEN 'unique' WHEN 'x' THEN 'exclude' ELSE 'foreign key' END AS kind,
+           c.relname AS table_name, con.conname AS name, pg_get_constraintdef(con.oid) AS definition
+    FROM pg_constraint con
+    JOIN pg_class c ON c.oid = con.conrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = con.conkey[1]
+    WHERE n.nspname = $1 AND NOT c.relispartition
+      AND (con.contype = 'x'
+           OR (con.contype = 'u' AND pg_get_constraintdef(con.oid) <> 'UNIQUE (' || quote_ident(a.attname) || ')')
+           OR (con.contype = 'f' AND array_length(con.conkey, 1) = 1 AND (con.confupdtype <> 'a' OR con.condeferrable)))
+    UNION ALL
+    SELECT 'unique index', t.relname, ic.relname, pg_get_indexdef(i.indexrelid)
+    FROM pg_index i
+    JOIN pg_class t ON t.oid = i.indrelid
+    JOIN pg_class ic ON ic.oid = i.indexrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = $1 AND NOT t.relispartition
+      AND i.indisunique AND NOT i.indisprimary AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indnkeyatts > 1
+      AND NOT EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid AND con.contype IN ('u', 'x'))
+    UNION ALL
+    SELECT CASE WHEN a.attidentity = 'a' THEN 'identity' ELSE 'collation' END, c.relname, a.attname,
+           CASE WHEN a.attidentity <> 'a' THEN (SELECT quote_ident(co.collname) FROM pg_collation co WHERE co.oid = a.attcollation) END
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_type t ON t.oid = a.atttypid
+    WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+      AND a.attnum > 0 AND NOT a.attisdropped
+      AND (a.attidentity = 'a' OR (a.attcollation <> 0 AND a.attcollation <> t.typcollation))
+    ORDER BY 2, 1, 3
+`;
+
+/**
  * CHECK constraints, as the source text Postgres reproduces them from.
  *
  * `pg_get_constraintdef` output is normalized by the server — the parser in
@@ -538,6 +578,9 @@ export async function readSchemaMetadata(
     const objects = options.forGeneration
         ? await client.query<DatabaseObjectRow>(DATABASE_OBJECTS_QUERY, [schema]).catch(() => ({ rows: [] as DatabaseObjectRow[] }))
         : undefined;
+    const details = options.forGeneration
+        ? await client.query<TableDetailRow>(TABLE_DETAILS_QUERY, [schema])
+        : undefined;
     // The rollups' own record of what they keep: read so print-back writes
     // `.rollup()`. A catalogue this role cannot read just has none.
     const rollups = await client.query<{ comment: string | null }>(ROLLUP_COMMENTS_QUERY, [schema])
@@ -566,6 +609,7 @@ export async function readSchemaMetadata(
         ...(objects
             ? { objects: objects.rows.filter((o) => o.kind !== "trigger" || (o.table_name !== null && o.table_name !== undefined && known.has(o.table_name))) }
             : {}),
+        ...(details ? { details: scoped(details.rows) } : {}),
         ...(rollups.length > 0 ? { rollups } : {}),
         uniques: scoped(uniques.rows),
         indexes: scoped(indexes.rows),

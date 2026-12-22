@@ -77,3 +77,32 @@ it("stops before it applies anything when somebody else's view reads the column"
     const { rows } = await project.client.query("SELECT attname FROM pg_attribute WHERE attrelid = 'items'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum");
     expect(rows.map(row => row.attname)).toEqual(["id", "owner", "note"]);
 });
+
+it("keeps the UNIQUEs the schema does not state, asks before one it stated goes, and says what else goes", async () => {
+    const project = await projects.create("undeclared_unique");
+    const { client } = project;
+    await client.query(`
+        CREATE TABLE items (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, a text COLLATE "C", b text UNIQUE, UNIQUE (a, b), CONSTRAINT one_a UNIQUE (a),
+            EXCLUDE USING btree (id WITH =));
+        COMMENT ON COLUMN items.a IS 'how many';
+    `);
+    const report = await project.cora("schema", "introspect", "--no-data-inference");
+    for (const said of ["items.items_a_b_key", "items.items_id_excl", "items.id: the key is GENERATED ALWAYS", "items.a: the column is COLLATE", "removes the COMMENT"]) {
+        expect(report).toContain(said);
+    }
+    const uniques = async () => (await client.query("SELECT conname FROM pg_constraint WHERE conrelid = 'items'::regclass AND contype IN ('u', 'x') ORDER BY 1")).rows.map(row => row.conname);
+
+    // Not a word about `a` being unique.
+    project.schema(items("id: col.bigint({ mode: \"number\" }).primaryKey().generatedByDefaultAsIdentity(), a: col.text(), b: col.text().unique()", `"admin-only"`));
+    const push = await project.cora("db", "push");
+    expect(push).toContain(`public.items.a loses its COLLATE "C"`);
+    expect(push).toContain("public.items.a loses its COMMENT");
+    expect(await uniques()).toEqual(["items_a_b_key", "items_b_key", "items_id_excl", "one_a"]);
+
+    project.schema(items("id: col.bigint({ mode: \"number\" }).primaryKey().generatedByDefaultAsIdentity(), a: col.text(), b: col.text()", `"admin-only"`));
+    const refused = await project.tryCora("db", "push");
+    expect(refused.exitCode).toBe(1);
+    expect(refused.output).toContain(`loses UNIQUE "items_b_key"`);
+    await project.cora("db", "push", "--allow-destructive");
+    expect(await uniques()).toEqual(["items_a_b_key", "items_id_excl", "one_a"]);
+});

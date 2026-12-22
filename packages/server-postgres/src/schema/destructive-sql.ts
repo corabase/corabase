@@ -270,7 +270,8 @@ export const COLUMN_TYPES_SQL = `
  * does not list is flagged: not knowing what a column is means not knowing
  * whether the change keeps its values.
  *
- * `constraints` are the CHECK and EXCLUDE constraints the database holds now.
+ * `constraints` are the CHECK, EXCLUDE, UNIQUE and foreign key constraints the
+ * database holds now.
  * A `DROP CONSTRAINT` of one of them is flagged; of any other constraint (a
  * foreign key, a `UNIQUE`) it is not, as before.
  */
@@ -342,7 +343,7 @@ const unquote = (ident: string): string =>
  * Split an `ALTER TABLE`'s clause list on its top-level commas — the ones
  * outside parentheses and quotes, so `TYPE numeric(10, 2)` stays one clause.
  */
-function splitClauses(body: string): string[] {
+export function splitClauses(body: string): string[] {
     const clauses: string[] = [];
     let depth = 0;
     let start = 0;
@@ -455,8 +456,8 @@ function describePrimaryKeyChange(statement: string): string | undefined {
  * `undefined` when it drops none.
  *
  * Matched by name on the statement's table, in its schema when the plan names
- * one (Atlas always does). A constraint the catalogue does not list as a CHECK
- * or an EXCLUDE — a foreign key, a `UNIQUE`, the primary key — is not this.
+ * one (Atlas always does). A constraint the catalogue read does not list, such
+ * as the primary key, is not this.
  */
 function describeConstraintDrops(statement: string, constraints: readonly ExistingConstraint[]): string | undefined {
     if (constraints.length === 0) return undefined;
@@ -468,8 +469,13 @@ function describeConstraintDrops(statement: string, constraints: readonly Existi
     const clauses = splitClauses(alter[3]);
     // A foreign key dropped and added back under its name in the same
     // statement is a changed key (its `ON DELETE`, its target), not a lost one.
+    // A UNIQUE is replaced under the name `.unique()` gives it.
     const readded = new Set(clauses.flatMap(clause => {
         const added = /^ADD\s+CONSTRAINT\s+("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)/i.exec(clause.trim());
+        return added ? [unquote(added[1])] : [];
+    }));
+    const unique = new Set(clauses.flatMap(clause => {
+        const added = /^ADD\s+(?:CONSTRAINT\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)\s+)?UNIQUE\s*\(\s*("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)\s*\)/i.exec(clause.trim());
         return added ? [unquote(added[1])] : [];
     }));
     for (const clause of clauses) {
@@ -478,8 +484,9 @@ function describeConstraintDrops(statement: string, constraints: readonly Existi
         const name = unquote(drop[1]);
         const constraint = constraints.find(c => c.table === table && c.name === name
             && (schema === undefined || c.schema === schema)
-            && !(c.kind === "foreign key" && readded.has(name)));
-        if (constraint) lost.push(`${constraint.kind === "check" ? "CHECK" : constraint.kind === "foreign key" ? "FOREIGN KEY" : "EXCLUDE"} "${name}"`);
+            && !(c.kind === "foreign key" && readded.has(name))
+            && !(c.kind === "unique" && c.column && unique.has(c.column)));
+        if (constraint) lost.push(`${constraint.kind.toUpperCase()} "${name}"`);
     }
     if (lost.length === 0) return undefined;
     const subject = schema ? `${schema}.${table}` : table;

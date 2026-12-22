@@ -9,6 +9,7 @@ import type { GeneratedColumnDependency } from "./schema/generated-column-confli
 import { readSqlFiles, type SqlFilesPlan } from "./schema/sql-files";
 import { applySqlFilesOn, pgClientSqlFilesSession } from "./schema/sql-files-apply";
 import type { ColumnDependent } from "./schema/column-dependents-sql";
+import type { LiveColumnSetting } from "./schema/plan-removals";
 import type { PushTransactionContext } from "./schema/push-transaction";
 import { COLUMN_TYPES_SQL, type ExistingColumnType } from "./schema/destructive-sql";
 import { UNDECLARABLE_CONSTRAINTS_SQL, undeclaredConstraintExcludes, type ExistingConstraint } from "./schema/undeclarable-constraints";
@@ -815,6 +816,13 @@ export async function queryColumnTypes(databaseUrl: string): Promise<ExistingCol
     return withAppClient(databaseUrl, async client => (await client.query<ExistingColumnType>(COLUMN_TYPES_SQL)).rows);
 }
 
+/** What `plan` takes off a column or a table without losing a row, in words. */
+export async function readPlanRemovals(databaseUrl: string, plan: string): Promise<string[]> {
+    const { COLUMN_SETTINGS_SQL, describePlanRemovals } = await import("./schema/plan-removals");
+    const live = await withAppClient(databaseUrl, async client => (await client.query(COLUMN_SETTINGS_SQL)).rows as LiveColumnSetting[]);
+    return describePlanRemovals(plan, live);
+}
+
 /**
  * Drop the generated columns standing in the way of an apply.
  *
@@ -1092,16 +1100,15 @@ async function managedIndexNames(schemaDir: string): Promise<Set<string>> {
     return names;
 }
 
-/** Every CHECK and EXCLUDE constraint the database holds. @see UNDECLARABLE_CONSTRAINTS_SQL */
+/** Every CHECK, EXCLUDE, UNIQUE and foreign key constraint the database holds. @see UNDECLARABLE_CONSTRAINTS_SQL */
 export async function queryUndeclarableConstraints(databaseUrl: string): Promise<ExistingConstraint[]> {
     return withAppClient(databaseUrl, async client =>
         (await client.query<ExistingConstraint>(UNDECLARABLE_CONSTRAINTS_SQL)).rows);
 }
 
 /**
- * Patterns keeping Atlas away from the CHECK and EXCLUDE constraints the
- * collections do not declare — which, since a collection cannot declare
- * either, is all of them. See `schema/undeclarable-constraints.ts`.
+ * Patterns keeping Atlas away from the CHECK, EXCLUDE and UNIQUE constraints
+ * the tables do not declare. See `schema/undeclarable-constraints.ts`.
  *
  * Fails CLOSED, like {@link getTableExcludes}: without the catalogue nothing
  * says which constraints are there, and a partial list lets the push drop a
@@ -1119,7 +1126,7 @@ export async function getUndeclaredConstraintExcludes(
         existing = await queryConstraints(databaseUrl);
     } catch (err) {
         throw new ExcludeIntrospectionError(
-            `Failed to introspect the database for CHECK and EXCLUDE constraints: ${err instanceof Error ? err.message : String(err)}`,
+            `Failed to introspect the database for constraints: ${err instanceof Error ? err.message : String(err)}`,
             err
         );
     }

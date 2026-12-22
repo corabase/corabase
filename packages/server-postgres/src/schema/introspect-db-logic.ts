@@ -126,6 +126,21 @@ export interface DatabaseObjectRow {
     definition?: string | null;
 }
 
+/**
+ * A rule or a setting of a table that its definition has no word for. A
+ * `unique` or an `exclude` stays in the database when `cora db push` runs; the
+ * others the push takes away or changes, because Atlas makes the table match
+ * the files.
+ */
+export interface TableDetailRow {
+    kind: "unique" | "unique index" | "exclude" | "foreign key" | "identity" | "collation";
+    table_name: string;
+    /** The constraint, the index, or the column. */
+    name: string;
+    /** As Postgres prints it: the constraint, the index's statement, the collation. */
+    definition: string | null;
+}
+
 /** A unique constraint or unique index, as an ordered column list. */
 export interface UniqueConstraintRow {
     table_name: string;
@@ -212,6 +227,8 @@ export interface SchemaMetadata {
     indexDefinitions?: IndexDefinitionRow[];
     /** Functions, triggers and extensions: what a table definition does not carry, for the report. */
     objects?: DatabaseObjectRow[];
+    /** Constraints and column settings no table definition states, for the report. */
+    details?: TableDetailRow[];
     /**
      * The comments of the `.rollup()` functions in `cora` (`cora:rollup:{…}`),
      * so a rollup column introspects as the rollup rather than as a plain

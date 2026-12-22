@@ -42,6 +42,7 @@ import {
     applySqlFiles,
     applyPlannedChanges,
     readColumnDependents,
+    readPlanRemovals,
     queryColumnTypes,
     dropGeneratedColumns,
     withAppClient,
@@ -564,6 +565,14 @@ async function applyPlan(databaseUrl: string, schemaDir: string, plan: string, s
         if (hint) outError(hint);
         throw Object.assign(new Error("The planned changes could not be applied"), { alreadyReported: true });
     }
+}
+
+/** What a plan removes besides rows, or nothing. */
+function reportRemovals(removals: readonly string[]): void {
+    if (removals.length === 0) return;
+    outWarn(chalk.yellow("  This push removes what the database has and backend/schema does not state:"));
+    for (const line of removals) outWarn(`       ${line}`);
+    outWarn("");
 }
 
 /** The SQLSTATE Postgres gave an error, if it did. */
@@ -1151,6 +1160,10 @@ async function dbSchemaCommand(
             const { describeDependents } = await import("./schema/push-transaction");
             const dependents = describeDependents(databaseUrl ? await readColumnDependents(databaseUrl, schemaDir, plan) : []);
 
+            // A DEFAULT, a NOT NULL, a collation or a comment set by hand goes
+            // too, and the SQL alone does not say so of a collation.
+            const removals = databaseUrl && !unreadable ? await readPlanRemovals(databaseUrl, plan) : [];
+
             // A removed enum option plans nothing (no ALTER TYPE … DROP VALUE
             // exists), so the push would succeed and the database go on
             // accepting the value. Not a refusal — boot does the same — but said.
@@ -1192,6 +1205,7 @@ async function dbSchemaCommand(
                     out(chalk.gray(planListing.split("\n").map((l) => `       ${l}`).join("\n")));
                     out("");
                 }
+                reportRemovals(removals);
                 const [rlsHeading, ...rlsChanges] = policyLines.changes;
                 if (rlsHeading) {
                     out(chalk.bold(rlsHeading));
@@ -1282,6 +1296,7 @@ async function dbSchemaCommand(
                 throw new CommandStopped("A policy or view Corabase did not write blocks the push.");
             }
 
+            reportRemovals(removals);
             const optIn = destructiveOptInFlag(argsList);
             const decision = decidePushSafety({
                 destructiveCount: destructive.length + pruned.length,
