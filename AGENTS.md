@@ -71,6 +71,8 @@ task before you start:
 
 ## Measuring agent changes
 
-`pnpm harness:eval -- --list` shows benchmark tasks derived from real fix commits
-in this repo. Use them to check whether a change to agent instructions or
-tooling helps or regresses. See `tooling/scripts/harness/README.md`.
+`pnpm harness:eval -- --list` shows benchmark tasks: real fix commits from this
+repo, and things to build with Corabase, in train, selection and test splits.
+Use them to check whether a change to agent instructions or tooling helps or
+regresses. Running them is billed: never without the user's go-ahead. See
+`tooling/scripts/harness/README.md`.

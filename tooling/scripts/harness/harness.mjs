@@ -19,8 +19,8 @@ rebase agent harness
   preflight [--json] [--command "<cmd>"]
       Run every deploy-safety check. Writes a stamp the deploy gate reads.
 
-  eval [--task <id>] [--list] [--agent "<cmd>"] [--json]
-      Run benchmark tasks derived from real fix commits.
+  eval [--split <train|selection|test>] [--task <id>,...] [--list | --validate [--repeat <n>]] [--agent "<cmd>"] [--json]
+      Score an agent on tasks cut from real fix commits and on things to build with Corabase.
 
   trace [--session <id>] [--list]
       Inspect a session trace: tool calls, deploy gates, verification runs.

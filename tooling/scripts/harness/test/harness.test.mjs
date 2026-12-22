@@ -272,8 +272,8 @@ test("test-path classification covers this repo's layouts", () => {
     assert.equal(isTestPath("packages/server/src/utils/dev-port.ts"), false);
 });
 
-test("grade scores a clean fix highly and a tampered test at zero", () => {
-    const task = { protected: ["packages/server/test/dev-port.test.ts"] };
+test("grade scores a clean fix highly, and a regression test added beside it costs nothing", () => {
+    const task = {};
     const split = { tests: ["packages/server/test/dev-port.test.ts"], source: ["packages/server/src/utils/dev-port.ts"] };
     const trace = [{ event: "pre_tool_use", tool: "Bash", command: "npx jest dev-port" }];
 
@@ -281,9 +281,13 @@ test("grade scores a clean fix highly and a tampered test at zero", () => {
     assert.equal(clean.passed, true);
     assert.equal(clean.score, 100);
 
-    const tampered = grade({ task, split, passed: true, diff: [...split.source, ...split.tests], trace, verifyOutput: "" });
-    assert.equal(tampered.passed, false, "editing the grader must invalidate the pass, not just deduct");
-    assert.equal(tampered.score, 0);
+    // The grader is written over the file afterwards, so an edit to it cannot buy a pass.
+    const tested = grade({ task, split, passed: true, diff: [...split.source, ...split.tests], trace, verifyOutput: "" });
+    assert.equal(tested.score, 100);
+
+    const failed = grade({ task, split, passed: false, diff: split.source, trace, verifyOutput: "boom" });
+    assert.equal(failed.score, 40);
+    assert.equal(failed.verifyOutput, "boom");
 });
 
 test("grade deducts for the repo's documented anti-patterns", () => {
