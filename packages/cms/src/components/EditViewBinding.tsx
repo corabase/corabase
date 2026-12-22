@@ -224,11 +224,15 @@ export function EditViewBinding<M extends Record<string, unknown>>({
     useEffect(() => {
         if (entity) setLastSeenEntity(entity);
     }, [entity]);
-    const deletedElsewhere = status === "existing" && !dataLoading && !entity && entityId !== undefined
+    const seenBefore = entityId !== undefined
         && lastSeenEntity !== undefined && String(lastSeenEntity.id) === String(entityId);
+    // A live read that fails once the record is open says nothing about what
+    // is being typed: the form stays, under the error, until a read succeeds.
+    const readFailedWhileOpen = Boolean(dataLoadingError) && !dataLoading && seenBefore;
+    const deletedElsewhere = status === "existing" && !dataLoading && !dataLoadingError && !entity && seenBefore;
 
     // The record the form shows: the stored one, or the last one seen of it.
-    const shownEntity = deletedElsewhere ? lastSeenEntity : entity;
+    const shownEntity = deletedElsewhere || readFailedWhileOpen ? lastSeenEntity : entity;
 
     const canEdit = useMemo(() => {
         if (status === "new" || status === "copy") {
@@ -238,7 +242,7 @@ export function EditViewBinding<M extends Record<string, unknown>>({
         }
     }, [canEditHook, shownEntity, status, props.collection, props.path]);
 
-    if (!dataLoading && dataLoadingError) {
+    if (!dataLoading && dataLoadingError && !readFailedWhileOpen) {
         return <CenteredView>
             <ErrorView error={dataLoadingError} />
         </CenteredView>
@@ -262,7 +266,7 @@ export function EditViewBinding<M extends Record<string, unknown>>({
      */
     const nothingToLookUp = !hasEntityId(entityId);
 
-    if (!dataLoading && !initialDirtyValues && !entity && !nothingToLookUp && !deletedElsewhere
+    if (!dataLoading && !initialDirtyValues && !entity && !nothingToLookUp && !deletedElsewhere && !readFailedWhileOpen
         && (status === "existing" || status === "copy")) {
         // A `warn`, and only for a real id: an unknown record in the URL is
         // something a person did, not a fault in the panel — the screen below
@@ -289,6 +293,7 @@ export function EditViewBinding<M extends Record<string, unknown>>({
             entityId={entityId}
             entity={shownEntity}
             deletedElsewhere={deletedElsewhere}
+            readError={readFailedWhileOpen ? dataLoadingError : undefined}
             initialDirtyValues={initialDirtyValues as Partial<M>}
             dataLoading={dataLoading}
             status={status}
@@ -326,7 +331,8 @@ export function EditViewBindingInner<M extends Record<string, unknown>>({
     setStatus,
     formProps,
     canEdit,
-    deletedElsewhere
+    deletedElsewhere,
+    readError
 }: EditViewBindingProps<M> & {
     entity?: Entity<M>,
     initialDirtyValues?: Partial<M>, // dirty cached entity in memory
@@ -340,6 +346,8 @@ export function EditViewBindingInner<M extends Record<string, unknown>>({
      * possible, saving them as a new one is.
      */
     deletedElsewhere?: boolean,
+    /** Why the open record's live read last failed. The form stays, and says so. */
+    readError?: Error,
 }) {
 
     const ResolvedFormActions = useComponentOverride("EditView.FormActions", EditFormActions);
@@ -879,6 +887,10 @@ parentEntityIds,
             parentCollectionSlugs={parentCollectionSlugs}
             parentEntityIds={parentEntityIds}
         >
+            {readError &&
+                <Alert color={"warning"} size={"small"} outerClassName={"w-full mb-4"}>
+                    {t("error_loading_data_message", { message: readError.message })}
+                </Alert>}
             {deletedElsewhere &&
                 <Alert color={"warning"} size={"small"} outerClassName={"w-full mb-4"}
                     action={<Button size={"small"} variant={"text"} onClick={saveAsNew}>{t("save_as_new")}</Button>}>

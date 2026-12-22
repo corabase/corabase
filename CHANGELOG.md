@@ -77,6 +77,13 @@
 - **A table whose tenant comes from a token claim has its rows over MCP.** It read as empty.
 - **The socket's `FETCH_COLLECTION` honours `page` and refuses an invalid `page` or `offset`,** as REST does.
 - **The OpenAPI document describes filtered bulk updates and deletes,** and types `date`, `time` and JSON with no declared shape as they are served.
+- **A record form keeps what was typed when a live read of the record fails.**
+  A read refused or failed after the record was open — a grant or a policy
+  changed, the server answered an error — replaced the form with the error
+  page, and the next good read opened a fresh form on the stored values. The
+  form now stays, in the CMS's edit view and in `RecordForm`, under a warning
+  with the error, until a read succeeds. A record that never loaded still
+  shows only the error.
 
 ### Security
 

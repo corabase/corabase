@@ -29,7 +29,7 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 }
 
 /** What `useFetch` answers. Set per test. */
-let fetched: { entity: unknown; dataLoading: boolean } = { entity: undefined, dataLoading: false };
+let fetched: { entity: unknown; dataLoading: boolean; dataLoadingError?: Error } = { entity: undefined, dataLoading: false };
 
 /** The form, stubbed: what the view hands it is what is under test. */
 function FormStub({ row, children }: { row?: { title?: unknown }, children?: React.ReactNode }) {
@@ -53,7 +53,7 @@ jest.mock("@corabase/app", () => {
         useSlot: () => noSlots,
         useSnackbarController: () => snackbar,
         useAnalyticsController: () => analytics,
-        useFetch: () => ({ ...fetched, dataLoadingError: undefined }),
+        useFetch: () => ({ dataLoadingError: undefined, ...fetched }),
         usePermissions: () => ({ canEdit: () => true, canCreate: () => true, canDelete: () => true }),
         useAuthController: () => ({ user: { uid: "u1" } }),
         useComponentOverride: (name: string, Component: unknown) => name === "Entity.Form" ? FormStub : Component
@@ -146,5 +146,41 @@ describe("a record deleted elsewhere while it is open", () => {
         fetched = { entity: undefined, dataLoading: false };
         render(recordView());
         expect(screen.getByText("Entity not found")).toBeTruthy();
+    });
+});
+
+/**
+ * A live read of the open record fails: a grant or a policy changed, the
+ * server answered an error. The error page used to replace the form, and the
+ * next good read opened a fresh one on the stored values — what had been typed
+ * was gone from the screen.
+ */
+describe("a live read that fails while the record is open", () => {
+
+    it("keeps the form and what was typed in it, under the error, and through the recovery", async () => {
+        const stored = { id: "42", path: "posts", values: { title: "Draft title" } };
+        fetched = { entity: stored, dataLoading: false };
+        const view = render(recordView());
+        fireEvent.change(screen.getByLabelText("title"), { target: { value: "Typed" } });
+
+        fetched = { entity: undefined, dataLoading: false, dataLoadingError: new Error("Permission denied") };
+        await act(async () => view.rerender(recordView()));
+
+        expect((screen.getByLabelText("title") as HTMLInputElement).value).toBe("Typed");
+        expect(screen.getByText(/Permission denied/)).toBeTruthy();
+        expect(screen.queryByText(/deleted elsewhere/)).toBeNull();
+
+        fetched = { entity: stored, dataLoading: false };
+        await act(async () => view.rerender(recordView()));
+
+        expect((screen.getByLabelText("title") as HTMLInputElement).value).toBe("Typed");
+        expect(screen.queryByText(/Permission denied/)).toBeNull();
+    });
+
+    it("still shows only the error for a record that never loaded", () => {
+        fetched = { entity: undefined, dataLoading: false, dataLoadingError: new Error("Permission denied") };
+        render(recordView());
+        expect(screen.queryByLabelText("title")).toBeNull();
+        expect(screen.getByText(/Permission denied/)).toBeTruthy();
     });
 });
