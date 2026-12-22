@@ -267,13 +267,15 @@ export function junctionRules(spec: PolicyJunction): SecurityRule[] {
         const embeddedGates: PolicyExpression[] = [];
         let gatesEmbeddable = true;
         for (const gate of restrictive) {
+            const holder = heldByPgRoles(gate);
             for (const clause of clausesOf(gate, statesItsOwnCheck(gate))) {
                 const embedded = clause ? embedParentExpression(clause) : null;
                 if (!embedded) {
                     gatesEmbeddable = false;
                     break;
                 }
-                embeddedGates.push(embedded);
+                // A gate `TO` a database role restrains nobody else.
+                embeddedGates.push(holder ? policy.or(policy.not(holder), embedded) : embedded);
             }
         }
         if (!gatesEmbeddable) continue;

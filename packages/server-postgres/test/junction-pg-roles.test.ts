@@ -96,6 +96,20 @@ describe("links from a table whose update rule names a database role", () => {
         expect(await runAs(db, u1, link(1, 1))).toHaveLength(1);
     }, 60_000);
 
+    // A policy `TO` a role restrains that role alone, on the parent and on its links.
+    it("are held by a restrictive rule for the callers it names a role of, and nobody else", async () => {
+        const frozen: SecurityRule = { operation: "update", mode: "restrictive", ownerField: "ownerId", pgRoles: ["etl_writer"] };
+        const { db: on } = await stand([READ, { operation: "update", access: "public" }, frozen]);
+        const update = "UPDATE posts SET owner_id = owner_id WHERE id = 2 RETURNING 1";
+        expect(await runAs(on, u1, update)).toHaveLength(1);
+        expect(await runAs(on, u1, link(2, 2))).toHaveLength(1);
+
+        await on.exec("GRANT etl_writer TO cora_user");
+        expect(await runAs(on, u1, update)).toEqual([]);
+        await expect(runAs(on, u1, link(2, 1))).rejects.toThrow(/row-level security/);
+        expect(await runAs(on, u1, link(1, 2))).toHaveLength(1);
+    }, 60_000);
+
     it("is replaced once in a database that has the policy without the role, and left alone after", async () => {
         const booted = await stand([READ, { operation: "update", ownerField: "ownerId" }]);
         const before = await booted.db.query("SELECT policyname FROM pg_policies WHERE tablename = 'posts_tags' ORDER BY 1");
