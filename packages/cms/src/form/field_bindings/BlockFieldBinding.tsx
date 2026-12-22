@@ -169,6 +169,9 @@ function BlockEntry({
                         storeProps
                     }: BlockEntryProps) {
 
+    // A stored entry may name none. It is left as it is, its picker empty,
+    // until the user picks one: writing a type on opening made the form dirty,
+    // and emptied the entry's value.
     const type = value && (value[typeField] as string | undefined);
     const [typeInternal, setTypeInternal] = useState<string | undefined>(type ?? undefined);
 
@@ -182,19 +185,6 @@ function BlockEntry({
     const typeValue = useFormexSelector(selectType);
     const getFormex = useFormexGetter();
     const { t } = useTranslation();
-
-    useEffect(() => {
-        if (!type) {
-            // Auto-fix empty blocks silently — set the default type WITHOUT
-            // marking as touched so the form doesn't become dirty on mount.
-            const defaultType = Object.keys(properties)[0];
-            const newSelectedProperty = defaultType ? properties[defaultType] : undefined;
-            setTypeInternal(defaultType);
-            const formex = getFormex();
-            formex.setFieldValue(typeFieldName, defaultType);
-            formex.setFieldValue(valueFieldName, newSelectedProperty ? getDefaultValueFor(newSelectedProperty) : null);
-        }
-    }, []);
 
     useEffect(() => {
         if (type !== typeInternal) {
