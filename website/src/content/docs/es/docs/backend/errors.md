@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a1d9241d1ec0681
+sourceHash: b48dff686f3885ea
 title: Códigos de error
 sidebar_label: Códigos de error
 description: Todos los códigos de error que un backend de Corabase puede devolver, con su estado HTTP, qué significan y qué hacer al respecto — además del envelope de respuesta, X-Request-ID y las reglas de details.
@@ -336,6 +336,7 @@ Cualquier otra causa —caída de conexión, columna inexistente, problemas de p
 
 | Código | Estado | Significado | Qué hacer |
 | --- | --- | --- | --- |
+| `CLIENT_CLOSED_REQUEST` | 499 | El cliente se fue mientras el servidor hablaba con el almacén de objetos, así que la llamada se canceló. Nadie recibe esta respuesta: está en el registro de peticiones. | Ninguna. |
 | `INVALID_LIST_OPTIONS` | 400 | El `limit` (o `maxResults`) de un listado de almacenamiento no es un entero mayor o igual a 1, o su `after` (o `pageToken`) no es un cursor emitido por el origen. Antes, un tamaño menor a 1 devolvía una página vacía con el mismo cursor, y un bucle de paginación no terminaba nunca. | Envíe un `limit` positivo y devuelva `meta.nextCursor` sin modificar. |
 | `INVALID_STORAGE_BUCKET` | 400 | El nombre del bucket está malformado. | Verifique el nombre. |
 | `INVALID_STORAGE_KEY` | 400 | La clave del objeto está malformada, escapa de su prefijo o utiliza prefijos reservados (`_rebase/renditions/`, `_rebase/maintenance/`). En el almacenamiento local, también un nombre de archivo de más de 241 bytes, o un nombre que ya es una carpeta donde se necesita un archivo, o al revés. | Verifique la clave. |
@@ -343,6 +344,7 @@ Cualquier otra causa —caída de conexión, columna inexistente, problemas de p
 | `STORAGE_BROKER_REFUSED` | 502 | El almacenamiento de plataforma (`STORAGE_TYPE=platform`) solicitó al intermediario (broker) la firma de una petición y este la rechazó por un motivo desconocido para este servidor. El mensaje incluye el código y motivo del intermediario. | Revise el estado de la plataforma; si persiste, reporte el código recibido. |
 | `STORAGE_FILE_TOO_LARGE` | 413 | El archivo subido excede el límite `maxBytes` declarado en la columna `col.storage()`. Se valida en el servidor y no solo en el navegador. `details` contiene la columna, el límite y el tamaño real. | Suba un archivo más pequeño o aumente `maxBytes` en la columna. |
 | `STORAGE_FILE_TYPE_REFUSED` | 400 | El tipo de archivo no figura en la lista `accept` de la columna o en `allowedMimeTypes` de la fuente de almacenamiento. `details` contiene la columna (o la lista del origen), los tipos aceptados y el enviado. | Suba un formato admitido o amplíe `accept` / `allowedMimeTypes`. |
+| `STORAGE_FULL` | 507 | En el disco del servidor (almacenamiento local) no queda espacio. El archivo no se guardó; una subida reanudable conserva los bytes que cupieron. | Libere espacio o amplíe el disco, y vuelva a subir o reanude. |
 | `STORAGE_MISCONFIGURED` | 502 | El bucket de S3 o GCS configurado no existe o el proveedor rechazó las credenciales de este despliegue. El mensaje indica el bucket; `details.reason` reporta `NoSuchBucket` o el rechazo del proveedor. Anteriormente, un bucket inexistente se interpretaba erróneamente como archivo no encontrado. | Corrija el bucket (`S3_BUCKET` / `GCS_BUCKET`, `__<KEY>` para fuentes con nombre) o los permisos de las credenciales. |
 | `STORAGE_NOT_CONFIGURED` | 501 / 503 | No hay un backend de almacenamiento configurado o ninguno es el predeterminado y la petición no indica origen; el mensaje lista los orígenes disponibles (501). Si una subida reanudable pierde su origen antes de concluir, responde 503. | Configure S3, GCS o almacenamiento local, o especifique la fuente con `?storageId=`. |
 | `STORAGE_OBJECT_TOO_LARGE` | 413 | Una subida al almacenamiento de la plataforma requiere más partes de las admitidas por el almacén para un único objeto. | Suba un archivo de menor tamaño. |
@@ -356,7 +358,7 @@ Cualquier otra causa —caída de conexión, columna inexistente, problemas de p
 | `STORAGE_SCAN_EXPIRED` | 409 | `DELETE /api/admin/storage/orphans?scan=:id` apunta a un análisis finalizado hace más de 15 minutos. No se borró nada. | Genere un nuevo análisis y aplique el borrado a partir de él. |
 | `STORAGE_SCAN_DELETION_STARTED` | 409 | `DELETE /api/admin/storage/orphans?scan=:id` referencia un análisis cuyos elementos huérfanos ya se están eliminando. | Consulte el estado de `deletion` mediante `GET /api/admin/storage/orphans/scans/:id`. |
 | `STORAGE_SOURCE_NOT_CONFIGURED` | 501 | La fuente de almacenamiento está declarada pero no tiene credenciales en este entorno. | Configure las variables de entorno asociadas a dicha fuente. |
-| `STORAGE_UNAVAILABLE` | 503 | El intermediario de almacenamiento de la plataforma es inaccesible o no está calculando las cuotas temporalmente. Los ficheros leídos en la última hora seguirán funcionando durante la interrupción. | Reintente en unos minutos. |
+| `STORAGE_UNAVAILABLE` | 503 | No se pudo contactar con el almacén de objetos (S3, GCS o el de la plataforma), no respondió o estaba sobrecargado; el registro del servidor dice por qué. En el de la plataforma también: las subidas no se están contando en la cuota temporalmente, y los ficheros leídos en la última hora siguen funcionando durante la interrupción. | Reintente en unos minutos. |
 | `STORAGE_WRITE_FAILED` | 502 | El backend de almacenamiento rechazó o cerró la conexión durante la escritura. | Verifique los registros de dicho almacenamiento y sus credenciales. |
 | `TRANSFORM_OVERLOADED` | 503 | Demasiadas transformaciones de imagen en ejecución concurrente. | Reintente; se sugiere interponer una CDN. |
 | `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | La solicitud indicó una fuente (`?storageId=`) no definida en el proyecto. Si un `bucket` no está disponible en este despliegue devuelve este código con **404** (en listados, subidas, carpetas o subidas reanudables a S3 o GCS) —es el almacén lo que falta, y `details` lista los buckets y fuentes válidos—. Antes se reportaba de forma indistinta como archivo no encontrado. | Declare la fuente en `config/resources.ts` o consulte `GET /api/storage/sources`. |

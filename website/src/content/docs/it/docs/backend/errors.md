@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a1d9241d1ec0681
+sourceHash: b48dff686f3885ea
 title: Codici di errore
 sidebar_label: Codici di errore
 description: Tutti i codici di errore che un backend Corabase può restituire, con il rispettivo stato HTTP, il loro significato e cosa fare al riguardo — oltre all'envelope di risposta, X-Request-ID e le regole per details.
@@ -368,6 +368,7 @@ il messaggio indica il vincolo violato.
 
 | Codice | Stato | Significato | Cosa fare |
 | --- | --- | --- | --- |
+| `CLIENT_CLOSED_REQUEST` | 499 | Il client se n'è andato mentre il server parlava con l'object store, quindi la chiamata è stata annullata. Nessuno riceve questa risposta: è nel log delle richieste. | Nessuna. |
 | `INVALID_LIST_OPTIONS` | 400 | Il `limit` (o `maxResults`) di un elenco storage non è un intero pari ad almeno 1, oppure il suo `after` (o `pageToken`) non è un cursore emesso dalla sorgente. In passato, una dimensione inferiore a uno restituiva una pagina vuota con lo stesso cursore, e un ciclo di paginazione non finiva mai. | Invia un `limit` positivo e inoltra `meta.nextCursor` inalterato. |
 | `INVALID_STORAGE_BUCKET` | 400 | Il nome del bucket è malformato. | Controlla il nome. |
 | `INVALID_STORAGE_KEY` | 400 | La chiave dell'oggetto è malformata, esce dal prefisso assegnato, o ricade sotto un prefisso riservato (`_rebase/renditions/`, `_rebase/maintenance/`). Nell'archiviazione locale anche un nome di file oltre i 241 byte, o un nome che è già una cartella dove serve un file, o viceversa. | Controlla la chiave. |
@@ -375,6 +376,7 @@ il messaggio indica il vincolo violato.
 | `STORAGE_BROKER_REFUSED` | 502 | Lo storage di piattaforma (`STORAGE_TYPE=platform`) ha richiesto al broker di storage della piattaforma di firmare una richiesta, e il broker l'ha rifiutata per un motivo non gestito da questo server. Il messaggio riporta il codice e il motivo del broker. | Controlla lo stato della piattaforma; se il problema persiste, segnala il codice di errore. |
 | `STORAGE_FILE_TOO_LARGE` | 413 | L'upload supera il valore `maxBytes` dichiarato sulla colonna `col.storage()` di destinazione. Applicato sul server, non solo nel browser. `details` include la colonna, il limite e la dimensione effettiva. | Carica un file più piccolo o aumenta `maxBytes` sulla colonna. |
 | `STORAGE_FILE_TYPE_REFUSED` | 400 | Il tipo di file caricato non compare nell'elenco `accept` della colonna, o non rientra negli `allowedMimeTypes` della sorgente di storage. `details` include la colonna (o l'elenco della sorgente), i tipi accettati e il content-type inviato. | Carica un formato consentito o amplia `accept` / `allowedMimeTypes`. |
+| `STORAGE_FULL` | 507 | Sul disco del server (storage locale) non c'è più spazio. Il file non è stato salvato; un caricamento riprendibile conserva i byte che ci stavano. | Libera spazio o amplia il disco, poi carica di nuovo o riprendi. |
 | `STORAGE_MISCONFIGURED` | 502 | Il bucket S3 o GCS configurato per questa sorgente non esiste, oppure il provider ha rifiutato le credenziali fornite per questa istanza. Il messaggio indica il nome del bucket; `details.reason` è `NoSuchBucket` o il rifiuto del provider. In precedenza, un bucket mancante veniva interpretato come "file non trovato" per qualsiasi file. | Correggi il nome del bucket (`S3_BUCKET` / `GCS_BUCKET`, `__<KEY>` per sorgenti con nome) o i permessi delle credenziali. |
 | `STORAGE_NOT_CONFIGURED` | 501 / 503 | Nessun backend di storage configurato su questo server, oppure nessuno è impostato come predefinito e la richiesta non specifica una sorgente; il messaggio elenca le sorgenti gestite (501). Un caricamento riprendibile la cui sorgente è scomparsa prima del completamento restituisce 503. | Configura S3, GCS o lo storage locale, oppure specifica una sorgente con `?storageId=`. |
 | `STORAGE_OBJECT_TOO_LARGE` | 413 | Un caricamento su storage di piattaforma richiede più parti rispetto a quante consentite dall'object store per un singolo oggetto. | Carica un file più piccolo. |
@@ -388,7 +390,7 @@ il messaggio indica il vincolo violato.
 | `STORAGE_SCAN_EXPIRED` | 409 | `DELETE /api/admin/storage/orphans?scan=:id` indica una scansione completata da più di 15 minuti. Nulla è stato eliminato. | Avvia una nuova scansione e procedi all'eliminazione partendo da quest'ultima. |
 | `STORAGE_SCAN_DELETION_STARTED` | 409 | `DELETE /api/admin/storage/orphans?scan=:id` indica una scansione i cui file orfani sono già in fase di eliminazione. | Verifica lo stato `deletion` della scansione con `GET /api/admin/storage/orphans/scans/:id`. |
 | `STORAGE_SOURCE_NOT_CONFIGURED` | 501 | La sorgente di storage è dichiarata ma priva di credenziali su questa istanza. | Configura le variabili d'ambiente per questa sorgente. |
-| `STORAGE_UNAVAILABLE` | 503 | Il broker di storage della piattaforma non è raggiungibile o non riesce momentaneamente a calcolare i limiti di quota per gli upload. La lettura dei file richiesti nell'ultima ora continua a funzionare durante il disservizio. | Riprova a breve. |
+| `STORAGE_UNAVAILABLE` | 503 | L'object store (S3, GCS o quello della piattaforma) non era raggiungibile, non ha risposto o era sovraccarico; il log del server dice perché. Su quello della piattaforma anche: gli upload momentaneamente non vengono conteggiati nella quota, e la lettura dei file richiesti nell'ultima ora continua a funzionare durante il disservizio. | Riprova a breve. |
 | `STORAGE_WRITE_FAILED` | 502 | Il backend di storage ha rifiutato o interrotto la scrittura. | Controlla i suoi log e le relative credenziali. |
 | `TRANSFORM_OVERLOADED` | 503 | Troppe trasformazioni di immagini in corso contemporaneamente. | Riprova; valuta l'uso di una CDN a monte. |
 | `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | La richiesta specifica una sorgente di storage (`?storageId=`) non dichiarata in questo progetto. Un `bucket` non gestito da questo deployment restituisce lo stesso codice con stato **404** (su list, upload, cartella o caricamento riprendibile verso S3 o GCS) — la risorsa mancante è lo store, e `details` elenca i bucket e le sorgenti esistenti. In precedenza entrambi venivano segnalati come "file non trovato", indistinguibili da una chiave semplicemente assente. | Dichiara la sorgente in `config/resources.ts` o controlla `GET /api/storage/sources`. |

@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a1d9241d1ec0681
+sourceHash: b48dff686f3885ea
 title: Códigos de erro
 sidebar_label: Códigos de erro
 description: Todos os códigos de erro que um backend Corabase pode retornar, com seu status HTTP, o que significa e o que fazer a respeito — além do envelope de resposta, X-Request-ID e as regras de details.
@@ -368,6 +368,7 @@ a mensagem identifica a constraint violada.
 
 | Código | Status | Significado | O que fazer |
 | --- | --- | --- | --- |
+| `CLIENT_CLOSED_REQUEST` | 499 | O cliente foi embora enquanto o servidor falava com o object store, então a chamada foi cancelada. Ninguém recebe esta resposta: ela está no log de requisições. | Nenhuma. |
 | `INVALID_LIST_OPTIONS` | 400 | O `limit` (ou `maxResults`) de uma listagem de storage não é um inteiro maior ou igual a 1, ou seu `after` (ou `pageToken`) não é um cursor emitido pela fonte. Um tamanho de página inferior a 1 costumava retornar página vazia com o mesmo cursor, e um loop de paginação nunca terminava. | Envie um `limit` positivo e repasse `meta.nextCursor` sem alterações. |
 | `INVALID_STORAGE_BUCKET` | 400 | Nome de bucket malformado. | Verifique o nome. |
 | `INVALID_STORAGE_KEY` | 400 | A chave do objeto está malformada, tenta escapar do prefixo ou está sob um prefixo reservado (`_rebase/renditions/`, `_rebase/maintenance/`). No armazenamento local, também um nome de arquivo com mais de 241 bytes, ou um nome que já é uma pasta onde é preciso um arquivo, ou o contrário. | Verifique a chave. |
@@ -375,6 +376,7 @@ a mensagem identifica a constraint violada.
 | `STORAGE_BROKER_REFUSED` | 502 | O storage da plataforma (`STORAGE_TYPE=platform`) solicitou a assinatura de requisição ao broker de storage da plataforma, que a recusou por motivo não reconhecido por este servidor. A mensagem traz o código e o motivo do broker. | Verifique o status da plataforma; se o problema persistir, informe o código. |
 | `STORAGE_FILE_TOO_LARGE` | 413 | O upload excede o `maxBytes` declarado na coluna `col.storage()`. Validado no servidor, não apenas no navegador. `details` traz a coluna, o limite e o tamanho real. | Envie um arquivo menor ou aumente `maxBytes` na coluna. |
 | `STORAGE_FILE_TYPE_REFUSED` | 400 | O tipo do upload não consta na lista `accept` da coluna nem nos `allowedMimeTypes` da própria fonte de storage. `details` informa a coluna (ou lista da fonte), a lista permitida e o Content-Type recebido. | Envie um tipo aceito ou expanda `accept` / `allowedMimeTypes`. |
+| `STORAGE_FULL` | 507 | O disco do servidor (storage local) não tem mais espaço. O arquivo não foi armazenado; um upload retomável mantém os bytes que couberam. | Libere espaço ou aumente o disco e envie de novo ou retome. |
 | `STORAGE_MISCONFIGURED` | 502 | O bucket S3 ou GCS configurado para esta fonte não existe ou o provedor rejeitou as credenciais desta implantação. A mensagem identifica o bucket; `details.reason` traz `NoSuchBucket` ou a recusa do provedor. Um bucket ausente costumava retornar "arquivo não encontrado" para qualquer arquivo. | Corrija o nome do bucket (`S3_BUCKET` / `GCS_BUCKET`, `__<KEY>` para fonte nomeada) ou as permissões das credenciais. |
 | `STORAGE_NOT_CONFIGURED` | 501 / 503 | Nenhum backend de storage configurado neste servidor, ou nenhum definido como padrão e a requisição não especifica fonte; a mensagem lista as fontes atendidas (501). Upload resumível cuja fonte deixou de existir antes do término retorna 503. | Configure S3, GCS ou armazenamento local, ou informe uma fonte com `?storageId=`. |
 | `STORAGE_OBJECT_TOO_LARGE` | 413 | Upload no storage da plataforma requer mais partes do que o object store aceita para um único objeto. | Envie um arquivo menor. |
@@ -388,7 +390,7 @@ a mensagem identifica a constraint violada.
 | `STORAGE_SCAN_EXPIRED` | 409 | `DELETE /api/admin/storage/orphans?scan=:id` referencia varredura concluída há mais de 15 minutos. Nada foi excluído. | Inicie nova varredura e proceda à exclusão a partir dela. |
 | `STORAGE_SCAN_DELETION_STARTED` | 409 | `DELETE /api/admin/storage/orphans?scan=:id` referencia uma varredura cujos órfãos já se encontram em processo de exclusão. | Acompanhe a exclusão via `GET /api/admin/storage/orphans/scans/:id` no campo `deletion`. |
 | `STORAGE_SOURCE_NOT_CONFIGURED` | 501 | A fonte de storage está declarada, mas não possui credenciais configuradas neste ambiente. | Configure as variáveis de ambiente necessárias para essa fonte. |
-| `STORAGE_UNAVAILABLE` | 503 | O broker de storage da plataforma está inacessível ou momentaneamente impossibilitado de computar os uploads contra a cota. Leituras de arquivos acessados na última hora permanecem ativas durante a indisponibilidade. | Tente novamente em breve. |
+| `STORAGE_UNAVAILABLE` | 503 | O object store (S3, GCS ou o da plataforma) não pôde ser alcançado, não respondeu ou estava sobrecarregado; o log do servidor diz por quê. No da plataforma também: os uploads momentaneamente não estão sendo contados na cota, e leituras de arquivos acessados na última hora continuam funcionando durante a indisponibilidade. | Tente novamente em breve. |
 | `STORAGE_WRITE_FAILED` | 502 | O backend de storage recusou ou interrompeu a gravação. | Verifique os logs e credenciais do próprio storage. |
 | `TRANSFORM_OVERLOADED` | 503 | Volume excessivo de transformações de imagem em processamento simultâneo. | Tente novamente; avalie adotar uma CDN na camada frontal. |
 | `UNKNOWN_STORAGE_SOURCE` | 400 / 404 | A requisição informou uma fonte de storage (`?storageId=`) não declarada neste projeto. Um `bucket` não atendido por esta implantação retorna o mesmo código sob status **404** (em listagem, upload, diretório ou upload resumível para S3/GCS) — a ausência está no storage em si, e `details` lista os buckets e fontes existentes. Anteriormente ambos retornavam "arquivo não encontrado", indiferenciável de uma chave simplesmente inexistente. | Declare a fonte em `config/resources.ts` ou consulte `GET /api/storage/sources`. |
