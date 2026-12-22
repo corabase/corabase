@@ -396,6 +396,26 @@ describe("rows whose lists differ in length, exported and imported back", () => 
     });
 });
 
+describe("dates exported as timestamps", () => {
+    test.each(["csv", "json"] as const)("reads milliseconds back on the day they name, in a %s", async (exportType) => {
+        const properties = { born: { type: "date" } } satisfies Properties;
+        const born = ["1928-07-04", "1969-07-20", "1970-06-01", "1972-06-15", "1973-03-03", "1980-01-01"].map(day => new Date(`${day}T00:00:00.000Z`));
+        const rows = born.map((date, i) => ({ id: String(i + 1), path: "people", values: { born: date } }));
+        const { entities, problems } = await importFile(
+            exportFile(rows, { exportType, flattenArrays: false, dateExportType: "timestamp" }, properties), properties);
+        expect(problems).toEqual([]);
+        expect(entities.map(e => e.values.born)).toEqual(born);
+    });
+
+    test("still reads a file that writes its dates in seconds", () => {
+        const properties = { at: { type: "date" } } satisfies Properties;
+        const { entities } = convertImportData(noAuth, noCollections, [{ at: 1709634030 }, { at: "4102444800" }, { at: -86400 }],
+            undefined, { at: "at" }, properties, "events", {});
+        expect(entities.map(e => e.values.at)).toEqual(
+            ["2024-03-05T10:20:30.000Z", "2100-01-01T00:00:00.000Z", "1969-12-31T00:00:00.000Z"].map(at => new Date(at)));
+    });
+});
+
 describe("the mapping step", () => {
     // A nested key was mapped under its parent's name in the file, not under
     // the property that name was matched to, so a `Home Address` object found

@@ -457,10 +457,13 @@ function whyNotANumber(text: string): ImportProblemReason {
 }
 
 /**
- * Below this, an epoch number is in seconds: 1e11 seconds is the year 5138,
- * and 1e11 milliseconds is March 1973.
+ * Below this, an epoch number is in seconds: 1e10 seconds is November 2286.
+ *
+ * The number alone cannot say which it is, so one window stays ambiguous: a
+ * date between 7 September 1969 and 26 April 1970 written in milliseconds is
+ * below this too, and is read as seconds.
  */
-const EPOCH_SECONDS_BELOW = 1e11;
+const EPOCH_SECONDS_BELOW = 1e10;
 
 /** One day, in milliseconds. */
 const DAY_MS = 86_400_000;
