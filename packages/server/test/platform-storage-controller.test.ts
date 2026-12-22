@@ -78,7 +78,7 @@ modified: 0 });
 key: "m/a.txt",
 metadata: { owner: "zoë",
 tags: ["a", "b"] } });
-        expect(world.objects.get(`p/${PLATFORM_PROJECT}/_/m/a.txt`)?.meta.owner).toBe("zo%C3%AB");
+        expect(world.objects.get(`p/${PLATFORM_PROJECT}/_/m/a.txt`)?.meta.owner).toBe("UTF-8''zo%C3%AB");
         const meta = await controller.getMetadata("m/a.txt");
         expect(meta?.customMetadata).toEqual({ owner: "zoë",
 tags: "[\"a\",\"b\"]" });
