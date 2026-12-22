@@ -237,10 +237,11 @@ function copyShims(from, to) {
 
 /** The environment a grader or an agent gets: this one, without its ways into a checkout. */
 export function isolatedEnv(roots, env = process.env) {
-    const { NODE_PATH, ...rest } = env; // eslint-disable-line no-unused-vars
     // `pnpm harness:eval` puts the checkout's own node_modules/.bin first.
     const PATH = (env.PATH ?? "").split(path.delimiter).filter((p) => !roots.some((root) => p === root || p.startsWith(root + path.sep))).join(path.delimiter);
-    return { ...rest, PATH };
+    const isolated = { ...env, PATH };
+    delete isolated.NODE_PATH;
+    return isolated;
 }
 
 /** Every file of a commit's tree an agent may see, by path, with the blob it holds. */

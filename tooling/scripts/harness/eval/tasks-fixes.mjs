@@ -34,7 +34,6 @@ const CLIENT = "packages/client";
 const COMMON = "packages/common";
 const CLI = "packages/cli";
 const CMS = "packages/cms";
-const APP = "packages/app";
 const UI = "packages/ui";
 const STUDIO = "packages/studio";
 const PLUGIN_AI = "packages/plugin-ai";
