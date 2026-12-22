@@ -97,6 +97,7 @@ describe("a scheduled backup whose dump fails validation", () => {
         const dump = mockValidateDump.mock.calls[0][0] as string;
         expect(fs.existsSync(dump)).toBe(false);
         expect(fs.existsSync(dump.replace(/\.dump$/, ".globals.sql"))).toBe(false);
+        expect(fs.existsSync(path.dirname(dump))).toBe(false);
         expect(mockUploadBackup).not.toHaveBeenCalled();
     });
 

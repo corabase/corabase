@@ -7,6 +7,7 @@
  * is identical between a manual `cora db backup` and an automated run.
  */
 import fs from "fs";
+import path from "path";
 import type { CronJobDefinition } from "@corabase/types";
 import type { StorageController } from "@corabase/server";
 import { logger } from "@corabase/server";
@@ -187,6 +188,7 @@ export function createBackupCron(config: BackupCronConfig): CronJobDefinition {
                 // newest it keeps while pruning a real backup beneath it.
                 if (dump.globalsFile) discardPartialDump(dump.globalsFile);
                 discardPartialDump(dump.localFile);
+                if (destination.kind !== "local") removeTempDir(dump.localFile);
                 throw new Error(`New backup failed validation — skipping upload and pruning to protect existing backups. ${check.reason}`);
             }
 
@@ -208,12 +210,7 @@ export function createBackupCron(config: BackupCronConfig): CronJobDefinition {
             } finally {
                 // For object-storage destinations the local dump was a temp
                 // file — remove it once uploaded (or on failure).
-                if (destination.kind !== "local" && fs.existsSync(dump.localFile)) {
-                    fs.unlinkSync(dump.localFile);
-                }
-                if (dump.globalsFile && destination.kind !== "local" && fs.existsSync(dump.globalsFile)) {
-                    fs.unlinkSync(dump.globalsFile);
-                }
+                if (destination.kind !== "local") removeTempDir(dump.localFile);
             }
 
             let pruned: string[] = [];
@@ -244,6 +241,11 @@ export function createBackupCron(config: BackupCronConfig): CronJobDefinition {
     Object.defineProperty(job, Symbol.for("corabase.backupCron"), { value: true });
     // And under its name from before the rename, which an older server reads.
     return job;
+}
+
+/** Remove the directory `createDump` made for a dump it was given no `outDir` for. */
+function removeTempDir(localFile: string): void {
+    fs.rmSync(path.dirname(localFile), { recursive: true, force: true });
 }
 
 /**

@@ -208,8 +208,9 @@ export interface BackupResult {
 
 /**
  * Produce a custom-format dump on local disk. When `outDir` is omitted the
- * file is written to the OS temp directory (used by the upload path, which
- * cleans it up afterwards).
+ * files go into a new directory of their own under the OS temp directory
+ * (used by the upload path, which removes that directory afterwards). A failed
+ * dump removes it here.
  *
  * Alongside the `-Fc` dump it writes a `<name>.globals.sql` sidecar via
  * `pg_dumpall --globals-only` so the roles the dump's GRANT/RLS statements
@@ -253,7 +254,8 @@ export async function createDump(opts: {
     const execa = await loadExeca();
 
     const fileName = opts.fileName ?? buildBackupFilename(opts.dbName);
-    const outDir = opts.outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "corabase-backup-"));
+    if (!opts.outDir) await removeStaleTempDirs(os.tmpdir());
+    const outDir = opts.outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), TEMP_DIR_PREFIX));
     fs.mkdirSync(outDir, { recursive: true });
     const localFile = path.join(outDir, fileName);
     if (opts.outDir) await removeStalePartials(outDir);
@@ -342,6 +344,7 @@ export async function createDump(opts: {
         // without the roles its GRANT and RLS statements need.
         discardPartialDump(partialGlobalsFile);
         discardPartialDump(partialFile);
+        if (!opts.outDir) fs.rmSync(outDir, { recursive: true, force: true });
         throw error;
     } finally {
         stopTouching();
@@ -390,6 +393,41 @@ async function removeStalePartials(dir: string): Promise<void> {
         const file = path.join(dir, name);
         const stat = await fs.promises.stat(file).catch(() => null);
         if (stat && Date.now() - stat.mtimeMs > PARTIAL_STALE_AFTER_MS) discardPartialDump(file);
+    }
+}
+
+const TEMP_DIR_PREFIX = "corabase-backup-";
+
+/** A directory `mkdtemp` made for {@link createDump}, and what it can hold. */
+const TEMP_DIR = /^corabase-backup-[A-Za-z0-9]{6}$/;
+const TEMP_DIR_FILE = /\.(?:dump|globals\.sql)(?:\.\d+-[0-9a-f]{8}\.partial)?$/;
+
+/**
+ * Longer than {@link PARTIAL_STALE_AFTER_MS}: a finished dump is not touched
+ * while it uploads. Shorter than a day, so a nightly backup removes what the
+ * one before it left.
+ */
+const TEMP_DIR_STALE_AFTER_MS = 12 * 60 * 60_000;
+
+/**
+ * Remove the directories killed runs left under the temp directory, each with
+ * a dump of every row in it. Best effort, like {@link removeStalePartials}, and
+ * only what is certainly ours: the directory is shared with everything else.
+ */
+async function removeStaleTempDirs(tmp: string): Promise<void> {
+    const entries = await fs.promises.readdir(tmp, { withFileTypes: true }).catch((): fs.Dirent[] => []);
+    for (const entry of entries) {
+        if (!entry.isDirectory() || !TEMP_DIR.test(entry.name)) continue;
+        const dir = path.join(tmp, entry.name);
+        try {
+            const files = await fs.promises.readdir(dir);
+            if (!files.every(file => TEMP_DIR_FILE.test(file))) continue;
+            const stats = await Promise.all([dir, ...files.map(file => path.join(dir, file))].map(file => fs.promises.stat(file)));
+            if (stats.some(stat => Date.now() - stat.mtimeMs <= TEMP_DIR_STALE_AFTER_MS)) continue;
+            await fs.promises.rm(dir, { recursive: true, force: true });
+        } catch {
+            // Another user's, or gone already.
+        }
     }
 }
 

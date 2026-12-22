@@ -419,8 +419,8 @@ export async function backupCommand(rawArgs: string[]): Promise<void> {
                 }
                 print(chalk.gray("    Ensure this bucket is private — backups may contain secrets and PII."));
             } finally {
-                if (fs.existsSync(dump.localFile)) fs.unlinkSync(dump.localFile);
-                if (dump.globalsFile && fs.existsSync(dump.globalsFile)) fs.unlinkSync(dump.globalsFile);
+                // `createDump` made this directory for the dump alone.
+                fs.rmSync(path.dirname(dump.localFile), { recursive: true, force: true });
             }
         }
         print("");
@@ -696,7 +696,7 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
     // statements fail and RLS is silently lost.
     let localFile: string;
     let globalsSql: string | null = null;
-    let cleanupTemp = false;
+    let tmpDir: string | undefined;
     try {
         if (/^(s3|gs):\/\//.test(backupArg)) {
             const dest = parseBackupDestination(backupArg.replace(/\/[^/]+$/, ""));
@@ -704,9 +704,8 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
             if (!storage) throw new BackupToolError("Could not resolve storage for the given URL.");
             const key = backupArg.replace(/^(s3|gs):\/\/[^/]+\//, "");
             const bucket = backupArg.replace(/^(s3|gs):\/\/([^/]+)\/.*$/, "$2");
-            const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-restore-"));
+            tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-restore-"));
             localFile = path.join(tmpDir, path.basename(key));
-            cleanupTemp = true;
             // Streamed to disk: buffered, a dump was held twice in memory and
             // one over 2 GiB could not be written in one call at all.
             const object = storage.getObjectStream
@@ -881,9 +880,8 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
         // dump, every row of the database, in the temp directory.
         process.exitCode = 1;
     } finally {
-        if (cleanupTemp && typeof localFile! === "string" && fs.existsSync(localFile!)) {
-            fs.rmSync(path.dirname(localFile!), { recursive: true, force: true });
-        }
+        // Whether or not the download got as far as a file.
+        if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 }
 
