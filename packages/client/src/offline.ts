@@ -780,6 +780,9 @@ const SIGNED_OUT_SCOPE = "anon";
 /** The most rows one folded replay sends: the server's default bulk limit. */
 const MAX_REPLAY_BATCH = 1_000;
 
+/** How long a tab leaves another to send what it queued. */
+const OTHERS_QUEUE_WAIT_MS = 60_000;
+
 /**
  * How long a replaced temporary id is remembered. It only has to outlast a tab
  * left open showing the row under it.
@@ -894,6 +897,7 @@ export class OfflineManager {
     private readonly writing = new Set<WriteInLine>();
     /** How many `onConflict` callbacks are running. */
     private resolving = 0;
+    private othersQueueTimer?: ReturnType<typeof setTimeout>;
     /** Whether another tab may be writing to the same store. */
     private readonly shared: boolean;
     private flushPromise?: Promise<{ flushed: number; remaining: number }>;
@@ -1320,6 +1324,7 @@ export class OfflineManager {
     dispose(): void {
         this.disposed = true;
         this.connectivity.dispose();
+        clearTimeout(this.othersQueueTimer);
         try {
             this.channel?.close();
         } catch {
@@ -4167,8 +4172,22 @@ data: u.data as AnyRow })),
         if (msg.type === "rows") {
             for (const slug of msg.slugs ?? []) void this.reloadCollection(slug);
         } else if (msg.type === "queue") {
-            void this.reloadQueue();
+            void this.reloadQueue().then(() => this.watchOthersQueue());
         }
+    }
+
+    /**
+     * Send what another tab queued if it does not do so itself. It has every
+     * reason to, and is left the time; but closed before it could, it left the
+     * write with nothing to send it for as long as this tab stayed online.
+     */
+    private watchOthersQueue(): void {
+        if (!this.autoSync || this.disposed || this.othersQueueTimer !== undefined || this.queue.length === 0) return;
+        this.othersQueueTimer = setTimeout(() => {
+            this.othersQueueTimer = undefined;
+            this.ensureReplay();
+        }, OTHERS_QUEUE_WAIT_MS);
+        unref(this.othersQueueTimer);
     }
 
     /** Re-read one table from the store, replacing what is in memory. */

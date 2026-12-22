@@ -5,7 +5,7 @@
  * and stayed that way until a reload.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { busy, offlineWorld, type OfflineWorld } from "./support/offline-world";
+import { busy, connectTabs, offlineWorld, type OfflineWorld } from "./support/offline-world";
 import type { OfflineManager } from "../src/offline";
 import { MemoryOfflineStore, type PendingMutation } from "../src/offline-store";
 
@@ -163,5 +163,29 @@ describe("a queued write while the client is online", () => {
 
         expect(await store.listQueue("")).toEqual([]);
         expect(world.rows("posts").get("2")).toMatchObject({ title: "bob's" });
+    });
+
+    it("is sent by the tab left open when the one it was made in is closed", async () => {
+        const disconnect = connectTabs();
+        try {
+            const store = new MemoryOfflineStore();
+            const closing = tab({ store, crossTab: true });
+            const staying = tab({ store, crossTab: true });
+            await closing.posts.find();
+            await staying.posts.find();
+            world.state.online = false;
+            await closing.posts.update("1", { title: "new" });
+            world.state.online = true;
+            closing.offline.dispose();
+
+            // The message arrives, and then nothing else does.
+            await jest.advanceTimersByTimeAsync(1);
+            await jest.advanceTimersByTimeAsync(2 * MINUTE);
+
+            expect(world.rows("posts").get("1")).toMatchObject({ title: "new" });
+            expect(staying.offline.api.status().pending).toBe(0);
+        } finally {
+            disconnect();
+        }
     });
 });

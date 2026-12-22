@@ -160,4 +160,30 @@ export function offlineWorld(options: WorldOptions = {}) {
     };
 }
 
+/**
+ * `BroadcastChannel` between the tabs of this process, delivering a microtask
+ * later. Returns what puts the old one back.
+ */
+export function connectTabs(): () => void {
+    const open = new Set<TabChannel>();
+    class TabChannel {
+        onmessage: ((event: { data: unknown }) => void) | null = null;
+        constructor(readonly name: string) { open.add(this); }
+        postMessage(data: unknown): void {
+            for (const other of open) {
+                if (other === this || other.name !== this.name) continue;
+                const copy: unknown = structuredClone(data);
+                queueMicrotask(() => { if (open.has(other)) other.onmessage?.({ data: copy }); });
+            }
+        }
+        close(): void { open.delete(this); }
+    }
+    const before = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+    Object.defineProperty(globalThis, "BroadcastChannel", { value: TabChannel, configurable: true, writable: true });
+    return () => {
+        if (before) Object.defineProperty(globalThis, "BroadcastChannel", before);
+        else Reflect.deleteProperty(globalThis, "BroadcastChannel");
+    };
+}
+
 export type OfflineWorld = ReturnType<typeof offlineWorld>;
