@@ -151,28 +151,33 @@ describe("Two data sources, each listening on its own database (E2E)", () => {
             vi.spyOn(console, "debug").mockImplementation(() => undefined)
         ];
         try {
-            // Policies, then the driver, per source — boot's order.
+            // As a boot does, per source: the driver, the policies, then the
+            // grant on the tables they secure.
             const defaultBootstrapper = createPostgresBootstrapper({
                 connectionString: defaultUrl,
                 connection: defaultConn.db
             });
-            await defaultBootstrapper.ensureTablePolicies!(tablesFromCollections([postsCollection]).tables, undefined);
-            defaultSource = partsOf(await defaultBootstrapper.initializeDriver!({
+            const defaultResult = await defaultBootstrapper.initializeDriver({
                 ...tablesFromCollections(ALL_COLLECTIONS),
                 dataSourceKey: "(default)",
                 realtime: { subscribe: true, provision: true }
-            }));
+            });
+            await defaultBootstrapper.ensureTablePolicies!(tablesFromCollections([postsCollection]).tables, defaultResult);
+            await defaultBootstrapper.finalizeSecurityPosture!(defaultResult);
+            defaultSource = partsOf(defaultResult);
             const analyticsBootstrapper = createPostgresBootstrapper({
                 connectionString: analyticsUrl,
                 directConnectionString: `${analyticsUrl}&application_name=analytics-direct`,
                 connection: analyticsConn.db
             });
-            await analyticsBootstrapper.ensureTablePolicies!(tablesFromCollections([eventsCollection]).tables, undefined);
-            analyticsSource = partsOf(await analyticsBootstrapper.initializeDriver!({
+            const analyticsResult = await analyticsBootstrapper.initializeDriver({
                 ...tablesFromCollections(ALL_COLLECTIONS),
                 dataSourceKey: "analytics",
                 realtime: { subscribe: true, provision: true }
-            }));
+            });
+            await analyticsBootstrapper.ensureTablePolicies!(tablesFromCollections([eventsCollection]).tables, analyticsResult);
+            await analyticsBootstrapper.finalizeSecurityPosture!(analyticsResult);
+            analyticsSource = partsOf(analyticsResult);
         } finally {
             for (const spy of quiet) spy.mockRestore();
         }
