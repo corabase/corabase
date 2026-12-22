@@ -2229,6 +2229,7 @@ export const hi: CorabaseTranslations = {
     studio_logs_denied_title: "आप इस सर्वर के लॉग नहीं पढ़ सकते",
     studio_logs_denied_hint: "प्रोजेक्ट में कोई गड़बड़ी नहीं है। लॉग केवल एडमिन के लिए हैं, और साइन-इन किए गए खाते को मना कर दिया गया।",
     studio_logs_empty: "अभी कोई लॉग प्रविष्टि नहीं। यह इंस्टेंस अनुरोध संभालेगा तो वे यहाँ दिखेंगी।",
+    studio_logs_only_noise: "अब तक की हर प्रविष्टि नियमित ट्रैफ़िक है, जैसे हेल्थ चेक, जिसे “Hide noise” छिपा देता है।",
     studio_logs_new_entries_one: "{{count}} नई प्रविष्टि",
     studio_logs_new_entries: "{{count}} नई प्रविष्टियाँ",
     studio_logs_copy_visible: "दिखाई गई प्रविष्टियाँ JSON पंक्तियों के रूप में कॉपी करें",

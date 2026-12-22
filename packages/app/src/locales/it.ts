@@ -2229,6 +2229,7 @@ export const it: CorabaseTranslations = {
     studio_logs_denied_title: "Non puoi leggere i log di questo server",
     studio_logs_denied_hint: "Il progetto non ha nulla che non va. I log sono riservati agli amministratori, e l'account connesso è stato rifiutato.",
     studio_logs_empty: "Ancora nessuna voce. Compariranno qui man mano che questa istanza serve richieste.",
+    studio_logs_only_noise: "Tutte le voci finora sono traffico di routine, come i controlli di stato, che «Hide noise» nasconde.",
     studio_logs_new_entries_one: "{{count}} nuova voce",
     studio_logs_new_entries: "{{count}} nuove voci",
     studio_logs_copy_visible: "Copia ciò che è mostrato come righe JSON",

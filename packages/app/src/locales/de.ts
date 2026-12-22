@@ -2229,6 +2229,7 @@ export const de: CorabaseTranslations = {
     studio_logs_denied_title: "Du darfst die Logs dieses Servers nicht lesen",
     studio_logs_denied_hint: "Mit dem Projekt ist alles in Ordnung. Logs sind nur für Admins, und das angemeldete Konto wurde abgelehnt.",
     studio_logs_empty: "Noch keine Log-Einträge. Sie erscheinen hier, sobald diese Instanz Anfragen bedient.",
+    studio_logs_only_noise: "Alle bisherigen Einträge sind Routineverkehr, etwa Health-Checks, den „Hide noise“ ausblendet.",
     studio_logs_new_entries_one: "{{count}} neuer Eintrag",
     studio_logs_new_entries: "{{count}} neue Einträge",
     studio_logs_copy_visible: "Angezeigtes als JSON-Zeilen kopieren",

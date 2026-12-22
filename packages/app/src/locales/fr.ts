@@ -2229,6 +2229,7 @@ export const fr: CorabaseTranslations = {
     studio_logs_denied_title: "Vous ne pouvez pas lire les journaux de ce serveur",
     studio_logs_denied_hint: "Le projet n'a rien d'anormal. Les journaux sont réservés aux administrateurs, et le compte connecté a été refusé.",
     studio_logs_empty: "Aucune entrée pour l’instant. Elles apparaîtront ici à mesure que cette instance traite des requêtes.",
+    studio_logs_only_noise: "Toutes les entrées jusqu’ici sont du trafic de routine, comme les contrôles d’état, que « Hide noise » masque.",
     studio_logs_new_entries_one: "{{count}} nouvelle entrée",
     studio_logs_new_entries: "{{count}} nouvelles entrées",
     studio_logs_copy_visible: "Copier l’affichage en lignes JSON",

@@ -348,10 +348,10 @@ export function LogsExplorer() {
                             deniedHint={t("studio_logs_denied_hint")}
                         />
                     )}
-                    {logs.length === 0 && !error && (
+                    {visibleLogs.length === 0 && (logs.length > 0 || !error) && (
                         <div className="p-8 text-center">
                             <Typography variant="body2" color="secondary">
-                                {t("studio_logs_empty")}
+                                {t(logs.length > 0 ? "studio_logs_only_noise" : "studio_logs_empty")}
                             </Typography>
                         </div>
                     )}

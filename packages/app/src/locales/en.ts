@@ -2237,6 +2237,7 @@ export const en: CorabaseTranslations = {
     studio_logs_denied_title: "You cannot read this server's logs",
     studio_logs_denied_hint: "Nothing is wrong with the project. Logs are admin-only, and the signed-in account was refused.",
     studio_logs_empty: "No log entries yet. Logs will appear here as this instance serves requests.",
+    studio_logs_only_noise: "Every entry so far is routine traffic, such as health checks, which “Hide noise” leaves out.",
     studio_logs_new_entries_one: "{{count}} new entry",
     studio_logs_new_entries: "{{count}} new entries",
     studio_logs_copy_visible: "Copy what is shown as JSON lines",

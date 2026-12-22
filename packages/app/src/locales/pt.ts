@@ -2234,6 +2234,7 @@ export const pt: CorabaseTranslations = {
     studio_logs_denied_title: "Não pode ler os registos deste servidor",
     studio_logs_denied_hint: "O projeto não tem nada de errado. Os registos são apenas para administradores, e a conta com sessão iniciada foi recusada.",
     studio_logs_empty: "Ainda não há entradas. Elas aparecerão aqui conforme esta instância atende requisições.",
+    studio_logs_only_noise: "Todas as entradas até agora são tráfego de rotina, como verificações de integridade, que “Hide noise” oculta.",
     studio_logs_new_entries_one: "{{count}} entrada nova",
     studio_logs_new_entries: "{{count}} entradas novas",
     studio_logs_copy_visible: "Copiar o que é exibido como linhas JSON",
