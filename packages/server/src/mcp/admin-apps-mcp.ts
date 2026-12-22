@@ -13,7 +13,8 @@
  * every data request is authenticated, with the roles the database holds now.
  * Not an anonymous session. A caller gets the `data:*` scopes, which reach no
  * further than the REST data API does for the same person: every call still
- * runs under their RLS.
+ * runs under their RLS. A session its auth adapter narrowed (`scopes` on the
+ * user it answers) keeps the `data:*` scopes it holds, as on `/api/data`.
  *
  * A saved app's own session is narrower. The page relays the app's calls with
  * the {@link SAVED_APP_HEADER} naming it, and the session then reaches only
@@ -28,6 +29,7 @@
  * @module
  */
 import type { Hono } from "hono";
+import { scopeGrants } from "@corabase/types";
 import type { HonoEnv } from "../api/types.js";
 import { createMcpRoutes, type McpRoutesConfig } from "./mcp-routes.js";
 import { withCallerClaims } from "./mcp-caller-claims.js";
@@ -56,6 +58,20 @@ export function savedAppScopes(tables: readonly string[]): string[] {
     return [...new Set(tables)].flatMap(table => ADMIN_PANEL_SCOPES.map(scope => `${scope}:${table}`));
 }
 
+/** `ADMIN_PANEL_SCOPES` as a session holds them: all of them, unless its auth adapter narrowed it to `held`. */
+function panelScopes(held: readonly string[] | undefined): string[] {
+    if (!held) return ADMIN_PANEL_SCOPES;
+    return held.filter(entry => ADMIN_PANEL_SCOPES.some(scope => entry === scope || entry.startsWith(`${scope}:`)));
+}
+
+/** A saved app's scopes ({@link savedAppScopes}), those its viewer's session holds. */
+function viewerAppScopes(tables: readonly string[], held: readonly string[]): string[] {
+    return savedAppScopes(tables).filter(scope => {
+        const base = ADMIN_PANEL_SCOPES.find(candidate => scope.startsWith(`${candidate}:`));
+        return base !== undefined && scopeGrants(held, base, scope.slice(base.length + 1));
+    });
+}
+
 export type AdminAppsMcpConfig = Omit<McpRoutesConfig, "authenticate" | "resolveApiKey" | "identity" | "jwt" | "vocabulary">;
 
 export function createAdminAppsMcpRoutes(config: AdminAppsMcpConfig): Hono<HonoEnv> {
@@ -68,13 +84,14 @@ export function createAdminAppsMcpRoutes(config: AdminAppsMcpConfig): Hono<HonoE
             if (!user) return { refusal: "Sign in to the admin panel to open saved apps." };
             if (user.isAnonymous) return { refusal: "An anonymous session cannot open saved apps." };
             const roles = [...(user.roles ?? [])];
+            const scopes = panelScopes(user.scopes);
             let appId = request.header(SAVED_APP_HEADER);
             if (appId === undefined) {
                 appId = request.header(LEGACY_SAVED_APP_HEADER);
                 if (appId !== undefined) warnLegacyHeader(LEGACY_SAVED_APP_HEADER, SAVED_APP_HEADER);
             }
             if (appId === undefined) {
-                return withCallerClaims({ uid: user.uid, roles, scopes: ADMIN_PANEL_SCOPES, clientId: "admin-panel" }, async () => user.claims);
+                return withCallerClaims({ uid: user.uid, roles, scopes, clientId: "admin-panel" }, async () => user.claims);
             }
             // A saved app's calls: the app as this viewer may open it, and its tables alone.
             const driver = config.getDriver();
@@ -86,7 +103,7 @@ export function createAdminAppsMcpRoutes(config: AdminAppsMcpConfig): Hono<HonoE
             });
             if (!app) return { refusal: `No saved app with id "${appId}" that you may open.` };
             return withCallerClaims(
-                { uid: user.uid, roles, scopes: savedAppScopes(app.collections), clientId: `saved-app:${app.id}` },
+                { uid: user.uid, roles, scopes: viewerAppScopes(app.collections, scopes), clientId: `saved-app:${app.id}` },
                 async () => user.claims
             );
         }
