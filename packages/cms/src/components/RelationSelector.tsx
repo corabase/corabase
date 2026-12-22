@@ -366,6 +366,8 @@ export const RelationSelector = React.forwardRef<
 
             // If the IDs haven't changed and we already resolved them, skip entirely
             if (incomingIds === resolvedIdsRef.current && (allHaveData || hasResolvedItemsRef.current)) {
+                // A read this value replaced no longer ends the spinner it started.
+                setIsLoadingSelectedItems(false);
                 return;
             }
 
@@ -381,7 +383,9 @@ export const RelationSelector = React.forwardRef<
             if (localSelectionIds !== null && incomingIds === localSelectionIds) {
                 resolvedIdsRef.current = incomingIds;
                 hasResolvedItemsRef.current = true;
-                // Do NOT call setSelectedItems or setIsLoadingSelectedItems — they are already correct.
+                // Do NOT call setSelectedItems — it is already correct. The spinner is the
+                // one of the value replaced, whose read no longer ends it.
+                setIsLoadingSelectedItems(false);
                 return;
             }
 
