@@ -2340,6 +2340,7 @@ target });
         if (!await this.isAddressableUnder(collectionPath, id)) return null;
 
         const runtime = requireTableAt(collectionPath, this.registry);
+        this.assertCallerMayRead(runtime.slug, { include, fields: options?.fields });
 
         // An unknown relation is a 400 before it is a 404: whether the row
         // exists must not decide whether the request was well-formed.

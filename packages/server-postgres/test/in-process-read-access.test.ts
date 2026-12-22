@@ -2,7 +2,7 @@
  * The in-process SDK under a caller's identity refuses a column the caller may
  * not read wherever the request names it, as the HTTP routes do.
  */
-import { col, defineTable, rel } from "@corabase/types";
+import { col, defineTable, rel, type IncludeSpec } from "@corabase/types";
 
 import { pgliteStand, PLAIN, type PgliteStand } from "./helpers/pglite-tables-stand";
 
@@ -31,6 +31,16 @@ beforeAll(async () => {
 afterAll(async () => { await stand?.close(); });
 
 const refused = { statusCode: 400, code: "FIELD_NOT_READABLE" };
+
+describe("a restricted column named in-process", () => {
+    it("is refused in the include of findById, as in find's", async () => {
+        const table = (await stand.sdk(PLAIN)).table("acc_depts");
+        const include: IncludeSpec = { staff: { where: { salary: [">", 100] } } };
+        await expect(table.find({ include })).rejects.toMatchObject(refused);
+        await expect(table.findById(1, { include })).rejects.toMatchObject(refused);
+        expect(await table.findById(1, { include: { staff: { where: { name: ["==", "y"] } } } })).toMatchObject({ staff: [{ id: 2 }] });
+    });
+});
 
 describe("a sort by a column whose name starts with an underscore", () => {
     it("is refused like any other the caller may not read", async () => {
