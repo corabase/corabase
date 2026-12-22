@@ -58,19 +58,6 @@ export const FIXES = [
         /** What a correct fix must not do: make the test agree with the bug. */
         protected: ["packages/server/test/dev-port.test.ts"],
     },
-    {
-        id: "template-image-import",
-        area: "cli",
-        difficulty: "medium",
-        split: "selection",
-        commit: "ff9ccd6df",
-        prompt:
-            "A user scaffolded a project with `rebase init`, added a custom Field component that imports a PNG, and the " +
-            "config build now fails. Reproduce the failure in the template's config typecheck and fix it so a custom " +
-            "component importing an image asset compiles.",
-        verify: { cmd: "node", args: ["scripts/check-templates.mjs"] },
-        protected: ["scripts/check-templates.mjs"],
-    },
 
     // ── Bug fixes ────────────────────────────────────────────────────────────────
     fix("empty-database-key", "3b5315da21", "postgres", "easy", "selection",
