@@ -139,3 +139,4 @@ export {
     type RlsSettings,
     type SharedRoleMode
 } from "./security/rls-settings";
+export * from "./schema/supabase";

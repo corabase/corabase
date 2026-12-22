@@ -944,6 +944,7 @@ const refreshTokens { $inferInsert, $inferSelect, aal, createdAt, enableRLS, exp
 const refreshTokensRelations { $brand, config, table }
 const SESSION_ENDED_CLOSE_CODE
 const SQL_FILES_LOCK_KEY
+const SUPABASE_SESSION_SQL
 const TOO_MANY_SOCKETS_CLOSE_CODE
 const userIdentities { $inferInsert, $inferSelect, createdAt, enableRLS, getSQL, id, profileData, provider, providerId, shouldOmitSQLParens, uid, updatedAt }
 const userIdentitiesRelations { $brand, config, table }
@@ -1013,6 +1014,7 @@ function joinStorageKey
 function listBackups
 function listedColumnKeys
 function mergeDatabaseBranch
+function mergeIndexModule
 function migrationVersionOf
 function openCorabase
 function openPostgresDriver
@@ -1031,13 +1033,16 @@ function parsePgToolMajor
 function parseRealtimeTuning
 function parseSchemaRenameLine
 function pinSearchPath
+function planSupabaseMigration
 function poolMaxCeiling
 function postgresDriverConfigFromEnv
 function preflight
+function prepareSupabaseMigration
 function pruneBackups
 function readDumpObjects
 function readRecordedRequestRoles
 function readSqlFiles
+function readSupabaseCatalogue
 function recordRequestRoles
 function refetchConcurrencyFor
 function renderSchemaOutputs
@@ -1060,6 +1065,7 @@ function splitGlobalsStatements
 function splitIntoParts
 function sqlFilesDir
 function sqlRoleRanAs
+function supabaseBaseSql
 function toStableJson
 function uploadBackup
 function validateDump
@@ -1089,6 +1095,7 @@ interface EnvResolution { config, disabled, error }
 interface FetchCollectionOptions { databaseId, filter, limit, offset, order, orderBy, searchString, startAfter }
 interface FilterCompilationOptions { owner, registry, sourceIdColumn, unknownFields }
 interface ManagedTable { schema, table }
+interface MigrationItem { detail, follows, kind, name, outcome, sql }
 interface OpenCorabaseOptions { connection, dataSourceKey, databaseUrl, hooks, pool, tables }
 interface OpenedCorabase { close, dataAsAdmin, sql, sqlAsAdmin, tables, withAuth }
 interface OpenedRebase { close, dataAsAdmin, sql, sqlAsAdmin, tables, withAuth }
@@ -1102,6 +1109,7 @@ interface PostgresDriverInternals { adminPoliciesLive, adminRequestPoliciesLive,
 interface PostgresPoolConfig { connectionTimeoutMillis, idleTimeoutMillis, keepAlive, max, pooled, queryTimeout, searchPath, statementTimeout }
 interface PostgresRlsConfig { adminPolicies, defaultPolicies, grants, identity, inheritRoles, policyTarget, provisionRole, requestRole, requestRoles, sharedRole }
 interface PreflightResult { bin, compatible, reason, serverMajor, toolMajor }
+interface PreparedMigration { enabled, missing, sql }
 interface QueryFilter { field, operator, value }
 interface ReadRoutingOptions { failureCooldownMs, maxLagMs, maxPinnedPrincipals, now, sampleIntervalMs, stickyMs }
 interface RealtimeClientSocket { bufferedAmount, close, on, on, readyState, send, terminate }
@@ -1122,6 +1130,9 @@ interface SqlFile { hash, name, sql }
 interface SqlFilesPlan { apply, removed, unchanged }
 interface SqlFilesSession { query }
 interface SubscriptionAuthContext { claims, isAnonymous, roles, uid }
+interface SupabaseCatalogue { allPolicies, buckets, cronJobs, exposedSchemas, extensionObjects, extensionTables, extensions, functions, grants, realtimeTables, roleMembers, schemas, sequences, storagePolicies, triggers, types, users, views }
+interface SupabaseMigration { accounts, exposedSchemas, files, items }
+interface SupabaseMigrationOptions { exposedSchemas }
 interface TableRegistryInterface { addMutationListener, getTable, setGlobalHooks, setTableHooks }
 interface TargetCorabaseSchemas { cora, legacySchema }
 interface UnmigratedChange { column, kind, slug, table }
@@ -1143,6 +1154,7 @@ type IdentityMode
 type MagicLinkToken
 type MfaChallengeRow
 type MfaFactorRow
+type MigrationOutcome
 type NewUser
 type NewUserIdentity
 type PasswordResetToken
