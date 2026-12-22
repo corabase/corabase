@@ -150,6 +150,22 @@ function coversUpdate(rule: SecurityRule): boolean {
 }
 
 /**
+ * What the `TO` clause of a rule with `pgRoles` asks: whether the role running
+ * the statement has the privileges of one of them, as Postgres decides which
+ * policies apply. Undefined for a rule every role gets.
+ *
+ * The junction has one write policy for all the rules it inherits, so the
+ * database roles of each cannot be its `TO` clause. A role the database does
+ * not have is held by nobody.
+ */
+function heldByPgRoles(rule: SecurityRule): PolicyExpression | undefined {
+    if (!rule.pgRoles || rule.pgRoles.includes("public")) return undefined;
+    const names = [...rule.pgRoles].sort().map(role => `'${role.replace(/'/g, "''")}'`).join(", ");
+    return policy.raw("(SELECT coalesce(bool_or(pg_has_role(current_user, r.oid, 'USAGE')), false) " +
+        `FROM pg_catalog.pg_roles r WHERE r.rolname IN (${names || "NULL"}))`);
+}
+
+/**
  * One end of a junction, as the policy compiler reads it: the table, and the
  * junction column holding its key.
  *
@@ -245,7 +261,9 @@ export function junctionRules(spec: PolicyJunction): SecurityRule[] {
         for (const rule of permissive) {
             const using = securityRuleToConditions(rule).usingExpr;
             const embedded = using ? embedParentExpression(using) : null;
-            if (embedded) grants.push(embedded);
+            if (!embedded) continue;
+            const holder = heldByPgRoles(rule);
+            grants.push(holder ? policy.and(holder, embedded) : embedded);
         }
         if (grants.length === 0) continue;
 
