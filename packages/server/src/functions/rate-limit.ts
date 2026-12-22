@@ -57,9 +57,8 @@ export interface CheckRateLimitOptions extends FunctionRateLimit {
 }
 
 /**
- * Per-window memory stores, for a backend with no shared one. One per window
- * because a memory store sweeps by a single window: a day-long count kept in a
- * store swept hourly would be forgotten after an hour.
+ * Memory stores for a backend with no shared one, one per window: each sweeps
+ * its idle keys as often as they can go idle.
  */
 const memoryStores = new Map<number, MemoryRateLimitStore>();
 

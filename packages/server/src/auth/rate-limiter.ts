@@ -147,9 +147,7 @@ let sharedRateLimitStore: RateLimitStore | undefined;
 /**
  * Point every named limiter of the process default at a shared store — or,
  * with `undefined`, back at its own memory. `setDefaultBackend` calls it with
- * the store the installed backend shares (SQL, or one the operator supplied):
- * the default memory store is swept on the data window, which is not every
- * limiter's window.
+ * the store the installed backend shares (SQL, or one the operator supplied).
  */
 export function setSharedRateLimitStore(store: RateLimitStore | undefined): void {
     sharedRateLimitStore = store;
@@ -514,8 +512,7 @@ export interface AuthLimiters {
  * With `store` — a shared one: SQL, or what the operator passed as
  * `rateLimit.store` — every limiter counts there under its own name, so the
  * replicas of one deployment agree. Without one each limiter counts in its own
- * memory: the data limiter's memory store is swept on the data window, which
- * is not every limiter's window.
+ * memory.
  */
 export function createAuthLimiters(store?: RateLimitStore): AuthLimiters {
     const named = (options: NamedRateLimiterOptions): MiddlewareHandler<HonoEnv> => {

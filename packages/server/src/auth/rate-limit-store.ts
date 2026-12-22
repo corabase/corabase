@@ -37,7 +37,9 @@ export interface RateLimitStore {
  * allowance in the last second of one window and again in the first second of
  * the next, which is twice the limit over an instant. Timestamps outside the
  * window are dropped on read, and swept periodically so an idle key does not
- * pin its array forever.
+ * pin its array forever. The sweep drops a key by the window it was last hit
+ * with, never by how often the sweep runs: one store counts windows of many
+ * lengths, and a mark that something was used once must outlive that thing.
  *
  * Per-process, so N replicas enforce N times the limit between them. That is
  * the honest reason {@link RateLimitStore} exists.
@@ -48,6 +50,9 @@ export class MemoryRateLimitStore implements RateLimitStore {
     private now: () => number;
 
     /**
+     * `sweepMs` is how often idle keys are dropped; no count is forgotten
+     * before its own window has passed, whatever it is.
+     *
      * `now` exists so the window can be driven directly instead of by sleeping:
      * a test that waits half a real window is a test that fails on a loaded
      * machine, where the sleep overruns and the hits it expects to still be in
@@ -55,7 +60,7 @@ export class MemoryRateLimitStore implements RateLimitStore {
      */
     constructor(sweepMs = 15 * 60 * 1000, now: () => number = Date.now) {
         this.now = now;
-        this.cleanupInterval = setInterval(() => this.sweep(sweepMs), sweepMs);
+        this.cleanupInterval = setInterval(() => this.sweep(), sweepMs);
         // Never hold the process open for a cache sweep.
         this.cleanupInterval.unref?.();
     }
@@ -64,10 +69,11 @@ export class MemoryRateLimitStore implements RateLimitStore {
         const now = this.now();
         let window = this.store.get(key);
         if (!window) {
-            window = { stamps: [], head: 0, ordered: true };
+            window = { stamps: [], head: 0, ordered: true, windowMs };
             this.store.set(key, window);
         }
-        expire(window, now, windowMs);
+        window.windowMs = windowMs;
+        expire(window, now);
         const live = window.stamps.length - window.head;
 
         if (live >= limit) {
@@ -87,10 +93,10 @@ export class MemoryRateLimitStore implements RateLimitStore {
         };
     }
 
-    private sweep(windowMs: number): void {
+    private sweep(): void {
         const now = this.now();
         for (const [key, window] of this.store.entries()) {
-            expire(window, now, windowMs);
+            expire(window, now);
             if (window.head === window.stamps.length) this.store.delete(key);
         }
     }
@@ -120,10 +126,13 @@ interface HitWindow {
     stamps: number[];
     head: number;
     ordered: boolean;
+    /** The window the key was last hit with: how long its hits count. */
+    windowMs: number;
 }
 
-/** Drop the hits at least `windowMs` old — `now - t < windowMs` stays, as before. */
-function expire(window: HitWindow, now: number, windowMs: number): void {
+/** Drop the hits at least a window old — `now - t < windowMs` stays, as before. */
+function expire(window: HitWindow, now: number): void {
+    const { windowMs } = window;
     if (!window.ordered) {
         window.stamps = window.stamps.slice(window.head).filter(t => now - t < windowMs);
         window.head = 0;
