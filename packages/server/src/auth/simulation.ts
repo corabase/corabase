@@ -59,10 +59,10 @@ import {
 import { apiHiddenKeys, restrictedKeys } from "@corabase/common";
 import type { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
-import { scopeDataDriver } from "./rls-scope";
+import { scopeDataDriver, type ScopeIdentity } from "./rls-scope";
 import type { ImpersonationCredential, ImpersonationUserResolver } from "./impersonation";
 import type { ApiKeyStore } from "./api-keys/api-key-store";
-import { identityOfKey } from "./api-keys/api-key-middleware";
+import { credentialOf, identityOfKey } from "./api-keys/api-key-middleware";
 import { accessOf, type AccessControl } from "./access";
 import { logger } from "../utils/logger";
 import { identityHeader } from "./identity-headers";
@@ -88,6 +88,21 @@ export interface SimulatedIdentity {
     apiKey?: ApiKeyMasked;
     /** What the response header names: the role (or roles) and the uid. */
     role: string;
+}
+
+/**
+ * The identity a driver is scoped to for a simulation: what the simulated
+ * caller's own request hands it. A key's `credential` is part of that, or a
+ * hook reading `context.credential` would answer as if a person asked.
+ */
+export function scopeOfSimulated(identity: SimulatedIdentity): ScopeIdentity {
+    return {
+        uid: identity.uid,
+        roles: identity.roles,
+        isAnonymous: identity.isAnonymous,
+        ...(identity.claims ? { claims: identity.claims } : {}),
+        ...(identity.apiKey ? { credential: credentialOf(identity.apiKey) } : {})
+    };
 }
 
 export interface SimulationRequest {
@@ -323,12 +338,7 @@ export async function applySimulation(
         ...(identity.apiKey ? { apiKeyId: identity.apiKey.id } : {})
     });
     try {
-        c.set("driver", await scopeDataDriver(driver, {
-            uid: identity.uid,
-            roles: identity.roles,
-            isAnonymous: identity.isAnonymous,
-            ...(identity.claims ? { claims: identity.claims } : {})
-        }));
+        c.set("driver", await scopeDataDriver(driver, scopeOfSimulated(identity)));
     } catch (error: unknown) {
         logger.error("[AUTH] RLS scoping failed for a simulated request", { error });
         return errorHandler(ApiError.internal("Internal authentication error"), c) as Response;
