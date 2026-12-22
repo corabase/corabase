@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@jest/globals";
+import { afterEach, describe, expect, it } from "@jest/globals";
 import { offlineWorld } from "./support/offline-world";
 import { MemoryOfflineStore, type OfflineStore } from "../src/offline-store";
 import type { TableClient } from "../src/table";
@@ -64,6 +64,50 @@ describe("another account signs in as the queue is about to send", () => {
         offline.setScope("alice");
         await offline.sync();
         expect(world.applied).toHaveLength(1);
+        offline.dispose();
+    });
+});
+
+describe("another account signs in while a replay waits for another tab's", () => {
+    afterEach(() => { Reflect.deleteProperty(navigator, "locks"); });
+
+    it("sends what that account queued only while holding its own lock", async () => {
+        const world = offlineWorld();
+        const store = new MemoryOfflineStore();
+        const earlier = world.tab({ store, crossTab: true, syncIntervalMs: 0 });
+        earlier.offline.setScope("bob");
+        world.state.online = false;
+        await earlier.table("posts").create({ title: "Bob's" });
+        earlier.offline.dispose();
+        world.state.online = true;
+
+        let otherTabDone = () => {};
+        const otherTab = new Promise<void>((resolve) => { otherTabDone = resolve; });
+        const held = new Set<string>();
+        const locks = {
+            request: async <T>(name: string, run: () => Promise<T>): Promise<T> => {
+                if (name.endsWith(":alice")) await otherTab;
+                held.add(name);
+                try {
+                    return await run();
+                } finally {
+                    held.delete(name);
+                }
+            }
+        };
+        Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+        const sentUnder: string[] = [];
+        world.state.fault = ({ op }) => {
+            if (op === "create") sentUnder.push([...held].join());
+            return undefined;
+        };
+        const { offline } = world.tab({ store, crossTab: true, syncIntervalMs: 0 });
+        offline.setScope("alice");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        offline.setScope("bob");
+        otherTabDone();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(sentUnder).toEqual(["rebase-offline-sync:bob"]);
         offline.dispose();
     });
 });

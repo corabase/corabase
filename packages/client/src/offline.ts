@@ -3408,8 +3408,11 @@ data: u.data as AnyRow })),
         this.connectivity.retryStarted();
         // The lock is per user, so it is taken once the user is known.
         const run = () => {
-            this.flushScope = this.scope;
-            return this.withLock(() => this.flush());
+            const scope = this.flushScope = this.scope;
+            // Another user by the time the lock is ours has a lock of their
+            // own, which another tab may hold; their sign-in asked for a
+            // replay, and it runs next.
+            return this.withLock(async () => this.scope === scope ? this.flush() : { flushed: 0, remaining: 0 });
         };
         this.flushPromise = (this.scopeHold ? this.scopeKnown().then(run) : run())
             .catch((error: unknown) => {
