@@ -68,6 +68,7 @@ export const en: CorabaseTranslations = {
     no_items: "No items",
     no_entries_found: "No entries found",
     all_entries_loaded: "All {{count}} entries loaded",
+    all_entries_loaded_one: "{{count}} entry loaded",
     error_loading_data_message: "Error loading data: {{message}}",
     clear_search: "Clear search",
     open_time_picker: "Open time picker",

@@ -1,5 +1,5 @@
 ---
-sourceHash: 798e5e5e76b1d092
+sourceHash: 4445716e79c594cf
 title: Démarrage rapide
 sidebar_label: Démarrage rapide
 description: Créez un nouveau projet Corabase et lancez-le localement en moins de 2 minutes.
@@ -164,7 +164,7 @@ export { products } from "./products";
 Enregistrez le fichier. C'est tout ce qu'il y a à faire : `cora dev` régénère
 `backend/src/schema.generated.ts` et les types du SDK dans `generated/sdk/` à partir de vos
 tables, redémarre le backend, et le démarrage crée la nouvelle table ainsi que ses politiques de sécurité
-au niveau des lignes — et **Products** apparaît dans la navigation du panneau d'administration,
+au niveau des lignes. Rechargez le panneau d'administration : **Products** est dans sa navigation,
 avec une liste, un formulaire et des filtres dérivés des colonnes.
 
 Il en va de même pour une colonne ajoutée à une table existante : enregistrez, et la

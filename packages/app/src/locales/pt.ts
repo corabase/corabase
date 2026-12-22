@@ -65,6 +65,7 @@ export const pt: CorabaseTranslations = {
     no_items: "Sem itens",
     no_entries_found: "Nenhum registo encontrado",
     all_entries_loaded: "Todos os {{count}} registos carregados",
+    all_entries_loaded_one: "{{count}} registo carregado",
     error_loading_data_message: "Erro ao carregar os dados: {{message}}",
     clear_search: "Limpar pesquisa",
     open_time_picker: "Abrir seletor de hora",

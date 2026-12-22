@@ -329,7 +329,7 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
                     disabled={loading}
                     onClick={handleOk}
                     variant="filled">
-                    {t("ok")}
+                    {variant === "unlink" ? t("remove") : t("delete")}
                 </Button>
             </DialogActions>
 

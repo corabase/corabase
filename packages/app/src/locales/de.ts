@@ -60,6 +60,7 @@ export const de: CorabaseTranslations = {
     no_items: "Keine Elemente",
     no_entries_found: "Keine Einträge gefunden",
     all_entries_loaded: "Alle {{count}} Einträge geladen",
+    all_entries_loaded_one: "{{count}} Eintrag geladen",
     error_loading_data_message: "Fehler beim Laden der Daten: {{message}}",
     clear_search: "Suche löschen",
     open_time_picker: "Zeitauswahl öffnen",

@@ -1,5 +1,5 @@
 ---
-sourceHash: c12eece4f159c48d
+sourceHash: 49ceaa202fa0b7a3
 title: Autenticazione
 sidebar_label: Autenticazione
 description: Configura l'autenticazione JWT, i provider OAuth, le email SMTP, la protezione dai bot e la tabella degli utenti sul backend di Corabase.
@@ -134,7 +134,7 @@ genera un avviso all'avvio. `http://localhost` non ne ha bisogno.
 
 | Chiave | Predefinito | |
 |-----|---------|--|
-| `cookieName` | `__rb_refresh` | |
+| `cookieName` | `__rb_refresh` | `cora dev` aggiunge un hash del percorso del progetto, così i progetti su `localhost` mantengono sessioni separate |
 | `domain` | dominio corrente | |
 | `path` | `/` | |
 | `sameSite` | `Lax` | `None` è riservato esclusivamente a frontend realmente cross-site |

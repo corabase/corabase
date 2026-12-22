@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Context } from "hono";
 import { AUTH_FLOW_HEADER, type AuthResponsePayload } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
@@ -5,11 +6,27 @@ import type { CookieAuthConfig } from "./routes";
 import { jwtOf, MAX_COOKIE_AGE_MS } from "./jwt";
 import { identityHeader } from "./identity-headers";
 
+const DEFAULT_COOKIE_NAME = "__rb_refresh";
+
+/**
+ * The cookie's name when the app sets none.
+ *
+ * Under `cora dev` it carries the project's path, hashed. A browser keeps one
+ * cookie jar for every port of `localhost`, so with one name for all, signing
+ * in to a second project replaced the first one's refresh token, and its next
+ * reload showed the sign-in screen.
+ */
+function defaultCookieName(): string {
+    const devProject = process.env.CORABASE_DEV_PROJECT_ROOT;
+    if (!devProject || process.env.NODE_ENV === "production") return DEFAULT_COOKIE_NAME;
+    return `${DEFAULT_COOKIE_NAME}_${createHash("sha256").update(devProject).digest("hex").slice(0, 8)}`;
+}
+
 /**
  * Cookie auth helpers for httpOnly refresh tokens.
  */
 export function getCookieSettings(config: CookieAuthConfig | undefined) {
-    const COOKIE_NAME = config?.cookieName || "__rb_refresh";
+    const COOKIE_NAME = config?.cookieName || defaultCookieName();
     const COOKIE_PATH = config?.path || "/";
     const COOKIE_SAMESITE = config?.sameSite || "Lax";
     const COOKIE_DOMAIN = config?.domain;

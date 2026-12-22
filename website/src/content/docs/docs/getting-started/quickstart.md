@@ -163,7 +163,7 @@ export { products } from "./products";
 Save the file. That is the whole step: `cora dev` regenerates
 `backend/src/schema.generated.ts` and the SDK types in `generated/sdk/` from your
 tables, restarts the backend, and boot creates the new table and its row-level
-security policies — and **Products** appears in the admin panel's navigation,
+security policies. Reload the admin panel and **Products** is in its navigation,
 with a list, a form and filters derived from the columns.
 
 The same is true of a column added to a table you already have: save, and the

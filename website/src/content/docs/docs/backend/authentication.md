@@ -133,7 +133,7 @@ it warns at boot. `http://localhost` does not need it.
 
 | Key | Default | |
 |-----|---------|--|
-| `cookieName` | `__rb_refresh` | |
+| `cookieName` | `__rb_refresh` | `cora dev` adds a hash of the project's path, so projects on `localhost` keep separate sessions |
 | `domain` | current domain | |
 | `path` | `/` | |
 | `sameSite` | `Lax` | `None` is only for a genuinely cross-site frontend |
