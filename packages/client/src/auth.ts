@@ -203,6 +203,14 @@ export interface MfaPendingOptions {
     mfaToken?: string;
 }
 
+/** Sign-ins held back while a sign-out is finished. See `holdSignIns`. */
+interface SignInHold {
+    signal: AbortSignal;
+    release: () => void;
+    /** The `/logout` being answered, which they also wait for. */
+    ending?: Promise<void>;
+}
+
 export function createAuth(transport: Transport, options?: CreateAuthOptions) {
     const opts = options || {};
     const storage = opts.storage || detectStorage();
@@ -306,8 +314,22 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         return { ...flowHeaders, ...headers };
     }
 
-    /** `fetch` for the auth routes: the transport's, carrying {@link flowHeaders}. */
+    /**
+     * `fetch` for the auth routes: the transport's, carrying {@link flowHeaders}.
+     * A request that can set the refresh cookie first waits for the end of a
+     * sign-out being finished (see {@link holdSignIns}).
+     */
     function getFetch(): typeof fetch {
+        const fetchFn = sessionFetch();
+        if (!signInsHeld) return fetchFn;
+        return async (input: RequestInfo | URL, init?: RequestInit) => {
+            if (init?.credentials === "include") await signInsHeld;
+            return fetchFn(input, init);
+        };
+    }
+
+    /** {@link getFetch} for `/refresh` and `/logout`, which nothing holds back. */
+    function sessionFetch(): typeof fetch {
         const fetchFn = transport.fetchFn || globalThis.fetch;
         if (authFlowMode !== "json") return fetchFn;
         return (input: RequestInfo | URL, init?: RequestInit) => fetchFn(input, { ...init, headers: withFlowHeaders(init?.headers) });
@@ -477,6 +499,108 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
             }
         } catch (e) { /* ignore */ }
         return null;
+    }
+
+    /**
+     * Where a cookie-mode sign-out is remembered until the server confirms it.
+     *
+     * The refresh cookie is HttpOnly: only the server's answer to `/logout`
+     * takes it away. A sign-out made offline, or during an outage, left it in
+     * the browser, and the next load restored the session from it. The entry is
+     * written before `/logout` is sent, so closing the page counts too, and
+     * while it is there a refresh does not bring that session back and
+     * `/logout` is sent again (see `requestRefresh`).
+     *
+     * It holds the `sid` of the session signed out of, for the cookie may since
+     * have become another one's: a sign-in through this client clears the
+     * entry, in whichever tab, but one made by a sibling app on a shared
+     * `cookieAuth.domain` cannot reach this storage. Without a storage that
+     * outlives the page there is nothing to remember it in, and a sign-out is
+     * then only as good as the server's answer.
+     */
+    const SIGNED_OUT_KEY = "corabase_signed_out";
+    /** The entry when the session signed out of is not known by name. */
+    const UNNAMED_SESSION = "unknown";
+
+    /** The session a sign-out has yet to be confirmed for, or `null`. */
+    function unconfirmedSignOut(): string | null {
+        if (authFlowMode !== "cookie") return null;
+        try {
+            return storage.getItem(SIGNED_OUT_KEY) || null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function rememberSignOut(): string | null {
+        // A client that restores no session on load has none to hold back.
+        if (authFlowMode !== "cookie" || !persistSession) return null;
+        const signedOut = currentSession
+            ? tokenIdentity(currentSession.accessToken).sid ?? UNNAMED_SESSION
+            : unconfirmedSignOut() ?? UNNAMED_SESSION;
+        try {
+            storage.setItem(SIGNED_OUT_KEY, signedOut);
+        } catch (e) { /* ignore */ }
+        return signedOut;
+    }
+
+    /** Forget the sign-out: any, or only that of the session named. */
+    function forgetSignOut(session?: string | null) {
+        const signedOut = unconfirmedSignOut();
+        if (signedOut === null || (session && signedOut !== session)) return;
+        try {
+            storage.removeItem(SIGNED_OUT_KEY);
+        } catch (e) { /* ignore */ }
+    }
+
+    /** POST /logout. Whether the server confirmed it. */
+    async function endServerSession(signal?: AbortSignal): Promise<boolean> {
+        try {
+            const res = await sessionFetch()(authUrl("/logout"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: refreshTokenBody(),
+                credentials: authFlowMode === "cookie" ? "include" : undefined,
+                ...(signal ? { signal } : {})
+            } as RequestInit);
+            return res.ok;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /** How long finishing an earlier sign-out may hold back a sign-in. */
+    const SIGN_IN_HOLD_MS = 5000;
+    /** Settles once a sign-in may go out. See {@link holdSignIns}. */
+    let signInsHeld: Promise<void> | null = null;
+
+    /**
+     * Hold sign-ins back while an unconfirmed sign-out is finished. The answer
+     * to `/logout` clears the refresh cookie, whichever one the browser holds
+     * by then: landing after a sign-in made on the same load, as on the page
+     * an OAuth provider returns to, it would take the new session's.
+     *
+     * `signal` aborts what they wait for when it takes too long.
+     */
+    function holdSignIns(): SignInHold {
+        const controller = new AbortController();
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        signInsHeld = held;
+        const giveUp = setTimeout(() => {
+            controller.abort();
+            hold.release();
+        }, SIGN_IN_HOLD_MS);
+        unref(giveUp);
+        const hold: SignInHold = {
+            signal: controller.signal,
+            release: () => {
+                clearTimeout(giveUp);
+                if (signInsHeld === held) signInsHeld = null;
+                release();
+            }
+        };
+        return hold;
     }
 
     /**
@@ -783,6 +907,7 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
             );
         }
         sessionEpoch++;
+        forgetSignOut();
         reportFlowMismatch(data.tokens.refreshToken, data.tokens.accessTokenExpiresAt);
         const user: User = mapRawUser(data.user);
         const session: CorabaseSession = {
@@ -1018,17 +1143,10 @@ redirectUri });
         // answers: a refresh landing in between must not be adopted.
         sessionEpoch++;
         const epoch = ++accountEpoch;
-        const fetchFn = getFetch();
-        try {
-            if (authFlowMode === "cookie" || currentSession?.refreshToken) {
-                await fetchFn(authUrl("/logout"), {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: refreshTokenBody(),
-                    credentials: authFlowMode === "cookie" ? "include" : undefined
-                } as RequestInit);
-            }
-        } catch (e) { /* ignore */ }
+        if (authFlowMode === "cookie" || currentSession?.refreshToken) {
+            const signedOut = rememberSignOut();
+            if (await endServerSession() && signedOut) forgetSignOut(signedOut);
+        }
         // Someone signed in while /logout was out: that session is not the one
         // this call was asked to end.
         if (epoch === accountEpoch) endSession();
@@ -1104,8 +1222,10 @@ redirectUri });
         // same session. One started for a session that has since ended answers
         // with nothing of use to the session that replaced it.
         if (inFlightRefresh && inFlightEpoch === sessionEpoch) return inFlightRefresh;
-        const refresh = withRefreshLock(() => doRefreshSession(probe)).finally(() => {
+        const hold = unconfirmedSignOut() === null ? undefined : holdSignIns();
+        const refresh = withRefreshLock(() => doRefreshSession(probe, hold)).finally(() => {
             if (inFlightRefresh === refresh) inFlightRefresh = null;
+            if (hold) void Promise.resolve(hold.ending).then(hold.release);
         });
         inFlightRefresh = refresh;
         inFlightEpoch = sessionEpoch;
@@ -1168,7 +1288,7 @@ redirectUri });
         return sibling;
     }
 
-    async function doRefreshSession(probe: boolean): Promise<CorabaseSession> {
+    async function doRefreshSession(probe: boolean, hold?: SignInHold): Promise<CorabaseSession> {
         const epoch = sessionEpoch;
         try {
             // Inside the refresh lock, so a sibling that held it has finished
@@ -1179,7 +1299,7 @@ redirectUri });
                 if (adopted) return adopted;
             }
             try {
-                return await requestRefresh(epoch, probe);
+                return await requestRefresh(epoch, probe, hold);
             } catch (err) {
                 // Refused as already used: a sibling rotated it while this
                 // request was on the wire (or without taking the lock).
@@ -1189,7 +1309,7 @@ redirectUri });
                     ? siblingSession()
                     : null;
                 if (!late) throw err;
-                return adoptSibling(late) ?? await requestRefresh(epoch, probe);
+                return adoptSibling(late) ?? await requestRefresh(epoch, probe, hold);
             }
         } catch (err) {
             if (epoch !== sessionEpoch) return supersededRefresh();
@@ -1197,7 +1317,33 @@ redirectUri });
         }
     }
 
-    async function requestRefresh(epoch: number, probe: boolean): Promise<CorabaseSession> {
+    /**
+     * Finish a sign-out the server never confirmed, given what a refresh was
+     * answered. Throws when the session the cookie holds is the one signed out
+     * of, or a refused one: `/logout` is sent again for it, and it is not
+     * restored. Any other answer is the caller's to read.
+     */
+    function finishSignOut(signedOut: string, res: Response, accessToken: string | undefined, hold?: SignInHold) {
+        const refused = res.status === 401 || res.status === 403;
+        if (res.status === 204) {
+            forgetSignOut(signedOut);
+            return;
+        }
+        if (!res.ok && !refused) return;
+        const { sid } = tokenIdentity(accessToken);
+        if (res.ok && sid && signedOut !== UNNAMED_SESSION && sid !== signedOut) {
+            // Someone has signed in since, out of this storage's reach.
+            forgetSignOut(signedOut);
+            return;
+        }
+        if (!hold?.signal.aborted) {
+            const ending = endServerSession(hold?.signal).then((ended) => { if (ended) forgetSignOut(signedOut); });
+            if (hold) hold.ending = ending;
+        }
+        throw new CorabaseApiError("This browser was signed out, so there is no session to restore.", { status: 401, code: "NO_SESSION" });
+    }
+
+    async function requestRefresh(epoch: number, probe: boolean, hold?: SignInHold): Promise<CorabaseSession> {
         if (authFlowMode !== "cookie" && !currentSession?.refreshToken) {
             // A `CorabaseClientError`, not a bare `Error`: the SDK documents one
             // class a `catch` block has to check for, and this is raised before
@@ -1208,15 +1354,20 @@ redirectUri });
                 { code: "NOT_SIGNED_IN" }
             );
         }
-        const fetchFn = getFetch();
+        const fetchFn = sessionFetch();
         const res = await fetchFn(authUrl("/refresh"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: refreshTokenBody(probe),
-            credentials: authFlowMode === "cookie" ? "include" : undefined
+            credentials: authFlowMode === "cookie" ? "include" : undefined,
+            ...(hold ? { signal: hold.signal } : {})
         } as RequestInit);
         const body = await res.json().catch(() => ({}));
         if (epoch !== sessionEpoch) return supersededRefresh();
+        // Read now rather than before asking: another tab may have signed in,
+        // or out, meanwhile.
+        const signedOut = unconfirmedSignOut();
+        if (signedOut !== null) finishSignOut(signedOut, res, body.tokens?.accessToken, hold);
         if (res.status === 204) {
             // The server's answer to a probe that presented no refresh token:
             // there is no session here to restore. See `probeSession`.
@@ -2068,9 +2219,11 @@ refreshToken: session.refreshToken };
                 // "Not signed in" is the usual answer — no cookie (a 204, or a
                 // 401 from a server that predates the probe), or a refused
                 // one — and means there is nothing to restore. Only a failure
-                // to reach the server leaves the question open.
+                // to reach the server leaves the question open, unless the
+                // user signed out here and the server has yet to hear of it.
                 const answered = isFatalRefreshError(err) || isMalformedRefreshError(err)
-                    || (err instanceof CorabaseClientError && err.code === "NOT_SIGNED_IN");
+                    || (err instanceof CorabaseClientError && err.code === "NOT_SIGNED_IN")
+                    || unconfirmedSignOut() !== null;
                 settleRestore(answered
                     ? (currentSession ? "restored" : "none")
                     : (currentSession ? "restored" : "unreachable"));

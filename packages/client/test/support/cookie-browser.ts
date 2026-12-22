@@ -84,7 +84,9 @@ export function createCookieBrowser() {
         if (path.startsWith("/auth/") && path !== "/auth/me") browser.auth.push(path.slice("/auth/".length));
         else browser.data.push(`${init?.method ?? "GET"} ${path} as ${session?.uid ?? "nobody"}`);
         if (!browser.online) throw new TypeError("Failed to fetch");
-        await browser.gates.get(path);
+        await Promise.race([browser.gates.get(path), new Promise((_, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        })]);
         if (path === "/auth/login") {
             const body: { email: string } = JSON.parse(String(init?.body));
             return mint(begin(body.email.split("@")[0]));
@@ -126,6 +128,12 @@ export function createCookieBrowser() {
         fetchFn,
         /** A tab, or a reload of one: a new client over the same jar and storage. */
         async load(options: Partial<CreateCorabaseClientOptions> = {}) {
+            const tab = this.open(options);
+            await tab.auth.isInitialized();
+            return tab;
+        },
+        /** The same, before it knows who is signed in. */
+        open(options: Partial<CreateCorabaseClientOptions> = {}) {
             const tab = createCorabaseClient({
                 baseUrl: "http://api.test",
                 realtime: false,
@@ -134,7 +142,6 @@ export function createCookieBrowser() {
                 auth: { authFlowMode: "cookie", storage: browser.storage, ...options.auth }
             });
             tabs.push(tab);
-            await tab.auth.isInitialized();
             return tab;
         },
         close: () => { for (const tab of tabs.splice(0)) tab.close(); }
