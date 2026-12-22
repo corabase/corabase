@@ -43,9 +43,9 @@ import {
     Tooltip,
     Typography,
     VirtualTable,
-    VirtualTableColumn,
-    XIcon
+    VirtualTableColumn
 } from "@corabase/ui";
+import { ClosableTab } from "../ClosableTab";
 
 import { useApiBase, useApiConfig, useCorabaseContext, useSnackbarController, ConfirmationDialog, ErrorView, useTranslation } from "@corabase/app";
 import { isArrayValue, isRecordValue, readStoredJson, readStoredString, writeStoredJson, writeStoredString } from "@corabase/utils";
@@ -828,8 +828,7 @@ role: connection.role });
         onDraftConsumed?.();
     }, [incomingDraft, onDraftConsumed, handleAddTab]);
 
-    const handleCloseTab = (id: string, e: React.MouseEvent) => {
-        e.stopPropagation();
+    const handleCloseTab = (id: string) => {
         if (tabs.length === 1) return;
 
         const tabIndex = tabs.findIndex(t => t.id === id);
@@ -1675,32 +1674,15 @@ id: String(ra.entityId) })}
                                 <div className="flex items-center no-scrollbar overflow-x-auto min-w-0">
                                     <Tabs value={activeTabId} onValueChange={handleTabChange} variant="boxy" className="w-[unset] flex-shrink-0">
                                         {tabs.map(tab => (
-                                            <Tab key={tab.id} value={tab.id} className="flex items-center justify-between group max-w-[200px]">
-                                                <TerminalIcon size={iconSize.smallest} className="text-blue-500 mr-1.5 flex-shrink-0"/>
-                                                <span className="truncate">{tab.name}</span>
-                                                {tabs.length > 1 && (
-                                                    // A span, not an `IconButton`: `Tab` is a Radix
-                                                    // `TabsTrigger`, which is itself a `<button>`, and
-                                                    // React refuses the nesting — "`<button>` cannot be
-                                                    // a descendant of `<button>`. This will cause a
-                                                    // hydration error" on every second tab opened.
-                                                    //
-                                                    // `tabIndex={-1}` keeps the tab strip at one stop
-                                                    // per tab rather than two; the label is here so the
-                                                    // control is at least named, which the icon-only
-                                                    // button never was.
-                                                    <span
-                                                        role="button"
-                                                        tabIndex={-1}
-                                                        aria-label={t("studio_sql_close_tab")}
-                                                        title={t("studio_sql_close_tab")}
-                                                        onClick={(e) => handleCloseTab(tab.id, e)}
-                                                        className="ml-1 p-0.5 rounded inline-flex items-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100 hover:text-red-500 transition-opacity cursor-pointer"
-                                                    >
-                                                        <XIcon size={iconSize.smallest}/>
-                                                    </span>
-                                                )}
-                                            </Tab>
+                                            <ClosableTab
+                                                key={tab.id}
+                                                value={tab.id}
+                                                active={tab.id === activeTabId}
+                                                icon={<TerminalIcon size={iconSize.smallest} className="text-blue-500 mr-1.5 flex-shrink-0"/>}
+                                                name={tab.name}
+                                                closeLabel={t("studio_sql_close_tab")}
+                                                onClose={tabs.length > 1 ? () => handleCloseTab(tab.id) : undefined}
+                                            />
                                         ))}
                                     </Tabs>
                                     <IconButton

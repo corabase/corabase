@@ -140,3 +140,20 @@ return { data: [{ id: 7, title: "Hello" }] };
         expect(offersRowActions()).toBe(false);
     });
 });
+
+describe("the JS editor's tab strip", () => {
+    // The close button was a `span` inside the tab, out of the keyboard's reach.
+    it("closes the open tab with a button beside it, and goes on to the tab that opens", async () => {
+        localStorage.clear();
+        render(<JSEditor/>);
+        fireEvent.click(await screen.findByRole("button", { name: "new_tab" }));
+        const [close, ...others] = screen.getAllByRole("button", { name: /^close_tab / }).filter(button => button.tabIndex === 0);
+        expect(others).toHaveLength(0);
+        expect(close.closest("[role=tab]")).toBeNull();
+
+        fireEvent.click(close);
+        expect(screen.queryByRole("button", { name: /^close_tab / })).toBeNull();
+        expect(document.activeElement?.getAttribute("role")).toBe("tab");
+        expect(document.activeElement?.getAttribute("aria-selected")).toBe("true");
+    });
+});

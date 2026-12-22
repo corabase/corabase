@@ -31,9 +31,9 @@ import {
     Tooltip,
     Typography,
     VirtualTable,
-    VirtualTableColumn,
-    XIcon
+    VirtualTableColumn
 } from "@corabase/ui";
+import { ClosableTab } from "../ClosableTab";
 import { useStudioUrlController, useStudioCollectionRegistry, useStudioSidePanelController, useStudioCapabilities, useTableDescriptors } from "@corabase/app";
 import { useCorabaseContext, useCorabaseClient, useSnackbarController, useApiConfig, useTranslation, useModeController, ErrorView, SelectableUser, IconForView } from "@corabase/app";
 
@@ -803,22 +803,15 @@ message: t("studio_sql_markdown_copy_failed") });
                                     <div className="flex items-center no-scrollbar overflow-x-auto min-w-0">
                                         <Tabs value={activeTabId} onValueChange={setActiveTabId} variant="boxy" className="w-[unset] flex-shrink-0">
                                             {tabs.map(tab => (
-                                                <Tab key={tab.id} value={tab.id} className="flex items-center justify-between group max-w-[200px]">
-                                                    <TerminalIcon size={iconSize.smallest} className="text-amber-500 mr-1.5 flex-shrink-0"/>
-                                                    <span className="truncate">{tab.name}</span>
-                                                    {tabs.length > 1 && (
-                                                        <span
-                                                            role="button"
-                                                            tabIndex={-1}
-                                                            aria-label={t("close_tab")}
-                                                            title={t("close_tab")}
-                                                            onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}
-                                                            className="ml-1 p-0.5 rounded inline-flex items-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100 hover:text-red-500 transition-opacity cursor-pointer"
-                                                        >
-                                                            <XIcon size={iconSize.smallest}/>
-                                                        </span>
-                                                    )}
-                                                </Tab>
+                                                <ClosableTab
+                                                    key={tab.id}
+                                                    value={tab.id}
+                                                    active={tab.id === activeTabId}
+                                                    icon={<TerminalIcon size={iconSize.smallest} className="text-amber-500 mr-1.5 flex-shrink-0"/>}
+                                                    name={tab.name}
+                                                    closeLabel={t("close_tab")}
+                                                    onClose={tabs.length > 1 ? () => closeTab(tab.id) : undefined}
+                                                />
                                             ))}
                                         </Tabs>
                                         <IconButton aria-label={t("new_tab")}
