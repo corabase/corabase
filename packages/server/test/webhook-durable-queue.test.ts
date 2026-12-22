@@ -192,17 +192,15 @@ describe("without a queue", () => {
 });
 
 describe("running a queued delivery", () => {
-    it("drops a job whose webhook has since been deleted or disabled", async () => {
+    it("refuses a job whose webhook has since been deleted, rather than calling it sent", async () => {
         const dispatcher = new WebhookDispatcher({});
         dispatcher.setWebhooks([]);
 
-        // Not a throw: the operator's most recent instruction is that this
-        // endpoint should not be called, so retrying it would be wrong.
         await expect(dispatcher.deliverQueuedJob({
             webhookId: "gone",
             event: "INSERT",
             payload: { type: "INSERT" }
-        })).resolves.toBeUndefined();
+        })).rejects.toThrow("No webhook \"gone\"");
     });
 
     it("throws on a retryable failure, so the queue schedules the retry", async () => {

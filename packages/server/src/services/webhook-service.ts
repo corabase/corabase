@@ -7,7 +7,7 @@ import { logger } from "../utils/logger";
 import { timerDelay } from "../utils/timer-delay";
 import { currentAmbientTransaction } from "../db/ambient-transaction";
 import type { JobQueueClient } from "../jobs/types";
-import { PermanentJobError, RetryJobError } from "../jobs/job-queue";
+import { JobNotMineError, PermanentJobError, RetryJobError } from "../jobs/job-queue";
 
 /**
  * The task name a queued webhook delivery is stored under.
@@ -189,6 +189,12 @@ const QUEUED_RETRY_DELAYS_MS = [
 const QUEUED_MAX_ATTEMPTS = QUEUED_RETRY_DELAYS_MS.length + 1;
 
 /**
+ * Attempts at a delivery whose webhook nobody knows, about a quarter of an
+ * hour: a deploy that adds a webhook is over by then, and after that it was deleted.
+ */
+const UNKNOWN_WEBHOOK_ATTEMPTS = 5;
+
+/**
  * The wait after `attempt`, a fifth longer at most: deliveries that failed
  * together do not come back together. Never shorter, which would eat into the day.
  */
@@ -214,6 +220,8 @@ const MAX_QUEUED_DELIVERIES_PER_WEBHOOK = 10_000;
 
 export class WebhookDispatcher {
     private webhooks: WebhookConfig[] = [];
+    /** The ids it was given switched off: its own, though nothing is sent to them. */
+    private disabled = new Set<string>();
     /** Attempts per in-process delivery, the first included. */
     private maxRetries = 3;
     /**
@@ -241,6 +249,7 @@ export class WebhookDispatcher {
     /** Register webhooks to watch */
     setWebhooks(webhooks: WebhookConfig[]): void {
         this.webhooks = webhooks.filter(w => w.enabled);
+        this.disabled = new Set(webhooks.filter(w => !w.enabled).map(w => w.id));
     }
 
     /**
@@ -444,8 +453,13 @@ export class WebhookDispatcher {
      *
      * `reload` is asked to read the webhooks again when this one is not among
      * them: the process that queued the delivery may know a webhook this one
-     * has not heard of yet, and dropping it would record as sent what never
-     * was.
+     * has not heard of yet.
+     *
+     * A webhook this dispatcher still does not know may be another's — the
+     * application's own and the one behind Studio's webhooks share the task —
+     * so the queue asks the handler this one was registered over. When nobody
+     * knows it the job is retried for a few minutes, then left `failed`: it is
+     * never recorded as sent.
      */
     async deliverQueuedJob(
         job: QueuedWebhookDelivery,
@@ -459,11 +473,16 @@ export class WebhookDispatcher {
             webhook = find();
         }
         if (!webhook) {
-            // Deleted or disabled between the enqueue and now. Not an error:
-            // the operator's most recent instruction is that this endpoint
-            // should not be called.
-            logger.warn(`[webhooks] Dropping a queued delivery for unknown or disabled webhook "${job.webhookId}"`);
-            return;
+            // The operator's most recent instruction is that this endpoint
+            // should not be called, so there is nothing to wait for.
+            if (this.disabled.has(job.webhookId)) {
+                throw new PermanentJobError(`Webhook "${job.webhookId}" is disabled, so this delivery was not sent`);
+            }
+            const message = `No webhook "${job.webhookId}" is registered in this process, so this delivery was not sent`;
+            const attempt = context?.attempt ?? UNKNOWN_WEBHOOK_ATTEMPTS;
+            throw new JobNotMineError(attempt < UNKNOWN_WEBHOOK_ATTEMPTS
+                ? new RetryJobError(message, queuedRetryDelay(attempt))
+                : new PermanentJobError(message));
         }
 
         const deliveryId = job.deliveryId ?? context?.id ?? randomUUID();

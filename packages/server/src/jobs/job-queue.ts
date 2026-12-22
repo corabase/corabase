@@ -3,7 +3,7 @@ import { logger } from "../utils/logger.js";
 import { timerDelay } from "../utils/timer-delay.js";
 import { currentAmbientTransaction } from "../db/ambient-transaction.js";
 import type { JobClaim, JobStore } from "./job-store.js";
-import type { EnqueueOptions, JobHandler, JobQueueClient, JobQueueOptions, JobRecord } from "./types.js";
+import type { EnqueueOptions, JobContext, JobHandler, JobQueueClient, JobQueueOptions, JobRecord } from "./types.js";
 
 /**
  * The worker: claim, run, record, repeat.
@@ -109,6 +109,19 @@ export class RetryJobError extends Error {
     }
 }
 
+/**
+ * Thrown by a handler of ours for a job another handler of the same task may
+ * know — a delivery of a webhook that a second dispatcher registered. The
+ * handler it was registered over is asked next; when there is none left,
+ * `otherwise` is how the attempt failed.
+ */
+export class JobNotMineError extends Error {
+    constructor(readonly otherwise: Error) {
+        super(otherwise.message);
+        this.name = "JobNotMineError";
+    }
+}
+
 export interface JobQueue extends JobQueueClient {
     start(): void;
     /**
@@ -147,9 +160,26 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
 
     // A task's payload is whatever was enqueued under its name, so the map erases
     // each handler's `P`: the one place a stored handler is widened to `unknown`.
-    const handlers = new Map<string, JobHandler<unknown>>();
+    // Newest first: it runs the task, and those it was registered over get only
+    // the jobs it hands on with a `JobNotMineError`.
+    const handlers = new Map<string, readonly JobHandler<unknown>[]>();
     for (const [task, handler] of Object.entries(options.tasks ?? {})) {
-        handlers.set(task, handler as JobHandler<unknown>);
+        handlers.set(task, [handler as JobHandler<unknown>]);
+    }
+
+    /** Run a job with the first of its task's handlers that knows it. */
+    async function handle(taskHandlers: readonly JobHandler<unknown>[], context: JobContext): Promise<void> {
+        let unknown: JobNotMineError | undefined;
+        for (const handler of taskHandlers) {
+            try {
+                await handler(context);
+                return;
+            } catch (error) {
+                if (!(error instanceof JobNotMineError)) throw error;
+                unknown = error;
+            }
+        }
+        throw unknown?.otherwise ?? new Error(`No handler registered for task "${context.task}"`);
     }
 
     // Identifies this process in `locked_by`: "which pod had it when it
@@ -249,10 +279,10 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
     }
 
     async function runJob(job: JobRecord): Promise<void> {
-        const handler = handlers.get(job.task);
+        const taskHandlers = handlers.get(job.task);
         const claim: JobClaim = { workerId, attempt: job.attempts };
 
-        if (!handler) {
+        if (!taskHandlers) {
             // Only reachable through a store that ignores the `tasks` filter on
             // `claim` — the one that ships never hands this worker a task it
             // has no handler for. Give the row back for a peer that has one.
@@ -270,7 +300,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         const releaseClaim = keepClaim(job, claim);
         let failure: { error: unknown } | undefined;
         try {
-            failure = await attempt(job, handler);
+            failure = await attempt(job, taskHandlers);
             if (failure) await recordFailure(job, claim, failure.error);
             else await record(job, () => store.complete(job.id, claim));
         } catch (error) {
@@ -285,11 +315,11 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
     }
 
     /** Run a job's handler under its deadline. Resolves with how it failed, or nothing. */
-    async function attempt(job: JobRecord, handler: JobHandler<unknown>): Promise<{ error: unknown } | undefined> {
+    async function attempt(job: JobRecord, taskHandlers: readonly JobHandler<unknown>[]): Promise<{ error: unknown } | undefined> {
         const controller = new AbortController();
         let deadline: NodeJS.Timeout | undefined;
         try {
-            const run = Promise.resolve().then(() => handler({
+            const run = Promise.resolve().then(() => handle(taskHandlers, {
                 id: job.id,
                 task: job.task,
                 payload: job.payload,
@@ -654,7 +684,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
             if (handlers.has(task)) {
                 logger.warn(`[jobs] Task "${task}" was already registered; the later handler wins`);
             }
-            handlers.set(task, handler as JobHandler<unknown>);
+            handlers.set(task, [handler as JobHandler<unknown>, ...handlers.get(task) ?? []]);
             // The store was asked about the tasks known then.
             askAgainAt = -Infinity;
         },
