@@ -139,4 +139,13 @@ describe("a relation picker whose list failed to load", () => {
         expect(screen.getByRole("alert").textContent).toBe("error_loading_data_message:503 upstream");
         expect(screen.queryByText("No Companies yet.")).toBeNull();
     });
+
+    it("says so above the options of the read before it, when a search fails", () => {
+        list.items = [option("1"), option("2")];
+        list.error = new Error("503 upstream");
+        render(<RelationSelector relation={relation} value={[]}/>);
+        openList();
+        expect(screen.getByRole("alert").textContent).toBe("error_loading_data_message:503 upstream");
+        expect(screen.queryByText("option 1")).not.toBeNull();
+    });
 });

@@ -987,6 +987,15 @@ relation } as RelationItem;
                                     )}
                                 </div>
                                 <Separator orientation="horizontal" className="my-0"/>
+                                {/* Above the scrolling list: after a search or a
+                                    next page that failed, the options of the read
+                                    before it are still listed below. */}
+                                {!isLoading && listError && (
+                                    <div role="alert"
+                                        className="px-4 py-3 text-center text-text-secondary dark:text-text-secondary-dark">
+                                        {t("error_loading_data_message", { message: listError.message })}
+                                    </div>
+                                )}
                                 <CommandPrimitive.List
                                     ref={scrollContainerRef}
                                     className="min-h-0"
@@ -1007,12 +1016,6 @@ relation } as RelationItem;
                                         fix for each is the opposite: clear the search, or
                                         go and create the first row. With the fetch done,
                                         the search string is what tells them apart. */}
-                                    {!isLoading && availableItems.length === 0 && listError && (
-                                        <div role="alert"
-                                            className="px-4 py-6 text-center text-text-secondary dark:text-text-secondary-dark">
-                                            {t("error_loading_data_message", { message: listError.message })}
-                                        </div>
-                                    )}
                                     {!isLoading && availableItems.length === 0 && !listError && (
                                         <CommandPrimitive.Empty
                                             className="px-4 py-6 text-center text-text-secondary dark:text-text-secondary-dark">
