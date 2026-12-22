@@ -9,10 +9,11 @@
  * out, the non-provisioning boot's refusal and `cora doctor --database` all ask
  * the same question, so all three missed them.
  */
-import { afterEach, describe, expect, it } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
 import { withheldTablesIn } from "@corabase/common";
-import { ensureAppRole, findExposedInternalTables, type RawSqlRunner } from "../src/security/rls-enforcement";
+import { logger } from "@corabase/server";
+import { ensureAppRole, ensureAppRoleGrants, findExposedInternalTables, type RawSqlRunner } from "../src/security/rls-enforcement";
 import { preflightDatabase } from "../src/security/database-preflight";
 import { cliRlsSettings } from "../src/security/rls-settings";
 
@@ -54,6 +55,34 @@ describe("framework tables an older release left open", () => {
         // The project's own table of the same name is untouched.
         const [own] = await run("SELECT has_table_privilege('cora_user', 'public.webhooks', 'SELECT') AS ok");
         expect(own.ok).toBe(true);
+    });
+
+    it("are named, with the SQL, when the connection may not take the grant back", async () => {
+        const { run, pg } = await openedDatabase();
+        // A role that holds the tables without owning them: Postgres answers
+        // its REVOKE with a warning and changes nothing.
+        await pg.exec(`
+            CREATE ROLE few_rights;
+            GRANT cora_user TO few_rights;
+            GRANT USAGE, CREATE ON SCHEMA public, cora TO few_rights;
+            GRANT ALL ON ALL TABLES IN SCHEMA cora TO few_rights;
+            SET ROLE few_rights;
+        `);
+        const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+        try {
+            await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+            const said = warn.mock.calls.map(([message]) => String(message)).join("\n");
+            expect(said).toContain('REVOKE ALL ON "cora"."webhooks" FROM cora_user;');
+
+            await pg.exec("RESET ROLE");
+            await pg.exec(said.split("\n").filter(line => line.trim().startsWith("REVOKE")).join("\n"));
+            expect(await heldInCora(run)).toEqual([]);
+            warn.mockClear();
+            await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+            expect(warn).not.toHaveBeenCalled();
+        } finally {
+            warn.mockRestore();
+        }
     });
 
     it("are what a boot that provisions nothing refuses on", async () => {

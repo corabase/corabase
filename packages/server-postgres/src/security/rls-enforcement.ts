@@ -1642,14 +1642,28 @@ export async function ensureAppRoleGrants(run: RawSqlRunner, schemas: string[], 
         // for the boot that creates them for the first time.
         if (state.internalGranted.length === 0) continue;
         if (options.declaredTablesUnknown && schema !== CORABASE_SCHEMA) continue;
+        const refused = new Set<string>();
         await revokeInternalTableAccess(async (text) => { await run(text); }, schema, {
             tables: state.internalGranted,
-            onError: (table, error) => logger.warn(
-                `🔐 [rls] Could not revoke "${role}" access to "${schema}"."${table}" — ` +
-                "it stays reachable by authenticated requests: " +
-                (error instanceof Error ? error.message : String(error))
-            )
+            onError: (table, error) => {
+                refused.add(`${schema}.${table}`);
+                logger.warn(
+                    `🔐 [rls] Could not revoke "${role}" access to "${schema}"."${table}" — ` +
+                    "it stays reachable by authenticated requests: " +
+                    (error instanceof Error ? error.message : String(error))
+                );
+            }
         });
+        // Postgres answers a REVOKE by a role that neither owns the table nor
+        // made the grant with a warning, and changes nothing.
+        const open = (await findExposedInternalTables(run, [schema], role, declared)).filter(table => !refused.has(table));
+        if (open.length > 0) {
+            logger.warn(
+                `🔐 [rls] "${role}" can still read or write framework tables, because this connection does not own them: ` +
+                `${open.join(", ")}. Run this as their owner or a superuser:\n` +
+                open.map(table => `  REVOKE ALL ON ${quoteIdent(schema)}.${quoteIdent(table.slice(schema.length + 1))} FROM ${role};`).join("\n")
+            );
+        }
     }
 }
 
