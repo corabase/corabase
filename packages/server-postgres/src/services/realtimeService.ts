@@ -1647,11 +1647,9 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             // Early validation: ensure the requested collection exists in the registry
             const served = this.registry.tableAt(request.path);
             if (!served) {
-                // The tables there are go to the log only: the caller may be
-                // anonymous, and no other door tells them.
                 const registered = this.registry.tables().map(table => table.slug).join(", ");
-                const msg = `Table not found: '${request.path}'.`;
-                logger.error(`[RealtimeService] ${msg} Registered: [${registered}]`);
+                const msg = `Table not found: '${request.path}'. Registered: [${registered}]`;
+                logger.error(`[RealtimeService] ${msg}`);
                 this.sendError(clientId, msg, subscriptionId, undefined, undefined, "TABLE_NOT_FOUND");
                 return;
             }
@@ -1826,11 +1824,9 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             // Early validation: ensure the requested collection exists in the registry
             const served = this.registry.tableAt(request.path);
             if (!served) {
-                // The tables there are go to the log only: the caller may be
-                // anonymous, and no other door tells them.
                 const registered = this.registry.tables().map(table => table.slug).join(", ");
-                const msg = `Table not found: '${request.path}'.`;
-                logger.error(`[RealtimeService] ${msg} Registered: [${registered}]`);
+                const msg = `Table not found: '${request.path}'. Registered: [${registered}]`;
+                logger.error(`[RealtimeService] ${msg}`);
                 this.sendError(clientId, msg, subscriptionId, undefined, undefined, "TABLE_NOT_FOUND");
                 return;
             }
