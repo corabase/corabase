@@ -298,6 +298,7 @@ export const de: CorabaseTranslations = {
     filter_for_null_values: "Nach Nullwerten filtern",
     value_updated_elsewhere: "Dieser Wert wurde anderswo aktualisiert",
     entity_deleted_elsewhere: "Dieser Datensatz wurde an anderer Stelle gelöscht. Was hier steht, ist nicht gespeichert; speichere es als neuen Datensatz, um es zu behalten.",
+    saved_app_left: "Diese App wollte eine andere Seite öffnen und wurde deshalb geschlossen.",
     save_as_new: "Als neu speichern",
     add_property: "Eigenschaft hinzufügen",
     edit_name: "Bearbeiten {{name}}",

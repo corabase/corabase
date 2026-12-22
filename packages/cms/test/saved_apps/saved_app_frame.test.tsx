@@ -12,11 +12,14 @@
  * - A message from any window but the frame's is ignored.
  * - Every call is the app's (`forApp`), and a call to a saved-app tool, or
  *   naming a table the app did not declare, is refused without being sent.
+ * - The app's document sits in a document whose policy lets its frame load no
+ *   address, so it cannot carry rows away by navigating; once the frame has
+ *   loaded anything else, no message of its is answered or sent.
  */
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
-import { act, render } from "@testing-library/react";
-import { SavedAppFrame, sandboxedViewDocument } from "../../src/saved_apps/saved_app_frame";
+import { act, fireEvent, render } from "@testing-library/react";
+import { SavedAppFrame, hostDocument, sandboxedViewDocument } from "../../src/saved_apps/saved_app_frame";
 import type { AdminAppsClient, AdminToolResult } from "../../src/saved_apps/admin_apps_client";
 
 const OPENED: AdminToolResult = { content: [{ type: "text", text: "{}" }], structuredContent: { tables: ["orders"], view: { version: 1 } } };
@@ -95,5 +98,102 @@ describe("SavedAppFrame", () => {
         expect(posted[4]).toMatchObject({ id: 5, error: { message: "A saved app cannot call save_app." } });
         expect(callTool).not.toHaveBeenCalledWith("query_table", { table: "secrets" });
         expect(callTool).not.toHaveBeenCalledWith("save_app", expect.anything());
+    });
+
+    /** The frame of an opened app, and a way to speak as its window. */
+    async function openedApp() {
+        const { client, callTool } = fakeClient();
+        const { container, queryByRole } = render(<SavedAppFrame client={client} appId="a1"/>);
+        await flush();
+        const iframe = container.querySelector("iframe");
+        const source = iframe?.contentWindow;
+        if (!iframe || !source) throw new Error("no frame");
+        const ask = () => act(async () => {
+            window.dispatchEvent(new MessageEvent("message", {
+                data: { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "query_table", arguments: { table: "orders" } } },
+                source
+            }));
+            await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        const asked = () => callTool.mock.calls.filter(([name]) => name === "query_table").length;
+        return { container, queryByRole, iframe, source, ask, asked };
+    }
+
+    it("closes the app, and relays nothing more, when its frame left the document it was given", async () => {
+        const { container, queryByRole, source, ask, asked } = await openedApp();
+        await ask();
+        expect(asked()).toBe(1);
+
+        await act(async () => {
+            window.dispatchEvent(new MessageEvent("message", { data: { jsonrpc: "2.0", method: "corabase/frame-left" }, source }));
+        });
+        await ask();
+        expect(asked()).toBe(1);
+        expect(container.querySelector("iframe")).toBeNull();
+        expect(queryByRole("alert")).not.toBeNull();
+    });
+
+    it("does the same when the frame it holds itself loads a second document", async () => {
+        // jsdom loads the frame once on its own: our document.
+        const { container, iframe, ask, asked } = await openedApp();
+        await ask();
+        expect(asked()).toBe(1);
+        fireEvent.load(iframe);
+        await ask();
+        expect(asked()).toBe(1);
+        expect(container.querySelector("iframe")).toBeNull();
+    });
+});
+
+describe("hostDocument", () => {
+    const VIEW = "<html><head><title>a \"b\" &amp; c</title></head><body>&lt;i&gt;</body></html>";
+    const parsed = () => new DOMParser().parseFromString(hostDocument(VIEW), "text/html");
+
+    it("holds the app's document, unchanged, in a frame its own policy allows no address", () => {
+        const host = parsed();
+        const policy = host.querySelector("meta[http-equiv='Content-Security-Policy']")?.getAttribute("content");
+        expect(policy).toContain("frame-src 'none'");
+        const app = host.querySelector("iframe");
+        expect(app?.getAttribute("srcdoc")).toBe(VIEW);
+        expect(app?.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
+    });
+
+    it("passes messages on between the page and the app, until the app's frame loads a second time", async () => {
+        const parent = Object.getOwnPropertyDescriptor(window, "parent");
+        const panel = document.createElement("iframe");
+        const app = document.createElement("iframe");
+        document.body.replaceChildren(app, panel);
+        const panelWindow = panel.contentWindow;
+        const appWindow = app.contentWindow;
+        if (!panelWindow || !appWindow) throw new Error("no windows");
+        const toPage = jest.spyOn(panelWindow, "postMessage").mockImplementation(() => undefined);
+        const toApp = jest.spyOn(appWindow, "postMessage").mockImplementation(() => undefined);
+        // jsdom loads both frames itself; the relay counts from here.
+        await flush();
+        Object.defineProperty(window, "parent", { configurable: true, value: panelWindow });
+        try {
+            const script = document.createElement("script");
+            script.textContent = parsed().querySelector("script")?.textContent ?? "";
+            document.head.append(script);
+            const say = (data: unknown, source: Window) => window.dispatchEvent(new MessageEvent("message", { data, source }));
+
+            app.dispatchEvent(new Event("load"));
+            say("from the app", appWindow);
+            expect(toPage.mock.calls).toEqual([["from the app", "*"]]);
+            say("from the page", panelWindow);
+            expect(toApp.mock.calls).toEqual([["from the page", "*"]]);
+            say("from anyone else", window);
+            expect(toPage).toHaveBeenCalledTimes(1);
+            expect(toApp).toHaveBeenCalledTimes(1);
+
+            app.dispatchEvent(new Event("load"));
+            expect(toPage).toHaveBeenLastCalledWith({ jsonrpc: "2.0", method: "corabase/frame-left" }, "*");
+            say("after it left", appWindow);
+            say("rows for it", panelWindow);
+            expect(toPage).toHaveBeenCalledTimes(2);
+            expect(toApp).toHaveBeenCalledTimes(1);
+        } finally {
+            if (parent) Object.defineProperty(window, "parent", parent);
+        }
     });
 });

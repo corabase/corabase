@@ -10,12 +10,21 @@
  * code someone else wrote can do nothing the viewer could not, and cannot
  * send their session anywhere.
  *
+ * Its own policy does not stop it navigating itself, and an address can carry
+ * the rows it read. A frame's navigations are its parent's policy to refuse,
+ * so the app's document sits one frame down, in a document of ours that
+ * allows no frame an address and passes the messages on ({@link hostDocument}).
+ * An app that tries to leave its document is closed, and nothing the frame
+ * says afterwards is answered. WebRTC is the one way out no policy closes:
+ * browsers apply none to it.
+ *
  * Nor anything outside the app itself: every call names the app
  * (`client.forApp`), and the server confines that session to the tables the
  * app declared. This page refuses the rest before it is sent: a call to a
  * tool that manages saved apps, or one naming a table the app did not declare.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "@corabase/app";
 import { Alert, CircularProgress, Typography } from "@corabase/ui";
 import { isRecord, toolText, type AdminAppsClient, type AdminToolResult } from "./admin_apps_client";
 
@@ -28,6 +37,12 @@ const LEGACY_VIEW_URI = "ui://rebase/app.html";
 /** No network, no frames, no forms posted anywhere: only the document's own inline code and data. */
 const FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
     + "font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+
+/** What the app may do: run its code and submit its own forms. No origin, no popups, no reach above its frame. */
+const SANDBOX = "allow-scripts allow-forms";
+
+/** {@link hostDocument}'s word that the app's frame loaded something other than the document it was given. */
+const FRAME_LEFT = "corabase/frame-left";
 
 /** Tools an app's code never calls through this page: they manage saved apps, not the app's data. */
 const NOT_RELAYED = new Set(["save_app", "delete_app", "list_apps", "open_app"]);
@@ -45,19 +60,53 @@ export function sandboxedViewDocument(html: string): string {
     return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => `${match}${meta}`) : `${meta}${html}`;
 }
 
+/**
+ * The document between this page and the app's: the app's in a frame that may
+ * load no address, since the frame's parent carries the policy (`frame-src
+ * 'none'` in {@link FRAME_POLICY}), and a relay for the messages of the two
+ * sides. The app's frame loads once; a second load is not our document, so
+ * the relay ends there for good and says so.
+ */
+export function hostDocument(view: string): string {
+    const srcdoc = view.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}">`
+        + "<style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0}</style>"
+        + `<script>
+let loads = 0;
+const app = () => document.querySelector("iframe")?.contentWindow;
+document.addEventListener("load", event => {
+    if (event.target instanceof HTMLIFrameElement && ++loads === 2) parent.postMessage({ jsonrpc: "2.0", method: "${FRAME_LEFT}" }, "*");
+}, true);
+addEventListener("message", event => {
+    if (loads > 1 || !event.source) return;
+    if (event.source === app()) parent.postMessage(event.data, "*");
+    else if (event.source === parent) app()?.postMessage(event.data, "*");
+});
+</script></head><body><iframe title="Saved app" sandbox="${SANDBOX}" srcdoc="${srcdoc}"></iframe></body></html>`;
+}
+
 export function SavedAppFrame({ client: panelClient, appId }: { client: AdminAppsClient; appId: string }) {
     // Every call this frame makes, its own open_app included, is the app's.
     const client = useMemo(() => panelClient.forApp(appId), [panelClient, appId]);
+    const { t } = useTranslation();
     const frame = useRef<HTMLIFrameElement>(null);
+    /** How often the frame loaded: once is our document. */
+    const loads = useRef(0);
     const [document, setDocument] = useState<string>();
     const [opened, setOpened] = useState<AdminToolResult>();
     const [error, setError] = useState<string>();
+    /** The frame no longer holds the app's document: it is closed, and its messages go unanswered. */
+    const [left, setLeft] = useState(false);
     const [height, setHeight] = useState(640);
 
     // The view, and the app as open_app answers it.
     useEffect(() => {
         let cancelled = false;
         setError(undefined);
+        setLeft(false);
+        setDocument(undefined);
+        setOpened(undefined);
+        loads.current = 0;
         Promise.all([
             client.request("resources/read", { uri: VIEW_URI })
                 .catch(() => client.request("resources/read", { uri: LEGACY_VIEW_URI })),
@@ -69,7 +118,7 @@ export function SavedAppFrame({ client: panelClient, appId }: { client: AdminApp
             if (typeof html !== "string") throw new Error("This backend serves no app view.");
             if (result.isError) throw new Error(toolText(result) ?? "The app could not be opened.");
             setOpened(result);
-            setDocument(sandboxedViewDocument(html));
+            setDocument(hostDocument(sandboxedViewDocument(html)));
         }).catch((reason: unknown) => {
             if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason));
         });
@@ -80,7 +129,7 @@ export function SavedAppFrame({ client: panelClient, appId }: { client: AdminApp
 
     // The host's half of the MCP Apps protocol, for the one frame.
     useEffect(() => {
-        if (!opened) return;
+        if (!opened || left) return;
         const target = () => frame.current?.contentWindow ?? null;
         const send = (message: Record<string, unknown>) => target()?.postMessage({ jsonrpc: "2.0", ...message }, "*");
         const theme = () => window.document.documentElement.classList.contains("dark") ? "dark" : "light";
@@ -97,6 +146,9 @@ export function SavedAppFrame({ client: panelClient, appId }: { client: AdminApp
             const refuse = (text: string) => id !== undefined && send({ id, error: { code: -32000, message: text } });
 
             switch (message.method) {
+                case FRAME_LEFT:
+                    setLeft(true);
+                    return;
                 case "ui/initialize":
                     answer({
                         protocolVersion: params.protocolVersion,
@@ -138,9 +190,10 @@ export function SavedAppFrame({ client: panelClient, appId }: { client: AdminApp
         };
         window.addEventListener("message", receive);
         return () => window.removeEventListener("message", receive);
-    }, [opened, client]);
+    }, [opened, client, left]);
 
     if (error) return <Alert color="error" size="small">{error}</Alert>;
+    if (left) return <Alert color="warning" size="small">{t("saved_app_left")}</Alert>;
     if (!document) {
         return (
             <div className="flex items-center gap-2 p-4">
@@ -153,8 +206,12 @@ export function SavedAppFrame({ client: panelClient, appId }: { client: AdminApp
         <iframe
             ref={frame}
             title="Saved app"
-            sandbox="allow-scripts allow-forms"
+            sandbox={SANDBOX}
             srcDoc={document}
+            onLoad={() => {
+                loads.current += 1;
+                if (loads.current > 1) setLeft(true);
+            }}
             className="w-full rounded-xl border-0"
             style={{ height }}
         />
