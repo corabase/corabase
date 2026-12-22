@@ -158,7 +158,7 @@ describe("A database instrumented by an older version (E2E)", () => {
         }
     }
 
-    /** Both channels: the trigger functions announce every change on each. */
+    /** Today's channel and the one before the rename: only an old function announces on the second. */
     const CHANNELS = ["cora_cdc", "rebase_cdc"];
 
     /** Run the writes on the owner's connection; collect what a grantless login hears. */
@@ -177,7 +177,9 @@ describe("A database instrumented by an older version (E2E)", () => {
 
             await owner.connect();
             for (const write of WRITES) await owner.query(write);
-            for (let i = 0; i < 100 && heard.length < WRITES.length * channels.length; i++) await new Promise((r) => setTimeout(r, 20));
+            for (let i = 0; i < 100 && heard.length < WRITES.length; i++) await new Promise((r) => setTimeout(r, 20));
+            // Long enough for a second copy of any of them to arrive.
+            await new Promise((r) => setTimeout(r, 200));
             return heard;
         } finally {
             await owner.end().catch(() => {});
@@ -208,7 +210,8 @@ describe("A database instrumented by an older version (E2E)", () => {
     }
 
     function assertIdentityOnly(heard: string[]): void {
-        expect(heard.length).toBe(WRITES.length * CHANNELS.length);
+        // Once each: nothing is announced on the old channel any more.
+        expect(heard.length).toBe(WRITES.length);
         for (const payload of heard) {
             for (const secret of SECRETS) expect(payload).not.toContain(secret);
             const { schema, table, row } = JSON.parse(payload) as { schema: string; table: string; row: Record<string, unknown> };
