@@ -3036,7 +3036,10 @@ async function handleToolCall(request: CallToolRequest) {
         case "corabase_project_switch": {
             const argsObj = args as { name: string };
             if (!registry.projects[argsObj.name]) {
-                return textResult(`Project "${argsObj.name}" not found. Available: ${Object.keys(registry.projects).join(", ")}`);
+                return {
+                    ...textResult(`Project "${argsObj.name}" not found. Available: ${Object.keys(registry.projects).join(", ")}`),
+                    isError: true
+                };
             }
             registry.activeProject = argsObj.name;
             activeChosenThisRun = true;
@@ -3138,10 +3141,10 @@ async function handleToolCall(request: CallToolRequest) {
         case "corabase_project_remove": {
             const argsObj = args as { name: string };
             if (argsObj.name === "default") {
-                return textResult("Cannot remove the default project.");
+                return { ...textResult("Cannot remove the default project."), isError: true };
             }
             if (!registry.projects[argsObj.name]) {
-                return textResult(`Project "${argsObj.name}" not found.`);
+                return { ...textResult(`Project "${argsObj.name}" not found.`), isError: true };
             }
             delete registry.projects[argsObj.name];
             if (registry.activeProject === argsObj.name) {

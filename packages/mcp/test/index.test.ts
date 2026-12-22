@@ -324,6 +324,16 @@ data: { title: "New Doc" } }
                 params: { name: "corabase_project_remove", arguments: { name: "default" } }
             });
             expect(result.content[0].text).toContain("Cannot remove");
+            expect(result.isError).toBe(true);
+        });
+
+        it.each(["corabase_project_switch", "corabase_project_remove"])("%s answers an error for a project it does not know", async (name) => {
+            const result = await toolCallHandler(server)({
+                method: "tools/call",
+                params: { name, arguments: { name: "no-such-project" } }
+            });
+            expect(result.content[0].text).toContain("\"no-such-project\" not found");
+            expect(result.isError).toBe(true);
         });
     });
 
