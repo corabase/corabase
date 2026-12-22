@@ -106,12 +106,11 @@ export function DrawerNavigationGroup({
                     <div
                         inert={!drawerOpen}
                         className={cls(
-                            "flex flex-row items-center transition-all duration-150",
+                            "relative flex flex-row items-center transition-all duration-150",
                             drawerOpen
                                 ? "pl-3 pr-2 py-1 opacity-100 cursor-pointer hover:bg-surface-hover rounded-lg"
                                 : "h-0 py-0 overflow-hidden opacity-0 pointer-events-none"
                         )}
-                        onClick={drawerOpen ? onToggleCollapsed : undefined}
                     >
                         <ChevronDownIcon
                             size={iconSize.small}
@@ -125,15 +124,25 @@ export function DrawerNavigationGroup({
                                 {groupIcon}
                             </span>
                         )}
-                        <Typography
-                            variant={"micro"}
-                            color={"disabled"}
-                            className="flex-grow truncate"
+                        {/* The button covers the header, and the actions lie
+                            above it: a button cannot hold them. */}
+                        <button
+                            type="button"
+                            aria-expanded={!collapsed}
+                            onClick={onToggleCollapsed}
+                            className={cls("flex-grow min-w-0 text-left cursor-pointer after:absolute after:inset-0 after:rounded-lg",
+                                "focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-primary")}
                         >
-                            {groupLabel(group || NAVIGATION_DEFAULT_GROUP_NAME)}
-                        </Typography>
+                            <Typography
+                                variant={"micro"}
+                                color={"disabled"}
+                                className="block truncate"
+                            >
+                                {groupLabel(group || NAVIGATION_DEFAULT_GROUP_NAME)}
+                            </Typography>
+                        </button>
                         {headerActions && (
-                            <div onClick={(e) => e.stopPropagation()}>
+                            <div className="relative">
                                 {headerActions}
                             </div>
                         )}
@@ -141,8 +150,10 @@ export function DrawerNavigationGroup({
                 </>
             )}
 
-            {/* Collapsible Content */}
+            {/* Collapsible Content. Closed, it is hidden by height alone:
+                `inert` keeps the keyboard out of the rows nobody sees. */}
             <div
+                inert={!hideHeader && collapsed}
                 className={cls(
                     "transition-all duration-200 ease-in-out",
                     "overflow-hidden",
