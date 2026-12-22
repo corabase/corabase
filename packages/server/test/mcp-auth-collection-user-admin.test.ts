@@ -63,6 +63,10 @@ function harness(options: {
     });
     const repo = mockAuthRepository();
     repo.getUserRoleIds.mockImplementation(async (uid: string) => (options.admins.includes(uid) ? ["admin"] : ["editor"]));
+    // The caller's account, read for the claims their session would carry.
+    repo.getUserById.mockImplementation(async (uid: string) => (
+        { id: uid, email: `${uid}@example.com`, emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
+    ));
     repo.listUsersPaginated.mockImplementation(async () => ({ users: [], total: options.admins.length, limit: 1, offset: 0 }));
     repo.getUserByEmail.mockImplementation(async (email: string) => {
         const holder = Object.entries(options.emails ?? {}).find(([, held]) => held === email)?.[0];

@@ -59,6 +59,7 @@ import {
     supportedScopes,
     type McpScopeVocabulary
 } from "./oauth-metadata.js";
+import { currentClaims, withCallerClaims } from "./mcp-caller-claims.js";
 import { toolsForScopes, declaredArgumentsOnly, McpToolError, MCP_TOOLS, type McpCaller, type McpToolDefinition } from "./mcp-tools.js";
 import type { McpStorageAccess } from "./storage-tools.js";
 import type { McpViewPreferences } from "./mcp-view.js";
@@ -595,13 +596,13 @@ export function createMcpRoutes(config: McpRoutesConfig): Hono<HonoEnv> {
             roles = current;
         }
 
-        return {
+        return withCallerClaims({
             uid: payload.uid,
             roles,
             // A token issued before the shared vocabulary is read as what it granted.
             scopes: scopeList(upgradeStoredMcpScope(payload.scope)),
             clientId: payload.clientId
-        };
+        }, () => currentClaims(config.getAuthAdapter?.(), payload.uid));
     }
 
     /** The app's own decision, with its refusal answered as a 401. */
