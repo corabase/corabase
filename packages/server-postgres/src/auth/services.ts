@@ -288,7 +288,8 @@ export class UserService implements UserRepository {
             }
         }
 
-        if (metadataKey in this.usersTable) {
+        // Only when given: an update of another field is not one of this.
+        if (data.metadata !== undefined && metadataKey in this.usersTable) {
             payload[metadataKey] = remainingMetadata;
         }
 
@@ -306,7 +307,7 @@ export class UserService implements UserRepository {
      * got the same treatment and reached the client as "Internal Server Error".
      */
     async createUser(data: CreateUserData): Promise<UserData> {
-        const payload = this.mapPayload(data);
+        const payload = this.mapPayload({ ...data, metadata: data.metadata ?? {} });
         try {
             const [row] = await this.withServerContext(async (db) =>
                 (await db.insert(this.usersTable).values(payload).returning()) as Record<string, unknown>[]
