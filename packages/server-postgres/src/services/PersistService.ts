@@ -40,6 +40,7 @@ import { declaredCheckViolation } from "../utils/check-violation";
 import { explainZeroRowWrite } from "./write-denial";
 import { currentWriteDepth } from "./write-depth";
 import { currentWriteScope } from "./write-transaction-scope";
+import { canonicalValue } from "./realtime-prefilter";
 import { resolveSoftDelete, rowInTrashError, softDeleteColumn } from "./soft-delete";
 import { commitWithNextStatement } from "../pipelined-transaction";
 
@@ -976,6 +977,17 @@ export class PersistService {
             ? [...options.onConflict]
             : idInfoArray.map(info => info.fieldName);
         const createStamps = createStampKeys(runtime.descriptor);
+        // The conflict key as Postgres compares it, so a uuid sent in upper
+        // case is the one stored in lower. A value with no spelling of its own
+        // here (an instant, a decimal) goes by its text, and is matched by
+        // position or not at all.
+        const canonical = (field: string, value: unknown): string | undefined => {
+            const column = runtime.columnsByKey.get(field);
+            return column && canonicalValue(column.type.kind, value);
+        };
+        const keyOf = (row: Record<string, unknown>): string =>
+            JSON.stringify(targetFields.map(field => canonical(field, row[field]) ?? String(row[field])));
+        let keysAreCanonical = true;
 
         // Each row as `save` would write it, or `undefined` for the batch.
         const prepared: { data: Record<string, unknown>; set: string[]; key: string }[] = [];
@@ -999,7 +1011,8 @@ export class PersistService {
                 if (targetFields.length === 0 || targetFields.some(field => data[field] === undefined)) return undefined;
                 const excluded = new Set([...idInfoArray.map(info => info.fieldName), ...targetFields, ...createStamps, ...(row.insertOnlyKeys ?? [])]);
                 set = Object.keys(data).filter(field => !excluded.has(field)).sort();
-                key = JSON.stringify(targetFields.map(field => String(data[field])));
+                key = keyOf(data);
+                keysAreCanonical &&= targetFields.every(field => canonical(field, data[field]) !== undefined);
             }
             prepared.push({ data, set, key });
         }
@@ -1025,8 +1038,10 @@ export class PersistService {
         const setWhere = condition.length > 0 ? and(...(writable ? [writable] : []), ...condition) : writable;
         // The last statement may carry the COMMIT unless a row it leaves out
         // is then saved on its own below, which may write: an upsert onto a
-        // row out of the caller's scope or in the trash.
+        // row out of the caller's scope or in the trash. Nor when a returned
+        // row may turn out to match no row sent, which undoes the batch.
         const lastCommits = options?.commitsTransaction === true
+            && (!upsert || keysAreCanonical)
             && (!upsert || options.ignoreDuplicates === true || (!scope && !trashColumn));
 
         // Consecutive runs, as the method comment says.
@@ -1079,16 +1094,21 @@ export class PersistService {
                 : insertQuery.onConflictDoNothing({ target }).returning(returning.columns);
             if (last && lastCommits) commitWithNextStatement();
             const result = await statement;
-            // Matched back by key: a row the conflict branch left alone
-            // (out of scope, in the trash, nothing to set) is not returned.
-            const byKey = new Map<string, Record<string, unknown>>();
-            for (const row of result) {
-                byKey.set(JSON.stringify(targetFields.map(field => String(row[field]))), row);
+            // Every row came back, in the order sent.
+            if (result.length === slice.length) {
+                result.forEach((row, i) => { written[run.start + i] = returning.render(row); });
+                continue;
             }
-            slice.forEach((row, i) => {
-                const stored = byKey.get(row.key);
-                if (stored) written[run.start + i] = returning.render(stored);
-            });
+            // Otherwise matched back by key: a row the conflict branch left
+            // alone (out of scope, in the trash, nothing to set) is not returned.
+            const sent = new Map(slice.map((row, i) => [row.key, run.start + i]));
+            for (const row of result) {
+                const index = sent.get(keyOf(row));
+                if (index === undefined) {
+                    throw new Error(`A row upserted into "${collectionPath}" came back under a key none was sent with.`);
+                }
+                written[index] = returning.render(row);
+            }
         }
 
         // A row its statement did not return is saved on its own, which

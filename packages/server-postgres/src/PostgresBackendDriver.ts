@@ -1306,7 +1306,10 @@ export class PostgresBackendDriver implements DataDriver {
         const targetFields = onConflict && onConflict.length > 0
             ? [...onConflict]
             : primaryKeys.map(info => info.fieldName);
-        if (targetFields.length === 0) return undefined;
+        // A filter key the table does not have is dropped rather than refused
+        // under the process-wide "warn" mode, and an unfiltered `limit: 1` is
+        // somebody else's row.
+        if (targetFields.length === 0 || targetFields.some(field => !table.columnsByKey.has(field))) return undefined;
 
         const filter: FilterValues<string> = {};
         for (const field of targetFields) {
@@ -1322,10 +1325,7 @@ export class PostgresBackendDriver implements DataDriver {
             limit: 1,
             withDeleted: softDelete ? true : undefined
         }));
-        // The row must be the one the key names. A filter key the table does
-        // not have is dropped rather than refused under the process-wide
-        // "warn" mode, and an unfiltered `limit: 1` is somebody else's row.
-        if (!row || targetFields.some(field => String(row[field]) !== String(key[field]))) return undefined;
+        if (!row) return undefined;
         if (softDelete && row[softDelete.field] !== null && row[softDelete.field] !== undefined) {
             throw rowInTrashError(path, targetFields.map(field => String(key[field])).join(", "), softDelete);
         }
