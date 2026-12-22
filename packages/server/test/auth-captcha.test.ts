@@ -17,6 +17,7 @@ import { describe, it, expect, jest } from "@jest/globals";
 import { Hono } from "hono";
 import { HonoEnv } from "../src/api/types";
 import { errorHandler } from "../src/api/errors";
+import { BundleError } from "../src/boot/bundle";
 import { resolveCaptchaOptions } from "../src/boot/options";
 import {
     resolveCaptchaVerifier,
@@ -90,6 +91,14 @@ describe("buildCaptchaMiddlewares", () => {
     it("honours an explicit route list", () => {
         const built = buildCaptchaMiddlewares({ enabled: true, verify: ok, routes: ["login"] });
         expect(Object.keys(built)).toEqual(["login"]);
+    });
+
+    it("refuses to boot on a route it does not know, rather than protecting nothing", () => {
+        for (const route of ["signup", "toString"]) {
+            // Deliberately invalid, as a config written in JavaScript can be.
+            expect(() => buildCaptchaMiddlewares({ enabled: true, verify: ok, routes: [route as never] }))
+                .toThrow(new RegExp(`"${route}".*register, login, forgotPassword, magicLink, emailOtp`));
+        }
     });
 
     it("gives an unnamed route nothing, rather than a pass-through", () => {
@@ -248,8 +257,24 @@ describe("resolveCaptchaOptions — from the environment", () => {
         expect(resolveCaptchaOptions(env({}))).toBeUndefined();
     });
 
-    it("is undefined with a provider but no secret — it could not verify anything", () => {
-        expect(resolveCaptchaOptions(env({ CAPTCHA_PROVIDER: "turnstile" }))).toBeUndefined();
+    it("refuses the boot with a provider but no secret, naming the variable", () => {
+        // Left off, sign-up ran unprotected while the environment said it was not.
+        for (const secret of [undefined, ""]) {
+            const boot = () => resolveCaptchaOptions(env({ CAPTCHA_PROVIDER: "turnstile", CAPTCHA_SECRET: secret }));
+            expect(boot).toThrow(BundleError);
+            expect(boot).toThrow(/CAPTCHA_SECRET is not set/);
+        }
+    });
+
+    it("refuses the boot on a route it does not know, naming the ones it does", () => {
+        const boot = () => resolveCaptchaOptions(env({
+            CAPTCHA_PROVIDER: "turnstile", CAPTCHA_SECRET: "s", CAPTCHA_ROUTES: "login,signup"
+        }));
+        expect(boot).toThrow(BundleError);
+        expect(boot).toThrow(/CAPTCHA_ROUTES names "signup"/);
+        expect(boot).toThrow(expect.objectContaining({
+            hint: expect.stringContaining("register, login, forgotPassword, magicLink, emailOtp")
+        }));
     });
 
     it("is undefined with a secret but no provider", () => {

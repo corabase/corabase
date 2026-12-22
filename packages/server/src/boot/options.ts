@@ -1,7 +1,7 @@
 import type { LiveSchemaConfig, CorabaseAuthConfig } from "../backend/options";
 import type { EmailConfig } from "../email";
 import { createDevEmailSink, registerDevEmailSink } from "../email/dev-sink";
-import type { CaptchaConfig, CaptchaRoute } from "../auth/captcha";
+import { captchaRouteNames, isCaptchaRoute, type CaptchaConfig, type CaptchaRoute } from "../auth/captcha";
 import type { CorabaseBootEnv } from "./env";
 import { normalizePemFromEnv } from "../auth/jwt-keys";
 import { logger } from "../utils/logger";
@@ -86,26 +86,38 @@ pass: env.SMTP_PASS ?? "" }
 /**
  * Bot protection from the environment, or `undefined` when it is not configured.
  *
- * Both halves are required together. A provider with no secret cannot verify
- * anything, so it is left off here and `resolveCaptchaVerifier` refuses the boot
- * if something else turns it on — the one failure this feature must not have is
- * being silently absent while the config says otherwise.
+ * Refuses the boot on a provider with no secret, which cannot verify anything,
+ * and on a route name it does not know: the one failure this feature must not
+ * have is being silently absent while the config says otherwise. A secret with
+ * no provider is captcha turned off, as documented.
  */
 export function resolveCaptchaOptions(
     env: Pick<CorabaseBootEnv, "CAPTCHA_PROVIDER" | "CAPTCHA_SECRET" | "CAPTCHA_ROUTES">
 ): CaptchaConfig | undefined {
-    if (!env.CAPTCHA_PROVIDER || !env.CAPTCHA_SECRET) return undefined;
+    if (!env.CAPTCHA_PROVIDER) return undefined;
+    if (!env.CAPTCHA_SECRET) {
+        throw new BundleError(
+            `CAPTCHA_PROVIDER is "${env.CAPTCHA_PROVIDER}" but CAPTCHA_SECRET is not set, so no challenge could be verified.`,
+            "Set CAPTCHA_SECRET to the provider's secret key, or unset CAPTCHA_PROVIDER to run without a captcha."
+        );
+    }
 
-    const routes = env.CAPTCHA_ROUTES
-        ?.split(",")
-        .map(part => part.trim())
-        .filter(Boolean) as CaptchaRoute[] | undefined;
+    const routes: CaptchaRoute[] = [];
+    for (const name of (env.CAPTCHA_ROUTES ?? "").split(",").map(part => part.trim()).filter(Boolean)) {
+        if (!isCaptchaRoute(name)) {
+            throw new BundleError(
+                `CAPTCHA_ROUTES names "${name}", which is not a route the captcha can protect.`,
+                `Use any of: ${captchaRouteNames()}. Unset, it protects the ones that send mail or create accounts.`
+            );
+        }
+        routes.push(name);
+    }
 
     return {
         enabled: true,
         provider: env.CAPTCHA_PROVIDER,
         secret: env.CAPTCHA_SECRET,
-        ...(routes?.length ? { routes } : {})
+        ...(routes.length ? { routes } : {})
     };
 }
 

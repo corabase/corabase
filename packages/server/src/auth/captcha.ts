@@ -92,6 +92,23 @@ export interface CaptchaConfig {
  */
 export type CaptchaRoute = "register" | "login" | "forgotPassword" | "magicLink" | "emailOtp";
 
+/** A record, so a route added to {@link CaptchaRoute} has to be added here. */
+const CAPTCHA_ROUTES: Record<CaptchaRoute, true> = {
+    register: true,
+    login: true,
+    forgotPassword: true,
+    magicLink: true,
+    emailOtp: true
+};
+
+/** Whether `route` is one the captcha can protect. */
+export function isCaptchaRoute(route: string): route is CaptchaRoute {
+    return Object.hasOwn(CAPTCHA_ROUTES, route);
+}
+
+/** The names of the routes the captcha can protect, for an error that refuses another one. */
+export const captchaRouteNames = (): string => Object.keys(CAPTCHA_ROUTES).join(", ");
+
 export const DEFAULT_CAPTCHA_ROUTES: CaptchaRoute[] = ["register", "forgotPassword", "magicLink", "emailOtp"];
 
 const DEFAULT_TIMEOUT_MS = 5000;
@@ -257,7 +274,7 @@ export function createCaptchaMiddleware(options: {
  * A middleware per protected route, or an empty map when the feature is off.
  *
  * Routes not named get nothing at all rather than a pass-through, so an unnamed
- * route costs exactly what it did before.
+ * route costs exactly what it did before. Throws on a name that is not a route.
  */
 export function buildCaptchaMiddlewares(
     config: CaptchaConfig | undefined
@@ -268,6 +285,13 @@ export function buildCaptchaMiddlewares(
     const routes = config?.routes ?? DEFAULT_CAPTCHA_ROUTES;
     const middlewares: Partial<Record<CaptchaRoute, MiddlewareHandler<HonoEnv>>> = {};
     for (const route of routes) {
+        // A name no route answers to would leave the one it meant unprotected.
+        if (!isCaptchaRoute(route)) {
+            throw new Error(
+                `Captcha \`routes\` names "${String(route)}", which is not a route it can protect. ` +
+                `Use any of: ${captchaRouteNames()}.`
+            );
+        }
         middlewares[route] = createCaptchaMiddleware({
             verify,
             tokenField: config?.tokenField,
