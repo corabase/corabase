@@ -71,6 +71,14 @@ function connectionLostError(): CorabaseApiError {
     );
 }
 
+/** A request no socket had sent when the account it was made as left. */
+function accountGoneError(): CorabaseApiError {
+    return new CorabaseApiError(
+        "The account this request was made as signed out before it could be sent. It was not applied.",
+        { code: "CONNECTION_LOST" }
+    );
+}
+
 /**
  * A request that got no answer within `requestTimeoutMs` of the call — whether
  * it waited in the queue for a socket the whole time, or was written and never
@@ -1089,19 +1097,23 @@ export class CorabaseWebSocketClient {
      * @internal
      */
     public refuseQueuedRequests(): void {
+        this.departures++;
         const kept: QueuedFrame[] = [];
         for (const message of this.messageQueue as QueuedFrame[]) {
             if (!this.expectsResponse(message) && message.type !== "broadcast") {
                 kept.push(message);
                 continue;
             }
-            message._queuedReject?.(new CorabaseApiError(
-                "The account this request was made as signed out before it could be sent. It was not applied.",
-                { code: "CONNECTION_LOST" }
-            ));
+            message._queuedReject?.(accountGoneError());
         }
         this.messageQueue = kept;
     }
+
+    /**
+     * How many accounts have left this client. A request compares it across its
+     * wait for authentication, where it is in no queue to be refused from.
+     */
+    private departures = 0;
 
     // Initialize WebSocket connection
     private initWebSocket() {
@@ -1612,7 +1624,12 @@ export class CorabaseWebSocketClient {
         backendKeyMap: Map<string, string>,
         messageType: "subscribe_collection" | "subscribe_one"
     ): void {
+        const socket = this.ws;
         this.handleAuthFailure().then(refreshed => {
+            // The refresh found another account signed in, and the socket was
+            // rebuilt as it: that one re-sends every live subscription and
+            // hears its own answer. This refusal was the old account's.
+            if (!refreshed && this.ws && this.ws !== socket) return;
             if (refreshed) {
                 const oldBackendId = subscription.backendSubscriptionId;
                 const newBackendId = `${idPrefix}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
@@ -2042,7 +2059,10 @@ export class CorabaseWebSocketClient {
                 this.abandonedFrames.add(message);
                 reject(error);
             };
-            if (this.expectsResponse(message)) {
+            // An AUTHENTICATE queued by `authenticate()` has a deadline of its
+            // own there, and its answer goes there: one armed here would reject
+            // a promise nobody holds, half a minute after it succeeded.
+            if (this.expectsResponse(message) && message.type !== "AUTHENTICATE") {
                 deadline = setTimeout(() => {
                     const queuedAt = this.messageQueue.indexOf(message);
                     if (queuedAt >= 0) this.messageQueue.splice(queuedAt, 1);
@@ -2104,6 +2124,7 @@ export class CorabaseWebSocketClient {
         // beside it worked — so the client was deciding `requireAuth` for a
         // server that had decided the other way.
         const isSubscriptionFrame = SUBSCRIPTION_MESSAGE_TYPES.has(message.type as string);
+        const departures = this.departures;
         if (message.type !== "AUTHENTICATE"
             && !CHANNEL_MESSAGE_TYPES.has(message.type as string)
             && this.getAuthToken && !this.isAuthenticated) {
@@ -2126,6 +2147,13 @@ export class CorabaseWebSocketClient {
 
         // Its caller gave up while this waited for authentication.
         if (this.abandonedFrames.has(message)) return;
+
+        // Its account left while this waited: the socket is now signed in as
+        // somebody else. See `refuseQueuedRequests`.
+        if (this.departures !== departures && this.expectsResponse(message)) {
+            reject(accountGoneError());
+            return;
+        }
 
         // The socket went away while this waited for authentication. Nothing
         // was written, so it is still safe to send — on the next socket.

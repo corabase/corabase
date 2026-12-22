@@ -581,6 +581,24 @@ export function isTokenRefusedError(error: unknown): boolean {
 }
 
 /**
+ * The refusal of a request made as an account that is no longer the one signed
+ * in, raised instead of sending it as the account that is.
+ *
+ * Counted with the refused tokens: it says nothing against the request, so a
+ * queued write that meets it keeps its place in its author's queue.
+ *
+ * @internal
+ */
+export function accountChangedError(): CorabaseClientError {
+    const error = new CorabaseClientError(
+        "Another account has signed in since this request was made, so it was not sent. Make it again as the account signed in now.",
+        { code: "NOT_SIGNED_IN" }
+    );
+    tokenRefusals.add(error);
+    return error;
+}
+
+/**
  * Response metadata a caller can ask for, filled in by `request`.
  *
  * An out-parameter rather than a second return value, because every one of the
@@ -634,6 +652,16 @@ export interface Transport {
      * the token then. Optional so a hand-written transport need not have it.
      */
     setTokenRefresher?: (refresher: TokenRefresher | null) => void;
+    /**
+     * Install the hook that says which account this transport's own token is
+     * for, or `undefined` for nobody. A request waits for a token to be
+     * renewed, and is sent again after a refusal; when the account has become
+     * another one meanwhile, it is refused rather than sent as that account.
+     *
+     * Not consulted when an auth token getter is installed. Optional so a
+     * hand-written transport need not have it.
+     */
+    setAccount?: (account: (() => string | undefined) | null) => void;
     readonly baseUrl: string;
     readonly apiPath: string;
     /** See {@link CorabaseClientConfig.storageUrlOrigin}. Undefined = use `baseUrl`. */
@@ -797,6 +825,9 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
     const heldToken = (): string | undefined => (setTokenValue ? setTokenValue.token : config.token);
     let tokenGetter: (() => Promise<string | null>) | undefined;
     let tokenRefresher: TokenRefresher | undefined;
+    let accountOf: (() => string | undefined) | undefined;
+    /** The account whose token a request would carry now, when that is known. */
+    const account = (): string | undefined => (tokenGetter ? undefined : accountOf?.());
     let onUnauthorizedHandler = config.onUnauthorized;
     /** Once per client, never per request — log spam is its own bug. */
     let anonymousWarningIssued = false;
@@ -975,7 +1006,17 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
     async function requestRaw(path: string, init?: RequestInit, meta?: ResponseMeta): Promise<Response> {
         const url = resolveBaseUrl(config.baseUrl) + apiPath + path;
 
+        // Whose request this is. Everything below waits, and the account can
+        // change meanwhile: signed in to here, or found by a refresh, since the
+        // refresh cookie is shared with every other tab.
+        const asked = account();
+        const accountChanged = (): boolean => {
+            const now = account();
+            return asked !== undefined && now !== undefined && now !== asked;
+        };
+
         const activeToken = await tokenForRequest();
+        if (accountChanged()) throw accountChangedError();
         let sentToken = activeToken;
 
         warnIfAnonymousServerClient(activeToken);
@@ -988,9 +1029,9 @@ headers: getHeaders(activeToken, init) });
 
         if (res.status === 401 && onUnauthorizedHandler) {
             readText = await res.text().catch(() => "");
-            if (isTokenRefusal(parseBody(readText) ?? {})) {
+            if (isTokenRefusal(parseBody(readText) ?? {}) && !accountChanged()) {
                 const retried = await onUnauthorizedHandler();
-                if (retried) {
+                if (retried && !accountChanged()) {
                     let retryToken = heldToken();
                     if (tokenGetter) {
                         try {
@@ -1076,6 +1117,7 @@ headers: getHeaders(retryToken, init) });
         setAuthTokenGetter(getter: () => Promise<string | null>) { tokenGetter = getter; },
         setOnUnauthorized(handler: () => Promise<boolean>) { onUnauthorizedHandler = handler; },
         setTokenRefresher(refresher: TokenRefresher | null) { tokenRefresher = refresher ?? undefined; },
+        setAccount(source: (() => string | undefined) | null) { accountOf = source ?? undefined; },
         get baseUrl() { return resolveBaseUrl(config.baseUrl); },
         get apiPath() { return apiPath; },
         get storageUrlOrigin() { return config.storageUrlOrigin?.replace(/\/$/, "") || undefined; },

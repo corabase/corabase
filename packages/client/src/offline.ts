@@ -1,4 +1,4 @@
-import { buildQueryString, FindParams, CorabaseApiError, isTokenRefusedError } from "./transport";
+import { buildQueryString, FindParams, CorabaseApiError, accountChangedError, isTokenRefusedError } from "./transport";
 import { FindAllParams, FindResult, IterateParams, LogicalCondition, SDKTableClient, WhereFilterOp, WhereValueFor, WriteOptions, hasFieldOperation, isUnsupported, type ByIdReadOptions, type FilteredWriteParams, type PaginationMeta, type UpdateValues, type UpsertOptions } from "@corabase/types";
 import { collectAllPages, normalizeOrderBy, paginateFind, withETag } from "@corabase/common";
 import { TableClient, LiveResult, ObserveOptions, RowSnapshotMeta, byIdRead, etagOf, invalidBulkBody, type ObserveByIdOptions, type RestoreOptions, type TrashClient } from "./table";
@@ -1020,11 +1020,6 @@ export class OfflineManager {
     }
 
     /**
-     * Whether a write may go to the server now. Not while the scope is the last
-     * user's, unconfirmed: it would go out with no credentials, as nobody. It
-     * queues for its author instead, as it does offline.
-     */
-    /**
      * A filtered write runs on the server or not at all: refused while writes
      * are being queued, and while this table has queued writes the
      * server has not seen — the filter would be judged against rows they are
@@ -1039,8 +1034,29 @@ export class OfflineManager {
         );
     }
 
-    private sendsWrites(): boolean {
+    /**
+     * Whether a write may go to the server now. Not while the scope is the last
+     * user's, unconfirmed: it would go out with no credentials, as nobody. Nor
+     * when `ticket`'s user is no longer the one signed in: it would go out as
+     * whoever is. It queues for its author instead, as it does offline.
+     */
+    private sendsWrites(ticket?: ScopeTicket): boolean {
+        if (ticket && this.authorLeft(ticket)) return false;
         return this.connectivity.shouldAttempt() && !this.unverified;
+    }
+
+    /** Whether the user an operation was asked for is no longer the one signed in. */
+    private authorLeft(ticket: ScopeTicket): boolean {
+        return ticket.scope !== SIGNED_OUT_SCOPE && ticket.scope !== this.scope;
+    }
+
+    /**
+     * Refuse to replay `ticket`'s queued write once its user is no longer the
+     * one signed in. Asked right before each request: marking a write as sent
+     * waits on the store, and a sign-in can land in that wait.
+     */
+    private assertStillTheirs(ticket: ScopeTicket): void {
+        if (ticket.scope !== this.scope) throw accountChangedError();
     }
 
     private readonly reachedUnconfirmedListeners = new Set<() => void>();
@@ -1247,7 +1263,7 @@ export class OfflineManager {
                 // server can tell it from a second create.
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites()) {
+                if (this.sendsWrites(ticket)) {
                     try {
                         const row = await inner.create(data, id, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1292,7 +1308,7 @@ export class OfflineManager {
                 // its replay is sent under.
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites()) {
+                if (this.sendsWrites(ticket)) {
                     try {
                         const rows = await inner.createMany(data, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1363,7 +1379,7 @@ export class OfflineManager {
                 // As in `create`: the key it is sent under is its replay's.
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites()) {
+                if (this.sendsWrites(ticket)) {
                     try {
                         const row = await inner.upsert(data, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1429,7 +1445,7 @@ export class OfflineManager {
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
                 let sendFailure: unknown;
-                if (this.sendsWrites() && !anyPending) {
+                if (this.sendsWrites(ticket) && !anyPending) {
                     try {
                         const rows = await inner.updateMany(updates, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1475,6 +1491,7 @@ data: u.data as AnyRow })),
             updateWhere: async (query: FilteredWriteParams<M>, data: Partial<M> | UpdateValues<Partial<M>>, options?: WriteOptions) => {
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
+                if (this.authorLeft(ticket)) throw accountChangedError();
                 this.assertOnlineForFilteredWrite(slug, "updateWhere");
                 const rows = await inner.updateWhere(query, data, options);
                 this.connectivity.markSuccess();
@@ -1485,7 +1502,9 @@ data: u.data as AnyRow })),
             },
 
             deleteWhere: async (query: FilteredWriteParams<M>, options?: WriteOptions) => {
+                const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
+                if (this.authorLeft(ticket)) throw accountChangedError();
                 this.assertOnlineForFilteredWrite(slug, "deleteWhere");
                 const deleted = await inner.deleteWhere(query, options);
                 this.connectivity.markSuccess();
@@ -1503,7 +1522,7 @@ data: u.data as AnyRow })),
                 const anyPending = ids.some((id) => this.hasPending(slug, id));
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
-                if (this.sendsWrites() && !anyPending) {
+                if (this.sendsWrites(ticket) && !anyPending) {
                     try {
                         await inner.deleteMany(ids, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1552,7 +1571,7 @@ data: u.data as AnyRow })),
                 // straight to a server that had never heard of the row and came
                 // back 404 — the caller's edit failing on a row they could see.
                 // Queuing keeps the order the app issued the writes in.
-                if (this.sendsWrites() && !this.hasPending(slug, id)) {
+                if (this.sendsWrites(ticket) && !this.hasPending(slug, id)) {
                     try {
                         const row = await inner.update(id, data, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1609,7 +1628,7 @@ data: u.data as AnyRow })),
                 // As in `update`: a delete must not overtake this row's own
                 // queued create, or it 404s and the create then lands behind
                 // it, leaving the row the caller just deleted.
-                if (this.sendsWrites() && !this.hasPending(slug, id)) {
+                if (this.sendsWrites(ticket) && !this.hasPending(slug, id)) {
                     try {
                         await inner.delete(id, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
@@ -1806,7 +1825,9 @@ data: u.data as AnyRow })),
      * queued delete it follows; if the queue cannot drain, the call is refused.
      */
     private wrapTrash<M extends AnyRow>(slug: string, inner: TableClient<M>): TrashClient<M> {
-        const online = async <T>(what: string, call: () => Promise<T>): Promise<T> => {
+        const online = async <T>(what: string, call: () => Promise<T>, ticket?: ScopeTicket): Promise<T> => {
+            // Syncing the queue first can be what finds another account signed in.
+            if (ticket && this.authorLeft(ticket)) throw accountChangedError();
             const message = `Offline: ${what} on the trash of "${slug}" needs the server; the trash is never cached on this device.`;
             if (!this.sendsWrites()) throw offlineError(message);
             try {
@@ -1847,7 +1868,7 @@ data: u.data as AnyRow })),
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
                 await settleQueued("restore", [id]);
-                const row = await online("restore()", () => inner.trash.restore(id, options));
+                const row = await online("restore()", () => inner.trash.restore(id, options), ticket);
                 await restored(row ? [row] : [], ticket);
                 return row;
             },
@@ -1856,7 +1877,7 @@ data: u.data as AnyRow })),
                 await this.ensureCollection(slug);
                 if (!Array.isArray(ids)) throw invalidBulkBody("trash.restoreMany expects an array of ids.");
                 await settleQueued("restore", ids);
-                const rows = await online("restoreMany()", () => inner.trash.restoreMany(ids, options));
+                const rows = await online("restoreMany()", () => inner.trash.restoreMany(ids, options), ticket);
                 await restored(rows, ticket);
                 return rows;
             },
@@ -1864,7 +1885,7 @@ data: u.data as AnyRow })),
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
                 await settleQueued("purge", [id]);
-                await online("purge()", () => inner.trash.purge(id, options));
+                await online("purge()", () => inner.trash.purge(id, options), ticket);
                 purged([id], ticket);
             },
             purgeMany: async (ids: (string | number)[], options?: WriteOptions) => {
@@ -1873,7 +1894,7 @@ data: u.data as AnyRow })),
                 if (!Array.isArray(ids)) throw invalidBulkBody("trash.purgeMany expects an array of ids.");
                 if (ids.length === 0) return;
                 await settleQueued("purge", ids);
-                await online("purgeMany()", () => inner.trash.purgeMany(ids, options));
+                await online("purgeMany()", () => inner.trash.purgeMany(ids, options), ticket);
                 purged(ids, ticket);
             }
         };
@@ -2710,6 +2731,7 @@ data: u.data as AnyRow })),
                     }
                     tail.data = { ...(tail.data as AnyRow), ...(mutation.data as AnyRow), id: tail.id };
                     await this.persistMutation(this.queueKey(tail), tail);
+                    this.ensureReplay();
                     return;
                 }
             }
@@ -2731,7 +2753,6 @@ data: u.data as AnyRow })),
                     m.collection === mutation.collection && m.type === "create"
                     && m.id === mutation.id && m.generatedId === true
                     && m.sent === undefined
-                    this.ensureReplay();
                     && !this.inFlight.has(m.mutationId));
                 if (hasPendingCreate) {
                     const doomed = this.queue.filter((m) =>
@@ -2757,6 +2778,7 @@ data: u.data as AnyRow })),
             this.queueChangedInPlace();
             this.afterQueueChange();
             this.requestPersistence();
+            this.ensureReplay();
         });
         // The chain must survive a failed enqueue, or every later write dies
         // on the same stale rejection.
@@ -2778,7 +2800,6 @@ data: u.data as AnyRow })),
         storage.persist().then((persisted) => this.patchStatus({ persisted }), () => undefined);
     }
 
-            this.ensureReplay();
     /** The queue's row ids for one table — see {@link pendingIndex}. */
     private pendingIds(slug: string): PendingIds | undefined {
         if (!this.pendingIndex) {
@@ -2905,6 +2926,26 @@ data: u.data as AnyRow })),
         return this.flushPromise;
     }
 
+    /**
+     * See to it that what is queued gets sent. Called wherever a write can be
+     * left waiting with nothing to wake it: one that joined the queue while
+     * online (behind a write to the same row) as the replay it was waiting for
+     * ended, a replay that ended with something queued since, and a connection
+     * found back by a request other than a replay.
+     *
+     * Does nothing when something already will: a replay running, a retry
+     * scheduled, or, while offline, the retry or the `online` event that ends
+     * the outage.
+     */
+    private ensureReplay(): void {
+        if (!this.autoSync || this.disposed || this.flushPromise) return;
+        if (this.scopeHold || this.unverified || this.queue.length === 0) return;
+        if (this.connectivity.retryScheduled() || !this.connectivity.shouldAttempt()) return;
+        // Waits for a newer version of the SDK, which no replay here can be.
+        if ((this.queue[0].schemaVersion ?? 1) > QUEUE_SCHEMA_VERSION) return;
+        void this.sync().catch(() => undefined);
+    }
+
     private async flush(): Promise<{ flushed: number; remaining: number }> {
         const ticket = this.ticket() ?? await this.nextTicket();
         await this.ensureQueueLoaded();
@@ -2926,26 +2967,6 @@ data: u.data as AnyRow })),
         // in this drain, they go one at a time — see `replayBatchSize`.
         const unbatched = new Set<string>();
         try {
-    /**
-     * See to it that what is queued gets sent. Called wherever a write can be
-     * left waiting with nothing to wake it: one that joined the queue while
-     * online (behind a write to the same row) as the replay it was waiting for
-     * ended, a replay that ended with something queued since, and a connection
-     * found back by a request other than a replay.
-     *
-     * Does nothing when something already will: a replay running, a retry
-     * scheduled, or, while offline, the retry or the `online` event that ends
-     * the outage.
-     */
-    private ensureReplay(): void {
-        if (!this.autoSync || this.disposed || this.flushPromise) return;
-        if (this.scopeHold || this.unverified || this.queue.length === 0) return;
-        if (this.connectivity.retryScheduled() || !this.connectivity.shouldAttempt()) return;
-        // Waits for a newer version of the SDK, which no replay here can be.
-        if ((this.queue[0].schemaVersion ?? 1) > QUEUE_SCHEMA_VERSION) return;
-        void this.sync().catch(() => undefined);
-    }
-
             // Stops at a change of user: the queue in memory is theirs now.
             while (this.queue.length > 0 && !this.disposed && this.isCurrent(ticket)) {
                 const op = this.queue[0];
@@ -3154,6 +3175,8 @@ data: u.data as AnyRow })),
             // cancelled against it. The mark names the run, which is sent
             // again whole if this answer is lost.
             for (const member of run) await this.markCreateSent(member, ticket, idempotencyKey);
+            // The caller stops there: the queue in memory is another user's.
+            if (ticket.scope !== this.scope) return "unbatch";
             let rows: AnyRow[];
             try {
                 rows = await inner.createMany(run.map((member) => member.data as AnyRow), { idempotencyKey });
@@ -3193,6 +3216,7 @@ data: u.data as AnyRow })),
                 // from here. Ignored by servers that do not support it.
                 row = await this.sendQueuedWrite(
                     op,
+                    ticket,
                     (idempotencyKey) => inner.create(op.data as AnyRow, undefined, { idempotencyKey }),
                     (sent) => inner.create(sent.data as AnyRow, sent.id, { idempotencyKey: sent.idempotencyKey })
                 );
@@ -3212,6 +3236,7 @@ data: u.data as AnyRow })),
                 // DELETED the local row — the one case where the row does exist
                 // on the server. The user watched their own saved record vanish.
                 if (!(op.generatedId === true && isDuplicateKeyError(error))) throw error;
+                this.assertStillTheirs(ticket);
                 // Only a row that reads back under our id proves the 409 was
                 // our own first attempt. A 409 says nothing more than "a
                 // unique constraint refused this": another row holding the
@@ -3248,6 +3273,7 @@ data: u.data as AnyRow })),
                 ? await asSent(op.sent)
                 : await this.sendQueuedWrite(
                     op,
+                    ticket,
                     (idempotencyKey) => inner.createMany(queued, {
                         ...(op.upsert ? { upsert: true } : {}),
                         idempotencyKey
@@ -3284,6 +3310,7 @@ data: u.data as AnyRow })),
                 op.sent = { idempotencyKey: op.mutationId };
                 await this.persistMutation(`${ticket.scope}|${op.mutationId}`, op).catch(() => undefined);
             }
+            this.assertStillTheirs(ticket);
             const row = await inner.update(op.id!, op.data as AnyRow, {
                 idempotencyKey: op.sent.idempotencyKey,
                 ...(op.ifMatch ? { ifMatch: op.ifMatch } : {})
@@ -3302,6 +3329,7 @@ data: u.data as AnyRow })),
                 // refusal, every row of the batch was put back.
                 if (!isNotFoundError(error)) throw error;
                 for (const id of ids) {
+                    this.assertStillTheirs(ticket);
                     try {
                         await inner.delete(id, { idempotencyKey: `${op.mutationId}:${String(id)}` });
                     } catch (rowError) {
@@ -3347,13 +3375,16 @@ data: u.data as AnyRow })),
      */
     private async sendQueuedWrite<T>(
         op: PendingMutation,
+        ticket: ScopeTicket,
         asQueued: (idempotencyKey: string) => Promise<T>,
         asSent: (sent: NonNullable<PendingMutation["sent"]>) => Promise<T>
     ): Promise<T> {
+        this.assertStillTheirs(ticket);
         try {
             return await asQueued(op.sent?.idempotencyKey ?? op.mutationId);
         } catch (error) {
             if (!op.sent || !isIdempotencyKeyReusedError(error)) throw error;
+            this.assertStillTheirs(ticket);
             return asSent(op.sent);
         }
     }

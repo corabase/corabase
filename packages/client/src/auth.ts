@@ -1,4 +1,4 @@
-import { CorabaseApiError, Transport, defaultCodeForStatus, parseRetryAfter } from "./transport";
+import { CorabaseApiError, Transport, accountChangedError, defaultCodeForStatus, parseRetryAfter } from "./transport";
 import { AUTH_FLOW_HEADER, CorabaseClientError, JSON_AUTH_FLOW_HEADERS } from "@corabase/types";
 import { requestAppleAuthorization } from "./apple-sign-in";
 import { unref } from "@corabase/utils";
@@ -32,6 +32,29 @@ function mapRawUser(raw: Record<string, unknown>): User {
 
 /** Placeholder user, used only as a last resort when none can be resolved. */
 const EMPTY_USER: User = { uid: "", email: null, displayName: null, photoURL: null, providerId: "password", isAnonymous: false };
+
+/**
+ * Whose access token this is: the server writes `uid` in it, and `sid`, the
+ * sign-in it belongs to, which every refresh of that sign-in keeps. Read
+ * without verifying it, to compare with what this client holds, never to grant
+ * anything. Empty for a token that is not a JWT, or does not say.
+ */
+function tokenIdentity(accessToken: string | undefined): { uid?: string; sid?: string } {
+    const segments = accessToken?.split(".") ?? [];
+    if (segments.length !== 3) return {};
+    try {
+        const base64 = segments[1].replace(/-/g, "+").replace(/_/g, "/");
+        const bytes = Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+        const claims: unknown = JSON.parse(new TextDecoder().decode(bytes));
+        if (typeof claims !== "object" || claims === null) return {};
+        return {
+            ...("uid" in claims && typeof claims.uid === "string" ? { uid: claims.uid } : {}),
+            ...("sid" in claims && typeof claims.sid === "string" ? { sid: claims.sid } : {})
+        };
+    } catch {
+        return {};
+    }
+}
 
 
 /**
@@ -218,7 +241,8 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
     /**
      * Which sign-in `currentSession` belongs to. Bumped whenever the session
      * is replaced by anything other than its own refresh — a sign-in, a
-     * sign-out, a revocation, a local abandon — so a refresh already in flight
+     * sign-out, a revocation, a local abandon, a refresh that answered for
+     * another account — so a refresh already in flight
      * can tell, when its answer lands, that the session it was refreshing has
      * ended. Its answer is then dropped: adopting it put a signed-out session
      * back in memory, in storage and on the transport, announced
@@ -227,8 +251,8 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
      */
     let sessionEpoch = 0;
     /**
-     * Whose turn it is: bumped by a sign-in, a sign-out and an ended session,
-     * and not when the same account's session is reissued, as a password change
+     * Whose turn it is: bumped by a sign-in, a sign-out, an ended session and a
+     * refresh that answered for another account, and not when the same account's session is reissued, as a password change
      * or a guest's link does. See `reissueSession`.
      */
     let accountEpoch = 0;
@@ -542,8 +566,9 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         try {
             await refreshSession();
             // Retry only as the session the request was refused for. If it
-            // ended while the refresh was in flight, re-sending the request
-            // would send it as whoever signed in since — or as nobody.
+            // ended while the refresh was in flight, or the refresh answered
+            // for another account (see `requestRefresh`), re-sending the
+            // request would send it as whoever signed in since — or as nobody.
             return epoch === sessionEpoch;
         } catch (err) {
             if (epoch === sessionEpoch && isFatalRefreshError(err)) {
@@ -605,8 +630,10 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
      * refused, or one whose session ended while it ran, hands back nothing, so
      * the transport sends what it holds now — no token after a sign-out or a
      * refused restore, the new account's after a sign-in — and never the
-     * token of the account that has gone. The realtime socket authenticates
-     * through this same path.
+     * token of the account that has gone. The transport refuses a request made
+     * as one account rather than send it with another's token (see
+     * `Transport.setAccount`). The realtime socket authenticates through this
+     * same path.
      */
     function tokenForRequest(): Promise<string | undefined> | undefined {
         if (refreshOwnRequests > 0) return undefined;
@@ -628,6 +655,7 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         );
     }
     transport.setTokenRefresher?.(tokenForRequest);
+    transport.setAccount?.(() => currentSession?.user.uid || undefined);
 
     async function attemptScheduledRefresh(attempt: number) {
         const epoch = sessionEpoch;
@@ -1213,6 +1241,28 @@ redirectUri });
         }
 
         const accessToken = body.tokens.accessToken;
+        const named = body.user && typeof body.user.uid === "string"
+            ? mapRawUser(body.user as Record<string, unknown>)
+            : undefined;
+
+        // The refresh cookie is the browser's, not this tab's: another tab may
+        // have signed out and in as somebody else, and then the answer is that
+        // account's session. It is a sign-in, not a refresh. Everything this
+        // tab asked for as the account it held ends here, before the new token
+        // is on the transport.
+        const heldUid = currentSession?.user.uid;
+        const uid = named?.uid ?? tokenIdentity(accessToken).uid;
+        const switched = !!heldUid && !!uid && uid !== heldUid;
+        if (switched) {
+            epoch = ++sessionEpoch;
+            accountEpoch++;
+            currentSession = {
+                accessToken,
+                refreshToken: heldRefreshToken(body.tokens.refreshToken),
+                expiresAt: body.tokens.accessTokenExpiresAt,
+                user: named ?? { ...EMPTY_USER, uid }
+            };
+        }
         transport.setToken(accessToken);
 
         // Resolve the user, in order of preference:
@@ -1220,11 +1270,10 @@ redirectUri });
         //   2. the user already in memory,
         //   3. a fetch of /me — required to restore a session from an httpOnly
         //      cookie alone (cold start in cookie mode), where there is no
-        //      in-memory user and the backend didn't echo one.
-        let user = currentSession?.user;
-        if (body.user && typeof body.user.uid === "string") {
-            user = mapRawUser(body.user as Record<string, unknown>);
-        } else if (!user || !user.uid) {
+        //      in-memory user and the backend didn't echo one, and when the
+        //      token turned out to be another account's.
+        let user = named ?? currentSession?.user;
+        if (!named && (switched || !user?.uid)) {
             refreshOwnRequests++;
             try {
                 user = await getUser();
@@ -1246,7 +1295,7 @@ redirectUri });
         saveSession(session);
         transport.setToken(session.accessToken);
         scheduleRefresh(session.expiresAt);
-        emit("TOKEN_REFRESHED", session);
+        emit(switched ? "SIGNED_IN" : "TOKEN_REFRESHED", session);
         return session;
     }
 
@@ -1321,7 +1370,9 @@ password })
         // in cookie mode the new refresh cookie the answer sets is kept — so
         // the transport's refresh-on-401 is done here, before the call.
         if (currentSession && currentSession.expiresAt <= Date.now() + 10_000) {
+            const uid = currentSession.user.uid;
             await refreshSession().catch(() => undefined);
+            if (currentSession && currentSession.user.uid !== uid) throw accountChangedError();
         }
         const asked = accountEpoch;
         const fetchFn = getFetch();
