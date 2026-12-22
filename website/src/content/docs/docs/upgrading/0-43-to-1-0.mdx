@@ -380,6 +380,36 @@ services:
     stop_grace_period: 20s
 ```
 
+### A `bigint` past 2^53 is a string
+
+**Who this hits:** a table with a `col.bigint({ mode: "number" })` column that holds values
+above 9,007,199,254,740,991: ids from another system, or counters in nanoseconds.
+
+**What changed:** such a value was rounded to the nearest number JavaScript can hold, so
+two ids could read the same. It is now served as a string of its digits, and accepted back
+as one. Smaller values are numbers as before.
+
+**The symptom you would see:** a string where the generated type says `number`, such as
+`"9007199254740993"`. Adding 1 to it appends a `1`.
+
+**What to do:** nothing, when no value is that large. Otherwise check with `typeof` before
+you do arithmetic, or read it with `BigInt(value)`.
+
+### Policies: a push that cannot drop an old one fails
+
+**Who this hits:** a deployment that runs `cora db push` or `cora db migrate` as a role
+that does not own the tables.
+
+**What changed:** the policy of a rule you edited, renamed or removed is dropped by a push,
+a migrate and a start. When it cannot be dropped, `cora db push` applies no policies and
+exits 1, where it printed a warning and exited 0. `cora db migrate` also applies the rules
+once the last migration is in, and exits 1 when a table did not get them.
+
+**The symptom you would see:** a deploy step that fails and names a policy.
+
+**What to do:** drop that policy as its owner, or run the command as the owner, and run it
+again. Until then the old policy still grants what the old rule did.
+
 ### Postgres connections
 
 **Who this hits:** a database near its connection limit, where functions or jobs run in a

@@ -50,6 +50,13 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **A functions-only process and a worker that runs only jobs each hold one more Postgres connection.** They listen for changes to webhooks, roles and policies, which used to reach them only at a restart. Count it in your connection limit.
 - **`refreshTokenReuse: "revoke-session"` keeps a session's used refresh tokens until they expire.** That is one row in `refresh_tokens` per refresh; the default policy prunes them as before.
 - **A read replica that is not streaming from its primary counts as behind,** and its reads go to the primary. A standby fed by log shipping has no streaming connection, so it counts as behind once the primary has been idle for longer than `CORABASE_READ_MAX_LAG_MS`.
+- **A `bigint` past 2^53 is served as a string of its digits,** where it was rounded to another number, and is accepted back as one. Smaller values are numbers as before. If a column of yours can hold a larger one, check with `typeof` before you do arithmetic: the generated type still says `number`.
+- **A timestamp before year 1 or after 9999, and a `date` after 9999, is served as Postgres writes it.** RFC 3339 has no spelling for it.
+- **A composite key with a part that ends in a colon or holds `:::` has a new address,** `:::a~1:::b`, because two such keys could share one. All other addresses are unchanged. Build addresses with `joinCompositeId` from `@corabase/common` instead of joining the parts yourself.
+- **A slash inside a key, in a path given as one string, is written `%2F`.** `joinDataPath` from `@corabase/common` builds such a path from its parts.
+- **`getUser(c)` in a custom function gives the account's current email address and the token's custom claims,** the same on a person's own session and on an impersonated or simulated one.
+- **`cora db push` exits 1 and applies no policies when a policy of an older rule cannot be dropped.** It warned and exited 0, and the old policy went on granting. The message names the policy: drop it as its owner, then push again.
+- **`cora db migrate` applies the access rules once every migration is in,** and exits 1 when a table did not get its policies. While migrations are pending it grants nothing on a table that has policies; the last migration, or a start that provisions, does.
 - **rls-check finds more open policies.** A CI job with `--fail-on` can turn red on a policy it used to pass; see Security.
 - **The panel's date filters show a time for a date property with no `mode`,** as its fields and previews do.
 - **`VirtualTable` calls `onEndReached` without a scroll when its rows do not fill the view,** so that a short first page is followed by the next.
@@ -62,8 +69,17 @@ description: Every released change to Corabase — new features, fixes, and the 
 
 ### Fixed
 
+- **A server with a relation to a `defineView` starts,** and filters and sorts through that relation work.
+- **A timestamp in the years 1 to 99 keeps its year,** where 0050 was served as 1950, and a listing sorted by `NaN` or a very far date pages to its end.
+- **`include` through several tables returns each row once,** and its `limit` counts rows, not the ways to reach them.
+- **`findById("count")`, and any other key that is the name of a route, is refused with `INVALID_ID`** by the SDK, which returned the table's count as if it were a row. Read such a row with a filter: `?id=eq.count`.
+- **A `?` or `#` in the key of a nested path no longer cuts the address short.**
+- **A realtime frame that names no table, row or field is answered with `BAD_REQUEST`,** not a server error.
+- **A table with a long name and a restrictive rule is served.** From about 46 characters it was refused with 503 `TABLE_WITHHELD` at every start.
+- **A restrictive rule with `pgRoles` no longer refuses many-to-many links to everyone else.**
+- **A start after `cora db push` or `cora db migrate` no longer warns of missing policies that are there,** and one that provisions nothing names the policies that an edited rule left behind.
 - **Webhooks and realtime events are not sent for the rows of a nested batch that was rolled back.**
-- **Two writes a hook starts together that wait for each other end with `WRITES_WAIT_FOR_EACH_OTHER`** after a minute, naming both, instead of holding the transaction for ever.
+- **Two writes a hook starts together that wait for each other are refused** after a minute with 500 `WRITES_WAIT_FOR_EACH_OTHER`, naming both, instead of holding the transaction for ever.
 - **`POST /bulk/delete?hard=true` with a filter leaves the trash alone** unless the filter names the soft-delete column. On a table without delete hooks or history it also erased the matching rows already in the trash.
 - **A row can be reverted to an older version on a table with a generated, rollup or stamped column.** Those keep their current value, and so does a read-only column, which `dropped_fields` names.
 - **Reverting a user to an older version follows the rules of any other edit of a user.** The last administrator stays one, and an address in use is refused.
@@ -122,7 +138,7 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **Offline storage recovers after the browser closes its database, and a browser that blocks it no longer stops the client from being created.** Queued writes show after a reload even if their row was never stored, and a clock moving back no longer reorders the queue.
 - **A backup gets its name only once it is complete,** so an interrupted one is never listed, restored or counted by retention. A backup to object storage leaves nothing in the temp folder, and the next one removes what a killed one left.
 - **`cora db restore --create-db` creates a database with a hyphen in its name,** and refuses a name it cannot use before it asks for confirmation.
-- **The orphan sweep and `cora storage orphans` keep a file that is named inside JSON, Markdown, a list, an `s3://` address in a sentence or a CDN URL.** They reported it as unused, and the sweep deleted it.
+- **The orphan sweep and `cora storage orphans` keep a file that is named inside JSON, Markdown, a list, an `s3://` address in a sentence or a CDN URL, or only in a link's own column, a table the backend does not serve or one of Corabase's tables.** They reported it as unused, and the sweep deleted it. When a table can't be read it is named, and nothing is deleted.
 - **A resumable upload whose file could not be stored no longer tells the client it is complete.** Asking for its offset tries again, and answers the error if that fails.
 - **Image renditions follow a photo's EXIF orientation,** so portrait phone photos are upright. Stored renditions are made again once. A damaged, empty or over-50-megapixel image answers 415, not 500.
 - **An upload is held to the limits of the column its path names.** A column without limits is no longer refused by another column's limits on the same path, and does not lift them. `{propertyKey}` in a path is the column's own key.
@@ -165,8 +181,14 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **A live schema change writes every row-level security policy it needs, or says it failed.** Adding or changing a table's `tenant`, adding a many-to-many relation, or moving a table from "external" or "unmanaged" to "admin-only" was reported as applied while its policies were missing. Requests got 503 `TABLE_WITHHELD`, or, with `rlsRequired: false`, people outside an organization could read every organization's rows until the next restart.
 - **A live schema edit no longer gives back access to a table whose row-level security could not be enabled,** and a start no longer opens such a table for a moment.
 - **A tightened rule stops granting even when its new policy cannot be created.** Until it can, the rows only the new policy would allow are refused.
+- **Removing or renaming a rule that has a `name` removes its policy** at the next start, push or migrate. It stayed, and went on granting.
+- **`cora db migrate` puts an edited rule in force and removes the old one.** The old policy stayed beside the new one and went on granting, and a change to `rls` alone never arrived.
+- **While the rules of a table change, no moment allows more than the old or the new rules.**
+- **A table that was closed because it could not be protected stays closed until its policies are applied.** A push or a migrate could grant on it again before.
+- **A nested address reaches the row whose key was sent.** A key that starts or ends with a slash (`/folders/f/docs/%2Fx`) reached another row, and in a longer path a row that does not belong to the one before it was accepted.
+- **Impersonation and access simulation allow only what both people may do** when an auth adapter narrows the scopes of either one.
 - **A membership rule reads the table it names,** where a table of the same name in the rule's own schema could decide who has access.
-- **A many-to-many link can no longer be written by a caller who may not update the row that owns it** because of the rule's `pgRoles`.
+- **A many-to-many link can no longer be written by a caller who may not update the row that owns it** because of the rule's `pgRoles`, `check` or `withCheck`.
 - **SQL run as the caller (`getSql(c)`, `withAuth(user).sql`) is read exactly as Postgres reads it.** A `set_config` hidden behind some comments, strings or names passed the check and could change whose rows the query saw. Text that cannot be read with certainty is refused with `SQL_NOT_ALLOWED`.
 - **An upsert cannot match on a `.private()` column,** and its error no longer lists that column's name.
 - **Editing a link's own columns through a relation you may not read no longer reveals whether the link exists.**
