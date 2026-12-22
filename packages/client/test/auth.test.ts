@@ -1116,8 +1116,30 @@ message: "Sent" });
                 method: "POST",
                 body: JSON.stringify({ email: "user@example.com", password: "pw" })
             }));
-            expect(result.user.uid).toBe("usr_1");
+            expect(result).toMatchObject({ confirmationRequired: false, user: { uid: "usr_1" } });
             expect(auth.getSession()?.accessToken).toBe("fake-jwt");
+        });
+
+        it("linkAnonymous keeps the guest's session until the address is confirmed, then verifyEmail adopts the account's", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockFetch.mockResolvedValueOnce(jsonResponse({
+                user: { uid: "g1", email: "anon_1@anonymous.local", roles: [], isAnonymous: true },
+                tokens: { accessToken: "guest-1", refreshToken: "refresh-1", accessTokenExpiresAt: Date.now() + 3_600_000 }
+            }));
+            await auth.signInAnonymously();
+            mockRequest.mockResolvedValueOnce({ success: true, confirmationRequired: true, message: "Check your inbox" });
+
+            expect(await auth.linkAnonymous("user@example.com", "pw")).toEqual({ confirmationRequired: true, user: null, accessToken: null, refreshToken: null });
+            expect(auth.getSession()).toMatchObject({ accessToken: "guest-1", user: { isAnonymous: true } });
+
+            mockFetch.mockResolvedValueOnce(jsonResponse({
+                success: true, passwordRemoved: false, removedProviders: [],
+                user: { uid: "g1", email: "user@example.com", roles: [], isAnonymous: false },
+                tokens: { accessToken: "account-1", refreshToken: "refresh-2", accessTokenExpiresAt: Date.now() + 3_600_000 }
+            }));
+            await auth.verifyEmail("the-token");
+            expect(auth.getSession()).toMatchObject({ accessToken: "account-1", user: { uid: "g1", isAnonymous: false } });
+            auth.stopAutoRefresh();
         });
     });
 

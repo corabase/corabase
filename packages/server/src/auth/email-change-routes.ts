@@ -219,7 +219,9 @@ export function mountEmailChangeRoutes(opts: EmailChangeRoutesConfig): void {
         const invalid = () => ApiError.badRequest("Invalid or expired email change link", "INVALID_TOKEN");
 
         const found = await store.findPendingEmailChange(tokenHash);
-        if (!found || Date.now() - found.change.sentAt.getTime() > EMAIL_CHANGE_TTL_MS) {
+        // A guest's upgrade waits in the same place, and is confirmed by
+        // `/auth/verify-email`, which asks who chose the password.
+        if (!found || found.user.isAnonymous || Date.now() - found.change.sentAt.getTime() > EMAIL_CHANGE_TTL_MS) {
             throw invalid();
         }
         const { user } = found;

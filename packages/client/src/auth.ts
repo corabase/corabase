@@ -1924,10 +1924,16 @@ refreshToken: session.refreshToken };
      * Requires a live anonymous session. `NOT_ANONYMOUS` (400) if the session
      * belongs to an ordinary account, `EMAIL_EXISTS` (409) if the address is
      * taken.
+     *
+     * A backend with `requireEmailVerification` answers
+     * `confirmationRequired: true`, as {@link signUp} does, whether or not the
+     * address has an account. This client keeps the guest's session, and the
+     * guest becomes the account when {@link verifyEmail} is given the token
+     * of the link mailed to the address.
      */
     async function linkAnonymous(email: string, password: string) {
         const asked = accountEpoch;
-        const body = await transport.request<{ tokens: AuthTokens; user: Record<string, unknown> }>(
+        const body = await transport.request<{ confirmationRequired: true } | { confirmationRequired?: false; tokens: AuthTokens; user: Record<string, unknown> }>(
             authPath + "/anonymous/link",
             {
                 method: "POST",
@@ -1937,10 +1943,16 @@ refreshToken: session.refreshToken };
                 credentials: authFlowMode === "cookie" ? "include" : undefined
             }
         );
+        if (body.confirmationRequired) {
+            return { confirmationRequired: true as const, user: null, accessToken: null, refreshToken: null };
+        }
         const session = reissueSession(asked, body, "USER_UPDATED");
-        return { user: session?.user ?? mapRawUser(body.user),
-accessToken: session?.accessToken ?? body.tokens.accessToken,
-refreshToken: session?.refreshToken ?? (authFlowMode === "cookie" ? "" : body.tokens.refreshToken) };
+        return {
+            confirmationRequired: false as const,
+            user: session?.user ?? mapRawUser(body.user),
+            accessToken: session?.accessToken ?? body.tokens.accessToken,
+            refreshToken: session?.refreshToken ?? (authFlowMode === "cookie" ? "" : body.tokens.refreshToken)
+        };
     }
 
     /**

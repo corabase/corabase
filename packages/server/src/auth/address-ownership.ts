@@ -114,10 +114,25 @@ export async function confirmAddressOwnership(
          * ends; the account is only marked verified. See `GET /auth/verify-email`.
          */
         everythingProven?: boolean;
+        /**
+         * The account is a guest whose upgrade was waiting for this link, and
+         * this is the hash of its token. `user.email` is then the address the
+         * guest is getting, and marking it verified is moving the guest onto
+         * it, in one write held to the token.
+         */
+        guestUpgradeToken?: string;
     }
 ): Promise<AddressProofOutcome> {
+    const { guestUpgradeToken } = options;
+    const markVerified = async () => {
+        if (guestUpgradeToken === undefined) {
+            await authRepo.setEmailVerified(user.id, true);
+        } else if (!(await authRepo.applyPendingEmailChange?.(user.id, guestUpgradeToken))) {
+            throw ApiError.badRequest("Invalid or expired verification token", "INVALID_TOKEN");
+        }
+    };
     if (options.everythingProven) {
-        await authRepo.setEmailVerified(user.id, true);
+        await markVerified();
         return { removedPassword: false, removedProviders: [], revokedApiKeys: 0, removedMfaFactors: 0, cancelledEmailChange: false };
     }
 
@@ -142,15 +157,17 @@ export async function confirmAddressOwnership(
         }
     }
 
-    // Read before the sessions end, which cancels it.
-    const emailChangeWaiting = await authRepo.getPendingEmailChange?.(user.id) ?? null;
+    // Read before the sessions end, which cancels it. A guest's upgrade waits
+    // in the same place, and is the one being confirmed.
+    const upgrading = guestUpgradeToken !== undefined;
+    const emailChangeWaiting = upgrading ? null : await authRepo.getPendingEmailChange?.(user.id) ?? null;
     // Sessions first: nobody holding one can mint a key, a factor or an
     // address change while the rest is cleared.
-    await replaceUserPassword(authRepo, user.id, passwordHash);
+    await replaceUserPassword(authRepo, user.id, passwordHash, { keepEmailChange: upgrading });
     const revokedApiKeys = await revokePersonalKeys(options.apiKeys, user.id);
     const removedMfaFactors = await removeMfa(authRepo, user.id);
-    const cancelledEmailChange = await cancelEmailChange(authRepo, user.id) || emailChangeWaiting !== null;
-    await authRepo.setEmailVerified(user.id, true);
+    const cancelledEmailChange = !upgrading && (await cancelEmailChange(authRepo, user.id) || emailChangeWaiting !== null);
+    await markVerified();
 
     const outcome: AddressProofOutcome = {
         // Removed means a password was there and is not any more; keeping the

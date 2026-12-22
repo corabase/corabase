@@ -769,7 +769,18 @@ All auth endpoints are mounted under `/api/auth`. Admin endpoints are under `/ap
 | `GET` | `/auth/sessions` | Required | List active sessions (refresh tokens). |
 | `DELETE` | `/auth/sessions` | Required | Revoke all sessions (remote logout). |
 | `DELETE` | `/auth/sessions/:id` | Required | Revoke a specific session. Also cancels a change of email address waiting on its link, which that session may have asked for. |
-| `POST` | `/auth/anonymous/link` | Required | Upgrade anonymous → permanent. Body: `{ email, password }`. |
+| `POST` | `/auth/anonymous/link` | Required | Upgrade anonymous → permanent, same id and rows. Body: `{ email, password }`. With `requireEmailVerification` it upgrades nothing yet: see below. |
+
+**Upgrading a guest under `requireEmailVerification`** answers
+`{ success, confirmationRequired: true, message }`, as `/auth/register` does,
+whether or not the address has an account. The guest keeps its session, id and
+rows, stays a guest (`/auth/me` shows the address as `pendingEmail`), and
+becomes the account when the mailed link is followed: from the guest's own
+session, or on any device with the password (`POST /auth/verify-email
+{ token, password }`), which signs in there. The link lives 24 hours and a new
+request replaces it. `client.auth.linkAnonymous()` returns what `signUp()` does:
+check `confirmationRequired` before reading `user`. Linking a provider that
+vouches for its address (`linkProvider`) upgrades the guest at once.
 
 **Changing the email address asks who is asking.** A session alone is not
 enough, since whoever moves the address can then reset the password. From the

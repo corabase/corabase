@@ -4,7 +4,7 @@ import { z } from "zod";
 import { randomBytes } from "crypto";
 import { ApiError } from "../api/errors";
 import { HonoEnv } from "../api/types";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { extractBearerToken } from "./bearer-token";
 import { logger } from "../utils/logger";
 import { requestClientAddress, type AuthLimiters } from "./rate-limiter";
@@ -15,7 +15,8 @@ import { readRefreshToken, clearRefreshCookie, redactRefreshToken } from "./cook
 import { isAnonymousAuthOpen, isSteadyStateRegistrationOpen } from "./registration-policy";
 import { cancelEmailChange, revokeAllSessions } from "./token-revocation";
 import type { resolveAuthHooks } from "./auth-hooks";
-import type { CreateUserData } from "./interfaces";
+import { generateSecureToken, hashToken } from "./admin-user-ops";
+import type { CreateUserData, UserData } from "./interfaces";
 import { livePendingEmail } from "./email-change-routes";
 
 interface SessionRoutesConfig {
@@ -62,10 +63,14 @@ interface SessionRoutesConfig {
      * guest is registration, and registration starts the address proof.
      */
     sendVerificationMail?: (user: { id: string; email: string; displayName?: string | null }) => void;
+    /** Mail the link that verifies an address with a token already stored. */
+    mailVerificationLink: (recipient: { email: string; displayName?: string | null }, token: string) => Promise<boolean>;
+    /** What `/register` answers when the address has to be confirmed first. */
+    answerConfirmFirst: (c: Context<HonoEnv>, startedAt: number) => Promise<Response>;
 }
 
 export function mountSessionRoutes(opts: SessionRoutesConfig): void {
-    const { router, config, jwt, limiters, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, requireLiveSession, registerCaptcha, sendVerificationMail } = opts;
+    const { router, config, jwt, limiters, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, requireLiveSession, registerCaptcha, sendVerificationMail, mailVerificationLink, answerConfirmFirst } = opts;
     const authRepo = config.authRepo;
 
     /**
@@ -447,6 +452,40 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
     });
 
     /**
+     * Record the account a guest is becoming, for its link to make it so.
+     *
+     * Recorded and shown alike (`pendingEmail` on `/auth/me`) for an address
+     * that has an account, whose link is simply never mailed: the guest's
+     * session must not tell the two apart either. That account gets its own
+     * link again if it never confirmed, as on `/register`.
+     *
+     * What the hook put on the account besides the credentials is stored now:
+     * there is nowhere to keep it until the link, and it says nothing of the
+     * address.
+     */
+    async function requestUpgrade(guest: UserData, account: CreateUserData): Promise<void> {
+        if (!authRepo.setPendingEmailChange || !authRepo.findPendingEmailChange || !authRepo.applyPendingEmailChange) {
+            throw new ApiError(501, "NOT_SUPPORTED", "This backend's auth repository cannot upgrade a guest whose address has to be confirmed first.");
+        }
+        const email = normalizeEmail(account.email);
+        const { displayName, photoUrl, metadata } = account;
+        if (displayName !== undefined || photoUrl !== undefined || metadata !== undefined) {
+            await authRepo.updateUser(guest.id, { displayName, photoUrl, metadata });
+        }
+        const token = generateSecureToken();
+        await authRepo.setPendingEmailChange(guest.id, { email, tokenHash: hashToken(token), passwordHash: account.passwordHash ?? undefined });
+
+        const existing = await authRepo.getUserByEmail(email);
+        if (existing) {
+            if (!existing.emailVerified) sendVerificationMail?.(existing);
+            return;
+        }
+        mailVerificationLink({ email, displayName: displayName ?? guest.displayName }, token).catch((err: unknown) => {
+            logger.error("Failed to send verification email", { error: err instanceof Error ? err.message : err });
+        });
+    }
+
+    /**
      * POST /auth/anonymous/link
      * Upgrade an anonymous user to a permanent account with email/password
      *
@@ -456,8 +495,13 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
      * account is getting. `/anonymous` carries neither, deliberately, because
      * apps mint guests on page load; the two in a row used to be a way to make
      * an account that passed neither.
+     *
+     * And to `requireEmailVerification`: the guest stays one until the link
+     * mailed to the address is followed (`/auth/verify-email`), and the answer
+     * is `/register`'s, the same whether or not the address has an account.
      */
     router.post("/anonymous/link", limiters.strict, requireLiveSession, ...(registerCaptcha ? [registerCaptcha] : []), async (c) => {
+        const startedAt = Date.now();
         // Gated on the same predicate as `/anonymous`: if anonymous auth is
         // off, any session reaching here predates the switch, and letting it
         // finish would be a second way to reach the state the switch exists to
@@ -495,9 +539,8 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
             throw ApiError.badRequest(passwordValidation.errors.join(". "), "WEAK_PASSWORD");
         }
 
-        // Check if email is already taken
-        const existingUser = await authRepo.getUserByEmail(normalizeEmail(email));
-        if (existingUser) {
+        // Check if email is already taken. Confirm-first, that is not said.
+        if (!config.requireEmailVerification && await authRepo.getUserByEmail(normalizeEmail(email))) {
             throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
         }
 
@@ -512,6 +555,11 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
         };
         if (ops.beforeUserCreate) {
             linkData = await ops.beforeUserCreate(linkData);
+        }
+
+        if (config.requireEmailVerification) {
+            await requestUpgrade(user, linkData);
+            return answerConfirmFirst(c, startedAt);
         }
 
         // Update user: set email, password, remove anonymous flag. The hash is

@@ -191,8 +191,12 @@ export class MemoryAuthStore {
                 return user ? this.snapshot(user) : null;
             },
             setPendingEmailChange: async (uid, change) => {
-                if (change) this.pendingEmailChanges.set(uid, { ...change, sentAt: new Date() });
-                else this.pendingEmailChanges.delete(uid);
+                if (change) {
+                    const { passwordHash, ...pending } = change;
+                    this.pendingEmailChanges.set(uid, { ...pending, sentAt: new Date() });
+                    const user = this.users.get(uid);
+                    if (user && passwordHash !== undefined) user.passwordHash = passwordHash;
+                } else this.pendingEmailChanges.delete(uid);
             },
             getPendingEmailChange: async (uid) => {
                 const change = this.pendingEmailChanges.get(uid);
@@ -215,6 +219,7 @@ export class MemoryAuthStore {
                 if (this.findUserByEmail(change.email)) throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
                 user.email = change.email;
                 user.emailVerified = true;
+                user.isAnonymous = false;
                 user.emailVerificationToken = null;
                 user.updatedAt = new Date();
                 this.pendingEmailChanges.delete(uid);

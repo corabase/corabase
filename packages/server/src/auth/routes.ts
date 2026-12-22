@@ -537,7 +537,12 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         if (!isEmailConfigured() || !isDeliverableAddress(user.email)) return false;
         const token = generateSecureToken();
         await authRepo.setVerificationToken(user.id, hashToken(token));
+        return mailVerificationLink(user, token);
+    }
 
+    /** Mail the link that verifies `recipient.email` with `token`, which the caller has stored. */
+    async function mailVerificationLink(recipient: { email: string; displayName?: string | null }, token: string): Promise<boolean> {
+        if (!isEmailConfigured() || !isDeliverableAddress(recipient.email)) return false;
         // `verifyEmailUrl` is set by no boot path, so this used to be `""` — a
         // relative href, dead in every mail client. The resolver falls back to
         // the reset base, and `createEmailService` refuses to boot when neither
@@ -547,10 +552,10 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         const { appName, logoUrl } = resolveEmailBranding(emailConfig);
         const templateFn = emailConfig?.templates?.emailVerification;
         const emailContent = templateFn
-            ? templateFn(verifyUrl, { email: user.email, displayName: user.displayName })
-            : getEmailVerificationTemplate(verifyUrl, { email: user.email, displayName: user.displayName }, appName, logoUrl);
+            ? templateFn(verifyUrl, { email: recipient.email, displayName: recipient.displayName })
+            : getEmailVerificationTemplate(verifyUrl, { email: recipient.email, displayName: recipient.displayName }, appName, logoUrl);
         await emailService!.send({
-            to: user.email,
+            to: recipient.email,
             subject: emailContent.subject,
             html: emailContent.html,
             text: emailContent.text
@@ -563,6 +568,20 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         sendVerificationMail(user).catch((err: unknown) => {
             logger.error("Failed to send verification email", { error: err instanceof Error ? err.message : err });
         });
+    }
+
+    /**
+     * What a confirm-first registration answers, whether or not the address
+     * has an account, held to the same floor as every route that mails an
+     * address, so neither the words nor the time say which. One function for
+     * `/register` and `/anonymous/link`, so that the two cannot differ.
+     */
+    function answerConfirmFirst(c: Context<HonoEnv>, startedAt: number): Promise<Response> {
+        return notBefore(startedAt, RECIPIENT_ROUTE_FLOOR_MS, c.json({
+            success: true,
+            confirmationRequired: true,
+            message: "Check your inbox: follow the link we sent to confirm your address, then sign in."
+        }));
     }
 
     /**
@@ -696,24 +715,15 @@ refreshToken };
             throw ApiError.badRequest(passwordValidation.errors.join(". "), "WEAK_PASSWORD");
         }
 
-        // Confirm-first registration answers the same whether or not the
-        // address has an account, held to the same floor as every route that
-        // mails an address, so neither the words nor the time say which. An
-        // existing account that never confirmed gets its link again — the
-        // registrant whose first mail went missing — and its password is not
-        // touched: whoever follows the link proves which password they know.
-        const confirmFirst = () => notBefore(startedAt, RECIPIENT_ROUTE_FLOOR_MS, c.json({
-            success: true,
-            confirmationRequired: true,
-            message: "Check your inbox: follow the link we sent to confirm your address, then sign in."
-        }));
-
-        // Check if email already exists
+        // Check if email already exists. Confirm-first, an existing account
+        // that never confirmed gets its link again — the registrant whose
+        // first mail went missing — and its password is not touched: whoever
+        // follows the link proves which password they know.
         const existingUser = await authRepo.getUserByEmail(email);
         if (existingUser) {
             if (config.requireEmailVerification) {
                 if (!existingUser.emailVerified) sendVerificationMailInBackground(existingUser);
-                return confirmFirst();
+                return answerConfirmFirst(c, startedAt);
             }
             throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
         }
@@ -786,7 +796,7 @@ refreshToken };
                     logger.error("[AuthHooks] afterUserCreate error", { error: err instanceof Error ? err.message : err });
                 }
             }
-            return confirmFirst();
+            return answerConfirmFirst(c, startedAt);
         }
 
         const { roleIds, accessToken, refreshToken } = await createSessionAndTokens(
@@ -1218,6 +1228,9 @@ displayName: user.displayName });
                         isAnonymous: false
                     });
                     if (!upgraded) throw ApiError.notFound("User not found");
+                    // An upgrade with a password still waiting on its link is
+                    // settled by this one: the link would move the account.
+                    await cancelEmailChange(authRepo, upgraded.id);
                     const { roleIds, accessToken, refreshToken } = await createSessionAndTokens(
                         upgraded.id,
                         c.req.header("user-agent") || "unknown",
@@ -1554,14 +1567,29 @@ message: "Verification email sent" });
         return "none";
     }
 
-    /** The account a verification token names, if the token is live. */
-    async function accountForVerificationToken(token: string) {
-        const user = await authRepo.getUserByVerificationToken(hashToken(token));
-        const sentAt = user?.emailVerificationSentAt?.getTime();
-        if (!user || (sentAt !== undefined && Date.now() - sentAt > EMAIL_VERIFICATION_TTL_MS)) {
+    /**
+     * The account a verification token names, if the token is live, with the
+     * address it proves.
+     *
+     * The token may be a guest's upgrade waiting for this link: the guest then
+     * comes back with the address it is getting, and `guestUpgradeToken` for
+     * `confirmAddressOwnership` to move it there. An address somebody took
+     * meanwhile is a 409 here, before anything on the guest is touched.
+     */
+    async function accountForVerificationToken(token: string): Promise<{ user: UserData; guestUpgradeToken?: string }> {
+        const tokenHash = hashToken(token);
+        const user = await authRepo.getUserByVerificationToken(tokenHash);
+        const live = (sentAt: Date | null | undefined) => !sentAt || Date.now() - sentAt.getTime() <= EMAIL_VERIFICATION_TTL_MS;
+        if (user && live(user.emailVerificationSentAt)) return { user };
+
+        const upgrade = user ? null : await authRepo.findPendingEmailChange?.(tokenHash) ?? null;
+        if (!upgrade?.user.isAnonymous || !live(upgrade.change.sentAt)) {
             throw ApiError.badRequest("Invalid or expired verification token", "INVALID_TOKEN");
         }
-        return user;
+        if (await authRepo.getUserByEmail(upgrade.change.email)) {
+            throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
+        }
+        return { user: { ...upgrade.user, email: upgrade.change.email }, guestUpgradeToken: tokenHash };
     }
 
     /**
@@ -1575,9 +1603,9 @@ message: "Verification email sent" });
         if (!token) {
             throw ApiError.badRequest("Verification token is required", "INVALID_INPUT");
         }
-        const user = await accountForVerificationToken(token);
+        const { user, guestUpgradeToken } = await accountForVerificationToken(token);
         const proof = await verificationProof(c, user, undefined);
-        const outcome = await confirmAddressOwnership(authRepo, user, null, { apiKeys: apiKeysOf(c), everythingProven: proof === "session" });
+        const outcome = await confirmAddressOwnership(authRepo, user, null, { apiKeys: apiKeysOf(c), everythingProven: proof === "session", guestUpgradeToken });
         return c.json({
             success: true,
             message: "Email verified successfully",
@@ -1593,7 +1621,8 @@ message: "Verification email sent" });
      *
      * - `password` proves the account's password, which is then kept, and
      *   signs the caller in — they have just proven both the address and the
-     *   password. This is how a confirm-first registration completes.
+     *   password. This is how a confirm-first registration completes, and a
+     *   guest's upgrade followed on another device.
      * - With neither a session nor a password, an account carrying a password
      *   or an identity nobody proved is answered `409 PROOF_REQUIRED` and the
      *   token is left unspent, so the person holding the link can choose:
@@ -1601,7 +1630,7 @@ message: "Verification email sent" });
      */
     router.post("/verify-email", limiters.strict, async (c) => {
         const { token, password, removeUnproven } = parseBody(verifyEmailSchema, await c.req.json());
-        const user = await accountForVerificationToken(token);
+        const { user, guestUpgradeToken } = await accountForVerificationToken(token);
         const proof = await verificationProof(c, user, password);
 
         if (proof === "none" && !removeUnproven) {
@@ -1620,10 +1649,13 @@ message: "Verification email sent" });
             authRepo,
             user,
             proof === "password" ? user.passwordHash ?? null : null,
-            { apiKeys: apiKeysOf(c), everythingProven: proof === "session" }
+            { apiKeys: apiKeysOf(c), everythingProven: proof === "session", guestUpgradeToken }
         );
 
-        if (proof !== "password") {
+        // A guest following its own link holds a session that says it is one,
+        // so it gets the account's.
+        const signsIn = proof === "password" || (proof === "session" && guestUpgradeToken !== undefined);
+        if (!signsIn) {
             return c.json({
                 success: true,
                 message: "Email verified successfully",
@@ -1640,7 +1672,7 @@ message: "Verification email sent" });
             requestClientAddress(c),
             { method: "password" }
         );
-        const verified = { ...user, emailVerified: true };
+        const verified = { ...user, emailVerified: true, isAnonymous: false };
         const authResponse = buildAuthResponse(verified, roleIds, accessToken, refreshToken, "password");
         const transformedResponse = await applyTransformHook(authResponse, "login", c.req.raw, user.id);
         return c.json({
@@ -1946,7 +1978,9 @@ aal: sessionAal };
         applyTransformHook,
         requireLiveSession,
         registerCaptcha: captcha.register,
-        sendVerificationMail: sendVerificationMailInBackground
+        sendVerificationMail: sendVerificationMailInBackground,
+        mailVerificationLink,
+        answerConfirmFirst
     });
 
     // ═══════════════════════════════════════════════════════════════════════

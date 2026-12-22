@@ -424,7 +424,8 @@ export interface UserRepository {
      *
      * A guest is `isAnonymous` with no way to sign back in: no password and no
      * linked identity. The flag alone is not enough, because a row can carry it
-     * and still belong to someone who signs in.
+     * and still belong to someone who signs in. A guest whose upgrade waits on
+     * its link ({@link setPendingEmailChange}) has a password and is one still.
      *
      * Optional, with {@link deleteGuest}: the admin guest routes answer 501 on
      * a repository without them.
@@ -518,8 +519,13 @@ export interface UserRepository {
      * register until the link is followed, because a pending change that held
      * it would let any account lock a stranger out of signing up with their
      * own address.
+     *
+     * `passwordHash` comes with a guest's upgrade to an account: the password
+     * it will sign in with, stored in the same write, so that of two upgrades
+     * at once the last has both its address and its password. The guest keeps
+     * its synthetic address meanwhile, which signs in nowhere.
      */
-    setPendingEmailChange?(uid: string, change: { email: string; tokenHash: string } | null): Promise<void>;
+    setPendingEmailChange?(uid: string, change: { email: string; tokenHash: string; passwordHash?: string } | null): Promise<void>;
 
     /** The account's pending change, if it has one. */
     getPendingEmailChange?(uid: string): Promise<PendingEmailChange | null>;
@@ -530,8 +536,8 @@ export interface UserRepository {
     /**
      * Move the account onto its pending address, in one write that holds only
      * while `tokenHash` is still that change's token: the address becomes the
-     * account's, verified, and the pending change and any outstanding
-     * verification token are cleared. `null` when the token no longer names
+     * account's, verified, the pending change and any outstanding
+     * verification token are cleared, and a guest is a guest no longer. `null` when the token no longer names
      * the change (confirmed already, replaced, cancelled). An address another
      * account holds by then is a 409 `EMAIL_EXISTS`, as `updateUser` answers.
      */

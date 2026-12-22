@@ -227,7 +227,8 @@ function issuedBefore(payload: Pick<AccessTokenPayload, "iat">, validAfter: Date
  */
 export async function revokeAllSessions(
     authRepo: SessionEndingRepository,
-    uid: string
+    uid: string,
+    options: SessionEndingOptions = {}
 ): Promise<void> {
     await authRepo.deleteAllRefreshTokensForUser(uid);
     try {
@@ -238,7 +239,16 @@ export async function revokeAllSessions(
             error
         });
     }
-    await cancelEmailChange(authRepo, uid);
+    if (!options.keepEmailChange) await cancelEmailChange(authRepo, uid);
+}
+
+/** How {@link revokeAllSessions} treats what is not a session. */
+interface SessionEndingOptions {
+    /**
+     * Leave a change of address waiting: its link is what is being followed,
+     * and the caller applies it next.
+     */
+    keepEmailChange?: boolean;
 }
 
 /** What {@link revokeAllSessions} writes through. */
@@ -285,10 +295,11 @@ export async function replaceUserPassword(
     authRepo: Pick<AuthRepository, "updatePassword"> & SessionEndingRepository
         & Partial<Pick<AuthRepository, "deleteAllPasswordResetTokensForUser">>,
     uid: string,
-    passwordHash: string | null
+    passwordHash: string | null,
+    options: SessionEndingOptions = {}
 ): Promise<void> {
     await authRepo.updatePassword(uid, passwordHash);
-    await revokeAllSessions(authRepo, uid);
+    await revokeAllSessions(authRepo, uid, options);
     // A reset link still in someone's inbox would set the password again for
     // the rest of its hour — the one just replaced, perhaps because a link
     // went to the wrong place. Every outstanding one goes with the old password.

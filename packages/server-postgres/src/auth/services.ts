@@ -557,13 +557,20 @@ export class UserService implements UserRepository {
      * name and never to no condition: a table without the column fails the
      * statement rather than widening it.
      */
-    private isGuest(): SQL {
+    private async isGuest(): Promise<SQL> {
         const users = sql.raw(this.getQualifiedUsersTableName());
-        const column = (key: string, physical: string) => sql.identifier(getColumn(this.usersTable, key, physical)?.name ?? physical);
         const identities = sql.raw(qualifiedTableName(this.userIdentitiesTable));
-        return sql`${users}.${column("isAnonymous", "is_anonymous")} = TRUE
-            AND ${users}.${column("passwordHash", "password_hash")} IS NULL
-            AND NOT EXISTS (SELECT 1 FROM ${identities} ui WHERE ui.uid = ${users}.${column("id", "id")})`;
+        // A guest that asked to become an account has a password and waits on
+        // its link, signing in nowhere until then.
+        const upgrading = await this.hasEmailChangeColumns() ? sql` OR ${users}.pending_email IS NOT NULL` : sql``;
+        return sql`${users}.${this.physicalColumn("isAnonymous", "is_anonymous")} = TRUE
+            AND (${users}.${this.physicalColumn("passwordHash", "password_hash")} IS NULL${upgrading})
+            AND NOT EXISTS (SELECT 1 FROM ${identities} ui WHERE ui.uid = ${users}.${this.physicalColumn("id", "id")})`;
+    }
+
+    /** A users column as SQL: the name the app's table gives it, or its physical one. */
+    private physicalColumn(key: string, physical: string): SQL {
+        return sql`${sql.identifier(getColumn(this.usersTable, key, physical)?.name ?? physical)}`;
     }
 
     /** @see UserRepository.listGuests */
@@ -577,9 +584,10 @@ export class UserService implements UserRepository {
         // GREATEST skips the NULL of a guest with no token left.
         const lastSeenAt = sql`GREATEST(${createdAt}, (SELECT MAX(${instantOf(sql`rt.created_at`)}) FROM ${tokens} rt WHERE rt.uid = ${users}.${idColumn}))`;
 
+        const isGuest = await this.isGuest();
         const where = options?.lastSeenBefore
-            ? sql`${this.isGuest()} AND ${lastSeenAt} < ${options.lastSeenBefore.toISOString()}::timestamptz`
-            : this.isGuest();
+            ? sql`${isGuest} AND ${lastSeenAt} < ${options.lastSeenBefore.toISOString()}::timestamptz`
+            : isGuest;
 
         const counted = await this.db.execute(sql`SELECT count(*)::int AS total FROM ${users} WHERE ${where}`);
         const listed = await this.db.execute(sql`
@@ -603,9 +611,10 @@ export class UserService implements UserRepository {
     async deleteGuest(id: string): Promise<boolean> {
         const users = sql.raw(this.getQualifiedUsersTableName());
         const idColumn = sql.identifier(getColumn(this.usersTable, "id")?.name ?? "id");
+        const isGuest = await this.isGuest();
         try {
             const deleted = await this.withServerContext(db => db.execute(sql`
-                DELETE FROM ${users} WHERE ${users}.${idColumn} = ${id} AND ${this.isGuest()} RETURNING 1
+                DELETE FROM ${users} WHERE ${users}.${idColumn} = ${id} AND ${isGuest} RETURNING 1
             `));
             return deleted.rows.length > 0;
         } catch (error) {
@@ -868,7 +877,7 @@ export class UserService implements UserRepository {
     }
 
     /** @see UserRepository.setPendingEmailChange */
-    async setPendingEmailChange(uid: string, change: { email: string; tokenHash: string } | null): Promise<void> {
+    async setPendingEmailChange(uid: string, change: { email: string; tokenHash: string; passwordHash?: string } | null): Promise<void> {
         await this.requireEmailChangeColumns();
         const usersTableName = this.getQualifiedUsersTableName();
         const now = new Date().toISOString();
@@ -876,6 +885,7 @@ export class UserService implements UserRepository {
             ? sql`
                 UPDATE ${sql.raw(usersTableName)}
                 SET pending_email = ${normalizeEmail(change.email)}, email_change_token = ${change.tokenHash},
+                    ${change.passwordHash === undefined ? sql`` : sql`${this.physicalColumn("passwordHash", "password_hash")} = ${change.passwordHash},`}
                     email_change_sent_at = ${now}, updated_at = ${now}
                 WHERE id = ${uid}`
             : sql`
@@ -922,6 +932,7 @@ export class UserService implements UserRepository {
                 SET email = pending_email, email_verified = TRUE,
                     email_verification_token = NULL, email_verification_sent_at = NULL,
                     pending_email = NULL, email_change_token = NULL, email_change_sent_at = NULL,
+                    ${this.physicalColumn("isAnonymous", "is_anonymous")} = FALSE,
                     updated_at = ${new Date().toISOString()}
                 WHERE id = ${uid} AND email_change_token = ${tokenHash} AND pending_email IS NOT NULL
                 RETURNING *
@@ -1710,7 +1721,7 @@ export class PostgresAuthRepository implements AuthRepository {
         await this.userService.setUserDisabled(uid, disabled);
     }
 
-    async setPendingEmailChange(uid: string, change: { email: string; tokenHash: string } | null): Promise<void> {
+    async setPendingEmailChange(uid: string, change: { email: string; tokenHash: string; passwordHash?: string } | null): Promise<void> {
         await this.userService.setPendingEmailChange(uid, change);
     }
 
