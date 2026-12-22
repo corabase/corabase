@@ -34,6 +34,7 @@ import { resolveEmailLinkBase } from "../email/link-base";
 import { generateSecureToken, hashToken } from "./admin-user-ops";
 import { identityVouchesForAddress } from "./address-ownership";
 import type { resolveAuthHooks } from "./auth-hooks";
+import type { AuthRepository } from "./interfaces";
 import type { AccessTokenPayload } from "./jwt";
 import type { AuthLimiters } from "./rate-limiter";
 import { isDeliverableAddress } from "./deliverable-address";
@@ -41,6 +42,17 @@ import type { AuthModuleConfig } from "./routes";
 
 /** How long an address-change link stays usable. */
 export const EMAIL_CHANGE_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The address the account is moving to, while its link is still live — so a
+ * settings screen opened later still says a change is waiting. `null`
+ * otherwise, and on a repository that cannot change addresses.
+ */
+export async function livePendingEmail(authRepo: Pick<AuthRepository, "getPendingEmailChange">, uid: string): Promise<string | null> {
+    const change = await authRepo.getPendingEmailChange?.(uid).catch(() => null);
+    if (!change || Date.now() - change.sentAt.getTime() > EMAIL_CHANGE_TTL_MS) return null;
+    return change.email;
+}
 
 interface EmailChangeRoutesConfig {
     router: Hono<HonoEnv>;

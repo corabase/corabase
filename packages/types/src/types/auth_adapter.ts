@@ -677,6 +677,8 @@ export interface AuthResponsePayload {
         providerId?: string;
         isAnonymous?: boolean;
         emailVerified?: boolean;
+        /** The address a change is waiting on, `null` for none. Only a refresh says. */
+        pendingEmail?: string | null;
         roles: string[];
         metadata: Record<string, unknown>;
     };

@@ -42,7 +42,7 @@ import { processAccessControl, type AccessControl } from "./access";
 import type { Context } from "hono";
 import { readRefreshToken, redactRefreshToken, clearRefreshCookie } from "./cookie-utils";
 import { isDeliverableAddress } from "./deliverable-address";
-import { mountEmailChangeRoutes } from "./email-change-routes";
+import { livePendingEmail, mountEmailChangeRoutes } from "./email-change-routes";
 
 export { isDeliverableAddress };
 
@@ -1893,7 +1893,12 @@ aal: sessionAal };
         let refreshResponse: AuthResponsePayload = tokensOnlyResponse;
         if (user) {
             try {
-                refreshResponse = buildAuthResponse(user, roleIds, newAccessToken, newRefreshToken, sessionMethod);
+                const built = buildAuthResponse(user, roleIds, newAccessToken, newRefreshToken, sessionMethod);
+                // The client replaces its user with this one, so it says what
+                // `/me` says of an address change still waiting on its link.
+                refreshResponse = built.user
+                    ? { ...built, user: { ...built.user, pendingEmail: await livePendingEmail(authRepo, user.id) } }
+                    : built;
             } catch (err: unknown) {
                 logger.warn("[Auth] Could not build enriched refresh response; returning tokens only", {
                     error: err instanceof Error ? err.message : String(err)
