@@ -300,6 +300,11 @@ function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
     });
 }
 
+/** A `DOMException` by its name, whichever realm it comes from. */
+function isNamed(error: unknown, name: string): boolean {
+    return typeof error === "object" && error !== null && "name" in error && error.name === name;
+}
+
 /** Resolve when the whole transaction commits, not just when the last request returns. */
 function transactionDone(tx: IDBTransaction): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -341,7 +346,7 @@ export class IndexedDBOfflineStore implements OfflineStore {
         try {
             return await this.open();
         } catch (error) {
-            if ((error as { name?: string } | null)?.name !== "VersionError") throw error;
+            if (!isNamed(error, "VersionError")) throw error;
             if (!this.fallback) {
                 console.warn(
                     "[corabase offline] The offline database on this device was written by a newer version of the " +
@@ -417,7 +422,7 @@ export class IndexedDBOfflineStore implements OfflineStore {
             return db.transaction(name, mode).objectStore(name);
         } catch (error) {
             // The connection is closed, and its `close` event has yet to say so.
-            if (!(error instanceof Error) || error.name !== "InvalidStateError") throw error;
+            if (!isNamed(error, "InvalidStateError")) throw error;
             this.forget(db);
             return (await this.open()).transaction(name, mode).objectStore(name);
         }
